@@ -323,6 +323,44 @@ extension AppUIComponentTestSuite.Shard1 {
       await coordinator.shutdown()
     }
 
+    @Test("Device assignment queued behind an output start is skipped without an error")
+    func deviceAssignmentQueuedBehindOutputStartIsSkippedWithoutError() async throws {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      // Let commands queued by the coordinator's own startup finish first.
+      for _ in 0..<10 { await Task.yield() }
+      await coordinator.transactionalCommands.waitForCurrentRequests()
+      document.operationErrors.removeAll()
+      #expect(!coordinator.transactionalCommands.isStalled)
+      let retryNumber = coordinator.transactionalCommands.retryNumber
+      // A command that is already running when the assignment is admitted makes
+      // output active before the queued assignment gets its turn.
+      let gate = AsyncStream<Void>.makeStream()
+      let running = Task { @MainActor in
+        await coordinator.transactionalCommands.submit(.switchProgram) {
+          var release = gate.stream.makeAsyncIterator()
+          _ = await release.next()
+          document.isOutputActive = true
+        }
+      }
+      while !coordinator.transactionalCommands.contains(.switchProgram) { await Task.yield() }
+      let assignment = try coordinator.updateDeviceAssignments(availableCameraIDs: [])
+      while !coordinator.transactionalCommands.contains(.updateDeviceAssignment) {
+        await Task.yield()
+      }
+      gate.continuation.yield(())
+      _ = await running.value
+      guard case .succeeded = await assignment.value else {
+        Issue.record("A queued assignment skipped by output must not fail")
+        return
+      }
+      #expect(document.operationErrors.isEmpty)
+      #expect(!coordinator.transactionalCommands.isStalled)
+      #expect(coordinator.transactionalCommands.retryNumber == retryNumber)
+      document.isOutputActive = false
+      await coordinator.shutdown()
+    }
+
     @Test(
       "LUB-1051: Explicit save callback runs only after successful native save",
       arguments: [false, true])
