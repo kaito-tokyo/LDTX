@@ -640,6 +640,11 @@ public final class WorkspaceV4RecordingSession {
       recordService?.abandonAfterMediaDrainTimeout()
     }
     cleanupPhase("subscriptions", completed: true)
+    // Disconnect the live stream before recording finalization, which can take
+    // a while and has no bearing on what viewers receive.
+    if let youtubeRTMPSService {
+      await finishYouTubeOutput { await youtubeRTMPSService.finish() }
+    }
     cleanupPhase("vision-archive", completed: false)
     await withCheckedContinuation { continuation in
       visionArchiveQueue.async { continuation.resume() }
@@ -658,9 +663,6 @@ public final class WorkspaceV4RecordingSession {
       cleanupPhase("recording", completed: false)
       await finalize(recordService)
       cleanupPhase("recording", completed: true)
-    }
-    if let youtubeRTMPSService {
-      await finishYouTubeOutput { await youtubeRTMPSService.finish() }
     }
     clearSessionReferences()
     sleepInhibitor.stop()

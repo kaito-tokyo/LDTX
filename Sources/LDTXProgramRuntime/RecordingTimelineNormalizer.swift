@@ -47,6 +47,11 @@ final class RecordingTimelineNormalizer: @unchecked Sendable {
     }
   }
 
+  /// The latest normalized sample end seen so far, or nil once finished.
+  var latestPresentationEndTime: CMTime? {
+    lock.withLock { isFinished ? nil : latestEndTime }
+  }
+
   @discardableResult
   func finish() -> CMTime? {
     lock.withLock {
