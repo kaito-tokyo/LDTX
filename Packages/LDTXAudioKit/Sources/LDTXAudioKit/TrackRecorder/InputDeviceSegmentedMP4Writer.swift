@@ -33,6 +33,12 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   private var nextPresentationTime: CMTime?
   private var lastFormat: CMAudioFormatDescription?
   private var finishTime: CMTime?
+  // Recording-only silence written while the input stays idle, so that stopping
+  // does not have to synthesize the whole missing span at once.
+  private var liveSilenceTarget: CMTime?
+  private var lastAppendUptimeNanoseconds: UInt64?
+  // True while the cursor ends on synthesized silence rather than captured PCM.
+  private var cursorIsSynthesized = false
   private let initialFormat: CMAudioFormatDescription
   private let pcmNormalizer: InputDeviceAudioSampleBufferNormalizer
   private let aacEncoder: InputDeviceAACAudioEncoder
@@ -100,8 +106,10 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
 
   public func append(_ sampleBuffer: CMSampleBuffer) {
     let sampleBuffer = InputDeviceSendablePCMSampleBuffer(value: sampleBuffer)
+    let arrival = DispatchTime.now().uptimeNanoseconds
     queue.async { [self] in
       guard !isFinishing, storedFailure == nil else { return }
+      lastAppendUptimeNanoseconds = arrival
       if !didStartSession {
         do {
           try InputDeviceAVAssetWriterLifecycleGate.start { try assetWriter.start() }
@@ -137,6 +145,8 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         return
       }
       isFinishing = true
+      // The finish boundary supersedes any live target; silence never runs past it.
+      liveSilenceTarget = nil
       finishTime = presentationTime?.isNumeric == true ? presentationTime : nil
       if let storedFailure {
         completionHandler(.failure(storedFailure))
@@ -156,6 +166,42 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         }
       }
       finishWhenDrained()
+    }
+  }
+
+  /// Writes recording-only silence up to `presentationTime` while no captured
+  /// PCM is pending and none has arrived for `idleNanoseconds`. Captured PCM that
+  /// later overlaps the synthesized span is trimmed so the timeline stays monotonic.
+  public func advanceSilence(
+    to presentationTime: CMTime, ifIdleForNanoseconds idleNanoseconds: UInt64
+  ) {
+    let now = DispatchTime.now().uptimeNanoseconds
+    queue.async { [self] in
+      guard !isFinishing, storedFailure == nil, pending.isEmpty, presentationTime.isNumeric,
+        CMTimeCompare(presentationTime, .zero) > 0
+      else { return }
+      if let lastAppendUptimeNanoseconds,
+        now < lastAppendUptimeNanoseconds || now - lastAppendUptimeNanoseconds < idleNanoseconds
+      {
+        return
+      }
+      if !didStartSession {
+        do {
+          try InputDeviceAVAssetWriterLifecycleGate.start { try assetWriter.start() }
+        } catch {
+          fail(error)
+          return
+        }
+        assetWriter.startSession(atSourceTime: .zero)
+        didStartSession = true
+        nextPresentationTime = .zero
+        lastFormat = initialFormat
+      }
+      guard let cursor = nextPresentationTime, CMTimeCompare(presentationTime, cursor) > 0
+      else { return }
+      liveSilenceTarget = presentationTime
+      drain()
+      scheduleDrainIfNeeded()
     }
   }
 
@@ -218,14 +264,15 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         continue
       }
       if pending.isEmpty {
-        guard let finishTime, let cursor = nextPresentationTime, let format = lastFormat,
+        guard let target = finishTime ?? liveSilenceTarget, let cursor = nextPresentationTime,
+          let format = lastFormat,
           let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee
         else { return }
         let remaining = CMTimeConvertScale(
-          CMTimeSubtract(finishTime, cursor), timescale: Int32(asbd.mSampleRate),
+          CMTimeSubtract(target, cursor), timescale: Int32(asbd.mSampleRate),
           method: .roundHalfAwayFromZero)
         guard remaining.isNumeric && remaining.value > 0 else {
-          self.finishTime = nil
+          if finishTime != nil { finishTime = nil } else { liveSilenceTarget = nil }
           return
         }
         do {
@@ -234,11 +281,25 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
               try makeSilence(
                 format: format, at: cursor, frames: Int(min(remaining.value, 1_024))))
           else { return }
+          cursorIsSynthesized = true
         } catch {
           fail(error)
           return
         }
         continue
+      }
+      liveSilenceTarget = nil
+      if cursorIsSynthesized {
+        do {
+          guard let trimmed = try trimmingSynthesizedOverlap(pending[0]) else {
+            pending.removeFirst()
+            continue
+          }
+          pending[0] = trimmed
+        } catch {
+          fail(error)
+          return
+        }
       }
       let next = pending[0]
       if let cursor = nextPresentationTime,
@@ -261,7 +322,40 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         }
       }
       guard encodePCM(pending.removeFirst()) else { return }
+      cursorIsSynthesized = false
     }
+  }
+
+  /// Drops the leading frames of captured PCM that the synthesized silence
+  /// already covers. Returns nil when the whole buffer is covered.
+  private func trimmingSynthesizedOverlap(_ sample: CMSampleBuffer) throws -> CMSampleBuffer? {
+    guard let cursor = nextPresentationTime, let format = sample.formatDescription,
+      let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+      asbd.mSampleRate > 0
+    else { return sample }
+    let sampleRate = Int32(asbd.mSampleRate)
+    let overlap = CMTimeConvertScale(
+      CMTimeSubtract(cursor, sample.presentationTimeStamp), timescale: sampleRate,
+      method: .roundHalfAwayFromZero)
+    guard overlap.isNumeric, overlap.value > 0 else { return sample }
+    let count = CMSampleBufferGetNumSamples(sample)
+    guard overlap.value < count else { return nil }
+    let remainingFrames = count - Int(overlap.value)
+    guard let audioFormat = AVAudioFormat(formatDescription: format),
+      let buffer = AVAudioPCMBuffer(
+        pcmFormat: audioFormat, frameCapacity: AVAudioFrameCount(remainingFrames))
+    else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+    buffer.frameLength = AVAudioFrameCount(remainingFrames)
+    let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+      sample, at: Int32(overlap.value), frameCount: Int32(remainingFrames),
+      into: buffer.mutableAudioBufferList)
+    guard status == noErr else {
+      throw InputDeviceSegmentedMP4WriterError.writerFailed("could not trim overlapping audio")
+    }
+    return try makePCMSample(
+      buffer, format: format,
+      at: CMTimeAdd(
+        sample.presentationTimeStamp, CMTime(value: overlap.value, timescale: sampleRate)))
   }
 
   private func encodePCM(_ sample: CMSampleBuffer) -> Bool {
@@ -292,6 +386,14 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         memset(data, 0, Int(plane.mDataByteSize))
       }
     }
+    return try makePCMSample(buffer, format: format, at: time)
+  }
+
+  private func makePCMSample(
+    _ buffer: AVAudioPCMBuffer, format: CMAudioFormatDescription, at time: CMTime
+  ) throws -> CMSampleBuffer {
+    let audioFormat = buffer.format
+    let frames = Int(buffer.frameLength)
     var timing = CMSampleTimingInfo(
       duration: CMTime(value: 1, timescale: Int32(audioFormat.sampleRate)),
       presentationTimeStamp: time, decodeTimeStamp: .invalid)
@@ -311,7 +413,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   }
 
   private func scheduleDrainIfNeeded() {
-    guard !pending.isEmpty || !pendingAAC.isEmpty || needsTrailingSilence,
+    guard !pending.isEmpty || !pendingAAC.isEmpty || needsSilenceFill,
       !isDrainScheduled, storedFailure == nil
     else {
       return
@@ -337,7 +439,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     }
     drain()
     guard storedFailure == nil else { return }
-    guard pending.isEmpty && !needsTrailingSilence else {
+    guard pending.isEmpty && !needsSilenceFill else {
       scheduleDrainIfNeeded()
       return
     }
@@ -402,9 +504,11 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     finishHandler = nil
   }
 
-  private var needsTrailingSilence: Bool {
-    guard let finishTime, let nextPresentationTime else { return false }
-    return CMTimeCompare(finishTime, nextPresentationTime) > 0
+  private var needsSilenceFill: Bool {
+    guard let target = finishTime ?? liveSilenceTarget, let nextPresentationTime else {
+      return false
+    }
+    return CMTimeCompare(target, nextPresentationTime) > 0
   }
 
   private static func durationSeconds(from report: AVAssetSegmentReport?) -> Double? {

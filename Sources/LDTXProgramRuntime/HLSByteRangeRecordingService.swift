@@ -542,9 +542,14 @@ private enum MPEGDASHManifestWriter {
 
 protocol AudioSideStreamWriting: Sendable {
   func append(_ sampleBuffer: CMSampleBuffer)
+  func advanceSilence(to presentationTime: CMTime, ifIdleForNanoseconds idleNanoseconds: UInt64)
   func finish(
     at presentationTime: CMTime?,
     completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void)
+}
+
+extension AudioSideStreamWriting {
+  func advanceSilence(to presentationTime: CMTime, ifIdleForNanoseconds idleNanoseconds: UInt64) {}
 }
 
 extension PCMAudioSegmentedMP4Writer: AudioSideStreamWriting {}
@@ -589,6 +594,10 @@ private final class InputDeviceSegmentedMP4WriterAdapter: AudioSideStreamWriting
     writer.append(sampleBuffer)
   }
 
+  func advanceSilence(to presentationTime: CMTime, ifIdleForNanoseconds idleNanoseconds: UInt64) {
+    writer.advanceSilence(to: presentationTime, ifIdleForNanoseconds: idleNanoseconds)
+  }
+
   func finish(
     at presentationTime: CMTime?,
     completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
@@ -597,9 +606,10 @@ private final class InputDeviceSegmentedMP4WriterAdapter: AudioSideStreamWriting
   }
 }
 
-// @unchecked Sendable: `writer`, `receivedSample`, `state` and `finishHandlers` are read and
-// written only on the serial `queue`, and the other members are immutable `let`s whose types are
-// themselves thread-safe.
+// @unchecked Sendable: `writer`, `receivedSample`, `state`, `finishHandlers` and
+// `liveSilenceTimer` are read and written only on the serial `queue` (the timer is also set in
+// `init` and cancelled in `deinit`, when no other reference exists), and the other members are
+// immutable `let`s whose types are themselves thread-safe.
 final class AudioSideStreamRecorder: @unchecked Sendable {
   typealias WriterFactory =
     @Sendable (
@@ -621,6 +631,14 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
   private enum State { case accepting, finishingWriter, drainingSegments, finished }
   private var state = State.accepting
   private var finishHandlers: [@Sendable () -> Void] = []
+  private var liveSilenceTimer: DispatchSourceTimer?
+
+  /// How far behind the recording timeline live silence stays, so a device that
+  /// resumes with ordinary capture latency is not trimmed.
+  static let liveSilenceLag = CMTime(value: 2, timescale: 1)
+  /// How long a track must go without captured PCM before live silence is written.
+  static let liveSilenceIdleNanoseconds: UInt64 = 2_000_000_000
+  static let liveSilenceInterval = DispatchTimeInterval.seconds(1)
 
   init(
     trackRecorder: HLSByteRangeTrackRecorder,
@@ -653,6 +671,50 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
         self.onInitializationSegment(segment.data)
       }
     }
+    if timelineNormalizer != nil {
+      let timer = DispatchSource.makeTimerSource(queue: queue)
+      timer.schedule(
+        deadline: .now() + Self.liveSilenceInterval, repeating: Self.liveSilenceInterval)
+      timer.setEventHandler { [weak self] in self?.advanceLiveSilence() }
+      liveSilenceTimer = timer
+      timer.resume()
+    }
+  }
+
+  deinit {
+    liveSilenceTimer?.cancel()
+  }
+
+  /// Runs one live-silence step synchronously, as the periodic timer would.
+  func advanceLiveSilenceNow() {
+    queue.sync { advanceLiveSilence() }
+  }
+
+  /// Keeps a silent or disconnected input's track filled up to shortly behind the
+  /// recording timeline, so stopping only has to write the last few seconds.
+  /// Runs on `queue`.
+  private func advanceLiveSilence() {
+    guard state == .accepting, !segmentPipeline.hasFailed,
+      let end = timelineNormalizer?.latestPresentationEndTime
+    else { return }
+    let target = CMTimeSubtract(end, Self.liveSilenceLag)
+    guard target.isNumeric, CMTimeCompare(target, .zero) > 0 else { return }
+    if writer == nil {
+      guard !receivedSample else { return }
+      do {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
+        else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+        writer = try makeWriter(format: format.formatDescription)
+        trackRecorder.notePresentationStart(.zero)
+        hlsByteRangeRecordingLogger.notice(
+          "No input samples received yet; writing recording-only 48 kHz stereo silence while waiting"
+        )
+      } catch {
+        segmentPipeline.fail(error)
+        return
+      }
+    }
+    writer?.advanceSilence(to: target, ifIdleForNanoseconds: Self.liveSilenceIdleNanoseconds)
   }
 
   func append(_ sampleBuffer: CMSampleBuffer) {
@@ -706,6 +768,8 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
       finishHandlers.append(completionHandler)
       guard state == .accepting else { return }
       state = .finishingWriter
+      liveSilenceTimer?.cancel()
+      liveSilenceTimer = nil
       if writer == nil, !receivedSample, !segmentPipeline.hasFailed, let presentationTime,
         presentationTime.isNumeric, CMTimeCompare(presentationTime, .zero) > 0
       {

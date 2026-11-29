@@ -1157,6 +1157,60 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       #expect(throws: (any Error).self) { try track.validateForFinalization() }
     }
 
+    @Test("Live silence fills an idle input before stop", .timeLimit(.minutes(1)))
+    func liveSilenceFillsIdleInputBeforeStop() async throws {
+      let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: root) }
+      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let timeline = RecordingTimelineNormalizer(origin: .zero)
+      let recorder = try AudioSideStreamRecorder(
+        trackRecorder: track, targetSegmentDurationSeconds: 2, timelineNormalizer: timeline,
+        failureHandler: { Issue.record($0) })
+      // Another track advances the recording timeline to 30 s while this input stays silent.
+      let end = CMTime(value: 30 * 48_000 + 1_024, timescale: 48_000)
+      _ = timeline.normalized(
+        try makeSyntheticAudioSample(startFrame: 30 * 48_000, frameCount: 1_024))
+      recorder.advanceLiveSilenceNow()
+      // Most of the span is already written before stop is requested.
+      #expect(await waitForWrittenAudioSeconds(track, atLeast: 20) >= 20)
+      await withCheckedContinuation { continuation in
+        recorder.finish(at: end) { continuation.resume() }
+      }
+      try track.validateForFinalization()
+      #expect(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
+    }
+
+    @Test(
+      "Captured input that resumes inside live silence is trimmed", .timeLimit(.minutes(1)))
+    func capturedInputResumingInsideLiveSilenceIsTrimmed() async throws {
+      let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: root) }
+      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let timeline = RecordingTimelineNormalizer(origin: .zero)
+      let recorder = try AudioSideStreamRecorder(
+        trackRecorder: track, targetSegmentDurationSeconds: 2, timelineNormalizer: timeline,
+        failureHandler: { Issue.record($0) })
+      let end = CMTime(value: 10 * 48_000 + 1_024, timescale: 48_000)
+      _ = timeline.normalized(
+        try makeSyntheticAudioSample(startFrame: 10 * 48_000, frameCount: 1_024))
+      recorder.advanceLiveSilenceNow()
+      #expect(await waitForWrittenAudioSeconds(track, atLeast: 6) >= 6)
+      // The device comes back at 7 s, inside the silence written up to about 8 s.
+      recorder.append(try makeSyntheticAudioSample(startFrame: 7 * 48_000, frameCount: 96_000))
+      await withCheckedContinuation { continuation in
+        recorder.finish(at: end) { continuation.resume() }
+      }
+      try track.validateForFinalization()
+      #expect(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
+      let segments = track.snapshot().segments
+      for (previous, next) in zip(segments, segments.dropFirst()) {
+        #expect(
+          abs(
+            previous.earliestPresentationTimeSeconds + previous.durationSeconds
+              - next.earliestPresentationTimeSeconds) < 0.01)
+      }
+    }
+
     @Test(
       "LUB-1060: Real PCM writer asynchronous failure notifies before finish",
       .timeLimit(.minutes(1)))
@@ -1441,6 +1495,21 @@ private func finishSyntheticPipeline(_ pipeline: SessionRecordingPipeline) async
   await withCheckedContinuation { continuation in
     pipeline.finish { continuation.resume() }
   }
+}
+
+private func writtenAudioSeconds(_ track: HLSByteRangeTrackRecorder) -> Double {
+  track.snapshot().segments.map(\.durationSeconds).reduce(0, +)
+}
+
+private func waitForWrittenAudioSeconds(
+  _ track: HLSByteRangeTrackRecorder, atLeast seconds: Double
+) async -> Double {
+  for _ in 0..<200 {
+    let written = writtenAudioSeconds(track)
+    if written >= seconds { return written }
+    try? await Task.sleep(for: .milliseconds(100))
+  }
+  return writtenAudioSeconds(track)
 }
 
 private func finishSyntheticSideRecorder(_ recorder: AudioSideStreamRecorder) async {
