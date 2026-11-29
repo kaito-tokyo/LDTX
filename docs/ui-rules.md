@@ -54,6 +54,15 @@ Implementation, tests, and reviews should follow these rules alongside the
   transforms and visibility preferences. Clear a matching PTS master selection.
   These edits participate in the existing Workspace Undo history.
 
+## Audio Input Devices are deleted from their Inspectors
+
+- The Audio Input Device Inspector ends with the same right-aligned, borderless
+  red Delete button as Video Component Inspectors.
+- Disable deletion during output and after Workspace closure.
+- Deletion removes the device's gain and its mute state in every Program, as
+  one edit in the existing Workspace Undo history. App-local physical device
+  assignments are retained so Undo restores the device with its assignment.
+
 
 ## Video Layers are reordered with buttons, not drag and drop
 
