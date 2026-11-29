@@ -36,6 +36,7 @@ struct AudioInputDeviceInspector: View {
             runtimeActions: runtimeActions)
         }
       }
+      AudioInputDeviceDeleteButton(stateService: stateService, deviceID: internalID)
     } else {
       missingItem
     }
