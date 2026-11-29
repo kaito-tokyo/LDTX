@@ -1114,9 +1114,8 @@ extension WorkspaceAppletCoordinator {
     }
   }
 
-  private func validateDeviceAssignment(admitted: Bool = false) throws {
-    guard admitted || closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive
-    else {
+  private func validateDeviceAssignment() throws {
+    guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive else {
       throw NSError(
         domain: "WorkspaceDeviceAssignment", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "Pause output before changing device assignments."])
@@ -1141,7 +1140,10 @@ extension WorkspaceAppletCoordinator {
   }
 
   private func applyDeviceAssignment(availableCameraIDs: Set<String>) async throws {
-    try validateDeviceAssignment(admitted: true)
+    // Output or closure can win the race while this request is admitted or
+    // queued. That is not a failure: skip without stalling the queue. Leaving
+    // output synchronizes assignments again, and closure makes the work obsolete.
+    guard !stateService.isClosed, !stateService.isOutputActive else { return }
     windowRuntime.updateRuntimes()
     // Both configurations are captured before this operation first suspends.
     // Launch the monitor task, start Capture, and join both terminal results.
