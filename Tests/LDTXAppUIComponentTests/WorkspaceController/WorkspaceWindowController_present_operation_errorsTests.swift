@@ -279,6 +279,50 @@ extension AppUIComponentTestSuite.Shard1 {
       await coordinator.shutdown()
     }
 
+    @Test("Saved reconstruction queued behind an output start is skipped without an error")
+    func savedReconstructionQueuedBehindOutputStartIsSkippedWithoutError() async throws {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        .appendingPathExtension("ldtxworkspace")
+      defer { try? FileManager.default.removeItem(at: url) }
+      try WorkspaceBundleWriterV4().write(document.editingWorkspace, to: url)
+      // Let commands queued by the coordinator's own startup finish first.
+      for _ in 0..<10 { await Task.yield() }
+      await coordinator.transactionalCommands.waitForCurrentRequests()
+      document.operationErrors.removeAll()
+      #expect(!coordinator.transactionalCommands.isStalled)
+      let retryNumber = coordinator.transactionalCommands.retryNumber
+      let baseline = coordinator.persistenceCoordinator.persistedWorkspace
+      // A command that is already running when the refresh is admitted makes output
+      // active before the queued reconstruction gets its turn.
+      let gate = AsyncStream<Void>.makeStream()
+      let running = Task { @MainActor in
+        await coordinator.transactionalCommands.submit(.switchProgram) {
+          var release = gate.stream.makeAsyncIterator()
+          _ = await release.next()
+          document.isOutputActive = true
+        }
+      }
+      while !coordinator.transactionalCommands.contains(.switchProgram) { await Task.yield() }
+      let refresh = Task { @MainActor in
+        await coordinator.refreshPersistedWorkspace(at: url, userInitiated: true) { true }
+      }
+      for _ in 0..<1_000 where !coordinator.transactionalCommands.contains(.reconstructRuntime) {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(coordinator.transactionalCommands.contains(.reconstructRuntime))
+      gate.continuation.yield(())
+      _ = await running.value
+      await refresh.value
+      #expect(document.operationErrors.isEmpty)
+      #expect(!coordinator.transactionalCommands.isStalled)
+      #expect(coordinator.transactionalCommands.retryNumber == retryNumber)
+      #expect(coordinator.persistenceCoordinator.persistedWorkspace == baseline)
+      document.isOutputActive = false
+      await coordinator.shutdown()
+    }
+
     @Test(
       "LUB-1051: Explicit save callback runs only after successful native save",
       arguments: [false, true])

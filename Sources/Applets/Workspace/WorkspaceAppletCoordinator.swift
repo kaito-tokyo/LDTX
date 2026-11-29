@@ -428,8 +428,10 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     do {
       let workspace = try await Self.readPersistedWorkspace(
         at: url, modelCacheURL: stateService.modelCacheURL)
-      guard !stateService.isOutputActive,
-        isCurrent()
+      // Output may have been requested while the package was being read. Leave
+      // adoption to the refresh that follows output stopping.
+      guard closeRequestTask == nil, !stateService.isOutputActive,
+        !transactionalCommands.contains(.startOutputSession), isCurrent()
       else { return }
       let modificationDate = workspaceDocument?.lastContentModificationDate
       guard
@@ -443,26 +445,17 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       }
       _ = await transactionalCommands.submit(
         .reconstructRuntime,
-        validate: { [self] in
-          guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive,
-            isCurrent()
-          else {
-            throw NSError(
-              domain: "WorkspaceRuntime", code: 1,
-              userInfo: [
-                NSLocalizedDescriptionKey:
-                  "Runtime reconstruction is unavailable during output or closure."
-              ])
-          }
+        validate: {
           try WorkspaceV4PersistenceCoordinator.validateRuntimeWorkspace(workspace)
         },
         operation: { [self] in
-          guard !stateService.isOutputActive, isCurrent() else {
-            throw NSError(
-              domain: "WorkspaceRuntime", code: 1,
-              userInfo: [NSLocalizedDescriptionKey: "The saved Workspace can no longer be applied."]
-            )
-          }
+          // Output, closure, or Save As can win the race while this request is
+          // admitted or queued. That is not a failure: skip adoption without
+          // stalling the queue. Stopping output triggers another refresh, and
+          // closure or a new URL makes this read obsolete.
+          guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive,
+            isCurrent()
+          else { return }
           guard
             userInitiated || workspace != persistenceCoordinator.persistedWorkspace
               || modificationDate != adoptedContentModificationDate
