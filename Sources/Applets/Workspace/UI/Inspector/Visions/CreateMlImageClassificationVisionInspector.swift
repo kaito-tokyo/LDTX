@@ -14,6 +14,8 @@ struct LdtxSceneDetectorVisionInspector: View {
   var inferenceResult: String? = nil
   var inferenceFailure: String? = nil
   var modelPreparationGeneration: UInt64 = 0
+  var canRunInference: () -> Bool = { false }
+  var runInference: () -> Void = {}
 
   @Environment(\.outputActive) var outputActive
   var readModelInformation: (URL) async throws -> WorkspaceVisionModelInformation = { _ in
@@ -69,6 +71,9 @@ struct LdtxSceneDetectorVisionInspector: View {
       }
       .disabled(outputActive)
       Section("Inference") {
+        Button("Run", systemImage: "sparkles", action: runInference)
+          .disabled(!canRunInference())
+          .accessibilityIdentifier("workspace.runInference")
         if let inferenceFailure { Text(inferenceFailure).foregroundStyle(.red) }
         if let inferenceResult {
           Text(inferenceResult.isEmpty ? "No classifications returned." : inferenceResult)

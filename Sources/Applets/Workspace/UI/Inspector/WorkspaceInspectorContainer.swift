@@ -19,6 +19,7 @@ public struct WorkspaceInspectorContainer: View {
   private let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   private let variableStore: () -> [LDTXVariableKey: String]?
   private let runtimeWorkspace: () -> WorkspaceV4Bundle?
+  private let runInference: () -> Void
   private weak var document: (any WorkspaceDocumentContext)?
 
   public init(
@@ -27,9 +28,11 @@ public struct WorkspaceInspectorContainer: View {
     document: (any WorkspaceDocumentContext)? = nil,
     variableStore: @escaping () -> [LDTXVariableKey: String]? = { nil },
     runtimeWorkspace: @escaping () -> WorkspaceV4Bundle? = { nil },
-    runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)? = { nil }
+    runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)? = { nil },
+    runInference: @escaping () -> Void = {}
   ) {
     self.variableStore = variableStore
+    self.runInference = runInference
     self.document = document
     self.runtimeWorkspace = runtimeWorkspace
     self.runtimeActions = runtimeActions
@@ -204,6 +207,12 @@ public struct WorkspaceInspectorContainer: View {
           inferenceResult: stateService.visionResults[internalID],
           inferenceFailure: stateService.visionFailureMessages[internalID],
           modelPreparationGeneration: stateService.modelPreparationGeneration,
+          canRunInference: {
+            stateService.canRunInference(
+              document: document, workspace: runtimeWorkspace(),
+              hasRuntimeActions: runtimeActions() != nil)
+          },
+          runInference: runInference,
           readModelInformation: { url in
             guard let actions = runtimeActions() else { throw CancellationError() }
             return try await actions.readVisionModelInformation(at: url)

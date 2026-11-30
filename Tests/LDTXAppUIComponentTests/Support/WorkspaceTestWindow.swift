@@ -47,13 +47,10 @@ final class WorkspaceTestWindow: NSWindow {
       inspector: WorkspaceInspectorContainer(
         deviceRegistry: deviceRegistry, stateService: stateService, appletData: appletData,
         document: document, runtimeWorkspace: { [weak document] in document?.runtimeWorkspace },
-        runtimeActions: runtimeActions)
+        runtimeActions: runtimeActions, runInference: { [weak self] in self?.runInference() })
     )
     .toolbar {
-      WorkspaceToolbar(
-        stateService: stateService, document: document,
-        runtimeWorkspace: { [weak document] in document?.runtimeWorkspace },
-        runtimeActions: runtimeActions, runInference: { [weak self] in self?.runInference() })
+      WorkspaceToolbar(stateService: stateService, runtimeActions: runtimeActions)
     }
     .workspaceErrorAlert(stateService: stateService)
     let host = NSHostingController(rootView: root)

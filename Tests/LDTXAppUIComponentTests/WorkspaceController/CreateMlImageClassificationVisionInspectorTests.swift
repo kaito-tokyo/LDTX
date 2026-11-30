@@ -91,8 +91,8 @@ extension AppUIComponentTestSuite.Shard1 {
 
     init() { _ = UIComponentTestEnvironment.documentController }
 
-    @Test("LUB-1048: Toolbar inference precedes Inspector and publishes the selected Vision result")
-    func toolbarInference() async throws {
+    @Test("LUB-1048: Inspector inference admits the selected Vision and publishes its result")
+    func inspectorInference() async throws {
       let store = WorkspaceDocument(definition: .init(), preferences: .init())
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
@@ -120,27 +120,29 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let items = try #require(window.toolbar).items
-      let index = try #require(
-        items.firstIndex { $0.itemIdentifier.rawValue == "workspace.runInference" })
-      let item = items[index]
-      #expect(items[index + 1].itemIdentifier.rawValue == "workspace.toggleInspector")
-      #expect(item.menuFormRepresentation != nil && !window.validateToolbarItem(item))
+      // The primary toolbar side holds only the Inspector toggle.
+      #expect(!items.contains { $0.itemIdentifier.rawValue == "workspace.runInference" })
+      func canRun() -> Bool {
+        store.canRunInference(
+          document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: true)
+      }
+      #expect(!canRun())
       store.setVisionModelURL(URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 2, undoManager: nil)
-      await settleWorkspaceToolbar(window)
-      #expect(!window.validateToolbarItem(item))
+      #expect(!canRun())
       context.adopt(store)
       // Source and persisted URLs differ, but both refer to the same model ID.
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.visionModels[5] = URL(fileURLWithPath: "/tmp/model.mlmodel")
       }
-      await settleWorkspaceToolbar(window)
-      #expect(window.validateToolbarItem(item))
-      try performWorkspaceToolbarAction(item)
+      #expect(canRun())
+      #expect(
+        !store.canRunInference(
+          document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: false))
+      window.runInference()
       await settleWorkspaceToolbar(window)
       #expect(store.visionResults[2] == "Test classification")
       store.inspectorSelector = .init(kind: .workspaceCanvas)
-      await settleWorkspaceToolbar(window)
-      #expect(!window.validateToolbarItem(item))
+      #expect(!canRun())
     }
 
     @Test(

@@ -5,6 +5,15 @@ import Foundation
 import LDTXCorelibs
 
 extension WorkspaceDocument {
+  /// Admission for the Scene Detector Inspector's Run button. Running revalidates.
+  public func canRunInference(
+    document: (any WorkspaceDocumentContext)?, workspace: WorkspaceV4Bundle?,
+    hasRuntimeActions: Bool
+  ) -> Bool {
+    !isClosed && !isInferring && hasRuntimeActions
+      && inferenceRequest(document: document, workspace: workspace) != nil
+  }
+
   public func inferenceRequest(
     document: (any WorkspaceDocumentContext)?, workspace: WorkspaceV4Bundle?
   ) -> (vision: Ldtx_Workspace_V4_LdtxSceneDetectorVision, url: URL)? {

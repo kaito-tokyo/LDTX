@@ -187,7 +187,7 @@ The Content pane implementation is organized by feature under
 WorkspaceContentPane is a SwiftUI View with a draggable preview divider and a
 ScrollView containing SwiftUI audio and video-layer editors. NSViewRepresentable
 embeds only the retained Metal preview surface inside PairedProgramPreview.
-Audio meters use SwiftUI TimelineView and Canvas.
+Audio meters are layer-backed AppKit views updated by their own display link.
 MasterVolumeEditor and AudioMixEditor remain visible above the Landscape Video
 Layers and Portrait Video Layers choices. Both canvas editors retain their local
 drafts when switching tabs. SwiftUI observes the shared WorkspaceDocument.
@@ -365,7 +365,8 @@ synchronization setting between the canvases.
 
 WorkspaceDocumentContent connects the UI toolbar with SwiftUI ToolbarContent and the
 toolbar modifier. Output state updates labels, images, and enabled state.
-The toolbar has no Apply item or Inspector title. Sidebar and Inspector actions
+The toolbar has no Apply item, Inspector title, or Run Inference item; its trailing
+side holds only the Inspector toggle. Sidebar and Inspector actions
 update the SwiftUI visibility bindings. SwiftUI owns native toolbar presentation.
 
 Editors commit representable values through WorkspaceDocument editing operations. OCR ROI
@@ -500,7 +501,8 @@ must preserve the current membership. Tab and Program changes need no Submit;
 Program changes discard incomplete local text. SwiftUI Observation updates editors
 without an externally invoked `stop()`. Model and recording-folder selection use
 SwiftUI file importers; numeric fields use SwiftUI TextField bindings.
-Audio meters use a SwiftUI TimelineView; removing the view ends its updates.
+Each audio meter updates its layers from a 15 fps display link while it is in a
+window, without changing SwiftUI state; removing the view ends its updates.
 
 ### Program selection in the Inspector
 
@@ -562,7 +564,7 @@ their parent pane. Each VideoLayersEditor retains its row editing state and
 connects edits directly to the Store. The window does not refresh or operate
 individual editors. Initial rendering uses current state.
 Content does not require a shutdown cascade. SwiftUI owns observation tracking;
-each meter uses SwiftUI TimelineView and Canvas for its drawing lifetime.
+each meter runs its display link only while its view is in a window.
 Program Preview and runtime shutdown remain explicit, and runtime shutdown
 disconnects the service's runtime actions before releasing resources.
 
