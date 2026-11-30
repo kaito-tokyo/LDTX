@@ -41,7 +41,7 @@ public struct WorkspaceInspectorContainer: View {
   public var body: some View {
     if let selector = stateService.inspectorSelector {
       inspector(for: selector)
-        .id(selector)
+        .id(Self.identity(of: selector))
     } else {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
@@ -57,6 +57,21 @@ public struct WorkspaceInspectorContainer: View {
         .padding()
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+  }
+
+  /// The view identity of the Inspector shown for `selector`.
+  ///
+  /// Most Inspectors keep per-item view state, so selecting another item
+  /// recreates them. Audio Input Device Inspectors reset their per-item state
+  /// themselves, so switching between devices keeps the Form and only updates
+  /// its values, which keeps sidebar selection responsive.
+  static func identity(of selector: WorkspaceInspectorSelector) -> WorkspaceInspectorSelector {
+    switch selector.kind {
+    case .audioInputDevice:
+      WorkspaceInspectorSelector(kind: selector.kind)
+    default:
+      selector
     }
   }
 

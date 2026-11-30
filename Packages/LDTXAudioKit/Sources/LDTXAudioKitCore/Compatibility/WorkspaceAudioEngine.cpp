@@ -11,6 +11,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 
 #include "../Compositor/AudioMixEngine.hpp"
 #include "HALInput.hpp"
@@ -155,6 +156,10 @@ struct LDTXWorkspaceAudioEngine {
   std::map<LDTXAudioID, InputRecord> inputs;
   std::map<LDTXAudioID, Bus> buses;
   std::map<LDTXAudioID, std::shared_ptr<Subscription>> subscriptions;
+  // Meter peaks published by the worker after each tick. Meter reads take only
+  // this lock, so a busy worker never blocks the UI thread that draws meters.
+  std::mutex peakMutex;
+  std::map<std::pair<LDTXAudioID, bool>, float> peaks;
   std::unique_ptr<MonitorGraph> monitor;
   DeliveryQueue delivery;
   std::vector<std::pair<LDTXAudioCompletion, void *>> stopWaiters;
@@ -659,6 +664,22 @@ struct LDTXWorkspaceAudioEngine {
       }
     }
     deliver();
+    publishPeaks();
+  }
+  void publishPeaks() {
+    std::lock_guard<std::mutex> lock(peakMutex);
+    auto merge = [this](LDTXAudioID id, bool raw, float &peak) {
+      if (peak <= 0)
+        return;
+      auto &published = peaks[{id, raw}];
+      published = std::max(published, peak);
+      peak = 0;
+    };
+    for (auto &[id, r] : inputs)
+      if (r.input)
+        merge(id, true, r.input->peak);
+    for (auto &[id, b] : buses)
+      merge(id, false, b.peak);
   }
   bool shutdown() {
     stopping = true;
@@ -893,22 +914,13 @@ void LDTXAudioUnsubscribe(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
   });
 }
 float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, bool raw) {
-  return e->sync([=] {
-    float *p = nullptr;
-    if (raw) {
-      auto it = e->inputs.find(id);
-      if (it != e->inputs.end() && it->second.input)
-        p = &it->second.input->peak;
-    } else {
-      auto it = e->buses.find(id);
-      if (it != e->buses.end())
-        p = &it->second.peak;
-    }
-    float value = p ? *p : 0;
-    if (p)
-      *p = 0;
-    return value;
-  });
+  // IDs are never reused, so an entry left by a removed input or bus is read
+  // at most once and then stays zero.
+  std::lock_guard<std::mutex> lock(e->peakMutex);
+  auto it = e->peaks.find({id, raw});
+  if (it == e->peaks.end())
+    return 0;
+  return std::exchange(it->second, 0.0f);
 }
 LDTXAudioStatistics LDTXAudioGetStatistics(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
   return e->sync([=] {

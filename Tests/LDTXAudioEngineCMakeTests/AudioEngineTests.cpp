@@ -337,6 +337,7 @@ TEST_CASE("LUB-1007: Mix logical routes with independent gains and publish timed
     CHECK(v == 0);
   CHECK(LDTXAudioConsumePeak(e, bus, false) == 0);
   CHECK(LDTXAudioConsumePeak(e, a, true) == 0.125);
+  CHECK(LDTXAudioConsumePeak(e, a, true) == 0);
   routes[1].connected = false;
   LDTXAudioConfigureBus(e, bus, routes, 2, 2);
   t = timestamp(start + 1000000000ull * 1024 / 48000, 1024);

@@ -33,7 +33,10 @@ struct AudioInputDeviceInspector: View {
           WorkspacePhysicalDeviceField(
             title: "Physical Device", internalID: internalID, isAudio: true,
             stateService: stateService, appletData: appletData, deviceRegistry: deviceRegistry,
-            runtimeActions: runtimeActions)
+            runtimeActions: runtimeActions
+          )
+          // The field keeps a picker draft per device, unlike the rest of this Form.
+          .id(internalID)
         }
       }
       AudioInputDeviceDeleteButton(stateService: stateService, deviceID: internalID)
