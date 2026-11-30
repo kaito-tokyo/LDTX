@@ -7,22 +7,14 @@ import SwiftUI
 
 public struct WorkspaceToolbar: ToolbarContent {
   let stateService: WorkspaceDocument
-  let document: (any WorkspaceDocumentContext)?
-  let runtimeWorkspace: () -> WorkspaceV4Bundle?
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
-  let runInference: () -> Void
 
   public init(
-    stateService: WorkspaceDocument, document: (any WorkspaceDocumentContext)?,
-    runtimeWorkspace: @escaping () -> WorkspaceV4Bundle?,
-    runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?,
-    runInference: @escaping () -> Void
+    stateService: WorkspaceDocument,
+    runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
   ) {
     self.stateService = stateService
-    self.document = document
-    self.runtimeWorkspace = runtimeWorkspace
     self.runtimeActions = runtimeActions
-    self.runInference = runInference
   }
 
   public var body: some ToolbarContent {
@@ -44,15 +36,6 @@ public struct WorkspaceToolbar: ToolbarContent {
       }
       .disabled(!(runtimeActions()?.canCutRecording ?? false))
       .accessibilityIdentifier("workspace.cutRecording")
-    }
-    ToolbarItem(id: "workspace.runInference", placement: .primaryAction) {
-      Button("Run Inference", systemImage: "sparkles", action: runInference)
-        .disabled(
-          stateService.isClosed || stateService.isInferring || runtimeActions() == nil
-            || stateService.inferenceRequest(document: document, workspace: runtimeWorkspace())
-              == nil
-        )
-        .accessibilityIdentifier("workspace.runInference")
     }
     ToolbarItem(id: "workspace.toggleInspector", placement: .primaryAction) {
       Button("Toggle Inspector", systemImage: "sidebar.right") {

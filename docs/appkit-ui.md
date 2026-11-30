@@ -365,7 +365,8 @@ synchronization setting between the canvases.
 
 WorkspaceDocumentContent connects the UI toolbar with SwiftUI ToolbarContent and the
 toolbar modifier. Output state updates labels, images, and enabled state.
-The toolbar has no Apply item or Inspector title. Sidebar and Inspector actions
+The toolbar has no Apply item, Inspector title, or Run Inference item; its trailing
+side holds only the Inspector toggle. Sidebar and Inspector actions
 update the SwiftUI visibility bindings. SwiftUI owns native toolbar presentation.
 
 Editors commit representable values through WorkspaceDocument editing operations. OCR ROI

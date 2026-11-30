@@ -41,7 +41,8 @@ using a transparent background.
 
 The Workspace toolbar and Stream Deck share Stop Output, Start/Pause Output,
 Capture Screenshot(s), and Show Recording in Finder actions. Sidebar and Inspector
-toggles and Run Inference remain toolbar-only editing controls.
+toggles remain toolbar-only editing controls; the Inspector toggle is the only
+item on the trailing side of the toolbar.
 
 After screenshots are saved, LDTX requests notification permission on first use
 and sends one silent macOS notification per capture, with the Landscape Program
@@ -71,6 +72,12 @@ same OCR are ignored while it is running. Results and errors appear in the
 Inspector; successful results also update Dynamic Text variables and use the
 existing recording-package archive when the same recording is still active.
 Save new OCR Visions before running them.
+
+## Manual Scene Detection
+
+Select a Scene Detector Vision and choose **Run** in its **Inference** section.
+Run requires a saved Workspace whose saved Vision has a model and a sized input
+video. The classification result or error appears in the same section.
 
 ## Clock
 

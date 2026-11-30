@@ -58,13 +58,12 @@ public struct WorkspaceDocumentContent: View {
         deviceRegistry: runtime.deviceRegistry, stateService: stateService,
         appletData: runtime.appletData, document: document,
         variableStore: { [weak runtime] in runtime?.windowRuntime.variableStore },
-        runtimeWorkspace: persistedWorkspace, runtimeActions: actions)
+        runtimeWorkspace: persistedWorkspace, runtimeActions: actions,
+        runInference: { [weak runtime] in runtime?.runInference() })
     )
     .environment(\.workspaceReportError, { [weak runtime] in runtime?.reportError($0) })
     .toolbar {
-      WorkspaceToolbar(
-        stateService: stateService, document: document, runtimeWorkspace: persistedWorkspace,
-        runtimeActions: actions, runInference: { [weak runtime] in runtime?.runInference() })
+      WorkspaceToolbar(stateService: stateService, runtimeActions: actions)
     }
     .workspaceErrorAlert(stateService: stateService)
   }
