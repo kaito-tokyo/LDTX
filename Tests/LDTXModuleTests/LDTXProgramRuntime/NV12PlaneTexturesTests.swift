@@ -40,9 +40,27 @@ struct NV12PlaneTexturesUnitTestSuite {
     #expect(textures.luma.iosurface === surface)
     #expect(textures.chroma.iosurfacePlane == 1)
 
+    // Read through the GPU, as the renderer does. Reading an IOSurface texture with getBytes
+    // on the CPU does not see CPU writes on paravirtualized GPUs such as CI runners.
+    let readbackDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .r8Uint, width: 1, height: 1, mipmapped: false)
+    readbackDescriptor.storageMode = .shared
+    let readback = try #require(device.makeTexture(descriptor: readbackDescriptor))
+    let queue = try #require(device.makeCommandQueue())
+    let commandBuffer = try #require(queue.makeCommandBuffer())
+    let blit = try #require(commandBuffer.makeBlitCommandEncoder())
+    blit.copy(
+      from: textures.luma, sourceSlice: 0, sourceLevel: 0,
+      sourceOrigin: MTLOrigin(x: 3, y: 2, z: 0), sourceSize: MTLSize(width: 1, height: 1, depth: 1),
+      to: readback, destinationSlice: 0, destinationLevel: 0,
+      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+    blit.endEncoding()
+    commandBuffer.commit()
+    commandBuffer.waitUntilCompleted()
+    #expect(commandBuffer.status == .completed)
+
     var pixel: UInt8 = 0
-    textures.luma.getBytes(
-      &pixel, bytesPerRow: 1, from: MTLRegionMake2D(3, 2, 1, 1), mipmapLevel: 0)
+    readback.getBytes(&pixel, bytesPerRow: 1, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
     #expect(pixel == 200)
   }
 
