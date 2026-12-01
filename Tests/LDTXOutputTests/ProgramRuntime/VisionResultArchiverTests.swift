@@ -146,6 +146,25 @@ extension OutputTestSuite {
       #expect(
         try !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
     }
+
+    @Test("Archivers share one Core Image context across images")
+    func archiversShareOneContext() throws {
+      let first = VisionResultArchiver()
+      let second = VisionResultArchiver()
+      #expect(first.context === VisionResultArchiver.sharedContext)
+      #expect(second.context === first.context)
+
+      let root = try temporaryDirectory()
+      defer { try? FileManager.default.removeItem(at: root) }
+      for second in 1...3 {
+        let stamp = Date(timeIntervalSince1970: TimeInterval(second))
+        try archive(VisionResultArchiver(currentDate: { stamp }), at: root)
+      }
+      let images = try FileManager.default.contentsOfDirectory(
+        at: root.appendingPathComponent("Visions"), includingPropertiesForKeys: nil
+      ).filter { $0.pathExtension == "jpg" }
+      #expect(images.count == 3)
+    }
   }
 }
 
