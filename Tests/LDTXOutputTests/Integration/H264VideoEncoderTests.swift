@@ -121,8 +121,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertFalse(H264VideoEncoder.isHigh42CodecString("avc1.invalid"))
     }
 
-    @Test("LUB-1061: Encoder accepts canonical full range NV12 input")
-    func testEncoderAcceptsCanonicalFullRangeNV12Input() async throws {
+    @Test("LUB-1061: Encoder accepts video range NV12 input")
+    func testEncoderAcceptsVideoRangeNV12Input() async throws {
       let output = H264EncoderOutput()
       let encoder = try H264VideoEncoder(
         configuration: H264VideoEncoderConfiguration(
@@ -131,7 +131,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let pixelBuffer = try makePixelBuffer(width: 320, height: 180)
       assertEqual(
         CVPixelBufferGetPixelFormatType(pixelBuffer),
-        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
 
       encoder.encode(
         pixelBuffer: pixelBuffer,
@@ -142,8 +142,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertEqual(try output.sampleBuffers().count, 1)
     }
 
-    @Test("LUB-1061: Encoder signals video range for full range NV12 input")
-    func testEncoderSignalsVideoRangeForFullRangeNV12Input() async throws {
+    @Test("LUB-1061: Encoder signals video range")
+    func testEncoderSignalsVideoRange() async throws {
       let output = H264EncoderOutput()
       let encoder = try H264VideoEncoder(
         configuration: H264VideoEncoderConfiguration(
@@ -161,43 +161,22 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertEqual(try spsVideoFullRangeFlag(sampleBuffer), false)
     }
 
-    @Test("LUB-1061: Range converter maps full range NV12 to video range without color change")
-    func testRangeConverterMapsFullRangeToVideoRange() throws {
-      let converter = try NV12VideoRangeConverter(width: 4, height: 2)
-      // Luma 0, 255, 128, 64 per column; chroma (Cb, Cr) pairs (0, 255) and (128, 64).
-      let source = try makePixelBuffer(width: 4, height: 2)
-      CVPixelBufferLockBaseAddress(source, [])
-      for row in 0..<2 {
-        let luma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(source, 0))
-          .advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(source, 0))
-          .assumingMemoryBound(to: UInt8.self)
-        for (column, value) in [UInt8(0), 255, 128, 64].enumerated() { luma[column] = value }
-      }
-      let chroma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(source, 1))
-        .assumingMemoryBound(to: UInt8.self)
-      for (index, value) in [UInt8(0), 255, 128, 64].enumerated() { chroma[index] = value }
-      CVPixelBufferUnlockBaseAddress(source, [])
+    @Test("LUB-1061: Encoder rejects full range NV12 input")
+    func testEncoderRejectsFullRangeNV12Input() async throws {
+      let output = H264EncoderOutput()
+      let encoder = try H264VideoEncoder(
+        configuration: H264VideoEncoderConfiguration(
+          width: 320, height: 180, frameRate: 30, bitRate: 800_000)
+      ) { output.append($0) }
 
-      let converted = try converter.convert(source)
+      encoder.encode(
+        pixelBuffer: try makePixelBuffer(
+          width: 320, height: 180, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+        presentationTime: .zero,
+        duration: CMTime(value: 1, timescale: 30))
+      try await finish(encoder)
 
-      assertEqual(
-        CVPixelBufferGetPixelFormatType(converted),
-        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-      CVPixelBufferLockBaseAddress(converted, .readOnly)
-      defer { CVPixelBufferUnlockBaseAddress(converted, .readOnly) }
-      let luma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(converted, 0))
-        .assumingMemoryBound(to: UInt8.self)
-      let convertedChroma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(converted, 1))
-        .assumingMemoryBound(to: UInt8.self)
-      let lumaValues = (0..<4).map { Int(luma[$0]) }
-      let chromaValues = (0..<4).map { Int(convertedChroma[$0]) }
-      // 16 + v * 219 / 255 and 128 + (v - 128) * 224 / 255, within one code value.
-      for (actual, expected) in zip(lumaValues, [16, 235, 126, 71]) {
-        assertTrue(abs(actual - expected) <= 1, "luma \(lumaValues)")
-      }
-      for (actual, expected) in zip(chromaValues, [16, 240, 128, 72]) {
-        assertTrue(abs(actual - expected) <= 1, "chroma \(chromaValues)")
-      }
+      assertThrowsError(try output.sampleBuffers())
     }
 
     @Test("LUB-1061: H264 configuration validates high42 envelope")
@@ -1156,13 +1135,16 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       return CMTimeMakeFromDictionary((attachment as! CFDictionary))
     }
 
-    private func makePixelBuffer(width: Int, height: Int) throws -> CVPixelBuffer {
+    private func makePixelBuffer(
+      width: Int, height: Int,
+      pixelFormat: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    ) throws -> CVPixelBuffer {
       var pixelBuffer: CVPixelBuffer?
       let status = CVPixelBufferCreate(
         kCFAllocatorDefault,
         width,
         height,
-        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        pixelFormat,
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
         &pixelBuffer
       )

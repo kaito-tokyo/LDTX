@@ -131,7 +131,7 @@ extension OutputTestSuite {
         kCFAllocatorDefault,
         16,
         16,
-        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
         &pixelBuffer)
       #expect(status == kCVReturnSuccess)

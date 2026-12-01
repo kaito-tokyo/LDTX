@@ -132,7 +132,9 @@
           landscapeSize: CGSize(width: 16, height: 9),
           portraitSize: CGSize(width: 9, height: 16))
         var state: UInt32 = 0
+        var videoRange: UInt32 = 0
         encoder.setBytes(&state, length: MemoryLayout.size(ofValue: state), index: 1)
+        encoder.setBytes(&videoRange, length: MemoryLayout.size(ofValue: videoRange), index: 2)
         for rect in [regions.landscape, regions.portrait] where rect.width > 0 && rect.height > 0 {
           var region = SIMD4<UInt32>(
             UInt32(rect.minX), UInt32(rect.minY), UInt32(rect.width), UInt32(rect.height))

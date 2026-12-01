@@ -145,6 +145,7 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
       for (frame, rect) in zip(frames, rects) {
         guard rect.width > 0, rect.height > 0 else { continue }
         var state: UInt32 = frame?.isPreparingRenderResources == true ? 2 : 0
+        var videoRange: UInt32 = 0
         var luma = emptyLuma
         var chroma = emptyChroma
         // The lease keeps each frame's pixel buffer alive until the command completes.
@@ -152,6 +153,9 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
           let planes = try? NV12PlaneTextures(pixelBuffer: frame.pixelBuffer, device: device)
         {
           luma = planes.luma
+          videoRange =
+            CVPixelBufferGetPixelFormatType(frame.pixelBuffer)
+              == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 1 : 0
           if configuration.prefersColor {
             chroma = planes.chroma
             state = 1
@@ -165,6 +169,7 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
         encoder.setTexture(chroma, index: 1)
         encoder.setBytes(&region, length: MemoryLayout.size(ofValue: region), index: 0)
         encoder.setBytes(&state, length: MemoryLayout.size(ofValue: state), index: 1)
+        encoder.setBytes(&videoRange, length: MemoryLayout.size(ofValue: videoRange), index: 2)
         encoder.dispatchThreads(
           MTLSize(width: Int(rect.width), height: Int(rect.height), depth: 1),
           threadsPerThreadgroup: MTLSize(

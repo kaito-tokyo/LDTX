@@ -7,7 +7,7 @@ Feature: encode decodable timed media
 
   @LUB-1061.1 @Integration
   Scenario: Encode supported H264 without frame reordering
-    Given valid full-range NV12 frames with known presentation timestamps
+    Given valid video-range NV12 frames with known presentation timestamps
     When the encoder emits and finishes H264 samples
     Then samples preserve presentation time, use the supported profile, signal video range, and honor requested and periodic keyframes
 

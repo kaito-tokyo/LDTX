@@ -133,7 +133,7 @@ extension OutputTestSuite {
       var pixelBuffer: CVPixelBuffer?
       let status = CVPixelBufferCreate(
         kCFAllocatorDefault, width, height,
-        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
         &pixelBuffer)
       #expect(status == kCVReturnSuccess)

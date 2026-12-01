@@ -16,7 +16,7 @@ import simd
 /// Y′CbCr, blended with fixed-function source-over blending, and one compute pass then packs the
 /// canvas into the NV12 output. Pixels are therefore quantized once per frame instead of once per
 /// layer. The output range follows the output buffer: `420f` is written full range and `420v`
-/// video range. See `docs/compositor-rendering-plan.md`.
+/// video range, and the buffer is tagged BT.709. See `docs/compositor-rendering-plan.md`.
 // @unchecked Sendable: `lock` serializes every render, because all renders share `canvas`. The
 // other members are immutable `let`s; the Metal objects are thread-safe and
 // `outputCanvasResourceManager` locks its pixel-buffer pools.
@@ -217,6 +217,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       )
       throw VideoCompositorError.invalidConfiguration
     }
+    // Consumers such as Core Image and VideoToolbox read the color space from these tags.
+    CVBufferSetAttachments(outputPixelBuffer, Self.bt709Attachments, .shouldPropagate)
     let output: NV12PlaneTextures
     do {
       output = try NV12PlaneTextures(
@@ -460,6 +462,14 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     let rgb = simd_clamp(SIMD3<Float>(rgba.x, rgba.y, rgba.z), .zero, .one)
     let y = rgb.x * 0.2126 + rgb.y * 0.7152 + rgb.z * 0.0722
     return SIMD4<Float>(y, (rgb.z - y) / 1.8556, (rgb.x - y) / 1.5748, alpha)
+  }
+
+  private static var bt709Attachments: CFDictionary {
+    [
+      kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+      kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+      kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+    ] as CFDictionary
   }
 
   private static func isSupportedOutputFormat(_ format: OSType) -> Bool {
