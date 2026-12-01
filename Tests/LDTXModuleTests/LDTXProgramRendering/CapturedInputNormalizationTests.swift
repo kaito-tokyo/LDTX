@@ -28,176 +28,130 @@ import Testing
     #expect(output.sequenceNumber == frame.sequenceNumber)
   }
 
-  @Test("LUB-1053: Smpte240 m changes the transfer curve rather than only retagging")
-  func smpte240MChangesTheTransferCurveRatherThanOnlyRetagging() throws {
-    let fixture = try Fixture()
-    for (value, expected) in [(8, 9), (16, 18), (32, 34), (128, 129), (192, 193)] {
-      let input = try fixture.bgra(
-        [value, value, value], transfer: kCVImageBufferTransferFunction_SMPTE_240M_1995)
-      let frame = fixture.frame(input)
-      let output = try fixture.normalizer.normalize(frame)
-      #expect(abs(try fixture.values(output.pixelBuffer)[0] - expected) <= 1)
-      #expect(output.sourcePresentationTime == frame.sourcePresentationTime)
-      #expect(output.captureSessionID == frame.captureSessionID)
-      #expect(output.sequenceNumber == frame.sequenceNumber)
-      #expect(
-        CFEqual(
-          CVBufferCopyAttachment(input, kCVImageBufferTransferFunctionKey, nil),
-          kCVImageBufferTransferFunction_SMPTE_240M_1995))
-      #expect(
-        CFEqual(
-          CVBufferCopyAttachment(output.pixelBuffer, kCVImageBufferTransferFunctionKey, nil),
-          kCVImageBufferTransferFunction_ITU_R_709_2))
-    }
-  }
-
-  @Test("LUB-1053: S RGB mid gray is converted to709 code values")
-  func sRGBMidGrayIsConvertedTo709CodeValues() throws {
-    let fixture = try Fixture()
-    let input = try fixture.bgra([128, 128, 128], transfer: kCVImageBufferTransferFunction_sRGB)
-    let output = try fixture.normalizer.normalize(fixture.frame(input))
-    let values = try fixture.values(output.pixelBuffer)
-    #expect(abs(values[0] - 117) <= 1)
-    #expect(values[1] == 128 && values[2] == 128)
-  }
-
-  @Test("LUB-1053: Bt601 matrix and range are converted numerically", arguments: [false, true])
-  func bt601MatrixAndRangeAreConvertedNumerically(video: Bool)
-    throws
-  {
-    let fixture = try Fixture()
-    // The 601 encoding of red is not the 709 encoding of red.
-    let input = try fixture.nv12(video: video, values: video ? [81, 90, 240] : [76, 85, 255])
-    CVBufferSetAttachment(
-      input, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
-    let output = try fixture.normalizer.normalize(fixture.frame(input))
-    let result = try fixture.values(output.pixelBuffer)
-    for (actual, expected) in zip(result, [54, 98, 255]) { #expect(abs(actual - expected) <= 2) }
-    #expect(
-      CFEqual(
-        CVBufferCopyAttachment(output.pixelBuffer, kCVImageBufferYCbCrMatrixKey, nil),
-        kCVImageBufferYCbCrMatrix_ITU_R_709_2))
-  }
-
-  @Test(
-    "LUB-1053: Wide gamut pixels match independent color sync reference",
-    arguments: [
-      kCVImageBufferColorPrimaries_P3_D65 as String,
-      kCVImageBufferColorPrimaries_ITU_R_2020 as String,
-      kCVImageBufferColorPrimaries_SMPTE_C as String,
-      kCVImageBufferColorPrimaries_EBU_3213 as String,
-      kCVImageBufferColorPrimaries_DCI_P3 as String,
-    ])
-  func wideGamutPixelsMatchIndependentColorSyncReference(primaries: String) throws {
-    let fixture = try Fixture()
-    let transfer =
-      primaries == kCVImageBufferColorPrimaries_DCI_P3 as String
-      ? kCVImageBufferTransferFunction_SMPTE_ST_428_1
-      : primaries == kCVImageBufferColorPrimaries_P3_D65 as String
-        ? kCVImageBufferTransferFunction_sRGB : kCVImageBufferTransferFunction_ITU_R_2020
-    let input = try fixture.bgra(
-      [179, 77, 51], primaries: primaries as CFString, transfer: transfer)
-    let tags = CVBufferCopyAttachments(input, .shouldPropagate)!
-    let sourceSpace = try #require(
-      CVImageBufferCreateColorSpaceFromAttachments(tags)?.takeRetainedValue())
-    let sourceColor = try #require(
-      CGColor(colorSpace: sourceSpace, components: [179.0 / 255, 77.0 / 255, 51.0 / 255, 1]))
-    let reference = try #require(
-      sourceColor.converted(
-        to: CGColorSpace(name: CGColorSpace.coreMedia709)!, intent: .relativeColorimetric,
-        options: nil)?.components)
-    let y =
-      Double(reference[0]) * 0.2126 + Double(reference[1]) * 0.7152 + Double(reference[2]) * 0.0722
-    let expected = [
-      y, 0.5 + (Double(reference[2]) - y) / 1.8556, 0.5 + (Double(reference[0]) - y) / 1.5748,
-    ].map { Int((min(max($0, 0), 1) * 255).rounded()) }
-    let output = try fixture.normalizer.normalize(fixture.frame(input))
-    for (actual, reference) in zip(try fixture.values(output.pixelBuffer), expected) {
-      #expect(abs(actual - reference) <= 2)
-    }
-    #expect(
-      CFEqual(
-        CVBufferCopyAttachment(output.pixelBuffer, kCVImageBufferColorPrimariesKey, nil),
-        kCVImageBufferColorPrimaries_ITU_R_709_2))
-  }
-
-  @Test(
-    "LUB-1053: HDR uses explicit SDR shoulder and preserves highlight differences",
-    arguments: [false, true]) func hdrUsesExplicitSDRShoulderAndPreservesHighlightDifferences(
-      pq: Bool
-    ) throws
-  {
-    let fixture = try Fixture()
-    let expected = pq ? [28, 105, 191, 238, 255] : [43, 94, 181, 241, 255]
-    var outputs: [Int] = []
-    for (value, reference) in zip([64, 128, 192, 240, 255], expected) {
-      let input = try fixture.bgra(
-        [value, value, value], primaries: kCVImageBufferColorPrimaries_ITU_R_2020,
-        transfer: pq
-          ? kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ
-          : kCVImageBufferTransferFunction_ITU_R_2100_HLG,
-        matrix: kCVImageBufferYCbCrMatrix_ITU_R_2020)
-      let output = try fixture.normalizer.normalize(fixture.frame(input))
-      let result = try fixture.values(output.pixelBuffer)
-      #expect(abs(result[0] - reference) <= 3)
-      #expect(abs(result[1] - 128) <= 1 && abs(result[2] - 128) <= 1)
-      outputs.append(result[0])
-    }
-    #expect(zip(outputs, outputs.dropFirst()).allSatisfy { $0 < $1 })
-    #expect(outputs[2] < 250 && outputs[3] < 250)
-  }
-
-  @Test("LUB-1053: Ten bit hdrnv12 is decoded before tone mapping", arguments: [false, true])
-  func tenBitHDRNV12IsDecodedBeforeToneMapping(full: Bool) throws {
-    let fixture = try Fixture()
-    let format =
-      full
-      ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-      : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-    let input = try fixture.buffer(format)
-    CVPixelBufferLockBaseAddress(input, [])
-    for plane in 0..<2 {
-      let address = try #require(CVPixelBufferGetBaseAddressOfPlane(input, plane))
-        .assumingMemoryBound(to: UInt16.self)
-      let stride = CVPixelBufferGetBytesPerRowOfPlane(input, plane) / 2
-      let code =
-        plane == 0
-        ? (full ? Int((128.0 / 255 * 1023).rounded()) : 64 + Int((128.0 / 255 * 876).rounded()))
-        : 512
-      for y in 0..<CVPixelBufferGetHeightOfPlane(input, plane) {
-        for x in 0..<4 { address[y * stride + x] = UInt16(code << 6) }
-      }
-    }
-    CVPixelBufferUnlockBaseAddress(input, [])
-    fixture.attach(
-      input, primaries: kCVImageBufferColorPrimaries_ITU_R_2020,
-      transfer: kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
-      matrix: kCVImageBufferYCbCrMatrix_ITU_R_2020)
-    let output = try fixture.normalizer.normalize(fixture.frame(input))
-    #expect(abs(try fixture.values(output.pixelBuffer)[0] - 105) <= 3)
-  }
-
-  @Test("LUB-1053: Cached converted frames are immutable while consumers retain them")
-  func cachedConvertedFramesAreImmutableWhileConsumersRetainThem() throws {
+  @Test("LUB-1053: Accepted frames are cached and passed through unchanged")
+  func acceptedFramesAreCachedAndPassedThroughUnchanged() throws {
     let fixture = try Fixture()
     let pipeline = VideoInputPreprocessingPipeline(device: fixture.device)
     pipeline.synchronize(specifications: [
       "camera": .init(cameraID: "camera", captureSessionID: UUID(), mode: .passthrough)
     ])
-    let firstFrame = fixture.frame(try fixture.bgra([255, 0, 0]))
+    let input = try fixture.nv12(video: false, values: [54, 98, 255])
+    let firstFrame = fixture.frame(input)
     guard case .ready(let first) = pipeline.process(firstFrame, forInputKey: "camera"),
       case .ready(let repeated) = pipeline.process(firstFrame, forInputKey: "camera")
     else {
-      Issue.record("Normalization failed")
+      Issue.record("Validation failed")
       return
     }
-    #expect(first.frame.pixelBuffer === repeated.frame.pixelBuffer)
-    let before = try fixture.values(first.frame.pixelBuffer)
-    for value in [32, 64, 128, 192] {
-      let next = fixture.frame(try fixture.bgra([value, value, value]), sequence: UInt64(value))
-      _ = pipeline.process(next, forInputKey: "camera")
+    #expect(first.frame.pixelBuffer === input)
+    #expect(repeated.frame.pixelBuffer === input)
+  }
+
+  @Test("LUB-1053: SMPTE 240M transfer is accepted as BT.709 without conversion")
+  func smpte240MTransferIsAcceptedAsBT709WithoutConversion() throws {
+    let fixture = try Fixture()
+    let input = try fixture.nv12(video: true, values: [81, 90, 240])
+    CVBufferSetAttachment(
+      input, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_240M_1995,
+      .shouldPropagate)
+    #expect(try fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
+    #expect(
+      CFEqual(
+        CVBufferCopyAttachment(input, kCVImageBufferTransferFunctionKey, nil),
+        kCVImageBufferTransferFunction_SMPTE_240M_1995))
+  }
+
+  @Test("LUB-1053: Untagged NV12 is accepted as BT.709", arguments: [false, true])
+  func untaggedNV12IsAcceptedAsBT709(video: Bool) throws {
+    let fixture = try Fixture()
+    let input = try fixture.nv12(video: video, values: [81, 90, 240])
+    CVBufferRemoveAllAttachments(input)
+    let frame = fixture.frame(input)
+    #expect(try fixture.normalizer.normalize(frame).pixelBuffer === input)
+    #expect(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
+  }
+
+  @Test(
+    "LUB-1053: Non-BT.709 declarations make the input unavailable",
+    arguments: [
+      (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4),
+      (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_SMPTE_240M_1995),
+      (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_P3_D65),
+      (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020),
+      (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ),
+      (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG),
+      (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB),
+    ].map { ($0.0 as String, $0.1 as String) })
+  func nonBT709DeclarationsMakeTheInputUnavailable(key: String, value: String) throws {
+    let fixture = try Fixture()
+    let input = try fixture.nv12(video: true, values: [81, 90, 240])
+    CVBufferSetAttachment(input, key as CFString, value as CFString, .shouldPropagate)
+    #expect(throws: CapturedInputNormalizer.Failure.self) {
+      try fixture.normalizer.normalize(fixture.frame(input))
     }
-    #expect(try fixture.values(first.frame.pixelBuffer) == before)
+  }
+
+  @Test("LUB-1053: Color space synthesized from accepted tags is accepted")
+  func colorSpaceSynthesizedFromAcceptedTagsIsAccepted() throws {
+    let fixture = try Fixture()
+    let input = try fixture.nv12(video: true, values: [81, 90, 240])
+    CVBufferSetAttachment(
+      input, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_240M_1995,
+      .shouldPropagate)
+    let tags = try #require(CVBufferCopyAttachments(input, .shouldPropagate))
+    let space = try #require(CVImageBufferCreateColorSpaceFromAttachments(tags)).takeRetainedValue()
+    CVBufferSetAttachment(input, kCVImageBufferCGColorSpaceKey, space, .shouldPropagate)
+    #expect(try fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
+  }
+
+  @Test("LUB-1053: Color profiles make the input unavailable")
+  func colorProfilesMakeTheInputUnavailable() throws {
+    let fixture = try Fixture()
+    let space = try #require(CGColorSpace(name: CGColorSpace.itur_709))
+    let profile = try #require(space.copyICCData())
+    for (key, value) in [
+      (kCVImageBufferICCProfileKey, profile as CFTypeRef),
+      (kCVImageBufferCGColorSpaceKey, space as CFTypeRef),
+    ] {
+      let input = try fixture.nv12(video: true, values: [81, 90, 240])
+      CVBufferSetAttachment(input, key, value, .shouldPropagate)
+      #expect(throws: CapturedInputNormalizer.Failure.self) {
+        try fixture.normalizer.normalize(fixture.frame(input))
+      }
+    }
+  }
+
+  @Test(
+    "LUB-1053: Layouts other than 8-bit NV12 make the input unavailable",
+    arguments: [
+      kCVPixelFormatType_32BGRA, kCVPixelFormatType_422YpCbCr8,
+      kCVPixelFormatType_422YpCbCr8_yuvs, kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+      kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
+    ])
+  func layoutsOtherThan8BitNV12MakeTheInputUnavailable(format: OSType) throws {
+    let fixture = try Fixture()
+    let input = try fixture.buffer(format)
+    #expect(throws: CapturedInputNormalizer.Failure.self) {
+      try fixture.normalizer.normalize(fixture.frame(input))
+    }
+  }
+
+  @Test("LUB-1053: CLI resize keeps format, range and values", arguments: [false, true])
+  func cliResizeKeepsFormatRangeAndValues(video: Bool) throws {
+    let fixture = try Fixture()
+    let input = try fixture.nv12(video: video, values: [81, 90, 240])
+    CVBufferRemoveAllAttachments(input)
+    let output = try fixture.normalizer.normalize(pixelBuffer: input, width: 8, height: 2)
+    #expect(output !== input)
+    #expect(CVPixelBufferGetWidth(output) == 8 && CVPixelBufferGetHeight(output) == 2)
+    #expect(CVPixelBufferGetPixelFormatType(output) == CVPixelBufferGetPixelFormatType(input))
+    let actual = try fixture.values(output)
+    #expect(actual == [81, 90, 240], "\(actual)")
+    #expect(
+      CFEqual(
+        CVBufferCopyAttachment(output, kCVImageBufferYCbCrMatrixKey, nil),
+        kCVImageBufferYCbCrMatrix_ITU_R_709_2))
+    #expect(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
   }
 
   @Test("LUB-1053: Unknown input does not stop other camera or overlay frames and can recover")
@@ -264,13 +218,13 @@ import Testing
     }
   }
 
-  @Test("LUB-1053: BGRA runs through real background removal preprocessor")
-  func bgraRunsThroughRealBackgroundRemovalPreprocessor() async throws {
+  @Test("LUB-1053: NV12 runs through real background removal preprocessor")
+  func nv12RunsThroughRealBackgroundRemovalPreprocessor() async throws {
     let fixture = try Fixture()
     let pipeline = VideoInputPreprocessingPipeline(
       device: fixture.device,
       backgroundRemovalPreprocessorFactory: { BackgroundRemovalVideoInputPreprocessor(device: $0) })
-    let frame = fixture.frame(try fixture.bgra([128, 90, 64]))
+    let frame = fixture.frame(try fixture.nv12(video: true, values: [128, 90, 64]))
     pipeline.synchronize(specifications: [
       "camera": .init(
         cameraID: "camera", captureSessionID: frame.captureSessionID, mode: .backgroundRemoval)
@@ -279,116 +233,17 @@ import Testing
       switch pipeline.process(frame, forInputKey: "camera") {
       case .ready(let prepared):
         #expect(CVPixelBufferGetPlaneCount(prepared.frame.pixelBuffer) == 2)
-        #expect(prepared.frame.pixelBuffer !== frame.pixelBuffer)
+        #expect(prepared.frame.pixelBuffer === frame.pixelBuffer)
         #expect(prepared.alphaTexture != nil)
         #expect(prepared.frame.sourcePresentationTime == frame.sourcePresentationTime)
         return
       case .preparing: try await Task.sleep(for: .milliseconds(20))
       case .unavailable:
-        Issue.record("Real background removal rejected normalized BGRA")
+        Issue.record("Real background removal rejected NV12")
         return
       }
     }
     Issue.record("Real background-removal model did not become ready within 20 seconds")
-  }
-
-  @Test("LUB-1053: Converted YUV range override changes decode without retagging capture")
-  func convertedYUVRangeOverrideChangesDecodeWithoutRetaggingCapture() throws {
-    let fixture = try Fixture()
-    let video = try fixture.nv12(video: true, values: [81, 90, 240])
-    let full = try fixture.nv12(video: false, values: [81, 90, 240])
-    for buffer in [video, full] {
-      CVBufferSetAttachment(
-        buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4,
-        .shouldPropagate)
-    }
-    let overridden = try fixture.normalizer.normalize(
-      fixture.frame(video), rangeOverride: .fullRange)
-    let reference = try fixture.normalizer.normalize(fixture.frame(full))
-    for (actual, expected) in zip(
-      try fixture.values(overridden.pixelBuffer), try fixture.values(reference.pixelBuffer))
-    {
-      #expect(abs(actual - expected) <= 1)
-    }
-    #expect(
-      CVPixelBufferGetPixelFormatType(video) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-    #expect(
-      CFEqual(
-        CVBufferCopyAttachment(video, kCVImageBufferYCbCrMatrixKey, nil),
-        kCVImageBufferYCbCrMatrix_ITU_R_601_4))
-  }
-
-  @Test(
-    "LUB-1053: Missing YUV matrix default uses private copy and preserves full range",
-    arguments: [false, true]) func missingYUVMatrixDefaultUsesPrivateCopyAndPreservesFullRange(
-      iosurface: Bool
-    ) throws
-  {
-    let fixture = try Fixture()
-    let tagged = try fixture.nv12(video: false, values: [100, 150, 200])
-    let missing = try fixture.nv12(video: false, values: [100, 150, 200], iosurface: iosurface)
-    for buffer in [tagged, missing] {
-      CVBufferSetAttachment(
-        buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB,
-        .shouldPropagate)
-    }
-    CVBufferRemoveAttachment(missing, kCVImageBufferYCbCrMatrixKey)
-    let actual = try fixture.normalizer.normalize(fixture.frame(missing))
-    let reference = try fixture.normalizer.normalize(fixture.frame(tagged))
-    #expect(try fixture.values(actual.pixelBuffer) == fixture.values(reference.pixelBuffer))
-    #expect(CVBufferCopyAttachment(missing, kCVImageBufferYCbCrMatrixKey, nil) == nil)
-    #expect(
-      CVPixelBufferGetPixelFormatType(missing) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-  }
-
-  @Test("LUB-1053: Explicit gamma is converted and malformed gamma is unavailable")
-  func explicitGammaIsConvertedAndMalformedGammaIsUnavailable() throws {
-    let fixture = try Fixture()
-    let input = try fixture.bgra([128, 128, 128], iosurface: false)
-    CVBufferRemoveAttachment(input, kCVImageBufferTransferFunctionKey)
-    CVBufferSetAttachment(input, kCVImageBufferGammaLevelKey, 2.2 as CFNumber, .shouldPropagate)
-    let output = try fixture.normalizer.normalize(fixture.frame(input))
-    // Independent gamma 2.2 inverse followed by the BT.709 OETF gives 116.4.
-    // ColorSync's profile approximation and 8-bit quantization may differ by two codes.
-    let linear = pow(128.0 / 255, 2.2)
-    let expected = (1.099 * pow(linear, 0.45) - 0.099) * 255
-    #expect(abs(Double(try fixture.values(output.pixelBuffer)[0]) - expected) <= 2)
-    CVBufferSetAttachment(input, kCVImageBufferGammaLevelKey, (-1.0) as CFNumber, .shouldPropagate)
-    #expect(throws: CapturedInputNormalizer.Failure.self) {
-      try fixture.normalizer.normalize(fixture.frame(input))
-    }
-  }
-
-  @Test("LUB-1053: Renderer does not apply range override twice after BGRA conversion")
-  func rendererDoesNotApplyRangeOverrideTwiceAfterBGRAConversion() async throws {
-    let fixture = try Fixture()
-    let camera = ManualCameraCaptureService()
-    let workspace = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { camera })
-    await withCheckedContinuation { continuation in
-      workspace.synchronizePhysicalInputCaptures(
-        videoCameraIDs: ["camera"], audioDeviceIDs: [], availableCameraIDs: ["camera"],
-        canvasWidth: 4, canvasHeight: 4, frameRate: 30,
-        completionHandler: { _ in continuation.resume() })
-    }
-    let source = try fixture.bgra([255, 0, 0])
-    #expect(camera.emit(try makeSample(source), kind: .video))
-    let step = CompositeProgramStep(
-      id: "camera", component: .inputCameraDevice(InputDeviceComponent()))
-    let composite = CompositeProgramDefinition(steps: [step])
-    let key = composite.inputCameraDeviceMappingKey(for: step)
-    let configuration = ProgramRuntimeConfiguration(
-      composite: composite, audioChannels: [], canvasWidth: 4, canvasHeight: 4, outputWidth: 4,
-      outputHeight: 4, frameRate: 30, timeSeconds: 0, videoPTSMasterCameraID: "camera",
-      cameraIDsByInputKey: [key: "camera"], cameraInputColorOverrides: [key: .videoRange],
-      backgroundRemovalInputKeys: [])
-    let renderer = ActiveProgramRenderer(captureSessionCoordinator: workspace)
-    renderer.beginSession(1)
-    let rendered = try renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
-    let expected = try fixture.normalizer.normalize(fixture.frame(source))
-    #expect(try fixture.values(rendered.pixelBuffer) == fixture.values(expected.pixelBuffer))
-    renderer.endSession(1)
-    await withCheckedContinuation { continuation in workspace.stopAndReset { continuation.resume() }
-    }
   }
 
   @Test("LUB-1053: Transient background preparation still marks preview preparing")
@@ -458,27 +313,6 @@ import Testing
           kCVImageBufferColorPrimariesKey: primaries, kCVImageBufferTransferFunctionKey: transfer,
           kCVImageBufferYCbCrMatrixKey: matrix,
         ] as CFDictionary, .shouldPropagate)
-    }
-    func bgra(
-      _ rgb: [Int], primaries: CFString = kCVImageBufferColorPrimaries_ITU_R_709_2,
-      transfer: CFString = kCVImageBufferTransferFunction_sRGB,
-      matrix: CFString = kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-      iosurface: Bool = true
-    ) throws -> CVPixelBuffer {
-      let buffer = try buffer(kCVPixelFormatType_32BGRA, iosurface: iosurface)
-      CVPixelBufferLockBaseAddress(buffer, [])
-      let ptr = try #require(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(
-        to: UInt8.self)
-      for y in 0..<4 {
-        for x in 0..<4 {
-          for (channel, value) in [rgb[2], rgb[1], rgb[0], 255].enumerated() {
-            ptr[y * CVPixelBufferGetBytesPerRow(buffer) + x * 4 + channel] = UInt8(value)
-          }
-        }
-      }
-      CVPixelBufferUnlockBaseAddress(buffer, [])
-      attach(buffer, primaries: primaries, transfer: transfer, matrix: matrix)
-      return buffer
     }
     func nv12(video: Bool, values: [Int], iosurface: Bool = true) throws -> CVPixelBuffer {
       let buffer = try buffer(

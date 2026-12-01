@@ -10,24 +10,23 @@ import Testing
 
 @Suite(.tags(.hard)) struct ProgramRenderCameraFrameStoreIntegrationTestSuite {
   @Test(
-    "LUB-1053: Negotiated1080p is converted to requested720p",
+    "LUB-1053: Negotiated1080p is scaled to requested720p in its own range",
     arguments: [
       kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_32BGRA,
+      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     ])
-  func negotiated1080pIsConvertedToRequested720p(format: OSType) throws {
+  func negotiated1080pIsScaledToRequested720pInItsOwnRange(format: OSType) throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let store = ProgramRenderCameraFrameStore(width: 1280, height: 720, device: device)
     let input = try buffer(width: 1920, height: 1080, format: format)
-    fill(input, luma: format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 16 : 0)
+    let black: UInt8 = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 16 : 0
+    fill(input, luma: black)
     store.copyAndYield(input)
     let frame = try #require(try store.wait(timeout: 1))
     #expect(CVPixelBufferGetWidth(frame.pixelBuffer) == 1280)
     #expect(CVPixelBufferGetHeight(frame.pixelBuffer) == 720)
-    #expect(
-      CVPixelBufferGetPixelFormatType(frame.pixelBuffer)
-        == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-    #expect(abs(Int(firstLuma(frame.pixelBuffer))) <= 1)
+    #expect(CVPixelBufferGetPixelFormatType(frame.pixelBuffer) == format)
+    #expect(abs(Int(firstLuma(frame.pixelBuffer)) - Int(black)) <= 1)
     #expect(frame.pixelBuffer !== input)
     #expect(
       CFEqual(
@@ -35,26 +34,20 @@ import Testing
         kCVImageBufferTransferFunction_ITU_R_709_2))
   }
 
-  @Test("LUB-1053: Conversion preserves601 color and retained frames")
-  func conversionPreserves601ColorAndRetainedFrames() throws {
+  @Test("LUB-1053: Owned frames survive later captures")
+  func ownedFramesSurviveLaterCaptures() throws {
     let store = ProgramRenderCameraFrameStore(
       width: 8, height: 12, device: try #require(MTLCreateSystemDefaultDevice()))
     let input = try buffer(
       width: 16, height: 8, format: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
     fill(input, luma: 81, cb: 90, cr: 240)
-    CVBufferSetAttachment(
-      input, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
     store.copyAndYield(input)
     let first = try #require(try store.wait(timeout: 1))
     let retainedPixels = lumaBytes(first.pixelBuffer)
     for (x, y) in [(0, 0), (7, 0), (0, 11), (7, 11), (4, 6)] {
       let value = Int(firstLuma(first.pixelBuffer, x: x, y: y))
-      #expect(abs(value - 54) <= 2, "601→709 scaled luma at (\(x), \(y)) = \(value)")
+      #expect(abs(value - 81) <= 1, "scaled luma at (\(x), \(y)) = \(value)")
     }
-    #expect(
-      CFEqual(
-        CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil),
-        kCVImageBufferYCbCrMatrix_ITU_R_601_4))
     // More frames than the old three-buffer ring must not overwrite a lease.
     fill(input, luma: 16)
     for _ in 0..<5 { store.copyAndYield(input) }
@@ -62,7 +55,7 @@ import Testing
     #expect(first.serial < next.serial)
     // Lifetime is an exact byte comparison, independent of the color expectation.
     #expect(lumaBytes(first.pixelBuffer) == retainedPixels)
-    #expect(firstLuma(next.pixelBuffer) <= 1)
+    #expect(abs(Int(firstLuma(next.pixelBuffer)) - 16) <= 1)
   }
 
   @Test("LUB-1053: Scaling uses the whole input instead of cropping to canvas")
@@ -80,24 +73,25 @@ import Testing
     CVPixelBufferUnlockBaseAddress(input, [])
     store.copyAndYield(input)
     let output = try #require(try store.wait(timeout: 1)).pixelBuffer
-    #expect(firstLuma(output, x: 1, y: 10) <= 1)
-    #expect(firstLuma(output, x: 6, y: 10) >= 254)
+    #expect(firstLuma(output, x: 1, y: 10) <= 17)
+    #expect(firstLuma(output, x: 6, y: 10) >= 234)
   }
 
-  @Test("LUB-1053: Conversion failure is reported and next valid frame recovers")
-  func conversionFailureIsReportedAndNextValidFrameRecovers() throws {
+  @Test("LUB-1053: Rejected input is reported and next valid frame recovers")
+  func rejectedInputIsReportedAndNextValidFrameRecovers() throws {
     let store = ProgramRenderCameraFrameStore(
       width: 8, height: 8, device: try #require(MTLCreateSystemDefaultDevice()))
+    let bgra = try buffer(width: 16, height: 16, format: kCVPixelFormatType_32BGRA)
+    store.copyAndYield(bgra)
+    #expect(throws: (any Error).self) { try store.wait(timeout: 1) }
     let input = try buffer(
-      width: 16, height: 16, format: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-      iosurface: false)
+      width: 16, height: 16, format: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
     fill(input, luma: 0)
     CVBufferSetAttachment(
-      input, kCVImageBufferTransferFunctionKey, "unknown-transfer" as CFString, .shouldPropagate)
-    #expect(CVBufferCopyAttachment(input, kCVImageBufferTransferFunctionKey, nil) != nil)
+      input, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
     store.copyAndYield(input)
     #expect(throws: (any Error).self) { try store.wait(timeout: 1) }
-    CVBufferRemoveAttachment(input, kCVImageBufferTransferFunctionKey)
+    CVBufferRemoveAttachment(input, kCVImageBufferYCbCrMatrixKey)
     store.copyAndYield(input)
     #expect(try store.wait(timeout: 1) != nil)
   }

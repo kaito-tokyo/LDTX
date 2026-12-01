@@ -342,7 +342,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
         let pixelFormat = Self.preferredVideoPixelFormat(
           from: output.availableVideoPixelFormatTypes)
       else {
-        throw CaptureSessionManagerError.unsupportedVideoPixelFormat("420v, 420f, BGRA")
+        throw CaptureSessionManagerError.unsupportedVideoPixelFormat("420v, 420f")
       }
       output.videoSettings = [
         kCVPixelBufferPixelFormatTypeKey as String: pixelFormat
@@ -583,7 +583,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
   static func preferredVideoPixelFormat(from available: [OSType]) -> OSType? {
     [
       kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_32BGRA,
+      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     ]
     .first(where: { available.contains($0) })
   }

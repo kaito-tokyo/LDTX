@@ -2,53 +2,51 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import CoreGraphics
-import CoreImage
-import CoreImage.CIFilterBuiltins
 import CoreVideo
 import Foundation
 import LDTXInternalProtocols
 import LDTXVideoComposition
 import LDTXVideoRendering
 import Metal
+import MetalPerformanceShaders
 
-/// Serialized by the Program renderer. Converts captured inputs before either
-/// background removal or composition; capture buffers are never retagged in place.
+/// Serialized by the Program renderer. Admits only 8-bit NV12 (420v/420f) in BT.709 before
+/// background removal or composition; every other layout or color declaration makes that input
+/// unavailable. Accepted capture buffers are passed through unchanged, so the renderer applies any
+/// range override itself. Capture buffers are never retagged in place.
 @_spi(CaptureConversion) public final class CapturedInputNormalizer {
   enum Failure: Error, LocalizedError {
     case unsupportedFormat(OSType)
     case unsupportedMetadata(String)
-    case unavailableColorSpace
-    case unavailableFilter
     case inputCopyFailed
 
     var errorDescription: String? {
       switch self {
       case .unsupportedFormat(let value): "Unsupported captured pixel format: \(value)."
       case .unsupportedMetadata(let key): "Unsupported captured color metadata: \(key)."
-      case .unavailableColorSpace: "Core Video could not resolve the captured color space."
-      case .unavailableFilter: "Core Image could not create the captured color conversion."
-      case .inputCopyFailed: "Could not prepare the captured buffer for color conversion."
+      case .inputCopyFailed: "Could not prepare the captured buffer at the requested size."
       }
     }
   }
 
   private let device: MTLDevice
-  private lazy var context: CIContext = makeContext()
   private let buffers = OutputCanvasResourceManager(minimumBufferCount: 2)
-  private let decodingBuffers = OutputCanvasResourceManager(minimumBufferCount: 2)
-  private lazy var copyQueue = device.makeCommandQueue()
-  private let outputColorSpace = CGColorSpace(name: CGColorSpace.coreMedia709)!
-  private let canonical: [CFString: CFString] = [
-    kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
-    kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
-    kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-  ]
+  /// The last attached color space found equal to the one synthesized from its tags. Capture
+  /// sessions attach the same space object to every frame, so synthesis runs once per change.
+  private var acceptedSpace: (space: CFTypeRef, tags: [CFString: CFTypeRef])?
+  private lazy var scaleQueue = device.makeCommandQueue()
+  private static var bt709: [CFString: CFString] {
+    [
+      kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+      kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+      kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+    ]
+  }
 
   public init(device: MTLDevice) { self.device = device }
 
-  /// CLI capture must own its pixels independently of the capture callback and
-  /// render at its requested canvas size. Uses the same color/HDR policy as preview.
+  /// CLI capture must own its pixels independently of the capture callback and render at its
+  /// requested canvas size. Applies the same input validation as the Program renderer.
   public func normalize(pixelBuffer: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer
   {
     try normalize(
@@ -59,304 +57,104 @@ import Metal
     ).pixelBuffer
   }
 
-  private func makeContext() -> CIContext {
-    CIContext(
-      mtlDevice: device,
-      options: [
-        .workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!,
-        .workingFormat: CIFormat.RGBAh,
-        .cacheIntermediates: false,
-      ])
-  }
-
+  /// Returns `frame` itself when no size is requested. `rangeOverride` is accepted for call-site
+  /// compatibility only: the compositor applies it to the unchanged capture buffer.
   func normalize(
     _ frame: CapturedVideoFrame, rangeOverride: CameraInputColorRangeOverride = .unspecified,
     outputSize: CGSize? = nil
   ) throws -> CapturedVideoFrame {
-    let source = frame.pixelBuffer
-    let format = CVPixelBufferGetPixelFormatType(source)
-    let isNV12 =
-      format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-      || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-    guard
-      isNV12 || format == kCVPixelFormatType_32BGRA
-        || format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-        || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-    else {
-      throw Failure.unsupportedFormat(format)
-    }
-    let tags = try colorMetadata(source, isRGB: format == kCVPixelFormatType_32BGRA)
-    let hasProfile =
-      tags[kCVImageBufferICCProfileKey] != nil || tags[kCVImageBufferCGColorSpaceKey] != nil
-    // Preserve both 420v and 420f without allocation, resampling, or GPU work.
-    let rangeMatches =
-      rangeOverride == .unspecified
-      || (rangeOverride == .fullRange && format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-      || (rangeOverride == .videoRange && format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-    if outputSize == nil, isNV12, rangeMatches, !hasProfile,
-      canonical.allSatisfy({ CFEqual(tags[$0.key] as CFTypeRef?, $0.value) })
-    {
-      return frame
-    }
-
-    let transfer = tags[kCVImageBufferTransferFunctionKey] as! CFString
-    var isPQ = CFEqual(transfer, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ)
-    var isHLG = CFEqual(transfer, kCVImageBufferTransferFunction_ITU_R_2100_HLG)
-    let is240M = CFEqual(transfer, kCVImageBufferTransferFunction_SMPTE_240M_1995) && !hasProfile
-    var resolvedTags = tags
-    if is240M {
-      // Core Video synthesizes 240M with a 709-like TRC on macOS. Import the
-      // code values in that base space, then apply the actual 240M→709 curve.
-      resolvedTags[kCVImageBufferTransferFunctionKey] = kCVImageBufferTransferFunction_ITU_R_709_2
-    }
-    let space: CGColorSpace
-    if let explicitSpace = tags[kCVImageBufferCGColorSpaceKey] {
-      guard CFGetTypeID(explicitSpace as CFTypeRef) == CGColorSpace.typeID else {
-        throw Failure.unsupportedMetadata("CGColorSpace")
-      }
-      space = explicitSpace as! CGColorSpace
-    } else {
-      guard
-        let resolved = CVImageBufferCreateColorSpaceFromAttachments(resolvedTags as CFDictionary)
-      else {
-        throw Failure.unavailableColorSpace
-      }
-      space = resolved.takeRetainedValue()
-    }
-    guard space.model == .rgb else { throw Failure.unavailableColorSpace }
-    if hasProfile {
-      let profilePQ = CGColorSpaceIsPQBased(space)
-      let profileHLG = CGColorSpaceIsHLGBased(space)
-      if CVBufferCopyAttachment(source, kCVImageBufferTransferFunctionKey, nil) != nil,
-        isPQ != profilePQ || isHLG != profileHLG
-      {
-        throw Failure.unsupportedMetadata("conflicting HDR profile and transfer tags")
-      }
-      isPQ = profilePQ
-      isHLG = profileHLG
-    }
-    guard !space.isHDR() || isPQ || isHLG else {
-      throw Failure.unsupportedMetadata("HDR profile without a PQ/HLG conversion")
-    }
-    // YCbCr matrix and range belong to the pixel layout, not its RGB color
-    // space. A private copy is needed only to supply a missing matrix or apply
-    // a range override. Never retag another view of the capture IOSurface:
-    // Core Video shares color attachments between such views on macOS.
-    let readFormat: OSType
-    switch (format, rangeOverride) {
-    case (kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, .fullRange):
-      readFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-    case (kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, .videoRange):
-      readFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-    case (kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, .fullRange):
-      readFormat = kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-    case (kCVPixelFormatType_420YpCbCr10BiPlanarFullRange, .videoRange):
-      readFormat = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-    default: readFormat = format
-    }
-    let readBuffer: CVPixelBuffer
-    if format != kCVPixelFormatType_32BGRA,
-      readFormat != format
-        || CVBufferCopyAttachment(source, kCVImageBufferYCbCrMatrixKey, nil) == nil
-    {
-      readBuffer = try decodingBuffer(source, format: readFormat, tags: tags)
-    } else {
-      readBuffer = source
-    }
-    var image = CIImage(cvPixelBuffer: readBuffer, options: [.colorSpace: space])
-    if is240M {
-      let curve = CIFilter.colorCubeWithColorSpace()
-      curve.inputImage = image
-      curve.cubeDimension = 32
-      curve.cubeData = Self.smpte240MCurve
-      curve.colorSpace = space
-      guard let corrected = curve.outputImage else { throw Failure.unavailableFilter }
-      image = corrected
-    }
-    if isPQ || isHLG {
-      // Stable, content-independent SDR mapping: PQ's 10,000-nit code range or
-      // nominal 1,000-nit HLG display, relative to 203-nit SDR reference white.
-      // Explicit source headroom avoids OS guesses and per-frame exposure pumping.
-      let toneMap = CIFilter.toneMapHeadroom()
-      toneMap.inputImage = image
-      toneMap.sourceHeadroom = isPQ ? 10_000 / 203 : 1_000 / 203
-      toneMap.targetHeadroom = 1
-      guard let mapped = toneMap.outputImage else { throw Failure.unavailableFilter }
-      image = mapped
-    }
-    let width = outputSize.map { Int($0.width) } ?? CVPixelBufferGetWidth(source)
-    let height = outputSize.map { Int($0.height) } ?? CVPixelBufferGetHeight(source)
-    if outputSize != nil {
-      // Resampling a finite capture must extend its edge pixels rather than
-      // interpolate with transparent pixels outside the image. Crop the infinite
-      // clamp back to the requested canvas after scaling.
-      image = image.clampedToExtent().transformed(
-        by: CGAffineTransform(
-          scaleX: CGFloat(width) / CGFloat(CVPixelBufferGetWidth(source)),
-          y: CGFloat(height) / CGFloat(CVPixelBufferGetHeight(source)))
-      )
-      .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
-    }
-    let output = try buffers.pixelBuffer(
-      for: .init(
-        width: width, height: height,
-        pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange))
-    // Pool buffers may be reused. Remove stale HDR/profile attachments before
-    // assigning the colorimetry of the pixels that Core Image actually produces.
-    CVBufferRemoveAllAttachments(output)
-    CVBufferSetAttachments(output, canonical as CFDictionary, .shouldPropagate)
-    let destination = CIRenderDestination(pixelBuffer: output)
-    destination.colorSpace = outputColorSpace
-    let task = try context.startTask(toRender: image, to: destination)
-    // Neither source nor pooled destination may be released/reused during GPU work,
-    // including task failure. No converted frame is published before completion.
-    defer { withExtendedLifetime((source, readBuffer, output, image, destination, task)) {} }
-    try task.waitUntilCompleted()
+    try validate(frame.pixelBuffer)
+    guard let outputSize else { return frame }
     return CapturedVideoFrame(
-      pixelBuffer: output,
+      pixelBuffer: try scaled(
+        frame.pixelBuffer, width: Int(outputSize.width), height: Int(outputSize.height)),
       sourcePresentationTime: frame.sourcePresentationTime,
       captureSessionID: frame.captureSessionID, sequenceNumber: frame.sequenceNumber)
   }
 
-  private func decodingBuffer(_ source: CVPixelBuffer, format: OSType, tags: [CFString: Any]) throws
-    -> CVPixelBuffer
-  {
-    let copy = try decodingBuffers.pixelBuffer(
-      for: .init(
-        width: CVPixelBufferGetWidth(source),
-        height: CVPixelBufferGetHeight(source), pixelFormat: format))
-    guard CVPixelBufferGetPlaneCount(source) == 2, CVPixelBufferGetPlaneCount(copy) == 2 else {
+  /// Missing color tags count as BT.709. A SMPTE 240M transfer function is also read as BT.709:
+  /// UVC cameras commonly declare it, and the curves differ by at most about two 8-bit code values
+  /// in the shadows. Any other explicit non-709 tag, a color profile other than the one Core Video
+  /// synthesizes from those tags, or Apple Log rejects the frame rather than converting it.
+  func validate(_ buffer: CVPixelBuffer) throws {
+    let format = CVPixelBufferGetPixelFormatType(buffer)
+    guard
+      format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+      CVPixelBufferGetPlaneCount(buffer) == 2
+    else {
+      throw Failure.unsupportedFormat(format)
+    }
+    for (key, expected) in Self.bt709 {
+      guard let value = CVBufferCopyAttachment(buffer, key, nil) else { continue }
+      guard CFGetTypeID(value) == CFStringGetTypeID(),
+        CFEqual(value, expected)
+          || (CFEqual(key, kCVImageBufferTransferFunctionKey)
+            && CFEqual(value, kCVImageBufferTransferFunction_SMPTE_240M_1995))
+      else {
+        throw Failure.unsupportedMetadata("\(key)=\(value)")
+      }
+    }
+    if let space = CVBufferCopyAttachment(buffer, kCVImageBufferCGColorSpaceKey, nil),
+      !isSynthesizedFromTags(space, of: buffer)
+    {
+      throw Failure.unsupportedMetadata("\(kCVImageBufferCGColorSpaceKey)=\(space)")
+    }
+    for key in [kCVImageBufferICCProfileKey, kCVImageBufferLogTransferFunctionKey] {
+      guard let value = CVBufferCopyAttachment(buffer, key, nil) else { continue }
+      throw Failure.unsupportedMetadata("\(key)=\(value)")
+    }
+  }
+
+  /// Core Video attaches a `CGColorSpace` that it synthesizes from the buffer's own primaries,
+  /// transfer function and matrix tags (a QuickTime 'nclc' space). It carries nothing beyond those
+  /// already-validated tags, so only such a space is allowed.
+  private func isSynthesizedFromTags(_ space: CFTypeRef, of buffer: CVPixelBuffer) -> Bool {
+    var tags: [CFString: CFTypeRef] = [:]
+    for key in Self.bt709.keys {
+      tags[key] = CVBufferCopyAttachment(buffer, key, nil)
+    }
+    if let acceptedSpace, acceptedSpace.space === space,
+      acceptedSpace.tags.count == tags.count,
+      tags.allSatisfy({ key, value in acceptedSpace.tags[key].map { CFEqual($0, value) } ?? false })
+    {
+      return true
+    }
+    guard let synthesized = CVImageBufferCreateColorSpaceFromAttachments(tags as CFDictionary),
+      CFEqual(space, synthesized.takeRetainedValue())
+    else { return false }
+    acceptedSpace = (space, tags)
+    return true
+  }
+
+  /// Bilinear-scales each plane into an owned buffer of the same format, so range is preserved and
+  /// no color conversion happens.
+  private func scaled(_ source: CVPixelBuffer, width: Int, height: Int) throws -> CVPixelBuffer {
+    let output = try buffers.pixelBuffer(
+      for: .init(width: width, height: height, pixelFormat: CVPixelBufferGetPixelFormatType(source))
+    )
+    guard let queue = scaleQueue, let commands = queue.makeCommandBuffer() else {
       throw Failure.inputCopyFailed
     }
-    let is10Bit =
-      format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-      || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-    if CVPixelBufferGetIOSurface(source) != nil {
-      guard let queue = copyQueue,
-        let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder()
-      else {
-        throw Failure.inputCopyFailed
-      }
-      // Views each plane directly on its IOSurface (see `IOSurfacePlaneTexture`): this runs on a
-      // serial queue's varying threads with pooled buffers, which a texture cache would leak.
-      do {
-        for plane in 0..<2 {
-          let pixelFormat: MTLPixelFormat =
-            is10Bit ? (plane == 0 ? .r16Uint : .rg16Uint) : (plane == 0 ? .r8Uint : .rg8Uint)
-          guard
-            let input = IOSurfacePlaneTexture.make(
-              pixelBuffer: source, plane: plane, pixelFormat: pixelFormat, device: device),
-            let output = IOSurfacePlaneTexture.make(
-              pixelBuffer: copy, plane: plane, pixelFormat: pixelFormat, device: device)
-          else { throw Failure.inputCopyFailed }
-          blit.copy(from: input, to: output)
-        }
-      } catch {
-        blit.endEncoding()
-        throw error
-      }
-      blit.endEncoding()
-      commands.commit()
-      commands.waitUntilCompleted()
-      withExtendedLifetime((source, copy)) {}
-      guard commands.status == .completed else { throw Failure.inputCopyFailed }
-    } else {
-      // A CPU-backed input has no direct Metal path. Bulk-copy planes without
-      // channel shuffling; all color conversion still runs in Core Image.
-      guard CVPixelBufferLockBaseAddress(source, .readOnly) == kCVReturnSuccess else {
-        throw Failure.inputCopyFailed
-      }
-      defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
-      guard CVPixelBufferLockBaseAddress(copy, []) == kCVReturnSuccess else {
-        throw Failure.inputCopyFailed
-      }
-      defer { CVPixelBufferUnlockBaseAddress(copy, []) }
-      for plane in 0..<2 {
-        guard let input = CVPixelBufferGetBaseAddressOfPlane(source, plane),
-          let output = CVPixelBufferGetBaseAddressOfPlane(copy, plane)
-        else { throw Failure.inputCopyFailed }
-        let bytes =
-          CVPixelBufferGetWidthOfPlane(source, plane) * (plane == 0 ? 1 : 2) * (is10Bit ? 2 : 1)
-        for row in 0..<CVPixelBufferGetHeightOfPlane(source, plane) {
-          memcpy(
-            output.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(copy, plane)),
-            input.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(source, plane)), bytes)
-        }
-      }
+    for (plane, pixelFormat) in [(0, MTLPixelFormat.r8Unorm), (1, .rg8Unorm)] {
+      guard
+        let input = IOSurfacePlaneTexture.make(
+          pixelBuffer: source, plane: plane, pixelFormat: pixelFormat, device: device),
+        let destination = IOSurfacePlaneTexture.make(
+          pixelBuffer: output, plane: plane, pixelFormat: pixelFormat, device: device,
+          usage: [.shaderRead, .shaderWrite])
+      else { throw Failure.inputCopyFailed }
+      // Extend edge pixels rather than blending in zeros outside the image.
+      let scale = MPSImageBilinearScale(device: device)
+      scale.edgeMode = .clamp
+      scale.encode(commandBuffer: commands, sourceTexture: input, destinationTexture: destination)
     }
-    CVBufferRemoveAllAttachments(copy)
-    CVBufferPropagateAttachments(source, copy)
-    if let other = CVBufferCopyAttachments(source, .shouldNotPropagate) {
-      CVBufferSetAttachments(copy, other, .shouldNotPropagate)
-    }
-    CVBufferSetAttachments(copy, tags as CFDictionary, .shouldPropagate)
-    return copy
+    commands.commit()
+    commands.waitUntilCompleted()
+    withExtendedLifetime((source, output)) {}
+    guard commands.status == .completed else { throw Failure.inputCopyFailed }
+    CVBufferRemoveAllAttachments(output)
+    CVBufferSetAttachments(output, Self.bt709 as CFDictionary, .shouldPropagate)
+    return output
   }
-
-  private func colorMetadata(_ buffer: CVPixelBuffer, isRGB: Bool) throws -> [CFString: Any] {
-    var result: [CFString: Any] = [:]
-    for (key, fallback) in canonical {
-      let value =
-        CVBufferCopyAttachment(buffer, key, nil)
-        ?? (key == kCVImageBufferTransferFunctionKey
-          ? (CVBufferCopyAttachment(buffer, kCVImageBufferGammaLevelKey, nil) != nil
-            ? kCVImageBufferTransferFunction_UseGamma
-            : isRGB ? kCVImageBufferTransferFunction_sRGB : fallback)
-          : fallback)
-      guard CFGetTypeID(value) == CFStringGetTypeID() else {
-        throw Failure.unsupportedMetadata(key as String)
-      }
-      let string = value as! CFString
-      let code: Int32
-      switch key {
-      case kCVImageBufferColorPrimariesKey:
-        code = CVColorPrimariesGetIntegerCodePointForString(string)
-      case kCVImageBufferTransferFunctionKey:
-        code = CVTransferFunctionGetIntegerCodePointForString(string)
-      default: code = CVYCbCrMatrixGetIntegerCodePointForString(string)
-      }
-      let isGamma =
-        key == kCVImageBufferTransferFunctionKey
-        && CFEqual(string, kCVImageBufferTransferFunction_UseGamma)
-      if isGamma {
-        guard
-          let gamma = CVBufferCopyAttachment(buffer, kCVImageBufferGammaLevelKey, nil) as? NSNumber,
-          gamma.doubleValue.isFinite, gamma.doubleValue > 0
-        else {
-          throw Failure.unsupportedMetadata("missing or invalid gamma")
-        }
-      }
-      guard code != 2 || isGamma else { throw Failure.unsupportedMetadata("\(key)=\(string)") }
-      result[key] = value
-    }
-    for key in [
-      kCVImageBufferCGColorSpaceKey, kCVImageBufferICCProfileKey, kCVImageBufferGammaLevelKey,
-    ] {
-      result[key] = CVBufferCopyAttachment(buffer, key, nil)
-    }
-    if CVBufferCopyAttachment(buffer, kCVImageBufferLogTransferFunctionKey, nil) != nil {
-      throw Failure.unsupportedMetadata("Apple Log")
-    }
-    return result
-  }
-
-  // One small static separable LUT, evaluated by Apple's GPU filter. All gamut,
-  // matrix, range, ICC, sRGB, 2020 and HDR conversions remain platform operations.
-  private static let smpte240MCurve: Data = {
-    func converted(_ index: Int) -> Float {
-      let value = Double(index) / 31
-      let linear = value < 0.0912 ? value / 4 : pow((value + 0.1115) / 1.1115, 1 / 0.45)
-      return Float(linear < 0.018 ? 4.5 * linear : 1.099 * pow(linear, 0.45) - 0.099)
-    }
-    var values: [Float] = []
-    values.reserveCapacity(32 * 32 * 32 * 4)
-    for blue in 0..<32 {
-      for green in 0..<32 {
-        for red in 0..<32 {
-          values += [converted(red), converted(green), converted(blue), 1]
-        }
-      }
-    }
-    return values.withUnsafeBytes { Data($0) }
-  }()
 }
