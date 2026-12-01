@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <metal_stdlib>
+using namespace metal;
+
+// Canvas compositor (docs/compositor-rendering-plan.md).
+//
+// Components are drawn as quads into an rgba16Float canvas that holds
+// gamma-domain BT.709 Y'CbCr: x = Y' (0...1), y = Cb, z = Cr (centered on 0),
+// blended with fixed-function source-over blending on the fragment's alpha.
+// canvasPackNV12Kernel then writes the canvas once into an NV12 buffer.
+
+struct CanvasQuadUniforms {
+    float4 destinationRect;  // x0, y0, x1, y1 in canvas pixels
+    float2 canvasSize;
+    float2 padding;
+};
+
+struct CanvasQuadVertex {
+    float4 position [[position]];
+    float2 uv;  // 0...1 across the destination rectangle
+};
+
+vertex CanvasQuadVertex canvasQuadVertex(
+    uint vertexID [[vertex_id]],
+    constant CanvasQuadUniforms& quad [[buffer(0)]]
+) {
+    float2 corner = float2(vertexID & 1u, vertexID >> 1u);
+    float2 pixel = mix(quad.destinationRect.xy, quad.destinationRect.zw, corner);
+    CanvasQuadVertex out;
+    out.position = float4(pixel / quad.canvasSize * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+    out.uv = corner;
+    return out;
+}
+
+static inline float3 canvasRGBToYCbCr(float3 rgb) {
+    float y = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
+    return float3(y, (rgb.b - y) / 1.8556f, (rgb.r - y) / 1.5748f);
+}
+
+// MARK: Solid color and gradients
+
+fragment float4 canvasSolidColorFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant float4& color [[buffer(0)]]
+) {
+    return color;
+}
+
+struct CanvasGradientUniforms {
+    float4 color0;    // Y', Cb, Cr, alpha
+    float4 color1;
+    float4 geometry;  // linear: point0.xy, axis.zw; radial: center.xy, inner, outer; conic: center.xy, start angle
+};
+
+fragment float4 canvasLinearGradientFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant CanvasGradientUniforms& g [[buffer(0)]]
+) {
+    float2 axis = g.geometry.zw;
+    float t = saturate(dot(in.uv - g.geometry.xy, axis) / dot(axis, axis));
+    return mix(g.color0, g.color1, t);
+}
+
+fragment float4 canvasRadialGradientFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant CanvasGradientUniforms& g [[buffer(0)]]
+) {
+    float t = saturate((distance(in.uv, g.geometry.xy) - g.geometry.z) / (g.geometry.w - g.geometry.z));
+    return mix(g.color0, g.color1, t);
+}
+
+fragment float4 canvasConicGradientFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant CanvasGradientUniforms& g [[buffer(0)]]
+) {
+    constexpr float invTwoPi = 0.15915494309189533577f;
+    float2 delta = in.uv - g.geometry.xy;
+    float t = fract((atan2(delta.y, delta.x) - g.geometry.z) * invTwoPi);
+    return mix(g.color0, g.color1, t);
+}
+
+fragment float4 canvasTestPatternFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant float& timeSeconds [[buffer(0)]]
+) {
+    float t = timeSeconds * 0.5f;
+    float right = step(0.5f, fract(in.uv.x * 12.0f - t));
+    float left = step(0.5f, fract(in.uv.x * 11.0f + t));
+    float down = step(0.5f, fract(in.uv.y * 8.0f - t));
+    float up = step(0.5f, fract(in.uv.y * 7.0f + t));
+    float3 rgb = float3((right + up) * 0.5f, (left + down) * 0.5f, (right + left + up + down) * 0.25f);
+    return float4(canvasRGBToYCbCr(rgb), 1.0f);
+}
+
+// MARK: Camera input
+
+// 0: no mask, 1: one-component 8-bit unsigned integer mask, 2: rawFloat16 mask.
+constant uint canvasCameraAlphaKind [[function_constant(0)]];
+constant bool canvasCameraHasAlpha8 = canvasCameraAlphaKind == 1u;
+constant bool canvasCameraHasRawMask = canvasCameraAlphaKind == 2u;
+
+struct CanvasCameraUniforms {
+    float2 sourceOrigin;  // normalized crop origin
+    float2 sourceScale;   // normalized crop size
+    uint videoRange;
+    uint padding0;
+    uint padding1;
+    uint padding2;
+};
+
+constexpr sampler canvasLinearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+
+static inline float canvasSampleUint8(texture2d<uint, access::read> texture, float2 uv) {
+    float2 size = float2(texture.get_width(), texture.get_height());
+    float2 pixel = clamp(uv, float2(0.0f), float2(1.0f)) * size - 0.5f;
+    int2 p0 = int2(floor(pixel));
+    int2 maxPixel = int2(size) - 1;
+    uint2 c00 = uint2(clamp(p0, int2(0), maxPixel));
+    uint2 c10 = uint2(clamp(p0 + int2(1, 0), int2(0), maxPixel));
+    uint2 c01 = uint2(clamp(p0 + int2(0, 1), int2(0), maxPixel));
+    uint2 c11 = uint2(clamp(p0 + int2(1, 1), int2(0), maxPixel));
+    float2 f = fract(pixel);
+    float v00 = float(texture.read(c00).r);
+    float v10 = float(texture.read(c10).r);
+    float v01 = float(texture.read(c01).r);
+    float v11 = float(texture.read(c11).r);
+    return mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y) / 255.0f;
+}
+
+fragment float4 canvasCameraFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant CanvasCameraUniforms& camera [[buffer(0)]],
+    texture2d<float> luma [[texture(0)]],
+    texture2d<float> chroma [[texture(1)]],
+    texture2d<uint, access::read> alpha8 [[texture(2), function_constant(canvasCameraHasAlpha8)]],
+    texture2d<float> rawMask [[texture(3), function_constant(canvasCameraHasRawMask)]]
+) {
+    float2 uv = camera.sourceOrigin + in.uv * camera.sourceScale;
+    float y = luma.sample(canvasLinearClamp, uv).r;
+    float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
+    if (camera.videoRange != 0u) {
+        y = (y - 16.0f / 255.0f) * (255.0f / 219.0f);
+        c *= 255.0f / 224.0f;
+    }
+    float a = 1.0f;
+    if (canvasCameraHasAlpha8) {
+        a = canvasSampleUint8(alpha8, uv);
+    } else if (canvasCameraHasRawMask) {
+        a = saturate(rawMask.sample(canvasLinearClamp, uv).r);
+    }
+    return float4(saturate(y), c, a);
+}
+
+// MARK: Retained texture
+
+constant bool canvasRetainedHasAlpha [[function_constant(1)]];
+
+struct CanvasRetainedUniforms {
+    float2 sourceOrigin;
+    float2 sourceScale;
+};
+
+fragment float4 canvasRetainedTextureFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant CanvasRetainedUniforms& retained [[buffer(0)]],
+    texture2d<float> color [[texture(0)]],
+    texture2d<float> alpha [[texture(1), function_constant(canvasRetainedHasAlpha)]]
+) {
+    float2 uv = retained.sourceOrigin + in.uv * retained.sourceScale;
+    float3 ycc = canvasRGBToYCbCr(saturate(color.sample(canvasLinearClamp, uv).rgb));
+    float a = canvasRetainedHasAlpha ? alpha.sample(canvasLinearClamp, uv).r : 1.0f;
+    return float4(ycc, a);
+}
+
+// MARK: Pack
+
+// One thread per chroma sample: writes the 2x2 luma block and the chroma
+// average. videoRange selects 16...235 / 16...240 instead of 0...255.
+kernel void canvasPackNV12Kernel(
+    texture2d<float, access::read> canvas [[texture(0)]],
+    texture2d<float, access::write> outputLuma [[texture(1)]],
+    texture2d<float, access::write> outputChroma [[texture(2)]],
+    constant uint& videoRange [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    if (gid.x >= outputChroma.get_width() || gid.y >= outputChroma.get_height()) {
+        return;
+    }
+    uint2 size = uint2(outputLuma.get_width(), outputLuma.get_height());
+    uint2 base = gid * 2u;
+    float lumaScale = videoRange != 0u ? 219.0f / 255.0f : 1.0f;
+    float lumaOffset = videoRange != 0u ? 16.0f / 255.0f : 0.0f;
+    float chromaScale = videoRange != 0u ? 224.0f / 255.0f : 1.0f;
+    float2 chromaSum = float2(0.0f);
+    float count = 0.0f;
+    for (uint k = 0u; k < 4u; k++) {
+        uint2 p = base + uint2(k & 1u, k >> 1u);
+        if (p.x >= size.x || p.y >= size.y) {
+            continue;
+        }
+        float3 ycc = canvas.read(p).xyz;
+        outputLuma.write(float4(saturate(ycc.x) * lumaScale + lumaOffset), p);
+        chromaSum += ycc.yz;
+        count += 1.0f;
+    }
+    float2 c = clamp(chromaSum / count, float2(-0.5f), float2(0.5f));
+    outputChroma.write(float4(c * chromaScale + 128.0f / 255.0f, 0.0f, 1.0f), gid);
+}
