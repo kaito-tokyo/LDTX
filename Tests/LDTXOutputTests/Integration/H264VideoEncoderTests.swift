@@ -142,6 +142,64 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertEqual(try output.sampleBuffers().count, 1)
     }
 
+    @Test("LUB-1061: Encoder signals video range for full range NV12 input")
+    func testEncoderSignalsVideoRangeForFullRangeNV12Input() async throws {
+      let output = H264EncoderOutput()
+      let encoder = try H264VideoEncoder(
+        configuration: H264VideoEncoderConfiguration(
+          width: 320, height: 180, frameRate: 30, bitRate: 800_000)
+      ) { output.append($0) }
+
+      encoder.encode(
+        pixelBuffer: try makePixelBuffer(width: 320, height: 180),
+        presentationTime: .zero,
+        duration: CMTime(value: 1, timescale: 30))
+      try await finish(encoder)
+
+      let sampleBuffer = try unwrap(try output.sampleBuffers().first)
+      assertFalse(H264VideoEncoder.isFullRangeStream(sampleBuffer))
+      assertEqual(try spsVideoFullRangeFlag(sampleBuffer), false)
+    }
+
+    @Test("LUB-1061: Range converter maps full range NV12 to video range without color change")
+    func testRangeConverterMapsFullRangeToVideoRange() throws {
+      let converter = try NV12VideoRangeConverter(width: 4, height: 2)
+      // Luma 0, 255, 128, 64 per column; chroma (Cb, Cr) pairs (0, 255) and (128, 64).
+      let source = try makePixelBuffer(width: 4, height: 2)
+      CVPixelBufferLockBaseAddress(source, [])
+      for row in 0..<2 {
+        let luma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(source, 0))
+          .advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(source, 0))
+          .assumingMemoryBound(to: UInt8.self)
+        for (column, value) in [UInt8(0), 255, 128, 64].enumerated() { luma[column] = value }
+      }
+      let chroma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(source, 1))
+        .assumingMemoryBound(to: UInt8.self)
+      for (index, value) in [UInt8(0), 255, 128, 64].enumerated() { chroma[index] = value }
+      CVPixelBufferUnlockBaseAddress(source, [])
+
+      let converted = try converter.convert(source)
+
+      assertEqual(
+        CVPixelBufferGetPixelFormatType(converted),
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+      CVPixelBufferLockBaseAddress(converted, .readOnly)
+      defer { CVPixelBufferUnlockBaseAddress(converted, .readOnly) }
+      let luma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(converted, 0))
+        .assumingMemoryBound(to: UInt8.self)
+      let convertedChroma = try unwrap(CVPixelBufferGetBaseAddressOfPlane(converted, 1))
+        .assumingMemoryBound(to: UInt8.self)
+      let lumaValues = (0..<4).map { Int(luma[$0]) }
+      let chromaValues = (0..<4).map { Int(convertedChroma[$0]) }
+      // 16 + v * 219 / 255 and 128 + (v - 128) * 224 / 255, within one code value.
+      for (actual, expected) in zip(lumaValues, [16, 235, 126, 71]) {
+        assertTrue(abs(actual - expected) <= 1, "luma \(lumaValues)")
+      }
+      for (actual, expected) in zip(chromaValues, [16, 240, 128, 72]) {
+        assertTrue(abs(actual - expected) <= 1, "chroma \(chromaValues)")
+      }
+    }
+
     @Test("LUB-1061: H264 configuration validates high42 envelope")
     func testH264ConfigurationValidatesHigh42Envelope() throws {
       assertNoThrow(
@@ -1112,6 +1170,67 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       return try unwrap(pixelBuffer)
     }
 
+    /// Reads `video_full_range_flag` from the SPS VUI, or nil when the SPS has no signal type.
+    private func spsVideoFullRangeFlag(_ sampleBuffer: CMSampleBuffer) throws -> Bool? {
+      let formatDescription = try unwrap(sampleBuffer.formatDescription)
+      var pointer: UnsafePointer<UInt8>?
+      var size = 0
+      assertEqual(
+        CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+          formatDescription, parameterSetIndex: 0, parameterSetPointerOut: &pointer,
+          parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil),
+        noErr)
+      var reader = H264BitReader(
+        rbsp: H264BitReader.removeEmulationPrevention(
+          Array(UnsafeBufferPointer(start: try unwrap(pointer), count: size)).dropFirst()))
+      let profile = try reader.bits(8)
+      _ = try reader.bits(16)
+      _ = try reader.ue()
+      if [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].contains(profile) {
+        let chromaFormat = try reader.ue()
+        if chromaFormat == 3 { _ = try reader.bits(1) }
+        _ = try reader.ue()
+        _ = try reader.ue()
+        _ = try reader.bits(1)
+        if try reader.bits(1) == 1 {
+          for index in 0..<(chromaFormat == 3 ? 12 : 8) {
+            guard try reader.bits(1) == 1 else { continue }
+            var last = 8
+            var next = 8
+            for _ in 0..<(index < 6 ? 16 : 64) where next != 0 {
+              next = (last + (try reader.se()) + 256) % 256
+              last = next == 0 ? last : next
+            }
+          }
+        }
+      }
+      _ = try reader.ue()
+      let pocType = try reader.ue()
+      if pocType == 0 {
+        _ = try reader.ue()
+      } else if pocType == 1 {
+        _ = try reader.bits(1)
+        _ = try reader.se()
+        _ = try reader.se()
+        for _ in 0..<(try reader.ue()) { _ = try reader.se() }
+      }
+      _ = try reader.ue()
+      _ = try reader.bits(1)
+      _ = try reader.ue()
+      _ = try reader.ue()
+      if try reader.bits(1) == 0 { _ = try reader.bits(1) }
+      _ = try reader.bits(1)
+      if try reader.bits(1) == 1 {
+        for _ in 0..<4 { _ = try reader.ue() }
+      }
+      guard try reader.bits(1) == 1 else { return nil }
+      if try reader.bits(1) == 1, try reader.bits(8) == 255 { _ = try reader.bits(32) }
+      if try reader.bits(1) == 1 { _ = try reader.bits(1) }
+      guard try reader.bits(1) == 1 else { return nil }
+      _ = try reader.bits(3)
+      return try reader.bits(1) == 1
+    }
+
     private func isKeyFrame(_ sampleBuffer: CMSampleBuffer) -> Bool {
       guard
         let attachments = CMSampleBufferGetSampleAttachmentsArray(
@@ -1332,5 +1451,47 @@ private final class H264SegmentOutput: @unchecked Sendable {
 
   func append(_ segment: SegmentedMP4Segment) {
     lock.withLock { segments.append(segment) }
+  }
+}
+
+private struct H264BitReader {
+  struct EndOfData: Error {}
+
+  let rbsp: [UInt8]
+  var position = 0
+
+  static func removeEmulationPrevention(_ bytes: ArraySlice<UInt8>) -> [UInt8] {
+    var output: [UInt8] = []
+    var zeros = 0
+    for byte in bytes {
+      if zeros >= 2, byte == 3 {
+        zeros = 0
+        continue
+      }
+      zeros = byte == 0 ? zeros + 1 : 0
+      output.append(byte)
+    }
+    return output
+  }
+
+  mutating func bits(_ count: Int) throws -> Int {
+    var value = 0
+    for _ in 0..<count {
+      guard position / 8 < rbsp.count else { throw EndOfData() }
+      value = (value << 1) | Int((rbsp[position / 8] >> (7 - UInt8(position % 8))) & 1)
+      position += 1
+    }
+    return value
+  }
+
+  mutating func ue() throws -> Int {
+    var leadingZeros = 0
+    while try bits(1) == 0 { leadingZeros += 1 }
+    return (1 << leadingZeros) - 1 + (try bits(leadingZeros))
+  }
+
+  mutating func se() throws -> Int {
+    let code = try ue()
+    return code % 2 == 0 ? -(code / 2) : (code + 1) / 2
   }
 }
