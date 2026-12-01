@@ -12,15 +12,17 @@ profile is `sdr-1080p60`.
 
 ## Video
 
-- **Program renderer output:** NV12 (`420YpCbCr8BiPlanarFullRange`), 8-bit
-  4:2:0. The Metal compositor renders Program frames in full range so it can
-  preserve the renderer's RGB-domain output without a separate conversion pass.
-- **Encoder input:** `H264VideoEncoder` accepts the renderer's full-range NV12
-  buffers and converts each one into a pooled video-range NV12 buffer with a
-  `VTPixelTransferSession` before encoding. Only the range changes (luma
-  0...255 to 16...235, chroma 0...255 to 16...240 around 128); the matrix and
-  primaries stay BT.709. VideoToolbox does not do this on its own: given a
-  full-range buffer it encodes a full-range stream.
+- **Program renderer output:** NV12 (`420YpCbCr8BiPlanarVideoRange`), 8-bit
+  4:2:0, tagged BT.709. `CanvasVideoCompositor` draws the Program into a
+  floating-point Y′CbCr canvas and writes the canvas once, in video range
+  (luma 16...235, chroma 16...240), so pixels are quantized once per frame
+  (see `compositor-rendering-plan.md`).
+- **Encoder input:** `H264VideoEncoder` accepts only video-range NV12 of the
+  configured size and passes the renderer's buffers to VideoToolbox unchanged.
+  It rejects full-range buffers, because VideoToolbox would encode them as a
+  full-range stream.
+- **Preview:** the Program preview kernel expands video-range frames to full
+  range before converting to RGB.
 - **Encoded stream:** H.264 High@L4.2, 1920×1080 at 60 fps, constant bit rate
   of 6,000,000 bit/s, Rec.709 primaries/transfer/matrix, 8-bit 4:2:0,
   **video range**, closed GOP of 120 frames (2 seconds), no B-frames, and no

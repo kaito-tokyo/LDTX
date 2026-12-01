@@ -497,7 +497,7 @@ func compositeApplyingVideoLayerVisibility(
 final class ActiveProgramRenderer: @unchecked Sendable {
   private let programPreferencesState: ProgramPreferencesState
   private var activeSessionID: Int?
-  private var compositor: VideoCompositor?
+  private var compositor: CanvasVideoCompositor?
   private let captureSessionCoordinator: WorkspaceCaptureSessionCoordinator
   #if canImport(Metal)
     private let metalDevice: MTLDevice?
@@ -649,15 +649,18 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     activeHeight = height
   }
 
-  private func makeCompositor(width: Int, height: Int) throws -> VideoCompositor {
+  private func makeCompositor(width: Int, height: Int) throws -> CanvasVideoCompositor {
     if let compositor {
       return compositor
     }
-    let compositor = try VideoCompositor(
+    // Program frames are video range so the encoder can take them unchanged.
+    let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: width,
         height: height
-      ), device: metalDevice)
+      ),
+      outputPixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+      device: metalDevice)
     self.compositor = compositor
     return compositor
   }

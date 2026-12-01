@@ -1524,7 +1524,7 @@ private func makeSyntheticPixelBuffer(width: Int, height: Int) throws -> CVPixel
     kCFAllocatorDefault,
     width,
     height,
-    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
     &pixelBuffer
   )

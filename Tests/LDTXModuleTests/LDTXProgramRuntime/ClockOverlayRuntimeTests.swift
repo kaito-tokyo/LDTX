@@ -1559,7 +1559,17 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         maximum = max(maximum, bytes[y * stride + x])
       }
     }
-    return maximum
+    return fullRangeLuma(maximum, in: pixelBuffer)
+  }
+
+  /// Program frames are video range; maps a stored luma code to the 0...255 scale.
+  private func fullRangeLuma(_ value: UInt8, in pixelBuffer: CVPixelBuffer) -> UInt8 {
+    guard
+      CVPixelBufferGetPixelFormatType(pixelBuffer)
+        == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    else { return value }
+    let scaled = ((Double(value) - 16) * 255 / 219).rounded()
+    return UInt8(min(max(scaled, 0), 255))
   }
 
   private func luma(in pixelBuffer: CVPixelBuffer, x: Int, y: Int) -> UInt8 {
@@ -1569,11 +1579,12 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       return 0
     }
     let bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
-    return
+    let value =
       baseAddress
       .advanced(by: y * bytesPerRow + x)
       .assumingMemoryBound(to: UInt8.self)
       .pointee
+    return fullRangeLuma(value, in: pixelBuffer)
   }
 
   private func readR8Texture(_ texture: MTLTexture, using device: MTLDevice) throws -> [UInt8] {

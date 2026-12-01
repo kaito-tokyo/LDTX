@@ -228,7 +228,14 @@ The Program buffer pool switches from `420f` to `420v`.
      allows 3 code values of luma difference (mean at most 0.75) and a
      99th-percentile chroma difference of 3, except chroma across hard
      test-pattern edges, where chroma siting differs by design.
-2. **Video-range Program buffers.** Switch the pool to `420v`, feed the
+2. **Video-range Program buffers.** *Done:* `ProgramRuntime` renders through
+   `CanvasVideoCompositor` into BT.709-tagged `420v` buffers, the encoder
+   takes them unchanged, and the preview kernel expands video range.
+   A 5 s Metal System Trace of the idle app (both Programs previewing) dropped
+   from 7.50% to 4.01% GPU busy time. The median compute interval fell from
+   0.99 ms to 0.25 ms, and the canvas draws add a median fragment interval of
+   0.11 ms.
+   Switch the pool to `420v`, feed the
    encoder directly, and delete `NV12VideoRangeConverter`. Update
    `docs/rendering-pipeline.md` and `docs/captured-input-color.md`.
 3. **Preview from the pack pass.** Replace the NV12→BGRA preview kernels.

@@ -96,6 +96,7 @@ kernel void previewNV12RegionKernel(
     texture2d<half, access::write> outputBGRA [[texture(2)]],
     constant uint4& region [[buffer(0)]],
     constant uint& state [[buffer(1)]],
+    constant uint& videoRange [[buffer(2)]],
     uint2 gid [[thread_position_in_grid]]
 ) {
     uint2 destination = region.xy + gid;
@@ -116,13 +117,19 @@ kernel void previewNV12RegionKernel(
         return;
     }
     float2 uv = pixel / sourceSize;
+    half luma = previewSampleLuma(sourceLuma, uv);
+    if (videoRange != 0u) {
+        luma = saturate((luma - 16.0h / 255.0h) * (255.0h / 219.0h));
+    }
     if (state == 3u) {
-        half level = half(previewSampleLuma(sourceLuma, uv));
-        outputBGRA.write(half4(level, level, level, 1.0h), destination);
+        outputBGRA.write(half4(luma, luma, luma, 1.0h), destination);
         return;
     }
-    outputBGRA.write(half4(yuvFullToRGB(previewSampleLuma(sourceLuma, uv),
-                                     previewSampleChroma(sourceChroma, uv)), 1.0h), destination);
+    half2 chroma = previewSampleChroma(sourceChroma, uv);
+    if (videoRange != 0u) {
+        chroma = (chroma - 128.0h / 255.0h) * (255.0h / 224.0h) + 128.0h / 255.0h;
+    }
+    outputBGRA.write(half4(yuvFullToRGB(luma, chroma), 1.0h), destination);
 }
 
 kernel void previewLumaToGrayscaleBGRAKernel(
