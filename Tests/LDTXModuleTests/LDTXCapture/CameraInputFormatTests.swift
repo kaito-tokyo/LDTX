@@ -12,14 +12,16 @@ import Metal
 import Testing
 
 @Suite(.tags(.hard)) struct CameraInputFormatIntegrationTestSuite {
-  @Test("LUB-1053: Capture preference falls back only to supported adapters")
-  func capturePreferenceFallsBackOnlyToSupportedAdapters() {
+  @Test("LUB-1053: Capture requests only 8-bit NV12")
+  func captureRequestsOnly8BitNV12() {
     let video = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     let full = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
     let bgra = kCVPixelFormatType_32BGRA
     #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full, video]) == video)
     #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full]) == full)
-    #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra]) == bgra)
+    #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra]) == nil)
+    #expect(
+      CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_422YpCbCr8]) == nil)
     #expect(
       CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_32ARGB]) == nil)
     #expect(CaptureSessionManager.preferredVideoPixelFormat(from: []) == nil)
@@ -59,42 +61,18 @@ import Testing
     }
   }
 
-  @Test(
-    "LUB-1053: BGRA converts to full range709 without channel swap", arguments: [0, 1, 2, 3, 4])
-  func bgraConvertsToFullRange709WithoutChannelSwap(color: Int)
-    throws
-  {
+  @Test("LUB-1053: BGRA is unavailable and NV12 passes through with its metadata")
+  func bgraIsUnavailableAndNV12PassesThroughWithItsMetadata() throws {
     let context = try Context()
-    let rgb = [[0, 0, 0], [255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255]][color]
-    let expected = [
-      [0, 128, 128], [255, 128, 128], [54, 98, 255], [182, 29, 12], [18, 255, 116],
-    ][color]
-    let buffer = try context.bgra(rgb)
-    let output = try context.render(buffer)
-    let actual = try context.values(output)
-    for (a, e) in zip(actual, expected) { #expect(abs(a - e) <= 1) }
-  }
-
-  @Test("LUB-1053: BGRA preserves frame identity and metadata")
-  func bgraPreservesFrameIdentityAndMetadata() throws {
-    let context = try Context()
-    let buffer = try context.bgra([255, 0, 0])
+    #expect(throws: CapturedInputNormalizer.Failure.self) {
+      try context.render(context.buffer(kCVPixelFormatType_32BGRA))
+    }
+    let buffer = try context.nv12([54, 98, 255])
     let frame = CapturedVideoFrame(
       pixelBuffer: buffer, sourcePresentationTime: CMTime(value: 41, timescale: 30),
       captureSessionID: UUID(), sequenceNumber: 19)
     let normalized = try context.normalizer.normalize(frame)
-    let prepared = PreparedVideoInput(frame: normalized)
-    let source = try VideoInputMetalTextures(
-      pixelBuffer: normalized.pixelBuffer, device: context.device
-    ).makeSource(from: prepared)
-    guard case .nv12Textures(let retained, _, _, _, _, let kind) = source else {
-      Issue.record("Expected normalized NV12 source")
-      return
-    }
-    #expect(retained !== buffer)
-    #expect(
-      CVPixelBufferGetPixelFormatType(retained) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-    #expect(kind == .captured)
+    #expect(normalized.pixelBuffer === buffer)
     #expect(normalized.captureSessionID == frame.captureSessionID)
     #expect(normalized.sourcePresentationTime == frame.sourcePresentationTime)
     #expect(normalized.sequenceNumber == 19)
@@ -112,18 +90,17 @@ import Testing
   @Test("LUB-1053: Explicit unsupported color metadata is rejected and next render recovers")
   func explicitUnsupportedColorMetadataIsRejectedAndNextRenderRecovers() throws {
     let context = try Context()
-    let buffer = try context.bgra([255, 0, 0], iosurface: false)
+    let buffer = try context.nv12([54, 98, 255])
     CVBufferSetAttachment(
-      buffer, kCVImageBufferColorPrimariesKey, "unknown-primaries" as CFString, .shouldPropagate
-    )
+      buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
     #expect(throws: CapturedInputNormalizer.Failure.self) { try context.render(buffer) }
-    CVBufferRemoveAttachment(buffer, kCVImageBufferColorPrimariesKey)
+    CVBufferRemoveAttachment(buffer, kCVImageBufferYCbCrMatrixKey)
     let result = try context.values(context.render(buffer))
     for (a, e) in zip(result, [54, 98, 255]) { #expect(abs(a - e) <= 1) }
   }
 
-  @Test("LUB-1053: BGRA supports foreground masks", arguments: [false, true])
-  func bgraSupportsForegroundMasks(raw: Bool) throws {
+  @Test("LUB-1053: NV12 supports foreground masks", arguments: [false, true])
+  func nv12SupportsForegroundMasks(raw: Bool) throws {
     let context = try Context()
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: raw ? .r16Float : .r8Uint, width: 4, height: 4, mipmapped: false)
@@ -145,26 +122,15 @@ import Testing
           bytesPerRow: 4)
       }
     }
-    let output = try context.render(context.bgra([255, 0, 0]), mask: mask, raw: raw)
+    let output = try context.render(context.nv12([54, 98, 255]), mask: mask, raw: raw)
     #expect(try context.values(output) == [27, 113, 192])
   }
 
-  @Test("LUB-1053: BGRA crop and reversed axes use actual input dimensions")
-  func bgraCropAndReversedAxesUseActualInputDimensions() throws {
+  @Test("LUB-1053: NV12 crop and reversed axes use actual input dimensions")
+  func nv12CropAndReversedAxesUseActualInputDimensions() throws {
     let context = try Context()
-    let buffer = try context.bgra([255, 0, 0])
-    CVPixelBufferLockBaseAddress(buffer, [])
-    let address = try #require(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(
-      to: UInt8.self)
     // Left half red, right half blue. Crop only the right half, reversed.
-    for y in 0..<4 {
-      for x in 2..<4 {
-        let offset = y * CVPixelBufferGetBytesPerRow(buffer) + x * 4
-        address[offset] = 255
-        address[offset + 2] = 0
-      }
-    }
-    CVPixelBufferUnlockBaseAddress(buffer, [])
+    let buffer = try context.nv12([54, 98, 255], right: [18, 255, 116])
     let output = try context.render(buffer, sourceRect: SIMD4(1, 1, -0.5, -1))
     // The center of the crop remains blue despite both reversed axes.
     #expect(try context.values(output, x: 1, y: 1)[0] == 18)
@@ -179,7 +145,7 @@ import Testing
     let context = try Context()
     weak var releasedBuffer: CVPixelBuffer?
     try autoreleasepool {
-      let buffer = try context.bgra([255, 0, 0], iosurface: !fail)
+      let buffer = try context.nv12([54, 98, 255], iosurface: !fail)
       releasedBuffer = buffer
       if fail {
         CVBufferSetAttachment(
@@ -217,16 +183,19 @@ import Testing
             as CFDictionary, &optional) == kCVReturnSuccess)
       return try #require(optional)
     }
-    func bgra(_ rgb: [Int], iosurface: Bool = true) throws -> CVPixelBuffer {
-      let buffer = try buffer(kCVPixelFormatType_32BGRA, iosurface: iosurface)
+    /// Full-range NV12 filled with `left` YCbCr, or `left`/`right` halves.
+    func nv12(_ left: [Int], right: [Int]? = nil, iosurface: Bool = true) throws -> CVPixelBuffer {
+      let buffer = try buffer(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, iosurface: iosurface)
       CVPixelBufferLockBaseAddress(buffer, [])
-      let address = try #require(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(
-        to: UInt8.self)
-      for y in 0..<4 {
-        for x in 0..<4 {
-          let offset = y * CVPixelBufferGetBytesPerRow(buffer) + x * 4
-          for (channel, value) in [rgb[2], rgb[1], rgb[0], 255].enumerated() {
-            address[offset + channel] = UInt8(value)
+      for plane in 0..<2 {
+        let address = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+          .assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+        for row in 0..<CVPixelBufferGetHeightOfPlane(buffer, plane) {
+          for column in 0..<4 {
+            let pixelX = plane == 0 ? column : (column / 2) * 2
+            let value = pixelX >= 2 ? (right ?? left) : left
+            address[row * stride + column] = UInt8(value[plane == 0 ? 0 : 1 + column % 2])
           }
         }
       }

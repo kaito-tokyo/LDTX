@@ -6,10 +6,10 @@
 Feature: normalize and retain captured frames
 
   @LUB-1053.1 @Integration
-  Scenario: Normalize supported camera formats numerically
-    Given NV12 or BGRA input with declared range, matrix, transfer function, and geometry
-    When the input is normalized for rendering
-    Then pixels are converted to the canonical output colors and dimensions while source buffers remain unchanged
+  Scenario: Admit only BT.709 8-bit NV12
+    Given captured input with a pixel layout and optional range, matrix, primaries, transfer function, and color profile
+    When the input is validated for rendering
+    Then 8-bit NV12 whose color tags are BT.709 or absent passes through unchanged, and any other layout or color declaration makes that input unavailable
 
   @LUB-1053.2 @Integration
   Scenario: Recover from unsupported input

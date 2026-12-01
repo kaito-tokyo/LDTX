@@ -184,7 +184,7 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
           lastFailureDiagnostic[inputKey] = now
           announcedFailures.insert(inputKey)
           Self.logger.error(
-            "Captured input unavailable input=\(inputKey, privacy: .private(mask: .hash)) reason=\((error as NSError).domain, privacy: .private) code=\((error as NSError).code, privacy: .public) detail=\(error.localizedDescription, privacy: .private)"
+            "Captured input unavailable input=\(inputKey, privacy: .private(mask: .hash)) reason=\((error as NSError).domain, privacy: .private) code=\((error as NSError).code, privacy: .public) detail=\(error.localizedDescription, privacy: .public)"
           )
         }
         return .unavailable
