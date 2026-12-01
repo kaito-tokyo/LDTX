@@ -68,14 +68,21 @@ One GPU CIContext and reusable pixel-buffer pools serve each Program input
 pipeline. The latest normalized result is cached per input/session/sequence;
 repeated canvas frames do not reconvert the same capture frame. Pools allocate a
 new buffer while an earlier consumer retains its frame. Conversion waits on the
-CIRenderTask before publishing or releasing its source/destination. The renderer
-and background removal view each normalized NV12 buffer's planes as Metal textures
-created directly on its IOSurface (`NV12PlaneTextures`), not through a
-`CVMetalTextureCache`: the cache keys backings by a parameter block with
+CIRenderTask before publishing or releasing its source/destination. No frame path
+uses a `CVMetalTextureCache`: the cache keys backings by a parameter block with
 uninitialized padding, so lookups from varying threads added backings for pooled
-buffers that were never reclaimed and slowed every later lookup. The compositor
-retains source CVPixelBuffers and their plane textures through command completion.
-Encoding failures submit no compositor work.
+buffers that were never reclaimed and slowed every later lookup. Instead each frame
+views buffer planes as Metal textures created directly on the IOSurface
+(`NV12PlaneTextures`, or `IOSurfacePlaneTexture` for one plane): the renderer and
+background removal for normalized input, the metadata/range preparation blit for
+source and copy, the compositor for its pooled output canvas, and the Program
+preview for the latest output frames. These textures retain the IOSurface but not
+the CVPixelBuffer, so each caller holds the buffer until its GPU work completes:
+the compositor and the preparation blit wait for completion, and the preview's
+frame lease is released by the command buffer's completed handler. The compositor
+no longer remembers output textures per buffer between `render(_:into:)` calls; it
+creates them for each render, so one compositor may now render on several threads
+at once. Encoding failures submit no compositor work.
 
 Normalization failure removes that input from the available source map, allowing
 other cameras, dummy-input rendering and overlays to continue. Diagnostics log

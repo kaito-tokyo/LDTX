@@ -171,54 +171,6 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   }
 }
 
-#if canImport(Metal)
-  extension ProgramFrame {
-    public func makeCVMetalTexture(
-      using textureCache: CVMetalTextureCache,
-      pixelFormat: MTLPixelFormat,
-      planeIndex: Int
-    ) -> CVMetalTexture? {
-      let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, planeIndex)
-      let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, planeIndex)
-      var cvMetalTexture: CVMetalTexture?
-      let status = CVMetalTextureCacheCreateTextureFromImage(
-        kCFAllocatorDefault,
-        textureCache,
-        pixelBuffer,
-        nil,
-        pixelFormat,
-        width,
-        height,
-        planeIndex,
-        &cvMetalTexture
-      )
-      guard status == kCVReturnSuccess,
-        let cvMetalTexture
-      else {
-        return nil
-      }
-      return cvMetalTexture
-    }
-
-    public func makeTexture(
-      using textureCache: CVMetalTextureCache,
-      pixelFormat: MTLPixelFormat,
-      planeIndex: Int
-    ) -> MTLTexture? {
-      guard
-        let cvMetalTexture = makeCVMetalTexture(
-          using: textureCache,
-          pixelFormat: pixelFormat,
-          planeIndex: planeIndex
-        )
-      else {
-        return nil
-      }
-      return CVMetalTextureGetTexture(cvMetalTexture)
-    }
-  }
-#endif
-
 // @unchecked Sendable: `lock` guards all mutable state except `framePacer`, which is touched only
 // on `renderQueue`, and `renderer` is used only on `renderQueue`; the other members are immutable
 // `let`s.

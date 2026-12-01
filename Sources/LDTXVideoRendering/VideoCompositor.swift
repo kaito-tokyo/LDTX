@@ -6,6 +6,7 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import Foundation
+import LDTXInternalProtocols
 import LDTXVideoComposition
 import Metal
 import OSLog
@@ -31,7 +32,7 @@ public enum VideoCompositorError: Error, LocalizedError {
   case pixelBufferPoolPrewarmFailed(CVReturn)
   case outputPixelBufferCreationFailed(CVReturn)
   case unsupportedPixelBufferFormat(OSType)
-  case textureCreationFailed(CVReturn)
+  case textureCreationFailed
   case commandBufferCreationFailed
   case commandEncoderCreationFailed
   case renderFailed
@@ -52,8 +53,8 @@ public enum VideoCompositorError: Error, LocalizedError {
       "CVPixelBufferPoolCreatePixelBuffer failed with status \(status)."
     case .unsupportedPixelBufferFormat(let pixelFormat):
       "The pixel buffer format is unsupported: \(Self.fourCC(pixelFormat))."
-    case .textureCreationFailed(let status):
-      "CVMetalTextureCacheCreateTextureFromImage failed with status \(status)."
+    case .textureCreationFailed:
+      "The output pixel buffer's planes could not be viewed as Metal textures."
     case .commandBufferCreationFailed:
       "The Metal command buffer could not be created."
     case .commandEncoderCreationFailed:
@@ -75,11 +76,9 @@ public enum VideoCompositorError: Error, LocalizedError {
   }
 }
 
-// @unchecked Sendable: Every Metal and CoreVideo member is an immutable `let`; the only mutable
-// state, `outputTextureCache` and `outputTextureCacheOrder`, is touched only by the
-// `render(_:into:)` and `renderCommands(_:into:)` overloads, which must not run concurrently on one
-// instance (the sole production caller, ProgramRuntime, uses `renderCommands(_:)`, which bypasses
-// that cache).
+// @unchecked Sendable: Every member is an immutable `let`. The Metal objects among them are
+// thread-safe, `shaderRegistry` locks its pipeline specializations, and
+// `outputCanvasResourceManager` locks its pixel-buffer pools.
 public final class VideoCompositor: @unchecked Sendable {
   private enum SourceRange: UInt32 {
     case video = 1
@@ -159,7 +158,6 @@ public final class VideoCompositor: @unchecked Sendable {
     shaderRegistry.inputNv12DevicePipelineSpecializationCount
   }
   private let commandQueue: MTLCommandQueue
-  private let textureCache: CVMetalTextureCache
   private let clearLumaPipeline: MTLComputePipelineState
   private let clearChromaPipeline: MTLComputePipelineState
   private let solidColorLumaPipeline: MTLComputePipelineState
@@ -180,8 +178,6 @@ public final class VideoCompositor: @unchecked Sendable {
   private let testPatternChromaPipeline: MTLComputePipelineState
   private let outputCanvasResourceManager: OutputCanvasResourceManager
   private let outputPixelBufferRequest: OutputCanvasResourceManager.PixelBufferRequest
-  private var outputTextureCache: [UnsafeRawPointer: OutputTexturePair] = [:]
-  private var outputTextureCacheOrder: [UnsafeRawPointer] = []
 
   public init(
     configuration: VideoCompositorConfiguration,
@@ -201,12 +197,6 @@ public final class VideoCompositor: @unchecked Sendable {
       throw VideoCompositorError.metalDeviceUnavailable
     }
 
-    var textureCache: CVMetalTextureCache?
-    CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
-    guard let textureCache else {
-      throw VideoCompositorError.metalDeviceUnavailable
-    }
-
     self.configuration = configuration
     self.outputCanvasResourceManager =
       outputCanvasResourceManager
@@ -215,7 +205,6 @@ public final class VideoCompositor: @unchecked Sendable {
       )
     self.device = device
     self.commandQueue = commandQueue
-    self.textureCache = textureCache
     outputPixelBufferRequest = OutputCanvasResourceManager.PixelBufferRequest(
       width: configuration.width,
       height: configuration.height,
@@ -294,20 +283,12 @@ public final class VideoCompositor: @unchecked Sendable {
 
   public func renderCommands(_ components: [MetalVideoComponentCommand]) throws -> CVPixelBuffer {
     let outputPixelBuffer = try makeOutputPixelBuffer()
-    try renderCommands(components, into: outputPixelBuffer, reusingOutputTextures: false)
+    try renderCommands(components, into: outputPixelBuffer)
     return outputPixelBuffer
   }
 
   public func renderCommands(
     _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer
-  ) throws {
-    try renderCommands(components, into: outputPixelBuffer, reusingOutputTextures: true)
-  }
-
-  private func renderCommands(
-    _ components: [MetalVideoComponentCommand],
-    into outputPixelBuffer: CVPixelBuffer,
-    reusingOutputTextures: Bool
   ) throws {
     // Keep input CV buffers and texture wrappers alive through GPU completion,
     // including the encoding-error path, which submits no work.
@@ -323,8 +304,7 @@ public final class VideoCompositor: @unchecked Sendable {
       throw VideoCompositorError.invalidConfiguration
     }
 
-    let outputTextures = try outputTextures(
-      for: outputPixelBuffer, reusingOutputTextures: reusingOutputTextures)
+    let outputTextures = try makeOutputTextures(for: outputPixelBuffer)
     let outputLuma = outputTextures.luma
     let outputChroma = outputTextures.chroma
 
@@ -855,11 +835,6 @@ public final class VideoCompositor: @unchecked Sendable {
     var alphaMaskKind: MetalVideoAlphaMaskKind?
   }
 
-  private struct OutputTexturePair {
-    var lumaMetalTexture: CVMetalTexture
-    var chromaMetalTexture: CVMetalTexture
-  }
-
   private struct OutputTextures {
     var luma: MTLTexture
     var chroma: MTLTexture
@@ -894,75 +869,18 @@ public final class VideoCompositor: @unchecked Sendable {
     try outputCanvasResourceManager.pixelBuffer(for: outputPixelBufferRequest)
   }
 
-  private func outputTextures(
-    for pixelBuffer: CVPixelBuffer,
-    reusingOutputTextures: Bool
-  ) throws -> OutputTextures {
-    guard reusingOutputTextures else {
-      let outputTextures = try makeOutputTextures(for: pixelBuffer)
-      return OutputTextures(luma: outputTextures.luma, chroma: outputTextures.chroma)
-    }
-
-    let identity = Self.pixelBufferIdentity(pixelBuffer)
-    if let cached = outputTextureCache[identity],
-      let luma = CVMetalTextureGetTexture(cached.lumaMetalTexture),
-      let chroma = CVMetalTextureGetTexture(cached.chromaMetalTexture)
-    {
-      return OutputTextures(luma: luma, chroma: chroma)
-    }
-
-    let outputTextures = try makeOutputTextures(for: pixelBuffer)
-    outputTextureCache[identity] = OutputTexturePair(
-      lumaMetalTexture: outputTextures.lumaMetalTexture,
-      chromaMetalTexture: outputTextures.chromaMetalTexture
-    )
-    outputTextureCacheOrder.removeAll { $0 == identity }
-    outputTextureCacheOrder.append(identity)
-    trimOutputTextureCache()
-    return OutputTextures(luma: outputTextures.luma, chroma: outputTextures.chroma)
-  }
-
-  private struct MadeOutputTextures {
-    var luma: MTLTexture
-    var chroma: MTLTexture
-    var lumaMetalTexture: CVMetalTexture
-    var chromaMetalTexture: CVMetalTexture
-  }
-
-  private func makeOutputTextures(for pixelBuffer: CVPixelBuffer) throws -> MadeOutputTextures {
-    let lumaMetalTexture = try metalTexture(
-      from: pixelBuffer,
-      pixelFormat: .r8Uint,
-      width: configuration.width,
-      height: configuration.height,
-      planeIndex: 0
-    )
-    let chromaMetalTexture = try metalTexture(
-      from: pixelBuffer,
-      pixelFormat: .rg8Uint,
-      width: configuration.width / 2,
-      height: configuration.height / 2,
-      planeIndex: 1
-    )
-
-    guard let luma = CVMetalTextureGetTexture(lumaMetalTexture),
-      let chroma = CVMetalTextureGetTexture(chromaMetalTexture)
-    else {
-      throw VideoCompositorError.textureCreationFailed(kCVReturnInvalidArgument)
-    }
-    return MadeOutputTextures(
-      luma: luma,
-      chroma: chroma,
-      lumaMetalTexture: lumaMetalTexture,
-      chromaMetalTexture: chromaMetalTexture
-    )
-  }
-
-  private func trimOutputTextureCache() {
-    let limit = max(configuration.pixelBufferPoolMinimumBufferCount * 2, 8)
-    while outputTextureCacheOrder.count > limit {
-      let removedIdentity = outputTextureCacheOrder.removeFirst()
-      outputTextureCache[removedIdentity] = nil
+  /// Views the output planes directly on the output IOSurface for this frame only. The caller
+  /// keeps `pixelBuffer` alive until the command buffer completes.
+  private func makeOutputTextures(for pixelBuffer: CVPixelBuffer) throws -> OutputTextures {
+    do {
+      let textures = try NV12PlaneTextures(
+        pixelBuffer: pixelBuffer, device: device, usage: [.shaderRead, .shaderWrite])
+      return OutputTextures(luma: textures.luma, chroma: textures.chroma)
+    } catch {
+      Self.logger.error(
+        "Output plane texture creation failed error=\(String(describing: error), privacy: .public) pixelBufferFormat=\(CVPixelBufferGetPixelFormatType(pixelBuffer), privacy: .public) pixelBufferWidth=\(CVPixelBufferGetWidth(pixelBuffer), privacy: .public) pixelBufferHeight=\(CVPixelBufferGetHeight(pixelBuffer), privacy: .public) planeCount=\(CVPixelBufferGetPlaneCount(pixelBuffer), privacy: .public)"
+      )
+      throw VideoCompositorError.textureCreationFailed
     }
   }
 
@@ -978,36 +896,6 @@ public final class VideoCompositor: @unchecked Sendable {
     case .fullRange:
       .full
     }
-  }
-
-  private func metalTexture(
-    from pixelBuffer: CVPixelBuffer,
-    pixelFormat: MTLPixelFormat,
-    width: Int,
-    height: Int,
-    planeIndex: Int
-  ) throws -> CVMetalTexture {
-    var metalTexture: CVMetalTexture?
-    let status = CVMetalTextureCacheCreateTextureFromImage(
-      kCFAllocatorDefault,
-      textureCache,
-      pixelBuffer,
-      nil,
-      pixelFormat,
-      width,
-      height,
-      planeIndex,
-      &metalTexture
-    )
-    guard status == kCVReturnSuccess,
-      let metalTexture
-    else {
-      Self.logger.error(
-        "CVMetalTextureCacheCreateTextureFromImage failed status=\(status, privacy: .public) requestedPixelFormat=\(pixelFormat.rawValue, privacy: .public) planeIndex=\(planeIndex, privacy: .public) width=\(width, privacy: .public) height=\(height, privacy: .public) pixelBufferFormat=\(CVPixelBufferGetPixelFormatType(pixelBuffer), privacy: .public) pixelBufferWidth=\(CVPixelBufferGetWidth(pixelBuffer), privacy: .public) pixelBufferHeight=\(CVPixelBufferGetHeight(pixelBuffer), privacy: .public) planeCount=\(CVPixelBufferGetPlaneCount(pixelBuffer), privacy: .public)"
-      )
-      throw VideoCompositorError.textureCreationFailed(status)
-    }
-    return metalTexture
   }
 
   private func bindOutput(
@@ -1110,10 +998,6 @@ public final class VideoCompositor: @unchecked Sendable {
     case .retainedTexture:
       6
     }
-  }
-
-  private static func pixelBufferIdentity(_ pixelBuffer: CVPixelBuffer) -> UnsafeRawPointer {
-    UnsafeRawPointer(Unmanaged.passUnretained(pixelBuffer).toOpaque())
   }
 
   private static let logger = Logger(

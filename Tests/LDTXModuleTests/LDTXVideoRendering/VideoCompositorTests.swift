@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoreVideo
+import Foundation
 import LDTXCorelibs
 import LDTXInternalProtocols
 @testable import LDTXProgramRuntime
@@ -294,6 +295,61 @@ struct VideoCompositorIntegrationTestSuite {
   }
 
   @Test(
+    "Concurrent renders into pooled output buffers keep their own pixels",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil))
+  func concurrentRendersIntoPooledOutputBuffersKeepTheirOwnPixels() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let compositor = try VideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: 16, height: 8, pixelBufferPoolMinimumBufferCount: 2),
+      device: device)
+    let levels: [UInt8] = [16, 48, 80, 112, 144, 176, 208, 240]
+    let outputs = OutputSlots(count: levels.count)
+    // Each render runs on whichever worker thread Dispatch picks, as on the render queue.
+    DispatchQueue.concurrentPerform(iterations: levels.count) { index in
+      let gray = Float(levels[index]) / 255
+      outputs.store(
+        Result {
+          try compositor.render([
+            SolidColorComponent(
+              color: SIMD4<Float>(gray, gray, gray, 1),
+              destinationRect: SIMD4<UInt32>(0, 0, 16, 8))
+          ])
+        }, at: index)
+    }
+    for (index, level) in levels.enumerated() {
+      let output = try outputs.result(at: index).get()
+      let luma = try readR8Texture(
+        NV12PlaneTextures(pixelBuffer: output, device: device).luma, using: device)
+      #expect(luma.allSatisfy { abs(Int($0) - Int(level)) <= 1 }, "level \(level)")
+    }
+  }
+
+  @Test(
+    "Rendering into the same output buffer again replaces its pixels",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil))
+  func renderingIntoTheSameOutputBufferAgainReplacesItsPixels() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let compositor = try VideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: 16, height: 8, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let output = try compositor.render([])
+    for level in [UInt8(64), 192] {
+      let gray = Float(level) / 255
+      try compositor.render(
+        [
+          SolidColorComponent(
+            color: SIMD4<Float>(gray, gray, gray, 1),
+            destinationRect: SIMD4<UInt32>(0, 0, 16, 8))
+        ], into: output)
+      let luma = try readR8Texture(
+        NV12PlaneTextures(pixelBuffer: output, device: device).luma, using: device)
+      #expect(luma.allSatisfy { abs(Int($0) - Int(level)) <= 1 }, "level \(level)")
+    }
+  }
+
+  @Test(
     "LUB-1021: Fill programs produce single component NV12 pixel buffer",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func fillProgramsProduceSingleComponentNV12PixelBuffer() throws {
@@ -482,9 +538,11 @@ struct VideoCompositorIntegrationTestSuite {
     )
   }
 
+  /// Reads a one-byte-per-pixel texture through a GPU blit into a plain staging texture, so
+  /// IOSurface-backed textures are never read with `getBytes` on the CPU.
   private func readR8Texture(_ texture: MTLTexture, using device: MTLDevice) throws -> [UInt8] {
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: .r8Unorm,
+      pixelFormat: texture.pixelFormat,
       width: texture.width,
       height: texture.height,
       mipmapped: false
@@ -593,5 +651,22 @@ struct VideoCompositorIntegrationTestSuite {
       }
     }
     return (minimum, maximum)
+  }
+}
+
+/// Collects results from `DispatchQueue.concurrentPerform` workers.
+// @unchecked Sendable: `results` is read and written only while holding `lock`.
+private final class OutputSlots: @unchecked Sendable {
+  private let lock = NSLock()
+  private var results: [Result<CVPixelBuffer, any Error>?]
+
+  init(count: Int) { results = Array(repeating: nil, count: count) }
+
+  func store(_ result: Result<CVPixelBuffer, any Error>, at index: Int) {
+    lock.withLock { results[index] = result }
+  }
+
+  func result(at index: Int) throws -> Result<CVPixelBuffer, any Error> {
+    try #require(lock.withLock { results[index] })
   }
 }

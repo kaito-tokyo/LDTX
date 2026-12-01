@@ -200,6 +200,7 @@ targets:
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
+      - target: LDTXInternalProtocols
       - target: LDTXVideoComposition
     settings:
       base:

@@ -205,7 +205,7 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
       } catch NV12PlaneTextures.Failure.unsupportedPixelFormat {
         throw VideoCompositorError.unsupportedPixelBufferFormat(format)
       } catch {
-        throw VideoCompositorError.textureCreationFailed(kCVReturnError)
+        throw VideoCompositorError.textureCreationFailed
       }
       lumaTexture = textures.luma
       chromaTexture = textures.chroma
