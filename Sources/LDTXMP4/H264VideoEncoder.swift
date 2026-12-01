@@ -61,6 +61,7 @@ public enum H264VideoEncoderError: Error, LocalizedError {
   case unsupportedProperty(String)
   case configurationMismatch(property: String, expected: String, actual: String)
   case unexpectedBitstreamProfile(String)
+  case unexpectedFullRangeStream
   case invalidPixelBuffer
 
   public var errorDescription: String? {
@@ -77,14 +78,16 @@ public enum H264VideoEncoderError: Error, LocalizedError {
       "The H.264 encoder applied \(property)=\(actual), not required \(expected)."
     case .unexpectedBitstreamProfile(let codec):
       "The H.264 encoder produced \(codec), not required H.264 High@L4.2."
+    case .unexpectedFullRangeStream:
+      "The H.264 encoder produced a full-range stream, not required video range."
     case .invalidPixelBuffer:
       "The H.264 encoder requires a matching NV12 full-range pixel buffer."
     }
   }
 }
 
-// @unchecked Sendable: `compressionSession`, `forceNextKeyFrame` and `isFinished` are read and
-// written only on the serial `queue` (or in `init`/`deinit`, which have exclusive access); the
+// @unchecked Sendable: `compressionSession`, `rangeConverter`, `forceNextKeyFrame` and
+// `isFinished` are used only on the serial `queue` (or in `init`/`deinit`, which have exclusive access); the
 // VideoToolbox output callback touches only the immutable `outputHandler`.
 public final class H264VideoEncoder: @unchecked Sendable {
   public typealias OutputHandler = @Sendable (Result<CMSampleBuffer, any Error>) -> Void
@@ -93,6 +96,7 @@ public final class H264VideoEncoder: @unchecked Sendable {
   private let configuration: H264VideoEncoderConfiguration
   private let outputHandler: OutputHandler
   private var compressionSession: VTCompressionSession?
+  private let rangeConverter: NV12VideoRangeConverter
   private var forceNextKeyFrame = false
   private var isFinished = false
 
@@ -103,6 +107,8 @@ public final class H264VideoEncoder: @unchecked Sendable {
     try configuration.validate()
     self.configuration = configuration
     self.outputHandler = outputHandler
+    rangeConverter = try NV12VideoRangeConverter(
+      width: configuration.width, height: configuration.height)
 
     var session: VTCompressionSession?
     let encoderSpecification: CFDictionary? =
@@ -264,9 +270,16 @@ public final class H264VideoEncoder: @unchecked Sendable {
           nil
         }
       forceNextKeyFrame = false
+      let videoRangeBuffer: CVPixelBuffer
+      do {
+        videoRangeBuffer = try rangeConverter.convert(pixelBuffer.value)
+      } catch {
+        outputHandler(.failure(error))
+        return
+      }
       let status = VTCompressionSessionEncodeFrame(
         compressionSession,
-        imageBuffer: pixelBuffer.value,
+        imageBuffer: videoRangeBuffer,
         presentationTimeStamp: presentationTime,
         duration: duration,
         frameProperties: frameProperties,
@@ -350,6 +363,10 @@ public final class H264VideoEncoder: @unchecked Sendable {
           .failure(H264VideoEncoderError.unexpectedBitstreamProfile(codec)))
         return
       }
+      guard !Self.isFullRangeStream(sampleBuffer) else {
+        outputHandler(.failure(H264VideoEncoderError.unexpectedFullRangeStream))
+        return
+      }
     } catch {
       outputHandler(.failure(error))
       return
@@ -378,6 +395,14 @@ public final class H264VideoEncoder: @unchecked Sendable {
       throw H264VideoEncoderError.unexpectedBitstreamProfile("missing SPS")
     }
     return String(format: "avc1.%02x%02x%02x", pointer[1], pointer[2], pointer[3])
+  }
+
+  /// Whether the sample's format description declares full-range video.
+  static func isFullRangeStream(_ sampleBuffer: CMSampleBuffer) -> Bool {
+    guard let formatDescription = sampleBuffer.formatDescription else { return false }
+    return CMFormatDescriptionGetExtension(
+      formatDescription, extensionKey: kCMFormatDescriptionExtension_FullRangeVideo)
+      as? Bool == true
   }
 
   static func isHigh42CodecString(_ codec: String) -> Bool {
