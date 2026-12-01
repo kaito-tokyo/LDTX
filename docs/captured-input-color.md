@@ -54,9 +54,30 @@ plane with Metal Performance Shaders into a pooled buffer of the same pixel
 format. Range is therefore kept, no color conversion happens, and the copy is
 tagged BT.709. The command waits for completion before publishing the buffer.
 
+## Shared per-camera input stage
+
+Validation and background removal depend only on the captured frame, not on the
+canvas that draws it. One `CameraInputStage` per Workspace is therefore shared
+by the Landscape and Portrait runtimes and by on-demand component renders. Each
+renderer keeps only its input-key-to-camera mapping and pipeline identity; the
+stage holds per-camera state:
+
+- The latest validation result, keyed by capture session, sequence number and
+  pixel buffer, so every renderer and repeated canvas frame reuse one
+  validation of a capture frame.
+- One segmentation model, created when any renderer first asks that camera for
+  a mask and rebuilt when the camera's capture session changes. Every renderer
+  that enables background removal for that camera receives the same mask
+  texture; a renderer that does not simply ignores it.
+
+Different cameras are processed concurrently; one camera is processed by one
+renderer at a time. A camera's validation state is dropped after no renderer
+reads it for ten seconds, and its model is released after no renderer asks for
+a mask for five seconds.
+
 ## Lifetime and failure isolation
 
-The latest validation result is cached per input/session/sequence, so repeated
+The latest validation result is cached per camera/session/sequence, so repeated
 canvas frames do not revalidate the same capture frame. No frame path uses a
 `CVMetalTextureCache`: the cache keys backings by a parameter block with
 uninitialized padding, so lookups from varying threads added backings for pooled
@@ -68,6 +89,6 @@ until its GPU work completes.
 
 A rejected input is removed from the available source map, so other cameras,
 dummy-input rendering and overlays continue. Diagnostics log the rejection
-reason once per input until recovery or pipeline rebuild, then log recovery.
+reason once per camera until recovery, then log recovery.
 Repeated failure/recovery episodes are limited to one announced failure per
-input per ten seconds; rejected frames are not logged individually.
+camera per ten seconds; rejected frames are not logged individually.

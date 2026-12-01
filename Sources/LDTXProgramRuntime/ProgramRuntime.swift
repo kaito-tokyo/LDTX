@@ -210,6 +210,32 @@ public final class ProgramRuntime: @unchecked Sendable {
     self.scheduler = scheduler
   }
 
+  #if canImport(Metal)
+    /// Shares `cameraInputStage` with every other renderer built on it, so each camera frame is
+    /// validated and segmented once for all of them.
+    public init(
+      captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
+      cameraInputStage: CameraInputStage,
+      programPreferencesState: ProgramPreferencesState = ProgramPreferencesState(),
+      scheduler: any ProgramRuntimeScheduling = SystemProgramRuntimeScheduler()
+    ) {
+      programState = ProgramRuntimeState()
+      programDestinationState = ProgramDestinationState()
+      self.programPreferencesState = programPreferencesState
+      renderer = ActiveProgramRenderer(
+        captureSessionCoordinator: captureSessionCoordinator,
+        cameraInputStage: cameraInputStage,
+        programPreferencesState: programPreferencesState
+      )
+      self.scheduler = scheduler
+    }
+
+    /// The per-camera input stage this runtime renders from.
+    public var cameraInputStage: CameraInputStage? {
+      renderer.cameraInputStage
+    }
+  #endif
+
   public func updateProgram(_ configuration: ProgramRuntimeConfiguration) {
     let previousConfiguration = programState.read { $0 }
     if let previousConfiguration,
@@ -486,23 +512,40 @@ final class ActiveProgramRenderer: @unchecked Sendable {
   private var activeVideoPTSMasterCameraID: String?
   private var missingMasterPTSFrameCount: UInt64 = 0
 
-  init(
-    captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
-    backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil,
-    programPreferencesState: ProgramPreferencesState = ProgramPreferencesState()
-  ) {
-    self.captureSessionCoordinator = captureSessionCoordinator
-    self.programPreferencesState = programPreferencesState
-    #if canImport(Metal)
-      metalDevice = MTLCreateSystemDefaultDevice()
-      inputPreprocessingPipeline = metalDevice.map {
-        VideoInputPreprocessingPipeline(
-          device: $0,
-          backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory
-        )
-      }
-    #endif
-  }
+  #if canImport(Metal)
+    /// Renders with `cameraInputStage` when given; otherwise with a stage of its own built from
+    /// `backgroundRemovalPreprocessorFactory`.
+    init(
+      captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
+      cameraInputStage: CameraInputStage? = nil,
+      backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil,
+      programPreferencesState: ProgramPreferencesState = ProgramPreferencesState()
+    ) {
+      self.captureSessionCoordinator = captureSessionCoordinator
+      self.programPreferencesState = programPreferencesState
+      let stage =
+        cameraInputStage
+        ?? CameraInputStage(
+          backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory)
+      metalDevice = stage?.device
+      inputPreprocessingPipeline = stage.map { VideoInputPreprocessingPipeline(stage: $0) }
+    }
+  #else
+    init(
+      captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
+      backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil,
+      programPreferencesState: ProgramPreferencesState = ProgramPreferencesState()
+    ) {
+      self.captureSessionCoordinator = captureSessionCoordinator
+      self.programPreferencesState = programPreferencesState
+    }
+  #endif
+
+  #if canImport(Metal)
+    var cameraInputStage: CameraInputStage? {
+      inputPreprocessingPipeline?.stage
+    }
+  #endif
 
   func updateProgramPreferences(_ preferences: ProgramPreferences) {
     programPreferencesState.replace(with: preferences)
