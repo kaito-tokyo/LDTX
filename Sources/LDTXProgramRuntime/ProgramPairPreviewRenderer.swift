@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoreVideo
+import LDTXInternalProtocols
 import LDTXVideoRendering
 import LDTXWorkspaceAppletInterface
 import Metal
@@ -27,7 +28,6 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
   public let device = MTLCreateSystemDefaultDevice()
   private let commandQueue: MTLCommandQueue?
   private let pipeline: MTLComputePipelineState?
-  private let textureCache: CVMetalTextureCache?
   private let emptyLuma: MTLTexture?
   private let emptyChroma: MTLTexture?
 
@@ -47,11 +47,6 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
     )
     commandQueue = device?.makeCommandQueue()
     pipeline = device.flatMap { try? VideoCompositor.makePreviewRegionPipeline(device: $0) }
-    var cache: CVMetalTextureCache?
-    if let device {
-      CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache)
-    }
-    textureCache = cache
     emptyLuma = device?.makeTexture(
       descriptor: .texture2DDescriptor(
         pixelFormat: .r8Uint, width: 1, height: 1, mipmapped: false))
@@ -152,22 +147,16 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
         var state: UInt32 = frame?.isPreparingRenderResources == true ? 2 : 0
         var luma = emptyLuma
         var chroma = emptyChroma
-        if let frame, !frame.isPreparingRenderResources, let textureCache,
-          let y = frame.makeCVMetalTexture(
-            using: textureCache, pixelFormat: .r8Uint, planeIndex: 0),
-          let yTexture = CVMetalTextureGetTexture(y)
+        // The lease keeps each frame's pixel buffer alive until the command completes.
+        if let frame, !frame.isPreparingRenderResources, let device,
+          let planes = try? NV12PlaneTextures(pixelBuffer: frame.pixelBuffer, device: device)
         {
-          lease.textures.append(y)
-          luma = yTexture
-          if !configuration.prefersColor {
-            state = 3
-          } else if let uv = frame.makeCVMetalTexture(
-            using: textureCache, pixelFormat: .rg8Uint, planeIndex: 1),
-            let uvTexture = CVMetalTextureGetTexture(uv)
-          {
-            lease.textures.append(uv)
-            chroma = uvTexture
+          luma = planes.luma
+          if configuration.prefersColor {
+            chroma = planes.chroma
             state = 1
+          } else {
+            state = 3
           }
         }
         var region = SIMD4<UInt32>(
@@ -199,12 +188,11 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
 }
 
 /// Pixel-aligned equal-height regions with a transparent four-pixel gap.
-// @unchecked Sendable: The lease only retains `frames` and `textures` until the command buffer's
-// completed handler releases it; `textures` is appended to only on the render thread before the
-// command is committed and is never read afterwards.
+/// Retains the drawn frames, and so their pixel buffers, until the command buffer completes.
+// @unchecked Sendable: The lease's only member is an immutable `let`, read by no one; the
+// completed handler just releases it.
 private final class ProgramPairFrameLease: @unchecked Sendable {
   let frames: [ProgramFrame?]
-  var textures: [CVMetalTexture] = []
 
   init(frames: [ProgramFrame?]) {
     self.frames = frames

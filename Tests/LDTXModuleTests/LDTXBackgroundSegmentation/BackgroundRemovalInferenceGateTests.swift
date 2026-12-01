@@ -4,6 +4,7 @@
 
 import CoreVideo
 @testable import LDTXBackgroundSegmentation
+import LDTXInternalProtocols
 import Metal
 import Testing
 
@@ -17,20 +18,19 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
   func metalGateReusesStableFrameAndRequestsInferenceAfterLargeChange() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let gate = BackgroundRemovalInferenceGate(metalDevice: device)
-    let textureCache = try makeTextureCache(device: device)
 
     let first = try makePixelBuffer(width: 8, height: 8, luma: 32)
-    let firstTexture = try makeLumaTexture(pixelBuffer: first, textureCache: textureCache)
+    let firstTexture = try makeLumaTexture(pixelBuffer: first, device: device)
     #expect(gate.shouldRunInference(lumaTexture: firstTexture))
     try await waitForEvaluation(of: gate)
 
     let second = try makePixelBuffer(width: 8, height: 8, luma: 32)
-    let secondTexture = try makeLumaTexture(pixelBuffer: second, textureCache: textureCache)
+    let secondTexture = try makeLumaTexture(pixelBuffer: second, device: device)
     #expect(!gate.shouldRunInference(lumaTexture: secondTexture))
     try await waitForEvaluation(of: gate)
 
     let third = try makePixelBuffer(width: 8, height: 8, luma: 200)
-    let thirdTexture = try makeLumaTexture(pixelBuffer: third, textureCache: textureCache)
+    let thirdTexture = try makeLumaTexture(pixelBuffer: third, device: device)
     #expect(!gate.shouldRunInference(lumaTexture: thirdTexture))
     try await waitForEvaluation(of: gate)
 
@@ -92,20 +92,19 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
   func metalGateKeepsReferenceUntilSpatialSupportIsDetected() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let gate = BackgroundRemovalInferenceGate(metalDevice: device)
-    let textureCache = try makeTextureCache(device: device)
 
     for (index, luma) in [UInt8(32), 38, 44].enumerated() {
       let pixelBuffer = try makePixelBuffer(width: 64, height: 36, luma: luma)
       let texture = try makeLumaTexture(
         pixelBuffer: pixelBuffer,
-        textureCache: textureCache
+        device: device
       )
       #expect(gate.shouldRunInference(lumaTexture: texture) == (index == 0))
       try await waitForEvaluation(of: gate)
     }
 
     let stable = try makePixelBuffer(width: 64, height: 36, luma: 44)
-    let stableTexture = try makeLumaTexture(pixelBuffer: stable, textureCache: textureCache)
+    let stableTexture = try makeLumaTexture(pixelBuffer: stable, device: device)
     #expect(gate.shouldRunInference(lumaTexture: stableTexture))
   }
 
@@ -124,9 +123,8 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
     changedRegions: [PixelRegion] = []
   ) async throws -> Bool {
     let gate = BackgroundRemovalInferenceGate(metalDevice: device)
-    let textureCache = try makeTextureCache(device: device)
     let first = try makePixelBuffer(width: width, height: height, luma: 32)
-    let firstTexture = try makeLumaTexture(pixelBuffer: first, textureCache: textureCache)
+    let firstTexture = try makeLumaTexture(pixelBuffer: first, device: device)
     #expect(gate.shouldRunInference(lumaTexture: firstTexture))
     try await waitForEvaluation(of: gate)
     let second = try makePixelBuffer(
@@ -136,7 +134,7 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
       changedCoordinates: changedCoordinates,
       changedRegions: changedRegions
     )
-    let secondTexture = try makeLumaTexture(pixelBuffer: second, textureCache: textureCache)
+    let secondTexture = try makeLumaTexture(pixelBuffer: second, device: device)
     #expect(!gate.shouldRunInference(lumaTexture: secondTexture))
     try await waitForEvaluation(of: gate)
     return gate.shouldRunInference(lumaTexture: secondTexture)
@@ -155,15 +153,6 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
       }
       try await Task.sleep(for: .milliseconds(1))
     }
-  }
-
-  private func makeTextureCache(device: MTLDevice) throws -> CVMetalTextureCache {
-    var textureCache: CVMetalTextureCache?
-    let status = CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
-    guard status == kCVReturnSuccess, let textureCache else {
-      throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-    }
-    return textureCache
   }
 
   private func makePixelBuffer(
@@ -227,28 +216,9 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
     return pixelBuffer
   }
 
-  private func makeLumaTexture(
-    pixelBuffer: CVPixelBuffer,
-    textureCache: CVMetalTextureCache
-  ) throws -> MTLTexture {
-    var metalTexture: CVMetalTexture?
-    let status = CVMetalTextureCacheCreateTextureFromImage(
-      kCFAllocatorDefault,
-      textureCache,
-      pixelBuffer,
-      nil,
-      .r8Uint,
-      CVPixelBufferGetWidthOfPlane(pixelBuffer, 0),
-      CVPixelBufferGetHeightOfPlane(pixelBuffer, 0),
-      0,
-      &metalTexture
-    )
-    guard status == kCVReturnSuccess,
-      let metalTexture,
-      let texture = CVMetalTextureGetTexture(metalTexture)
-    else {
-      throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-    }
-    return texture
+  /// Views the luma plane on its IOSurface as production does. Callers keep `pixelBuffer` alive
+  /// while the gate may read the texture.
+  private func makeLumaTexture(pixelBuffer: CVPixelBuffer, device: MTLDevice) throws -> MTLTexture {
+    try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device).luma
   }
 }

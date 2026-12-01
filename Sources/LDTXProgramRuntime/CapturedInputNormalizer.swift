@@ -7,6 +7,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import CoreVideo
 import Foundation
+import LDTXInternalProtocols
 import LDTXVideoComposition
 import LDTXVideoRendering
 import Metal
@@ -37,13 +38,6 @@ import Metal
   private let buffers = OutputCanvasResourceManager(minimumBufferCount: 2)
   private let decodingBuffers = OutputCanvasResourceManager(minimumBufferCount: 2)
   private lazy var copyQueue = device.makeCommandQueue()
-  private lazy var copyTextureCache: CVMetalTextureCache? = {
-    var cache: CVMetalTextureCache?
-    guard CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess else {
-      return nil
-    }
-    return cache
-  }()
   private let outputColorSpace = CGColorSpace(name: CGColorSpace.coreMedia709)!
   private let canonical: [CFString: CFString] = [
     kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
@@ -238,29 +232,22 @@ import Metal
       format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
       || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
     if CVPixelBufferGetIOSurface(source) != nil {
-      guard let queue = copyQueue, let cache = copyTextureCache,
+      guard let queue = copyQueue,
         let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder()
       else {
         throw Failure.inputCopyFailed
       }
-      var textures: [CVMetalTexture] = []
+      // Views each plane directly on its IOSurface (see `IOSurfacePlaneTexture`): this runs on a
+      // serial queue's varying threads with pooled buffers, which a texture cache would leak.
       do {
         for plane in 0..<2 {
           let pixelFormat: MTLPixelFormat =
             is10Bit ? (plane == 0 ? .r16Uint : .rg16Uint) : (plane == 0 ? .r8Uint : .rg8Uint)
-          for buffer in [source, copy] {
-            var texture: CVMetalTexture?
-            guard
-              CVMetalTextureCacheCreateTextureFromImage(
-                nil, cache, buffer, nil, pixelFormat,
-                CVPixelBufferGetWidthOfPlane(buffer, plane),
-                CVPixelBufferGetHeightOfPlane(buffer, plane),
-                plane, &texture) == kCVReturnSuccess, let texture
-            else { throw Failure.inputCopyFailed }
-            textures.append(texture)
-          }
-          guard let input = CVMetalTextureGetTexture(textures[plane * 2]),
-            let output = CVMetalTextureGetTexture(textures[plane * 2 + 1])
+          guard
+            let input = IOSurfacePlaneTexture.make(
+              pixelBuffer: source, plane: plane, pixelFormat: pixelFormat, device: device),
+            let output = IOSurfacePlaneTexture.make(
+              pixelBuffer: copy, plane: plane, pixelFormat: pixelFormat, device: device)
           else { throw Failure.inputCopyFailed }
           blit.copy(from: input, to: output)
         }
@@ -271,7 +258,7 @@ import Metal
       blit.endEncoding()
       commands.commit()
       commands.waitUntilCompleted()
-      withExtendedLifetime((source, copy, textures)) {}
+      withExtendedLifetime((source, copy)) {}
       guard commands.status == .completed else { throw Failure.inputCopyFailed }
     } else {
       // A CPU-backed input has no direct Metal path. Bulk-copy planes without

@@ -74,4 +74,40 @@ struct NV12PlaneTexturesUnitTestSuite {
       try NV12PlaneTextures(pixelBuffer: buffer, device: device)
     }
   }
+
+  @Test("Render target usage applies to both planes")
+  func renderTargetUsageAppliesToBothPlanes() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let buffer = try makeBuffer(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+    let textures = try NV12PlaneTextures(
+      pixelBuffer: buffer, device: device, usage: [.shaderRead, .shaderWrite])
+    #expect(textures.luma.usage == [.shaderRead, .shaderWrite])
+    #expect(textures.chroma.usage == [.shaderRead, .shaderWrite])
+    #expect(try NV12PlaneTextures(pixelBuffer: buffer, device: device).luma.usage == .shaderRead)
+  }
+
+  @Test("Plane helper views 10-bit planes and needs an IOSurface")
+  func planeHelperViewsTenBitPlanesAndNeedsIOSurface() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let tenBit = try makeBuffer(kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+    let chroma = try #require(
+      IOSurfacePlaneTexture.make(
+        pixelBuffer: tenBit, plane: 1, pixelFormat: .rg16Uint, device: device))
+    #expect(chroma.width == 4 && chroma.height == 2)
+    #expect(chroma.iosurfacePlane == 1)
+
+    var cpuOnly: CVPixelBuffer?
+    try #require(
+      CVPixelBufferCreate(
+        nil, 8, 4, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, nil, &cpuOnly)
+        == kCVReturnSuccess)
+    let buffer = try #require(cpuOnly)
+    #expect(
+      IOSurfacePlaneTexture.make(
+        pixelBuffer: buffer, plane: 0, pixelFormat: .r8Uint, device: device)
+        == nil)
+    #expect(throws: NV12PlaneTextures.Failure.missingIOSurface) {
+      try NV12PlaneTextures(pixelBuffer: buffer, device: device)
+    }
+  }
 }
