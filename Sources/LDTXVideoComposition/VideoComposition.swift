@@ -31,8 +31,8 @@ public enum MetalVideoSource {
   #if canImport(Metal)
     case nv12Textures(
       pixelBuffer: CVPixelBuffer,
-      lumaMetalTexture: CVMetalTexture,
-      chromaMetalTexture: CVMetalTexture,
+      lumaTexture: MTLTexture,
+      chromaTexture: MTLTexture,
       alphaTexture: MTLTexture?,
       alphaMaskKind: MetalVideoAlphaMaskKind?,
       contentKind: VideoFrameContentKind

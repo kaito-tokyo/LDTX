@@ -22,7 +22,6 @@ public final class BackgroundRemovalVideoInputPreprocessor:
 
   private static let rawMaskTextureCount = 3
   private let device: any MTLDevice
-  private let textureCache: CVMetalTextureCache
   private let stateLock = NSLock()
   private var modelState: ModelState = .idle
   private var inferenceGate: BackgroundRemovalInferenceGate
@@ -31,9 +30,8 @@ public final class BackgroundRemovalVideoInputPreprocessor:
   private var lastEvaluatedSequenceNumber: UInt64?
   private var lastMaskTexture: (any MTLTexture)?
 
-  public init(device: any MTLDevice, textureCache: CVMetalTextureCache) {
+  public init(device: any MTLDevice) {
     self.device = device
-    self.textureCache = textureCache
     inferenceGate = BackgroundRemovalInferenceGate(metalDevice: device)
   }
 
@@ -55,28 +53,23 @@ public final class BackgroundRemovalVideoInputPreprocessor:
     }
 
     guard
-      let inputTextures = try? InputMetalTextures(
-        pixelBuffer: pixelBuffer,
-        textureCache: textureCache
-      )
+      let inputTextures = try? NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
     else {
       return .unavailable
     }
 
     if lastEvaluatedSequenceNumber != sequenceNumber || lastMaskTexture == nil {
       let shouldRunInference = inferenceGate.shouldRunInference(
-        lumaTexture: inputTextures.lumaTexture,
+        lumaTexture: inputTextures.luma,
         force: lastMaskTexture == nil
       )
       lastEvaluatedSequenceNumber = sequenceNumber
       if shouldRunInference,
         let maskTexture = nextMaskTexture(),
-        let lumaTexture = inputTextures.lumaTexture,
-        let chromaTexture = inputTextures.chromaTexture,
         model.renderRawMaskTexture(
           pixelBuffer,
-          lumaTexture: lumaTexture,
-          chromaTexture: chromaTexture,
+          lumaTexture: inputTextures.luma,
+          chromaTexture: inputTextures.chroma,
           to: maskTexture
         )
       {
@@ -140,59 +133,4 @@ public final class BackgroundRemovalVideoInputPreprocessor:
     nextRawMaskTextureIndex = (nextRawMaskTextureIndex + 1) % rawMaskTextures.count
     return texture
   }
-}
-
-private struct InputMetalTextures {
-  let lumaMetalTexture: CVMetalTexture
-  let chromaMetalTexture: CVMetalTexture
-
-  init(pixelBuffer: CVPixelBuffer, textureCache: CVMetalTextureCache) throws {
-    lumaMetalTexture = try Self.makeTexture(
-      pixelBuffer,
-      textureCache: textureCache,
-      pixelFormat: .r8Uint,
-      planeIndex: 0
-    )
-    chromaMetalTexture = try Self.makeTexture(
-      pixelBuffer,
-      textureCache: textureCache,
-      pixelFormat: .rg8Uint,
-      planeIndex: 1
-    )
-  }
-
-  var lumaTexture: (any MTLTexture)? { CVMetalTextureGetTexture(lumaMetalTexture) }
-  var chromaTexture: (any MTLTexture)? { CVMetalTextureGetTexture(chromaMetalTexture) }
-
-  private static func makeTexture(
-    _ pixelBuffer: CVPixelBuffer,
-    textureCache: CVMetalTextureCache,
-    pixelFormat: MTLPixelFormat,
-    planeIndex: Int
-  ) throws -> CVMetalTexture {
-    guard CVPixelBufferGetPlaneCount(pixelBuffer) > planeIndex else {
-      throw InputMetalTextureError.unsupportedPixelBufferFormat
-    }
-    var metalTexture: CVMetalTexture?
-    let status = CVMetalTextureCacheCreateTextureFromImage(
-      kCFAllocatorDefault,
-      textureCache,
-      pixelBuffer,
-      nil,
-      pixelFormat,
-      CVPixelBufferGetWidthOfPlane(pixelBuffer, planeIndex),
-      CVPixelBufferGetHeightOfPlane(pixelBuffer, planeIndex),
-      planeIndex,
-      &metalTexture
-    )
-    guard status == kCVReturnSuccess, let metalTexture else {
-      throw InputMetalTextureError.textureCreationFailed(status)
-    }
-    return metalTexture
-  }
-}
-
-private enum InputMetalTextureError: Error {
-  case unsupportedPixelBufferFormat
-  case textureCreationFailed(CVReturn)
 }

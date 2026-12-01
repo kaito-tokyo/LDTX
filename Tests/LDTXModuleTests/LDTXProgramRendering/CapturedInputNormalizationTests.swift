@@ -180,8 +180,7 @@ import Testing
   @Test("LUB-1053: Cached converted frames are immutable while consumers retain them")
   func cachedConvertedFramesAreImmutableWhileConsumersRetainThem() throws {
     let fixture = try Fixture()
-    let pipeline = VideoInputPreprocessingPipeline(
-      device: fixture.device, textureCache: fixture.cache)
+    let pipeline = VideoInputPreprocessingPipeline(device: fixture.device)
     pipeline.synchronize(specifications: [
       "camera": .init(cameraID: "camera", captureSessionID: UUID(), mode: .passthrough)
     ])
@@ -269,10 +268,8 @@ import Testing
   func bgraRunsThroughRealBackgroundRemovalPreprocessor() async throws {
     let fixture = try Fixture()
     let pipeline = VideoInputPreprocessingPipeline(
-      device: fixture.device, textureCache: fixture.cache,
-      backgroundRemovalPreprocessorFactory: {
-        BackgroundRemovalVideoInputPreprocessor(device: $0, textureCache: $1)
-      })
+      device: fixture.device,
+      backgroundRemovalPreprocessorFactory: { BackgroundRemovalVideoInputPreprocessor(device: $0) })
     let frame = fixture.frame(try fixture.bgra([128, 90, 64]))
     pipeline.synchronize(specifications: [
       "camera": .init(
@@ -416,7 +413,7 @@ import Testing
       cameraInputColorOverrides: [:], backgroundRemovalInputKeys: [key])
     let renderer = ActiveProgramRenderer(
       captureSessionCoordinator: workspace,
-      backgroundRemovalPreprocessorFactory: { _, _ in PreparingBackgroundRemoval() })
+      backgroundRemovalPreprocessorFactory: { _ in PreparingBackgroundRemoval() })
     renderer.beginSession(1)
     #expect(
       try renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
@@ -428,13 +425,9 @@ import Testing
 
   private struct Fixture {
     let device: MTLDevice
-    let cache: CVMetalTextureCache
     let normalizer: CapturedInputNormalizer
     init() throws {
       device = try #require(MTLCreateSystemDefaultDevice())
-      var cache: CVMetalTextureCache?
-      try #require(CVMetalTextureCacheCreate(nil, nil, device, nil, &cache) == kCVReturnSuccess)
-      self.cache = try #require(cache)
       normalizer = CapturedInputNormalizer(device: device)
     }
     func buffer(_ format: OSType, iosurface: Bool = true) throws -> CVPixelBuffer {

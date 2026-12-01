@@ -85,7 +85,7 @@ import Testing
     let normalized = try context.normalizer.normalize(frame)
     let prepared = PreparedVideoInput(frame: normalized)
     let source = try VideoInputMetalTextures(
-      pixelBuffer: normalized.pixelBuffer, textureCache: context.cache
+      pixelBuffer: normalized.pixelBuffer, device: context.device
     ).makeSource(from: prepared)
     guard case .nv12Textures(let retained, _, _, _, _, let kind) = source else {
       Issue.record("Expected normalized NV12 source")
@@ -105,7 +105,7 @@ import Testing
     let context = try Context()
     let buffer = try context.buffer(kCVPixelFormatType_32ARGB)
     #expect(throws: VideoCompositorError.self) {
-      try VideoInputMetalTextures(pixelBuffer: buffer, textureCache: context.cache)
+      try VideoInputMetalTextures(pixelBuffer: buffer, device: context.device)
     }
   }
 
@@ -191,21 +191,16 @@ import Testing
         for (a, e) in zip(result, [54, 98, 255]) { #expect(abs(a - e) <= 1) }
       }
     }
-    CVMetalTextureCacheFlush(context.cache, 0)
     #expect(releasedBuffer == nil)
   }
 
   private struct Context {
     let device: MTLDevice
-    let cache: CVMetalTextureCache
     let compositor: VideoCompositor
     let normalizer: CapturedInputNormalizer
     init() throws {
       device = try #require(MTLCreateSystemDefaultDevice())
       normalizer = CapturedInputNormalizer(device: device)
-      var optional: CVMetalTextureCache?
-      try #require(CVMetalTextureCacheCreate(nil, nil, device, nil, &optional) == kCVReturnSuccess)
-      cache = try #require(optional)
       compositor = try VideoCompositor(
         configuration: .init(width: 4, height: 4, pixelBufferPoolMinimumBufferCount: 1),
         device: device)
@@ -250,7 +245,7 @@ import Testing
         frame: normalized, alphaTexture: mask,
         alphaMaskKind: mask == nil ? nil : raw ? .rawFloat16 : .oneComponent8)
       let source = try VideoInputMetalTextures(
-        pixelBuffer: normalized.pixelBuffer, textureCache: cache
+        pixelBuffer: normalized.pixelBuffer, device: device
       ).makeSource(
         from: input)
       return try compositor.render([

@@ -182,8 +182,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     document: WorkspaceDocument, onShutdown: @escaping @MainActor () -> Void
   ) {
     let capture = WorkspaceCaptureSessionCoordinator()
-    let backgroundRemoval: BackgroundRemovalPreprocessorFactory = { device, textureCache in
-      BackgroundRemovalVideoInputPreprocessor(device: device, textureCache: textureCache)
+    let backgroundRemoval: BackgroundRemovalPreprocessorFactory = { device in
+      BackgroundRemovalVideoInputPreprocessor(device: device)
     }
     let landscape = ProgramRuntime(
       captureSessionCoordinator: capture, backgroundRemovalPreprocessorFactory: backgroundRemoval)
@@ -284,9 +284,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       captureSessionCoordinator: captureSessionCoordinator)
     let visionFeature = WorkspaceV4VisionFeature()
 
-    let backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory = {
-      device, textureCache in
-      BackgroundRemovalVideoInputPreprocessor(device: device, textureCache: textureCache)
+    let backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory = { device in
+      BackgroundRemovalVideoInputPreprocessor(device: device)
     }
     windowRuntime.installComponentFrameRenderer(
       VideoComponentFrameRenderer(

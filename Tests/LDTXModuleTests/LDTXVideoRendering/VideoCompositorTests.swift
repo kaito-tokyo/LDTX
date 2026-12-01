@@ -4,6 +4,7 @@
 
 import CoreVideo
 import LDTXCorelibs
+import LDTXInternalProtocols
 @testable import LDTXProgramRuntime
 import LDTXVideoComposition
 @testable import LDTXVideoRendering
@@ -470,29 +471,11 @@ struct VideoCompositorIntegrationTestSuite {
   {
     let pixelBuffer = try makeNV12InputPixelBuffer(width: width, height: height)
     fillLuma(of: pixelBuffer, with: 192)
-    var optionalTextureCache: CVMetalTextureCache?
-    CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &optionalTextureCache)
-    let textureCache = try #require(optionalTextureCache)
-    let lumaMetalTexture = try makeTexture(
-      pixelBuffer,
-      textureCache: textureCache,
-      pixelFormat: .r8Uint,
-      width: CVPixelBufferGetWidthOfPlane(pixelBuffer, 0),
-      height: CVPixelBufferGetHeightOfPlane(pixelBuffer, 0),
-      planeIndex: 0
-    )
-    let chromaMetalTexture = try makeTexture(
-      pixelBuffer,
-      textureCache: textureCache,
-      pixelFormat: .rg8Uint,
-      width: CVPixelBufferGetWidthOfPlane(pixelBuffer, 1),
-      height: CVPixelBufferGetHeightOfPlane(pixelBuffer, 1),
-      planeIndex: 1
-    )
+    let textures = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
     return .nv12Textures(
       pixelBuffer: pixelBuffer,
-      lumaMetalTexture: lumaMetalTexture,
-      chromaMetalTexture: chromaMetalTexture,
+      lumaTexture: textures.luma,
+      chromaTexture: textures.chroma,
       alphaTexture: nil,
       alphaMaskKind: nil,
       contentKind: .captured
@@ -610,29 +593,5 @@ struct VideoCompositorIntegrationTestSuite {
       }
     }
     return (minimum, maximum)
-  }
-
-  private func makeTexture(
-    _ pixelBuffer: CVPixelBuffer,
-    textureCache: CVMetalTextureCache,
-    pixelFormat: MTLPixelFormat,
-    width: Int,
-    height: Int,
-    planeIndex: Int
-  ) throws -> CVMetalTexture {
-    var metalTexture: CVMetalTexture?
-    let status = CVMetalTextureCacheCreateTextureFromImage(
-      kCFAllocatorDefault,
-      textureCache,
-      pixelBuffer,
-      nil,
-      pixelFormat,
-      width,
-      height,
-      planeIndex,
-      &metalTexture
-    )
-    try #require(status == kCVReturnSuccess)
-    return try #require(metalTexture)
   }
 }

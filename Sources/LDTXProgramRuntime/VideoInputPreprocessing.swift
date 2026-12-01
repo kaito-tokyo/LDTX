@@ -94,7 +94,6 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
   final class VideoInputPreprocessingPipeline {
     private(set) var id = UUID()
     private let device: MTLDevice
-    private let textureCache: CVMetalTextureCache
     private let backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory?
     private var specificationsByInputKey: [String: VideoInputPipelineSpecification] = [:]
     private var preprocessorsByInputKey: [String: any VideoInputPreprocessing] = [:]
@@ -109,12 +108,10 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
 
     init(
       device: MTLDevice,
-      textureCache: CVMetalTextureCache,
       backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil
     ) {
       self.device = device
       self.normalizer = CapturedInputNormalizer(device: device)
-      self.textureCache = textureCache
       self.backgroundRemovalPreprocessorFactory = backgroundRemovalPreprocessorFactory
     }
 
@@ -141,7 +138,7 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
           case .backgroundRemoval:
             if let backgroundRemovalPreprocessorFactory {
               BackgroundRemovalVideoInputPreprocessorAdapter(
-                implementation: backgroundRemovalPreprocessorFactory(device, textureCache)
+                implementation: backgroundRemovalPreprocessorFactory(device)
               )
             } else {
               PassthroughVideoInputPreprocessor()
@@ -196,31 +193,23 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
   }
 
   struct VideoInputMetalTextures {
-    let lumaMetalTexture: CVMetalTexture
-    let chromaMetalTexture: CVMetalTexture
+    let lumaTexture: MTLTexture
+    let chromaTexture: MTLTexture
 
-    init(pixelBuffer: CVPixelBuffer, textureCache: CVMetalTextureCache) throws {
+    /// Views the planes directly; see `NV12PlaneTextures` for why no texture cache is used.
+    init(pixelBuffer: CVPixelBuffer, device: MTLDevice) throws {
       let format = CVPixelBufferGetPixelFormatType(pixelBuffer)
-      guard
-        format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-          || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-      else { throw VideoCompositorError.unsupportedPixelBufferFormat(format) }
-      lumaMetalTexture = try Self.makeTexture(
-        pixelBuffer,
-        textureCache: textureCache,
-        pixelFormat: .r8Uint,
-        planeIndex: 0
-      )
-      chromaMetalTexture = try Self.makeTexture(
-        pixelBuffer,
-        textureCache: textureCache,
-        pixelFormat: .rg8Uint,
-        planeIndex: 1
-      )
+      let textures: NV12PlaneTextures
+      do {
+        textures = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
+      } catch NV12PlaneTextures.Failure.unsupportedPixelFormat {
+        throw VideoCompositorError.unsupportedPixelBufferFormat(format)
+      } catch {
+        throw VideoCompositorError.textureCreationFailed(kCVReturnError)
+      }
+      lumaTexture = textures.luma
+      chromaTexture = textures.chroma
     }
-
-    var lumaTexture: MTLTexture? { CVMetalTextureGetTexture(lumaMetalTexture) }
-    var chromaTexture: MTLTexture? { CVMetalTextureGetTexture(chromaMetalTexture) }
 
     func makeSource(
       from input: PreparedVideoInput,
@@ -228,41 +217,12 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
     ) -> MetalVideoSource {
       return .nv12Textures(
         pixelBuffer: input.frame.pixelBuffer,
-        lumaMetalTexture: lumaMetalTexture,
-        chromaMetalTexture: chromaMetalTexture,
+        lumaTexture: lumaTexture,
+        chromaTexture: chromaTexture,
         alphaTexture: input.alphaTexture,
         alphaMaskKind: input.alphaMaskKind,
         contentKind: contentKind
       )
-    }
-
-    private static func makeTexture(
-      _ pixelBuffer: CVPixelBuffer,
-      textureCache: CVMetalTextureCache,
-      pixelFormat: MTLPixelFormat,
-      planeIndex: Int
-    ) throws -> CVMetalTexture {
-      guard CVPixelBufferGetPlaneCount(pixelBuffer) > planeIndex else {
-        throw VideoCompositorError.unsupportedPixelBufferFormat(
-          CVPixelBufferGetPixelFormatType(pixelBuffer)
-        )
-      }
-      var metalTexture: CVMetalTexture?
-      let status = CVMetalTextureCacheCreateTextureFromImage(
-        kCFAllocatorDefault,
-        textureCache,
-        pixelBuffer,
-        nil,
-        pixelFormat,
-        CVPixelBufferGetWidthOfPlane(pixelBuffer, planeIndex),
-        CVPixelBufferGetHeightOfPlane(pixelBuffer, planeIndex),
-        planeIndex,
-        &metalTexture
-      )
-      guard status == kCVReturnSuccess, let metalTexture else {
-        throw VideoCompositorError.textureCreationFailed(status)
-      }
-      return metalTexture
     }
   }
 #endif

@@ -50,8 +50,7 @@ struct WorkspaceVideoComponentVisionIntegrationTestSuite {
     runtime.installComponentFrameRenderer(
       VideoComponentFrameRenderer(
         captureSessionCoordinator: capture,
-        backgroundRemovalPreprocessorFactory: { device, _ in ZeroAlphaPreprocessor(device: device)
-        }))
+        backgroundRemovalPreprocessorFactory: { device in ZeroAlphaPreprocessor(device: device) }))
     defer { runtime.shutdown() }
     try runtime.editDefinition { definition in
       definition.videoComponents = [Int64(1), 2].map { id in

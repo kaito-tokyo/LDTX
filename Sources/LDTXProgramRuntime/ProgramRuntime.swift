@@ -523,7 +523,6 @@ final class ActiveProgramRenderer: @unchecked Sendable {
   private let captureSessionCoordinator: WorkspaceCaptureSessionCoordinator
   #if canImport(Metal)
     private let metalDevice: MTLDevice?
-    private let inputTextureCache: CVMetalTextureCache?
     private let inputPreprocessingPipeline: VideoInputPreprocessingPipeline?
   #endif
   private var activeWidth: Int?
@@ -545,20 +544,11 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     self.programPreferencesState = programPreferencesState
     #if canImport(Metal)
       metalDevice = MTLCreateSystemDefaultDevice()
-      if let metalDevice {
-        var textureCache: CVMetalTextureCache?
-        CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, metalDevice, nil, &textureCache)
-        inputTextureCache = textureCache
-        inputPreprocessingPipeline = textureCache.map {
-          VideoInputPreprocessingPipeline(
-            device: metalDevice,
-            textureCache: $0,
-            backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory
-          )
-        }
-      } else {
-        inputTextureCache = nil
-        inputPreprocessingPipeline = nil
+      inputPreprocessingPipeline = metalDevice.map {
+        VideoInputPreprocessingPipeline(
+          device: $0,
+          backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory
+        )
       }
     #endif
   }
@@ -725,7 +715,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
       if inputPreprocessingPipeline?.synchronize(specifications: specifications) == true {
         videoPTSSelector.reset()
       }
-      if let inputPreprocessingPipeline, let inputTextureCache {
+      if let inputPreprocessingPipeline, let metalDevice {
         for (key, frame) in framesByInputKey {
           switch inputPreprocessingPipeline.process(frame, forInputKey: key) {
           case .ready(let input):
@@ -734,7 +724,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
             }
             if let textures = try? VideoInputMetalTextures(
               pixelBuffer: input.frame.pixelBuffer,
-              textureCache: inputTextureCache
+              device: metalDevice
             ) {
               reusableSourcesByInputKey[key] = textures.makeSource(
                 from: input,
