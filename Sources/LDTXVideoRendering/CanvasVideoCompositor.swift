@@ -1,0 +1,475 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import CoreVideo
+import Foundation
+import LDTXInternalProtocols
+import LDTXVideoComposition
+import Metal
+import OSLog
+import simd
+
+/// Renders the same component commands as ``VideoCompositor`` through a floating-point canvas.
+///
+/// Components are drawn as quads into an `rgba16Float` canvas that holds gamma-domain BT.709
+/// Y′CbCr, blended with fixed-function source-over blending, and one compute pass then packs the
+/// canvas into the NV12 output. Pixels are therefore quantized once per frame instead of once per
+/// layer. The output range follows the output buffer: `420f` is written full range and `420v`
+/// video range. See `docs/compositor-rendering-plan.md`.
+// @unchecked Sendable: `lock` serializes every render, because all renders share `canvas`. The
+// other members are immutable `let`s; the Metal objects are thread-safe and
+// `outputCanvasResourceManager` locks its pixel-buffer pools.
+public final class CanvasVideoCompositor: @unchecked Sendable {
+  public let configuration: VideoCompositorConfiguration
+  public let device: MTLDevice
+  public let outputPixelFormat: OSType
+
+  private let commandQueue: MTLCommandQueue
+  private let canvas: MTLTexture
+  private let solidColorPipeline: MTLRenderPipelineState
+  private let linearGradientPipeline: MTLRenderPipelineState
+  private let radialGradientPipeline: MTLRenderPipelineState
+  private let conicGradientPipeline: MTLRenderPipelineState
+  private let testPatternPipeline: MTLRenderPipelineState
+  private let cameraPipelines: [CameraAlphaKind: MTLRenderPipelineState]
+  private let retainedTexturePipeline: MTLRenderPipelineState
+  private let retainedTextureAlphaPipeline: MTLRenderPipelineState
+  private let packPipeline: MTLComputePipelineState
+  private let outputCanvasResourceManager: OutputCanvasResourceManager
+  private let outputPixelBufferRequest: OutputCanvasResourceManager.PixelBufferRequest
+  private let lock = NSLock()
+
+  private static let logger = Logger(
+    subsystem: "tokyo.kaito.ldtx", category: "CanvasVideoCompositor")
+
+  private enum CameraAlphaKind: UInt32, CaseIterable {
+    case none = 0
+    case oneComponent8 = 1
+    case rawFloat16 = 2
+  }
+
+  // Layouts match the structs in CanvasCompositorShaders.metal.
+  private struct QuadUniforms {
+    var destinationRect: SIMD4<Float>
+    var canvasSize: SIMD2<Float>
+    var padding = SIMD2<Float>.zero
+  }
+
+  private struct GradientUniforms {
+    var color0: SIMD4<Float>
+    var color1: SIMD4<Float>
+    var geometry: SIMD4<Float>
+  }
+
+  private struct CameraUniforms {
+    var sourceOrigin: SIMD2<Float>
+    var sourceScale: SIMD2<Float>
+    var videoRange: UInt32
+    var padding0: UInt32 = 0
+    var padding1: UInt32 = 0
+    var padding2: UInt32 = 0
+  }
+
+  private struct RetainedUniforms {
+    var sourceOrigin: SIMD2<Float>
+    var sourceScale: SIMD2<Float>
+  }
+
+  /// - Parameter outputPixelFormat: `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange` (the
+  ///   default, matching ``VideoCompositor``) or `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`.
+  public init(
+    configuration: VideoCompositorConfiguration,
+    outputPixelFormat: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+    outputCanvasResourceManager: OutputCanvasResourceManager? = nil,
+    device: MTLDevice? = MTLCreateSystemDefaultDevice()
+  ) throws {
+    guard configuration.width > 0,
+      configuration.height > 0,
+      configuration.pixelBufferPoolMinimumBufferCount > 0,
+      Self.isSupportedOutputFormat(outputPixelFormat)
+    else {
+      throw VideoCompositorError.invalidConfiguration
+    }
+    guard let device, let commandQueue = device.makeCommandQueue() else {
+      throw VideoCompositorError.metalDeviceUnavailable
+    }
+
+    let canvasDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba16Float,
+      width: configuration.width,
+      height: configuration.height,
+      mipmapped: false
+    )
+    canvasDescriptor.usage = [.renderTarget, .shaderRead]
+    canvasDescriptor.storageMode = .private
+    guard let canvas = device.makeTexture(descriptor: canvasDescriptor) else {
+      throw VideoCompositorError.textureCreationFailed
+    }
+
+    self.configuration = configuration
+    self.device = device
+    self.outputPixelFormat = outputPixelFormat
+    self.commandQueue = commandQueue
+    self.canvas = canvas
+    self.outputCanvasResourceManager =
+      outputCanvasResourceManager
+      ?? OutputCanvasResourceManager(
+        minimumBufferCount: configuration.pixelBufferPoolMinimumBufferCount)
+    outputPixelBufferRequest = OutputCanvasResourceManager.PixelBufferRequest(
+      width: configuration.width,
+      height: configuration.height,
+      pixelFormat: outputPixelFormat
+    )
+
+    do {
+      let library = try MetalShaderLibraryLoader.makeLibrary(
+        device: device, bundleToken: CanvasVideoCompositorBundleToken.self)
+      func render(_ fragment: String, constants: MTLFunctionConstantValues? = nil) throws
+        -> MTLRenderPipelineState
+      {
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "canvasQuadVertex")
+        descriptor.fragmentFunction =
+          if let constants {
+            try library.makeFunction(name: fragment, constantValues: constants)
+          } else {
+            library.makeFunction(name: fragment)
+          }
+        guard descriptor.vertexFunction != nil, descriptor.fragmentFunction != nil else {
+          throw VideoCompositorError.shaderCompilationFailed("\(fragment) was not found.")
+        }
+        guard let attachment = descriptor.colorAttachments[0] else {
+          throw VideoCompositorError.invalidConfiguration
+        }
+        attachment.pixelFormat = .rgba16Float
+        attachment.isBlendingEnabled = true
+        attachment.rgbBlendOperation = .add
+        attachment.alphaBlendOperation = .add
+        attachment.sourceRGBBlendFactor = .sourceAlpha
+        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        attachment.sourceAlphaBlendFactor = .one
+        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        return try device.makeRenderPipelineState(descriptor: descriptor)
+      }
+      solidColorPipeline = try render("canvasSolidColorFragment")
+      linearGradientPipeline = try render("canvasLinearGradientFragment")
+      radialGradientPipeline = try render("canvasRadialGradientFragment")
+      conicGradientPipeline = try render("canvasConicGradientFragment")
+      testPatternPipeline = try render("canvasTestPatternFragment")
+      var cameraPipelines: [CameraAlphaKind: MTLRenderPipelineState] = [:]
+      for kind in CameraAlphaKind.allCases {
+        let constants = MTLFunctionConstantValues()
+        var value = kind.rawValue
+        constants.setConstantValue(&value, type: .uint, index: 0)
+        cameraPipelines[kind] = try render("canvasCameraFragment", constants: constants)
+      }
+      self.cameraPipelines = cameraPipelines
+      func retained(hasAlpha: Bool) throws -> MTLRenderPipelineState {
+        let constants = MTLFunctionConstantValues()
+        var value = hasAlpha
+        constants.setConstantValue(&value, type: .bool, index: 1)
+        return try render("canvasRetainedTextureFragment", constants: constants)
+      }
+      retainedTexturePipeline = try retained(hasAlpha: false)
+      retainedTextureAlphaPipeline = try retained(hasAlpha: true)
+      guard let pack = library.makeFunction(name: "canvasPackNV12Kernel") else {
+        throw VideoCompositorError.shaderCompilationFailed("canvasPackNV12Kernel was not found.")
+      }
+      packPipeline = try device.makeComputePipelineState(function: pack)
+    } catch let error as VideoCompositorError {
+      throw error
+    } catch {
+      throw VideoCompositorError.shaderCompilationFailed(error.localizedDescription)
+    }
+  }
+
+  public func render(_ components: [any MetalVideoComponent]) throws -> CVPixelBuffer {
+    try renderCommands(components.map { $0.makeCommand() })
+  }
+
+  public func render(_ components: [any MetalVideoComponent], into outputPixelBuffer: CVPixelBuffer)
+    throws
+  {
+    try renderCommands(components.map { $0.makeCommand() }, into: outputPixelBuffer)
+  }
+
+  public func renderCommands(_ components: [MetalVideoComponentCommand]) throws -> CVPixelBuffer {
+    let outputPixelBuffer = try outputCanvasResourceManager.pixelBuffer(
+      for: outputPixelBufferRequest)
+    try renderCommands(components, into: outputPixelBuffer)
+    return outputPixelBuffer
+  }
+
+  public func renderCommands(
+    _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer
+  ) throws {
+    // Keep input CV buffers and texture wrappers alive through GPU completion,
+    // including the encoding-error path, which submits no work.
+    defer { withExtendedLifetime((components, outputPixelBuffer)) {} }
+    let outputFormat = CVPixelBufferGetPixelFormatType(outputPixelBuffer)
+    guard CVPixelBufferGetWidth(outputPixelBuffer) == configuration.width,
+      CVPixelBufferGetHeight(outputPixelBuffer) == configuration.height,
+      Self.isSupportedOutputFormat(outputFormat)
+    else {
+      Self.logger.error(
+        "Invalid output pixel buffer expectedWidth=\(self.configuration.width, privacy: .public) expectedHeight=\(self.configuration.height, privacy: .public) actualWidth=\(CVPixelBufferGetWidth(outputPixelBuffer), privacy: .public) actualHeight=\(CVPixelBufferGetHeight(outputPixelBuffer), privacy: .public) actualPixelFormat=\(outputFormat, privacy: .public)"
+      )
+      throw VideoCompositorError.invalidConfiguration
+    }
+    let output: NV12PlaneTextures
+    do {
+      output = try NV12PlaneTextures(
+        pixelBuffer: outputPixelBuffer, device: device, usage: [.shaderRead, .shaderWrite],
+        normalized: true)
+    } catch {
+      throw VideoCompositorError.textureCreationFailed
+    }
+
+    try lock.withLock {
+      guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+        throw VideoCompositorError.commandBufferCreationFailed
+      }
+      let pass = MTLRenderPassDescriptor()
+      pass.colorAttachments[0].texture = canvas
+      pass.colorAttachments[0].loadAction = .clear
+      pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+      pass.colorAttachments[0].storeAction = .store
+      guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+        throw VideoCompositorError.commandEncoderCreationFailed
+      }
+      do {
+        for component in components {
+          try encode(component, into: renderEncoder)
+        }
+        renderEncoder.endEncoding()
+      } catch {
+        renderEncoder.endEncoding()
+        throw error
+      }
+
+      guard let packEncoder = commandBuffer.makeComputeCommandEncoder() else {
+        throw VideoCompositorError.commandEncoderCreationFailed
+      }
+      var videoRange: UInt32 =
+        outputFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 1 : 0
+      packEncoder.setComputePipelineState(packPipeline)
+      packEncoder.setTexture(canvas, index: 0)
+      packEncoder.setTexture(output.luma, index: 1)
+      packEncoder.setTexture(output.chroma, index: 2)
+      packEncoder.setBytes(&videoRange, length: MemoryLayout<UInt32>.stride, index: 0)
+      let width = packPipeline.threadExecutionWidth
+      packEncoder.dispatchThreads(
+        MTLSize(width: output.chroma.width, height: output.chroma.height, depth: 1),
+        threadsPerThreadgroup: MTLSize(
+          width: width,
+          height: max(1, packPipeline.maxTotalThreadsPerThreadgroup / width),
+          depth: 1))
+      packEncoder.endEncoding()
+
+      commandBuffer.commit()
+      commandBuffer.waitUntilCompleted()
+      if commandBuffer.status == .error {
+        let nsError = commandBuffer.error as NSError?
+        Self.logger.error(
+          "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
+        )
+        throw VideoCompositorError.renderFailed
+      }
+    }
+  }
+
+  // MARK: Encoding
+
+  private func encode(
+    _ component: MetalVideoComponentCommand, into encoder: MTLRenderCommandEncoder
+  ) throws {
+    switch component {
+    case .solidColor(let component):
+      var color = Self.yCbCr(component.color, alpha: component.color.w * component.opacity)
+      draw(component.destinationRect, pipeline: solidColorPipeline, encoder: encoder) {
+        encoder.setFragmentBytes(&color, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+      }
+    case .linearGradient(let component):
+      var uniforms = GradientUniforms(
+        color0: Self.yCbCr(component.startColor, alpha: component.startColor.w),
+        color1: Self.yCbCr(component.endColor, alpha: component.endColor.w),
+        geometry: SIMD4<Float>(lowHalf: component.start, highHalf: component.end - component.start))
+      drawGradient(component.destinationRect, linearGradientPipeline, &uniforms, encoder)
+    case .radialGradient(let component):
+      var uniforms = GradientUniforms(
+        color0: Self.yCbCr(
+          component.innerColor, alpha: component.innerColor.w * component.opacity),
+        color1: Self.yCbCr(
+          component.outerColor, alpha: component.outerColor.w * component.opacity),
+        geometry: SIMD4<Float>(
+          lowHalf: component.center,
+          highHalf: SIMD2<Float>(component.innerRadius, component.outerRadius)))
+      drawGradient(component.destinationRect, radialGradientPipeline, &uniforms, encoder)
+    case .conicGradient(let component):
+      var uniforms = GradientUniforms(
+        color0: Self.yCbCr(
+          component.startColor, alpha: component.startColor.w * component.opacity),
+        color1: Self.yCbCr(component.endColor, alpha: component.endColor.w * component.opacity),
+        geometry: SIMD4<Float>(
+          lowHalf: component.center, highHalf: SIMD2<Float>(component.startAngleRadians, 0)))
+      drawGradient(component.destinationRect, conicGradientPipeline, &uniforms, encoder)
+    case .cameraInput(let component):
+      try encodeCamera(component, into: encoder)
+    case .retainedTexture(let component):
+      try encodeRetainedTexture(component, into: encoder)
+    case .testPattern(let component):
+      var timeSeconds = component.timeSeconds
+      draw(component.destinationRect, pipeline: testPatternPipeline, encoder: encoder) {
+        encoder.setFragmentBytes(&timeSeconds, length: MemoryLayout<Float>.stride, index: 0)
+      }
+    }
+  }
+
+  private func encodeCamera(
+    _ component: CameraInputComponent, into encoder: MTLRenderCommandEncoder
+  ) throws {
+    guard
+      case .nv12Textures(let pixelBuffer, _, _, let alphaTexture, let alphaMaskKind, _) =
+        component.source
+    else { return }
+    let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+    let detectedVideoRange: Bool
+    switch pixelFormat {
+    case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
+      detectedVideoRange = true
+    case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
+      detectedVideoRange = false
+    default:
+      throw VideoCompositorError.unsupportedPixelBufferFormat(pixelFormat)
+    }
+    let videoRange: Bool =
+      switch component.colorRangeOverride {
+      case .unspecified: detectedVideoRange
+      case .videoRange: true
+      case .fullRange: false
+      }
+    let planes: NV12PlaneTextures
+    do {
+      planes = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device, normalized: true)
+    } catch {
+      throw VideoCompositorError.textureCreationFailed
+    }
+    let alphaKind: CameraAlphaKind =
+      switch (alphaTexture, alphaMaskKind) {
+      case (.some, .oneComponent8): .oneComponent8
+      case (.some, .rawFloat16): .rawFloat16
+      default: .none
+      }
+    guard let pipeline = cameraPipelines[alphaKind] else {
+      throw VideoCompositorError.invalidConfiguration
+    }
+    var uniforms = CameraUniforms(
+      sourceOrigin: SIMD2<Float>(component.sourceRect.x, component.sourceRect.y),
+      sourceScale: SIMD2<Float>(component.sourceRect.z, component.sourceRect.w),
+      videoRange: videoRange ? 1 : 0)
+    draw(component.destinationRect, pipeline: pipeline, encoder: encoder) {
+      encoder.setFragmentBytes(&uniforms, length: MemoryLayout<CameraUniforms>.stride, index: 0)
+      encoder.setFragmentTexture(planes.luma, index: 0)
+      encoder.setFragmentTexture(planes.chroma, index: 1)
+      switch alphaKind {
+      case .none: break
+      case .oneComponent8: encoder.setFragmentTexture(alphaTexture, index: 2)
+      case .rawFloat16: encoder.setFragmentTexture(alphaTexture, index: 3)
+      }
+    }
+  }
+
+  private func encodeRetainedTexture(
+    _ component: RetainedTextureComponent, into encoder: MTLRenderCommandEncoder
+  ) throws {
+    guard component.colorTexture.pixelFormat == .b5g6r5Unorm,
+      component.colorTexture.textureType == .type2D,
+      component.colorTexture.sampleCount == 1,
+      Self.supportsShaderRead(component.colorTexture),
+      component.colorTexture.device.registryID == device.registryID
+    else {
+      throw VideoCompositorError.invalidConfiguration
+    }
+    if let alphaTexture = component.alphaTexture {
+      guard alphaTexture.pixelFormat == .r8Unorm,
+        alphaTexture.textureType == .type2D,
+        alphaTexture.sampleCount == 1,
+        Self.supportsShaderRead(alphaTexture),
+        alphaTexture.width == component.colorTexture.width,
+        alphaTexture.height == component.colorTexture.height,
+        alphaTexture.device.registryID == device.registryID
+      else {
+        throw VideoCompositorError.invalidConfiguration
+      }
+    }
+    let bounds = component.destinationRect
+    let source = component.sourceRect
+    guard bounds.x <= bounds.z,
+      bounds.y <= bounds.w,
+      Int(bounds.z) <= configuration.width,
+      Int(bounds.w) <= configuration.height,
+      [source.x, source.y, source.z, source.w].allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 })
+    else {
+      throw VideoCompositorError.invalidConfiguration
+    }
+    var uniforms = RetainedUniforms(
+      sourceOrigin: SIMD2<Float>(source.x, source.y),
+      sourceScale: SIMD2<Float>(source.z - source.x, source.w - source.y))
+    let pipeline =
+      component.alphaTexture == nil ? retainedTexturePipeline : retainedTextureAlphaPipeline
+    draw(bounds, pipeline: pipeline, encoder: encoder) {
+      encoder.setFragmentBytes(&uniforms, length: MemoryLayout<RetainedUniforms>.stride, index: 0)
+      encoder.setFragmentTexture(component.colorTexture, index: 0)
+      if let alphaTexture = component.alphaTexture {
+        encoder.setFragmentTexture(alphaTexture, index: 1)
+      }
+    }
+  }
+
+  private func drawGradient(
+    _ rect: SIMD4<UInt32>, _ pipeline: MTLRenderPipelineState, _ uniforms: inout GradientUniforms,
+    _ encoder: MTLRenderCommandEncoder
+  ) {
+    withUnsafeBytes(of: &uniforms) { bytes in
+      draw(rect, pipeline: pipeline, encoder: encoder) {
+        encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: 0)
+      }
+    }
+  }
+
+  /// Draws one quad over `rect`, clipped to the canvas; empty rectangles draw nothing.
+  private func draw(
+    _ rect: SIMD4<UInt32>, pipeline: MTLRenderPipelineState, encoder: MTLRenderCommandEncoder,
+    bind: () -> Void
+  ) {
+    guard rect.z > rect.x, rect.w > rect.y else { return }
+    var quad = QuadUniforms(
+      destinationRect: SIMD4<Float>(rect),
+      canvasSize: SIMD2<Float>(Float(configuration.width), Float(configuration.height)))
+    encoder.setRenderPipelineState(pipeline)
+    encoder.setVertexBytes(&quad, length: MemoryLayout<QuadUniforms>.stride, index: 0)
+    bind()
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+  }
+
+  // MARK: Helpers
+
+  /// Gamma-domain BT.709 Y′CbCr with Cb and Cr centered on zero.
+  private static func yCbCr(_ rgba: SIMD4<Float>, alpha: Float) -> SIMD4<Float> {
+    let rgb = simd_clamp(SIMD3<Float>(rgba.x, rgba.y, rgba.z), .zero, .one)
+    let y = rgb.x * 0.2126 + rgb.y * 0.7152 + rgb.z * 0.0722
+    return SIMD4<Float>(y, (rgb.z - y) / 1.8556, (rgb.x - y) / 1.5748, alpha)
+  }
+
+  private static func isSupportedOutputFormat(_ format: OSType) -> Bool {
+    format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+      || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+  }
+
+  private static func supportsShaderRead(_ texture: MTLTexture) -> Bool {
+    texture.usage == .unknown || texture.usage.contains(.shaderRead)
+  }
+}
+
+private final class CanvasVideoCompositorBundleToken: NSObject {}

@@ -197,6 +197,8 @@ targets:
         buildPhase: resources
       - path: Resources/LDTX/Metal/VideoCompositorShaders.metal
         buildPhase: resources
+      - path: Resources/LDTX/Metal/CanvasCompositorShaders.metal
+        buildPhase: resources
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs

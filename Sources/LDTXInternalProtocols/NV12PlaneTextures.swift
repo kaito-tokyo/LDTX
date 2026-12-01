@@ -52,7 +52,7 @@ public enum IOSurfacePlaneTexture {
   }
 }
 
-/// Luma (`r8Uint`) and chroma (`rg8Uint`) Metal views of a bi-planar 8-bit 4:2:0 pixel buffer.
+/// Luma (`r8Uint` or `r8Unorm`) and chroma (`rg8Uint` or `rg8Unorm`) Metal views of a bi-planar 8-bit 4:2:0 pixel buffer.
 ///
 /// Both textures are created by ``IOSurfacePlaneTexture`` and share its lifetime rule: callers keep
 /// the pixel buffer alive until GPU work that uses the textures has completed.
@@ -66,9 +66,11 @@ public struct NV12PlaneTextures {
   public let luma: any MTLTexture
   public let chroma: any MTLTexture
 
-  /// Pass `[.shaderRead, .shaderWrite]` as `usage` for a render target.
+  /// Pass `[.shaderRead, .shaderWrite]` as `usage` for a render target. With `normalized`, the
+  /// planes are viewed as `r8Unorm` and `rg8Unorm`, which a hardware sampler can filter.
   public init(
-    pixelBuffer: CVPixelBuffer, device: any MTLDevice, usage: MTLTextureUsage = .shaderRead
+    pixelBuffer: CVPixelBuffer, device: any MTLDevice, usage: MTLTextureUsage = .shaderRead,
+    normalized: Bool = false
   ) throws {
     let format = CVPixelBufferGetPixelFormatType(pixelBuffer)
     guard
@@ -83,14 +85,16 @@ public struct NV12PlaneTextures {
     }
     guard
       let luma = IOSurfacePlaneTexture.make(
-        surface: surface, pixelBuffer: pixelBuffer, plane: 0, pixelFormat: .r8Uint,
+        surface: surface, pixelBuffer: pixelBuffer, plane: 0,
+        pixelFormat: normalized ? .r8Unorm : .r8Uint,
         device: device, usage: usage)
     else {
       throw Failure.textureCreationFailed(plane: 0)
     }
     guard
       let chroma = IOSurfacePlaneTexture.make(
-        surface: surface, pixelBuffer: pixelBuffer, plane: 1, pixelFormat: .rg8Uint,
+        surface: surface, pixelBuffer: pixelBuffer, plane: 1,
+        pixelFormat: normalized ? .rg8Unorm : .rg8Uint,
         device: device, usage: usage)
     else {
       throw Failure.textureCreationFailed(plane: 1)

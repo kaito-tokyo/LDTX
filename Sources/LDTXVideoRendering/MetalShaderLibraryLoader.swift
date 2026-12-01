@@ -46,9 +46,10 @@ enum MetalShaderLibraryLoader {
     let sourceURLs = [
       bundle.url(forResource: "InputDeviceShaders", withExtension: "metal"),
       bundle.url(forResource: "VideoCompositorShaders", withExtension: "metal"),
+      bundle.url(forResource: "CanvasCompositorShaders", withExtension: "metal"),
     ].compactMap { $0 }
 
-    guard sourceURLs.count == 2 else {
+    guard sourceURLs.count == 3 else {
       return nil
     }
 

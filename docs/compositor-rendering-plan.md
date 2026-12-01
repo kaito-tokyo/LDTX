@@ -216,13 +216,18 @@ The Program buffer pool switches from `420f` to `420v`.
 
 ## Migration
 
-1. **Canvas renderer behind the existing API.**
+1. **Canvas renderer behind the existing API.** *Done:* `CanvasVideoCompositor`
+   renders every component kind from the same commands and is checked against
+   `VideoCompositor` in `CanvasVideoCompositorTests`; nothing renders through
+   it yet.
    - Add the canvas compositor next to `VideoCompositor`, consuming the same
      `MetalVideoComponentCommand` values.
    - Port components in this order: camera, then retained texture, then the
      rest.
-   - Gate it so both can render the same Program in tests. Fidelity tests
-     compare the two within ±2 code values after range mapping.
+   - Gate it so both can render the same Program in tests. The fidelity test
+     allows 3 code values of luma difference (mean at most 0.75) and a
+     99th-percentile chroma difference of 3, except chroma across hard
+     test-pattern edges, where chroma siting differs by design.
 2. **Video-range Program buffers.** Switch the pool to `420v`, feed the
    encoder directly, and delete `NV12VideoRangeConverter`. Update
    `docs/rendering-pipeline.md` and `docs/captured-input-color.md`.
