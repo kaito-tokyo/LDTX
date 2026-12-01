@@ -7,7 +7,6 @@ import Foundation
 import LDTXInternalProtocols
 import LDTXVideoComposition
 import LDTXVideoRendering
-import OSLog
 
 #if canImport(Metal)
   import Metal
@@ -57,12 +56,6 @@ protocol VideoInputPreprocessing: AnyObject {
   func process(_ frame: CapturedVideoFrame) -> VideoInputPreprocessingResult
 }
 
-final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
-  func process(_ frame: CapturedVideoFrame) -> VideoInputPreprocessingResult {
-    .ready(PreparedVideoInput(frame: frame))
-  }
-}
-
 #if canImport(Metal)
   final class BackgroundRemovalVideoInputPreprocessorAdapter: VideoInputPreprocessing {
     private let implementation: any BackgroundRemovalPreprocessing
@@ -91,38 +84,33 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
     }
   }
 
+  /// One renderer's input-key view of the shared `CameraInputStage`.
+  ///
+  /// The pipeline owns only which camera and mode each input key uses and the identity that
+  /// changes when that mapping does; validation and segmentation are shared per camera.
   final class VideoInputPreprocessingPipeline {
     private(set) var id = UUID()
-    private let device: MTLDevice
-    private let backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory?
+    let stage: CameraInputStage
     private var specificationsByInputKey: [String: VideoInputPipelineSpecification] = [:]
-    private var preprocessorsByInputKey: [String: any VideoInputPreprocessing] = [:]
-    private let normalizer: CapturedInputNormalizer
-    private var normalizedFrames:
-      [String: (source: CapturedVideoFrame, result: Result<CapturedVideoFrame, any Error>)] = [:]
-    private var reportedFailures: Set<String> = []
-    private var announcedFailures: Set<String> = []
-    private var lastFailureDiagnostic: [String: TimeInterval] = [:]
-    private static let logger = Logger(
-      subsystem: "tokyo.kaito.ldtx", category: "CapturedInputNormalization")
 
-    init(
+    init(stage: CameraInputStage) {
+      self.stage = stage
+    }
+
+    /// Creates a pipeline with a stage of its own, shared with no other renderer.
+    convenience init(
       device: MTLDevice,
       backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil
     ) {
-      self.device = device
-      self.normalizer = CapturedInputNormalizer(device: device)
-      self.backgroundRemovalPreprocessorFactory = backgroundRemovalPreprocessorFactory
+      self.init(
+        stage: CameraInputStage(
+          device: device,
+          backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory))
     }
 
     func reset() {
       id = UUID()
       specificationsByInputKey = [:]
-      preprocessorsByInputKey = [:]
-      normalizedFrames = [:]
-      reportedFailures = []
-      announcedFailures = []
-      lastFailureDiagnostic = [:]
     }
 
     @discardableResult
@@ -130,21 +118,6 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
       guard specifications != specificationsByInputKey else { return false }
       reset()
       specificationsByInputKey = specifications
-      for (inputKey, specification) in specifications {
-        preprocessorsByInputKey[inputKey] =
-          switch specification.mode {
-          case .passthrough:
-            PassthroughVideoInputPreprocessor()
-          case .backgroundRemoval:
-            if let backgroundRemovalPreprocessorFactory {
-              BackgroundRemovalVideoInputPreprocessorAdapter(
-                implementation: backgroundRemovalPreprocessorFactory(device)
-              )
-            } else {
-              PassthroughVideoInputPreprocessor()
-            }
-          }
-      }
       return true
     }
 
@@ -152,43 +125,8 @@ final class PassthroughVideoInputPreprocessor: VideoInputPreprocessing {
       _ frame: CapturedVideoFrame,
       forInputKey inputKey: String
     ) -> VideoInputPreprocessingResult {
-      guard let preprocessor = preprocessorsByInputKey[inputKey] else { return .unavailable }
-      let result: Result<CapturedVideoFrame, any Error>
-      if let cached = normalizedFrames[inputKey],
-        cached.source.captureSessionID == frame.captureSessionID,
-        cached.source.sequenceNumber == frame.sequenceNumber,
-        cached.source.pixelBuffer === frame.pixelBuffer
-      {
-        result = cached.result
-      } else {
-        result = Result {
-          try normalizer.normalize(
-            frame,
-            rangeOverride: specificationsByInputKey[inputKey]?.colorRangeOverride ?? .unspecified)
-        }
-        normalizedFrames[inputKey] = (frame, result)
-      }
-      switch result {
-      case .success(let normalized):
-        reportedFailures.remove(inputKey)
-        if announcedFailures.remove(inputKey) != nil {
-          Self.logger.notice(
-            "Captured input conversion recovered input=\(inputKey, privacy: .private(mask: .hash))")
-        }
-        return preprocessor.process(normalized)
-      case .failure(let error):
-        let now = ProcessInfo.processInfo.systemUptime
-        if reportedFailures.insert(inputKey).inserted,
-          lastFailureDiagnostic[inputKey].map({ now - $0 >= 10 }) ?? true
-        {
-          lastFailureDiagnostic[inputKey] = now
-          announcedFailures.insert(inputKey)
-          Self.logger.error(
-            "Captured input unavailable input=\(inputKey, privacy: .private(mask: .hash)) reason=\((error as NSError).domain, privacy: .private) code=\((error as NSError).code, privacy: .public) detail=\(error.localizedDescription, privacy: .public)"
-          )
-        }
-        return .unavailable
-      }
+      guard let specification = specificationsByInputKey[inputKey] else { return .unavailable }
+      return stage.process(frame, cameraID: specification.cameraID, mode: specification.mode)
     }
   }
 

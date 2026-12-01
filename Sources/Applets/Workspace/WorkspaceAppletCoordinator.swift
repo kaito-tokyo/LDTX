@@ -185,10 +185,16 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     let backgroundRemoval: BackgroundRemovalPreprocessorFactory = { device in
       BackgroundRemovalVideoInputPreprocessor(device: device)
     }
-    let landscape = ProgramRuntime(
-      captureSessionCoordinator: capture, backgroundRemovalPreprocessorFactory: backgroundRemoval)
-    let portrait = ProgramRuntime(
-      captureSessionCoordinator: capture, backgroundRemovalPreprocessorFactory: backgroundRemoval)
+    // Both canvases, and component renders below, validate and segment each camera frame once.
+    let landscape: ProgramRuntime
+    let portrait: ProgramRuntime
+    if let stage = CameraInputStage(backgroundRemovalPreprocessorFactory: backgroundRemoval) {
+      landscape = ProgramRuntime(captureSessionCoordinator: capture, cameraInputStage: stage)
+      portrait = ProgramRuntime(captureSessionCoordinator: capture, cameraInputStage: stage)
+    } else {
+      landscape = ProgramRuntime(captureSessionCoordinator: capture)
+      portrait = ProgramRuntime(captureSessionCoordinator: capture)
+    }
     let metalView = MTKView(frame: .zero, device: nil)
     metalView.isPaused = true
     self.init(
@@ -284,13 +290,18 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       captureSessionCoordinator: captureSessionCoordinator)
     let visionFeature = WorkspaceV4VisionFeature()
 
-    let backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory = { device in
-      BackgroundRemovalVideoInputPreprocessor(device: device)
-    }
-    windowRuntime.installComponentFrameRenderer(
-      VideoComponentFrameRenderer(
+    let componentFrameRenderer: VideoComponentFrameRenderer
+    if let stage = landscapeRuntime.cameraInputStage {
+      componentFrameRenderer = VideoComponentFrameRenderer(
+        captureSessionCoordinator: captureSessionCoordinator, cameraInputStage: stage)
+    } else {
+      componentFrameRenderer = VideoComponentFrameRenderer(
         captureSessionCoordinator: captureSessionCoordinator,
-        backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory))
+        backgroundRemovalPreprocessorFactory: { device in
+          BackgroundRemovalVideoInputPreprocessor(device: device)
+        })
+    }
+    windowRuntime.installComponentFrameRenderer(componentFrameRenderer)
     windowRuntime.installRuntimes(landscape: landscapeRuntime, portrait: portraitRuntime)
     windowRuntime.updateRuntimes()
 

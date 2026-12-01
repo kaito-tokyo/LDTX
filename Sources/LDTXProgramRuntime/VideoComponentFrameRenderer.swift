@@ -12,15 +12,27 @@ public final class VideoComponentFrameRenderer: @unchecked Sendable {
   private let queue = DispatchQueue(
     label: "tokyo.kaito.ldtx.component-analysis", qos: .userInitiated)
   private let coordinator: WorkspaceCaptureSessionCoordinator
-  private let factory: BackgroundRemovalPreprocessorFactory?
+  private let stage: CameraInputStage?
   private var renderers: [Int64: ActiveProgramRenderer] = [:]
 
-  public init(
+  /// Every component renders from one stage built from `backgroundRemovalPreprocessorFactory`.
+  public convenience init(
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil
   ) {
+    self.init(
+      captureSessionCoordinator: captureSessionCoordinator,
+      cameraInputStage: CameraInputStage(
+        backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory))
+  }
+
+  /// Components render from `cameraInputStage`, which other renderers may share.
+  public init(
+    captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
+    cameraInputStage: CameraInputStage?
+  ) {
     coordinator = captureSessionCoordinator
-    factory = backgroundRemovalPreprocessorFactory
+    stage = cameraInputStage
   }
 
   public func render(componentID: Int64, configuration: ProgramRuntimeConfiguration) async throws
@@ -35,8 +47,7 @@ public final class VideoComponentFrameRenderer: @unchecked Sendable {
             renderer = existing
           } else {
             renderer = ActiveProgramRenderer(
-              captureSessionCoordinator: coordinator,
-              backgroundRemovalPreprocessorFactory: factory)
+              captureSessionCoordinator: coordinator, cameraInputStage: stage)
             renderer.beginSession(1)
             renderers[componentID] = renderer
           }

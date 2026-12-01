@@ -28,3 +28,9 @@ Feature: normalize and retain captured frames
     Given a camera frame and an optional background-removal implementation
     When the preprocessing pipeline runs
     Then the provider receives the original frame and the resulting mask is applied with its declared format
+
+  @LUB-1053.5 @Integration
+  Scenario: Share per-camera input work across renderers
+    Given the Landscape and Portrait renderers and component renders read the same camera
+    When each renders a frame from one captured camera frame
+    Then the frame is validated once and segmented by a single model whose mask every renderer receives

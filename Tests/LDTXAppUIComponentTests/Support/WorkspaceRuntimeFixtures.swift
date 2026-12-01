@@ -23,10 +23,13 @@ struct WorkspaceRuntimeFixture {
     let backgroundRemoval: BackgroundRemovalPreprocessorFactory = { device in
       BackgroundRemovalVideoInputPreprocessor(device: device)
     }
-    landscape = ProgramRuntime(
-      captureSessionCoordinator: capture, backgroundRemovalPreprocessorFactory: backgroundRemoval)
-    portrait = ProgramRuntime(
-      captureSessionCoordinator: capture, backgroundRemovalPreprocessorFactory: backgroundRemoval)
+    if let stage = CameraInputStage(backgroundRemovalPreprocessorFactory: backgroundRemoval) {
+      landscape = ProgramRuntime(captureSessionCoordinator: capture, cameraInputStage: stage)
+      portrait = ProgramRuntime(captureSessionCoordinator: capture, cameraInputStage: stage)
+    } else {
+      landscape = ProgramRuntime(captureSessionCoordinator: capture)
+      portrait = ProgramRuntime(captureSessionCoordinator: capture)
+    }
     metalView.isPaused = true
   }
 }

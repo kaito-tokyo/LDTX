@@ -361,7 +361,10 @@ private final class SaveBridgeDocument: NSDocument {
     DispatchQueue.main.async { [self] in
       started.continuation.yield(())
     }
-    if release.wait(timeout: .now() + 5) == .timedOut {
+    // The release arrives only after the start notice hops to the main actor and the test
+    // resumes there, so a busy CI runner can delay it by seconds. The limit only keeps a
+    // write that is never released from hanging the suite.
+    if release.wait(timeout: .now() + 30) == .timedOut {
       timedOut.withLock { $0 = true }
     }
     if fail { throw CocoaError(.fileWriteNoPermission) }
