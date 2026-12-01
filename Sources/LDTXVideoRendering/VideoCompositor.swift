@@ -868,59 +868,26 @@ public final class VideoCompositor: @unchecked Sendable {
   private func makeBoundSource(_ source: MetalVideoSource) throws -> BoundSource {
     switch source {
     case .nv12Textures(
-      let
-        pixelBuffer,
-      let
-        lumaMetalTexture,
-      let
-        chromaMetalTexture,
-      let
-        alphaTexture,
-      let
-        alphaMaskKind,
-      _
+      let pixelBuffer, let lumaTexture, let chromaTexture, let alphaTexture, let alphaMaskKind, _
     ):
-      return try makeBoundSource(
-        pixelBuffer: pixelBuffer,
-        lumaMetalTexture: lumaMetalTexture,
-        chromaMetalTexture: chromaMetalTexture,
+      let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+      let sourceRange: SourceRange
+      switch pixelFormat {
+      case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
+        sourceRange = .video
+      case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
+        sourceRange = .full
+      default:
+        throw VideoCompositorError.unsupportedPixelBufferFormat(pixelFormat)
+      }
+      return BoundSource(
+        range: sourceRange,
+        texture0: lumaTexture,
+        texture1: chromaTexture,
         alphaTexture: alphaTexture,
         alphaMaskKind: alphaMaskKind
       )
     }
-  }
-
-  private func makeBoundSource(
-    pixelBuffer: CVPixelBuffer,
-    lumaMetalTexture: CVMetalTexture,
-    chromaMetalTexture: CVMetalTexture,
-    alphaTexture: MTLTexture?,
-    alphaMaskKind: MetalVideoAlphaMaskKind?
-  ) throws -> BoundSource {
-    let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
-    let sourceRange: SourceRange
-    switch pixelFormat {
-    case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-      sourceRange = .video
-    case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-      sourceRange = .full
-    default:
-      throw VideoCompositorError.unsupportedPixelBufferFormat(pixelFormat)
-    }
-
-    guard let lumaTexture = CVMetalTextureGetTexture(lumaMetalTexture),
-      let chromaTexture = CVMetalTextureGetTexture(chromaMetalTexture)
-    else {
-      throw VideoCompositorError.textureCreationFailed(kCVReturnInvalidArgument)
-    }
-
-    return BoundSource(
-      range: sourceRange,
-      texture0: lumaTexture,
-      texture1: chromaTexture,
-      alphaTexture: alphaTexture,
-      alphaMaskKind: alphaMaskKind
-    )
   }
 
   private func makeOutputPixelBuffer() throws -> CVPixelBuffer {

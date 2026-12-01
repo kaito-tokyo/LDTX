@@ -20,8 +20,8 @@ struct WorkspaceRuntimeFixture {
   let metalView = MTKView(frame: .zero, device: nil)
 
   init() {
-    let backgroundRemoval: BackgroundRemovalPreprocessorFactory = { device, cache in
-      BackgroundRemovalVideoInputPreprocessor(device: device, textureCache: cache)
+    let backgroundRemoval: BackgroundRemovalPreprocessorFactory = { device in
+      BackgroundRemovalVideoInputPreprocessor(device: device)
     }
     landscape = ProgramRuntime(
       captureSessionCoordinator: capture, backgroundRemovalPreprocessorFactory: backgroundRemoval)

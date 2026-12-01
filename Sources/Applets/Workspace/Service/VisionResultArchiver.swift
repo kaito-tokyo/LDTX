@@ -16,6 +16,11 @@ struct VisionResultArchiver {
     case imagePublication, metadataPublication, stagingCleanup
   }
 
+  /// One context for every archive. Each new CIContext compiles its own Metal pipelines, and
+  /// creating one per image accumulated pipelines and textures while recording.
+  static let sharedContext = CIContext(options: [.cacheIntermediates: false])
+
+  var context: CIContext = Self.sharedContext
   var fileManager: FileManager = .default
   var currentDate: () -> Date = Date.init
   var writeMetadata: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
@@ -65,7 +70,6 @@ struct VisionResultArchiver {
       try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
       ownsStaging = true
       try begin(.imageGeneration)
-      let context = CIContext(options: [.cacheIntermediates: false])
       guard let cgImage = context.createCGImage(image, from: image.extent) else {
         throw CocoaError(.fileWriteUnknown)
       }

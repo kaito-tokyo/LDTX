@@ -37,12 +37,8 @@ struct VideoInputPreprocessingIntegrationTestSuite {
   @Test("LUB-1053: Pipeline rebuilds all blocks when specification changes")
   func pipelineRebuildsAllBlocksWhenSpecificationChanges() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    var textureCache: CVMetalTextureCache?
-    let status = CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
-    #expect(status == kCVReturnSuccess)
     let pipeline = VideoInputPreprocessingPipeline(
-      device: device,
-      textureCache: try #require(textureCache)
+      device: device
     )
     let firstSessionID = UUID()
     let initial = [
@@ -78,14 +74,10 @@ struct VideoInputPreprocessingIntegrationTestSuite {
   @Test("LUB-1053: Pipeline uses injected background removal implementation")
   func pipelineUsesInjectedBackgroundRemovalImplementation() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    var textureCache: CVMetalTextureCache?
-    let status = CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
-    #expect(status == kCVReturnSuccess)
     var factoryCallCount = 0
     let pipeline = VideoInputPreprocessingPipeline(
       device: device,
-      textureCache: try #require(textureCache),
-      backgroundRemovalPreprocessorFactory: { _, _ in
+      backgroundRemovalPreprocessorFactory: { _ in
         factoryCallCount += 1
         return UnavailableBackgroundRemovalPreprocessor()
       }
@@ -116,14 +108,10 @@ struct VideoInputPreprocessingIntegrationTestSuite {
   @Test("LUB-1053: Background removal receives the original captured frame")
   func backgroundRemovalReceivesTheOriginalCapturedFrame() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    var textureCache: CVMetalTextureCache?
-    let status = CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
-    #expect(status == kCVReturnSuccess)
     let spy = BackgroundRemovalSpy()
     let pipeline = VideoInputPreprocessingPipeline(
       device: device,
-      textureCache: try #require(textureCache),
-      backgroundRemovalPreprocessorFactory: { _, _ in spy }
+      backgroundRemovalPreprocessorFactory: { _ in spy }
     )
     let captureSessionID = UUID()
     #expect(

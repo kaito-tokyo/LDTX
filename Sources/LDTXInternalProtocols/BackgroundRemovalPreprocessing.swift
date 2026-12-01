@@ -23,6 +23,5 @@ public protocol BackgroundRemovalPreprocessing: AnyObject {
 
 /// Creates the single optional preprocessor used for a video input.
 public typealias BackgroundRemovalPreprocessorFactory = (
-  _ device: any MTLDevice,
-  _ textureCache: CVMetalTextureCache
+  _ device: any MTLDevice
 ) -> any BackgroundRemovalPreprocessing

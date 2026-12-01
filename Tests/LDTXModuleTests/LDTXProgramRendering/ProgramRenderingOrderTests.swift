@@ -221,25 +221,13 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     )
     #expect(status == kCVReturnSuccess)
     let buffer = try #require(pixelBuffer)
-    var textureCache: CVMetalTextureCache?
-    #expect(
-      CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
-        == kCVReturnSuccess)
-    let cache = try #require(textureCache)
-    var texture: CVMetalTexture?
-    #expect(
-      CVMetalTextureCacheCreateTextureFromImage(
-        kCFAllocatorDefault,
-        cache,
-        buffer,
-        nil,
-        .bgra8Unorm,
-        16,
-        16,
-        0,
-        &texture
-      ) == kCVReturnSuccess)
-    let metalTexture = try #require(texture)
+    let surface = try #require(CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue())
+    let metalTexture = try #require(
+      device.makeTexture(
+        descriptor: MTLTextureDescriptor.texture2DDescriptor(
+          pixelFormat: .bgra8Unorm, width: 16, height: 16, mipmapped: false),
+        iosurface: surface,
+        plane: 0))
     let alphaTexture =
       hasAlphaMask
       ? device.makeTexture(
@@ -252,8 +240,8 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       : nil
     return .nv12Textures(
       pixelBuffer: buffer,
-      lumaMetalTexture: metalTexture,
-      chromaMetalTexture: metalTexture,
+      lumaTexture: metalTexture,
+      chromaTexture: metalTexture,
       alphaTexture: alphaTexture,
       alphaMaskKind: hasAlphaMask ? .oneComponent8 : nil,
       contentKind: contentKind
