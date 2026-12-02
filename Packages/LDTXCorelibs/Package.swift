@@ -19,6 +19,7 @@ let package = Package(
     .target(
       name: "nanopb",
       path: "Sources/nanopb",
+      resources: [.process("spm_resources/PrivacyInfo.xcprivacy")],
       publicHeadersPath: "include",
       cSettings: [.headerSearchPath("include")]
     ),
