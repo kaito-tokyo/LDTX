@@ -252,10 +252,27 @@ The Program buffer pool switches from `420f` to `420v`.
    compositor's tests now run against `CanvasVideoCompositor`. The fidelity
    test, which used the integer compositor as its reference, and the
    pipeline-specialization tests are removed.
-5. **Asynchronous completion (separate change).** Replace
-   `waitUntilCompleted()` with completion handlers and a two-frame buffer
-   ring. This does not lower CPU or GPU work, but it stops the render thread
-   from blocking for the GPU time each frame.
+5. **Asynchronous completion.** *Deferred:* replace `waitUntilCompleted()`
+   with completion handlers and a two-frame buffer ring. This does not lower
+   CPU or GPU work; it only stops the render thread from blocking for the GPU
+   time each frame. Temporary timing logs in the Unite workspace (both
+   Programs at 60 fps, 2,919 frames each, cameras live) measured:
+
+   | Per Program frame | Median | p99 | Max |
+   | --- | --- | --- | --- |
+   | Whole render tick | 1.77 ms | 5.8 ms | 8.3 ms |
+   | `waitUntilCompleted()` | 1.08 ms | 3.0 ms | 4.0 ms |
+   | GPU execution | 0.54 ms | 2.3 ms | — |
+   | CPU encoding | 0.18 ms | 0.53 ms | — |
+   | Tick interval | 16.67 ms | 17.65 ms | 18.1 ms |
+
+   The wait is about 6.5% of the 16.67 ms frame, and no tick interval
+   exceeded 1.5 frames. About half of the wait is queueing before the GPU
+   starts, which completion handlers would not shorten. The change would
+   move error handling out of `render`, extend input and output buffer
+   lifetimes past it, and need ordered delivery to the encoder, for a gain
+   that is not visible at this load. Revisit it if render ticks start to
+   run late, for example on an older GPU or with more Programs.
 
 ## Open questions and limits
 
