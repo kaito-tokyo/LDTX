@@ -11,7 +11,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
   @Test("LUB-1058: Direct region rendering preserves neighbors and uses both chroma planes")
   func directRegionRenderingPreservesNeighborsAndUsesBothChromaPlanes() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    let pipeline = try VideoCompositor.makePreviewRegionPipeline(device: device)
+    let pipeline = try PreviewRegionPipeline.make(device: device)
     let queue = try #require(device.makeCommandQueue())
     let command = try #require(queue.makeCommandBuffer())
     func texture(_ format: MTLPixelFormat, width: Int, height: Int) throws -> MTLTexture {
@@ -139,7 +139,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
   @Test("LUB-1058: Region rendering expands video-range frames")
   func regionRenderingExpandsVideoRangeFrames() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    let pipeline = try VideoCompositor.makePreviewRegionPipeline(device: device)
+    let pipeline = try PreviewRegionPipeline.make(device: device)
     let queue = try #require(device.makeCommandQueue())
     let command = try #require(queue.makeCommandBuffer())
     func texture(_ format: MTLPixelFormat, width: Int, height: Int, bytes: [UInt8]) throws

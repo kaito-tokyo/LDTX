@@ -27,5 +27,5 @@ Feature: LDTXVideoRendering render compositions and previews
   @LUB-1021.4 @Integration
   Scenario: Render the same composition through the floating-point canvas
     Given a composition of solid colors, gradients, cameras, masks, and retained textures
-    When it is rendered by the integer compositor and by the canvas compositor
-    Then the canvas output matches within rounding and chroma-siting tolerances, and a video-range output buffer receives video-range values
+    When it is rendered into a full-range and a video-range output buffer
+    Then the video-range buffer receives the full-range values mapped to 16...235 luma and 16...240 chroma

@@ -10,7 +10,7 @@ import Metal
 import OSLog
 import simd
 
-/// Renders the same component commands as ``VideoCompositor`` through a floating-point canvas.
+/// Renders component commands through a floating-point canvas.
 ///
 /// Components are drawn as quads into an `rgba16Float` canvas that holds gamma-domain BT.709
 /// Y′CbCr, blended with fixed-function source-over blending, and one compute pass then packs the
@@ -77,7 +77,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   }
 
   /// - Parameter outputPixelFormat: `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange` (the
-  ///   default, matching ``VideoCompositor``) or `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`.
+  ///   default) or `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange`.
   public init(
     configuration: VideoCompositorConfiguration,
     outputPixelFormat: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,

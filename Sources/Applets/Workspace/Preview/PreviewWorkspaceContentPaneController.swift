@@ -96,7 +96,7 @@
 
       override init() {
         commandQueue = device?.makeCommandQueue()
-        pipeline = device.flatMap { try? VideoCompositor.makePreviewRegionPipeline(device: $0) }
+        pipeline = device.flatMap { try? PreviewRegionPipeline.make(device: $0) }
         emptyLuma = device?.makeTexture(
           descriptor: .texture2DDescriptor(
             pixelFormat: .r8Uint, width: 1, height: 1, mipmapped: false))
