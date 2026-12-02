@@ -116,8 +116,8 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Hard | `WorkspaceVideoComponentVisionIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceVideoComponentVisionTests.swift` |
 | Output | `YouTubeOutputMediaSampleConverterIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeOutputMediaSampleConverterTests.swift` |
 | Output | `YouTubeRTMPSWorkspaceServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeRTMPSWorkspaceServiceTests.swift` |
+| Hard | `CanvasVideoCompositorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/CanvasVideoCompositorTests.swift` |
 | Hard | `ProgramPairPreviewRendererIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/ProgramPairPreviewRendererTests.swift` |
-| Hard | `VideoCompositorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/VideoCompositorTests.swift` |
 | Hard | `VisionOCRConfigurationUnitTestSuite` | `Tests/LDTXModuleTests/LDTXVision/VisionOCRConfigurationTests.swift` |
 | Hard | `WorkspaceProgramSwitchingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceProgramSwitchingTests.swift` |
 

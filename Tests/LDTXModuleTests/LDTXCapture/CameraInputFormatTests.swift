@@ -123,7 +123,10 @@ import Testing
       }
     }
     let output = try context.render(context.nv12([54, 98, 255]), mask: mask, raw: raw)
-    #expect(try context.values(output) == [27, 113, 192])
+    // Half coverage puts Cr exactly between two code values (191.5).
+    for (actual, expected) in zip(try context.values(output), [27, 113, 192]) {
+      #expect(abs(actual - expected) <= 1)
+    }
   }
 
   @Test("LUB-1053: NV12 crop and reversed axes use actual input dimensions")
@@ -162,12 +165,12 @@ import Testing
 
   private struct Context {
     let device: MTLDevice
-    let compositor: VideoCompositor
+    let compositor: CanvasVideoCompositor
     let normalizer: CapturedInputNormalizer
     init() throws {
       device = try #require(MTLCreateSystemDefaultDevice())
       normalizer = CapturedInputNormalizer(device: device)
-      compositor = try VideoCompositor(
+      compositor = try CanvasVideoCompositor(
         configuration: .init(width: 4, height: 4, pixelBufferPoolMinimumBufferCount: 1),
         device: device)
     }

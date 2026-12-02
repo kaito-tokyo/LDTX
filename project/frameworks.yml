@@ -193,9 +193,7 @@ targets:
     platform: macOS
     sources:
       - Sources/LDTXVideoRendering
-      - path: Resources/LDTX/Metal/InputDeviceShaders.metal
-        buildPhase: resources
-      - path: Resources/LDTX/Metal/VideoCompositorShaders.metal
+      - path: Resources/LDTX/Metal/PreviewShaders.metal
         buildPhase: resources
       - path: Resources/LDTX/Metal/CanvasCompositorShaders.metal
         buildPhase: resources

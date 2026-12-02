@@ -64,9 +64,10 @@ Measured at `main` (`eeee59be`):
 
 `Tools/CompositorBench/run.sh [frames] [idle-µs]` builds a standalone harness:
 
-- **Variant A** compiles the repository's own `VideoCompositorShaders.metal`
-  and `InputDeviceShaders.metal` and encodes them the way `VideoCompositor`
-  does: a clear encoder, then one encoder per component.
+- **Variant A** compiles the integer `VideoCompositorShaders.metal` and
+  `InputDeviceShaders.metal` and encodes them the way `VideoCompositor` did: a
+  clear encoder, then one encoder per component. Step 4 removed them, so
+  `run.sh` reads them from `a41c9b7e`, the last commit that has them.
 - **Prototypes** are in `Tools/CompositorBench/proto.metal`.
 - **Device:** Apple M2 Pro.
 - **Timing:** GPU time is `gpuEndTime − gpuStartTime` per command buffer.
@@ -217,9 +218,8 @@ The Program buffer pool switches from `420f` to `420v`.
 ## Migration
 
 1. **Canvas renderer behind the existing API.** *Done:* `CanvasVideoCompositor`
-   renders every component kind from the same commands and is checked against
-   `VideoCompositor` in `CanvasVideoCompositorTests`; nothing renders through
-   it yet.
+   renders every component kind from the same commands and was checked against
+   `VideoCompositor` until step 4 removed it.
    - Add the canvas compositor next to `VideoCompositor`, consuming the same
      `MetalVideoComponentCommand` values.
    - Port components in this order: camera, then retained texture, then the
@@ -238,9 +238,20 @@ The Program buffer pool switches from `420f` to `420v`.
    Switch the pool to `420v`, feed the
    encoder directly, and delete `NV12VideoRangeConverter`. Update
    `docs/rendering-pipeline.md` and `docs/captured-input-color.md`.
-3. **Preview from the pack pass.** Replace the NV12→BGRA preview kernels.
-4. **Remove the integer kernels.** Delete `VideoCompositorShaders.metal`'s
-   NV12 kernels and the 36 camera kernels in `InputDeviceShaders.metal`.
+3. **Preview from the pack pass.** *Deferred:* replace the NV12→BGRA preview
+   kernel. In the step 2 trace, `previewNV12RegionKernel` drawing both
+   Programs into the 952×407 drawable took 0.17% GPU busy time (median 109 µs
+   at 15 draws/s), against 1.87% for the two pack passes. Moving it into the
+   pack pass would still need a scaling pass into the drawable and a BGRA
+   write per Program frame, so the saving is below the measurement noise.
+   The workspace preview pane also uses the kernel.
+4. **Remove the integer kernels.** *Done:* `VideoCompositor`,
+   `CompositorShaderRegistry`, `InputDeviceShaders.metal` (36 camera kernels)
+   and `VideoCompositorShaders.metal` are deleted. `PreviewShaders.metal` keeps
+   `previewNV12RegionKernel`, built by `PreviewRegionPipeline`. The integer
+   compositor's tests now run against `CanvasVideoCompositor`. The fidelity
+   test, which used the integer compositor as its reference, and the
+   pipeline-specialization tests are removed.
 5. **Asynchronous completion (separate change).** Replace
    `waitUntilCompleted()` with completion handlers and a two-frame buffer
    ring. This does not lower CPU or GPU work, but it stops the render thread
