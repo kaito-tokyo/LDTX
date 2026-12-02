@@ -12,7 +12,9 @@ validate the affected build graphs before merging.
 ## Swift and XcodeGen
 
 The nanopb runtime is copied into `Packages/LDTXCorelibs/Sources/nanopb`; its
-upstream revision and license are recorded beside the sources. The C generator
+upstream revision and license are recorded beside the sources. Its upstream
+privacy manifest is copied to `spm_resources/PrivacyInfo.xcprivacy` and
+declared as a target resource, as upstream's Package.swift does. The C generator
 and its support files are copied under
 `.agents/skills/ldtx-protoc-gen/nanopb`, with matching upstream sidecars.
 `Packages/LDTXCorelibs/Package.swift` owns the runtime target
@@ -23,8 +25,8 @@ Package.swift. The app no longer has remote Swift package dependencies.
 For an Xcode lock proposal, copy the proposed version to the corresponding
 `exactVersion` in project.yml before regenerating or resolving the project.
 Otherwise Xcode's resolver will restore the old manifest pin. For a nanopb
-update, refresh the runtime and generator copies from the same upstream commit
-and update both sidecars.
+update, refresh the runtime, its privacy manifest, and the generator copies
+from the same upstream commit and update their sidecars.
 The Swift generator's protobuf runtime, Jinja2, and grpcio-tools are pinned in the
 PEP 723 inline metadata of
 `.agents/skills/ldtx-protoc-gen/scripts/ldtx-protoc-gen-swift.py`.
