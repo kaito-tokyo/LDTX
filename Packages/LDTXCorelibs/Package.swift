@@ -50,7 +50,7 @@ let package = Package(
     ),
     .testTarget(
       name: "LDTXCorelibsTests",
-      dependencies: ["LDTXCorelibs", "LDTXMessages"],
+      dependencies: ["LDTXCorelibs", "LDTXMessages", "nanopb"],
       path: "Tests/LDTXCorelibsTests"
     ),
   ]
