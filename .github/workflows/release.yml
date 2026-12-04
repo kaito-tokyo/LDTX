@@ -56,162 +56,8 @@ jobs:
               throw "Release commit $env:GITHUB_SHA is not reachable from main."
           }
 
-  wait-for-notarized-app:
-    needs: validate-release
-    environment:
-      name: release-macos
-      deployment: false
-    permissions:
-      contents: read
-
-    runs-on: ubuntu-26.04
-    timeout-minutes: 60
-
-    outputs:
-      XC_XCARCHIVE_ARTIFACT_ID: ${{ steps.find-xc-archive.outputs.XC_XCARCHIVE_ARTIFACT_ID }}
-      XC_NOTARIZED_APP_ARTIFACT_ID: ${{ steps.find-xc-notarized-app.outputs.XC_NOTARIZED_APP_ARTIFACT_ID }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Find the latest Xcode Cloud build for the current release tag
-        id: find-xc-build
-        timeout-minutes: 60
-        shell: pwsh -Command "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
-        env:
-          APP_STORE_CONNECT_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          BUILD_RUNS_URL: https://api.appstoreconnect.apple.com/v1/ciWorkflows/${{ vars.XC_WORKFLOW_ID }}/buildRuns?sort=-number&limit=20&include=sourceBranchOrTag
-        run: |
-          Import-Module './ci_scripts/AppStoreConnectAuth.psm1'
-
-          $tokenOpts = @{
-              Issuer    = $env:APP_STORE_CONNECT_ISSUER
-              ExpiresIn = 180
-              KeyId     = $env:APP_STORE_CONNECT_KEY_ID
-              KeyBase64 = $env:APP_STORE_CONNECT_KEY_BASE64
-              Scope     = @("GET $(([uri]$env:BUILD_RUNS_URL).PathAndQuery)")
-          }
-
-          while ($true) {
-              $token = New-AppStoreConnectToken @tokenOpts
-              $response = Invoke-RestMethod -Uri $env:BUILD_RUNS_URL -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 30 -ProgressAction SilentlyContinue
-              $releaseRefIds = @($response.included | Where-Object { $_.type -eq 'scmGitReferences' -and $_.attributes.canonicalName -ceq $env:GITHUB_REF } | Select-Object -ExpandProperty id)
-              $latestRun = $response.data | Where-Object {
-                  $_.attributes.sourceCommit.commitSha -ieq $env:GITHUB_SHA -and
-                  $_.relationships.sourceBranchOrTag.data.id -cin $releaseRefIds
-              } | Select-Object -First 1
-              if ($latestRun) {
-                  Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "XC_BUILD_ID=$($latestRun.id)" -Encoding utf8
-                  exit 0
-              }
-              else {
-                  Write-Host "Waiting for an Xcode Cloud build for $env:GITHUB_REF_NAME."
-                  Start-Sleep -Seconds 30
-              }
-          }
-
-      - name: Wait for Xcode Cloud notarization of the current build
-        id: wait-for-xc-notarize
-        timeout-minutes: 60
-        shell: pwsh -Command "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
-        env:
-          APP_STORE_CONNECT_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ACTIONS_URL: https://api.appstoreconnect.apple.com/v1/ciBuildRuns/${{ steps.find-xc-build.outputs.XC_BUILD_ID }}/actions?limit=20
-        run: |
-          Import-Module './ci_scripts/AppStoreConnectAuth.psm1'
-
-          $tokenOpts = @{
-              Issuer    = $env:APP_STORE_CONNECT_ISSUER
-              ExpiresIn = 180
-              KeyId     = $env:APP_STORE_CONNECT_KEY_ID
-              KeyBase64 = $env:APP_STORE_CONNECT_KEY_BASE64
-              Scope     = @("GET $(([uri]$env:ACTIONS_URL).PathAndQuery)")
-          }
-
-          while ($true) {
-              $token = New-AppStoreConnectToken @tokenOpts
-              $buildActionsResponse = Invoke-RestMethod -Uri $env:ACTIONS_URL -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 30 -ProgressAction SilentlyContinue
-              $notarizeAction = $buildActionsResponse.data | Where-Object { $_.attributes.name -eq 'Notarize - macOS' -and $_.attributes.actionType -eq 'ARCHIVE' }
-              if ($notarizeAction -and $notarizeAction.attributes.executionProgress -eq 'COMPLETE') {
-                  if ($notarizeAction.attributes.completionStatus -ceq 'SUCCEEDED') {
-                      $archiveActions = @($buildActionsResponse.data | Where-Object { $_.attributes.name -eq 'Archive - macOS' -and $_.attributes.actionType -eq 'ARCHIVE' })
-                      if ($archiveActions.Count -ne 1) { throw 'Expected exactly one release Archive action.' }
-                      Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "XC_ARCHIVE_ACTION_ID=$($archiveActions[0].id)", "XC_NOTARIZE_ACTION_ID=$($notarizeAction.id)" -Encoding utf8
-                      exit 0
-                  }
-                  else {
-                      throw 'Xcode Cloud Notarize action did not succeed.'
-                  }
-              }
-              else {
-                  Write-Host "Waiting for the Notarize action to succeed for $env:GITHUB_REF_NAME."
-                  Start-Sleep -Seconds 30
-              }
-          }
-
-      - name: Find Notarized app's artifact ID for the current notarization
-        id: find-xc-notarized-app
-        shell: pwsh -Command "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
-        env:
-          APP_STORE_CONNECT_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          NOTARIZE_ARTIFACTS_URL: https://api.appstoreconnect.apple.com/v1/ciBuildActions/${{ steps.wait-for-xc-notarize.outputs.XC_NOTARIZE_ACTION_ID }}/artifacts?limit=20
-        run: |
-          Import-Module './ci_scripts/AppStoreConnectAuth.psm1'
-
-          $tokenOpts = @{
-              Issuer    = $env:APP_STORE_CONNECT_ISSUER
-              ExpiresIn = 180
-              KeyId     = $env:APP_STORE_CONNECT_KEY_ID
-              KeyBase64 = $env:APP_STORE_CONNECT_KEY_BASE64
-              Scope     = @("GET $(([uri]$env:NOTARIZE_ARTIFACTS_URL).PathAndQuery)")
-          }
-
-          $token = New-AppStoreConnectToken @tokenOpts
-          $response = Invoke-RestMethod -Uri $env:NOTARIZE_ARTIFACTS_URL -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 30 -ProgressAction SilentlyContinue
-          $app = @($response.data | Where-Object { $_.attributes.fileType -eq 'STAPLED_NOTARIZED_ARCHIVE' })
-          if ($app.Count -eq 1) {
-              Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "XC_NOTARIZED_APP_ARTIFACT_ID=$($app[0].id)" -Encoding utf8
-              exit 0
-          }
-          else {
-              throw 'Expected exactly one notarized app artifact.'
-          }
-
-      - name: Find release xcarchive's artifact ID for the current build
-        id: find-xc-archive
-        shell: pwsh -Command "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
-        env:
-          APP_STORE_CONNECT_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ARCHIVE_ARTIFACTS_URL: https://api.appstoreconnect.apple.com/v1/ciBuildActions/${{ steps.wait-for-xc-notarize.outputs.XC_ARCHIVE_ACTION_ID }}/artifacts?limit=20
-        run: |
-          Import-Module './ci_scripts/AppStoreConnectAuth.psm1'
-
-          $tokenOpts = @{
-              Issuer    = $env:APP_STORE_CONNECT_ISSUER
-              ExpiresIn = 180
-              KeyId     = $env:APP_STORE_CONNECT_KEY_ID
-              KeyBase64 = $env:APP_STORE_CONNECT_KEY_BASE64
-              Scope     = @("GET $(([uri]$env:ARCHIVE_ARTIFACTS_URL).PathAndQuery)")
-          }
-          $token = New-AppStoreConnectToken @tokenOpts
-          $response = Invoke-RestMethod -Uri $env:ARCHIVE_ARTIFACTS_URL -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 30 -ProgressAction SilentlyContinue
-          $archive = @($response.data | Where-Object { $_.attributes.fileType -eq 'ARCHIVE' })
-          if ($archive.Count -ne 1) { throw 'Expected exactly one release xcarchive artifact.' }
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "XC_XCARCHIVE_ARTIFACT_ID=$($archive[0].id)" -Encoding utf8
-
   create-release-assets:
-    needs: wait-for-notarized-app
+    needs: validate-release
     environment:
       name: release-macos
       deployment: false
@@ -221,114 +67,191 @@ jobs:
       id-token: write
 
     runs-on: xcode-27
-    timeout-minutes: 60
-
-    env:
-      XC_NOTARIZED_APP_ARTIFACT_ID: ${{ needs.wait-for-notarized-app.outputs.XC_NOTARIZED_APP_ARTIFACT_ID }}
-      XC_XCARCHIVE_ARTIFACT_ID: ${{ needs.wait-for-notarized-app.outputs.XC_XCARCHIVE_ARTIFACT_ID }}
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          submodules: recursive
 
-      # MARK: - Download artifacts from Xcode Cloud
+      - name: Install XcodeGen
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        run: brew install xcodegen
 
-      - name: Download notarized app for the current release
-        id: download-notarized-app
-        shell: pwsh -Command "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
-        env:
-          APP_STORE_CONNECT_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          CI_ARTIFACTS_URL: https://api.appstoreconnect.apple.com/v1/ciArtifacts/${{ env.XC_NOTARIZED_APP_ARTIFACT_ID }}
-        run: |
-          Import-Module './ci_scripts/AppStoreConnectAuth.psm1'
+      - name: Generate Xcode project
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        run: xcodegen generate
 
-          $tokenOpts = @{
-              Issuer    = $env:APP_STORE_CONNECT_ISSUER
-              ExpiresIn = 180
-              KeyId     = $env:APP_STORE_CONNECT_KEY_ID
-              KeyBase64 = $env:APP_STORE_CONNECT_KEY_BASE64
-              Scope     = @("GET $(([uri]$env:CI_ARTIFACTS_URL).PathAndQuery)")
-          }
+      # MARK: - Set up Developer ID signing
 
-          $token = New-AppStoreConnectToken @tokenOpts
-          $response = Invoke-RestMethod -Uri $env:CI_ARTIFACTS_URL -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 30 -ProgressAction SilentlyContinue
-          if ($response.data.attributes.fileType -ne 'STAPLED_NOTARIZED_ARCHIVE' -or -not $response.data.attributes.downloadUrl) {
-              throw 'Expected a downloadable notarized app artifact.'
-          }
+      - name: Set up Apple code signing
+        uses: kaito-tokyo/setup-apple-codesigning@v1.0.0
+        with:
+          MACOS_SIGNING_CERT: ${{ secrets.MACOS_SIGNING_CERT }}
+          MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
 
-          Set-Location $env:RUNNER_TEMP
-          Invoke-WebRequest -Uri $response.data.attributes.downloadUrl -OutFile 'notarized-app.zip' -TimeoutSec 600 -ProgressAction SilentlyContinue
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "NOTARIZED_APP_ZIP_PATH=$env:RUNNER_TEMP/notarized-app.zip" -Encoding utf8
-
-      - name: Download release xcarchive for the current build
-        id: download-xcarchive
-        shell: pwsh -Command "Set-StrictMode -Version Latest; $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true; . '{0}'"
-        env:
-          APP_STORE_CONNECT_ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          CI_ARTIFACTS_URL: https://api.appstoreconnect.apple.com/v1/ciArtifacts/${{ env.XC_XCARCHIVE_ARTIFACT_ID }}
-        run: |
-          Import-Module './ci_scripts/AppStoreConnectAuth.psm1'
-
-          $tokenOpts = @{
-              Issuer    = $env:APP_STORE_CONNECT_ISSUER
-              ExpiresIn = 180
-              KeyId     = $env:APP_STORE_CONNECT_KEY_ID
-              KeyBase64 = $env:APP_STORE_CONNECT_KEY_BASE64
-              Scope     = @("GET $(([uri]$env:CI_ARTIFACTS_URL).PathAndQuery)")
-          }
-
-          $token = New-AppStoreConnectToken @tokenOpts
-          $response = Invoke-RestMethod -Uri $env:CI_ARTIFACTS_URL -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 60 -MaximumRetryCount 3 -RetryIntervalSec 30 -ProgressAction SilentlyContinue
-          if ($response.data.attributes.fileType -ne 'ARCHIVE' -or -not $response.data.attributes.downloadUrl) {
-              throw 'Expected a downloadable xcarchive artifact.'
-          }
-
-          Set-Location $env:RUNNER_TEMP
-          Invoke-WebRequest -Uri $response.data.attributes.downloadUrl -OutFile 'app-xcarchive.zip' -TimeoutSec 600 -ProgressAction SilentlyContinue
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "XCARCHIVE_ZIP_PATH=$env:RUNNER_TEMP/app-xcarchive.zip" -Encoding utf8
-
-      # MARK: - Create release assets
-
-      - name: Create release DMG
-        id: create-dmg
+      - name: Verify Developer ID signing identity
+        id: signing-identity
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
         env:
-          NOTARIZED_APP_ZIP_PATH: ${{ steps.download-notarized-app.outputs.NOTARIZED_APP_ZIP_PATH }}
+          MACOS_SIGNING_APPLICATION_IDENTITY: ${{ vars.MACOS_SIGNING_APPLICATION_IDENTITY }}
         run: |
-          staging_dir="$(mktemp -d "$RUNNER_TEMP/create-dmg-staging.XXXXXX")"
+          if [[ ! "$MACOS_SIGNING_APPLICATION_IDENTITY" =~ ^[0-9A-F]{40}$ ]]; then
+            echo 'MACOS_SIGNING_APPLICATION_IDENTITY must be the 40-digit uppercase SHA-1 of the Developer ID Application certificate.' >&2
+            exit 1
+          fi
 
-          ditto -x -k "$NOTARIZED_APP_ZIP_PATH" "$staging_dir"
+          keychain_path="$(security default-keychain -d user | xargs)"
+          identities="$(security find-identity -v -p codesigning "$keychain_path")"
+          if ! grep -Fq -- "$MACOS_SIGNING_APPLICATION_IDENTITY \"Developer ID Application: " <<<"$identities"; then
+            echo 'The imported keychain does not contain the configured Developer ID Application identity.' >&2
+            exit 1
+          fi
 
-          ci_scripts/create-dmg/create-dmg \
-            --volname "${APP_NAME:?}" \
-            --icon "${APP_BUNDLE_NAME:?}" 140 145 \
-            --app-drop-link 360 145 \
-            --format ULMO \
-            --no-internet-enable \
-            --overwrite \
-            "$RUNNER_TEMP/${DMG_NAME:?}" \
-            "$staging_dir"
+          # Xcode resolves identities through the user search list, not the default keychain.
+          original_keychains="$(security list-keychains -d user | xargs)"
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$keychain_path" $original_keychains
 
-          printf 'DMG_PATH=%s\n' "$RUNNER_TEMP/${DMG_NAME:?}" >>"$GITHUB_OUTPUT"
+          {
+            printf 'KEYCHAIN_PATH=%s\n' "$keychain_path"
+            printf 'ORIGINAL_KEYCHAINS=%s\n' "$original_keychains"
+          } >>"$GITHUB_OUTPUT"
 
-      - name: Package release dSYMs
-        id: package-dsyms
+      - name: Install Developer ID provisioning profile
+        id: provisioning-profile
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
         env:
-          XCARCHIVE_ZIP_PATH: ${{ steps.download-xcarchive.outputs.XCARCHIVE_ZIP_PATH }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+          MACOS_SIGNING_APPLICATION_IDENTITY: ${{ vars.MACOS_SIGNING_APPLICATION_IDENTITY }}
+          EXPECTED_APPLICATION_IDENTIFIER: 4HMJS6J4MZ.tokyo.kaito.ldtx.LDTX
         run: |
-          ditto -x -k "$XCARCHIVE_ZIP_PATH" "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/"*.xcarchive"/dSYMs"
-          COPYFILE_DISABLE=1 tar --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname root -cf - *.dSYM | xz -8 -c >"$RUNNER_TEMP/${DSYM_ARCHIVE_NAME:?}"
-          printf 'DSYM_ARCHIVE_PATH=%s\n' "$RUNNER_TEMP/${DSYM_ARCHIVE_NAME:?}" >> "$GITHUB_OUTPUT"
+          if [[ -z "$MACOS_PROVISIONING_PROFILE" ]]; then
+            echo 'MACOS_PROVISIONING_PROFILE is not configured.' >&2
+            exit 1
+          fi
 
-      # MARK: - Notarize and attest release assets
+          work_dir="$(mktemp -d "$RUNNER_TEMP/provisioning-profile.XXXXXX")"
+          base64 -D <<<"$MACOS_PROVISIONING_PROFILE" >"$work_dir/profile.provisionprofile"
+          security cms -D -i "$work_dir/profile.provisionprofile" >"$work_dir/profile.plist"
+
+          application_identifier="$(plutil -extract 'Entitlements.com\.apple\.application-identifier' raw "$work_dir/profile.plist")"
+          if [[ "$application_identifier" != "$EXPECTED_APPLICATION_IDENTIFIER" ]]; then
+            printf 'The provisioning profile is for %s, not %s.\n' "$application_identifier" "$EXPECTED_APPLICATION_IDENTIFIER" >&2
+            exit 1
+          fi
+          if [[ "$(plutil -extract ProvisionsAllDevices raw "$work_dir/profile.plist")" != true ]]; then
+            echo 'The provisioning profile is not a Developer ID profile.' >&2
+            exit 1
+          fi
+
+          certificate_count="$(plutil -extract DeveloperCertificates raw "$work_dir/profile.plist")"
+          has_identity=false
+          for ((i = 0; i < certificate_count; i++)); do
+            certificate_sha1="$(plutil -extract "DeveloperCertificates.$i" raw "$work_dir/profile.plist" | base64 -D | shasum -a 1 | cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]')"
+            if [[ "$certificate_sha1" == "$MACOS_SIGNING_APPLICATION_IDENTITY" ]]; then
+              has_identity=true
+            fi
+          done
+          if [[ "$has_identity" != true ]]; then
+            echo 'The provisioning profile does not include the configured Developer ID Application certificate.' >&2
+            exit 1
+          fi
+
+          profile_uuid="$(plutil -extract UUID raw "$work_dir/profile.plist")"
+          profiles_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles_dir"
+          cp "$work_dir/profile.provisionprofile" "$profiles_dir/$profile_uuid.provisionprofile"
+          rm -rf "$work_dir"
+
+          {
+            printf 'PROFILE_UUID=%s\n' "$profile_uuid"
+            printf 'PROFILE_PATH=%s\n' "$profiles_dir/$profile_uuid.provisionprofile"
+          } >>"$GITHUB_OUTPUT"
+
+      # MARK: - Build and sign the app
+
+      - name: Archive app
+        id: archive
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          MACOS_SIGNING_APPLICATION_IDENTITY: ${{ vars.MACOS_SIGNING_APPLICATION_IDENTITY }}
+          KEYCHAIN_PATH: ${{ steps.signing-identity.outputs.KEYCHAIN_PATH }}
+          PROFILE_UUID: ${{ steps.provisioning-profile.outputs.PROFILE_UUID }}
+        run: |
+          archive_path="$RUNNER_TEMP/${APP_NAME:?}.xcarchive"
+
+          xcodebuild \
+            -skipPackagePluginValidation \
+            -project LDTX.xcodeproj \
+            -scheme LDTXApp \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath .derivedData-release \
+            -archivePath "$archive_path" \
+            -xcconfig ci_scripts/release-signing.xcconfig \
+            CODE_SIGN_STYLE=Manual \
+            "CODE_SIGN_IDENTITY=$MACOS_SIGNING_APPLICATION_IDENTITY" \
+            "LDTX_RELEASE_APP_PROFILE=$PROFILE_UUID" \
+            "OTHER_CODE_SIGN_FLAGS=--keychain $KEYCHAIN_PATH" \
+            archive 2>&1 | tee "$RUNNER_TEMP/xcodebuild-archive.log" | xcbeautify --renderer github-actions
+
+          printf 'ARCHIVE_PATH=%s\n' "$archive_path" >>"$GITHUB_OUTPUT"
+
+      - name: Export Developer ID app
+        id: export
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          ARCHIVE_PATH: ${{ steps.archive.outputs.ARCHIVE_PATH }}
+          MACOS_SIGNING_APPLICATION_IDENTITY: ${{ vars.MACOS_SIGNING_APPLICATION_IDENTITY }}
+          PROFILE_UUID: ${{ steps.provisioning-profile.outputs.PROFILE_UUID }}
+        run: |
+          work_dir="$(mktemp -d "$RUNNER_TEMP/export-app.XXXXXX")"
+          export_path="$work_dir/export"
+
+          plutil -create xml1 "$work_dir/ExportOptions.plist"
+          plutil -insert method -string developer-id "$work_dir/ExportOptions.plist"
+          plutil -insert signingStyle -string manual "$work_dir/ExportOptions.plist"
+          plutil -insert teamID -string 4HMJS6J4MZ "$work_dir/ExportOptions.plist"
+          plutil -insert signingCertificate -string "$MACOS_SIGNING_APPLICATION_IDENTITY" "$work_dir/ExportOptions.plist"
+          plutil -insert provisioningProfiles -dictionary "$work_dir/ExportOptions.plist"
+          plutil -insert 'provisioningProfiles.tokyo\.kaito\.ldtx\.LDTX' -string "$PROFILE_UUID" "$work_dir/ExportOptions.plist"
+
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$export_path" \
+            -exportOptionsPlist "$work_dir/ExportOptions.plist" \
+            2>&1 | tee "$RUNNER_TEMP/xcodebuild-export.log" | xcbeautify --renderer github-actions
+
+          printf 'APP_PATH=%s\n' "$export_path/${APP_BUNDLE_NAME:?}" >>"$GITHUB_OUTPUT"
+
+      - name: Verify app signature
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          APP_PATH: ${{ steps.export.outputs.APP_PATH }}
+          MACOS_SIGNING_APPLICATION_IDENTITY: ${{ vars.MACOS_SIGNING_APPLICATION_IDENTITY }}
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+          work_dir="$(mktemp -d "$RUNNER_TEMP/verify-app-signature.XXXXXX")"
+          codesign --display --extract-certificates="$work_dir/certificate" "$APP_PATH"
+          leaf_sha1="$(shasum -a 1 "$work_dir/certificate0" | cut -d ' ' -f 1 | tr '[:lower:]' '[:upper:]')"
+          if [[ "$leaf_sha1" != "$MACOS_SIGNING_APPLICATION_IDENTITY" ]]; then
+            printf 'The app is signed by %s, not the configured identity.\n' "$leaf_sha1" >&2
+            exit 1
+          fi
+
+          if ! codesign --display --verbose=2 "$APP_PATH" 2>&1 | grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]*\(.*runtime'; then
+            echo 'The app is not signed with the hardened runtime.' >&2
+            exit 1
+          fi
+
+          codesign --display --entitlements - --xml "$APP_PATH" >"$work_dir/entitlements.plist"
+          plutil -extract 'com\.apple\.developer\.icloud-container-identifiers' raw "$work_dir/entitlements.plist" >/dev/null
+
+      # MARK: - Notarize the app
 
       - name: Store App Store Connect credentials
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
@@ -347,6 +270,54 @@ jobs:
             --key AuthKey.p8 \
             --key-id "$APP_STORE_CONNECT_KEY_ID" \
             --issuer "$APP_STORE_CONNECT_ISSUER"
+
+      - name: Notarize and staple app
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          APP_PATH: ${{ steps.export.outputs.APP_PATH }}
+        run: |
+          work_dir="$(mktemp -d "$RUNNER_TEMP/notarize-app.XXXXXX")"
+          ditto -c -k --keepParent "$APP_PATH" "$work_dir/${APP_NAME:?}.zip"
+          xcrun notarytool submit "$work_dir/${APP_NAME:?}.zip" --keychain-profile notarytool --wait
+          xcrun stapler staple "$APP_PATH"
+          xcrun stapler validate "$APP_PATH"
+          spctl --assess --type execute --verbose=2 "$APP_PATH"
+
+      # MARK: - Create release assets
+
+      - name: Create release DMG
+        id: create-dmg
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          APP_PATH: ${{ steps.export.outputs.APP_PATH }}
+        run: |
+          staging_dir="$(mktemp -d "$RUNNER_TEMP/create-dmg-staging.XXXXXX")"
+
+          ditto "$APP_PATH" "$staging_dir/${APP_BUNDLE_NAME:?}"
+
+          ci_scripts/create-dmg/create-dmg \
+            --volname "${APP_NAME:?}" \
+            --icon "${APP_BUNDLE_NAME:?}" 140 145 \
+            --app-drop-link 360 145 \
+            --format ULMO \
+            --no-internet-enable \
+            --overwrite \
+            "$RUNNER_TEMP/${DMG_NAME:?}" \
+            "$staging_dir"
+
+          printf 'DMG_PATH=%s\n' "$RUNNER_TEMP/${DMG_NAME:?}" >>"$GITHUB_OUTPUT"
+
+      - name: Package release dSYMs
+        id: package-dsyms
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          ARCHIVE_PATH: ${{ steps.archive.outputs.ARCHIVE_PATH }}
+        run: |
+          cd "$ARCHIVE_PATH/dSYMs"
+          COPYFILE_DISABLE=1 tar --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname root -cf - *.dSYM | xz -8 -c >"$RUNNER_TEMP/${DSYM_ARCHIVE_NAME:?}"
+          printf 'DSYM_ARCHIVE_PATH=%s\n' "$RUNNER_TEMP/${DSYM_ARCHIVE_NAME:?}" >> "$GITHUB_OUTPUT"
+
+      # MARK: - Notarize and attest release assets
 
       - name: Notarize and staple release DMG
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
@@ -385,6 +356,33 @@ jobs:
           name: release-provenance
           path: ${{ steps.attest.outputs.bundle-path }}
           archive: true
+
+      # MARK: - Clean up
+
+      - name: Upload xcodebuild logs
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xcodebuild-logs
+          path: |
+            ${{ runner.temp }}/xcodebuild-archive.log
+            ${{ runner.temp }}/xcodebuild-export.log
+          if-no-files-found: ignore
+
+      - name: Remove signing configuration
+        if: always()
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        env:
+          ORIGINAL_KEYCHAINS: ${{ steps.signing-identity.outputs.ORIGINAL_KEYCHAINS }}
+          PROFILE_PATH: ${{ steps.provisioning-profile.outputs.PROFILE_PATH }}
+        run: |
+          if [[ -n "$PROFILE_PATH" ]]; then
+            rm -f "$PROFILE_PATH"
+          fi
+          if [[ -n "$ORIGINAL_KEYCHAINS" ]]; then
+            # shellcheck disable=SC2086
+            security list-keychains -d user -s $ORIGINAL_KEYCHAINS
+          fi
 
   draft-release:
     needs: create-release-assets
