@@ -350,9 +350,10 @@ xcodebuild \
 
 GitHub Actions is the pull-request merge gate: Swift package tests run in
 parallel with the hosted `LDTX` integration test. The `LDTX`
-application, Vision, and Quick Look archive are built and signed by Xcode
-Cloud, which is the release build authority. Its separate Test action runs the
-hostless framework tests using the `LDTXModuleTests` scheme.
+application, Vision, and Quick Look release archive is built, signed with
+Developer ID, and notarized by the `Release CD` GitHub Actions workflow. The
+Xcode Cloud Test action runs the hostless framework tests using the
+`LDTXModuleTests` scheme.
 
 ```sh
 bin/check

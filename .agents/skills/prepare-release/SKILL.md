@@ -11,7 +11,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Prepare an LDTX release
 
-Use this skill to prepare an LDTX release through Xcode Cloud and GitHub Actions, verify the draft release, and hand off publishing to a human.
+Use this skill to prepare an LDTX release through GitHub Actions, verify the draft release, and hand off publishing to a human.
 
 ## Human-only operations
 
@@ -29,29 +29,41 @@ Agents must obtain explicit human permission before pushing a release tag.
 ## Release architecture
 
 [`.github/workflows/release.yml`](../../../.github/workflows/release.yml) starts automatically when a `v`-prefixed tag is
-pushed. It uses four jobs:
+pushed. It uses three jobs:
 
 1. `validate-release` verifies the signed annotated tag and reachability from `main`.
-2. `wait-for-notarized-app` runs on Linux with the `release-macos` environment, waits for Xcode Cloud
-   to finish app notarization, and passes the notarized app and xcarchive Artifact IDs to the next job. It does not download artifacts.
-3. `create-release-assets` runs on macOS with the same environment, downloads the stapled notarized app and
-   release xcarchive using their Artifact IDs, creates the DMG and dSYM archive, notarizes and staples the DMG,
-   records attestations, and uploads the release artifacts.
-4. `draft-release` runs on Linux, downloads the release assets, and creates a new draft GitHub Release with
+2. `create-release-assets` runs on macOS with the `release-macos` environment. It imports the Developer ID
+   Application certificate with `kaito-tokyo/setup-apple-codesigning`, installs the Developer ID provisioning profile,
+   archives the `LDTXApp` scheme in the Distribution configuration, and exports it with the `developer-id` method.
+   It then verifies the signature, notarizes and staples the app, creates the DMG and dSYM archive from that archive,
+   notarizes and staples the DMG, records attestations, and uploads the release artifacts.
+3. `draft-release` runs on Linux, downloads the release assets, and creates a new draft GitHub Release with
    automatically generated release notes. It fails if a release already exists for the tag.
 
-Xcode Cloud owns app signing and notarization. GitHub Actions does not import Developer ID certificates or sign the app or DMG. It receives the stapled notarized app and the matching xcarchive for dSYMs. The App Store Connect API key is used to locate those artifacts and for DMG notarization.
+GitHub Actions owns release signing and notarization. Xcode Cloud is not part of the release flow, because its cloud-managed
+Developer ID export can fail without a supported recovery. The App Store Connect API key is used only for notarization.
+
+Only the app target receives a provisioning profile. [`ci_scripts/release-signing.xcconfig`](../../../ci_scripts/release-signing.xcconfig)
+selects the profile by bundle identifier, so embedded frameworks, the helper tool, and the Quick Look extensions are signed
+with the same identity and no profile.
 
 ## Prerequisites
 
 - The user has merged the Marketing version update PR for the release into `main`.
-- The `XC_WORKFLOW_ID` GitHub Actions variable contains the Xcode Cloud release workflow ID.
-- That workflow has the Notarize post-action enabled.
 - The GitHub Actions environment `release-macos` contains these secrets:
   - `APP_STORE_CONNECT_ISSUER`
   - `APP_STORE_CONNECT_KEY_BASE64`
   - `APP_STORE_CONNECT_KEY_ID`
+  - `MACOS_SIGNING_CERT`
+  - `MACOS_SIGNING_CERT_PASSWORD`
+  - `MACOS_PROVISIONING_PROFILE`
+- The same environment contains the `MACOS_SIGNING_APPLICATION_IDENTITY` variable.
 - `APP_STORE_CONNECT_KEY_BASE64` is the App Store Connect private key encoded as base64.
+- `MACOS_SIGNING_CERT` is a base64-encoded `.p12` containing a Developer ID Application certificate and its private
+  key, which is not an Xcode Cloud managed certificate. `MACOS_SIGNING_APPLICATION_IDENTITY` is that certificate's
+  40-digit uppercase SHA-1.
+- `MACOS_PROVISIONING_PROFILE` is a base64-encoded Developer ID provisioning profile for `tokyo.kaito.ldtx.LDTX` that
+  includes that certificate and the app's iCloud capability.
 - The `release-macos` environment is used to access secrets and variables with `deployment: false`, without
   creating deployments. Environment manual approval is not part of the release flow; required reviewers and
   custom deployment protection rules are not used.
@@ -87,16 +99,7 @@ git tag -s v0.1.0 -m "v0.1.0"
 git push origin v0.1.0
 ```
 
-The tag must be a cryptographically signed annotated tag. Pushing it starts the matching Xcode Cloud build and the
-GitHub release workflow. The Linux wait job waits for the `Notarize - macOS` action to succeed.
-Separate steps select the notarized app and release xcarchive Artifact IDs and pass them to the macOS job.
-
-The inline PowerShell wait step uses the `XC_WORKFLOW_ID` GitHub Actions variable and fetches the latest 20 builds in descending build-number order without pagination, selecting the highest-numbered build matching the commit SHA.
-It pins that build ID and polls the action list every 30 seconds until notarization succeeds. GitHub Actions limits the wait job to 60 minutes. API errors and terminal Notarize action failures fail immediately.
-The artifact selection step retrieves the Notarize action's artifact list once and fails immediately on missing or ambiguous artifacts. The macOS fetch step reads each artifact directly from `/v1/ciArtifacts/{id}` and requires a download URL.
-It selects `STAPLED_NOTARIZED_ARCHIVE` from the Notarize action; unnotarized `ARCHIVE_EXPORT` artifacts are never accepted.
-
-JWT generation is provided by `ci_scripts/AppStoreConnectAuth.psm1` using .NET cryptography without external dependencies. Each token includes a scope restricted to the GET request path and query string it authorizes. API requests, polling, and downloads remain in the workflow steps.
+The tag must be a cryptographically signed annotated tag. Pushing it starts the GitHub release workflow.
 
 ### 4. Monitor the release workflow
 
@@ -107,7 +110,8 @@ gh run list --workflow release.yml --branch v0.1.0 --limit 1
 ```
 
 The workflow fails when the tag signature is invalid, when the tagged commit is not reachable from `main`, when the
-matching Xcode Cloud artifacts do not become available, when DMG notarization fails, or when a release already exists for the tag.
+signing identity or provisioning profile does not match, when the archive or export fails, when app or DMG
+notarization fails, or when a release already exists for the tag.
 
 ### 5. Verify the draft release
 
@@ -116,7 +120,7 @@ When the workflow succeeds, the draft release should contain:
 - `LDTX-<tag>.dmg`.
 - `LDTX-<tag>.dSYMs.tar.xz`, containing the `*.dSYM` bundles at the archive root.
 
-The workflow records GitHub artifact attestations separately from Release assets. The workflow packages dSYMs from the matching release xcarchive as a separate release asset. Existing releases, including drafts, are rejected; the workflow does not replace or remove their assets.
+The workflow records GitHub artifact attestations separately from Release assets. The workflow packages dSYMs from the release xcarchive it built as a separate release asset. Existing releases, including drafts, are rejected; the workflow does not replace or remove their assets.
 
 ### 6. Hand off publishing to a human
 
@@ -124,12 +128,13 @@ A human adds or approves the release notes and publishes the draft. Agents must 
 
 ## Failure hints
 
-- `Waiting for an Xcode Cloud build ...` or a timeout
-  - Confirm `XC_WORKFLOW_ID` identifies the release workflow and that the tag triggered it.
-- A missing stapled notarized app
-  - Inspect the Archive action and confirm the Notarize post-action succeeded.
-- A missing app error
-  - Inspect the corresponding Xcode Cloud artifact ZIP layout.
+- `The imported keychain does not contain the configured Developer ID Application identity.`
+  - Confirm `MACOS_SIGNING_APPLICATION_IDENTITY` is the SHA-1 of the certificate in `MACOS_SIGNING_CERT`.
+- `The provisioning profile ...`
+  - Regenerate the Developer ID profile for `tokyo.kaito.ldtx.LDTX` with that certificate and update
+    `MACOS_PROVISIONING_PROFILE`.
+- An archive or export failure
+  - Download the `xcodebuild-logs` artifact from the failed run.
 - `Release ... already exists.`
   - Inspect the existing release. A human must remove an unwanted draft before rerunning the draft job.
 
