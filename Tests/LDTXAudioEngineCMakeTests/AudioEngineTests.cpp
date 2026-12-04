@@ -12,7 +12,10 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <mutex>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -68,16 +71,21 @@ TEST_CASE("LUB-1007: Disconnected monitor routes do not acquire an output device
   const auto input = LDTXAudioAddInput(engine, "monitor-route-test", 2, 48000, 2);
   LDTXAudioRoute route{input, 1, false};
   constexpr auto uid = "ldtx-test-nonexistent-monitor-output";
+  // Configuration calls return before the worker applies them; GetStatistics
+  // waits for every earlier call.
   LDTXAudioConfigureMonitor(engine, uid, &route, 1, 1);
+  LDTXAudioGetStatistics(engine, input);
   REQUIRE(!statuses.empty());
   CHECK(statuses.back() == 0);
 
   route.connected = true;
   LDTXAudioConfigureMonitor(engine, uid, &route, 1, 1);
+  LDTXAudioGetStatistics(engine, input);
   CHECK(statuses.back() != 0);
 
   route.connected = false;
   LDTXAudioConfigureMonitor(engine, uid, &route, 1, 1);
+  LDTXAudioGetStatistics(engine, input);
   CHECK(statuses.back() == 0);
   LDTXAudioDestroy(engine);
 }
@@ -457,6 +465,91 @@ TEST_CASE("LUB-1007: Wait for in-flight delivery before unsubscribe completes") 
   CHECK(state.cancelled.load());
   LDTXAudioAdvance(e, 1400000000);
   CHECK(state.calls.load() == 1);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Configuration calls return while the worker is blocked and the stall is reported") {
+  auto e = LDTXAudioCreate(false);
+  struct State {
+    std::atomic<bool> entered{false}, release{false};
+    std::mutex mutex;
+    std::vector<int32_t> engineStatuses;
+  } state;
+  LDTXAudioSetErrorHandler(
+      e,
+      [](void *context, const char *source, int32_t status) {
+        auto &s = *static_cast<State *>(context);
+        if (std::string(source) != "Engine")
+          return;
+        std::lock_guard<std::mutex> lock(s.mutex);
+        s.engineStatuses.push_back(status);
+      },
+      &state);
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioSubscribe(
+      e, bus, false,
+      [](void *context, CMSampleBufferRef) {
+        auto &s = *static_cast<State *>(context);
+        s.entered = true;
+        while (!s.release.load())
+          std::this_thread::yield();
+      },
+      &state);
+  LDTXAudioAdvance(e, 1000000000);
+  // The subscriber blocks the worker in the same way as a Core Audio call
+  // waiting for coreaudiod.
+  std::thread advance([&] { LDTXAudioAdvance(e, 1200000000); });
+  while (!state.entered.load())
+    std::this_thread::yield();
+
+  auto started = std::chrono::steady_clock::now();
+  auto input = LDTXAudioAddInput(e, "blocked", 3, 48000, 1);
+  CHECK(input == LDTXAudioAddInput(e, "blocked", 3, 48000, 1));
+  auto next = LDTXAudioCreateBus(e);
+  CHECK(next != bus);
+  CHECK(next != input);
+  LDTXAudioRoute route{input, 1, true};
+  LDTXAudioConfigureBus(e, next, &route, 1, 1);
+  LDTXAudioConfigureMonitor(e, "", &route, 1, 1);
+  LDTXAudioUpdateMonitorValues(e, &route, 1, 1);
+  auto subscription = LDTXAudioSubscribe(e, next, false, Samples::receive, nullptr);
+  LDTXAudioSetVideoBoundary(e, subscription, CMTimeMake(0, 1));
+  LDTXAudioSwitchSubscriptionSource(e, subscription, bus);
+  LDTXAudioRemoveBus(e, next);
+  LDTXAudioRemoveInput(e, input);
+  CHECK(!LDTXAudioHasActiveInput(e, "blocked"));
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(500));
+
+  auto reported = [&] {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    return !state.engineStatuses.empty();
+  };
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!reported() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    REQUIRE(state.engineStatuses.size() == 1);
+    CHECK(state.engineStatuses[0] == kAudioHardwareNotRunningError);
+  }
+
+  state.release = true;
+  advance.join();
+  LDTXAudioUnsubscribe(e, subscription);
+  // The input opened and closed in call order, so reopening it is generation 2.
+  CHECK(input == LDTXAudioAddInput(e, "blocked", 3, 48000, 1));
+  CHECK(LDTXAudioGetStatistics(e, input).generation == 2);
+  deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  auto recovered = [&] {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    return state.engineStatuses.size() == 2;
+  };
+  while (!recovered() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  {
+    std::lock_guard<std::mutex> lock(state.mutex);
+    REQUIRE(state.engineStatuses.size() == 2);
+    CHECK(state.engineStatuses[1] == 0);
+  }
   LDTXAudioDestroy(e);
 }
 TEST_CASE("LUB-1007: Keep audio consumers independent under backlog") {
