@@ -134,12 +134,14 @@ protocol VideoInputPreprocessing: AnyObject {
     let lumaTexture: MTLTexture
     let chromaTexture: MTLTexture
 
-    /// Views the planes directly; see `NV12PlaneTextures` for why no texture cache is used.
+    /// Views the planes directly; see `NV12PlaneTextures` for why no texture cache is used. The
+    /// views are normalized because the canvas compositor samples them with a hardware sampler.
     init(pixelBuffer: CVPixelBuffer, device: MTLDevice) throws {
       let format = CVPixelBufferGetPixelFormatType(pixelBuffer)
       let textures: NV12PlaneTextures
       do {
-        textures = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
+        textures = try NV12PlaneTextures(
+          pixelBuffer: pixelBuffer, device: device, normalized: true)
       } catch NV12PlaneTextures.Failure.unsupportedPixelFormat {
         throw VideoCompositorError.unsupportedPixelBufferFormat(format)
       } catch {

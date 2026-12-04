@@ -85,7 +85,9 @@ buffers that were never reclaimed and slowed every later lookup. Instead each
 frame views buffer planes as Metal textures created directly on the IOSurface
 (`NV12PlaneTextures`, or `IOSurfacePlaneTexture` for one plane). These textures
 retain the IOSurface but not the CVPixelBuffer, so each caller holds the buffer
-until its GPU work completes.
+until its GPU work completes. A Program views each camera frame once, as
+normalized (`r8Unorm`/`rg8Unorm`) plane textures carried in its source; the
+canvas compositor samples those views rather than creating its own.
 
 A rejected input is removed from the available source map, so other cameras,
 dummy-input rendering and overlays continue. Diagnostics log the rejection

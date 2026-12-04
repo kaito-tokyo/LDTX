@@ -494,7 +494,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
   {
     let pixelBuffer = try makeNV12InputPixelBuffer(width: width, height: height)
     fillLuma(of: pixelBuffer, with: 192)
-    let textures = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
+    let textures = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device, normalized: true)
     return .nv12Textures(
       pixelBuffer: pixelBuffer,
       lumaTexture: textures.luma,
@@ -639,7 +639,7 @@ private struct Fixture {
       _ pixelBuffer: CVPixelBuffer, mask: MTLTexture? = nil, rect: SIMD4<UInt32>,
       sourceRect: SIMD4<Float> = [0, 0, 1, 1]
     ) throws -> MetalVideoComponentCommand {
-      let planes = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
+      let planes = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device, normalized: true)
       return CameraInputComponent(
         source: .nv12Textures(
           pixelBuffer: pixelBuffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
