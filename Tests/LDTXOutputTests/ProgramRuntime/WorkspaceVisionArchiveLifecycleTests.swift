@@ -283,7 +283,10 @@ extension OutputTestSuite {
         if !accepted { continuation.resume() }
       }
       #expect(fixture.session.state == .recording)
-      #expect(fixture.session.canCutRecording)
+      // Rollback reopens Cut from a main-actor task after its queue work, which
+      // can run after this control's continuation resumes.
+      while !fixture.session.canCutRecording { await Task.yield() }
+      #expect(fixture.session.state == .recording)
       release.signal()
       try (await fixture.session.stopWithResult()).get()
       #expect(fixture.isFinalized)

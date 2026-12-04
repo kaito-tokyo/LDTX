@@ -147,12 +147,26 @@ struct MonitorGraph {
 };
 } // namespace
 struct LDTXWorkspaceAudioEngine {
+  // The worker can block inside Core Audio while coreaudiod is unresponsive.
+  // Calls that change configuration therefore only enqueue work: IDs are
+  // assigned by the caller, and commands run in submission order.
+  static constexpr uint64_t stallReportNanos = 2000000000;
   bool hardware, stopping = false, quitting = false;
-  std::thread worker;
+  std::thread worker, watchdog;
   std::mutex mutex;
-  std::condition_variable wake;
+  std::condition_variable wake, watchdogWake;
   std::deque<std::function<void()>> commands;
   std::atomic<size_t> pendingCommands{0};
+  // Guarded by `mutex`. Input IDs by (UID, kind), as the caller has requested
+  // them; disabled inputs keep their IDs until the engine stops.
+  std::map<std::pair<std::string, uint32_t>, LDTXAudioID> inputIDs;
+  std::atomic<LDTXAudioID> nextID{1};
+  // Start of the worker iteration in progress, or zero while it waits.
+  std::atomic<uint64_t> busySince{0};
+  // Devices of open physical inputs, published by the worker for callers that
+  // must not wait for it.
+  std::mutex activeMutex;
+  std::map<std::string, AudioObjectID> activeDevices;
   std::map<LDTXAudioID, InputRecord> inputs;
   std::map<LDTXAudioID, Bus> buses;
   std::map<LDTXAudioID, std::shared_ptr<Subscription>> subscriptions;
@@ -166,7 +180,9 @@ struct LDTXWorkspaceAudioEngine {
   std::string outputUID;
   std::vector<LDTXAudioRoute> monitorRoutes;
   float monitorMaster = 1;
-  LDTXAudioID nextID = 1;
+  // The watchdog reports stalls from its own thread, so the handler is read
+  // under this lock rather than on the worker.
+  std::mutex errorMutex;
   LDTXAudioErrorHandler errorHandler = nullptr;
   void *errorContext = nullptr;
   uint64_t retryAt = 0, mixAnchor = 0;
@@ -179,6 +195,7 @@ struct LDTXWorkspaceAudioEngine {
   std::vector<Watch> watches;
   explicit LDTXWorkspaceAudioEngine(bool h) : hardware(h) {
     worker = std::thread([this] { run(); });
+    watchdog = std::thread([this] { watchForStalls(); });
   }
   ~LDTXWorkspaceAudioEngine() {
     sync([this] {
@@ -193,15 +210,53 @@ struct LDTXWorkspaceAudioEngine {
       quitting = true;
     }
     wake.notify_one();
+    watchdogWake.notify_one();
     worker.join();
+    watchdog.join();
+  }
+  // Requires `mutex`.
+  void enqueue(std::function<void()> f) {
+    commands.push_back(std::move(f));
+    ++pendingCommands;
   }
   void post(std::function<void()> f) {
     {
       std::lock_guard<std::mutex> lock(mutex);
-      commands.push_back(std::move(f));
-      ++pendingCommands;
+      enqueue(std::move(f));
     }
     wake.notify_one();
+  }
+  LDTXAudioID allocateID() { return nextID.fetch_add(1, std::memory_order_relaxed); }
+  // Reports a worker iteration that has not returned for `stallReportNanos`,
+  // usually a Core Audio call waiting for coreaudiod, and its recovery.
+  void watchForStalls() {
+    uint64_t reported = 0;
+    std::unique_lock<std::mutex> lock(mutex);
+    while (!watchdogWake.wait_for(lock, std::chrono::milliseconds(500), [this] { return quitting; })) {
+      auto since = busySince.load(std::memory_order_acquire);
+      lock.unlock();
+      if (reported && since != reported) {
+        os_log_with_type(logger, OS_LOG_TYPE_DEFAULT, "Audio engine worker recovered");
+        notifyError("Engine", 0);
+        reported = 0;
+      }
+      if (!reported && since && nowNanos() - since >= stallReportNanos) {
+        os_log_error(logger, "Audio engine worker has not responded for %llu ms",
+                     (unsigned long long)((nowNanos() - since) / 1000000));
+        notifyError("Engine", kAudioHardwareNotRunningError);
+        reported = since;
+      }
+      lock.lock();
+    }
+  }
+  void publishActiveInputs() {
+    std::map<std::string, AudioObjectID> current;
+    for (auto &[id, r] : inputs)
+      if (r.kind == 0 && r.enabled && r.input && r.input->device != kAudioObjectUnknown)
+        current.emplace(r.uid, r.input->device);
+    std::lock_guard<std::mutex> lock(activeMutex);
+    if (current != activeDevices)
+      activeDevices.swap(current);
   }
   template <class F> auto sync(F f) -> decltype(f()) {
     if (std::this_thread::get_id() == worker.get_id())
@@ -221,6 +276,8 @@ struct LDTXWorkspaceAudioEngine {
           return;
         batch.swap(commands);
       }
+      busySince.store(nowNanos(), std::memory_order_release);
+      bool topology = !batch.empty();
       for (auto &f : batch) {
         --pendingCommands;
         f();
@@ -230,9 +287,13 @@ struct LDTXWorkspaceAudioEngine {
         if (hardwareChanged.exchange(false) || now >= retryAt) {
           refreshHardware();
           retryAt = now + 1000000000;
+          topology = true;
         }
         tick(now);
       }
+      if (topology)
+        publishActiveInputs();
+      busySince.store(0, std::memory_order_release);
     }
   }
   // Fixed engine phases, such as "Monitor", are diagnostics and may be logged publicly.
@@ -249,8 +310,15 @@ struct LDTXWorkspaceAudioEngine {
     notifyError(uid.c_str(), status);
   }
   void notifyError(const char *source, OSStatus status) {
-    if (errorHandler)
-      errorHandler(errorContext, source, status);
+    LDTXAudioErrorHandler handler;
+    void *context;
+    {
+      std::lock_guard<std::mutex> lock(errorMutex);
+      handler = errorHandler;
+      context = errorContext;
+    }
+    if (handler)
+      handler(context, source, status);
   }
   static OSStatus changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
     static_cast<LDTXWorkspaceAudioEngine *>(context)->hardwareChanged.store(true, std::memory_order_release);
@@ -533,6 +601,7 @@ struct LDTXWorkspaceAudioEngine {
     if (changed) {
       rebuildMonitor();
       rebuildWatches();
+      publishActiveInputs();
     }
   }
   bool hasRaw(LDTXAudioID id) const {
@@ -725,58 +794,64 @@ void LDTXAudioDestroy(LDTXWorkspaceAudioEngine *e) {
     delete e;
 }
 void LDTXAudioSetErrorHandler(LDTXWorkspaceAudioEngine *e, LDTXAudioErrorHandler h, void *c) {
-  e->sync([=] {
-    e->errorHandler = h;
-    e->errorContext = c;
-  });
+  std::lock_guard<std::mutex> lock(e->errorMutex);
+  e->errorHandler = h;
+  e->errorContext = c;
 }
 LDTXAudioID LDTXAudioAddInput(LDTXWorkspaceAudioEngine *e, const char *uid, uint32_t kind, double rate,
                               uint32_t channels) {
   std::string name = uid ? uid : "";
-  return e->sync([=] {
-    e->stopping = false;
-    e->delivery.restart();
-    for (auto &[id, r] : e->inputs)
-      if (r.uid == name && r.kind == kind) {
+  LDTXAudioID id;
+  {
+    std::lock_guard<std::mutex> lock(e->mutex);
+    auto [found, inserted] = e->inputIDs.try_emplace({name, kind}, 0);
+    if (inserted)
+      found->second = e->allocateID();
+    id = found->second;
+    e->enqueue([=] {
+      e->stopping = false;
+      e->delivery.restart();
+      auto it = e->inputs.find(id);
+      if (it != e->inputs.end()) {
+        auto &r = it->second;
         if (!r.enabled) {
           r.enabled = true;
           r.rate = rate;
           r.channels = channels;
           if (r.reconstructionPending)
-            return id;
+            return;
           e->openInput(r);
           e->rebuildWatches();
         }
-        return id;
+        return;
       }
-    auto id = e->nextID++;
-    auto [it, inserted] = e->inputs.emplace(id, InputRecord{name, kind, rate, channels, 0, nullptr});
-    e->openInput(it->second);
-    e->rebuildWatches();
-    return id;
-  });
+      it = e->inputs.emplace(id, InputRecord{name, kind, rate, channels, 0, nullptr}).first;
+      e->openInput(it->second);
+      e->rebuildWatches();
+    });
+  }
+  e->wake.notify_one();
+  return id;
 }
 bool LDTXAudioHasActiveInput(LDTXWorkspaceAudioEngine *e, const char *uid) {
   if (!uid || !*uid)
     return false;
-  std::string name = uid;
-  return e->sync([&] {
-    for (auto &[id, input] : e->inputs) {
-      if (input.kind != 0 || input.uid != name || !input.enabled || !input.input ||
-          input.input->device == kAudioObjectUnknown)
-        continue;
-      AudioObjectPropertyAddress address{kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal,
-                                         kAudioObjectPropertyElementMain};
-      UInt32 alive = 0;
-      UInt32 size = sizeof(alive);
-      return AudioObjectGetPropertyData(input.input->device, &address, 0, nullptr, &size, &alive) == noErr &&
-             alive != 0;
-    }
-    return false;
-  });
+  AudioObjectID device;
+  {
+    std::lock_guard<std::mutex> lock(e->activeMutex);
+    auto found = e->activeDevices.find(uid);
+    if (found == e->activeDevices.end())
+      return false;
+    device = found->second;
+  }
+  AudioObjectPropertyAddress address{kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal,
+                                     kAudioObjectPropertyElementMain};
+  UInt32 alive = 0;
+  UInt32 size = sizeof(alive);
+  return AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &alive) == noErr && alive != 0;
 }
 void LDTXAudioRemoveInput(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
-  e->sync([=] {
+  e->post([=] {
     e->delivery.stopDiscardingPending();
     e->clearWatches();
     auto it = e->inputs.find(id);
@@ -800,20 +875,20 @@ void LDTXAudioRemoveInput(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
   });
 }
 LDTXAudioID LDTXAudioCreateBus(LDTXWorkspaceAudioEngine *e) {
-  return e->sync([=] {
+  auto id = e->allocateID();
+  e->post([=] {
     e->stopping = false;
     e->delivery.restart();
-    auto id = e->nextID++;
     e->buses.try_emplace(id);
-    return id;
   });
+  return id;
 }
 void LDTXAudioConfigureBus(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, const LDTXAudioRoute *routes, uint32_t count,
                            float master) {
   std::vector<LDTXAudioRoute> copy;
   if (count)
     copy.assign(routes, routes + count);
-  e->sync([=] {
+  e->post([=] {
     auto it = e->buses.find(id);
     if (it == e->buses.end())
       return;
@@ -831,14 +906,14 @@ void LDTXAudioConfigureBus(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, const LD
   });
 }
 void LDTXAudioRemoveBus(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
-  e->sync([=] { e->buses.erase(id); });
+  e->post([=] { e->buses.erase(id); });
 }
 void LDTXAudioUpdateMonitorValues(LDTXWorkspaceAudioEngine *e, const LDTXAudioRoute *routes, uint32_t count,
                                   float master) {
   std::vector<LDTXAudioRoute> copy;
   for (uint32_t i = 0; i < count; ++i)
     copy.push_back(routes[i]);
-  e->sync([=] {
+  e->post([=] {
     if (!updateMonitorRouteGains(e->monitorRoutes, copy))
       return;
     e->monitorMaster = std::isfinite(master) ? master : 0;
@@ -852,7 +927,7 @@ void LDTXAudioConfigureMonitor(LDTXWorkspaceAudioEngine *e, const char *uid, con
   for (uint32_t i = 0; i < count; ++i)
     if (routes[i].connected)
       copy.push_back(routes[i]);
-  e->sync([=] {
+  e->post([=] {
     bool topology = e->outputUID != name || copy.size() != e->monitorRoutes.size();
     if (!topology)
       for (size_t i = 0; i < copy.size(); ++i)
@@ -869,24 +944,22 @@ void LDTXAudioConfigureMonitor(LDTXWorkspaceAudioEngine *e, const char *uid, con
 }
 LDTXAudioID LDTXAudioSubscribe(LDTXWorkspaceAudioEngine *e, LDTXAudioID source, bool raw, LDTXAudioSampleHandler h,
                                void *c) {
-  return e->sync([=] {
-    auto id = e->nextID++;
-    e->subscriptions[id] = std::make_shared<Subscription>(Subscription{source, raw, h, c, true});
-    return id;
-  });
+  auto id = e->allocateID();
+  e->post([=] { e->subscriptions[id] = std::make_shared<Subscription>(Subscription{source, raw, h, c, true}); });
+  return id;
 }
 LDTXAudioID LDTXAudioSubscribeAtVideoBoundary(LDTXWorkspaceAudioEngine *e, LDTXAudioID source, LDTXAudioSampleHandler h,
                                               void *c) {
-  return e->sync([=] {
-    auto id = e->nextID++;
+  auto id = e->allocateID();
+  e->post([=] {
     auto s = std::make_shared<Subscription>(Subscription{source, false, h, c, true});
     s->awaitsVideo = true;
     e->subscriptions[id] = s;
-    return id;
   });
+  return id;
 }
 void LDTXAudioSetVideoBoundary(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, CMTime pts) {
-  e->sync([=] {
+  e->post([=] {
     auto it = e->subscriptions.find(id);
     if (it == e->subscriptions.end() || !CMTIME_IS_NUMERIC(pts))
       return;
@@ -898,7 +971,7 @@ void LDTXAudioSetVideoBoundary(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, CMTi
   });
 }
 void LDTXAudioSwitchSubscriptionSource(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, LDTXAudioID source) {
-  e->sync([=] {
+  e->post([=] {
     auto it = e->subscriptions.find(id);
     if (it != e->subscriptions.end())
       it->second->source = source;
@@ -940,18 +1013,26 @@ LDTXAudioStatistics LDTXAudioGetStatistics(LDTXWorkspaceAudioEngine *e, LDTXAudi
   });
 }
 void LDTXAudioStop(LDTXWorkspaceAudioEngine *e, LDTXAudioCompletion h, void *c) {
-  e->post([=] {
-    e->stopWaiters.emplace_back(h, c);
-    if (!e->shutdown())
-      std::abort();
-    e->completeStopWaiters();
-  });
+  {
+    std::lock_guard<std::mutex> lock(e->mutex);
+    // Inputs requested after this call are new inputs with new IDs.
+    e->inputIDs.clear();
+    e->enqueue([=] {
+      e->stopWaiters.emplace_back(h, c);
+      if (!e->shutdown())
+        std::abort();
+      e->completeStopWaiters();
+    });
+  }
+  e->wake.notify_one();
 }
 bool LDTXAudioSubmitPCM(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, const AudioBufferList *b,
                         const AudioTimeStamp *t) {
   // Only the deterministic hardware-disabled harness may inject PCM. No concurrent topology mutation.
   if (e->hardware || !t)
     return false;
+  // Configuration calls only enqueue work, so wait for it before reading inputs.
+  e->sync([] {});
   auto it = e->inputs.find(id);
   return it != e->inputs.end() && it->second.input && it->second.input->storage->write(b, *t);
 }

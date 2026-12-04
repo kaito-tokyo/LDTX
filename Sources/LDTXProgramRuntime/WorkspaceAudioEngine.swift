@@ -14,7 +14,8 @@ import os
 // `monitorMaster`, `observedMonitorDeviceID`, `monitorDeviceChangeHandler`) is accessed only inside
 // `lock`, and `native` is an immutable handle that is destroyed in `deinit`. Native calls made
 // outside `lock` (`hasActivePhysicalInput`, `peak`, subscribe) are safe because the C API
-// serializes every operation except SubmitPCM on the engine worker (WorkspaceAudioEngine.h).
+// applies every operation in call order on the engine worker (WorkspaceAudioEngine.h). Most
+// calls only enqueue that work, so holding `lock` never waits for a worker blocked in Core Audio.
 public final class WorkspaceAudioEngine: @unchecked Sendable {
   public static let outputDevicePreferenceKey = "tokyo.kaito.ldtx.monitor-output-device-uid"
   public static let statusDidChange = Notification.Name("LDTXAudioEngine.statusDidChange")
@@ -268,7 +269,7 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
 }
 
 // @unchecked Sendable: Every stored property is an immutable `let`; the native subscribe,
-// source-switch and unsubscribe calls serialize on the engine worker (WorkspaceAudioEngine.h),
+// source-switch and unsubscribe calls apply in call order on the engine worker (WorkspaceAudioEngine.h),
 // and the retained `Handler` behind `context` is released only in `deinit` after `cancel()` has
 // fenced the native callbacks.
 final class AudioEngineSubscription: @unchecked Sendable {
