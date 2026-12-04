@@ -53,6 +53,7 @@ struct Notice {
   std::shared_ptr<Subscription> subscription;
   std::shared_ptr<opaqueCMSampleBuffer> sample;
   LDTXAudioID source;
+  LDTXAudioID subscriptionID;
 };
 class DeliveryQueue {
   enum class State { accepting, stopping, stopped };
@@ -180,9 +181,20 @@ struct LDTXWorkspaceAudioEngine {
   std::string outputUID;
   std::vector<LDTXAudioRoute> monitorRoutes;
   float monitorMaster = 1;
-  // The watchdog reports stalls from its own thread, so the handler is read
-  // under this lock rather than on the worker.
-  std::mutex errorMutex;
+  // Unsubscribe, SetErrorHandler and Destroy take these locks instead of
+  // waiting for the worker, so they wait at most for one handler in progress,
+  // never for Core Audio. They are separate so that a blocked subscriber does
+  // not hold back the watchdog's stall report, and recursive because handlers
+  // may call those functions.
+  //
+  // Held while a sample handler runs. Guards the subscriptions cancelled by
+  // callers whose removal the worker has not applied yet, and whether Destroy
+  // has closed delivery.
+  std::recursive_mutex deliveryMutex;
+  std::set<LDTXAudioID> cancelledSubscriptions;
+  bool deliveryClosed = false;
+  // Held while the error handler runs, on the worker or the watchdog.
+  std::recursive_mutex errorMutex;
   LDTXAudioErrorHandler errorHandler = nullptr;
   void *errorContext = nullptr;
   uint64_t retryAt = 0, mixAnchor = 0;
@@ -310,15 +322,9 @@ struct LDTXWorkspaceAudioEngine {
     notifyError(uid.c_str(), status);
   }
   void notifyError(const char *source, OSStatus status) {
-    LDTXAudioErrorHandler handler;
-    void *context;
-    {
-      std::lock_guard<std::mutex> lock(errorMutex);
-      handler = errorHandler;
-      context = errorContext;
-    }
-    if (handler)
-      handler(context, source, status);
+    std::lock_guard<std::recursive_mutex> lock(errorMutex);
+    if (errorHandler)
+      errorHandler(errorContext, source, status);
   }
   static OSStatus changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress *, void *context) {
     static_cast<LDTXWorkspaceAudioEngine *>(context)->hardwareChanged.store(true, std::memory_order_release);
@@ -567,11 +573,11 @@ struct LDTXWorkspaceAudioEngine {
     std::shared_ptr<opaqueCMSampleBuffer> owned(sample, [](CMSampleBufferRef value) { CFRelease(value); });
     for (auto &[key, s] : subscriptions)
       if (s->source == id && s->raw == raw)
-        delivery.submit({s, owned, id});
+        delivery.submit({s, owned, id, key});
   }
   void deliver() {
     delivery.drain(
-        [](Notice &notice) {
+        [this](Notice &notice) {
           auto &s = *notice.subscription;
           if (!s.active || s.source != notice.source || s.awaitsVideo)
             return;
@@ -579,6 +585,9 @@ struct LDTXWorkspaceAudioEngine {
           if (CMTIME_IS_NUMERIC(s.boundary) && CMTimeCompare(pts, s.boundary) < 0)
             return;
           if (CMTIME_IS_NUMERIC(s.lastEnd) && CMTimeCompare(pts, s.lastEnd) < 0)
+            return;
+          std::lock_guard<std::recursive_mutex> lock(deliveryMutex);
+          if (deliveryClosed || cancelledSubscriptions.count(notice.subscriptionID))
             return;
           if (!s.raw)
             s.lastEnd = CMTimeAdd(pts, CMSampleBufferGetDuration(notice.sample.get()));
@@ -786,15 +795,22 @@ LDTXWorkspaceAudioEngine *LDTXAudioCreate(bool hardware) {
   }
 }
 void LDTXAudioDestroy(LDTXWorkspaceAudioEngine *e) {
-  if (e && std::this_thread::get_id() == e->worker.get_id()) {
-    // A subscriber can release its last owner while being notified. Join the
-    // worker from a separate control thread after this notification returns.
-    std::thread([e] { delete e; }).detach();
-  } else
-    delete e;
+  if (!e)
+    return;
+  // Each lock waits only for a handler already running on another thread. No
+  // handler starts after this, so callers may free their contexts on return.
+  {
+    std::lock_guard<std::recursive_mutex> lock(e->deliveryMutex);
+    e->deliveryClosed = true;
+  }
+  LDTXAudioSetErrorHandler(e, nullptr, nullptr);
+  // Teardown stops Core Audio units on the worker, which can block while
+  // coreaudiod is unresponsive. Join it from a separate control thread, which
+  // also covers a subscriber that releases its last owner while being notified.
+  std::thread([e] { delete e; }).detach();
 }
 void LDTXAudioSetErrorHandler(LDTXWorkspaceAudioEngine *e, LDTXAudioErrorHandler h, void *c) {
-  std::lock_guard<std::mutex> lock(e->errorMutex);
+  std::lock_guard<std::recursive_mutex> lock(e->errorMutex);
   e->errorHandler = h;
   e->errorContext = c;
 }
@@ -978,12 +994,19 @@ void LDTXAudioSwitchSubscriptionSource(LDTXWorkspaceAudioEngine *e, LDTXAudioID 
   });
 }
 void LDTXAudioUnsubscribe(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
-  e->sync([=] {
+  {
+    // Waits only for a notification already running on another thread.
+    std::lock_guard<std::recursive_mutex> lock(e->deliveryMutex);
+    e->cancelledSubscriptions.insert(id);
+  }
+  e->post([=] {
     auto it = e->subscriptions.find(id);
     if (it != e->subscriptions.end()) {
       it->second->active = false;
       e->subscriptions.erase(it);
     }
+    std::lock_guard<std::recursive_mutex> lock(e->deliveryMutex);
+    e->cancelledSubscriptions.erase(id);
   });
 }
 float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, bool raw) {

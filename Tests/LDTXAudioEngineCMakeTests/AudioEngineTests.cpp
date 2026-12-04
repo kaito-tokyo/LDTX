@@ -552,6 +552,74 @@ TEST_CASE("Configuration calls return while the worker is blocked and the stall 
   }
   LDTXAudioDestroy(e);
 }
+struct BlockedWorker {
+  std::atomic<bool> entered{false}, release{false}, finished{false};
+  std::atomic<unsigned> cancelledCalls{0}, liveCalls{0}, errors{0};
+  // A stop completion runs on the worker outside sample and error handlers,
+  // so blocking it stands in for a Core Audio call waiting for coreaudiod.
+  static void block(void *context) {
+    auto &s = *static_cast<BlockedWorker *>(context);
+    s.entered = true;
+    while (!s.release.load())
+      std::this_thread::yield();
+    s.finished = true;
+  }
+  void waitUntilBlocked() {
+    while (!entered.load())
+      std::this_thread::yield();
+  }
+  void releaseAndWait() {
+    release = true;
+    while (!finished.load())
+      std::this_thread::yield();
+  }
+};
+TEST_CASE("Unsubscribe returns while the worker is blocked and stops later notifications") {
+  auto e = LDTXAudioCreate(false);
+  BlockedWorker state;
+  LDTXAudioStop(e, BlockedWorker::block, &state);
+  state.waitUntilBlocked();
+  auto bus = LDTXAudioCreateBus(e);
+  auto cancelled = LDTXAudioSubscribe(
+      e, bus, false, [](void *context, CMSampleBufferRef) { ++static_cast<BlockedWorker *>(context)->cancelledCalls; },
+      &state);
+  LDTXAudioSubscribe(
+      e, bus, false, [](void *context, CMSampleBufferRef) { ++static_cast<BlockedWorker *>(context)->liveCalls; },
+      &state);
+
+  auto started = std::chrono::steady_clock::now();
+  LDTXAudioUnsubscribe(e, cancelled);
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(500));
+
+  state.releaseAndWait();
+  LDTXAudioAdvance(e, 1000000000);
+  LDTXAudioAdvance(e, 1200000000);
+  CHECK(state.liveCalls.load() > 0);
+  CHECK(state.cancelledCalls.load() == 0);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Destroy returns while the worker is blocked and closes every handler") {
+  auto e = LDTXAudioCreate(false);
+  BlockedWorker state;
+  LDTXAudioSetErrorHandler(
+      e, [](void *context, const char *, int32_t) { ++static_cast<BlockedWorker *>(context)->errors; }, &state);
+  LDTXAudioStop(e, BlockedWorker::block, &state);
+  state.waitUntilBlocked();
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioSubscribe(
+      e, bus, false, [](void *context, CMSampleBufferRef) { ++static_cast<BlockedWorker *>(context)->liveCalls; },
+      &state);
+
+  auto started = std::chrono::steady_clock::now();
+  LDTXAudioDestroy(e);
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(500));
+  // Stay blocked past the two-second stall report, which must not reach the
+  // handler that Destroy closed.
+  std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+  CHECK(state.errors.load() == 0);
+  state.releaseAndWait();
+  CHECK(state.liveCalls.load() == 0);
+}
 TEST_CASE("LUB-1007: Keep audio consumers independent under backlog") {
   auto e = LDTXAudioCreate(false);
   auto a = LDTXAudioAddInput(e, "backlogged", 3, 48000, 1);
