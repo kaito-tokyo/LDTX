@@ -32,15 +32,20 @@ typedef struct {
 // Core Audio while coreaudiod is unresponsive. Calls that create or configure
 // inputs, buses, the monitor and subscriptions enqueue their work and return
 // without waiting; the IDs they return are valid immediately for later calls.
-// Unsubscribe, GetStatistics, Advance, SubmitPCM and Destroy wait for the
-// worker. A worker that does not respond for two seconds is reported to the
-// error handler with source "Engine" and kAudioHardwareNotRunningError, and
-// with status 0 once it responds again. Samples are borrowed for the duration
+// GetStatistics, Advance and SubmitPCM wait for the worker. Unsubscribe,
+// SetErrorHandler and Destroy wait only for a handler already running on
+// another thread, and may be called from a handler. A worker that does not
+// respond for two seconds is reported to the error handler with source
+// "Engine" and kAudioHardwareNotRunningError, and with status 0 once it
+// responds again. Samples are borrowed for the duration
 // of the handler; retain before asynchronous use.
 LDTXWorkspaceAudioEngine *LDTXAudioCreate(bool hardwareEnabled);
+// No sample or error handler runs after this returns. Inputs, the monitor and
+// the worker are torn down afterwards on a separate thread; pending Stop
+// completions still run there.
 void LDTXAudioDestroy(LDTXWorkspaceAudioEngine *);
-// Takes effect immediately. A call already in progress may finish after this
-// returns; Destroy waits for it.
+// Takes effect immediately: no call with the previous handler runs after this
+// returns.
 void LDTXAudioSetErrorHandler(LDTXWorkspaceAudioEngine *, LDTXAudioErrorHandler, void *);
 // kind: 0 physical, 1 sweep sine, 2 silence, 3 externally submitted test PCM.
 // Returns the same ID for the same UID and kind until Stop.
@@ -70,7 +75,7 @@ LDTXAudioID LDTXAudioSubscribeAtVideoBoundary(LDTXWorkspaceAudioEngine *, LDTXAu
                                               void *);
 void LDTXAudioSetVideoBoundary(LDTXWorkspaceAudioEngine *, LDTXAudioID subscription, CMTime);
 void LDTXAudioSwitchSubscriptionSource(LDTXWorkspaceAudioEngine *, LDTXAudioID subscription, LDTXAudioID source);
-// Waits until no notification for the subscription is running or will run.
+// No notification for the subscription runs after this returns.
 void LDTXAudioUnsubscribe(LDTXWorkspaceAudioEngine *, LDTXAudioID);
 float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *, LDTXAudioID source, bool raw);
 // Diagnostics and tests only: waits for every earlier call to take effect.

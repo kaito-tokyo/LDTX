@@ -302,8 +302,9 @@ final class AudioEngineSubscription: @unchecked Sendable {
     LDTXAudioSwitchSubscriptionSource(engine.native, token, source)
   }
   func cancel() {
-    // Every caller must fence the worker, even if another caller already
-    // requested cancellation but is still waiting for an active notification.
+    // Every caller must unsubscribe, even if another caller already requested
+    // cancellation: it returns once no notification is running or will run,
+    // waiting only for a notification already in progress.
     LDTXAudioUnsubscribe(engine.native, token)
   }
   deinit {
