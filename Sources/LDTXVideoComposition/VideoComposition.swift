@@ -29,6 +29,9 @@ public enum VideoFrameContentKind: Hashable, Sendable {
 
 public enum MetalVideoSource {
   #if canImport(Metal)
+    /// An 8-bit 4:2:0 bi-planar frame. `lumaTexture` and `chromaTexture` are `r8Unorm` and
+    /// `rg8Unorm` views of `pixelBuffer`'s planes, created once per frame and shared by every
+    /// compositor that draws it.
     case nv12Textures(
       pixelBuffer: CVPixelBuffer,
       lumaTexture: MTLTexture,

@@ -332,7 +332,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     _ component: CameraInputComponent, into encoder: MTLRenderCommandEncoder
   ) throws {
     guard
-      case .nv12Textures(let pixelBuffer, _, _, let alphaTexture, let alphaMaskKind, _) =
+      case .nv12Textures(
+        let pixelBuffer, let lumaTexture, let chromaTexture, let alphaTexture, let alphaMaskKind, _) =
         component.source
     else { return }
     let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
@@ -351,11 +352,13 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       case .videoRange: true
       case .fullRange: false
       }
-    let planes: NV12PlaneTextures
-    do {
-      planes = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device, normalized: true)
-    } catch {
-      throw VideoCompositorError.textureCreationFailed
+    // The source's plane views are sampled directly, so a frame drawn by several Programs is
+    // viewed as textures once rather than once per compositor.
+    guard lumaTexture.pixelFormat == .r8Unorm, chromaTexture.pixelFormat == .rg8Unorm else {
+      Self.logger.error(
+        "Camera plane textures are not normalized lumaFormat=\(lumaTexture.pixelFormat.rawValue, privacy: .public) chromaFormat=\(chromaTexture.pixelFormat.rawValue, privacy: .public)"
+      )
+      throw VideoCompositorError.invalidConfiguration
     }
     let alphaKind: CameraAlphaKind =
       switch (alphaTexture, alphaMaskKind) {
@@ -372,8 +375,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       videoRange: videoRange ? 1 : 0)
     draw(component.destinationRect, pipeline: pipeline, encoder: encoder) {
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<CameraUniforms>.stride, index: 0)
-      encoder.setFragmentTexture(planes.luma, index: 0)
-      encoder.setFragmentTexture(planes.chroma, index: 1)
+      encoder.setFragmentTexture(lumaTexture, index: 0)
+      encoder.setFragmentTexture(chromaTexture, index: 1)
       switch alphaKind {
       case .none: break
       case .oneComponent8: encoder.setFragmentTexture(alphaTexture, index: 2)
