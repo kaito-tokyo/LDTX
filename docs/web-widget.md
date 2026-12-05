@@ -112,9 +112,16 @@ and script errors private.
   Each cluster is drawn at the `glyph.x` WebKit laid it out at.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
+- Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
+  the item's box under its rounded-corner mask, with the same transform, opacity and clip as
+  boxes. A source not seen before is fetched in the background with an ephemeral `URLSession`
+  that sends and keeps no cookies; frames drawn before it is ready skip it. Only `https`, `http`
+  and `data:` sources are fetched. A download stops once it exceeds 16 MiB, and ImageIO reads the
+  pixel size before decoding, rejecting either side over 4096 pixels. Only the first frame of an
+  animated image is decoded. Decoded textures are kept up to 128 MiB, least recently used first
+  out. A failed or rejected source is logged privately and not fetched again.
 - Output textures rotate through a pool of three. One is reused only once no store, snapshot or
   compositor command references it.
-- Image items are not drawn yet.
 
 ## Limitations
 
