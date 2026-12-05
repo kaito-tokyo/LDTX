@@ -30,11 +30,15 @@ extension CompositeProgramDefinition {
         payload.destination = destination
         component = .inputCameraDevice(payload)
       }
-      if case .clock = component,
-        let retainedTexture = retainedTextureForStep(step)
-      {
-        commands.append(.retainedTexture(retainedTexture))
-        continue
+      switch component {
+      case .clock, .webWidget:
+        // Overlays draw only the retained texture their producer published.
+        if let retainedTexture = retainedTextureForStep(step) {
+          commands.append(.retainedTexture(retainedTexture))
+          continue
+        }
+      default:
+        break
       }
       component.appendComponentCommands(
         to: &commands,
@@ -245,6 +249,9 @@ extension ProgramComponent {
       // runtime has produced its first retained Metal texture. Until
       // then, preserve the underlying composition without stand-in pixels.
       break
+    case .webWidget:
+      // Web Widget commands are likewise supplied only by retainedTextureForStep.
+      break
     case .testPattern:
       commands.append(
         .testPattern(
@@ -366,6 +373,9 @@ extension ProgramComponent {
       }
     case .clock:
       // Clock is rendered through its retained-texture runtime path.
+      []
+    case .webWidget:
+      // Web Widget is rendered through its retained-texture runtime path.
       []
     case .testPattern:
       MetalVideoComponentPrograms.testPattern(

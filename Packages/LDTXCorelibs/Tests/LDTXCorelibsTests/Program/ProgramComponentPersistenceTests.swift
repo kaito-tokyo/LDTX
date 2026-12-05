@@ -32,4 +32,37 @@ struct ProgramComponentPersistenceUnitTestSuite {
     #expect(ClockOutlineColor.parse("invalid") == nil)
   }
 
+  @Test("LUB-1072: Web Widget program component round-trips through its codec")
+  func webWidgetRoundTrips() throws {
+    let component = ProgramComponent.webWidget(
+      WebWidgetComponent(
+        url: "https://example.com/widget", viewportWidth: 400, viewportHeight: 300,
+        frameRate: 24, destinationX: 0.25, destinationY: -0.5, destinationWidth: 0.4,
+        destinationHeight: -0.3))
+
+    let decoded = try JSONDecoder().decode(
+      ProgramComponent.self, from: JSONEncoder().encode(component))
+
+    #expect(decoded == component)
+    #expect(component.definition == .webWidget)
+    #expect(ProgramComponentDefinition.allCases.contains(.webWidget))
+    #expect(
+      ProgramComponent.defaultComponent(for: .webWidget) == .webWidget(WebWidgetComponent()))
+  }
+
+  @Test("LUB-1072: Web Widget without a frame rate uses the default frame rate")
+  func webWidgetDefaultsFrameRate() throws {
+    let data = Data(#"{"id":"webWidget","parameters":{"url":"https://example.com"}}"#.utf8)
+
+    let decoded = try JSONDecoder().decode(ProgramComponent.self, from: data)
+
+    guard case .webWidget(let widget) = decoded else {
+      Issue.record("Expected a Web Widget component")
+      return
+    }
+    #expect(widget.url == "https://example.com")
+    #expect(widget.frameRate == WebWidgetComponent.defaultFrameRate)
+    #expect(WebWidgetComponent.defaultFrameRate == 30)
+  }
+
 }

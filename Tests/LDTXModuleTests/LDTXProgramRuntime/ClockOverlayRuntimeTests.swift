@@ -16,7 +16,7 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Oversized clock refresh preserves previous texture")
   func oversizedClockRefreshPreservesPreviousTexture() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device, currentTimeProvider: FixedClockCurrentTimeProvider(date: Date()))
     defer { registry.deactivateAll() }
     var component = ClockComponent(fontSize: 48)
@@ -103,7 +103,7 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
     let component = ClockComponent(destinationWidth: 0.5, destinationHeight: 0.5, fontSize: 48)
     let native = try #require(renderer.naturalClockSize(for: component))
     for (width, height) in [(1920, 1080), (1080, 1920)] {
-      let registry = try ClockOverlayRuntimeRegistry(
+      let registry = try ProgramOverlayRegistry(
         device: device,
         currentTimeProvider: FixedClockCurrentTimeProvider(
           date: Date(timeIntervalSince1970: 1_700_000_000)))
@@ -590,7 +590,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Program clock registry retains texture only while clock is present")
   func programClockRegistryRetainsTextureOnlyWhileClockIsPresent() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device,
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
@@ -622,7 +622,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     "LUB-1054: Program clock registry deactivates zero sized clock and reactivates when visible")
   func programClockRegistryDeactivatesZeroSizedClockAndReactivatesWhenVisible() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device,
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
@@ -687,7 +687,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Program clock registry tracks multiple clocks independently")
   func programClockRegistryTracksMultipleClocksIndependently() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device,
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
@@ -735,7 +735,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Clock placement clips without changing rendered size")
   func clockPlacementClipsWithoutChangingRenderedSize() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device,
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
@@ -779,7 +779,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Negative clock dimensions mirror the retained texture")
   func negativeClockDimensionsMirrorTheRetainedTexture() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device,
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)))
@@ -798,6 +798,92 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertEqual(texture.colorTexture.width, 640)
     assertEqual(texture.destinationRect, SIMD4<UInt32>(0, 0, 320, 360))
     assertEqual(texture.sourceRect, SIMD4<Float>(0.5, 1, 0, 0))
+  }
+
+  @Test("LUB-1072: Program overlay registry places Web Widgets without publishing textures")
+  func programOverlayRegistryPlacesWebWidgetsWithoutPublishingTextures() throws {
+    let device = try unwrap(MTLCreateSystemDefaultDevice())
+    let registry = try ProgramOverlayRegistry(
+      device: device, currentTimeProvider: SystemClockCurrentTimeProvider())
+    func widget(x: Float, y: Float, width: Float, height: Float) -> CompositeProgramStep {
+      CompositeProgramStep(
+        id: "widget",
+        component: .webWidget(
+          WebWidgetComponent(
+            url: "https://example.com", viewportWidth: 400, viewportHeight: 300,
+            destinationX: x, destinationY: y, destinationWidth: width,
+            destinationHeight: height)))
+    }
+    let clock = CompositeProgramStep(id: "clock", component: .clock(ClockComponent()))
+
+    registry.synchronize(
+      composite: CompositeProgramDefinition(steps: [
+        widget(x: 0.25, y: 0.5, width: 0.25, height: 0.25), clock,
+      ]),
+      outputWidth: 640, outputHeight: 360)
+    assertEqual(
+      registry.placement(forStepNamed: "widget"),
+      ProgramOverlayTextureStore.Placement(
+        destinationRect: SIMD4<UInt32>(160, 180, 320, 270), sourceRect: SIMD4<Float>(0, 0, 1, 1)))
+    waitUntil(timeout: 2) { registry.retainedTexture(forStepNamed: "clock") != nil }
+    assertNil(registry.retainedTexture(forStepNamed: "widget"))
+
+    registry.synchronize(
+      composite: CompositeProgramDefinition(steps: [
+        widget(x: 0.875, y: 0.5, width: -0.25, height: 0.25)
+      ]),
+      outputWidth: 640, outputHeight: 360)
+    assertEqual(
+      registry.placement(forStepNamed: "widget"),
+      ProgramOverlayTextureStore.Placement(
+        destinationRect: SIMD4<UInt32>(400, 180, 560, 270), sourceRect: SIMD4<Float>(1, 0, 0, 1)))
+    assertNil(registry.placement(forStepNamed: "clock"))
+
+    registry.synchronize(
+      composite: CompositeProgramDefinition(steps: [
+        widget(x: 0.875, y: 0.5, width: 0.25, height: 0.25)
+      ]),
+      outputWidth: 640, outputHeight: 360)
+    assertEqual(
+      registry.placement(forStepNamed: "widget"),
+      ProgramOverlayTextureStore.Placement(
+        destinationRect: SIMD4<UInt32>(560, 180, 640, 270),
+        sourceRect: SIMD4<Float>(0, 0, 0.5, 1)))
+
+    registry.synchronize(
+      composite: CompositeProgramDefinition(steps: [
+        widget(x: 1.5, y: 0.5, width: 0.25, height: 0.25)
+      ]),
+      outputWidth: 640, outputHeight: 360)
+    assertNil(registry.placement(forStepNamed: "widget"))
+  }
+
+  @Test("LUB-1072: Producer prepares overlays for a Program with only a Web Widget")
+  func producerPreparesOverlaysForWebWidgetOnlyProgram() async throws {
+    let device = try unwrap(MTLCreateSystemDefaultDevice())
+    let attempts = ClockOverlayInitializationAttemptCounter()
+    let producer = ProgramOverlayProducer(registryFactory: {
+      attempts.increment()
+      return try ProgramOverlayRegistry(
+        device: device, currentTimeProvider: SystemClockCurrentTimeProvider())
+    })
+    defer { producer.stop() }
+    let configuration = clockRuntimeConfiguration(
+      composite: CompositeProgramDefinition(steps: [
+        CompositeProgramStep(
+          id: "widget",
+          component: .webWidget(
+            WebWidgetComponent(
+              url: "https://example.com", viewportWidth: 32, viewportHeight: 32,
+              destinationWidth: 0.5, destinationHeight: 0.5)))
+      ]))
+
+    producer.update(configuration: configuration)
+    try await waitForClock(timeout: 2) { attempts.value == 1 }
+    producer.update(configuration: configuration)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(attempts.value == 1)
+    #expect(producer.textures.snapshot().isEmpty)
   }
 
   @Test("LUB-1054: Producer initialization failure is never retried by frame rendering")
@@ -835,7 +921,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let producer = ProgramOverlayProducer(registryFactory: {
       attempts.increment()
       if attempts.value == 1 { throw ClockOverlayRendererSpyError.requestedFailure }
-      return try ClockOverlayRuntimeRegistry(
+      return try ProgramOverlayRegistry(
         device: device, currentTimeProvider: SystemClockCurrentTimeProvider())
     })
     defer { producer.stop() }
@@ -856,7 +942,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let timeProvider = CountingClockCurrentTimeProvider(
       date: Date(timeIntervalSince1970: 1_700_000_000)
     )
-    let registry = try ClockOverlayRuntimeRegistry(
+    let registry = try ProgramOverlayRegistry(
       device: device, currentTimeProvider: timeProvider)
     let renderer = ActiveProgramRenderer(
       captureSessionCoordinator: WorkspaceCaptureSessionCoordinator()

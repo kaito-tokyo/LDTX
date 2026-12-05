@@ -33,7 +33,8 @@ Feature: Project saved settings into runtime values
     Then the front layer is composited on top of the back layer
 
   @LUB-1072.5 @Unit
-  Scenario: Keep Web Widget layers before their rendering exists
-    Given a canvas whose saved video layers include a Web Widget
-    When its render graph is built
-    Then the Web Widget layer keeps its place in the composite and draws nothing
+  Scenario: Place Web Widget layers at their viewport size
+    Given Landscape and Portrait canvases whose saved video layers include a translated and scaled Web Widget
+    When their render graphs are built
+    Then the Web Widget layer keeps its place in the composite as a Web Widget
+    And its extent is its viewport in Canvas pixels multiplied by the layer scale

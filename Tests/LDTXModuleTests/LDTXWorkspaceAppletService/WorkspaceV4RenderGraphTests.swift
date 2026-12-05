@@ -355,8 +355,8 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       } == ["conic", "radial", "linear", "solid"])
   }
 
-  @Test("LUB-1072: Keeps a Web Widget layer without drawing it")
-  func keepsWebWidgetLayerWithoutDrawingIt() throws {
+  @Test("LUB-1072: Places a Web Widget layer at its viewport size on either canvas")
+  func placesWebWidgetLayerAtViewportSize() throws {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
     definition.programs = [.with { $0.internalID = 7 }]
     definition.videoComponents = [
@@ -371,21 +371,73 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
           })
       },
     ]
+    let transform = Ldtx_Workspace_V4_BasicTransform.with {
+      $0.translationX = .with { $0.set(num: 1, den: 4) }
+      $0.translationY = .with { $0.set(num: 1, den: 2) }
+      $0.scaleX = .with { $0.set(num: 3, den: 2) }
+      $0.scaleY = .with { $0.set(num: 1, den: 2) }
+    }
     var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
-    preferences.landscapeProgramPreferences[7] = .with { $0.videoLayerInternalIds = [30, 31] }
+    preferences.landscapeProgramPreferences[7] = .with {
+      $0.videoLayerInternalIds = [30, 31]
+      $0.videoLayerTransforms[31] = transform
+    }
+    preferences.portraitProgramPreferences[7] = preferences.landscapeProgramPreferences[7]
 
-    let graph = try WorkspaceV4RenderGraph(
-      definition: definition,
-      canvas: try WorkspaceProgramCanvasSnapshot(
-        definition: definition, preferences: preferences, programInternalID: 7, target: .landscape))
+    for (target, canvasWidth, canvasHeight) in [
+      (WorkspaceCanvasTarget.landscape, Float(1_920), Float(1_080)),
+      (.portrait, 1_080, 1_920),
+    ] {
+      let graph = try WorkspaceV4RenderGraph(
+        definition: definition,
+        canvas: try WorkspaceProgramCanvasSnapshot(
+          definition: definition, preferences: preferences, programInternalID: 7, target: target))
 
-    #expect(graph.composite.steps.map(\.name) == ["v4-31", "v4-30"])
-    #expect(graph.layerPreferences.map(\.componentName) == ["v4-31", "v4-30"])
-    guard case .fillSolidColor(let fill) = graph.composite.steps.first?.component else {
-      Issue.record("Expected a transparent placeholder step")
+      #expect(graph.composite.steps.map(\.name) == ["v4-31", "v4-30"])
+      #expect(graph.layerPreferences.map(\.componentName) == ["v4-31", "v4-30"])
+      guard case .webWidget(let widget) = graph.composite.steps.first?.component else {
+        Issue.record("Expected a Web Widget step")
+        return
+      }
+      #expect(widget.url == "https://example.com/widget")
+      #expect(widget.viewportWidth == 800)
+      #expect(widget.viewportHeight == 600)
+      #expect(widget.frameRate == WebWidgetComponent.defaultFrameRate)
+      #expect(widget.destinationX == 0.25)
+      #expect(widget.destinationY == 0.5)
+      #expect(abs(widget.destinationWidth - 800 / canvasWidth * 1.5) < 1e-6)
+      #expect(abs(widget.destinationHeight - 600 / canvasHeight * 0.5) < 1e-6)
+    }
+  }
+
+  @Test("LUB-1072: Projects a Web Widget component on its own at its viewport size")
+  func projectsWebWidgetComponentAtViewportSize() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.videoComponents = [
+      .with {
+        $0.videoComponent = .webWidget(
+          .with {
+            $0.internalID = 31
+            $0.url = "https://example.com/widget"
+            $0.viewportWidth = 960
+            $0.viewportHeight = 270
+            $0.frameRate = 24
+          })
+      }
+    ]
+
+    let configuration = try WorkspaceV4RenderGraph.componentConfiguration(
+      definition: definition, componentID: 31, physicalDeviceIDs: [:])
+
+    guard case .webWidget(let widget) = configuration.composite.steps.first?.component else {
+      Issue.record("Expected a Web Widget step")
       return
     }
-    #expect(fill == FillSolidColorComponent(red: 0, green: 0, blue: 0, alpha: 0))
+    #expect(widget.frameRate == 24)
+    #expect(widget.destinationX == 0)
+    #expect(widget.destinationY == 0)
+    #expect(widget.destinationWidth == 0.5)
+    #expect(widget.destinationHeight == 0.25)
   }
 
   @Test("LUB-1072: Draws the last video layer ID in front")

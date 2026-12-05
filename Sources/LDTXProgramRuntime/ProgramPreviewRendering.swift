@@ -252,7 +252,7 @@ extension ProgramRuntimeConfiguration {
 /// they alter only compositor placement and must not make the input
 /// preprocessing pipeline reconsider its camera, crop, or removal setup.
 public final class ProgramDestinationState: Sendable {
-  private struct ClockDestination: Equatable, Sendable {
+  private struct OverlayDestination: Equatable, Sendable {
     var x: Float
     var y: Float
     var width: Float
@@ -262,7 +262,7 @@ public final class ProgramDestinationState: Sendable {
   private struct Storage: Sendable, ProgramRevisioned {
     var opaqueRevisionID = OpaqueRevisionIDs.initial()
     var destinationsByStepName: [String: InputDeviceDestination] = [:]
-    var clockDestinationsByStepName: [String: ClockDestination] = [:]
+    var overlayDestinationsByStepName: [String: OverlayDestination] = [:]
   }
 
   private let storage = OSAllocatedUnfairLock(initialState: Storage())
@@ -273,14 +273,14 @@ public final class ProgramDestinationState: Sendable {
 
   public func replace(with composite: CompositeProgramDefinition) {
     let destinations = Self.destinations(in: composite)
-    let clockDestinations = Self.clockDestinations(in: composite)
+    let overlayDestinations = Self.overlayDestinations(in: composite)
     storage.withLock {
       guard
         $0.destinationsByStepName != destinations
-          || $0.clockDestinationsByStepName != clockDestinations
+          || $0.overlayDestinationsByStepName != overlayDestinations
       else { return }
       $0.destinationsByStepName = destinations
-      $0.clockDestinationsByStepName = clockDestinations
+      $0.overlayDestinationsByStepName = overlayDestinations
       $0.advanceRevision()
     }
   }
@@ -294,19 +294,28 @@ public final class ProgramDestinationState: Sendable {
   }
 
   public func applying(to composite: CompositeProgramDefinition) -> CompositeProgramDefinition {
-    let clockDestinations = storage.withLock(\.clockDestinationsByStepName)
-    guard !clockDestinations.isEmpty else { return composite }
+    let overlayDestinations = storage.withLock(\.overlayDestinationsByStepName)
+    guard !overlayDestinations.isEmpty else { return composite }
     var result = composite
     for index in result.steps.indices {
       let step = result.steps[index]
-      guard case .clock(var component) = step.component,
-        let destination = clockDestinations[step.name]
-      else { continue }
-      component.destinationX = destination.x
-      component.destinationY = destination.y
-      component.destinationWidth = destination.width
-      component.destinationHeight = destination.height
-      result.steps[index].component = .clock(component)
+      guard let destination = overlayDestinations[step.name] else { continue }
+      switch step.component {
+      case .clock(var component):
+        component.destinationX = destination.x
+        component.destinationY = destination.y
+        component.destinationWidth = destination.width
+        component.destinationHeight = destination.height
+        result.steps[index].component = .clock(component)
+      case .webWidget(var component):
+        component.destinationX = destination.x
+        component.destinationY = destination.y
+        component.destinationWidth = destination.width
+        component.destinationHeight = destination.height
+        result.steps[index].component = .webWidget(component)
+      default:
+        continue
+      }
     }
     return result
   }
@@ -324,20 +333,30 @@ public final class ProgramDestinationState: Sendable {
     return destinations
   }
 
-  private static func clockDestinations(
+  private static func overlayDestinations(
     in composite: CompositeProgramDefinition
-  ) -> [String: ClockDestination] {
-    var destinations: [String: ClockDestination] = [:]
+  ) -> [String: OverlayDestination] {
+    var destinations: [String: OverlayDestination] = [:]
     for step in composite.steps {
-      guard case .clock(let component) = step.component,
-        destinations[step.name] == nil
-      else { continue }
-      destinations[step.name] = ClockDestination(
-        x: component.destinationX,
-        y: component.destinationY,
-        width: component.destinationWidth,
-        height: component.destinationHeight
-      )
+      guard destinations[step.name] == nil else { continue }
+      switch step.component {
+      case .clock(let component):
+        destinations[step.name] = OverlayDestination(
+          x: component.destinationX,
+          y: component.destinationY,
+          width: component.destinationWidth,
+          height: component.destinationHeight
+        )
+      case .webWidget(let component):
+        destinations[step.name] = OverlayDestination(
+          x: component.destinationX,
+          y: component.destinationY,
+          width: component.destinationWidth,
+          height: component.destinationHeight
+        )
+      default:
+        continue
+      }
     }
     return destinations
   }
