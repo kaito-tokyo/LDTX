@@ -17,6 +17,7 @@ public enum ProgramComponentDefinition: String, CaseIterable, Identifiable, Coda
   case fillConicGradient
   case clock
   case testPattern
+  case webWidget
 
   public static let allCases: [ProgramComponentDefinition] = [
     .inputCameraDevice,
@@ -26,6 +27,7 @@ public enum ProgramComponentDefinition: String, CaseIterable, Identifiable, Coda
     .fillConicGradient,
     .clock,
     .testPattern,
+    .webWidget,
   ]
 
   /// Components that can currently produce Program rendering commands.
@@ -49,6 +51,8 @@ public enum ProgramComponentDefinition: String, CaseIterable, Identifiable, Coda
       "Clock"
     case .testPattern:
       "Test Pattern"
+    case .webWidget:
+      "Web Widget"
     }
   }
 
@@ -885,6 +889,7 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
   case clock(ClockComponent)
   case inputCameraDevice(InputDeviceComponent)
   case testPattern
+  case webWidget(WebWidgetComponent)
 
   enum CodingKeys: String, CodingKey {
     case id
@@ -915,6 +920,10 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
         try container.decode(InputDeviceComponent.self, forKey: .parameters))
     case .testPattern:
       self = .testPattern
+    case .webWidget:
+      self = .webWidget(
+        try container.decodeIfPresent(WebWidgetComponent.self, forKey: .parameters)
+          ?? WebWidgetComponent())
     }
   }
 
@@ -940,6 +949,8 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
       try payload.encodeComponentParameters(to: encoder)
     case .testPattern:
       try EmptyProgramComponentParameters().encodeComponentParameters(to: encoder)
+    case .webWidget(let payload):
+      try payload.encodeComponentParameters(to: encoder)
     }
   }
 
@@ -961,6 +972,8 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
       .inputCameraDevice(InputDeviceComponent())
     case .testPattern:
       .testPattern
+    case .webWidget:
+      .webWidget(WebWidgetComponent())
     }
   }
 
@@ -980,6 +993,8 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
       .inputCameraDevice
     case .testPattern:
       .testPattern
+    case .webWidget:
+      .webWidget
     }
   }
 }
@@ -1415,6 +1430,79 @@ public struct ClockComponent: ProgramComponentParameters {
     try container.encode(utcOffsetMinutes, forKey: .utcOffsetMinutes)
     try container.encode(Array(outlines.prefix(2)), forKey: .outlines)
     try container.encodeIfPresent(resolvedRTFD, forKey: .resolvedRTFD)
+  }
+}
+
+/// A web page overlay. The page is laid out for its viewport, in CSS pixels, and its
+/// retained texture is placed like a font-sized Clock: destinationX/Y are Canvas-normalized
+/// origins and destinationWidth/Height are Canvas-normalized extents after layer scaling.
+public struct WebWidgetComponent: ProgramComponentParameters {
+  /// The frame rate used when a Web Widget does not specify one.
+  public static let defaultFrameRate: Int = 30
+
+  public var url: String
+  public var viewportWidth: Int
+  public var viewportHeight: Int
+  public var frameRate: Int
+  public var destinationX: Float
+  public var destinationY: Float
+  public var destinationWidth: Float
+  public var destinationHeight: Float
+
+  enum CodingKeys: String, CodingKey {
+    case url
+    case viewportWidth
+    case viewportHeight
+    case frameRate
+    case destinationX
+    case destinationY
+    case destinationWidth
+    case destinationHeight
+  }
+
+  public init(
+    url: String = "",
+    viewportWidth: Int = 0,
+    viewportHeight: Int = 0,
+    frameRate: Int = WebWidgetComponent.defaultFrameRate,
+    destinationX: Float = 0,
+    destinationY: Float = 0,
+    destinationWidth: Float = 0,
+    destinationHeight: Float = 0
+  ) {
+    self.url = url
+    self.viewportWidth = viewportWidth
+    self.viewportHeight = viewportHeight
+    self.frameRate = frameRate
+    self.destinationX = destinationX
+    self.destinationY = destinationY
+    self.destinationWidth = destinationWidth
+    self.destinationHeight = destinationHeight
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    url = try container.decodeIfPresent(String.self, forKey: .url) ?? ""
+    viewportWidth = try container.decodeIfPresent(Int.self, forKey: .viewportWidth) ?? 0
+    viewportHeight = try container.decodeIfPresent(Int.self, forKey: .viewportHeight) ?? 0
+    frameRate =
+      try container.decodeIfPresent(Int.self, forKey: .frameRate) ?? Self.defaultFrameRate
+    destinationX = try container.decodeIfPresent(Float.self, forKey: .destinationX) ?? 0
+    destinationY = try container.decodeIfPresent(Float.self, forKey: .destinationY) ?? 0
+    destinationWidth = try container.decodeIfPresent(Float.self, forKey: .destinationWidth) ?? 0
+    destinationHeight = try container.decodeIfPresent(Float.self, forKey: .destinationHeight) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(url, forKey: .url)
+    try container.encode(viewportWidth, forKey: .viewportWidth)
+    try container.encode(viewportHeight, forKey: .viewportHeight)
+    try container.encode(frameRate, forKey: .frameRate)
+    try container.encode(destinationX, forKey: .destinationX)
+    try container.encode(destinationY, forKey: .destinationY)
+    try container.encode(destinationWidth, forKey: .destinationWidth)
+    try container.encode(destinationHeight, forKey: .destinationHeight)
   }
 }
 

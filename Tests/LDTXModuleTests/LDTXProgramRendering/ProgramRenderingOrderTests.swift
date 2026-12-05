@@ -68,6 +68,51 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     #expect(retained.destinationRect == SIMD4<UInt32>(96, 54, 710, 183))
   }
 
+  @Test("LUB-1072: Web Widget draws only its retained texture")
+  func webWidgetDrawsOnlyItsRetainedTexture() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .b5g6r5Unorm,
+      width: 400,
+      height: 300,
+      mipmapped: false
+    )
+    descriptor.usage = .shaderRead
+    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let step = CompositeProgramStep(
+      id: "widget",
+      component: .webWidget(
+        WebWidgetComponent(
+          url: "https://example.com", viewportWidth: 400, viewportHeight: 300,
+          destinationX: 0.25, destinationY: 0.5, destinationWidth: 400 / 1920,
+          destinationHeight: 300 / 1080)))
+    let composite = CompositeProgramDefinition(steps: [step])
+    var withoutTexture: [MetalVideoComponentCommand] = []
+    var withTexture: [MetalVideoComponentCommand] = []
+
+    composite.appendComponentCommands(
+      to: &withoutTexture, worldWidth: 1920, worldHeight: 1080, outputWidth: 1920,
+      outputHeight: 1080, timeSeconds: 0)
+    composite.appendComponentCommands(
+      to: &withTexture, worldWidth: 1920, worldHeight: 1080, outputWidth: 1920,
+      outputHeight: 1080,
+      retainedTextureForStep: { candidate in
+        guard candidate.name == step.name else { return nil }
+        return RetainedTextureComponent(
+          colorTexture: texture, destinationRect: SIMD4<UInt32>(480, 540, 880, 840))
+      },
+      timeSeconds: 0)
+
+    #expect(withoutTexture.isEmpty)
+    #expect(withTexture.count == 1)
+    guard case .retainedTexture(let retained) = withTexture.first else {
+      Issue.record("Expected a retained Web Widget texture command.")
+      return
+    }
+    #expect(retained.colorTexture === texture)
+    #expect(retained.destinationRect == SIMD4<UInt32>(480, 540, 880, 840))
+  }
+
   @Test("LUB-1020: Composite rendering uses last video component as bottom layer")
   func compositeRenderingUsesLastVideoComponentAsBottomLayer() throws {
     let composite = CompositeProgramDefinition(steps: [

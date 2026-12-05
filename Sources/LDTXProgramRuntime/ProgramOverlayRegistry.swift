@@ -9,11 +9,14 @@ import LDTXVideoComposition
 import Metal
 import OSLog
 
-/// Confined to its producer queue; never synchronized from the frame-render loop.
-// @unchecked Sendable: `entriesByStepName` and `textureStore` are touched only on the
+/// Places every overlay step (Clock, Dynamic Text, and Web Widget) in the texture store and
+/// runs the Clock overlay runtimes. Confined to its producer queue; never synchronized from the
+/// frame-render loop.
+// @unchecked Sendable: `entriesByStepName`, `webWidgetGenerationsByStepName`, and
+// `textureStore` are touched only on the
 // `ProgramOverlayProducer` serial queue that owns this registry (its sole user), `draining` is a
 // thread-safe `DispatchGroup`, and the other members are immutable `let`s.
-final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
+final class ProgramOverlayRegistry: @unchecked Sendable {
   private struct Entry {
     var runtime: ClockOverlayRuntime
     var generation: UUID
@@ -29,6 +32,8 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
   private let currentTimeProvider: any ClockCurrentTimeProviding
   private let renderer: MetalClockOverlayRenderer
   private var entriesByStepName: [String: Entry] = [:]
+  /// Web Widgets are placed, but no producer publishes their textures yet.
+  private var webWidgetGenerationsByStepName: [String: UUID] = [:]
   private var textureStore = ProgramOverlayTextureStore()
   private let draining = DispatchGroup()
 
@@ -52,6 +57,25 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
     }
     var activeStepNames: Set<String> = []
     for step in composite.steps {
+      if case .webWidget(let component) = step.component {
+        guard
+          let placement = Self.placement(
+            destinationX: component.destinationX,
+            destinationY: component.destinationY,
+            destinationWidth: component.destinationWidth,
+            destinationHeight: component.destinationHeight,
+            outputWidth: outputWidth,
+            outputHeight: outputHeight
+          )
+        else { continue }
+        activeStepNames.insert(step.name)
+        let generation = webWidgetGenerationsByStepName[step.name] ?? UUID()
+        webWidgetGenerationsByStepName[step.name] = generation
+        textureStore.place(
+          step.name, generation: generation,
+          destination: placement.destinationRect, source: placement.sourceRect)
+        continue
+      }
       guard case .clock(var component) = step.component else { continue }
       var nativeSize: SIMD2<Float>?
       var preservesRaster = false
@@ -75,7 +99,10 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
       }
       guard
         var placement = Self.placement(
-          component: component,
+          destinationX: component.destinationX,
+          destinationY: component.destinationY,
+          destinationWidth: component.destinationWidth,
+          destinationHeight: component.destinationHeight,
           outputWidth: outputWidth,
           outputHeight: outputHeight
         )
@@ -135,6 +162,9 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
     for stepName in removedStepNames {
       if let runtime = entriesByStepName.removeValue(forKey: stepName)?.runtime { retire(runtime) }
     }
+    webWidgetGenerationsByStepName = webWidgetGenerationsByStepName.filter {
+      activeStepNames.contains($0.key)
+    }
     textureStore.retain(activeStepNames)
   }
 
@@ -142,8 +172,13 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
     textureStore.snapshot()[stepName]
   }
 
+  func placement(forStepNamed stepName: String) -> ProgramOverlayTextureStore.Placement? {
+    textureStore.placement(forStepNamed: stepName)
+  }
+
   func deactivateAll(completionHandler: @escaping @Sendable () -> Void = {}) {
     textureStore.retain([])
+    webWidgetGenerationsByStepName.removeAll()
     let entries = entriesByStepName.values
     entriesByStepName.removeAll()
     for entry in entries {
@@ -163,24 +198,29 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
     deactivateAll()
   }
 
+  /// Places a Canvas-normalized destination in output pixels, clipping it to the output.
+  /// Negative extents mirror the source.
   private static func placement(
-    component: ClockComponent,
+    destinationX: Float,
+    destinationY: Float,
+    destinationWidth: Float,
+    destinationHeight: Float,
     outputWidth: Int,
     outputHeight: Int
   ) -> Placement? {
     let width = max(outputWidth, 0)
     let height = max(outputHeight, 0)
     guard width > 0, height > 0 else { return nil }
-    let pixelWidth = intendedSize(component.destinationWidth, dimension: width)
-    let pixelHeight = intendedSize(component.destinationHeight, dimension: height)
+    let pixelWidth = intendedSize(destinationWidth, dimension: width)
+    let pixelHeight = intendedSize(destinationHeight, dimension: height)
     guard pixelWidth > 0, pixelHeight > 0,
       let horizontal = clippedAxis(
-        origin: component.destinationX + min(component.destinationWidth, 0),
+        origin: destinationX + min(destinationWidth, 0),
         intendedSize: pixelWidth,
         dimension: width
       ),
       let vertical = clippedAxis(
-        origin: component.destinationY + min(component.destinationHeight, 0),
+        origin: destinationY + min(destinationHeight, 0),
         intendedSize: pixelHeight,
         dimension: height
       )
@@ -193,10 +233,10 @@ final class ClockOverlayRuntimeRegistry: @unchecked Sendable {
         UInt32(vertical.end)
       ),
       sourceRect: SIMD4<Float>(
-        component.destinationWidth < 0 ? 1 - horizontal.sourceStart : horizontal.sourceStart,
-        component.destinationHeight < 0 ? 1 - vertical.sourceStart : vertical.sourceStart,
-        component.destinationWidth < 0 ? 1 - horizontal.sourceEnd : horizontal.sourceEnd,
-        component.destinationHeight < 0 ? 1 - vertical.sourceEnd : vertical.sourceEnd
+        destinationWidth < 0 ? 1 - horizontal.sourceStart : horizontal.sourceStart,
+        destinationHeight < 0 ? 1 - vertical.sourceStart : vertical.sourceStart,
+        destinationWidth < 0 ? 1 - horizontal.sourceEnd : horizontal.sourceEnd,
+        destinationHeight < 0 ? 1 - vertical.sourceEnd : vertical.sourceEnd
       ),
       pixelWidth: pixelWidth,
       pixelHeight: pixelHeight

@@ -17,6 +17,12 @@ public final class ProgramOverlayTextureStore: @unchecked Sendable {
   private let lock = NSLock()
   private var entries: [String: Entry] = [:]
 
+  /// Where a step's texture is drawn, in output pixels, and which part of the texture is drawn.
+  struct Placement: Equatable {
+    var destinationRect: SIMD4<UInt32>
+    var sourceRect: SIMD4<Float>
+  }
+
   public init() {}
 
   public func snapshot() -> [String: RetainedTextureComponent] {
@@ -27,6 +33,13 @@ public final class ProgramOverlayTextureStore: @unchecked Sendable {
           colorTexture: texture.colorTexture, alphaTexture: texture.alphaTexture,
           destinationRect: entry.destination, sourceRect: entry.source)
       }
+    }
+  }
+
+  /// The placement of a step, whether or not its texture has been published.
+  func placement(forStepNamed name: String) -> Placement? {
+    lock.withLock {
+      entries[name].map { Placement(destinationRect: $0.destination, sourceRect: $0.source) }
     }
   }
 

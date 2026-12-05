@@ -79,6 +79,15 @@ public struct WorkspaceV4RenderGraph: Sendable {
         clock.destinationHeight *= scaleY
         component = .clock(clock)
       }
+      if case .webWidget(var widget) = component {
+        // Like a font-sized Clock, the layer's translation is the origin and its scale applies
+        // to the intrinsic size: the viewport, in Canvas pixels.
+        widget.destinationX = translationXRational
+        widget.destinationY = translationYRational
+        widget.destinationWidth = Float(widget.viewportWidth) / canvasWidth * scaleX
+        widget.destinationHeight = Float(widget.viewportHeight) / canvasHeight * scaleY
+        component = .webWidget(widget)
+      }
       steps.append(CompositeProgramStep(id: name, component: component))
       layerPreferences.append(
         VideoLayerPreference(
@@ -227,10 +236,17 @@ public struct WorkspaceV4RenderGraph: Sendable {
           }
           return (id, .clock(overlay))
         case .testPattern(let pattern): return (id, .testPattern)
-        case .webWidget:
-          // Web Widget rendering is not implemented yet. A fully transparent fill keeps the
-          // layer in the composite, so layer membership stays intact, and draws nothing.
-          return (id, .fillSolidColor(FillSolidColorComponent(red: 0, green: 0, blue: 0, alpha: 0)))
+        case .webWidget(let widget):
+          return (
+            id,
+            .webWidget(
+              WebWidgetComponent(
+                url: widget.url ?? "",
+                viewportWidth: Int(widget.viewportWidth ?? 0),
+                viewportHeight: Int(widget.viewportHeight ?? 0),
+                frameRate: widget.frameRate.map(Int.init) ?? WebWidgetComponent.defaultFrameRate
+              ))
+          )
         }
       })
   }
@@ -380,6 +396,12 @@ extension WorkspaceV4RenderGraph {
       clock.destinationWidth = 1
       clock.destinationHeight = 1
       component = .clock(clock)
+    }
+    if case .webWidget(var widget) = component, width > 0, height > 0 {
+      // The component on its own is drawn at its intrinsic size, like a Clock at Scale 1.
+      widget.destinationWidth = Float(widget.viewportWidth) / Float(width)
+      widget.destinationHeight = Float(widget.viewportHeight) / Float(height)
+      component = .webWidget(widget)
     }
     let key = "v4-\(componentID)"
     var cameraIDs: [String: String] = [:]

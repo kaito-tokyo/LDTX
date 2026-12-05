@@ -14,11 +14,11 @@ public final class ProgramOverlayProducer: Sendable {
   // producer's serial `queue` (`update`, `stop` and `deinit`), except `factory`, which is an
   // immutable `let`.
   private final class State: @unchecked Sendable {
-    var registry: ClockOverlayRuntimeRegistry?
+    var registry: ProgramOverlayRegistry?
     var failedConfiguration: InitializationConfiguration?
     var retryAfter: TimeInterval = 0
-    let factory: @Sendable () throws -> ClockOverlayRuntimeRegistry
-    init(factory: @escaping @Sendable () throws -> ClockOverlayRuntimeRegistry) {
+    let factory: @Sendable () throws -> ProgramOverlayRegistry
+    init(factory: @escaping @Sendable () throws -> ProgramOverlayRegistry) {
       self.factory = factory
     }
   }
@@ -31,12 +31,12 @@ public final class ProgramOverlayProducer: Sendable {
       guard let device = MTLCreateSystemDefaultDevice() else {
         throw MetalClockOverlayRendererError.textureCreationFailed
       }
-      return try ClockOverlayRuntimeRegistry(
+      return try ProgramOverlayRegistry(
         device: device, currentTimeProvider: currentTimeProvider)
     })
   }
 
-  init(registryFactory: @escaping @Sendable () throws -> ClockOverlayRuntimeRegistry) {
+  init(registryFactory: @escaping @Sendable () throws -> ProgramOverlayRegistry) {
     state = State(factory: registryFactory)
   }
 
@@ -48,8 +48,10 @@ public final class ProgramOverlayProducer: Sendable {
       programName: configuration.videoLayerProgramName)
     queue.async { [state, textures] in
       let hasOverlays = composite.steps.contains {
-        if case .clock = $0.component { return true }
-        return false
+        switch $0.component {
+        case .clock, .webWidget: true
+        default: false
+        }
       }
       guard hasOverlays else {
         state.registry?.deactivateAll()
@@ -59,8 +61,14 @@ public final class ProgramOverlayProducer: Sendable {
       }
       let key = InitializationConfiguration(
         steps: composite.steps.compactMap {
-          guard case .clock(let component) = $0.component else { return nil }
-          return InitializationConfiguration.Step(name: $0.name, component: component)
+          switch $0.component {
+          case .clock(let component):
+            InitializationConfiguration.Step(name: $0.name, component: component)
+          case .webWidget(let component):
+            InitializationConfiguration.Step(name: $0.name, component: component)
+          default:
+            nil
+          }
         }, outputWidth: configuration.outputWidth, outputHeight: configuration.outputHeight)
       if state.registry == nil {
         guard
@@ -115,6 +123,7 @@ public final class ProgramOverlayProducer: Sendable {
       var utcOffsetMinutes: Int32
       var resolvedRTFD: Data?
       var outlineDescriptions: [String]
+      var webWidgetDescriptions: [String] = []
 
       init(name: String, component: ClockComponent) {
         self.name = name
@@ -136,6 +145,27 @@ public final class ProgramOverlayProducer: Sendable {
         utcOffsetMinutes = component.utcOffsetMinutes
         resolvedRTFD = component.resolvedRTFD
         outlineDescriptions = component.outlines.map { "\($0.thickness.bitPattern):\($0.color)" }
+      }
+
+      init(name: String, component: WebWidgetComponent) {
+        self.name = name
+        scalarBitPatterns = [
+          component.destinationX.bitPattern,
+          component.destinationY.bitPattern,
+          component.destinationWidth.bitPattern,
+          component.destinationHeight.bitPattern,
+        ]
+        showsSeconds = false
+        uses24HourTime = false
+        showsDate = false
+        usesSystemTimeZone = false
+        utcOffsetMinutes = 0
+        resolvedRTFD = nil
+        outlineDescriptions = []
+        webWidgetDescriptions = [
+          component.url, "\(component.viewportWidth)x\(component.viewportHeight)",
+          "\(component.frameRate)",
+        ]
       }
     }
 
