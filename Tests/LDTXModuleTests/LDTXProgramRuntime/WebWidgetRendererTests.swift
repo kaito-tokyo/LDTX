@@ -347,6 +347,19 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1072: A Web Widget image cache can go away while its downloads start")
+  func imageCacheReleasedDuringDownloads() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let source = try Self.pngDataURL(width: 8, height: 8, red: 1, green: 0, blue: 0)
+    // Each cache is released right after starting a download, before the download has
+    // created its URL session task. Starting a task on an invalidated session aborts the process.
+    for index in 0..<200 {
+      let cache = WebWidgetImageCache(device: device)
+      #expect(cache.texture(for: source + String(repeating: "=", count: index % 3)) == nil)
+    }
+    try await Task.sleep(for: .milliseconds(500))
+  }
+
   @Test("LUB-1072: Web Widget image cache evicts the least recently used images")
   func imageCacheEvictsLeastRecentlyUsed() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
