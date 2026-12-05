@@ -236,6 +236,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.componentKind = kind
       draft.name = kind.rawValue
       draft.videoComponentID = 1
+      draft.url = " https://example.com/widget "
       let camera = WorkspaceAddDeviceOption(
         id: .avCaptureDevice(uniqueID: "camera"), name: "Camera", width: 1920, height: 1080)
       draft.physicalDeviceID = camera.id
@@ -319,8 +320,41 @@ extension AppUIComponentTestSuite.Shard1 {
           return
         }
         #expect(value.internalID == id)
+      case .webWidget:
+        guard case .webWidget(let value) = component.videoComponent else {
+          Issue.record("Wrong component case")
+          return
+        }
+        #expect(value.internalID == id)
+        #expect(value.url == "https://example.com/widget")
+        #expect(value.viewportWidth == 1920)
+        #expect(value.viewportHeight == 1080)
+        #expect(value.frameRate == nil)
+        // The new component saves as it is.
+        #expect(
+          WorkspaceBundleValidatorV4.validationIssues(in: state.workspace)
+            .filter { $0.entityID == id }.isEmpty)
       }
       #expect(state.workspaceDefinition.programs == [program])
+    }
+
+    @Test(
+      "LUB-1072: A Web Widget is added only with an absolute https or http URL",
+      arguments: [
+        ("", false), ("example.com", false), ("ftp://example.com/", false),
+        ("https://", false), ("file:///tmp/a.html", false), ("http://localhost:8080/", true),
+        ("  https://example.com/a  ", true),
+      ])
+    func webWidgetRequiresAbsoluteURL(url: String, isAccepted: Bool) {
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
+      var draft = WorkspaceAddDraft()
+      draft.componentKind = .webWidget
+      draft.name = "Widget"
+      draft.url = url
+      let message = WorkspaceResourceAddition.validationMessage(
+        sheet: .videoComponent, draft: draft, devices: [], stateService: state)
+      #expect((message == nil) == isAccepted)
+      if !isAccepted { #expect(message == "Enter an absolute https or http URL.") }
     }
 
     @Test("LUB-1050: Vision references chosen input and uses five second trigger")

@@ -69,6 +69,17 @@ final class WebWidgetRenderWorker: @unchecked Sendable {
   }
 }
 
+/// What a Web Widget runtime is doing with its page.
+public enum WebWidgetRuntimeStatus: Equatable, Sendable {
+  /// The page is loading and has not become ready yet.
+  case loading
+  /// The page is ready and producing frames.
+  case running
+  /// The page failed to load or stopped answering; it is reloaded after a backoff.
+  /// `failures` counts consecutive failures.
+  case retrying(failures: Int)
+}
+
 /// Runs one Web Widget page for the whole Workspace and publishes its frames to every canvas that
 /// shows it.
 ///
@@ -78,6 +89,7 @@ final class WebWidgetRenderWorker: @unchecked Sendable {
 /// is in flight. A page that fails to load, or that times out on ten frames in a row, is reloaded
 /// after an exponential backoff; the last texture stays on screen meanwhile.
 @MainActor
+@Observable
 final class WebWidgetOverlayRuntime {
   static let readyTimeout: Duration = .seconds(10)
   static let consecutiveTimeoutsBeforeReload = 10
@@ -87,17 +99,19 @@ final class WebWidgetOverlayRuntime {
 
   private struct ReloadRequired: Error {}
 
-  let name: String
-  let generation = UUID()
-  private(set) var component: WebWidgetComponent
-  private let board: WebWidgetPublicationBoard
-  private let worker: WebWidgetRenderWorker
-  private let session: any WebWidgetPageSession
-  private let clock: WebWidgetRuntimeClock
-  private var task: Task<Void, Never>?
+  @ObservationIgnored let name: String
+  @ObservationIgnored let generation = UUID()
+  @ObservationIgnored private(set) var component: WebWidgetComponent
+  @ObservationIgnored private let board: WebWidgetPublicationBoard
+  @ObservationIgnored private let worker: WebWidgetRenderWorker
+  @ObservationIgnored private let session: any WebWidgetPageSession
+  @ObservationIgnored private let clock: WebWidgetRuntimeClock
+  @ObservationIgnored private var task: Task<Void, Never>?
   /// Restarts the page when it changes.
-  private var loadGeneration = 0
-  private(set) var loadFailures = 0
+  @ObservationIgnored private var loadGeneration = 0
+  @ObservationIgnored private(set) var loadFailures = 0
+  /// What the runtime is doing with its page. Observable, for the Inspector.
+  private(set) var status = WebWidgetRuntimeStatus.loading
 
   init(
     name: String, component: WebWidgetComponent, board: WebWidgetPublicationBoard,
@@ -146,11 +160,16 @@ final class WebWidgetOverlayRuntime {
         CGSize(width: component.viewportWidth, height: component.viewportHeight))
     }
     if component.url != previous.url {
-      task?.cancel()
-      task = nil
-      loadFailures = 0
-      start()
+      reload()
     }
+  }
+
+  /// Loads the page again from the start, as a URL change does, without waiting for a backoff.
+  func reload() {
+    task?.cancel()
+    task = nil
+    loadFailures = 0
+    start()
   }
 
   /// Stops the page and its frames. Frames still being drawn are not published.
@@ -163,16 +182,19 @@ final class WebWidgetOverlayRuntime {
   private func run(loadGeneration: Int) async {
     while !Task.isCancelled, loadGeneration == self.loadGeneration {
       do {
+        if loadFailures == 0 { status = .loading }
         guard let url = URL(string: component.url) else { throw WebWidgetError.notReady }
         session.load(url)
         try await session.waitUntilReady(timeout: Self.readyTimeout)
         loadFailures = 0
+        status = .running
         try await runFrames()
       } catch is CancellationError {
         return
       } catch {
         guard !Task.isCancelled else { return }
         loadFailures += 1
+        status = .retrying(failures: loadFailures)
         webWidgetLogger.error(
           "Web widget reload scheduled after failure \(self.loadFailures, privacy: .public): \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
         )
@@ -230,10 +252,11 @@ final class WebWidgetOverlayRuntime {
 /// the saved Definition only, and are retired when their component leaves it or the Workspace
 /// closes. Canvases never create or stop runtimes; they attach to `board`.
 @MainActor
+@Observable
 public final class WebWidgetSessionPool {
   public nonisolated let board: WebWidgetPublicationBoard
   private var runtimes: [String: WebWidgetOverlayRuntime] = [:]
-  private let makeRuntime:
+  @ObservationIgnored private let makeRuntime:
     @MainActor (String, WebWidgetComponent, WebWidgetPublicationBoard) throws
       -> WebWidgetOverlayRuntime
 
@@ -262,6 +285,13 @@ public final class WebWidgetSessionPool {
   var runtimeNames: Set<String> { Set(runtimes.keys) }
 
   func runtime(named name: String) -> WebWidgetOverlayRuntime? { runtimes[name] }
+
+  /// The status of the runtime for step `name`, or nil if no saved component has that name.
+  /// Reading it in a view tracks both the runtime set and the runtime's status.
+  public func status(named name: String) -> WebWidgetRuntimeStatus? { runtimes[name]?.status }
+
+  /// Loads the page of the runtime for step `name` again. The Workspace is not changed.
+  public func reload(named name: String) { runtimes[name]?.reload() }
 
   /// Matches the runtimes to the saved Web Widget components, keyed by step name.
   public func synchronize(_ components: [String: WebWidgetComponent]) {

@@ -130,6 +130,22 @@ enum WorkspaceResourceFactory {
     return wrapper
   }
 
+  /// A Web Widget for `url` with a 1920 × 1080 viewport. The frame rate stays absent, which
+  /// means 30 frames per second.
+  static func makeWebWidget(id: Int64, name: String, url: String)
+    -> Ldtx_Workspace_V4_VideoComponentWrapper
+  {
+    var component = Ldtx_Workspace_V4_WebWidgetComponent()
+    component.internalID = id
+    component.displayName = name
+    component.url = url
+    component.viewportWidth = 1_920
+    component.viewportHeight = 1_080
+    var wrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
+    wrapper.videoComponent = .webWidget(component)
+    return wrapper
+  }
+
   static func makeTestPattern(id: Int64, name: String) -> Ldtx_Workspace_V4_VideoComponentWrapper {
     var component = Ldtx_Workspace_V4_TestPatternComponent()
     component.internalID = id

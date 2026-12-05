@@ -126,6 +126,32 @@ extension AppUIComponentTestSuite.Shard1 {
       #expect(saved.scaleY?.double == 1)
     }
 
+    @Test("LUB-1072: A Web Widget moves and scales from its viewport size")
+    func webWidgetFrame() throws {
+      let widget = Ldtx_Workspace_V4_WebWidgetComponent.with {
+        $0.viewportWidth = 480
+        $0.viewportHeight = 270
+      }
+      let landscape = try #require(frame(.webWidget(widget), transform(x: 960, y: 540)))
+      #expect(landscape.rect == CGRect(x: 0.5, y: 0.5, width: 0.25, height: 0.25))
+      // On Portrait the same viewport covers a larger share of the narrower canvas.
+      let portrait = try #require(
+        frame(.webWidget(widget), transform(), width: 1_080, height: 1_920))
+      #expect(portrait.width == 480.0 / 1_080)
+      #expect(portrait.height == 270.0 / 1_920)
+
+      let resized = landscape.moved(dx: -0.25, dy: -0.25)
+        .resized(corner: .bottomRight, to: CGPoint(x: 0.75, y: 0.75), keepsAspectRatio: true)
+      let saved = resized.applied(to: .init(), canvasWidth: 1_920, canvasHeight: 1_080)
+      #expect(saved.translationX?.num == 480)
+      #expect(saved.translationY?.num == 270)
+      #expect(saved.scaleX?.double == 2)
+      #expect(saved.scaleY?.double == 2)
+
+      // A viewport that saving would reject has no frame to drag.
+      #expect(try frame(.webWidget(.init()), transform()) == nil)
+    }
+
     @Test("LUB-1048: A dragged frame saves rounded values as one Undo step")
     func committingDraggedFrame() throws {
       let fixture = VideoLayersTestFixture()

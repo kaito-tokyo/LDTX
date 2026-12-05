@@ -39,9 +39,25 @@ public protocol WorkspaceRuntimeActions: AnyObject {
   @MainActor func updateMixPreferences()
   @MainActor func captureScreenshots() async throws -> [WorkspaceScreenshot]
   @MainActor func openScreenshotsDirectory()
+  /// The state of the page of the Web Widget `internalID` as saved, or nil if the saved
+  /// Workspace has no such Web Widget. Reading it in a view tracks changes.
+  @MainActor func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus?
+  /// Loads the page of the saved Web Widget `internalID` again. The Workspace is not changed.
+  @MainActor func reloadWebWidget(internalID: Int64)
+}
+
+/// What the runtime is doing with a saved Web Widget's page.
+public enum WorkspaceWebWidgetStatus: Equatable, Sendable {
+  case loading
+  case running
+  /// Loading failed, or the page stopped answering, `failures` times in a row; the page is
+  /// loaded again after a backoff.
+  case retrying(failures: Int)
 }
 
 extension WorkspaceRuntimeActions {
   @MainActor public var canCutRecording: Bool { false }
   @MainActor public func cutRecording() async {}
+  @MainActor public func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? { nil }
+  @MainActor public func reloadWebWidget(internalID: Int64) {}
 }

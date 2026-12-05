@@ -168,6 +168,14 @@ public struct WorkspaceInspectorContainer: View {
       } else {
         emptyInspector
       }
+    case .webWidgetVideoComponent:
+      if let internalID = selector.internalID {
+        WebWidgetInspector(
+          stateService: stateService, appletData: appletData, internalID: internalID,
+          runtimeActions: runtimeActions)
+      } else {
+        emptyInspector
+      }
     case .testPatternVideoComponent:
       if let internalID = selector.internalID {
         TestPatternInspector(

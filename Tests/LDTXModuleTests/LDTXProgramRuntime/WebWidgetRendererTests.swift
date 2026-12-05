@@ -371,7 +371,8 @@ struct WebWidgetRendererIntegrationTestSuite {
       try Self.pngDataURL(width: 8, height: 8, red: $0, green: 0, blue: 0)
     }
     func load(_ source: String) async throws {
-      let deadline = ContinuousClock.now + .seconds(5)
+      // Returns as soon as the texture appears; the deadline only bounds a stalled test process.
+      let deadline = ContinuousClock.now + .seconds(30)
       while cache.texture(for: source) == nil, ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
       }
@@ -381,10 +382,11 @@ struct WebWidgetRendererIntegrationTestSuite {
     _ = cache.texture(for: sources[0])
     try await load(sources[2])
     #expect(cache.cachedByteCount == 8 * 8 * 4 * 2)
-    #expect(cache.texture(for: sources[0]) != nil)
-    #expect(cache.texture(for: sources[2]) != nil)
-    // The evicted image is fetched again on request, not drawn from the cache.
-    #expect(cache.texture(for: sources[1]) == nil)
+    // Reading without fetching: `texture(for:)` would start fetching the evicted image again,
+    // and that fetch can finish before it returns.
+    #expect(cache.cachedTexture(for: sources[0]) != nil)
+    #expect(cache.cachedTexture(for: sources[2]) != nil)
+    #expect(cache.cachedTexture(for: sources[1]) == nil)
   }
 
   @Test("LUB-1072: Web Widget text raster scale is a power of two")

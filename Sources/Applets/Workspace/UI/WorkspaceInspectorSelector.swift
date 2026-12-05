@@ -21,6 +21,7 @@ public enum WorkspaceInspectorKind: Int, Sendable {
   case ldtxSceneDetectorVision = 15
   case variableStore = 16
   case dynamicTextVideoComponent = 17
+  case webWidgetVideoComponent = 18
 }
 
 public struct WorkspaceInspectorSelector: Hashable, Sendable {

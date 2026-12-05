@@ -60,6 +60,11 @@ struct WorkspaceAddResourceSheet: View {
             ForEach(WorkspaceAddComponentKind.allCases) { kind in Text(kind.rawValue).tag(kind) }
           }
           .accessibilityIdentifier("addVideoComponentKindPicker")
+          if draft.componentKind == .webWidget {
+            TextField("URL", text: $draft.url, prompt: Text("https://"))
+              .autocorrectionDisabled()
+              .accessibilityIdentifier("addWebWidgetURLField")
+          }
         }
         if sheet == .vision {
           Picker("Kind", selection: $draft.visionKind) {
@@ -79,6 +84,10 @@ struct WorkspaceAddResourceSheet: View {
           .onSubmit { if validationMessage == nil { submit() } }
       }
       .formStyle(.grouped)
+      if sheet == .videoComponent && draft.componentKind == .webWidget {
+        Text("The page runs once the Workspace is saved, with a 1920 × 1080 viewport.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
       if sheet == .vision {
         Text(
           draft.visionKind == .ocr

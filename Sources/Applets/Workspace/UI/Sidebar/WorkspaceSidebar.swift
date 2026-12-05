@@ -137,8 +137,10 @@ public struct WorkspaceSidebar: View {
                     WorkspaceInspectorSelector(
                       kind: .testPatternVideoComponent, internalID: testPattern.internalID))
               case .webWidget(let widget):
-                // Web Widgets have no Inspector yet, so the row is not selectable.
                 Label(widget.displayName ?? "(invalid)", systemImage: "globe")
+                  .tag(
+                    WorkspaceInspectorSelector(
+                      kind: .webWidgetVideoComponent, internalID: widget.internalID))
               case nil:
                 Label("(invalid)", systemImage: "questionmark.square.dashed")
               }

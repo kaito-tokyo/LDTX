@@ -152,6 +152,11 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
     return screenshotFiles
   }
   func openScreenshotsDirectory() { actions.append("screenshotsFolder") }
+  var webWidgetStatuses: [Int64: WorkspaceWebWidgetStatus] = [:]
+  func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? {
+    webWidgetStatuses[internalID]
+  }
+  func reloadWebWidget(internalID: Int64) { actions.append("reloadWebWidget:\(internalID)") }
 }
 
 @MainActor

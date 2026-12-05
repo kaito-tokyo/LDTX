@@ -1030,6 +1030,19 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   public var latestRecordingBundleURL: URL? {
     recordingSession.latestRecordingBundleURL
   }
+
+  public func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? {
+    switch windowRuntime.webWidgets.status(named: "v4-\(internalID)") {
+    case .loading: .loading
+    case .running: .running
+    case .retrying(let failures): .retrying(failures: failures)
+    case nil: nil
+    }
+  }
+
+  public func reloadWebWidget(internalID: Int64) {
+    windowRuntime.webWidgets.reload(named: "v4-\(internalID)")
+  }
 }
 
 extension WorkspaceAppletCoordinator {

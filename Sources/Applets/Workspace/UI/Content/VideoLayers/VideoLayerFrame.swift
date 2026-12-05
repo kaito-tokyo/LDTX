@@ -43,6 +43,10 @@ struct VideoLayerFrame: Equatable {
       // Dynamic Text sizes are relative to the 1920x1080 Landscape canvas.
       baseWidth = abs(text.width?.double ?? 0) * 1_920 / canvasWidth
       baseHeight = abs(text.height?.double ?? 0) * 1_080 / canvasHeight
+    case .webWidget(let widget):
+      // A Web Widget's intrinsic size is its viewport, one Canvas pixel per CSS pixel.
+      baseWidth = Double(widget.viewportWidth ?? 0) / canvasWidth
+      baseHeight = Double(widget.viewportHeight ?? 0) / canvasHeight
     case .clock:
       guard let clockPixelSize else { return nil }
       baseWidth = Double(clockPixelSize.width) / canvasWidth
