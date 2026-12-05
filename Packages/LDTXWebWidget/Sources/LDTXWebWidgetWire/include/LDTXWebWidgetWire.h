@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+// Display list wire format sent from a web widget frame to the host, and the flat structures it
+// decodes into. The structures contain no pointers, so arrays of them can be copied into GPU
+// buffers, and this header can be shared with Metal shaders.
+//
+// The wire format is little-endian:
+//
+//   header   u32 magic, u32 version, u32 itemCount, u32 glyphCount, u32 frameCount,
+//            u32 canvasColor (string index)
+//   frames   frameCount × { f32 m[6], f32 x, y, w, h, opacity, u8 visible }
+//   items    itemCount × { u8 kind, f32 m[6], f32 x, y, w, h, opacity, kind-specific fields }
+//     box    u32 fill, f32 radius, f32 borderWidth, u32 border
+//     image  u32 source, f32 radius
+//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 italic, u32 fill, u32 source,
+//            u32 glyphCount, glyphCount × { f32 x, u8 length }
+//
+// Strings (CSS colors, font families, image URLs and text lines) travel in a separate table and
+// are referenced by index; LDTX_WEB_WIDGET_NO_STRING marks an absent string.
+#ifndef LDTX_WEB_WIDGET_WIRE_H
+#define LDTX_WEB_WIDGET_WIRE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
+#define LDTX_WEB_WIDGET_WIRE_VERSION 1u
+#define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
+
+typedef enum {
+  LDTXWebWidgetItemKindBox = 0,
+  LDTXWebWidgetItemKindImage = 1,
+  LDTXWebWidgetItemKindText = 2,
+} LDTXWebWidgetItemKind;
+
+/// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
+/// the accumulated 2D affine transform (a, b, c, d, e, f) from those pixels to canvas pixels.
+typedef struct {
+  float m[6];
+  float x, y, w, h;
+  float opacity;
+  float radius;
+  float borderWidth;
+  float fontSize;
+  /// Clip rectangle in canvas pixels (x, y, w, h), valid when `hasClip` is nonzero.
+  float clip[4];
+  /// Box: background color. Text: text color.
+  uint32_t fill;
+  /// Box: border color.
+  uint32_t border;
+  /// Image: source URL. Text: the line's text.
+  uint32_t source;
+  uint32_t fontFamily;
+  uint32_t glyphStart;
+  uint32_t glyphCount;
+  uint16_t fontWeight;
+  uint8_t kind;
+  uint8_t italic;
+  uint8_t hasClip;
+  uint8_t reserved[3];
+} LDTXWebWidgetItem;
+
+/// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units
+/// of its line's text it covers.
+typedef struct {
+  float x;
+  uint8_t length;
+  uint8_t reserved[3];
+} LDTXWebWidgetGlyph;
+
+/// Where a child frame (an iframe) sits in its parent: the parent's transform at the iframe,
+/// and the iframe's content box in the parent's untransformed CSS pixels. Entries appear in
+/// document order for every iframe element, including hidden ones, whose `visible` is zero.
+typedef struct {
+  float m[6];
+  float x, y, w, h;
+  float opacity;
+  uint8_t visible;
+  uint8_t reserved[3];
+} LDTXWebWidgetFrameEmbedding;
+
+typedef struct {
+  uint32_t itemCount;
+  uint32_t glyphCount;
+  uint32_t frameCount;
+  uint32_t canvasColor;
+} LDTXWebWidgetWireHeader;
+
+/// Reads and validates the header. Returns 0 on success and -1 if the data is too short, the
+/// magic or version does not match, or the counts cannot fit in the data.
+int ldtx_web_widget_wire_read_header(const uint8_t *data, size_t length, LDTXWebWidgetWireHeader *header);
+
+/// Decodes the whole payload into caller-provided arrays sized from the header. String indices
+/// are checked against `stringCount`. Glyph lengths are not checked against the line text,
+/// which the caller holds.
+/// Returns 0 on success and -1 on malformed input or arrays that are too small.
+int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t stringCount, LDTXWebWidgetItem *items,
+                                size_t itemCapacity, LDTXWebWidgetGlyph *glyphs, size_t glyphCapacity,
+                                LDTXWebWidgetFrameEmbedding *frames, size_t frameCapacity);
+
+/// Moves a child frame's items into its parent's space: prepends the embedding's transform and
+/// content-box offset, multiplies opacity, clips to the content box, and offsets string and glyph
+/// indices by the bases at which the child's tables are appended to the parent's. Clips are
+/// axis-aligned: under a rotated or skewed embedding they become the bounding box.
+void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const LDTXWebWidgetFrameEmbedding *embedding,
+                                 uint32_t stringBase, uint32_t glyphBase);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
