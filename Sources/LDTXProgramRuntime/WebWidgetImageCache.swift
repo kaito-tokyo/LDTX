@@ -88,6 +88,12 @@ final class WebWidgetImageCache: @unchecked Sendable {
 
   var cachedByteCount: Int { lock.withLock { byteCount } }
 
+  /// The cached texture for `source`, or nil. Unlike `texture(for:)`, this neither starts a fetch
+  /// nor marks the texture as recently used.
+  func cachedTexture(for source: String) -> MTLTexture? {
+    lock.withLock { entries[source]?.texture }
+  }
+
   /// The cached texture for `source`, or nil. A source not yet seen starts loading.
   func texture(for source: String) -> MTLTexture? {
     let start: Bool = lock.withLock {
