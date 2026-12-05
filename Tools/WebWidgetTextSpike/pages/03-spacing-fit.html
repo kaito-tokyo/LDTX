@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- letter-spacing and the fit policy. data-spike-font makes the spike draw with another font than
+     WebKit used, to stand in for a web font that LDTX does not load. -->
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 16px; font-family: "Helvetica Neue"; font-size: 24px; color: #000; background: #fff; }
+  div { width: 560px; margin-bottom: 14px; }
+</style>
+<div id="ls2" style="letter-spacing: 2px">Letter spacing 2px label</div>
+<div id="ls6" style="letter-spacing: 6px; text-align: center">WIDE TRACKING</div>
+<div id="ls-neg" style="letter-spacing: -1px">Negative spacing -1px</div>
+<div id="fallback" style="font-family: Montserrat, sans-serif">Montserrat is not installed here</div>
+<div id="wider" data-spike-font="Menlo">Drawn wider than WebKit laid it out</div>
+<div id="much-wider" data-spike-font="Menlo" style="font-size: 30px">Far wider than WebKit: overflow</div>
+<div id="narrower" data-spike-font="Avenir Next Condensed" style="text-align: center">Drawn narrower than WebKit</div>

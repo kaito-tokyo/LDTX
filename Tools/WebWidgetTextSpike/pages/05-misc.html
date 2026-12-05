@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Font synthesis, text-overflow, inline images and mixed-direction text. -->
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 16px; font-family: "Helvetica Neue"; font-size: 26px; color: #000; background: #fff; }
+  div { width: 600px; margin-bottom: 16px; }
+  .ellipsis { width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  img { width: 28px; height: 28px; }
+</style>
+<div id="bold-real" style="font-weight: 700">Helvetica Neue real bold</div>
+<div id="bold-synth" style="font-family: Chalkduster; font-weight: 700">Chalkduster synthetic bold</div>
+<div id="regular" style="font-family: Chalkduster">Chalkduster regular</div>
+<div id="italic-synth" lang="ja" style="font-family: 'Hiragino Sans'; font-style: italic">ヒラギノ角ゴ synthetic italic</div>
+<div id="italic-real" style="font-style: italic">Helvetica Neue real italic</div>
+<div id="ellipsis" class="ellipsis">A very long username that overflows the label</div>
+<div id="ellipsis-center" class="ellipsis" style="text-align: center">Centered long goal title text here</div>
+<div id="emote-baseline">Chat <img data-color="#e33" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Crect width='28' height='28' fill='%23e33'/%3E%3C/svg%3E"> emote on baseline <img data-color="#3a3" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Crect width='28' height='28' fill='%233a3'/%3E%3C/svg%3E"> end</div>
+<div id="emote-middle">Middle <img style="vertical-align: middle; margin: 0 6px" data-color="#33e" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Crect width='28' height='28' fill='%2333e'/%3E%3C/svg%3E"> with margins and wrapping text after the emote so it breaks</div>
+<div id="bidi-he">Latest: שלום עולם joined</div>
+<div id="bidi-ar">Tip from مرحبا بالعالم of $5</div>
+<div id="rtl" dir="rtl" style="text-align: right">مرحبا، شكرا على الاشتراك</div>
