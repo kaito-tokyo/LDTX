@@ -26,6 +26,7 @@ public struct Ldtx_Workspace_V4_VideoComponentWrapper: NanopbMessage {
     case clock(Ldtx_Workspace_V4_ClockComponent)
     case testPattern(Ldtx_Workspace_V4_TestPatternComponent)
     case dynamicText(Ldtx_Workspace_V4_DynamicTextComponent)
+    case webWidget(Ldtx_Workspace_V4_WebWidgetComponent)
   }
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
@@ -73,6 +74,9 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper: NanopbConvertibleMessage {
     case 8:
       videoComponent = .dynamicText(
         try Ldtx_Workspace_V4_DynamicTextComponent(cMessage: cMessage.video_component.dynamic_text))
+    case 9:
+      videoComponent = .webWidget(
+        try Ldtx_Workspace_V4_WebWidgetComponent(cMessage: cMessage.video_component.web_widget))
     case 0: videoComponent = nil
     default: throw NanopbError.malformed
     }
@@ -104,6 +108,9 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper: NanopbConvertibleMessage {
     case .dynamicText(let value):
       message.video_component.dynamic_text = try value.makeCMessage()
       message.which_video_component = 8
+    case .webWidget(let value):
+      message.video_component.web_widget = try value.makeCMessage()
+      message.which_video_component = 9
     case nil: break
     }
   }
@@ -165,6 +172,74 @@ extension Ldtx_Workspace_V4_DynamicTextComponent: NanopbConvertibleMessage {
     }
     if let value = rtfdDocument {
       message.rtfd_document = try NanopbCodec.makeBytes(value)
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_WebWidgetComponent: NanopbMessage {
+  public init() {}
+
+  public var internalID: Int64?
+  public var displayName: String?
+  public var url: String?
+  public var viewportWidth: UInt32?
+  public var viewportHeight: UInt32?
+  public var frameRate: UInt32?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_WebWidgetComponent: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_WebWidgetComponent {
+    ldtx_workspace_v4_WebWidgetComponent()
+  }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_WebWidgetComponent_msg }
+
+  init(cMessage: ldtx_workspace_v4_WebWidgetComponent) throws {
+    self.init()
+    if cMessage.has_internal_id {
+      internalID = cMessage.internal_id
+    }
+    displayName = try NanopbCodec.optionalString(cMessage.display_name)
+    url = try NanopbCodec.optionalString(cMessage.url)
+    if cMessage.has_viewport_width {
+      viewportWidth = cMessage.viewport_width
+    }
+    if cMessage.has_viewport_height {
+      viewportHeight = cMessage.viewport_height
+    }
+    if cMessage.has_frame_rate {
+      frameRate = cMessage.frame_rate
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_WebWidgetComponent) throws {
+    if let value = internalID {
+      message.internal_id = value
+      message.has_internal_id = true
+    }
+    if let value = displayName {
+      message.display_name = try NanopbCodec.makeString(value)
+    }
+    if let value = url {
+      message.url = try NanopbCodec.makeString(value)
+    }
+    if let value = viewportWidth {
+      message.viewport_width = value
+      message.has_viewport_width = true
+    }
+    if let value = viewportHeight {
+      message.viewport_height = value
+      message.has_viewport_height = true
+    }
+    if let value = frameRate {
+      message.frame_rate = value
+      message.has_frame_rate = true
     }
   }
 }

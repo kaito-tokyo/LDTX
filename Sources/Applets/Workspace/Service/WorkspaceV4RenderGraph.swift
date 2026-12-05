@@ -227,6 +227,10 @@ public struct WorkspaceV4RenderGraph: Sendable {
           }
           return (id, .clock(overlay))
         case .testPattern(let pattern): return (id, .testPattern)
+        case .webWidget:
+          // Web Widget rendering is not implemented yet. A fully transparent fill keeps the
+          // layer in the composite, so layer membership stays intact, and draws nothing.
+          return (id, .fillSolidColor(FillSolidColorComponent(red: 0, green: 0, blue: 0, alpha: 0)))
         }
       })
   }

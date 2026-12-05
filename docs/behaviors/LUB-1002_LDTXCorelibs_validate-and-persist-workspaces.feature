@@ -41,3 +41,21 @@ Feature: LDTXCorelibs validate and persist workspaces
     Given a model chosen for an ID
     When it is staged into a model cache and the chosen file later changes or disappears
     Then the first copy for that ID is reused unchanged
+
+  @LUB-1002.7 @Unit
+  Scenario Outline: Validate Web Widget pages
+    Given a Web Widget with URL <url>, viewport <width> x <height> and frame rate <frame_rate>
+    When the Workspace is validated
+    Then validation reports <result>
+
+    Examples:
+      | url                        | width  | height | frame_rate | result                    |
+      | https://example.com/widget | 1920   | 1080   | absent     | no issue                  |
+      | http://example.com         | 1      | 1      | 60         | no issue                  |
+      | ftp://example.com/widget   | 1920   | 1080   | 30         | invalidWebWidgetURL       |
+      | /widget.html               | 1920   | 1080   | 30         | invalidWebWidgetURL       |
+      | https://example.com/widget | 0      | 1080   | 30         | invalidWebWidgetGeometry  |
+      | https://example.com/widget | 4097   | 1080   | 30         | invalidWebWidgetGeometry  |
+      | https://example.com/widget | 4096   | 4096   | 30         | invalidWebWidgetGeometry  |
+      | https://example.com/widget | 1920   | 1080   | 0          | invalidWebWidgetFrameRate |
+      | https://example.com/widget | 1920   | 1080   | 61         | invalidWebWidgetFrameRate |

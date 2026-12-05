@@ -235,6 +235,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       .with { $0.videoComponent = .clock(.with { $0.internalID = 1 }) },
       .with { $0.videoComponent = .solidColorFill(.with { $0.internalID = 1 }) },
       .with { $0.videoComponent = .testPattern(.with { $0.internalID = 1 }) },
+      .with { $0.videoComponent = .webWidget(.with { $0.internalID = 1 }) },
     ]
     for component in unsupported {
       bundle.definition.videoComponents = [component]
@@ -337,6 +338,132 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidRational
       })
+  }
+
+  private func webWidgetIssues(
+    _ edit: (inout Ldtx_Workspace_V4_WebWidgetComponent) -> Void
+  ) -> [WorkspaceV4ValidationIssue] {
+    var widget = Ldtx_Workspace_V4_WebWidgetComponent.with {
+      $0.internalID = 7
+      $0.displayName = "Widget"
+      $0.url = "https://example.com/widget"
+      $0.viewportWidth = 1920
+      $0.viewportHeight = 1080
+    }
+    edit(&widget)
+    let bundle = WorkspaceV4Bundle(
+      definition: .with {
+        $0.videoComponents = [.with { $0.videoComponent = .webWidget(widget) }]
+      }, preferences: .init())
+    return WorkspaceBundleValidatorV4.validationIssues(in: bundle)
+  }
+
+  @Test("LUB-1002: Web Widget round trips with explicit presence")
+  func webWidgetRoundTripsWithExplicitPresence() throws {
+    let wrapper = Ldtx_Workspace_V4_VideoComponentWrapper.with {
+      $0.videoComponent = .webWidget(
+        .with {
+          $0.internalID = 7
+          $0.displayName = "Widget"
+          $0.url = "https://example.com/widget?id=1"
+          $0.viewportWidth = 800
+          $0.viewportHeight = 600
+        })
+    }
+    let decoded = try Ldtx_Workspace_V4_VideoComponentWrapper(
+      serializedBytes: wrapper.serializedData())
+    #expect(decoded == wrapper)
+    guard case .webWidget(let widget) = decoded.videoComponent else {
+      Issue.record("Expected web widget")
+      return
+    }
+    #expect(widget.frameRate == nil)
+    #expect(decoded.internalID == 7)
+    #expect(decoded.displayName == "Widget")
+    #expect(!decoded.canBeVisionInput)
+    #expect(decoded.renderingSize == nil)
+  }
+
+  @Test(
+    "LUB-1002: Web Widget URLs must be absolute https or http URLs with a host",
+    arguments: [
+      ("https://example.com/widget", true),
+      ("http://example.com", true),
+      ("HTTPS://EXAMPLE.COM/a", true),
+      ("http://127.0.0.1:8080/overlay.html", true),
+      (nil, false),
+      ("", false),
+      ("ftp://example.com/widget", false),
+      ("file:///Users/example/widget.html", false),
+      ("/widget.html", false),
+      ("example.com/widget", false),
+      ("https://", false),
+      ("javascript:alert(1)", false),
+    ] as [(String?, Bool)])
+  func webWidgetURLsMustBeAbsoluteHttpsOrHttpURLsWithAHost(url: String?, valid: Bool) {
+    let issues = webWidgetIssues { $0.url = url }
+    #expect(
+      issues.contains {
+        $0.error == .invalidWebWidgetURL
+          && $0.path == "definition.video_components[0].web_widget.url" && $0.entityID == 7
+      } == !valid)
+  }
+
+  @Test(
+    "LUB-1002: Web Widget viewport stays within 1...4096 and the pixel budget",
+    arguments: [
+      (1920, 1080, true),
+      (1, 1, true),
+      (4096, 2048, true),
+      (4096, 1, true),
+      (1, 4096, true),
+      (nil, 1080, false),
+      (1920, nil, false),
+      (0, 1080, false),
+      (1920, 0, false),
+      (4097, 1080, false),
+      (1920, 4097, false),
+      (4096, 2049, false),
+      (4096, 4096, false),
+    ] as [(UInt32?, UInt32?, Bool)])
+  func webWidgetViewportStaysWithinRangeAndThePixelBudget(
+    width: UInt32?, height: UInt32?, valid: Bool
+  ) {
+    let issues = webWidgetIssues {
+      $0.viewportWidth = width
+      $0.viewportHeight = height
+    }
+    #expect(issues.contains { $0.error == .invalidWebWidgetGeometry } == !valid)
+    #expect(issues.allSatisfy { $0.error == .invalidWebWidgetGeometry })
+  }
+
+  @Test("LUB-1002: Web Widget geometry issues name the offending field")
+  func webWidgetGeometryIssuesNameTheOffendingField() {
+    let path = "definition.video_components[0].web_widget"
+    #expect(
+      webWidgetIssues { $0.viewportWidth = 0 }.map(\.path) == [path + ".viewport_width"])
+    #expect(
+      webWidgetIssues { $0.viewportHeight = nil }.map(\.path) == [path + ".viewport_height"])
+    #expect(
+      webWidgetIssues {
+        $0.viewportWidth = 4096
+        $0.viewportHeight = 4096
+      }.map(\.path) == [path])
+  }
+
+  @Test(
+    "LUB-1002: Web Widget frame rate is absent or within 1...60",
+    arguments: [
+      (nil, true), (1, true), (30, true), (60, true), (0, false), (61, false),
+    ] as [(UInt32?, Bool)])
+  func webWidgetFrameRateIsAbsentOrWithinRange(frameRate: UInt32?, valid: Bool) {
+    let issues = webWidgetIssues { $0.frameRate = frameRate }
+    #expect(
+      issues.contains {
+        $0.error == .invalidWebWidgetFrameRate
+          && $0.path == "definition.video_components[0].web_widget.frame_rate"
+      } == !valid)
+    #expect(issues.isEmpty == valid)
   }
 
   @Test("LUB-1002: Channel gains use the supported decibel range")

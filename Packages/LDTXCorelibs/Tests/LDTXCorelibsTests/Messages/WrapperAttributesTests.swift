@@ -20,6 +20,7 @@ struct WrapperAttributesUnitTestSuite {
       .solidColorFill(.init()), .linearGradientFill(.init()),
       .radialGradientFill(.init()), .conicGradientFill(.init()),
       .vfxSource(.init()), .clock(.init()), .testPattern(.init()), .dynamicText(.init()),
+      .webWidget(.init()),
       .solidColorFill(
         .with {
           $0.internalID = 0
@@ -60,6 +61,11 @@ struct WrapperAttributesUnitTestSuite {
           $0.internalID = 0
           $0.displayName = ""
         }),
+      .webWidget(
+        .with {
+          $0.internalID = 0
+          $0.displayName = ""
+        }),
     ]
     let empty = Ldtx_Workspace_V4_VideoComponentWrapper()
     #expect(empty.internalID == nil)
@@ -67,8 +73,8 @@ struct WrapperAttributesUnitTestSuite {
     for (index, value) in definitions.enumerated() {
       var wrapper = empty
       wrapper.videoComponent = value
-      #expect(wrapper.internalID == (index < 8 ? nil : 0))
-      #expect(wrapper.displayName == (index < 8 ? nil : ""))
+      #expect(wrapper.internalID == (index < 9 ? nil : 0))
+      #expect(wrapper.displayName == (index < 9 ? nil : ""))
       #expect(
         try Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData())
           == wrapper)
