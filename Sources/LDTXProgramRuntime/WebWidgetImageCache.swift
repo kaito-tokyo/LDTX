@@ -46,8 +46,10 @@ final class WebWidgetImageCache: @unchecked Sendable {
 
   private let device: MTLDevice
   private let limits: Limits
-  private let session: URLSession
+  private let session: SessionOwner
   private let lock = NSLock()
+  /// Downloads in progress, cancelled when the cache goes away.
+  private var downloads: [String: Task<Void, Never>] = [:]
   private var entries: [String: Entry] = [:]
   /// URLs from least to most recently used.
   private var order: [String] = []
@@ -68,11 +70,20 @@ final class WebWidgetImageCache: @unchecked Sendable {
     configuration.urlCache = nil
     configuration.timeoutIntervalForRequest = 30
     configuration.timeoutIntervalForResource = 60
-    session = URLSession(configuration: configuration)
+    session = SessionOwner(URLSession(configuration: configuration))
   }
 
   deinit {
-    session.invalidateAndCancel()
+    for download in downloads.values { download.cancel() }
+  }
+
+  /// Invalidates the session once nothing can start a task on it anymore. Downloads keep their
+  /// owner alive, so a download that starts after the cache is gone still finds a valid session:
+  /// starting a task on an invalidated session raises an Objective-C exception, which aborts.
+  private final class SessionOwner: Sendable {
+    let session: URLSession
+    init(_ session: URLSession) { self.session = session }
+    deinit { session.invalidateAndCancel() }
   }
 
   var cachedByteCount: Int { lock.withLock { byteCount } }
@@ -108,15 +119,16 @@ final class WebWidgetImageCache: @unchecked Sendable {
       return
     }
     let maximum = limits.maximumByteCount
-    let session = session
-    Task.detached { [weak self] in
+    let owner = session
+    let download = Task.detached { [weak self] in
       let result: Result<Data, Failure>
       do {
-        result = try await Self.download(url, session: session, maximumByteCount: maximum)
+        result = try await Self.download(url, session: owner.session, maximumByteCount: maximum)
       } catch {
         result = .failure(.undecodable)
       }
       guard let self else { return }
+      self.lock.withLock { _ = self.downloads.removeValue(forKey: source) }
       switch result {
       case .success(let data):
         self.decodeQueue.async { self.finish(source, self.decode(data)) }
@@ -124,6 +136,7 @@ final class WebWidgetImageCache: @unchecked Sendable {
         self.finish(source, .failure(failure))
       }
     }
+    lock.withLock { downloads[source] = download }
   }
 
   /// Downloads `url`, stopping as soon as the body exceeds `maximumByteCount`.
