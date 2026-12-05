@@ -204,34 +204,110 @@ final class WebWidgetTextRasterizer {
     return font
   }
 
-  /// Resolves a CSS `font-family` list: the first installed family wins, generic families map
-  /// to system fonts, and the system font is the last resort. CoreText falls back per character
-  /// for glyphs the chosen font lacks.
+  /// Resolves a CSS `font-family` list as WebKit does (docs/web-widget-text.md, Fonts): the
+  /// first installed family wins and its face is chosen by CSS font matching; generic families
+  /// map to WebKit's default families; when nothing matches, the standard family (Times) is
+  /// used. CoreText falls back per character for glyphs the chosen font lacks.
   static func resolveFont(family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont {
-    var traits: [CFString: Any] = [kCTFontWeightTrait: cssWeight(weight)]
-    if italic { traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
+    let weight = weight == 0 ? 400 : weight
     for name in families(family) {
-      let base: CTFontDescriptor
-      if let generic = genericFont(name, size: size) {
-        base = CTFontCopyFontDescriptor(generic)
-      } else {
-        let requested = CTFontDescriptorCreateWithAttributes(
-          [kCTFontFamilyNameAttribute: name] as CFDictionary)
-        guard
-          let matched = CTFontDescriptorCreateMatchingFontDescriptor(requested, nil),
-          let matchedFamily = CTFontDescriptorCopyAttribute(matched, kCTFontFamilyNameAttribute)
-            as? String,
-          matchedFamily.caseInsensitiveCompare(name) == .orderedSame
-        else { continue }
-        base = matched
+      if let font = genericFont(name, size: size, weight: weight, italic: italic) {
+        return font
       }
-      return styled(base, traits: traits, size: size)
+      if let font = installedFont(name, size: size, weight: weight, italic: italic) {
+        return font
+      }
     }
-    return styled(
-      CTFontCopyFontDescriptor(genericFont("sans-serif", size: size)!), traits: traits,
-      size: size)
+    return installedFont(standardFamily, size: size, weight: weight, italic: italic)
+      ?? CTFontCreateWithName(standardFamily as CFString, size, nil)
   }
 
+  /// WebKit's standard font family on macOS, used when no family in the list is installed.
+  static let standardFamily = "Times"
+
+  /// The face of the installed family `name` that CSS font matching picks, or nil when no
+  /// family of that name is installed. With the family name as a mandatory attribute, CoreText
+  /// returns only that family's faces and matches the name case-insensitively and by any
+  /// localized name, whatever the user's language.
+  private static func installedFont(
+    _ name: String, size: CGFloat, weight: UInt16, italic: Bool
+  ) -> CTFont? {
+    let requested = CTFontDescriptorCreateWithAttributes(
+      [kCTFontFamilyNameAttribute: name] as CFDictionary)
+    let mandatory = Set([kCTFontFamilyNameAttribute as String]) as NSSet as CFSet
+    guard
+      let members = CTFontDescriptorCreateMatchingFontDescriptors(requested, mandatory)
+        as? [CTFontDescriptor],
+      let face = matchFace(
+        members.map(Face.init(descriptor:)), weight: Double(weight), italic: italic)
+    else { return nil }
+    return CTFontCreateWithFontDescriptor(face.descriptor, size, nil)
+  }
+
+  /// A face of an installed family with the values CSS font matching compares.
+  struct Face {
+    var descriptor: CTFontDescriptor
+    /// The CSS weight (1–1000).
+    var weight: Double
+    /// The OS/2 width class (1–9, 5 is normal).
+    var width: Int
+    var italic: Bool
+
+    /// Reads the face's CSS weight and width from its OS/2 `usWeightClass` and `usWidthClass`,
+    /// which give the same choices as the private `kCTFontCSSWeightAttribute` WebKit reads. Without
+    /// an OS/2 table the weight comes from `kCTFontWeightTrait` through WebKit's keyframes.
+    init(descriptor: CTFontDescriptor) {
+      let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+      let traits = CTFontCopyTraits(font) as NSDictionary
+      self.descriptor = descriptor
+      weight = WebWidgetTextRasterizer.normalizeCTWeight(
+        traits[kCTFontWeightTrait as String] as? Double ?? 0)
+      width = 5
+      italic = CTFontGetSymbolicTraits(font).contains(.traitItalic)
+      if let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableOS2), []) as Data?,
+        table.count >= 8
+      {
+        let bytes = [UInt8](table.prefix(8))
+        let weightClass = Int(bytes[4]) << 8 | Int(bytes[5])
+        let widthClass = Int(bytes[6]) << 8 | Int(bytes[7])
+        if (1...1000).contains(weightClass) { weight = Double(weightClass) }
+        if (1...9).contains(widthClass) { width = widthClass }
+      }
+    }
+
+    init(descriptor: CTFontDescriptor, weight: Double, width: Int, italic: Bool) {
+      self.descriptor = descriptor
+      self.weight = weight
+      self.width = width
+      self.italic = italic
+    }
+  }
+
+  /// The CSS Fonts 4 font matching algorithm (§5.2, step 4) for `font-stretch: normal`: width,
+  /// then style, then weight.
+  static func matchFace(_ faces: [Face], weight desired: Double, italic: Bool) -> Face? {
+    guard !faces.isEmpty else { return nil }
+    // Width: normal if present, else the nearest narrower, else the nearest wider.
+    let widths = Set(faces.map(\.width))
+    let width =
+      widths.contains(5)
+      ? 5 : (widths.filter { $0 < 5 }.max() ?? widths.filter { $0 > 5 }.min() ?? 5)
+    var candidates = faces.filter { $0.width == width }
+    // Style: the requested style if any face has it, otherwise the other.
+    let styled = candidates.filter { $0.italic == italic }
+    if !styled.isEmpty { candidates = styled }
+    // Weight.
+    let lighter = candidates.filter { $0.weight < desired }.max { $0.weight < $1.weight }
+    let heavier = candidates.filter { $0.weight > desired }.min { $0.weight < $1.weight }
+    if let exact = candidates.first(where: { $0.weight == desired }) { return exact }
+    if desired >= 400 && desired <= 500 {
+      if let face = heavier, face.weight <= 500 { return face }
+      return lighter ?? heavier
+    }
+    return desired < 400 ? (lighter ?? heavier) : (heavier ?? lighter)
+  }
+
+  /// The system font styled by its weight and italic traits.
   private static func styled(
     _ descriptor: CTFontDescriptor, traits: [CFString: Any], size: CGFloat
   ) -> CTFont {
@@ -241,6 +317,20 @@ final class WebWidgetTextRasterizer {
     let styled = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
     let matched = CTFontDescriptorCreateMatchingFontDescriptor(styled, nil) ?? descriptor
     return CTFontCreateWithFontDescriptor(matched, size, nil)
+  }
+
+  /// WebKit's `normalizeCTWeight`: maps a CoreText weight trait to a CSS weight by keyframes
+  /// taken from San Francisco's named weights.
+  static func normalizeCTWeight(_ value: Double) -> Double {
+    let keyframes: [(ct: Double, css: Double)] = [
+      (-0.8, 30), (-0.4, 274), (0, 400), (0.23, 510), (0.3, 590), (0.4, 700), (0.56, 860),
+      (0.62, 1000),
+    ]
+    guard value > keyframes[0].ct else { return keyframes[0].css }
+    for (before, after) in zip(keyframes, keyframes.dropFirst()) where value <= after.ct {
+      return before.css + (value - before.ct) / (after.ct - before.ct) * (after.css - before.css)
+    }
+    return keyframes[keyframes.count - 1].css
   }
 
   /// The names in a CSS `font-family` list, without quotes.
@@ -256,18 +346,37 @@ final class WebWidgetTextRasterizer {
     }
   }
 
-  private static func genericFont(_ name: String, size: CGFloat) -> CTFont? {
+  /// Generic families. `system-ui` and `ui-*` use the system font, which is one variable family
+  /// styled through its weight trait. The others map to WebKit's default families on macOS
+  /// (`UnifiedWebPreferences.yaml`) and are matched like any installed family.
+  private static func genericFont(
+    _ name: String, size: CGFloat, weight: UInt16, italic: Bool
+  ) -> CTFont? {
+    let systemFont: CTFontUIFontType
     switch name.lowercased() {
-    case "sans-serif", "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif",
-      "ui-rounded", "fantasy", "emoji":
-      CTFontCreateUIFontForLanguage(.system, size, nil)
-    case "serif", "ui-serif", "cursive":
-      CTFontCreateWithName("Times New Roman" as CFString, size, nil)
-    case "monospace", "ui-monospace":
-      CTFontCreateUIFontForLanguage(.userFixedPitch, size, nil)
+    case "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded":
+      systemFont = .system
+    case "ui-monospace":
+      systemFont = .userFixedPitch
+    case "sans-serif":
+      return installedFont("Helvetica", size: size, weight: weight, italic: italic)
+    case "serif", "ui-serif":
+      return installedFont("Times", size: size, weight: weight, italic: italic)
+    case "monospace":
+      return installedFont("Courier", size: size, weight: weight, italic: italic)
+    case "cursive":
+      return installedFont("Apple Chancery", size: size, weight: weight, italic: italic)
+    case "fantasy":
+      return installedFont("Papyrus", size: size, weight: weight, italic: italic)
+    case "emoji":
+      return installedFont("Apple Color Emoji", size: size, weight: weight, italic: italic)
     default:
-      nil
+      return nil
     }
+    guard let base = CTFontCreateUIFontForLanguage(systemFont, size, nil) else { return nil }
+    var traits: [CFString: Any] = [kCTFontWeightTrait: cssWeight(weight)]
+    if italic { traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
+    return styled(CTFontCopyFontDescriptor(base), traits: traits, size: size)
   }
 
   /// Maps a CSS weight (100–900) to a CoreText weight trait (-1–1).

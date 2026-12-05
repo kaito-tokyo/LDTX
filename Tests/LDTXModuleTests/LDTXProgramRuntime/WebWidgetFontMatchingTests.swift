@@ -1,0 +1,112 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import CoreText
+@testable import LDTXProgramRuntime
+import Testing
+
+/// The CSS Fonts 4 face matching that Web Widget text uses, on made-up faces.
+@Suite(.tags(.easy))
+struct WebWidgetFontMatchingUnitTestSuite {
+  private typealias Face = WebWidgetTextRasterizer.Face
+
+  private static var descriptor: CTFontDescriptor {
+    CTFontDescriptorCreateWithNameAndSize("Helvetica" as CFString, 12)
+  }
+
+  private static func faces(_ weights: [Double], width: Int = 5, italic: Bool = false) -> [Face] {
+    weights.map { Face(descriptor: descriptor, weight: $0, width: width, italic: italic) }
+  }
+
+  private static func weight(_ faces: [Face], _ desired: Double, italic: Bool = false) -> Double? {
+    WebWidgetTextRasterizer.matchFace(faces, weight: desired, italic: italic)?.weight
+  }
+
+  @Test("LUB-1072: Web Widget face matching follows the CSS weight order")
+  func weightOrder() {
+    // 400 to 500: heavier up to 500, then lighter, then heavier above 500.
+    #expect(Self.weight(Self.faces([300, 400, 700]), 400) == 400)
+    #expect(Self.weight(Self.faces([300, 500, 700]), 400) == 500)
+    #expect(Self.weight(Self.faces([300, 600]), 400) == 300)
+    #expect(Self.weight(Self.faces([600, 700]), 450) == 600)
+    // Below 400: lighter first, then heavier.
+    #expect(Self.weight(Self.faces([200, 400]), 300) == 200)
+    #expect(Self.weight(Self.faces([400, 500]), 300) == 400)
+    // Above 500: heavier first, then lighter.
+    #expect(Self.weight(Self.faces([400, 700, 900]), 600) == 700)
+    #expect(Self.weight(Self.faces([400, 500]), 600) == 500)
+    #expect(Self.weight([], 400) == nil)
+  }
+
+  @Test("LUB-1072: Web Widget face matching prefers normal width, then the requested style")
+  func widthThenStyle() {
+    let faces =
+      Self.faces([400], width: 3) + Self.faces([700], width: 5)
+      + Self.faces([400], width: 5, italic: true)
+    // Normal width wins over a closer weight in another width.
+    #expect(Self.weight(faces, 400) == 700)
+    #expect(Self.weight(faces, 400, italic: true) == 400)
+    // Without normal width, the nearest narrower width is used.
+    let narrowAndWide = Self.faces([400], width: 4) + Self.faces([700], width: 6)
+    #expect(Self.weight(narrowAndWide, 700) == 400)
+  }
+
+  @Test("LUB-1072: Web Widget maps CoreText weight traits to CSS weights by WebKit's keyframes")
+  func coreTextWeights() {
+    #expect(WebWidgetTextRasterizer.normalizeCTWeight(0) == 400)
+    #expect(WebWidgetTextRasterizer.normalizeCTWeight(0.4) == 700)
+    #expect(WebWidgetTextRasterizer.normalizeCTWeight(-1) == 30)
+    #expect(WebWidgetTextRasterizer.normalizeCTWeight(1) == 1000)
+    #expect(abs(WebWidgetTextRasterizer.normalizeCTWeight(0.115) - 455) < 1e-9)
+  }
+}
+
+/// Font resolution against the fonts installed with macOS, compared with WebKit's choices.
+@Suite(.tags(.medium))
+struct WebWidgetFontResolutionIntegrationTestSuite {
+  private static func resolve(_ family: String, weight: UInt16 = 400, italic: Bool = false)
+    -> CTFont
+  {
+    WebWidgetTextRasterizer.resolveFont(family: family, size: 24, weight: weight, italic: italic)
+  }
+
+  private static func postScriptName(_ font: CTFont) -> String {
+    CTFontCopyPostScriptName(font) as String
+  }
+
+  private static func familyName(_ font: CTFont) -> String {
+    CTFontCopyFamilyName(font) as String
+  }
+
+  @Test("LUB-1072: Web Widget picks faces by OS/2 weight class as WebKit does")
+  func facesByWeightClass() {
+    // Hiragino Sans W3 has weight trait 0 but usWeightClass 300, so CSS 400 is W4.
+    #expect(Self.postScriptName(Self.resolve("'Hiragino Sans'")) == "HiraginoSans-W4")
+    #expect(Self.postScriptName(Self.resolve("'Hiragino Sans'", weight: 300)) == "HiraginoSans-W3")
+    #expect(
+      Self.postScriptName(Self.resolve("\"Helvetica Neue\"", weight: 600)) == "HelveticaNeue-Bold")
+    #expect(
+      Self.postScriptName(Self.resolve("Helvetica Neue", weight: 500)) == "HelveticaNeue-Medium")
+    #expect(
+      Self.postScriptName(Self.resolve("Helvetica Neue", italic: true)) == "HelveticaNeue-Italic")
+  }
+
+  @Test("LUB-1072: Web Widget generic families follow WebKit's defaults")
+  func genericFamilies() {
+    #expect(Self.familyName(Self.resolve("sans-serif")) == "Helvetica")
+    #expect(Self.familyName(Self.resolve("serif")) == "Times")
+    #expect(Self.familyName(Self.resolve("monospace")) == "Courier")
+    #expect(Self.familyName(Self.resolve("system-ui")).hasPrefix("."))
+    #expect(Self.familyName(Self.resolve("\"No Such Family\", sans-serif")) == "Helvetica")
+    // With no installed family and no generic family, the standard family is used.
+    #expect(Self.familyName(Self.resolve("\"No Such Family\"")) == "Times")
+    #expect(Self.familyName(Self.resolve("")) == "Times")
+  }
+
+  @Test("LUB-1072: Web Widget family names match case-insensitively and by localized name")
+  func familyNames() {
+    #expect(Self.familyName(Self.resolve("helvetica neue")) == "Helvetica Neue")
+    #expect(Self.familyName(Self.resolve("ヒラギノ角ゴシック")) == "Hiragino Sans")
+  }
+}
