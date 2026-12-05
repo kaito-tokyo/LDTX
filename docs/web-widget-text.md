@@ -128,6 +128,8 @@ is installed, WebKit's standard family, Times, is used.
     WebKit in macOS does, so LDTX follows the measured layout.
   - Oblique is synthesized when italic or oblique is asked for and the face lacks the italic
     trait: a 14° skew in the text matrix, with unchanged advances.
+  - Both are decided per glyph run when drawing, so fallback faces are synthesized on their own
+    traits. The system font, its fallbacks and color emoji faces are never synthesized.
 - OpenType features from `font-variant-*`, `font-kerning` and `font-feature-settings` are merged
   in the CSS precedence order into one de-duplicated list, last value winning, and passed through
   `kCTFontFeatureSettingsAttribute`.

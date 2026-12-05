@@ -164,6 +164,7 @@ final class WebWidgetTextRasterizer {
     let baselineFromTop = padding + (item.h - (ascent + descent)) / 2 + ascent
     let baseline = CGFloat((rect.w - baselineFromTop) * scale)
 
+    let synthesis = Synthesis(primaryFont: font, weight: key.fontWeight, italic: key.italic)
     let units = Array(key.text.utf16)
     var offset = 0
     var drawn = false
@@ -176,8 +177,8 @@ final class WebWidgetTextRasterizer {
       let line = CTLineCreateWithAttributedString(
         NSAttributedString(string: cluster, attributes: attributes))
       let x = (Float(key.offsets[index]) / 64 + padding) * scale
-      context.textPosition = CGPoint(x: CGFloat(x), y: baseline)
-      CTLineDraw(line, context)
+      Self.draw(
+        line, in: context, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
       drawn = true
     }
     guard drawn, let data = context.data else { return nil }
@@ -202,6 +203,63 @@ final class WebWidgetTextRasterizer {
     if fonts.count > 256 { fonts.removeAll() }
     fonts[key] = font
     return font
+  }
+
+  /// Which faces WebKit synthesizes for a text run (`computeNecessarySynthesis`): bold when the
+  /// weight is 600 or more and a run's font lacks the bold trait, oblique when italic is asked
+  /// for and the font lacks the italic trait. The system font and its fallbacks, and Apple Color
+  /// Emoji, are never synthesized.
+  struct Synthesis {
+    var weight: UInt16
+    var italic: Bool
+    var enabled: Bool
+
+    init(primaryFont: CTFont, weight: UInt16, italic: Bool) {
+      self.weight = weight == 0 ? 400 : weight
+      self.italic = italic
+      enabled = !(CTFontCopyFamilyName(primaryFont) as String).hasPrefix(".")
+    }
+
+    func bold(_ font: CTFont) -> Bool {
+      enabled && weight >= 600 && !Self.isColorEmoji(font)
+        && !CTFontGetSymbolicTraits(font).contains(.traitBold)
+    }
+
+    func oblique(_ font: CTFont) -> Bool {
+      enabled && italic && !Self.isColorEmoji(font)
+        && !CTFontGetSymbolicTraits(font).contains(.traitItalic)
+    }
+
+    private static func isColorEmoji(_ font: CTFont) -> Bool {
+      CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs)
+    }
+  }
+
+  /// WebKit's synthetic oblique angle (`FontCascade::syntheticObliqueAngle`), as a skew.
+  static let syntheticObliqueSkew = CGFloat(tan(14 * Double.pi / 180))
+
+  /// Draws `line` with its baseline origin at `origin`, synthesizing bold and oblique per glyph
+  /// run as WebKit does (`FontCascadeCoreText.cpp`): an oblique run is skewed by the text matrix,
+  /// and a bold run is drawn a second time font size / 36 to the right. Advances are unchanged;
+  /// cluster positions come from WebKit.
+  static func draw(
+    _ line: CTLine, in context: CGContext, at origin: CGPoint, synthesis: Synthesis
+  ) {
+    for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+      let attributes = CTRunGetAttributes(run) as NSDictionary
+      guard let value = attributes[kCTFontAttributeName as String] else { continue }
+      let font = value as! CTFont
+      context.textMatrix =
+        synthesis.oblique(font)
+        ? CGAffineTransform(a: 1, b: 0, c: syntheticObliqueSkew, d: 1, tx: 0, ty: 0) : .identity
+      context.textPosition = origin
+      CTRunDraw(run, context, CFRange(location: 0, length: 0))
+      if synthesis.bold(font) {
+        context.textPosition = CGPoint(x: origin.x + CTFontGetSize(font) / 36, y: origin.y)
+        CTRunDraw(run, context, CFRange(location: 0, length: 0))
+      }
+    }
+    context.textMatrix = .identity
   }
 
   /// Resolves a CSS `font-family` list as WebKit does (docs/web-widget-text.md, Fonts): the
