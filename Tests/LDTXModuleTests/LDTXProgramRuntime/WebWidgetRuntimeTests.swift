@@ -38,8 +38,27 @@ private final class FakePageSession: WebWidgetPageSession {
   func setViewportSize(_ size: CGSize) { viewports.append(size) }
 }
 
+/// Virtual time for runtimes under test. Sleeping moves the clock forward by exactly the requested
+/// duration, so pacing and backoff do not depend on how fast the main actor runs. Each sleep still
+/// suspends briefly in real time, so a runtime never monopolizes the main actor.
 @MainActor
-@Suite(.tags(.hard))
+private final class VirtualClock {
+  var now: Duration = .zero
+  var sleeps: [Duration] = []
+
+  var runtimeClock: WebWidgetRuntimeClock {
+    WebWidgetRuntimeClock(
+      now: { self.now },
+      sleep: { duration in
+        self.sleeps.append(duration)
+        self.now += duration
+        try await Task.sleep(for: .milliseconds(1))
+      })
+  }
+}
+
+@MainActor
+@Suite(.tags(.hard), .timeLimit(.minutes(1)))
 struct WebWidgetRuntimeIntegrationTestSuite {
   private static func component(
     url: String = "https://example.com/a", width: Int = 32, height: Int = 32, frameRate: Int = 60
@@ -49,11 +68,9 @@ struct WebWidgetRuntimeIntegrationTestSuite {
       destinationWidth: 0.5, destinationHeight: 0.5)
   }
 
-  private func makePool(
-    sleep: @escaping @MainActor (Duration) async throws -> Void = {
-      try await Task.sleep(for: $0)
-    }
-  ) throws -> (WebWidgetSessionPool, SessionBox) {
+  private func makePool(clock: VirtualClock = VirtualClock()) throws -> (
+    WebWidgetSessionPool, SessionBox
+  ) {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let box = SessionBox()
     let pool = WebWidgetSessionPool(board: WebWidgetPublicationBoard()) { name, component, board in
@@ -61,7 +78,8 @@ struct WebWidgetRuntimeIntegrationTestSuite {
       box.sessions[name] = session
       return WebWidgetOverlayRuntime(
         name: name, component: component, board: board,
-        worker: try WebWidgetRenderWorker(device: device), session: session, sleep: sleep)
+        worker: try WebWidgetRenderWorker(device: device), session: session,
+        clock: clock.runtimeClock)
     }
     return (pool, box)
   }
@@ -70,15 +88,13 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     fileprivate var sessions: [String: FakePageSession] = [:]
   }
 
-  private func waitUntil(
-    timeout: Duration = .seconds(3), _ condition: () -> Bool,
-    sourceLocation: SourceLocation = #_sourceLocation
-  ) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !condition(), ContinuousClock.now < deadline {
+  /// Waits for `condition` however long the main actor takes to get there. Runtimes here run on
+  /// virtual time, so the condition is reached after the same steps under any load; the suite's
+  /// time limit only catches a runtime that stops making progress.
+  private func waitUntil(_ condition: () -> Bool) async throws {
+    while !condition() {
       try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(condition(), sourceLocation: sourceLocation)
   }
 
   @Test("LUB-1072: A hidden Web Widget only advances page time")
@@ -90,7 +106,8 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     try await waitUntil { session.advanceTimes.count >= 3 }
     #expect(session.renderTimes.isEmpty)
     #expect(session.loads == [URL(string: "https://example.com/a")!])
-    // Page time never goes back.
+    // Page time follows the clock one frame at a time and never goes back.
+    #expect(Array(session.advanceTimes.prefix(3)) == [0, 1_000.0 / 60, 2_000.0 / 60])
     #expect(session.advanceTimes == session.advanceTimes.sorted())
   }
 
@@ -133,7 +150,8 @@ struct WebWidgetRuntimeIntegrationTestSuite {
 
   @Test("LUB-1072: Web Widget runtimes follow the saved components")
   func runtimesFollowSavedComponents() async throws {
-    let (pool, box) = try makePool()
+    let clock = VirtualClock()
+    let (pool, box) = try makePool(clock: clock)
     defer { pool.retireAll() }
     pool.synchronize(["v4-1": Self.component(), "v4-2": Self.component()])
     #expect(pool.runtimeNames == ["v4-1", "v4-2"])
@@ -150,7 +168,8 @@ struct WebWidgetRuntimeIntegrationTestSuite {
       "v4-1": Self.component(width: 64, height: 48, frameRate: 10), "v4-2": Self.component(),
     ])
     #expect(pool.runtime(named: "v4-1")?.component.frameRate == 10)
-    try await Task.sleep(for: .milliseconds(50))
+    let changed = clock.now
+    try await waitUntil { clock.now >= changed + .seconds(1) }
     #expect(first.loads.count == 1)
     // A URL change reloads.
     pool.synchronize([
@@ -174,11 +193,8 @@ struct WebWidgetRuntimeIntegrationTestSuite {
 
   @Test("LUB-1072: Web Widget load failures back off and timeouts reload the page")
   func failuresBackOffAndTimeoutsReload() async throws {
-    let delays = DelayLog()
-    let (pool, box) = try makePool(sleep: { duration in
-      delays.values.append(duration)
-      try await Task.sleep(for: .milliseconds(1))
-    })
+    let clock = VirtualClock()
+    let (pool, box) = try makePool(clock: clock)
     defer { pool.retireAll() }
     #expect(WebWidgetOverlayRuntime.backoff(failures: 1) == .seconds(1))
     #expect(WebWidgetOverlayRuntime.backoff(failures: 3) == .seconds(4))
@@ -189,17 +205,14 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let session = try #require(box.sessions["v4-1"])
     session.readyError = WebWidgetError.notReady
     try await waitUntil { session.loads.count >= 3 }
-    #expect(delays.values.prefix(2) == [.seconds(1), .seconds(2)])
+    // Every sleep so far is a backoff: the page never became ready.
+    #expect(Array(clock.sleeps.prefix(2)) == [.seconds(1), .seconds(2)])
 
     // Once ready, ten timed-out frames in a row reload the page.
     session.readyError = nil
     session.frameError = WebWidgetError.timedOut
     let loads = session.loads.count
     try await waitUntil { session.loads.count > loads + 1 }
-  }
-
-  @MainActor final class DelayLog {
-    var values: [Duration] = []
   }
 
   @Test("LUB-1072: Web Widget raster scale follows the most magnified canvas")

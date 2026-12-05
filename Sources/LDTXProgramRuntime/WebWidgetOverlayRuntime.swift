@@ -23,6 +23,20 @@ protocol WebWidgetPageSession: AnyObject {
 
 extension WebWidgetHost: WebWidgetPageSession {}
 
+/// The time a runtime paces frames and backs off by. Production follows `ContinuousClock`; tests
+/// substitute a virtual clock, so what a runtime does never depends on how fast it is scheduled.
+struct WebWidgetRuntimeClock {
+  /// Time elapsed since an arbitrary origin.
+  var now: @MainActor () -> Duration
+  var sleep: @MainActor (Duration) async throws -> Void
+
+  static func continuous() -> Self {
+    let clock = ContinuousClock()
+    let origin = clock.now
+    return Self(now: { clock.now - origin }, sleep: { try await clock.sleep(for: $0) })
+  }
+}
+
 /// Draws display lists on a dedicated serial queue, off the main actor, and publishes them.
 // @unchecked Sendable: `renderer` is used only inside closures run on the serial `queue`; the
 // other members are immutable `let`s.
@@ -79,7 +93,7 @@ final class WebWidgetOverlayRuntime {
   private let board: WebWidgetPublicationBoard
   private let worker: WebWidgetRenderWorker
   private let session: any WebWidgetPageSession
-  private let sleep: @MainActor (Duration) async throws -> Void
+  private let clock: WebWidgetRuntimeClock
   private var task: Task<Void, Never>?
   /// Restarts the page when it changes.
   private var loadGeneration = 0
@@ -88,14 +102,14 @@ final class WebWidgetOverlayRuntime {
   init(
     name: String, component: WebWidgetComponent, board: WebWidgetPublicationBoard,
     worker: WebWidgetRenderWorker, session: any WebWidgetPageSession,
-    sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    clock: WebWidgetRuntimeClock = .continuous()
   ) {
     self.name = name
     self.component = component
     self.board = board
     self.worker = worker
     self.session = session
-    self.sleep = sleep
+    self.clock = clock
     board.register(name, generation: generation)
   }
 
@@ -162,24 +176,23 @@ final class WebWidgetOverlayRuntime {
         webWidgetLogger.error(
           "Web widget reload scheduled after failure \(self.loadFailures, privacy: .public): \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
         )
-        do { try await sleep(Self.backoff(failures: loadFailures)) } catch { return }
+        do { try await clock.sleep(Self.backoff(failures: loadFailures)) } catch { return }
       }
     }
   }
 
   private func runFrames() async throws {
-    let clock = ContinuousClock()
-    let start = clock.now
+    let start = clock.now()
     var pacer = WebWidgetFramePacer(frameRate: component.frameRate)
     var timeouts = 0
     while true {
       try Task.checkCancellation()
       pacer.setFrameRate(component.frameRate)
-      let elapsed = clock.now - start
+      let elapsed = clock.now() - start
       let seconds =
         Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) * 1e-18
       guard pacer.nextFrame(at: seconds) != nil else {
-        try await sleep(.seconds(max(pacer.nextDeadline - seconds, 0.001)))
+        try await clock.sleep(.seconds(max(pacer.nextDeadline - seconds, 0.001)))
         continue
       }
       let demand = board.demand(name)
