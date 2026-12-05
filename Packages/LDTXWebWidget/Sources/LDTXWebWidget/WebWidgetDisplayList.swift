@@ -14,6 +14,8 @@ public struct WebWidgetDisplayList: Sendable {
   public internal(set) var strings: [String] = []
   /// The top frame's canvas background as a CSS color, if any.
   public internal(set) var canvasColor: String?
+  /// The size of `strings` in bytes, counted as two bytes per UTF-16 code unit.
+  public internal(set) var stringTableByteCount = 0
 
   public init() {}
 
@@ -33,6 +35,48 @@ public struct WebWidgetDisplayList: Sendable {
     items += childItems
     glyphs += child.glyphs
     strings += child.strings
+    stringTableByteCount += child.stringTableByteCount
+  }
+
+  /// Throws `captureTooLarge` if this list exceeds `limits`.
+  func check(_ limits: WebWidgetCaptureLimits) throws {
+    guard
+      limits.admits(
+        itemCount: items.count, glyphCount: glyphs.count, stringTableByteCount: stringTableByteCount
+      )
+    else { throw WebWidgetError.captureTooLarge }
+  }
+}
+
+/// Upper bounds on the display list of one output frame. Pages are untrusted input, so a capture
+/// beyond these bounds is rejected rather than drawn. The bounds apply to each frame's capture as
+/// it is decoded and again to the list merged from a page's frames, including its iframes.
+public struct WebWidgetCaptureLimits: Sendable, Equatable {
+  /// The most items in a display list.
+  public var maximumItemCount: Int
+  /// The most glyphs in a display list.
+  public var maximumGlyphCount: Int
+  /// The largest total size of a display list's string table, counted as two bytes per UTF-16
+  /// code unit, the encoding in which the strings arrive from the page.
+  public var maximumStringTableByteCount: Int
+
+  public init(
+    maximumItemCount: Int = 20_000, maximumGlyphCount: Int = 200_000,
+    maximumStringTableByteCount: Int = 8 << 20
+  ) {
+    self.maximumItemCount = maximumItemCount
+    self.maximumGlyphCount = maximumGlyphCount
+    self.maximumStringTableByteCount = maximumStringTableByteCount
+  }
+
+  func admits(itemCount: Int, glyphCount: Int, stringTableByteCount: Int) -> Bool {
+    itemCount <= maximumItemCount && glyphCount <= maximumGlyphCount
+      && stringTableByteCount <= maximumStringTableByteCount
+  }
+
+  /// The size of `strings` as `WebWidgetDisplayList.stringTableByteCount` counts it.
+  static func byteCount(of strings: [String]) -> Int {
+    strings.reduce(0) { $0 + $1.utf16.count * 2 }
   }
 }
 
@@ -47,7 +91,15 @@ struct WebWidgetFrameCapture {
   var frames: [LDTXWebWidgetFrameEmbedding]
 
   /// Decodes a capture.js payload: `byteLength` bytes packed into UTF-16 code units.
-  init(payload: String, byteLength: Int, strings: [String]) throws {
+  /// The string table is checked against `limits` before the payload is copied.
+  init(
+    payload: String, byteLength: Int, strings: [String],
+    limits: WebWidgetCaptureLimits = .init()
+  ) throws {
+    let stringBytes = WebWidgetCaptureLimits.byteCount(of: strings)
+    guard stringBytes <= limits.maximumStringTableByteCount else {
+      throw WebWidgetError.captureTooLarge
+    }
     let units = payload.utf16.count
     guard byteLength >= 0, byteLength <= units * 2, byteLength + 1 >= units * 2 else {
       throw WebWidgetWireError.malformedPayload
@@ -58,10 +110,17 @@ struct WebWidgetFrameCapture {
         raw.baseAddress!.assumingMemoryBound(to: unichar.self),
         range: NSRange(location: 0, length: units))
     }
-    try self.init(bytes: bytes[0..<byteLength], strings: strings)
+    try self.init(
+      bytes: bytes[0..<byteLength], strings: strings, limits: limits, stringBytes: stringBytes)
   }
 
-  init(bytes: ArraySlice<UInt8>, strings: [String]) throws {
+  /// Decodes a wire payload. Header counts and the string table are checked against `limits`
+  /// before any array is allocated for them.
+  init(
+    bytes: ArraySlice<UInt8>, strings: [String], limits: WebWidgetCaptureLimits = .init(),
+    stringBytes: Int? = nil
+  ) throws {
+    let stringBytes = stringBytes ?? WebWidgetCaptureLimits.byteCount(of: strings)
     var header = LDTXWebWidgetWireHeader()
     let status = bytes.withUnsafeBufferPointer { b in
       ldtx_web_widget_wire_read_header(b.baseAddress, b.count, &header)
@@ -69,6 +128,11 @@ struct WebWidgetFrameCapture {
     guard status == 0, strings.count < Int(LDTX_WEB_WIDGET_NO_STRING) else {
       throw WebWidgetWireError.malformedPayload
     }
+    guard
+      limits.admits(
+        itemCount: Int(header.itemCount), glyphCount: Int(header.glyphCount),
+        stringTableByteCount: stringBytes)
+    else { throw WebWidgetError.captureTooLarge }
     var items = [LDTXWebWidgetItem](repeating: .init(), count: Int(header.itemCount))
     var glyphs = [LDTXWebWidgetGlyph](repeating: .init(), count: Int(header.glyphCount))
     var frames = [LDTXWebWidgetFrameEmbedding](repeating: .init(), count: Int(header.frameCount))
@@ -100,6 +164,7 @@ struct WebWidgetFrameCapture {
     list.items = items
     list.glyphs = glyphs
     list.strings = strings
+    list.stringTableByteCount = stringBytes
     list.canvasColor =
       header.canvasColor == LDTX_WEB_WIDGET_NO_STRING
       ? nil : strings[Int(header.canvasColor)]

@@ -30,6 +30,8 @@ packages:
     path: Packages/LDTXFontRasterizer
   LDTXAudioKit:
     path: Packages/LDTXAudioKit
+  LDTXWebWidget:
+    path: Packages/LDTXWebWidget
 settings:
   base:
     SWIFT_VERSION: "6.0"

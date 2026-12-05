@@ -156,6 +156,74 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
   }
 
+  @Test func defaultLimits() {
+    let limits = WebWidgetCaptureLimits()
+    #expect(limits.maximumItemCount == 20_000)
+    #expect(limits.maximumGlyphCount == 200_000)
+    #expect(limits.maximumStringTableByteCount == 8 * 1024 * 1024)
+  }
+
+  @Test func rejectsHeaderCountsOverTheLimitsBeforeDecoding() throws {
+    // The items are not decodable (unknown kind), so only a check of the header counts made
+    // before decoding can report captureTooLarge instead of malformedPayload.
+    var items = WireWriter()
+    items.header(items: 3, glyphs: 0, frames: 0)
+    for _ in 0..<3 { items.bytes += [UInt8](repeating: 0xff, count: 45) }
+    var limits = WebWidgetCaptureLimits(maximumItemCount: 2)
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try WebWidgetFrameCapture(bytes: items.bytes[...], strings: [], limits: limits)
+    }
+    limits.maximumItemCount = 3
+    #expect(throws: WebWidgetWireError.malformedPayload) {
+      try WebWidgetFrameCapture(bytes: items.bytes[...], strings: [], limits: limits)
+    }
+
+    var glyphs = WireWriter()
+    glyphs.header(items: 0, glyphs: 3, frames: 0)
+    glyphs.bytes += [UInt8](repeating: 0xff, count: 15)
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try WebWidgetFrameCapture(
+        bytes: glyphs.bytes[...], strings: [], limits: .init(maximumGlyphCount: 2))
+    }
+  }
+
+  @Test func countsTheStringTableInUTF16Bytes() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.box(x: 0, y: 0, fill: 0)
+    // "a😀" is three UTF-16 code units: six bytes.
+    let strings = ["red", "a😀"]
+    let atLimit = WebWidgetCaptureLimits(maximumStringTableByteCount: 12)
+    let capture = try WebWidgetFrameCapture(bytes: w.bytes[...], strings: strings, limits: atLimit)
+    #expect(capture.list.stringTableByteCount == 12)
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try WebWidgetFrameCapture(
+        bytes: w.bytes[...], strings: strings, limits: .init(maximumStringTableByteCount: 11))
+    }
+    // The packed payload path rejects the table before copying the payload.
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try WebWidgetFrameCapture(
+        payload: "", byteLength: 0, strings: strings,
+        limits: .init(maximumStringTableByteCount: 11))
+    }
+  }
+
+  @Test func checksTheMergedListAgainstTheLimits() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 1, frames: 0)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [(0, 1)])
+    let limits = WebWidgetCaptureLimits(
+      maximumItemCount: 1, maximumGlyphCount: 1, maximumStringTableByteCount: 2)
+    var list = try WebWidgetFrameCapture(bytes: w.bytes[...], strings: ["x"], limits: limits).list
+    #expect(throws: Never.self) { try list.check(limits) }
+    var embedding = LDTXWebWidgetFrameEmbedding()
+    embedding.m = (1, 0, 0, 1, 0, 0)
+    embedding.visible = 1
+    list.embed(list, at: embedding)
+    #expect(list.stringTableByteCount == 4)
+    #expect(throws: WebWidgetError.captureTooLarge) { try list.check(limits) }
+  }
+
   @Test func rejectsGlyphCountsThatDisagreeWithHeader() throws {
     var w = WireWriter()
     w.header(items: 1, glyphs: 3, frames: 0)
