@@ -403,8 +403,9 @@ extension WorkspaceBundleValidatorV4 {
       }
     }
 
-    mutating func webWidget(_ widget: Ldtx_Workspace_V4_WebWidgetComponent, path: String, id: Int64?)
-    {
+    mutating func webWidget(
+      _ widget: Ldtx_Workspace_V4_WebWidgetComponent, path: String, id: Int64?
+    ) {
       if !Self.isValidWebWidgetURL(widget.url) {
         add(path + ".url", .invalidWebWidgetURL, id: id)
       }
@@ -413,7 +414,9 @@ extension WorkspaceBundleValidatorV4 {
       let height = widget.viewportHeight.flatMap { range.contains($0) ? $0 : nil }
       if width == nil { add(path + ".viewport_width", .invalidWebWidgetGeometry, id: id) }
       if height == nil { add(path + ".viewport_height", .invalidWebWidgetGeometry, id: id) }
-      if let width, let height, Int(width) * Int(height) > WorkspaceBundleValidatorV4.webWidgetPixelBudget {
+      if let width, let height,
+        Int(width) * Int(height) > WorkspaceBundleValidatorV4.webWidgetPixelBudget
+      {
         add(path, .invalidWebWidgetGeometry, id: id)
       }
       if let frameRate = widget.frameRate, !(1...60).contains(frameRate) {
