@@ -13,6 +13,8 @@ targets:
       - target: LDTXWorkspaceAppletInterface
       - package: LDTXAudioKit
         product: LDTXAudioKit
+      - package: LDTXWebWidget
+        product: LDTXWebWidget
       - target: LDTXBackgroundSegmentation
       - target: LDTXCapture
       - target: LDTXDash

@@ -27,6 +27,11 @@ runs due timers in time order, then animation updates and events, then rAF callb
 the HTML rendering update. Wall-clock time has no effect, so output is deterministic and frame
 accurate. The view's `inactiveSchedulingPolicy` is `.none`, so WebKit does not suspend it.
 
+`WebWidgetHost.advance(to:)` ticks every frame, including iframes up to `maximumFrameDepth`, the
+same way without capturing, so page time keeps moving while the widget is not shown. Hidden
+iframes are not captured by `renderFrame(at:)`, but their time advances too. Both calls clamp an
+earlier time to the latest time reached.
+
 Media playback (`<video>`, audio) is outside the virtual clock and not supported yet.
 
 ## Capture
@@ -53,6 +58,26 @@ The C decoder validates sizes, string indices and finite numbers. Swift addition
 glyph lengths fit their line text. Decoded items and glyphs have no pointers, so the arrays can
 be copied into GPU buffers as they are.
 
+## Limits
+
+The page is untrusted input. `WebWidgetHost.captureLimits` bounds each frame's capture as it is
+decoded, and again the display list merged from a page's frames, including its iframes:
+
+| Limit | Default |
+| --- | --- |
+| `maximumItemCount` | 20,000 items |
+| `maximumGlyphCount` | 200,000 glyphs |
+| `maximumStringTableByteCount` | 8 MiB, counted as two bytes per UTF-16 code unit |
+
+The string table is checked before the payload is copied, and the header's item and glyph counts
+before arrays are allocated for them. A capture over a limit throws
+`WebWidgetError.captureTooLarge`, including from a child frame; other child-frame failures only
+skip that frame.
+
+`WebWidgetHost.frameTimeout`, 500 ms by default, bounds `renderFrame(at:)` and `advance(to:)`.
+WebKit cannot interrupt a page's script, so a call that times out throws
+`WebWidgetError.timedOut` and leaves the work to finish in the page; its result is discarded.
+
 ## Limitations
 
 - Group opacity is approximated by multiplying opacity into each item.
@@ -66,4 +91,8 @@ be copied into GPU buffers as they are.
 swift test --package-path Packages/LDTXWebWidget
 ```
 
-The host tests load a real page in WebKit and need a logged-in macOS session.
+The host tests load a real page in WebKit and need a logged-in macOS session. The `golden_gate`
+CI job runs the whole package, host tests included.
+
+The app-hosted `WebWidgetResourceHostedTests` checks that the package's scripts resolve from the
+resource bundle embedded in `LDTX.app`.

@@ -213,6 +213,9 @@ targets:
       - package: LDTXAudioKit
         product: LDTXAudioKit
         embed: true
+      - package: LDTXWebWidget
+        product: LDTXWebWidget
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTX

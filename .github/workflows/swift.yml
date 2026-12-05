@@ -71,6 +71,10 @@ jobs:
           xcodegen generate
           python3 .agents/skills/ldtx-generate-xctestplan/scripts/generate-test-plans.py --check
 
+      - name: Test LDTXWebWidget
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        run: swift test --package-path Packages/LDTXWebWidget
+
       - name: Build for testing
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
         run: |

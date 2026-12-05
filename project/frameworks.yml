@@ -313,6 +313,8 @@ targets:
       - target: LDTXVideoRendering
       - package: LDTXFontRasterizer
         product: LDTXFontRasterizer
+      - package: LDTXWebWidget
+        product: LDTXWebWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXProgramRuntime

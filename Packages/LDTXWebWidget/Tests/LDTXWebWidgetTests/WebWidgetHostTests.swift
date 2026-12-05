@@ -49,6 +49,46 @@ private let page = """
   </script></body></html>
   """
 
+/// A page whose text changes at 400 ms and 600 ms of page time.
+private let timerPage = """
+  <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
+  <div id="top">top0</div><script>
+  const label = document.getElementById('top');
+  setTimeout(() => { label.textContent = 'top1'; }, 400);
+  setTimeout(() => { label.textContent = 'top2'; }, 600);
+  </script>
+  """
+
+/// A visible and a hidden iframe whose text changes at 400 ms of page time.
+private let framesPage = """
+  <!doctype html><meta charset="utf-8"><body style="margin:0">
+  <iframe style="display:none"></iframe>
+  <iframe style="position:absolute;left:0;top:0;width:200px;height:50px;border:0"></iframe>
+  <script>
+  const child = `<body style="margin:0;font:20px -apple-system"><div id="c">child0</div><script>
+  setTimeout(() => { document.getElementById('c').textContent = 'child1'; }, 400);
+  <\\/script>`;
+  for (const f of document.querySelectorAll('iframe')) f.srcdoc = child;
+  </script>
+  """
+
+/// A page whose first rAF callback blocks for 1.5 s of real time. `new Date()` keeps real time;
+/// `Date.now` and `performance.now` follow page time.
+private let busyPage = """
+  <!doctype html><body><div id="d">x</div><script>
+  requestAnimationFrame(() => {
+    const end = new Date().getTime() + 1500;
+    while (new Date().getTime() < end) {}
+  });
+  </script>
+  """
+
+private let twoBoxesPage = """
+  <!doctype html><body style="margin:0">
+  <div style="width:10px;height:10px;background:red"></div>
+  <div style="width:10px;height:10px;background:blue"></div>
+  """
+
 @MainActor
 private func boxes(_ list: WebWidgetDisplayList, fill: String) -> [LDTXWebWidgetItem] {
   list.items.filter {
@@ -101,8 +141,64 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes(again, fill: "rgb(255, 0, 0)").first?.m.4 == slide.m.4)
   }
 
+  @Test func advanceMovesPageTimeWithoutCapturing() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
+    host.loadHTMLString(timerPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+
+    var list = try await host.renderFrame(at: 0)
+    #expect(lines(list) == ["top0"])
+    // The timer fires during advance; the next capture shows its effect at the same time.
+    try await host.advance(to: 500)
+    list = try await host.renderFrame(at: 500)
+    #expect(lines(list) == ["top1"])
+    // Time does not go backwards: the timer due at 600 ms has not fired at the clamped time.
+    try await host.advance(to: 100)
+    #expect(lines(try await host.renderFrame(at: 100)) == ["top1"])
+    try await host.advance(to: 600)
+    #expect(lines(try await host.renderFrame(at: 600)) == ["top2"])
+  }
+
+  @Test func advanceTicksEveryFrame() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
+    host.loadHTMLString(framesPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    var list = try await host.renderFrame(at: 0)
+    #expect(lines(list).contains("child0"))
+    try await host.advance(to: 500)
+    list = try await host.renderFrame(at: 500)
+    #expect(lines(list).contains("child1") && !lines(list).contains("child0"))
+  }
+
+  @Test func busyFramesTimeOut() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 100, height: 100))
+    host.loadHTMLString(busyPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    host.frameTimeout = .milliseconds(200)
+    let clock = ContinuousClock()
+    let start = clock.now
+    await #expect(throws: WebWidgetError.timedOut) { try await host.renderFrame(at: 16) }
+    #expect(clock.now - start < .milliseconds(1_000))
+    // Once the page is responsive again, frames render.
+    host.frameTimeout = .seconds(5)
+    let list = try await host.renderFrame(at: 32)
+    #expect(lines(list).contains("x"))
+  }
+
+  @Test func capturesOverTheLimitsAreRejected() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(twoBoxesPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    #expect(try await host.renderFrame(at: 0).items.count == 2)
+    host.captureLimits.maximumItemCount = 1
+    await #expect(throws: WebWidgetError.captureTooLarge) { try await host.renderFrame(at: 16) }
+  }
+
   @Test func renderingBeforeLoadFails() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 100, height: 100))
     await #expect(throws: WebWidgetError.notReady) { try await host.renderFrame(at: 0) }
+    await #expect(throws: WebWidgetError.notReady) { try await host.advance(to: 0) }
   }
 }

@@ -148,17 +148,20 @@
     return [payload, o, strings];
   };
 
-  // Returns [payload, byteLength, strings, frameHandles]. frameHandles has one JS handle per
-  // iframe element in document order (null when it has no window), or is empty without iframes.
+  // One JS handle per iframe element in document order, null when it has no window.
+  const frameHandles = () => [...document.querySelectorAll('iframe')]
+    .map(f => (f.contentWindow ? window.webkit.createJSHandle(f.contentWindow) : null));
+
+  // Returns the frame handles alone, for ticking child frames without capturing them.
+  Object.defineProperty(window, '__ldtxFrames', { configurable: false, writable: false, value: frameHandles });
+
+  // Returns [payload, byteLength, strings, frameHandles]. frameHandles is empty without iframes.
   Object.defineProperty(window, '__ldtxCapture', {
     configurable: false, writable: false,
     value: () => {
       const list = extract();
       const result = encode(list);
-      const handles = list.frames.length
-        ? [...document.querySelectorAll('iframe')].map(f => (f.contentWindow ? window.webkit.createJSHandle(f.contentWindow) : null))
-        : [];
-      result.push(handles);
+      result.push(list.frames.length ? frameHandles() : []);
       return result;
     },
   });
