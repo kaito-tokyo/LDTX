@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 **Web Widget** is a **Video Component** that renders a web page, such as a StreamElements widget, as an overlay. The page runs in WebKit with host-driven time, and LDTX draws the display list it captures from the page; WebKit's own pixels are not used. Its appearance belongs to the **Video Component**; its inclusion, order, position, and Scale belong to each **Program**'s **Video Layer**.
 
 > [!NOTE]
-> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. Images in the page are not drawn yet, and a **Web Widget** cannot yet be added or edited from the Workspace window. The page runtime is described in [Web Widget](../web-widget.md).
+> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. A **Web Widget** cannot yet be added or edited from the Workspace window. The page runtime is described in [Web Widget](../web-widget.md).
 
 ## Appearance
 
@@ -43,7 +43,7 @@ The page may navigate only to `https`, `http`, `data:` and `blob:` URLs, `about:
 
 ## Known Limitations
 
-- Images are not drawn yet.
+- Images are fetched again by LDTX from their URL, without the page's cookies, so images that need the page's login or are created in the page (`blob:` URLs) are not drawn. An image over 16 MiB or larger than 4096 × 4096 pixels is not drawn, and an animated image shows its first frame.
 - Colors pass through the same RGB565 overlay boundary as Clock and Dynamic Text, so gradients and photographs band.
 - Only `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and `color(display-p3 …)` colors are drawn; other color syntax is drawn transparent.
 - Text is drawn with the fonts installed on the Mac; web fonts the page loads are not used.

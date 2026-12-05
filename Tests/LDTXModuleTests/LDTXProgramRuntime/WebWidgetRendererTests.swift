@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import CoreGraphics
 import Foundation
+import ImageIO
 @testable import LDTXProgramRuntime
 import LDTXWebWidget
 import LDTXWebWidgetWire
@@ -235,6 +237,141 @@ struct WebWidgetRendererIntegrationTestSuite {
     let released = ObjectIdentifier(held.removeFirst())
     let reused = try #require(try renderer.render(list, width: 8, height: 8, scale: 1))
     #expect(ObjectIdentifier(reused) == released)
+  }
+
+  /// A `data:` URL of a PNG filled with one opaque sRGB color.
+  private static func pngDataURL(
+    width: Int, height: Int, red: CGFloat, green: CGFloat, blue: CGFloat
+  ) throws -> String {
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let image = try #require(context.makeImage())
+    let data = NSMutableData()
+    let destination = try #require(
+      CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return "data:image/png;base64," + (data as Data).base64EncodedString()
+  }
+
+  private static func image(
+    _ x: Float, _ y: Float, _ w: Float, _ h: Float, source: UInt32, radius: Float = 0,
+    opacity: Float = 1, m: (Float, Float, Float, Float, Float, Float) = identity
+  ) -> LDTXWebWidgetItem {
+    var item = box(
+      x, y, w, h, fill: LDTX_WEB_WIDGET_NO_STRING, radius: radius, opacity: opacity, m: m)
+    item.kind = UInt8(LDTXWebWidgetItemKindImage.rawValue)
+    item.source = source
+    return item
+  }
+
+  private func waitForImage(
+    _ renderer: MetalWebWidgetRenderer, _ source: String, timeout: Duration = .seconds(5)
+  ) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while renderer.images.texture(for: source) == nil, !renderer.images.hasFailed(source),
+      ContinuousClock.now < deadline
+    {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(renderer.images.texture(for: source) != nil)
+  }
+
+  @Test("LUB-1072: Web Widget images draw once loaded, with rounded corners, transform and opacity")
+  func imagesDrawOnceLoaded() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device)
+    let red = try Self.pngDataURL(width: 8, height: 8, red: 1, green: 0, blue: 0)
+    let green = try Self.pngDataURL(width: 4, height: 4, red: 0, green: 1, blue: 0)
+    let strings = Self.strings + [red, green]
+    let redIndex = UInt32(Self.strings.count)
+    let greenIndex = redIndex + 1
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(0, 0, 64, 16, fill: Self.blue),
+        Self.image(0, 0, 32, 32, source: redIndex, radius: 16),
+        // Scaled by 2 and moved: covers x 32..64, y 32..64 at half opacity.
+        Self.image(0, 0, 16, 16, source: greenIndex, opacity: 0.5, m: (2, 0, 0, 2, 32, 32)),
+      ], strings: strings)
+
+    // Images that have not loaded are skipped; the frame is still drawn.
+    let first = try read(
+      try #require(try renderer.render(list, width: 64, height: 64, scale: 1)), device: device)
+    expect(first.pixel(16, 20), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(first.pixel(16, 8), red: 0, green: 0, blue: 1, alpha: 1)
+
+    try await waitForImage(renderer, red)
+    try await waitForImage(renderer, green)
+    let image = try read(
+      try #require(try renderer.render(list, width: 64, height: 64, scale: 1)), device: device)
+    expect(image.pixel(16, 16), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(16, 28), red: 1, green: 0, blue: 0, alpha: 1)
+    // Outside the circle the box underneath shows, and below it nothing.
+    expect(image.pixel(1, 1), red: 0, green: 0, blue: 1, alpha: 1)
+    expect(image.pixel(1, 30), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(48, 48), red: 0, green: 1, blue: 0, alpha: 0.5)
+    expect(image.pixel(28, 48), red: 0, green: 0, blue: 0, alpha: 0)
+  }
+
+  @Test("LUB-1072: Web Widget images over a limit or undecodable are never drawn")
+  func imagesOverLimitsAreSkipped() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    var limits = WebWidgetImageCache.Limits()
+    limits.maximumDimension = 8
+    let cache = WebWidgetImageCache(device: device, limits: limits)
+    let wide = try Self.pngDataURL(width: 16, height: 4, red: 1, green: 0, blue: 0)
+    let small = try Self.pngDataURL(width: 8, height: 8, red: 1, green: 0, blue: 0)
+    let garbage = "data:image/png;base64," + Data("not an image".utf8).base64EncodedString()
+    let sources = [wide, garbage, "file:///etc/hosts", "ftp://example.com/a.png"]
+    for source in sources + [small] { _ = cache.texture(for: source) }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline,
+      !(sources.allSatisfy(cache.hasFailed) && cache.texture(for: small) != nil)
+    {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    for source in sources { #expect(cache.hasFailed(source)) }
+    #expect(cache.texture(for: small) != nil)
+
+    var tight = WebWidgetImageCache.Limits()
+    tight.maximumByteCount = 16
+    let byteLimited = WebWidgetImageCache(device: device, limits: tight)
+    guard case .failure(.tooLarge) = byteLimited.decode(Data(count: 17)) else {
+      Issue.record("Expected an oversized image to be rejected")
+      return
+    }
+  }
+
+  @Test("LUB-1072: Web Widget image cache evicts the least recently used images")
+  func imageCacheEvictsLeastRecentlyUsed() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    var limits = WebWidgetImageCache.Limits()
+    // Two 8 × 8 images fit; a third evicts the least recently used.
+    limits.maximumCacheByteCount = 8 * 8 * 4 * 2
+    let cache = WebWidgetImageCache(device: device, limits: limits)
+    let sources = try [0.0, 0.5, 1.0].map {
+      try Self.pngDataURL(width: 8, height: 8, red: $0, green: 0, blue: 0)
+    }
+    func load(_ source: String) async throws {
+      let deadline = ContinuousClock.now + .seconds(5)
+      while cache.texture(for: source) == nil, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    }
+    try await load(sources[0])
+    try await load(sources[1])
+    _ = cache.texture(for: sources[0])
+    try await load(sources[2])
+    #expect(cache.cachedByteCount == 8 * 8 * 4 * 2)
+    #expect(cache.texture(for: sources[0]) != nil)
+    #expect(cache.texture(for: sources[2]) != nil)
+    // The evicted image is fetched again on request, not drawn from the cache.
+    #expect(cache.texture(for: sources[1]) == nil)
   }
 
   @Test("LUB-1072: Web Widget text raster scale is a power of two")

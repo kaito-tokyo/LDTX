@@ -161,6 +161,24 @@ fragment float4 webWidgetTextureFragment(
     return color * webWidgetCoverage(items[input.item], input.canvas);
 }
 
+// An image stretched over the item's box, masked by its rounded corners.
+fragment float4 webWidgetImageFragment(
+    WebWidgetVertexOutput input [[stage_in]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    texture2d<float> texture [[texture(0)]]
+) {
+    constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
+    constant WebWidgetItem& item = items[input.item];
+    float2 halfSize = float2(item.w, item.h) * 0.5;
+    float2 p = input.local - float2(item.x, item.y) - halfSize;
+    float radius = clamp(item.radius, 0.0, min(halfSize.x, halfSize.y));
+    float distance = webWidgetRoundedRect(p, halfSize, radius);
+    float mask = saturate(0.5 - distance / max(fwidth(distance), 1e-4));
+    float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
+    float4 color = texture.sample(linearClamp, uv);
+    return color * mask * webWidgetCoverage(item, input.canvas);
+}
+
 struct WebWidgetFullScreenOutput {
     float4 position [[position]];
 };

@@ -22,7 +22,8 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 ///
 /// Items are drawn in paint order into a premultiplied RGBA8 canvas of the viewport size times
 /// the raster scale: boxes as rounded-rectangle distance fields, text as cached CoreText line
-/// textures. Image items are not drawn yet. A final pass splits the canvas into straight RGB565
+/// textures, images as cached decoded textures under a rounded mask. An image that has not loaded
+/// yet is skipped; its fetch never holds up the frame. A final pass splits the canvas into straight RGB565
 /// color and R8 alpha. Output textures rotate through a pool of three, and one is reused only once
 /// nothing else references it. Confined to one serial queue.
 // @unchecked Sendable: Only `WebWidgetRenderWorker` uses a renderer, and only on its serial queue.
@@ -48,20 +49,23 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let commandQueue: MTLCommandQueue
   private let boxPipeline: MTLRenderPipelineState
   private let texturePipeline: MTLRenderPipelineState
+  private let imagePipeline: MTLRenderPipelineState
   private let colorAlphaPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
+  let images: WebWidgetImageCache
   private var canvas: MTLTexture?
   private var outputs: [ClockOverlayTexture] = []
   private var colorCache: [String: WebWidgetColor] = [:]
   private var unsupportedColorLogged = false
 
-  init(device: MTLDevice) throws {
+  init(device: MTLDevice, imageLimits: WebWidgetImageCache.Limits = .init()) throws {
     guard let commandQueue = device.makeCommandQueue() else {
       throw MetalWebWidgetRendererError.commandQueueCreationFailed
     }
     self.device = device
     self.commandQueue = commandQueue
     text = WebWidgetTextRasterizer(device: device)
+    images = WebWidgetImageCache(device: device, limits: imageLimits)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String) throws -> MTLFunction {
       guard let function = library.makeFunction(name: name) else {
@@ -87,6 +91,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     boxPipeline = try canvasPipeline(vertex: "webWidgetBoxVertex", fragment: "webWidgetBoxFragment")
     texturePipeline = try canvasPipeline(
       vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
+    imagePipeline = try canvasPipeline(
+      vertex: "webWidgetBoxVertex", fragment: "webWidgetImageFragment")
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
     split.fragmentFunction = try function("webWidgetColorAlphaFragment")
@@ -224,8 +230,15 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
         encoder.setFragmentTexture(line.texture, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+      case UInt8(LDTXWebWidgetItemKindImage.rawValue):
+        flushBoxes(upTo: index)
+        guard let source = list.string(item.source), let texture = images.texture(for: source)
+        else { continue }
+        encoder.setRenderPipelineState(imagePipeline)
+        encoder.setFragmentTexture(texture, index: 0)
+        encoder.drawPrimitives(
+          type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1, baseInstance: index)
       default:
-        // Images are not drawn yet.
         flushBoxes(upTo: index)
       }
     }
