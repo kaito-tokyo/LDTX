@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+import LDTXCorelibs
+import LDTXWebWidget
+import Metal
+import OSLog
+
+private let webWidgetLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "web-widget")
+
+/// A page session as the runtime drives it. `WebWidgetHost` is the production session; tests
+/// substitute their own.
+@MainActor
+protocol WebWidgetPageSession: AnyObject {
+  func load(_ url: URL)
+  func waitUntilReady(timeout: Duration) async throws
+  func renderFrame(at time: Double) async throws -> WebWidgetDisplayList
+  func advance(to time: Double) async throws
+  func setViewportSize(_ size: CGSize)
+}
+
+extension WebWidgetHost: WebWidgetPageSession {}
+
+/// Draws display lists on a dedicated serial queue, off the main actor, and publishes them.
+// @unchecked Sendable: `renderer` is used only inside closures run on the serial `queue`; the
+// other members are immutable `let`s.
+final class WebWidgetRenderWorker: @unchecked Sendable {
+  private let queue = DispatchQueue(
+    label: "tokyo.kaito.ldtx.web-widget-render", qos: .userInitiated)
+  private let renderer: MetalWebWidgetRenderer
+
+  init(device: MTLDevice) throws {
+    renderer = try MetalWebWidgetRenderer(device: device)
+  }
+
+  /// Draws `list` and returns its texture, or nil if the frame was dropped.
+  func render(_ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float) async
+    -> ClockOverlayTexture?
+  {
+    await withCheckedContinuation { continuation in
+      queue.async { [renderer] in
+        do {
+          continuation.resume(
+            returning: try renderer.render(list, width: width, height: height, scale: scale))
+        } catch {
+          webWidgetLogger.error(
+            "Web widget render failed: \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
+          )
+          continuation.resume(returning: nil)
+        }
+      }
+    }
+  }
+}
+
+/// Runs one Web Widget page for the whole Workspace and publishes its frames to every canvas that
+/// shows it.
+///
+/// While the widget is shown on any canvas, each frame ticks the page, captures it, draws it and
+/// publishes the texture. While it is hidden everywhere, frames only advance page time, so the
+/// page keeps running. Page time follows real time (`WebWidgetFramePacer`), and at most one frame
+/// is in flight. A page that fails to load, or that times out on ten frames in a row, is reloaded
+/// after an exponential backoff; the last texture stays on screen meanwhile.
+@MainActor
+final class WebWidgetOverlayRuntime {
+  static let readyTimeout: Duration = .seconds(10)
+  static let consecutiveTimeoutsBeforeReload = 10
+  static let maximumBackoff: Duration = .seconds(60)
+  /// Above this many target pixels the canvas is drawn at one target pixel per CSS pixel.
+  static let rasterPixelBudget = 8_388_608
+
+  private struct ReloadRequired: Error {}
+
+  let name: String
+  let generation = UUID()
+  private(set) var component: WebWidgetComponent
+  private let board: WebWidgetPublicationBoard
+  private let worker: WebWidgetRenderWorker
+  private let session: any WebWidgetPageSession
+  private let sleep: @MainActor (Duration) async throws -> Void
+  private var task: Task<Void, Never>?
+  /// Restarts the page when it changes.
+  private var loadGeneration = 0
+  private(set) var loadFailures = 0
+
+  init(
+    name: String, component: WebWidgetComponent, board: WebWidgetPublicationBoard,
+    worker: WebWidgetRenderWorker, session: any WebWidgetPageSession,
+    sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  ) {
+    self.name = name
+    self.component = component
+    self.board = board
+    self.worker = worker
+    self.session = session
+    self.sleep = sleep
+    board.register(name, generation: generation)
+  }
+
+  /// The delay before reload attempt `failures`: 1, 2, 4 … seconds, at most a minute.
+  static func backoff(failures: Int) -> Duration {
+    guard failures > 0 else { return .zero }
+    let seconds = 1 << min(failures - 1, 6)
+    return min(.seconds(seconds), maximumBackoff)
+  }
+
+  /// The raster scale for a canvas that draws at `demanded` target pixels per CSS pixel: 2 when
+  /// any canvas magnifies the widget and the budget allows, otherwise 1.
+  static func rasterScale(demanded: Float, width: Int, height: Int) -> Float {
+    guard demanded > 1, width * height * 4 <= rasterPixelBudget else { return 1 }
+    return 2
+  }
+
+  func start() {
+    guard task == nil else { return }
+    loadGeneration += 1
+    let generation = loadGeneration
+    task = Task { [weak self] in await self?.run(loadGeneration: generation) }
+  }
+
+  /// Applies a saved change: a new URL reloads the page, a new viewport only lays it out again,
+  /// and a new frame rate only changes the pacing.
+  func update(_ component: WebWidgetComponent) {
+    let previous = self.component
+    self.component = component
+    if component.viewportWidth != previous.viewportWidth
+      || component.viewportHeight != previous.viewportHeight
+    {
+      session.setViewportSize(
+        CGSize(width: component.viewportWidth, height: component.viewportHeight))
+    }
+    if component.url != previous.url {
+      task?.cancel()
+      task = nil
+      loadFailures = 0
+      start()
+    }
+  }
+
+  /// Stops the page and its frames. Frames still being drawn are not published.
+  func retire() {
+    task?.cancel()
+    task = nil
+    board.retire(name, generation: generation)
+  }
+
+  private func run(loadGeneration: Int) async {
+    while !Task.isCancelled, loadGeneration == self.loadGeneration {
+      do {
+        guard let url = URL(string: component.url) else { throw WebWidgetError.notReady }
+        session.load(url)
+        try await session.waitUntilReady(timeout: Self.readyTimeout)
+        loadFailures = 0
+        try await runFrames()
+      } catch is CancellationError {
+        return
+      } catch {
+        guard !Task.isCancelled else { return }
+        loadFailures += 1
+        webWidgetLogger.error(
+          "Web widget reload scheduled after failure \(self.loadFailures, privacy: .public): \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
+        )
+        do { try await sleep(Self.backoff(failures: loadFailures)) } catch { return }
+      }
+    }
+  }
+
+  private func runFrames() async throws {
+    let clock = ContinuousClock()
+    let start = clock.now
+    var pacer = WebWidgetFramePacer(frameRate: component.frameRate)
+    var timeouts = 0
+    while true {
+      try Task.checkCancellation()
+      pacer.setFrameRate(component.frameRate)
+      let elapsed = clock.now - start
+      let seconds =
+        Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) * 1e-18
+      guard pacer.nextFrame(at: seconds) != nil else {
+        try await sleep(.seconds(max(pacer.nextDeadline - seconds, 0.001)))
+        continue
+      }
+      let demand = board.demand(name)
+      do {
+        switch WebWidgetFramePacer.work(isVisible: demand.isVisible) {
+        case .render:
+          let list = try await session.renderFrame(at: pacer.pageTime)
+          timeouts = 0
+          let width = component.viewportWidth
+          let height = component.viewportHeight
+          if let texture = await worker.render(
+            list, width: width, height: height,
+            scale: Self.rasterScale(demanded: demand.scale, width: width, height: height))
+          {
+            try Task.checkCancellation()
+            board.publish(texture, name: name, generation: generation)
+          }
+        case .advance:
+          try await session.advance(to: pacer.pageTime)
+          timeouts = 0
+        }
+      } catch WebWidgetError.timedOut {
+        timeouts += 1
+        guard timeouts < Self.consecutiveTimeoutsBeforeReload else { throw ReloadRequired() }
+      } catch WebWidgetError.captureTooLarge {
+        webWidgetLogger.info("Web widget frame dropped: capture exceeds the limits")
+      } catch WebWidgetError.malformedCapture {
+        webWidgetLogger.info("Web widget frame dropped: malformed capture")
+      }
+    }
+  }
+}
+
+/// Owns one Web Widget runtime per Web Widget component of the Workspace. Runtimes are built from
+/// the saved Definition only, and are retired when their component leaves it or the Workspace
+/// closes. Canvases never create or stop runtimes; they attach to `board`.
+@MainActor
+public final class WebWidgetSessionPool {
+  public nonisolated let board: WebWidgetPublicationBoard
+  private var runtimes: [String: WebWidgetOverlayRuntime] = [:]
+  private let makeRuntime:
+    @MainActor (String, WebWidgetComponent, WebWidgetPublicationBoard) throws
+      -> WebWidgetOverlayRuntime
+
+  public convenience init() {
+    let device = MTLCreateSystemDefaultDevice()
+    self.init(board: WebWidgetPublicationBoard()) { name, component, board in
+      guard let device else { throw MetalWebWidgetRendererError.textureCreationFailed }
+      let session = try WebWidgetHost(
+        viewportSize: CGSize(width: component.viewportWidth, height: component.viewportHeight))
+      return WebWidgetOverlayRuntime(
+        name: name, component: component, board: board,
+        worker: try WebWidgetRenderWorker(device: device), session: session)
+    }
+  }
+
+  init(
+    board: WebWidgetPublicationBoard,
+    makeRuntime:
+      @escaping @MainActor (String, WebWidgetComponent, WebWidgetPublicationBoard)
+      throws -> WebWidgetOverlayRuntime
+  ) {
+    self.board = board
+    self.makeRuntime = makeRuntime
+  }
+
+  var runtimeNames: Set<String> { Set(runtimes.keys) }
+
+  func runtime(named name: String) -> WebWidgetOverlayRuntime? { runtimes[name] }
+
+  /// Matches the runtimes to the saved Web Widget components, keyed by step name.
+  public func synchronize(_ components: [String: WebWidgetComponent]) {
+    for (name, runtime) in runtimes where components[name] == nil {
+      runtime.retire()
+      runtimes.removeValue(forKey: name)
+    }
+    for (name, component) in components {
+      if let runtime = runtimes[name] {
+        runtime.update(component)
+        continue
+      }
+      do {
+        let runtime = try makeRuntime(name, component, board)
+        runtimes[name] = runtime
+        runtime.start()
+      } catch {
+        webWidgetLogger.error(
+          "Web widget runtime creation failed: \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
+        )
+      }
+    }
+  }
+
+  /// Retires every runtime, as when the Workspace closes.
+  public func retireAll() {
+    synchronize([:])
+  }
+}

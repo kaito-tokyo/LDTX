@@ -1,0 +1,193 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include <metal_stdlib>
+using namespace metal;
+
+// Mirrors LDTXWebWidgetItem in LDTXWebWidgetWire.h; the item array is copied as is.
+struct WebWidgetItem {
+    float m[6];
+    float x, y, w, h;
+    float opacity;
+    float radius;
+    float borderWidth;
+    float fontSize;
+    float clip[4];
+    uint fill;
+    uint border;
+    uint source;
+    uint fontFamily;
+    uint glyphStart;
+    uint glyphCount;
+    ushort fontWeight;
+    uchar kind;
+    uchar italic;
+    uchar hasClip;
+    uchar reserved[3];
+};
+
+// Premultiplied colors resolved from an item's string table entries.
+struct WebWidgetItemColors {
+    float4 fill;
+    float4 border;
+};
+
+struct WebWidgetUniforms {
+    // Target pixels per canvas (viewport) pixel.
+    float scale;
+    float2 targetSize;
+};
+
+// A textured quad in an item's untransformed CSS pixels.
+struct WebWidgetQuad {
+    float4 rect;
+    uint item;
+};
+
+struct WebWidgetVertexOutput {
+    float4 position [[position]];
+    float2 local;
+    float2 canvas;
+    uint item [[flat]];
+};
+
+constant float2 webWidgetCorners[6] = {
+    float2(0, 0), float2(1, 0), float2(0, 1), float2(1, 0), float2(1, 1), float2(0, 1)
+};
+
+static float2 webWidgetTransform(constant WebWidgetItem& item, float2 p) {
+    return float2(item.m[0] * p.x + item.m[2] * p.y + item.m[4],
+                  item.m[1] * p.x + item.m[3] * p.y + item.m[5]);
+}
+
+static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float4 rect, float2 corner,
+                                             uint index, constant WebWidgetUniforms& uniforms) {
+    float2 local = rect.xy + corner * rect.zw;
+    float2 canvas = webWidgetTransform(item, local);
+    float2 target = canvas * uniforms.scale;
+    WebWidgetVertexOutput output;
+    output.position = float4(target.x / uniforms.targetSize.x * 2 - 1,
+                             1 - target.y / uniforms.targetSize.y * 2, 0, 1);
+    output.local = local;
+    output.canvas = canvas;
+    output.item = index;
+    return output;
+}
+
+vertex WebWidgetVertexOutput webWidgetBoxVertex(
+    uint vertexID [[vertex_id]],
+    uint instanceID [[instance_id]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetUniforms& uniforms [[buffer(1)]]
+) {
+    constant WebWidgetItem& item = items[instanceID];
+    // Grow the quad by about a pixel and a half so the edge can be antialiased.
+    float pixels = max(length(float2(item.m[0], item.m[1])), length(float2(item.m[2], item.m[3])))
+        * uniforms.scale;
+    float margin = 1.5 / max(pixels, 1e-3);
+    float4 rect = float4(item.x - margin, item.y - margin, item.w + 2 * margin, item.h + 2 * margin);
+    return webWidgetVertex(item, rect, webWidgetCorners[vertexID], instanceID, uniforms);
+}
+
+vertex WebWidgetVertexOutput webWidgetQuadVertex(
+    uint vertexID [[vertex_id]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetUniforms& uniforms [[buffer(1)]],
+    constant WebWidgetQuad& quad [[buffer(2)]]
+) {
+    return webWidgetVertex(items[quad.item], quad.rect, webWidgetCorners[vertexID], quad.item, uniforms);
+}
+
+// Signed distance from p to a rounded rectangle centered at the origin.
+static float webWidgetRoundedRect(float2 p, float2 halfSize, float radius) {
+    float2 q = abs(p) - halfSize + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// Opacity and clip, shared by every item kind. The clip is compared in canvas pixels.
+static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas) {
+    float coverage = item.opacity;
+    if (item.hasClip != 0) {
+        float2 low = float2(item.clip[0], item.clip[1]);
+        float2 high = low + float2(item.clip[2], item.clip[3]);
+        if (any(canvas < low) || any(canvas >= high)) {
+            coverage = 0;
+        }
+    }
+    return coverage;
+}
+
+fragment float4 webWidgetBoxFragment(
+    WebWidgetVertexOutput input [[stage_in]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetItemColors* colors [[buffer(1)]]
+) {
+    constant WebWidgetItem& item = items[input.item];
+    float2 halfSize = float2(item.w, item.h) * 0.5;
+    float2 p = input.local - float2(item.x, item.y) - halfSize;
+    float radius = clamp(item.radius, 0.0, min(halfSize.x, halfSize.y));
+    float outer = webWidgetRoundedRect(p, halfSize, radius);
+    float aa = max(fwidth(outer), 1e-4);
+    float outerCoverage = saturate(0.5 - outer / aa);
+    float innerCoverage = outerCoverage;
+    float borderWidth = max(item.borderWidth, 0.0);
+    if (borderWidth > 0) {
+        float2 innerHalf = halfSize - borderWidth;
+        if (all(innerHalf > 0)) {
+            float inner = webWidgetRoundedRect(p, innerHalf, max(radius - borderWidth, 0.0));
+            innerCoverage = min(saturate(0.5 - inner / aa), outerCoverage);
+        } else {
+            innerCoverage = 0;
+        }
+    }
+    float ring = outerCoverage - innerCoverage;
+    WebWidgetItemColors color = colors[input.item];
+    // The background extends under the border, which is painted over it.
+    float4 result = color.fill * outerCoverage;
+    result = color.border * ring + result * (1 - color.border.a * ring);
+    return result * webWidgetCoverage(item, input.canvas);
+}
+
+fragment float4 webWidgetTextureFragment(
+    WebWidgetVertexOutput input [[stage_in]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetQuad& quad [[buffer(2)]],
+    texture2d<float> texture [[texture(0)]]
+) {
+    constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
+    float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
+    float4 color = texture.sample(linearClamp, uv);
+    return color * webWidgetCoverage(items[input.item], input.canvas);
+}
+
+struct WebWidgetFullScreenOutput {
+    float4 position [[position]];
+};
+
+vertex WebWidgetFullScreenOutput webWidgetFullScreenVertex(uint vertexID [[vertex_id]]) {
+    float2 p = float2((vertexID << 1) & 2, vertexID & 2);
+    WebWidgetFullScreenOutput output;
+    output.position = float4(p * 2 - 1, 0, 1);
+    return output;
+}
+
+struct WebWidgetColorAlphaOutput {
+    half4 color [[color(0)]];
+    half4 alpha [[color(1)]];
+};
+
+// Splits the premultiplied canvas into straight RGB565 color and R8 alpha, the overlay
+// boundary the compositor reads.
+fragment WebWidgetColorAlphaOutput webWidgetColorAlphaFragment(
+    WebWidgetFullScreenOutput input [[stage_in]],
+    texture2d<float, access::read> canvas [[texture(0)]]
+) {
+    float4 premultiplied = canvas.read(uint2(input.position.xy));
+    float alpha = premultiplied.a;
+    float3 straight = alpha > 0 ? saturate(premultiplied.rgb / alpha) : float3(0);
+    WebWidgetColorAlphaOutput output;
+    output.color = half4(half3(straight), 1.0h);
+    output.alpha = half4(half(alpha), 0.0h, 0.0h, 1.0h);
+    return output;
+}

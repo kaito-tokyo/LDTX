@@ -215,17 +215,22 @@ public struct CameraInputComponent: MetalVideoComponent {
     public var alphaTexture: MTLTexture?
     public var destinationRect: SIMD4<UInt32>
     public var sourceRect: SIMD4<Float>
+    /// Kept alive while this component is in use, so a producer that recycles textures can tell
+    /// that they are still being read.
+    public var owner: AnyObject?
 
     public init(
       colorTexture: MTLTexture,
       alphaTexture: MTLTexture? = nil,
       destinationRect: SIMD4<UInt32>,
-      sourceRect: SIMD4<Float> = SIMD4<Float>(0, 0, 1, 1)
+      sourceRect: SIMD4<Float> = SIMD4<Float>(0, 0, 1, 1),
+      owner: AnyObject? = nil
     ) {
       self.colorTexture = colorTexture
       self.alphaTexture = alphaTexture
       self.destinationRect = destinationRect
       self.sourceRect = sourceRect
+      self.owner = owner
     }
 
     public func makeCommand() -> MetalVideoComponentCommand {

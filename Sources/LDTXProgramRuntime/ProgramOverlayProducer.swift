@@ -24,15 +24,17 @@ public final class ProgramOverlayProducer: Sendable {
   }
   private let state: State
 
+  /// `webWidgets` connects this canvas's Web Widget steps to the Workspace's Web Widget runtimes.
   public convenience init(
-    currentTimeProvider: any ClockCurrentTimeProviding = SystemClockCurrentTimeProvider()
+    currentTimeProvider: any ClockCurrentTimeProviding = SystemClockCurrentTimeProvider(),
+    webWidgets: WebWidgetPublicationBoard? = nil
   ) {
     self.init(registryFactory: {
       guard let device = MTLCreateSystemDefaultDevice() else {
         throw MetalClockOverlayRendererError.textureCreationFailed
       }
       return try ProgramOverlayRegistry(
-        device: device, currentTimeProvider: currentTimeProvider)
+        device: device, currentTimeProvider: currentTimeProvider, webWidgets: webWidgets)
     })
   }
 

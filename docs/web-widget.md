@@ -78,6 +78,44 @@ skip that frame.
 WebKit cannot interrupt a page's script, so a call that times out throws
 `WebWidgetError.timedOut` and leaves the work to finish in the page; its result is discarded.
 
+## Navigation and permissions
+
+`WebWidgetHost` lets a frame navigate only to `https`, `http`, `data:` and `blob:` URLs,
+`about:blank` and `about:srcdoc` (`WebWidgetNavigationPolicy`). Downloads, including responses
+WebKit cannot display, are cancelled. `window.open` opens nothing, camera and microphone requests
+are denied, and media needs a user action to play, which never comes. Logs keep URLs, page text
+and script errors private.
+
+## Drawing in LDTX
+
+`LDTXProgramRuntime` turns display lists into overlay textures:
+
+- `WebWidgetSessionPool`, owned by the Workspace window runtime, keeps one
+  `WebWidgetOverlayRuntime` per saved Web Widget component, keyed by step name. Canvases never
+  create or stop runtimes.
+- Each canvas's overlay registry places its Web Widget steps and attaches them to the pool's
+  `WebWidgetPublicationBoard`. A runtime publishes every frame to all attached entries, each with
+  its own generation, and draws only while at least one is attached.
+- `WebWidgetFramePacer` sets page time to `n × 1000 / frameRate` ms on a `ContinuousClock`, with `n`
+  catching up with real time after late frames. A shown widget ticks, captures, draws and
+  publishes; a hidden one only calls `advance(to:)`. One frame is in flight at a time.
+- WebKit calls stay on the main actor. `MetalWebWidgetRenderer` runs on a dedicated serial queue:
+  it draws items in paint order into a premultiplied RGBA8 canvas of the viewport size times the
+  raster scale (2 when a canvas magnifies the widget and the canvas stays within 8,388,608 pixels,
+  otherwise 1), then splits it into straight RGB565 color and R8 alpha. The item array is copied
+  into an `MTLBuffer` as is.
+- Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
+  applied in the vertex shader, and opacity and clip in the fragment shader.
+- Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
+  color, power-of-two raster scale and cluster offsets, up to 64 MiB. The CSS family list is
+  resolved in order, generic families map to system fonts, and CoreText falls back per character.
+  Each cluster is drawn at the `glyph.x` WebKit laid it out at.
+- `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
+  `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
+- Output textures rotate through a pool of three. One is reused only once no store, snapshot or
+  compositor command references it.
+- Image items are not drawn yet.
+
 ## Limitations
 
 - Group opacity is approximated by multiplying opacity into each item.
@@ -96,3 +134,7 @@ CI job runs the whole package, host tests included.
 
 The app-hosted `WebWidgetResourceHostedTests` checks that the package's scripts resolve from the
 resource bundle embedded in `LDTX.app`.
+`WebWidgetOverlayHostedTests` runs a `data:` page through the pool and a canvas's overlay
+producer in the app host. `WebWidgetRendererIntegrationTestSuite` and
+`WebWidgetRuntimeIntegrationTestSuite` in `LDTXModuleTests` draw fixed display lists and drive
+runtimes with a stand-in page session, without WebKit.

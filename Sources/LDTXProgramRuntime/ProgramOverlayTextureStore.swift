@@ -31,7 +31,7 @@ public final class ProgramOverlayTextureStore: @unchecked Sendable {
         guard let texture = entry.texture else { return nil }
         return RetainedTextureComponent(
           colorTexture: texture.colorTexture, alphaTexture: texture.alphaTexture,
-          destinationRect: entry.destination, sourceRect: entry.source)
+          destinationRect: entry.destination, sourceRect: entry.source, owner: texture)
       }
     }
   }

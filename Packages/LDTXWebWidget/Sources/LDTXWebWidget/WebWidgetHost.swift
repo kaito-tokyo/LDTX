@@ -36,6 +36,7 @@ public final class WebWidgetHost {
   /// The isolated world that runs the capture script. Pages cannot see it.
   private let captureWorld: WKContentWorld
   private let readiness = ReadinessHandler()
+  private let policy = WebWidgetPolicyDelegate()
   /// Nested iframes deeper than this are neither ticked nor captured.
   public var maximumFrameDepth = 4
   /// Bounds on each frame's capture and on the merged display list of a page.
@@ -55,6 +56,8 @@ public final class WebWidgetHost {
     configuration.websiteDataStore = .nonPersistent()
     // The view is never in a window. Without this, WebKit suspends an idle detached view.
     configuration.preferences.inactiveSchedulingPolicy = .none
+    // Widgets have no audio output yet; media must not start playing on its own.
+    configuration.mediaTypesRequiringUserActionForPlayback = .all
     let content = configuration.userContentController
     content.addUserScript(
       WKUserScript(
@@ -66,6 +69,14 @@ public final class WebWidgetHost {
     content.add(readiness, contentWorld: captureWorld, name: "ldtxWebWidgetReady")
     webView = WKWebView(
       frame: CGRect(origin: .zero, size: viewportSize), configuration: configuration)
+    webView.navigationDelegate = policy
+    webView.uiDelegate = policy
+  }
+
+  /// Lays the page out for a new viewport without reloading it. The next capture uses the new
+  /// layout.
+  public func setViewportSize(_ size: CGSize) {
+    webView.frame = CGRect(origin: .zero, size: size)
   }
 
   /// Starts loading `url`. Page time restarts at zero.
@@ -140,7 +151,9 @@ public final class WebWidgetHost {
       throw error
     } catch {
       // A frame that is still loading, or that the scripts cannot run in, is skipped.
-      logger.debug("Web widget frame skipped: \(error, privacy: .public)")
+      logger.debug(
+        "Web widget frame skipped: \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public) detail=\(error.localizedDescription, privacy: .private)"
+      )
     }
   }
 
@@ -174,7 +187,9 @@ public final class WebWidgetHost {
         throw error
       } catch {
         // A frame that is still loading, or that the scripts cannot run in, is skipped.
-        logger.debug("Web widget frame skipped: \(error, privacy: .public)")
+        logger.debug(
+          "Web widget frame skipped: \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public) detail=\(error.localizedDescription, privacy: .private)"
+        )
       }
     }
     return capture.list
@@ -234,5 +249,61 @@ private final class ReadinessHandler: NSObject, WKScriptMessageHandler {
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
     if message.frameInfo.isMainFrame { isReady = true }
+  }
+}
+
+/// Which URLs a web widget may navigate any of its frames to. Pages are untrusted, so everything
+/// else, including `file:` and custom schemes, is refused.
+public enum WebWidgetNavigationPolicy {
+  /// Schemes a frame may navigate to. `about:` is limited to `about:blank` and the
+  /// `about:srcdoc` of iframes whose document is inline.
+  static let allowedSchemes: Set<String> = ["https", "http", "data", "blob"]
+
+  /// Whether a frame may navigate to `url`.
+  public static func allows(_ url: URL?) -> Bool {
+    guard let url, let scheme = url.scheme?.lowercased() else { return false }
+    if scheme == "about" {
+      return ["about:blank", "about:srcdoc"].contains(url.absoluteString.lowercased())
+    }
+    return allowedSchemes.contains(scheme)
+  }
+}
+
+/// Applies `WebWidgetNavigationPolicy`, refuses downloads, new windows and capture devices.
+@MainActor
+private final class WebWidgetPolicyDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
+  func webView(
+    _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction
+  ) async -> WKNavigationActionPolicy {
+    guard !navigationAction.shouldPerformDownload,
+      WebWidgetNavigationPolicy.allows(navigationAction.request.url)
+    else {
+      logger.debug(
+        "Web widget navigation refused: \(navigationAction.request.url?.absoluteString ?? "", privacy: .private)"
+      )
+      return .cancel
+    }
+    return .allow
+  }
+
+  func webView(
+    _ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse
+  ) async -> WKNavigationResponsePolicy {
+    // A response WebKit cannot display would become a download.
+    navigationResponse.canShowMIMEType ? .allow : .cancel
+  }
+
+  func webView(
+    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    nil
+  }
+
+  func webView(
+    _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+    initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+  ) async -> WKPermissionDecision {
+    .deny
   }
 }
