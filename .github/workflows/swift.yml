@@ -71,10 +71,9 @@ jobs:
           xcodegen generate
           python3 .agents/skills/ldtx-generate-xctestplan/scripts/generate-test-plans.py --check
 
-      - name: Test LDTXWebWidget wire format
+      - name: Test LDTXWebWidget
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
-        # WebWidgetHostTests load pages in WebKit and run only locally; see docs/web-widget.md.
-        run: swift test --package-path Packages/LDTXWebWidget --skip WebWidgetHostTests
+        run: swift test --package-path Packages/LDTXWebWidget
 
       - name: Build for testing
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}

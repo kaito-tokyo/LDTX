@@ -91,12 +91,8 @@ WebKit cannot interrupt a page's script, so a call that times out throws
 swift test --package-path Packages/LDTXWebWidget
 ```
 
-The host tests load a real page in WebKit and need a logged-in macOS session. CI runs the wire
-format tests only:
-
-```sh
-swift test --package-path Packages/LDTXWebWidget --skip WebWidgetHostTests
-```
+The host tests load a real page in WebKit and need a logged-in macOS session. The `golden_gate`
+CI job runs the whole package, host tests included.
 
 The app-hosted `WebWidgetResourceHostedTests` checks that the package's scripts resolve from the
 resource bundle embedded in `LDTX.app`.
