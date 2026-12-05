@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Painting: text-shadow, -webkit-text-stroke with paint-order, and text decorations. -->
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 16px; font-family: "Helvetica Neue"; font-size: 32px; font-weight: 700; color: #000; background: #fff; }
+  div { width: 640px; margin-bottom: 18px; }
+</style>
+<div id="shadow-hard" style="color: #c00; text-shadow: 2px 2px 0 #000">Hard shadow 2px</div>
+<div id="shadow-blur" style="text-shadow: 0 0 6px rgba(0, 0, 0, 0.8); color: #fff">Glow blur 6px</div>
+<div id="shadow-big-blur" style="text-shadow: 4px 4px 12px #00c">Blur 12px offset 4px</div>
+<div id="shadow-multi" style="text-shadow: 3px 3px 0 #00f, 6px 6px 0 #0a0">Two shadows</div>
+<div id="stroke" style="color: #fff; -webkit-text-stroke: 2px #000">White with 2px stroke</div>
+<div id="stroke-under" style="color: #ff0; -webkit-text-stroke: 6px #000; paint-order: stroke fill">Stroke under fill 6px</div>
+<div id="stroke-shadow" style="color: #fff; -webkit-text-stroke: 2px #000; text-shadow: 3px 3px 0 #c00">Stroke and shadow</div>
+<div id="underline" style="text-decoration: underline; font-weight: 400">UNDERLINE NO DESCENDERS</div>
+<div id="underline-skip" style="text-decoration: underline; font-weight: 400">jumpy typography gq</div>
+<div id="underline-style" style="text-decoration: underline 3px #c00; text-underline-offset: 6px; font-weight: 400">Thick red offset 6px</div>
+<div id="line-through" style="text-decoration: line-through; font-weight: 400">Struck through price</div>
+<div id="overline" style="text-decoration: overline; font-weight: 400">Overline label</div>
+<div id="propagate" style="text-decoration: underline #00c; font-weight: 400">Blue line <span style="color: #c00">under red</span> text</div>
