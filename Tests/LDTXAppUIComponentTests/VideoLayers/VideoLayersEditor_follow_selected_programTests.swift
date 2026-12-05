@@ -81,13 +81,15 @@ extension AppUIComponentTestSuite.Shard1 {
 
     @Test("LUB-1048: Only positionable components expose placement")
     func onlyPositionableComponentsExposePlacement() throws {
-      let fixture = VideoLayersTestFixture(ids: [1, 2, 3, 4])
+      let fixture = VideoLayersTestFixture(ids: [1, 2, 3, 4, 5])
       try fixture.state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
           .with { $0.videoComponent = .vfxSource(.with { $0.internalID = 1 }) },
           .with { $0.videoComponent = .clock(.with { $0.internalID = 2 }) },
           WorkspaceResourceFactory.makeSolidColor(id: 3, name: "Fill"),
           try WorkspaceResourceFactory.makeDynamicText(id: 4, name: "Text"),
+          WorkspaceResourceFactory.makeWebWidget(
+            id: 5, name: "Widget", url: "https://example.com/"),
         ]
       }
       fixture.editor.synchronizeRows()
@@ -95,6 +97,9 @@ extension AppUIComponentTestSuite.Shard1 {
       #expect(fixture.editor.rows[2]?.supportsPlacement == true)
       #expect(fixture.editor.rows[3]?.supportsPlacement == false)
       #expect(fixture.editor.rows[4]?.supportsPlacement == true)
+      #expect(fixture.editor.rows[5]?.supportsPlacement == true)
+      // Only VFX Sources crop.
+      #expect(fixture.editor.rows[5]?.supportsCrop == false)
     }
   }
 }

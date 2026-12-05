@@ -26,6 +26,7 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
   case clock = "Clock"
   case dynamicText = "Dynamic Text"
   case testPattern = "Test Pattern"
+  case webWidget = "Web Widget"
   var id: Self { self }
   var inspectorKind: WorkspaceInspectorKind {
     switch self {
@@ -37,9 +38,12 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
     case .clock: .clockVideoComponent
     case .dynamicText: .dynamicTextVideoComponent
     case .testPattern: .testPatternVideoComponent
+    case .webWidget: .webWidgetVideoComponent
     }
   }
-  func make(id: Int64, name: String) throws -> Ldtx_Workspace_V4_VideoComponentWrapper {
+  func make(id: Int64, name: String, url: String = "") throws
+    -> Ldtx_Workspace_V4_VideoComponentWrapper
+  {
     switch self {
     case .vfxSource: WorkspaceResourceFactory.makeVFXSource(id: id, name: name)
     case .solidColor: WorkspaceResourceFactory.makeSolidColor(id: id, name: name)
@@ -49,6 +53,7 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
     case .clock: WorkspaceResourceFactory.makeClock(id: id, name: name)
     case .dynamicText: try WorkspaceResourceFactory.makeDynamicText(id: id, name: name)
     case .testPattern: WorkspaceResourceFactory.makeTestPattern(id: id, name: name)
+    case .webWidget: WorkspaceResourceFactory.makeWebWidget(id: id, name: name, url: url)
     }
   }
 }
@@ -71,6 +76,11 @@ struct WorkspaceAddDraft: Equatable {
   var componentKind: WorkspaceAddComponentKind = .vfxSource
   var videoComponentID: Int64?
   var visionKind: WorkspaceAddVisionKind = .ocr
+  /// The page URL of a Web Widget being added.
+  var url = ""
+
+  /// `url` without surrounding whitespace, as it is saved.
+  var trimmedURL: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
 struct WorkspaceAddDeviceOption: Identifiable {
@@ -121,6 +131,11 @@ enum WorkspaceResourceAddition {
         return "Select an available camera with a valid image size."
       }
     }
+    if sheet == .videoComponent, draft.componentKind == .webWidget,
+      !WorkspaceBundleValidatorV4.isValidWebWidgetURL(draft.trimmedURL)
+    {
+      return "Enter an absolute https or http URL."
+    }
     if sheet == .vision {
       guard let componentID = draft.videoComponentID,
         stateService.workspaceDefinition.videoComponents.contains(where: {
@@ -160,7 +175,7 @@ enum WorkspaceResourceAddition {
       definition.audioDevices.append(WorkspaceResourceFactory.makeAudioInput(id: id, name: name))
       inspectorKind = .audioInputDevice
     case .videoComponent:
-      var component = try draft.componentKind.make(id: id, name: name)
+      var component = try draft.componentKind.make(id: id, name: name, url: draft.trimmedURL)
       if case .vfxSource(var source) = component.videoComponent,
         let device = devices.first(where: { $0.id == draft.physicalDeviceID && !$0.isAudio })
       {

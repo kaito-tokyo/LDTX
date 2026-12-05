@@ -35,7 +35,7 @@ public final class WorkspaceWindowRuntime {
   public private(set) var variableStore: [LDTXVariableKey: String]
   private var variableStoreGeneration = UUID()
   /// One Web Widget runtime per Web Widget component, shared by both canvases.
-  @ObservationIgnored let webWidgets: WebWidgetSessionPool
+  @ObservationIgnored public let webWidgets: WebWidgetSessionPool
   @ObservationIgnored let landscapeOverlays: ProgramOverlayProducer
   @ObservationIgnored let portraitOverlays: ProgramOverlayProducer
   @ObservationIgnored private var isShutDown = false

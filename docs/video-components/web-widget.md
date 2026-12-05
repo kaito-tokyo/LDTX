@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 **Web Widget** is a **Video Component** that renders a web page, such as a StreamElements widget, as an overlay. The page runs in WebKit with host-driven time, and LDTX draws the display list it captures from the page; WebKit's own pixels are not used. Its appearance belongs to the **Video Component**; its inclusion, order, position, and Scale belong to each **Program**'s **Video Layer**.
 
 > [!NOTE]
-> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. A **Web Widget** cannot yet be added or edited from the Workspace window. The page runtime is described in [Web Widget](../web-widget.md).
+> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. The page runtime is described in [Web Widget](../web-widget.md).
 
 ## Appearance
 
@@ -23,11 +23,27 @@ The intrinsic image size of a **Web Widget** is its viewport width × height, in
 
 A **Web Widget** cannot be used as a Vision input.
 
+## Adding and Editing
+
+Add a **Web Widget** with **Add video component...** in the Sidebar by choosing the **Web Widget** kind and entering its URL; the sheet accepts only a URL that saving accepts. A new **Web Widget** has a 1920 × 1080 viewport and no stored frame rate, so it runs at 30 frames per second.
+
+Selecting the **Web Widget** in the Sidebar opens its Inspector:
+
+- **Name**, **URL**, **Width** and **Height** edit the appearance. Values that saving would reject are explained below the field.
+- **Custom Frame Rate** stores a frame rate, starting at 30. Turning it off removes the stored frame rate again.
+- **Status** shows whether the saved page is loading, running, or failing to load and waiting to retry. It reads *Not running* until the **Web Widget** has been saved.
+- **Reload** loads the saved page again right away, without waiting for a retry. It acts on the running page only and does not change the Workspace or its Undo history, so it stays available during output.
+- **Delete** removes the **Web Widget** from the Workspace and from every **Program**, as for other **Video Components**.
+
+Appearance edits are Workspace edits with Undo and cannot be made during output. Like other **Video Component** changes, they reach the running page only after the Workspace is saved.
+
 ## Layer Placement
 
 **Web Widget** uses the selected Canvas's **Program Video Layer** X, Y, and uniform Scale. X and Y are in that Canvas's logical coordinate space: **1920 × 1080** for Landscape and **1080 × 1920** for Portrait. The **Web Widget** component definition does not persist placement.
 
 At Scale 1, a **Web Widget layer** covers its viewport width × height in Canvas pixels with its top-left corner at the layer's X and Y. Scale multiplies that extent. Like a Clock, the image is drawn at its intrinsic size and the compositor scales it; parts outside the Canvas are clipped.
+
+Select the layer in the Video Layers editor to edit its X, Y and Scale in the Placement section, or drag its frame on the preview to move it and drag a corner to scale it. A **Web Widget layer** has no crop settings.
 
 ## Page Lifecycle
 

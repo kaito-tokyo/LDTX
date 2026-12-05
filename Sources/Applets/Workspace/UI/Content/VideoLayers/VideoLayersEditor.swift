@@ -154,7 +154,7 @@ final class VideoLayersEditorState {
       let component = stateService.workspaceDefinition.videoComponents.first { $0.internalID == id }
       row.name = component?.displayName ?? "Missing Video Layer"
       switch component?.videoComponent {
-      case .vfxSource, .clock, .dynamicText: row.supportsPlacement = true
+      case .vfxSource, .clock, .dynamicText, .webWidget: row.supportsPlacement = true
       default: row.supportsPlacement = false
       }
       // Only VFX Sources apply insets; other kinds ignore them when rendering.

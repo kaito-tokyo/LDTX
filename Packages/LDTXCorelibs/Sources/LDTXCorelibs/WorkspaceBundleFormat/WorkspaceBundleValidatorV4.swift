@@ -35,6 +35,28 @@ extension WorkspaceBundleValidatorV4 {
   public static let minimumVisionIntervalSeconds = 0.1
   /// The Web Widget viewport pixel budget, the same raster budget as Dynamic Text.
   public static let webWidgetPixelBudget = 8_388_608
+  /// The accepted Web Widget viewport width and height, in CSS pixels.
+  public static let webWidgetViewportRange: ClosedRange<UInt32> = 1...4096
+  /// The accepted Web Widget frame rate, in frames per second.
+  public static let webWidgetFrameRateRange: ClosedRange<UInt32> = 1...60
+
+  /// Whether `string` is a Web Widget URL that saving accepts: an absolute `https` or `http` URL
+  /// with a host.
+  public static func isValidWebWidgetURL(_ string: String?) -> Bool {
+    guard let string, !string.isEmpty, let url = URL(string: string),
+      let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+      let host = url.host, !host.isEmpty
+    else { return false }
+    return true
+  }
+
+  /// Whether a Web Widget viewport of `width` × `height` CSS pixels is one saving accepts.
+  public static func isValidWebWidgetViewport(width: UInt32?, height: UInt32?) -> Bool {
+    guard let width, let height, webWidgetViewportRange.contains(width),
+      webWidgetViewportRange.contains(height)
+    else { return false }
+    return Int(width) * Int(height) <= webWidgetPixelBudget
+  }
 
   public static func validationIssues(in workspace: WorkspaceV4Bundle)
     -> [WorkspaceV4ValidationIssue]
@@ -406,10 +428,10 @@ extension WorkspaceBundleValidatorV4 {
     mutating func webWidget(
       _ widget: Ldtx_Workspace_V4_WebWidgetComponent, path: String, id: Int64?
     ) {
-      if !Self.isValidWebWidgetURL(widget.url) {
+      if !WorkspaceBundleValidatorV4.isValidWebWidgetURL(widget.url) {
         add(path + ".url", .invalidWebWidgetURL, id: id)
       }
-      let range: ClosedRange<UInt32> = 1...4096
+      let range = WorkspaceBundleValidatorV4.webWidgetViewportRange
       let width = widget.viewportWidth.flatMap { range.contains($0) ? $0 : nil }
       let height = widget.viewportHeight.flatMap { range.contains($0) ? $0 : nil }
       if width == nil { add(path + ".viewport_width", .invalidWebWidgetGeometry, id: id) }
@@ -419,17 +441,11 @@ extension WorkspaceBundleValidatorV4 {
       {
         add(path, .invalidWebWidgetGeometry, id: id)
       }
-      if let frameRate = widget.frameRate, !(1...60).contains(frameRate) {
+      if let frameRate = widget.frameRate,
+        !WorkspaceBundleValidatorV4.webWidgetFrameRateRange.contains(frameRate)
+      {
         add(path + ".frame_rate", .invalidWebWidgetFrameRate, id: id)
       }
-    }
-
-    static func isValidWebWidgetURL(_ string: String?) -> Bool {
-      guard let string, !string.isEmpty, let url = URL(string: string),
-        let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-        let host = url.host, !host.isEmpty
-      else { return false }
-      return true
     }
 
     mutating func vision(

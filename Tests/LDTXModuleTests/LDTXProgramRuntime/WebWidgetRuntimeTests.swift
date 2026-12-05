@@ -215,6 +215,35 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     try await waitUntil { session.loads.count > loads + 1 }
   }
 
+  @Test("LUB-1072: Web Widget status follows the page, and Reload loads it again")
+  func statusAndReload() async throws {
+    let (pool, box) = try makePool()
+    defer { pool.retireAll() }
+    #expect(pool.status(named: "v4-1") == nil)
+    pool.synchronize(["v4-1": Self.component()])
+    let session = try #require(box.sessions["v4-1"])
+    session.readyError = WebWidgetError.notReady
+    #expect(pool.status(named: "v4-1") == .loading)
+    func failures() -> Int {
+      guard case .retrying(let failures) = pool.status(named: "v4-1") else { return 0 }
+      return failures
+    }
+    try await waitUntil { failures() >= 2 }
+
+    session.readyError = nil
+    try await waitUntil { pool.status(named: "v4-1") == .running }
+    let loads = session.loads.count
+    #expect(pool.runtime(named: "v4-1")?.loadFailures == 0)
+
+    // Reload starts from the beginning without changing the component.
+    session.readyError = WebWidgetError.notReady
+    pool.reload(named: "v4-1")
+    try await waitUntil { session.loads.count > loads && failures() >= 1 }
+    #expect(session.loads.last == URL(string: "https://example.com/a"))
+    #expect(pool.runtime(named: "v4-1")?.component == Self.component())
+    pool.reload(named: "v4-unknown")
+  }
+
   @Test("LUB-1072: Web Widget raster scale follows the most magnified canvas")
   func rasterScaleFollowsCanvases() {
     #expect(WebWidgetOverlayRuntime.rasterScale(demanded: 1, width: 1920, height: 1080) == 1)
