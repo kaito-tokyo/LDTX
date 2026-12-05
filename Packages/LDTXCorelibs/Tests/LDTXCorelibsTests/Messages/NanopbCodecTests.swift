@@ -21,7 +21,7 @@ struct NanopbCodecUnitTestSuite {
     for value: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent in [
       .solidColorFill(.init()), .linearGradientFill(.init()), .radialGradientFill(.init()),
       .conicGradientFill(.init()), .vfxSource(.init()), .clock(.init()),
-      .testPattern(.init()), .dynamicText(.init()),
+      .testPattern(.init()), .dynamicText(.init()), .webWidget(.init()),
     ] {
       try check(Ldtx_Workspace_V4_VideoComponentWrapper.with { $0.videoComponent = value })
     }

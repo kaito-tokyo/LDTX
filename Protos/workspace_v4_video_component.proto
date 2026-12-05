@@ -35,6 +35,9 @@ message VideoComponentWrapper {
     // other fields.
     TestPatternComponent test_pattern = 7;
     DynamicTextComponent dynamic_text = 8;
+    // The Web Widget Video Component definition. Mutually exclusive with the
+    // other fields.
+    WebWidgetComponent web_widget = 9;
   }
 }
 
@@ -49,6 +52,25 @@ message DynamicTextComponent {
   reserved text, foreground_extended_srgb_color, macro_document;
   // Flattened RTFD including versioned JSON variable attachments.
   bytes rtfd_document = 9;
+}
+
+// A Video Component that renders a web page as an overlay. The page runs in
+// WebKit with host-driven time; LDTX draws its captured display list. Its
+// intrinsic image size is viewport_width x viewport_height Landscape Canvas
+// pixels before layer scaling. It must not be referenced as a Vision input.
+message WebWidgetComponent {
+  // An LdtxInternalId for this entity.
+  sfixed64 internal_id = 1;
+  // The name of this Video Component shown in the Workspace sidebar.
+  string display_name = 2;
+  // The absolute https or http URL of the page.
+  string url = 3;
+  // The CSS layout viewport width in CSS pixels, in [1, 4096].
+  uint32 viewport_width = 4;
+  // The CSS layout viewport height in CSS pixels, in [1, 4096].
+  uint32 viewport_height = 5;
+  // Page frames per second, in [1, 60]. Absent means 30.
+  uint32 frame_rate = 6;
 }
 
 // A Video Component that fills the entire Canvas with one uniform source color.

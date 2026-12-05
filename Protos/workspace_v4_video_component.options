@@ -10,3 +10,5 @@ ldtx.workspace.v4.FillConicGradientComponent.display_name type_override:TYPE_BYT
 ldtx.workspace.v4.VfxSourceComponent.display_name type_override:TYPE_BYTES
 ldtx.workspace.v4.TestPatternComponent.display_name type_override:TYPE_BYTES
 ldtx.workspace.v4.ClockComponent.display_name type_override:TYPE_BYTES
+ldtx.workspace.v4.WebWidgetComponent.display_name type_override:TYPE_BYTES
+ldtx.workspace.v4.WebWidgetComponent.url type_override:TYPE_BYTES

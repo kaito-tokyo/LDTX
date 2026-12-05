@@ -31,3 +31,9 @@ Feature: Project saved settings into runtime values
     Given a canvas whose saved video layer IDs list a back layer before a front layer
     When its render graph is built
     Then the front layer is composited on top of the back layer
+
+  @LUB-1072.5 @Unit
+  Scenario: Keep Web Widget layers before their rendering exists
+    Given a canvas whose saved video layers include a Web Widget
+    When its render graph is built
+    Then the Web Widget layer keeps its place in the composite and draws nothing

@@ -80,7 +80,9 @@ p, td { white-space: pre-wrap; }
  fields.</td></tr>
 <tr><td><code>test_pattern</code></td><td>7</td><td><a href="#ldtx.workspace.v4.TestPatternComponent"><code>TestPatternComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>The test-pattern Video Component definition. Mutually exclusive with the
  other fields.</td></tr>
-<tr><td><code>dynamic_text</code></td><td>8</td><td><a href="#ldtx.workspace.v4.DynamicTextComponent"><code>DynamicTextComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>—</td></tr></tbody></table></article>
+<tr><td><code>dynamic_text</code></td><td>8</td><td><a href="#ldtx.workspace.v4.DynamicTextComponent"><code>DynamicTextComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>—</td></tr>
+<tr><td><code>web_widget</code></td><td>9</td><td><a href="#ldtx.workspace.v4.WebWidgetComponent"><code>WebWidgetComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>The Web Widget Video Component definition. Mutually exclusive with the
+ other fields.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.DynamicTextComponent"><code>DynamicTextComponent</code></h3><p>Text with Variable Macro references, rendered relative to the Landscape Canvas.
@@ -90,6 +92,18 @@ p, td { white-space: pre-wrap; }
 <tr><td><code>width</code></td><td>3</td><td><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a></td><td></td><td>—</td><td>—</td></tr>
 <tr><td><code>height</code></td><td>4</td><td><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a></td><td></td><td>—</td><td>—</td></tr>
 <tr><td><code>rtfd_document</code></td><td>9</td><td><code>bytes</code></td><td></td><td>—</td><td>Flattened RTFD including versioned JSON variable attachments.</td></tr></tbody></table></article>
+
+
+<article><h3 id="ldtx.workspace.v4.WebWidgetComponent"><code>WebWidgetComponent</code></h3><p>A Video Component that renders a web page as an overlay. The page runs in
+ WebKit with host-driven time; LDTX draws its captured display list. Its
+ intrinsic image size is viewport_width x viewport_height Landscape Canvas
+ pixels before layer scaling. It must not be referenced as a Vision input.</p>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>internal_id</code></td><td>1</td><td><code>sfixed64</code></td><td></td><td><code>0</code></td><td>An LdtxInternalId for this entity.</td></tr>
+<tr><td><code>display_name</code></td><td>2</td><td><code>string</code></td><td></td><td>—</td><td>The name of this Video Component shown in the Workspace sidebar.</td></tr>
+<tr><td><code>url</code></td><td>3</td><td><code>string</code></td><td></td><td>—</td><td>The absolute https or http URL of the page.</td></tr>
+<tr><td><code>viewport_width</code></td><td>4</td><td><code>uint32</code></td><td></td><td><code>0</code></td><td>The CSS layout viewport width in CSS pixels, in [1, 4096].</td></tr>
+<tr><td><code>viewport_height</code></td><td>5</td><td><code>uint32</code></td><td></td><td><code>0</code></td><td>The CSS layout viewport height in CSS pixels, in [1, 4096].</td></tr>
+<tr><td><code>frame_rate</code></td><td>6</td><td><code>uint32</code></td><td></td><td><code>0</code></td><td>Page frames per second, in [1, 60]. Absent means 30.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.FillSolidColorComponent"><code>FillSolidColorComponent</code></h3><p>A Video Component that fills the entire Canvas with one uniform source color.

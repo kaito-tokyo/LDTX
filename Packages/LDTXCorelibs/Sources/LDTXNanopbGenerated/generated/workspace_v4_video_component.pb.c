@@ -12,6 +12,9 @@ PB_BIND(ldtx_workspace_v4_VideoComponentWrapper, ldtx_workspace_v4_VideoComponen
 PB_BIND(ldtx_workspace_v4_DynamicTextComponent, ldtx_workspace_v4_DynamicTextComponent, AUTO)
 
 
+PB_BIND(ldtx_workspace_v4_WebWidgetComponent, ldtx_workspace_v4_WebWidgetComponent, AUTO)
+
+
 PB_BIND(ldtx_workspace_v4_FillSolidColorComponent, ldtx_workspace_v4_FillSolidColorComponent, AUTO)
 
 

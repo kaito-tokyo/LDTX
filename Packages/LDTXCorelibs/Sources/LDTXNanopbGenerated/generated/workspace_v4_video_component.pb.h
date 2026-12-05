@@ -26,6 +26,29 @@ typedef struct _ldtx_workspace_v4_DynamicTextComponent {
     pb_bytes_array_t *rtfd_document;
 } ldtx_workspace_v4_DynamicTextComponent;
 
+/* A Video Component that renders a web page as an overlay. The page runs in
+ WebKit with host-driven time; LDTX draws its captured display list. Its
+ intrinsic image size is viewport_width x viewport_height Landscape Canvas
+ pixels before layer scaling. It must not be referenced as a Vision input. */
+typedef struct _ldtx_workspace_v4_WebWidgetComponent {
+    /* An LdtxInternalId for this entity. */
+    bool has_internal_id;
+    int64_t internal_id;
+    /* The name of this Video Component shown in the Workspace sidebar. */
+    pb_bytes_array_t *display_name;
+    /* The absolute https or http URL of the page. */
+    pb_bytes_array_t *url;
+    /* The CSS layout viewport width in CSS pixels, in [1, 4096]. */
+    bool has_viewport_width;
+    uint32_t viewport_width;
+    /* The CSS layout viewport height in CSS pixels, in [1, 4096]. */
+    bool has_viewport_height;
+    uint32_t viewport_height;
+    /* Page frames per second, in [1, 60]. Absent means 30. */
+    bool has_frame_rate;
+    uint32_t frame_rate;
+} ldtx_workspace_v4_WebWidgetComponent;
+
 /* A Video Component that fills the entire Canvas with one uniform source color.
  It has no intrinsic image size and uses the rendering Canvas dimensions.
  It must not be referenced as a Vision input. */
@@ -279,6 +302,9 @@ typedef struct _ldtx_workspace_v4_VideoComponentWrapper {
      other fields. */
         ldtx_workspace_v4_TestPatternComponent test_pattern;
         ldtx_workspace_v4_DynamicTextComponent dynamic_text;
+        /* The Web Widget Video Component definition. Mutually exclusive with the
+     other fields. */
+        ldtx_workspace_v4_WebWidgetComponent web_widget;
     } video_component;
 } ldtx_workspace_v4_VideoComponentWrapper;
 
@@ -304,6 +330,7 @@ extern "C" {
 /* Initializer values for message structs */
 #define ldtx_workspace_v4_VideoComponentWrapper_init_default {0, {ldtx_workspace_v4_FillSolidColorComponent_init_default}}
 #define ldtx_workspace_v4_DynamicTextComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, NULL}
+#define ldtx_workspace_v4_WebWidgetComponent_init_default {false, 0, NULL, NULL, false, 0, false, 0, false, 0}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_FillLinearGradientComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_FillRadialGradientComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default, false, ldtx_workspace_v4_Color_init_default}
@@ -314,6 +341,7 @@ extern "C" {
 #define ldtx_workspace_v4_ClockTextOutline_init_default {false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_VideoComponentWrapper_init_zero {0, {ldtx_workspace_v4_FillSolidColorComponent_init_zero}}
 #define ldtx_workspace_v4_DynamicTextComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, NULL}
+#define ldtx_workspace_v4_WebWidgetComponent_init_zero {false, 0, NULL, NULL, false, 0, false, 0, false, 0}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Color_init_zero}
 #define ldtx_workspace_v4_FillLinearGradientComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero}
 #define ldtx_workspace_v4_FillRadialGradientComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero, false, ldtx_workspace_v4_Color_init_zero}
@@ -329,6 +357,12 @@ extern "C" {
 #define ldtx_workspace_v4_DynamicTextComponent_width_tag 3
 #define ldtx_workspace_v4_DynamicTextComponent_height_tag 4
 #define ldtx_workspace_v4_DynamicTextComponent_rtfd_document_tag 9
+#define ldtx_workspace_v4_WebWidgetComponent_internal_id_tag 1
+#define ldtx_workspace_v4_WebWidgetComponent_display_name_tag 2
+#define ldtx_workspace_v4_WebWidgetComponent_url_tag 3
+#define ldtx_workspace_v4_WebWidgetComponent_viewport_width_tag 4
+#define ldtx_workspace_v4_WebWidgetComponent_viewport_height_tag 5
+#define ldtx_workspace_v4_WebWidgetComponent_frame_rate_tag 6
 #define ldtx_workspace_v4_FillSolidColorComponent_internal_id_tag 1
 #define ldtx_workspace_v4_FillSolidColorComponent_display_name_tag 2
 #define ldtx_workspace_v4_FillSolidColorComponent_extended_srgb_color_tag 3
@@ -379,6 +413,7 @@ extern "C" {
 #define ldtx_workspace_v4_VideoComponentWrapper_clock_tag 6
 #define ldtx_workspace_v4_VideoComponentWrapper_test_pattern_tag 7
 #define ldtx_workspace_v4_VideoComponentWrapper_dynamic_text_tag 8
+#define ldtx_workspace_v4_VideoComponentWrapper_web_widget_tag 9
 #define ldtx_workspace_v4_ClockTextOutline_thickness_tag 1
 #define ldtx_workspace_v4_ClockTextOutline_extended_srgb_color_tag 2
 
@@ -391,7 +426,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,conic_gradient_fill,video_co
 X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,vfx_source,video_component.vfx_source),   5) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,clock,video_component.clock),   6) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,test_pattern,video_component.test_pattern),   7) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,dynamic_text,video_component.dynamic_text),   8)
+X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,dynamic_text,video_component.dynamic_text),   8) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,web_widget,video_component.web_widget),   9)
 #define ldtx_workspace_v4_VideoComponentWrapper_CALLBACK NULL
 #define ldtx_workspace_v4_VideoComponentWrapper_DEFAULT NULL
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_solid_color_fill_MSGTYPE ldtx_workspace_v4_FillSolidColorComponent
@@ -402,6 +438,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,dynamic_text,video_component
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_clock_MSGTYPE ldtx_workspace_v4_ClockComponent
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_test_pattern_MSGTYPE ldtx_workspace_v4_TestPatternComponent
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_dynamic_text_MSGTYPE ldtx_workspace_v4_DynamicTextComponent
+#define ldtx_workspace_v4_VideoComponentWrapper_video_component_web_widget_MSGTYPE ldtx_workspace_v4_WebWidgetComponent
 
 #define ldtx_workspace_v4_DynamicTextComponent_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
@@ -413,6 +450,16 @@ X(a, POINTER,  OPTIONAL, BYTES,    rtfd_document,     9)
 #define ldtx_workspace_v4_DynamicTextComponent_DEFAULT NULL
 #define ldtx_workspace_v4_DynamicTextComponent_width_MSGTYPE ldtx_workspace_v4_Rational32
 #define ldtx_workspace_v4_DynamicTextComponent_height_MSGTYPE ldtx_workspace_v4_Rational32
+
+#define ldtx_workspace_v4_WebWidgetComponent_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
+X(a, POINTER,  OPTIONAL, BYTES,    display_name,      2) \
+X(a, POINTER,  OPTIONAL, BYTES,    url,               3) \
+X(a, STATIC,   OPTIONAL, UINT32,   viewport_width,    4) \
+X(a, STATIC,   OPTIONAL, UINT32,   viewport_height,   5) \
+X(a, STATIC,   OPTIONAL, UINT32,   frame_rate,        6)
+#define ldtx_workspace_v4_WebWidgetComponent_CALLBACK NULL
+#define ldtx_workspace_v4_WebWidgetComponent_DEFAULT NULL
 
 #define ldtx_workspace_v4_FillSolidColorComponent_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
@@ -516,6 +563,7 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  extended_srgb_color,   2)
 
 extern const pb_msgdesc_t ldtx_workspace_v4_VideoComponentWrapper_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_DynamicTextComponent_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_WebWidgetComponent_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_FillSolidColorComponent_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_FillLinearGradientComponent_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_FillRadialGradientComponent_msg;
@@ -528,6 +576,7 @@ extern const pb_msgdesc_t ldtx_workspace_v4_ClockTextOutline_msg;
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define ldtx_workspace_v4_VideoComponentWrapper_fields &ldtx_workspace_v4_VideoComponentWrapper_msg
 #define ldtx_workspace_v4_DynamicTextComponent_fields &ldtx_workspace_v4_DynamicTextComponent_msg
+#define ldtx_workspace_v4_WebWidgetComponent_fields &ldtx_workspace_v4_WebWidgetComponent_msg
 #define ldtx_workspace_v4_FillSolidColorComponent_fields &ldtx_workspace_v4_FillSolidColorComponent_msg
 #define ldtx_workspace_v4_FillLinearGradientComponent_fields &ldtx_workspace_v4_FillLinearGradientComponent_msg
 #define ldtx_workspace_v4_FillRadialGradientComponent_fields &ldtx_workspace_v4_FillRadialGradientComponent_msg
@@ -540,6 +589,7 @@ extern const pb_msgdesc_t ldtx_workspace_v4_ClockTextOutline_msg;
 /* Maximum encoded size of messages (where known) */
 /* ldtx_workspace_v4_VideoComponentWrapper_size depends on runtime parameters */
 /* ldtx_workspace_v4_DynamicTextComponent_size depends on runtime parameters */
+/* ldtx_workspace_v4_WebWidgetComponent_size depends on runtime parameters */
 /* ldtx_workspace_v4_FillSolidColorComponent_size depends on runtime parameters */
 /* ldtx_workspace_v4_FillLinearGradientComponent_size depends on runtime parameters */
 /* ldtx_workspace_v4_FillRadialGradientComponent_size depends on runtime parameters */

@@ -355,6 +355,39 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       } == ["conic", "radial", "linear", "solid"])
   }
 
+  @Test("LUB-1072: Keeps a Web Widget layer without drawing it")
+  func keepsWebWidgetLayerWithoutDrawingIt() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [.with { $0.internalID = 7 }]
+    definition.videoComponents = [
+      .with { $0.videoComponent = .solidColorFill(.with { $0.internalID = 30 }) },
+      .with {
+        $0.videoComponent = .webWidget(
+          .with {
+            $0.internalID = 31
+            $0.url = "https://example.com/widget"
+            $0.viewportWidth = 800
+            $0.viewportHeight = 600
+          })
+      },
+    ]
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    preferences.landscapeProgramPreferences[7] = .with { $0.videoLayerInternalIds = [30, 31] }
+
+    let graph = try WorkspaceV4RenderGraph(
+      definition: definition,
+      canvas: try WorkspaceProgramCanvasSnapshot(
+        definition: definition, preferences: preferences, programInternalID: 7, target: .landscape))
+
+    #expect(graph.composite.steps.map(\.name) == ["v4-31", "v4-30"])
+    #expect(graph.layerPreferences.map(\.componentName) == ["v4-31", "v4-30"])
+    guard case .fillSolidColor(let fill) = graph.composite.steps.first?.component else {
+      Issue.record("Expected a transparent placeholder step")
+      return
+    }
+    #expect(fill == FillSolidColorComponent(red: 0, green: 0, blue: 0, alpha: 0))
+  }
+
   @Test("LUB-1072: Draws the last video layer ID in front")
   func drawsLastVideoLayerIDInFront() throws {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()

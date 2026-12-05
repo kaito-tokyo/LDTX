@@ -33,6 +33,8 @@ public struct WorkspaceBundleValidatorV4 {
 /// The persistence gate for V4 content. Validation never modifies the supplied values.
 extension WorkspaceBundleValidatorV4 {
   public static let minimumVisionIntervalSeconds = 0.1
+  /// The Web Widget viewport pixel budget, the same raster budget as Dynamic Text.
+  public static let webWidgetPixelBudget = 8_388_608
 
   public static func validationIssues(in workspace: WorkspaceV4Bundle)
     -> [WorkspaceV4ValidationIssue]
@@ -160,6 +162,7 @@ extension WorkspaceBundleValidatorV4 {
       case .clock: path + ".clock"
       case .dynamicText: path + ".dynamic_text"
       case .testPattern: path + ".test_pattern"
+      case .webWidget: path + ".web_widget"
       case nil: path
       }
     }
@@ -376,7 +379,8 @@ extension WorkspaceBundleValidatorV4 {
         _ = unit(
           text.height, path: path + ".height", id: id, positive: true,
           error: .invalidDynamicTextGeometry)
-
+      case .webWidget(let widget):
+        webWidget(widget, path: path, id: id)
       case .clock(let clock):
         color(
           clock.foregroundExtendedSrgbColor, path: path + ".foreground_extended_srgb_color", id: id)
@@ -397,6 +401,32 @@ extension WorkspaceBundleValidatorV4 {
         }
       default: break
       }
+    }
+
+    mutating func webWidget(_ widget: Ldtx_Workspace_V4_WebWidgetComponent, path: String, id: Int64?)
+    {
+      if !Self.isValidWebWidgetURL(widget.url) {
+        add(path + ".url", .invalidWebWidgetURL, id: id)
+      }
+      let range: ClosedRange<UInt32> = 1...4096
+      let width = widget.viewportWidth.flatMap { range.contains($0) ? $0 : nil }
+      let height = widget.viewportHeight.flatMap { range.contains($0) ? $0 : nil }
+      if width == nil { add(path + ".viewport_width", .invalidWebWidgetGeometry, id: id) }
+      if height == nil { add(path + ".viewport_height", .invalidWebWidgetGeometry, id: id) }
+      if let width, let height, Int(width) * Int(height) > WorkspaceBundleValidatorV4.webWidgetPixelBudget {
+        add(path, .invalidWebWidgetGeometry, id: id)
+      }
+      if let frameRate = widget.frameRate, !(1...60).contains(frameRate) {
+        add(path + ".frame_rate", .invalidWebWidgetFrameRate, id: id)
+      }
+    }
+
+    static func isValidWebWidgetURL(_ string: String?) -> Bool {
+      guard let string, !string.isEmpty, let url = URL(string: string),
+        let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+        let host = url.host, !host.isEmpty
+      else { return false }
+      return true
     }
 
     mutating func vision(
@@ -573,6 +603,9 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
   case invalidClockGeometry
   case invalidDynamicTextGeometry
   case invalidVariableMacro
+  case invalidWebWidgetURL
+  case invalidWebWidgetGeometry
+  case invalidWebWidgetFrameRate
   case invalidColor
   case invalidRational
   case invalidEnvelopeID
@@ -621,6 +654,12 @@ extension WorkspaceV4IntegrityError: LocalizedError {
       "The rich text document is missing or empty."
     case .invalidClockGeometry:
       "Clock font size must be positive, with at most two outlines."
+    case .invalidWebWidgetURL:
+      "Web Widget URLs must be absolute https or http URLs with a host."
+    case .invalidWebWidgetGeometry:
+      "Web Widget viewport width and height must be between 1 and 4096, with at most 8,388,608 pixels."
+    case .invalidWebWidgetFrameRate:
+      "Web Widget frame rate must be between 1 and 60."
     case .invalidModelID(let id):
       "Model ID \(id) must be positive, or zero for an unassigned Vision."
     case .missingVisionModel(let id): "Model \(id) referenced by Vision is missing."
