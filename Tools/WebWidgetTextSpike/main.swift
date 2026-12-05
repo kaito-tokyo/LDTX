@@ -36,6 +36,7 @@ struct Capture: Decodable {
     var paintOrder: String
     var textShadow: String
     var decoration: Decoration?
+    var textAutospace: String
     var image: Image?
   }
   struct Image: Decodable {
@@ -44,6 +45,8 @@ struct Capture: Decodable {
   }
   struct Decoration: Decodable {
     var line, color, style, thickness, offset: String
+    /// The decorating box's font size and WebKit's ascent and descent for its font.
+    var fontSize, ascent, descent: Double
   }
   struct Line: Decodable {
     var segments: [Segment]
@@ -76,6 +79,10 @@ var compressLimit = 0.85
 var spacingMode = "kern"
 var shadowBlurFactor: CGFloat = 1
 var synthesize = true
+var genericSystem = false
+var autospace = true
+var traitMatching = false
+var skipInk = true
 var arguments = Array(CommandLine.arguments.dropFirst())
 func option(_ name: String) -> String? {
   guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
@@ -88,11 +95,23 @@ if let index = arguments.firstIndex(of: "--no-synthesis") {
   synthesize = false
   arguments.remove(at: index)
 }
+for flag in ["--generic-system", "--no-autospace", "--no-skip-ink", "--trait-matching"] {
+  guard let index = arguments.firstIndex(of: flag) else { continue }
+  arguments.remove(at: index)
+  switch flag {
+  case "--generic-system": genericSystem = true
+  case "--no-autospace": autospace = false
+  case "--trait-matching": traitMatching = true
+  default: skipInk = false
+  }
+}
 if let value = option("--shadow-blur-factor") { shadowBlurFactor = CGFloat(Double(value) ?? 1) }
 guard arguments.count == 2 else {
-  FileHandle.standardError.write(
-    "usage: main <pages-dir> <out-dir> [--compress-limit 0.85] [--spacing kern|tracking]\n"
-      .data(using: .utf8)!)
+  let usage =
+    "usage: main <pages-dir> <out-dir> [--compress-limit 0.85] [--spacing kern|tracking]"
+    + " [--shadow-blur-factor 1] [--no-synthesis] [--generic-system] [--trait-matching]"
+    + " [--no-autospace] [--no-skip-ink]\n"
+  FileHandle.standardError.write(usage.data(using: .utf8)!)
   exit(2)
 }
 let pagesURL = URL(fileURLWithPath: arguments[0])
@@ -114,13 +133,19 @@ func families(_ list: String) -> [String] {
   }
 }
 
+/// Generic families. `sans-serif`, `serif` and `monospace` follow WebKit's default settings
+/// (Helvetica, Times and Courier New); `system-ui` and `ui-*` use the system font descriptors.
+/// `--generic-system` restores the old mapping of `sans-serif` to the system UI font.
 func genericFont(_ name: String, size: CGFloat) -> CTFont? {
   switch name.lowercased() {
-  case "sans-serif", "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif":
+  case "sans-serif" where genericSystem,
+    "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif":
     CTFontCreateUIFontForLanguage(.system, size, nil)
+  case "sans-serif": CTFontCreateWithName("Helvetica" as CFString, size, nil)
   case "serif", "ui-serif":
-    CTFontCreateWithName("Times New Roman" as CFString, size, nil)
-  case "monospace", "ui-monospace":
+    CTFontCreateWithName("Times" as CFString, size, nil)
+  case "monospace": CTFontCreateWithName("Courier New" as CFString, size, nil)
+  case "ui-monospace":
     CTFontCreateUIFontForLanguage(.userFixedPitch, size, nil)
   default: nil
   }
@@ -144,10 +169,14 @@ func cssWeight(_ weight: Int) -> CGFloat {
 let syntheticObliqueSkew = tan(14 * Double.pi / 180)
 
 /// Whether the resolved font lacks the bold face that the segment asks for, so WebKit would
-/// synthesize it.
+/// synthesize it (`computeNecessarySynthesis`: weight >= 600 and no bold trait).
 func needsSyntheticBold(_ s: Capture.Segment) -> Bool {
   s.fontWeight >= 600 && !CTFontGetSymbolicTraits(resolveFont(s)).contains(.traitBold)
 }
+
+/// WebKit draws a synthetic bold run twice, the second time size / 36 to the right
+/// (`FontCoreText.cpp`, `FontCascadeCoreText.cpp`).
+let syntheticBoldKey = NSAttributedString.Key("SpikeSyntheticBoldOffset")
 
 func resolveFont(_ s: Capture.Segment) -> CTFont {
   let font = resolveFace(s)
@@ -158,10 +187,101 @@ func resolveFont(_ s: Capture.Segment) -> CTFont {
   return CTFontCreateWithFontDescriptor(CTFontCopyFontDescriptor(font), CGFloat(s.fontSize), &skew)
 }
 
+/// A face of an installed family with the CSS values WebKit matches against. WebKit reads them
+/// from CoreText's private `kCTFontCSSWeightAttribute` and `kCTFontCSSWidthAttribute`; the OS/2
+/// `usWeightClass` and `usWidthClass` give the same choice for Hiragino Sans (W3 is 300, W4 400).
+struct Face {
+  var descriptor: CTFontDescriptor
+  var weight: Double
+  var width: Int
+  var italic: Bool
+}
+
+func cssValues(of font: CTFont) -> (weight: Double, width: Int) {
+  let traits = CTFontCopyTraits(font) as NSDictionary
+  let trait = traits[kCTFontWeightTrait as String] as? Double ?? 0
+  var weight = normalizeCTWeight(trait)
+  var width = 5
+  if let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableOS2), []) {
+    let bytes = [UInt8](table as Data)
+    if bytes.count >= 8 {
+      let weightClass = Int(bytes[4]) << 8 | Int(bytes[5])
+      let widthClass = Int(bytes[6]) << 8 | Int(bytes[7])
+      if (1...1000).contains(weightClass) { weight = Double(weightClass) }
+      if (1...9).contains(widthClass) { width = widthClass }
+    }
+  }
+  return (weight, width)
+}
+
+/// WebKit's `normalizeCTWeight` keyframes, from San Francisco's named weights.
+func normalizeCTWeight(_ value: Double) -> Double {
+  let keyframes: [(Double, Double)] = [
+    (-0.8, 30), (-0.4, 274), (0, 400), (0.23, 510), (0.3, 590), (0.4, 700), (0.56, 860),
+    (0.62, 1000),
+  ]
+  if value < keyframes[0].0 { return keyframes[0].1 }
+  for i in 0..<(keyframes.count - 1) where value <= keyframes[i + 1].0 {
+    let (c0, w0) = keyframes[i]
+    let (c1, w1) = keyframes[i + 1]
+    return w0 + (value - c0) / (c1 - c0) * (w1 - w0)
+  }
+  return keyframes[keyframes.count - 1].1
+}
+
+nonisolated(unsafe) var faceCache: [String: [Face]] = [:]
+func faces(ofFamily family: String) -> [Face] {
+  if let cached = faceCache[family] { return cached }
+  let request = CTFontDescriptorCreateWithAttributes(
+    [kCTFontFamilyNameAttribute: family] as CFDictionary)
+  let descriptors =
+    CTFontDescriptorCreateMatchingFontDescriptors(request, nil) as? [CTFontDescriptor] ?? []
+  let result = descriptors.map { descriptor in
+    let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+    let (weight, width) = cssValues(of: font)
+    return Face(
+      descriptor: descriptor, weight: weight, width: width,
+      italic: CTFontGetSymbolicTraits(font).contains(.traitItalic))
+  }
+  faceCache[family] = result
+  return result
+}
+
+/// The CSS Fonts 4 font matching algorithm (§5.2 step 4): width, then style, then weight.
+func matchFace(_ candidates: [Face], weight desired: Double, italic: Bool) -> Face? {
+  guard !candidates.isEmpty else { return nil }
+  // Width: normal (5) wanted; narrower first, then wider.
+  let widths = Set(candidates.map(\.width))
+  let width =
+    widths.contains(5) ? 5 : (widths.filter { $0 < 5 }.max() ?? widths.filter { $0 > 5 }.min()!)
+  var set = candidates.filter { $0.width == width }
+  // Style: italic wanted → italic faces, else normal; and the reverse.
+  let styled = set.filter { $0.italic == italic }
+  if !styled.isEmpty { set = styled }
+  // Weight.
+  func pick(_ faces: [Face], ascending: Bool) -> Face? {
+    ascending ? faces.min { $0.weight < $1.weight } : faces.max { $0.weight < $1.weight }
+  }
+  if desired >= 400 && desired <= 500 {
+    if let f = pick(set.filter { $0.weight >= desired && $0.weight <= 500 }, ascending: true) {
+      return f
+    }
+    if let f = pick(set.filter { $0.weight < desired }, ascending: false) { return f }
+    return pick(set.filter { $0.weight > 500 }, ascending: true)
+  } else if desired < 400 {
+    if let f = pick(set.filter { $0.weight <= desired }, ascending: false) { return f }
+    return pick(set.filter { $0.weight > desired }, ascending: true)
+  } else {
+    if let f = pick(set.filter { $0.weight >= desired }, ascending: true) { return f }
+    return pick(set.filter { $0.weight < desired }, ascending: false)
+  }
+}
+
 func resolveFace(_ s: Capture.Segment) -> CTFont {
   let size = CGFloat(s.fontSize)
   var traits: [CFString: Any] = [kCTFontWeightTrait: cssWeight(s.fontWeight)]
   if s.italic { traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
+  // The system font is one variable family: its weight is set through the trait.
   func styled(_ descriptor: CTFontDescriptor) -> CTFont {
     var attributes: [CFString: Any] = [kCTFontTraitsAttribute: traits]
     if let family = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) {
@@ -172,19 +292,31 @@ func resolveFace(_ s: Capture.Segment) -> CTFont {
         CTFontDescriptorCreateWithAttributes(attributes as CFDictionary), nil) ?? descriptor
     return CTFontCreateWithFontDescriptor(matched, size, nil)
   }
+  func matched(_ family: String) -> CTFont? {
+    guard
+      let face = matchFace(
+        faces(ofFamily: family), weight: Double(s.fontWeight), italic: s.italic)
+    else { return nil }
+    return CTFontCreateWithFontDescriptor(face.descriptor, size, nil)
+  }
   for name in families(s.spikeFont ?? s.fontFamily) {
     if let generic = genericFont(name, size: size) {
-      return styled(CTFontCopyFontDescriptor(generic))
+      let family = CTFontCopyFamilyName(generic) as String
+      if family.hasPrefix(".") || traitMatching { return styled(CTFontCopyFontDescriptor(generic)) }
+      return matched(family) ?? generic
     }
     let requested = CTFontDescriptorCreateWithAttributes(
       [kCTFontFamilyNameAttribute: name] as CFDictionary)
-    guard let matched = CTFontDescriptorCreateMatchingFontDescriptor(requested, nil),
-      let family = CTFontDescriptorCopyAttribute(matched, kCTFontFamilyNameAttribute) as? String,
+    guard let descriptor = CTFontDescriptorCreateMatchingFontDescriptor(requested, nil),
+      let family = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute)
+        as? String,
       family.caseInsensitiveCompare(name) == .orderedSame
     else { continue }
-    return styled(matched)
+    if traitMatching { return styled(descriptor) }
+    if let font = matched(family) { return font }
   }
-  return styled(CTFontCopyFontDescriptor(genericFont("sans-serif", size: size)!))
+  return matched("Helvetica")
+    ?? styled(CTFontCopyFontDescriptor(genericFont("sans-serif", size: size)!))
 }
 
 func parseColor(_ css: String) -> CGColor {
@@ -243,8 +375,11 @@ func attributedLine(_ line: Capture.Line, paint: Paint) -> NSAttributedString {
     if segment.letterSpacing != "normal" {
       spacing = Double(segment.letterSpacing.dropLast(2)) ?? 0
     }
-    // WebKit widens every glyph of a synthetic bold run by its 1px second impression.
-    if synthesize && needsSyntheticBold(segment) { spacing += 1 }
+    if synthesize && needsSyntheticBold(segment) {
+      // Measured: WebKit also widens every advance, spaces included, by the same offset.
+      attributes[syntheticBoldKey] = segment.fontSize / 36
+      spacing += segment.fontSize / 36
+    }
     if spacing != 0 {
       let key = spacingMode == "tracking" ? kCTTrackingAttributeName : kCTKernAttributeName
       attributes[NSAttributedString.Key(key as String)] = spacing
@@ -256,7 +391,85 @@ func attributedLine(_ line: Capture.Line, paint: Paint) -> NSAttributedString {
     }
     string.append(NSAttributedString(string: segment.text, attributes: attributes))
   }
+  if autospace { applyAutospace(string, line) }
   return string
+}
+
+// MARK: - text-autospace (WebKit's TextSpacing.cpp)
+
+enum SpacingClass { case ideograph, letter, numeral, other }
+
+func spacingClass(_ c: Unicode.Scalar) -> SpacingClass {
+  let v = c.value
+  if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) { return .letter }
+  if (0x30...0x39).contains(v) { return .numeral }
+  let category = c.properties.generalCategory
+  let isPunctuation: Bool
+  switch category {
+  case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+    .initialPunctuation, .finalPunctuation, .otherPunctuation:
+    isPunctuation = true
+  default: isPunctuation = false
+  }
+  if v >= 0x2E80 {
+    if (0x3041...0x30FF).contains(v) && !isPunctuation { return .ideograph }
+    if (0x31C0...0x31FF).contains(v) { return .ideograph }
+    if (0x3400...0x4DBF).contains(v) || (0x4E00...0x9FFF).contains(v)
+      || (0xF900...0xFAFF).contains(v) || (0x20000...0x3FFFF).contains(v)
+      || v == 0x3005 || v == 0x3007
+    {
+      return .ideograph
+    }
+  }
+  // Full-width forms are approximated by the Halfwidth and Fullwidth Forms block.
+  let fullWidth = (0xFF00...0xFFEF).contains(v) || (0x3000...0x303F).contains(v)
+  switch category {
+  case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+    .nonspacingMark, .spacingMark, .enclosingMark:
+    return fullWidth ? .other : .letter
+  case .decimalNumber: return fullWidth ? .other : .numeral
+  default: return .other
+  }
+}
+
+/// `text-autospace: normal` inserts 0.125ic between an ideograph and a non-ideographic letter or
+/// numeral, before the second character. It is expressed as extra kern on the first one.
+/// WebKit's initial value is `no-autospace`, so this only applies where a page sets it.
+func applyAutospace(_ string: NSMutableAttributedString, _ line: Capture.Line) {
+  let ns = string.string as NSString
+  var previous: (SpacingClass, Int)? = nil
+  var index = 0
+  var segmentIndex = 0
+  var segmentEnd = line.segments.isEmpty ? 0 : (line.segments[0].text as NSString).length
+  while index < ns.length {
+    while index >= segmentEnd && segmentIndex + 1 < line.segments.count {
+      segmentIndex += 1
+      segmentEnd += (line.segments[segmentIndex].text as NSString).length
+      // WebKit spaces across inline element boundaries only sometimes (at most one gap per
+      // line in the spike's probes), so pairs are only taken inside one text node.
+      previous = nil
+    }
+    let range = ns.rangeOfComposedCharacterSequence(at: index)
+    let scalar = (ns.substring(with: range) as String).unicodeScalars.first!
+    let current = spacingClass(scalar)
+    if let (previousClass, previousIndex) = previous {
+      let pair: Set<SpacingClass> = [previousClass, current]
+      if line.segments[segmentIndex].textAutospace != "no-autospace",
+        pair == [.ideograph, .letter] || pair == [.ideograph, .numeral]
+      {
+        let key = NSAttributedString.Key(kCTKernAttributeName as String)
+        let existing = string.attribute(key, at: previousIndex, effectiveRange: nil) as? Double ?? 0
+        let size = line.segments[segmentIndex].fontSize
+        // Kern is applied after the last character of the cluster.
+        let lastUnit = ns.rangeOfComposedCharacterSequence(at: previousIndex)
+        string.addAttribute(
+          key, value: existing + 0.125 * size,
+          range: NSRange(location: lastUnit.location + lastUnit.length - 1, length: 1))
+      }
+    }
+    previous = (current, range.location)
+    index = range.location + range.length
+  }
 }
 
 struct Shadow {
@@ -315,41 +528,161 @@ struct DecorationRect {
   var throughText: Bool
 }
 
-/// Decoration rects in line coordinates (origin on the baseline, y up).
-func decorations(_ line: Capture.Line, ctLine: CTLine) -> [DecorationRect] {
+/// Decoration rects in line coordinates (origin on the baseline, y up), placed as WebKit's
+/// `TextBoxPainter` and `InlineTextBoxStyle` place them for horizontal text with
+/// `text-underline-position: auto`. Underlines and overlines skip ink.
+func decorations(
+  _ line: Capture.Line, ctLine: CTLine, text: NSString, scale: Double
+) -> [DecorationRect] {
   var result: [DecorationRect] = []
-  var index = 0
+  var index = CTLineGetStringRange(ctLine).location
   for segment in line.segments {
     let length = (segment.text as NSString).length
     defer { index += length }
     guard let decoration = segment.decoration else { continue }
-    let font = resolveFont(segment)
     let x0 = CTLineGetOffsetForStringIndex(ctLine, index, nil)
     let x1 = CTLineGetOffsetForStringIndex(ctLine, index + length, nil)
+    let ceilToDevice = { (v: Double) in (v * scale).rounded(.up) / scale }
+    let autoThickness = ceilToDevice(decoration.fontSize / 16)
     let thickness =
       decoration.thickness.hasSuffix("px")
-      ? Double(decoration.thickness.dropLast(2)) ?? 1 : max(1, CTFontGetUnderlineThickness(font))
+      ? ceilToDevice(Double(decoration.thickness.dropLast(2)) ?? 1) : autoThickness
+    let ascent = decoration.ascent
     let color = parseColor(decoration.color)
+    let fontHeight = decoration.ascent + decoration.descent
     for kind in decoration.line.split(separator: " ") {
       var y: Double
       switch kind {
       case "underline":
-        if decoration.offset.hasSuffix("px"), let offset = Double(decoration.offset.dropLast(2)) {
-          y = -offset - thickness
-        } else {
-          y = CTFontGetUnderlinePosition(font) - thickness / 2
-        }
-      case "line-through": y = CTFontGetXHeight(font) / 2 - thickness / 2
-      case "overline": y = CTFontGetAscent(font) - thickness
+        // Top edge at ascent + offset below the box top, where `auto` is the default gap.
+        let gap = max(1, (decoration.fontSize / 16 / 2).rounded(.up))
+        let offset =
+          decoration.offset.hasSuffix("px")
+          ? Double(decoration.offset.dropLast(2)) ?? gap : gap
+        // GraphicsContext snaps the line's top away from the text, to a device pixel.
+        let topInDevice = (line.baseline * scale + offset * scale).rounded(.up)
+        y = -(topInDevice / scale - line.baseline) - thickness
+      case "overline":
+        y = ascent - autoThickness
+      case "line-through":
+        y = ascent / 3 - autoThickness / 2 - thickness / 2
       default: continue
       }
-      result.append(
-        DecorationRect(
-          rect: CGRect(x: x0, y: y, width: x1 - x0, height: thickness), color: color,
-          throughText: kind == "line-through"))
+      let band = CGRect(x: x0, y: y, width: x1 - x0, height: thickness)
+      if kind != "line-through" && skipInk {
+        let dilation = min(thickness, fontHeight / 5)
+        for piece in inkGaps(
+          ctLine, text: text, range: CFRange(location: index, length: length), band: band,
+          dilation: dilation)
+        {
+          result.append(DecorationRect(rect: piece, color: color, throughText: false))
+        }
+      } else {
+        result.append(DecorationRect(rect: band, color: color, throughText: kind == "line-through"))
+      }
     }
   }
   return result
+}
+
+/// Whether WebKit draws decorations straight through a character (CJK blocks) instead of skipping
+/// its ink (`computeUnderlineType`).
+func drawsOverGlyph(_ c: UInt32) -> Bool {
+  let blocks: [ClosedRange<UInt32>] = [
+    0x2E80...0x2EFF, 0x3000...0x303F, 0x3200...0x32FF, 0x3300...0x33FF, 0x3400...0x4DBF,
+    0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0x20000...0x2A6DF, 0x2F800...0x2FA1F,
+    0x31C0...0x31EF, 0x2A700...0x2B81F, 0x2FF0...0x2FFF, 0x10080...0x100FF, 0x1F200...0x1F2FF,
+  ]
+  return blocks.contains { $0.contains(c) }
+}
+
+/// The parts of `band` left after removing, per glyph, the x extent where the glyph's outline
+/// crosses the band, dilated. Follows WebKit's `findPathIntersections`, which only looks at the
+/// end points of curve segments, and `differenceWithDilation`.
+func inkGaps(
+  _ ctLine: CTLine, text: NSString, range: CFRange, band: CGRect, dilation: Double
+) -> [CGRect] {
+  var intersections: [(Double, Double)] = []
+  let y1 = band.minY
+  let y2 = band.maxY
+  for run in CTLineGetGlyphRuns(ctLine) as! [CTRun] {
+    let count = CTRunGetGlyphCount(run)
+    guard count > 0 else { continue }
+    let attributes = CTRunGetAttributes(run) as NSDictionary
+    guard let fontValue = attributes[kCTFontAttributeName as String] else { continue }
+    let font = fontValue as! CTFont
+    var glyphs = [CGGlyph](repeating: 0, count: count)
+    var positions = [CGPoint](repeating: .zero, count: count)
+    var indices = [CFIndex](repeating: 0, count: count)
+    CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+    CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+    CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+    let bold = attributes[syntheticBoldKey] as? Double
+    for i in 0..<count {
+      guard indices[i] >= range.location && indices[i] < range.location + range.length else {
+        continue
+      }
+      let scalar =
+        (text.substring(with: text.rangeOfComposedCharacterSequence(at: indices[i]))
+        as String).unicodeScalars.first!.value
+      if drawsOverGlyph(scalar) { continue }
+      var transform = CGAffineTransform(translationX: positions[i].x, y: positions[i].y)
+      guard let path = CTFontCreatePathForGlyph(font, glyphs[i], &transform) else { continue }
+      var minX = Double.infinity
+      var maxX = -Double.infinity
+      var start = CGPoint.zero
+      var current = CGPoint.zero
+      func update(_ x: Double) {
+        minX = min(minX, x)
+        maxX = max(maxX, x)
+      }
+      func cross(_ y: Double, _ a: CGPoint, _ b: CGPoint) {
+        guard (a.y - y) * (b.y - y) <= 0, a.y != b.y else { return }
+        update(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y))
+      }
+      func edge(to point: CGPoint) {
+        cross(y1, current, point)
+        cross(y2, current, point)
+        if current.y >= y1 && current.y <= y2 { update(current.x) }
+        current = point
+      }
+      path.applyWithBlock { element in
+        let e = element.pointee
+        switch e.type {
+        case .moveToPoint:
+          start = e.points[0]
+          current = e.points[0]
+        case .addLineToPoint: edge(to: e.points[0])
+        case .addQuadCurveToPoint: edge(to: e.points[1])
+        case .addCurveToPoint: edge(to: e.points[2])
+        case .closeSubpath: edge(to: start)
+        @unknown default: break
+        }
+      }
+      if minX < maxX {
+        intersections.append((minX, maxX))
+        if let bold { intersections.append((minX + bold, maxX + bold)) }
+      }
+    }
+  }
+  intersections.sort { $0.0 < $1.0 }
+  var begin = band.minX
+  let end = band.maxX
+  var pieces: [CGRect] = []
+  for (b0, b1) in intersections {
+    if begin >= end { break }
+    let d0 = b0 - dilation
+    let d1 = b1 + dilation
+    if d0 >= end { break }
+    if d0 - begin > dilation {
+      pieces.append(CGRect(x: begin, y: band.minY, width: d0 - begin, height: band.height))
+    }
+    begin = max(begin, d1)
+  }
+  if end - begin > dilation {
+    pieces.append(CGRect(x: begin, y: band.minY, width: end - begin, height: band.height))
+  }
+  return pieces
 }
 
 func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineReport] {
@@ -357,7 +690,7 @@ func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineR
   let height = CGFloat(capture.height)
   for block in capture.blocks {
     // One typesetter per paragraph and paint; each line comes from WebKit's line range.
-    func typesetter(_ paint: Paint) -> (CTTypesetter, [CFRange]) {
+    func typesetter(_ paint: Paint) -> (CTTypesetter, [CFRange], NSString) {
       let paragraph = NSMutableAttributedString()
       var ranges: [CFRange] = []
       for line in block.lines {
@@ -375,11 +708,13 @@ func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineR
       paragraph.addAttribute(
         NSAttributedString.Key(kCTParagraphStyleAttributeName as String), value: style,
         range: NSRange(location: 0, length: paragraph.length))
-      return (CTTypesetterCreateWithAttributedString(paragraph), ranges)
+      return (
+        CTTypesetterCreateWithAttributedString(paragraph), ranges, paragraph.string as NSString
+      )
     }
-    let (fillSetter, ranges) = typesetter(.fill)
-    let (strokeSetter, _) = typesetter(.stroke)
-    let (bothSetter, _) = typesetter(.both)
+    let (fillSetter, ranges, paragraphText) = typesetter(.fill)
+    let (strokeSetter, _, _) = typesetter(.stroke)
+    let (bothSetter, _, _) = typesetter(.both)
     for (index, line) in block.lines.enumerated() {
       let range = ranges[index]
       var fillLine = CTTypesetterCreateLine(fillSetter, range)
@@ -391,19 +726,43 @@ func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineR
       let contentRight = block.content.x + block.content.w
       let clips = block.overflowX != "visible"
       var truncated = false
-      if clips, block.textOverflow == "ellipsis", line.right > contentRight + 0.25 {
-        let available = contentRight - line.left
-        let tokenAttributes = paragraphAttributes(of: line)
-        func truncate(_ ctLine: CTLine) -> CTLine {
-          let token = CTLineCreateWithAttributedString(
-            NSAttributedString(string: "\u{2026}", attributes: tokenAttributes))
-          return CTLineCreateTruncatedLine(ctLine, available, .end, token) ?? ctLine
+      var ellipsis: (line: CTLine, x: Double)? = nil
+      var truncatedX = line.left
+      let rtl = block.direction == "rtl"
+      let overflows =
+        rtl ? line.left < block.content.x - 0.25 : line.right > contentRight + 0.25
+      if clips, block.textOverflow == "ellipsis", overflows {
+        // As WebKit's truncateOverflowingDisplayBoxes: keep the logical prefix that fits before
+        // the ellipsis, trailing spaces included, always keeping the first character, and put
+        // the ellipsis right after it (on the left in a right-to-left block).
+        // CTLineCreateTruncatedLine would drop the trailing space.
+        let available = rtl ? line.right - block.content.x : contentRight - line.left
+        let token = CTLineCreateWithAttributedString(
+          NSAttributedString(string: "\u{2026}", attributes: paragraphAttributes(of: line)))
+        let tokenWidth = CTLineGetTypographicBounds(token, nil, nil, nil)
+        let limit = available - tokenWidth
+        let lineEnd = range.location + range.length
+        func prefixWidth(_ end: Int) -> Double {
+          CTLineGetTypographicBounds(
+            CTTypesetterCreateLine(
+              fillSetter, CFRange(location: range.location, length: end - range.location)),
+            nil, nil, nil)
         }
-        fillLine = truncate(fillLine)
-        strokeLine = truncate(strokeLine)
-        bothLine = truncate(bothLine)
+        var end = paragraphText.rangeOfComposedCharacterSequence(at: range.location).upperBound
+        while end < lineEnd {
+          let next = paragraphText.rangeOfComposedCharacterSequence(at: end).upperBound
+          if prefixWidth(next) > limit + 0.01 { break }
+          end = next
+        }
+        let kept = CFRange(location: range.location, length: end - range.location)
+        fillLine = CTTypesetterCreateLine(fillSetter, kept)
+        strokeLine = CTTypesetterCreateLine(strokeSetter, kept)
+        bothLine = CTTypesetterCreateLine(bothSetter, kept)
+        let keptWidth = CTLineGetTypographicBounds(fillLine, nil, nil, nil)
+        ellipsis = (token, rtl ? -tokenWidth : keptWidth)
         webkitWidth = available
         truncated = true
+        truncatedX = rtl ? line.right - keptWidth : line.left
       }
       let typographic = CTLineGetTypographicBounds(fillLine, nil, nil, nil)
       let width = typographic - CTLineGetTrailingWhitespaceWidth(fillLine)
@@ -413,19 +772,18 @@ func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineR
       }
       let drawnWidth = width * scaleX
       let x: Double =
-        if truncated { line.left } else {
+        if truncated { truncatedX } else {
           switch block.textAlign {
           case "center": (line.left + line.right) / 2 - drawnWidth / 2
           case "right", "end": line.right - drawnWidth
           default: line.left
           }
         }
-      let syntheticBold =
-        synthesize && line.segments.contains { $0.image == nil && needsSyntheticBold($0) }
       let first = line.segments[0]
       let stroked = line.segments.contains { $0.strokeWidth > 0 }
       let strokeFirst = first.paintOrder.hasPrefix("stroke")
-      let decorationRects = decorations(line, ctLine: fillLine)
+      let decorationRects = decorations(
+        line, ctLine: fillLine, text: paragraphText, scale: Double(scale))
 
       // Paints text and decorations in the CSS order.
       func paintAll(_ context: CGContext) {
@@ -453,17 +811,19 @@ func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineR
         context.textPosition = .zero
         if !stroked {
           CTLineDraw(fillLine, context)
-          if syntheticBold {
-            // WebKit's synthetic bold: a second impression 1px to the right.
-            context.textPosition = CGPoint(x: 1, y: 0)
-            CTLineDraw(fillLine, context)
-          }
+          drawSyntheticBold(fillLine, context)
         } else if strokeFirst {
           CTLineDraw(strokeLine, context)
           context.textPosition = .zero
           CTLineDraw(fillLine, context)
+          drawSyntheticBold(fillLine, context)
         } else {
           CTLineDraw(bothLine, context)
+          drawSyntheticBold(bothLine, context)
+        }
+        if let ellipsis {
+          context.textPosition = CGPoint(x: ellipsis.x, y: 0)
+          CTLineDraw(ellipsis.line, context)
         }
         for d in decorationRects where d.throughText {
           context.setFillColor(d.color)
@@ -502,6 +862,17 @@ func draw(_ capture: Capture, into context: CGContext, scale: CGFloat) -> [LineR
     }
   }
   return reports
+}
+
+/// Draws the second impression of each synthetic bold run.
+func drawSyntheticBold(_ line: CTLine, _ context: CGContext) {
+  for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+    let attributes = CTRunGetAttributes(run) as NSDictionary
+    guard let offset = attributes[syntheticBoldKey] as? Double else { continue }
+    context.textPosition = CGPoint(x: offset, y: 0)
+    CTRunDraw(run, context, CFRange(location: 0, length: 0))
+  }
+  context.textPosition = .zero
 }
 
 func paragraphAttributes(of line: Capture.Line) -> [NSAttributedString.Key: Any] {

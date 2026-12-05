@@ -5,7 +5,7 @@
 
 # Builds and runs the Web Widget text spike described in docs/web-widget-text.md.
 # WKWebView JavaScript calls fail inside the agent sandbox, so run this outside it.
-# Usage: Tools/WebWidgetTextSpike/run.sh <out-dir> [--compress-limit 0.85] [--spacing kern|tracking]
+# Usage: Tools/WebWidgetTextSpike/run.sh <out-dir> [options]; see the usage line in main.swift.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$1

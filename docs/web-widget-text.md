@@ -100,20 +100,33 @@ list is exhausted.
 - **Deliberate deviation:** CSS Fonts 4 says that an `@font-face` family with no usable faces is
   treated as missing and must not match a platform font of the same name. LDTX does use an
   installed font of the same name, so a user who installs a font such as Montserrat gets it.
-- Generic families map to system fonts. `system-ui` and `ui-*` use the system font descriptors
-  and their designs; `serif`, `sans-serif` and `monospace` follow WebKit's per-script defaults.
-  WebKit's `sans-serif` is Helvetica, while the current `WebWidgetTextRasterizer.resolveFont`
-  maps it to the system UI font, which drew a fallback line 12px narrower in the spike.
+- Generic families follow WebKit's default settings: `sans-serif` is Helvetica, `serif` is Times
+  and `monospace` is Courier New, with per-character fallback for other scripts. `system-ui` and
+  `ui-*` use the system font descriptors and their designs. The current
+  `WebWidgetTextRasterizer.resolveFont` maps `sans-serif` to the system UI font, which drew a
+  fallback line 12px narrower in the spike, and has to change.
 - Family names match case-insensitively across all localized names, so `ヒラギノ角ゴシック`
   and `"Hiragino Sans"` resolve to the same family.
-- CSS weights map to `kCTFontWeightTrait` by the `NSFontWeight` anchors, interpolated between
-  them. OS/2 `usWeightClass` and `usWidthClass` are preferred where a face provides them.
+- A family's face is chosen by the CSS Fonts 4 matching algorithm (width, then style, then
+  weight) over the family's installed faces, not by asking CoreText for the nearest weight trait.
+  Each face's CSS weight and width come from its OS/2 `usWeightClass` and `usWidthClass`, or from
+  its `kCTFontWeightTrait` mapped through WebKit's `normalizeCTWeight` keyframes when the table is
+  missing. WebKit reads the private `kCTFontCSSWeightAttribute` instead; the OS/2 values gave the
+  same faces in every spike case. The difference matters: Hiragino Sans W3 has the weight trait
+  0.0 but `usWeightClass` 300, so CSS `400` selects W4, which is 5px wider over 17 Latin
+  characters. The system font is one variable family, so for it the weight goes through
+  `kCTFontWeightTrait`.
 - Variable fonts get `wght`, `wdth`, `ital` or `slnt` through `kCTFontVariationAttribute`.
   `slnt` is the negated CSS angle, and `ital` and `slnt` are never set together.
-- CoreText synthesizes nothing. Missing bold and oblique faces are synthesized by LDTX, following
-  WebKit's choices, because WebKit's layout already assumed them. The exact rules are still to be
-  taken from WebKit's source: a guess of a second impression 1px to the right plus 1px of advance
-  per character, and a 14° skew, were off by about 7px over a 26-character line.
+- CoreText synthesizes nothing. Missing bold and oblique faces are synthesized by LDTX the way
+  WebKit does it, because WebKit's layout already assumed them (`computeNecessarySynthesis`,
+  `FontCoreText.cpp`, `FontCascadeCoreText.cpp`):
+  - Bold is synthesized when the weight is 600 or more and the chosen face lacks the bold trait.
+    The run is drawn twice, the second time size / 36 to the right, and every advance, spaces
+    included, grows by size / 36. WebKit's current source no longer adds the advance, but the
+    WebKit in macOS does, so LDTX follows the measured layout.
+  - Oblique is synthesized when italic or oblique is asked for and the face lacks the italic
+    trait: a 14° skew in the text matrix, with unchanged advances.
 - OpenType features from `font-variant-*`, `font-kerning` and `font-feature-settings` are merged
   in the CSS precedence order into one de-duplicated list, last value winning, and passed through
   `kCTFontFeatureSettingsAttribute`.
@@ -132,10 +145,31 @@ become runs of one attributed string.
 | `text-align`, `direction` | Line placement inside WebKit's line rect; `kCTParagraphStyleSpecifierBaseWritingDirection` |
 | `text-indent` | Already in WebKit's first line rect |
 | `white-space`, `text-transform` | Applied to the string WebKit renders |
-| `text-autospace` | Extra space between ideographs and Latin letters or digits, which WebKit inserts by default |
-| `text-overflow: ellipsis` | `CTLineCreateTruncatedLine` at the content box's end edge, placed at the start, clipping when even the token does not fit |
+| `text-autospace` | 0.125em of extra kern before a letter or digit that follows an ideograph, or the reverse, only inside one text node; see below |
+| `text-overflow: ellipsis` | WebKit's truncation, see below; not `CTLineCreateTruncatedLine` |
 | `-webkit-line-clamp` | Lines after the clamp are dropped; the last kept line is truncated |
 | `lang` | `kCTLanguageAttributeName` |
+
+### `text-autospace`
+
+WebKit's initial value of `text-autospace` is `no-autospace`, not the `normal` of CSS Text 4, so
+pages get no autospace unless they ask for it. With `normal`, WebKit inserts 1/8 of the font's
+ideograph advance (the advance of 水, or the font size) between an ideograph and a
+non-ideographic letter or numeral, before the second character. Inside one text node this
+matched exactly as extra `kCTKernAttributeName` on the first character. Across inline element
+boundaries WebKit is not consistent: in the spike's probes it added at most one gap per line,
+depending on the markup around it. LDTX therefore applies autospace only inside a text node, and
+a line can come out up to 0.125em narrower than WebKit's, which the [fit policy](#fit-policy)
+places as any shorter line.
+
+### `text-overflow: ellipsis`
+
+A line that overflows a clipping box is start-aligned whatever its `text-align`. WebKit keeps
+the logical prefix of the line that fits before the ellipsis, trailing spaces included, and
+always keeps the first character; the ellipsis follows it on the end side, on the left in a
+right-to-left block. LDTX does the same with prefixes of the line made by the paragraph's
+`CTTypesetter`. `CTLineCreateTruncatedLine` drops the space before the ellipsis, which put a
+centered line's ellipsis 7px off in the spike.
 
 ## Painting
 
@@ -145,10 +179,21 @@ marks, line-through.
 - **Decorations:** underlines, overlines and line-through are drawn as quads or paths, not with
   CoreText's underline attribute, which has no offset, thickness or wavy style and is not reliably
   drawn by `CTLineDraw`. Decorations propagate from the decorating ancestor and keep its color.
-  Positions and thickness default to font metrics (`CTFontGetUnderlinePosition`,
-  `CTFontGetUnderlineThickness`, OS/2 strikeout values). WebKit skips underlines and overlines
-  around descenders by default (`text-decoration-skip-ink: auto`), so they are split where they
-  cross glyph outlines.
+  Their geometry follows WebKit (`TextBoxPainter`, `InlineTextBoxStyle`), not the font's
+  underline metrics, with `ascent` as WebKit measures it for the decorating box's font:
+  - Thickness: `auto` is font size / 16; every thickness is rounded up to a device pixel.
+  - Underline (`text-underline-position: auto`): the top edge is
+    `text-underline-offset` below the baseline, where `auto` is max(1, ⌈font size / 32⌉), then
+    rounded down the page to a device pixel.
+  - Overline: the top edge is at the box top, moved down by the auto thickness minus the
+    thickness.
+  - Line-through: the top edge is 2/3 of the ascent below the box top, plus half the auto
+    thickness, minus half the thickness.
+  - Skip ink: with `text-decoration-skip-ink: auto`, underlines and overlines are split where
+    they cross glyph outlines. For each glyph, the x range where its outline crosses the
+    decoration's band is found from the end points of the outline's segments only, as WebKit
+    does, widened by min(thickness, (ascent + descent) / 5) on each side and removed; pieces no
+    longer than that amount are dropped. Characters in the CJK blocks are drawn through.
 - **`text-shadow`:** each shadow shadows the combined text, stroke and decorations, and shadows
   are painted from the last listed to the first. CSS defines the blur as a Gaussian with
   σ = blur radius / 2, but WebKit passes the radius to Core Graphics as is: a Core Graphics
@@ -205,6 +250,11 @@ Tools/WebWidgetTextSpike/run.sh "$TMPDIR/text-spike"
 It writes `summary.md` with per-line ink-bound differences, and one image per page with WebKit,
 CoreText and an ink overlay.
 
+The page `06-fonts.html` checks face matching, generic families, `text-autospace` and truncation
+of mixed-direction text. The spike's switches `--generic-system`, `--trait-matching`,
+`--no-autospace`, `--no-skip-ink` and `--no-synthesis` bring back the earlier behavior for
+comparison.
+
 Matched within one device pixel:
 
 - `text-align`, `line-height` (`normal`, numbers, lengths), padding and flex centering.
@@ -213,19 +263,20 @@ Matched within one device pixel:
 - `letter-spacing` through `kCTKernAttributeName`, positive and negative.
 - `text-shadow`, including blurred and multiple shadows: pixel for pixel.
 - `-webkit-text-stroke`, with and without `paint-order: stroke`.
-- Decoration colors and propagation from the decorating ancestor.
+- Underlines with skipped ink, offsets and thickness, overlines, line-through, and decoration
+  colors propagated from the decorating ancestor.
 - Inline images with `vertical-align: baseline` and `middle`, margins and wrapping.
 - Hebrew and Arabic inside left-to-right lines, and a right-to-left block.
-- `text-overflow: ellipsis` with start alignment.
+- `text-overflow: ellipsis` with start and center alignment, in a left-to-right line with Arabic
+  inside it, and in a right-to-left block.
+- Face matching for Helvetica Neue (300, 500, 600), Avenir Next (500, 600, 800), Hiragino Sans
+  (300 to 800) and `system-ui` (400, 600).
+- `sans-serif`, `serif` and `monospace` as Helvetica, Times and Courier New.
+- Synthetic bold (Chalkduster) and synthetic oblique (Hiragino Sans).
+- `text-autospace: normal` inside a text node, and WebKit's initial `no-autospace`.
 - Horizontal compression down to the limit, and overflow beyond it.
 
-Not matched yet:
+Known differences:
 
-- Underlines and overlines: WebKit skips ink around descenders; the overline was 1px off.
-- `text-autospace`: about 2px after Latin text inside Japanese.
-- `sans-serif` fallback: WebKit uses Helvetica, the current resolver the system UI font.
-- Synthetic bold and oblique: about 7px off over a 26-character line.
-- `text-overflow: ellipsis` with center alignment: 7px narrower on the right.
-
-Not checked yet: the weight trait mapping for system and installed families, and truncation of
-mixed-direction text.
+- `text-autospace` across inline element boundaries: up to 0.125em per line, by design.
+- `monospace` (Courier New): ink 1px lower at the top.

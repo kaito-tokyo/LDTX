@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo> -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Face matching by weight, generic families, text-autospace and truncation of mixed-direction text. -->
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 16px; font-family: "Helvetica Neue"; font-size: 24px; color: #000; background: #fff; }
+  div { width: 640px; margin-bottom: 12px; }
+  .ellipsis { width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+<div id="hn-300" style="font-weight: 300">Helvetica Neue weight 300</div>
+<div id="hn-500" style="font-weight: 500">Helvetica Neue weight 500</div>
+<div id="hn-600" style="font-weight: 600">Helvetica Neue weight 600</div>
+<div id="avenir-500" style="font-family: 'Avenir Next'; font-weight: 500">Avenir Next weight 500</div>
+<div id="avenir-600" style="font-family: 'Avenir Next'; font-weight: 600">Avenir Next weight 600</div>
+<div id="avenir-800" style="font-family: 'Avenir Next'; font-weight: 800">Avenir Next weight 800</div>
+<div id="hiragino-300" lang="ja" style="font-family: 'Hiragino Sans'; font-weight: 300">ヒラギノ角ゴ 300 weight</div>
+<div id="hiragino-400" lang="ja" style="font-family: 'Hiragino Sans'">ヒラギノ角ゴ 400 weight</div>
+<div id="hiragino-600" lang="ja" style="font-family: 'Hiragino Sans'; font-weight: 600">ヒラギノ角ゴ 600 weight</div>
+<div id="hiragino-800" lang="ja" style="font-family: 'Hiragino Sans'; font-weight: 800">ヒラギノ角ゴ 800 weight</div>
+<div id="system-400" style="font-family: system-ui">system-ui weight 400</div>
+<div id="system-600" style="font-family: system-ui; font-weight: 600">system-ui weight 600</div>
+<div id="sans" style="font-family: sans-serif">Generic sans-serif family</div>
+<div id="serif" style="font-family: serif">Generic serif family</div>
+<div id="mono" style="font-family: monospace">Generic monospace family</div>
+<div id="autospace-initial" lang="ja" style="font-family: 'Hiragino Sans'">LDTXで配信する2026年のイベント</div>
+<div id="autospace-normal" lang="ja" style="font-family: 'Hiragino Sans'; text-autospace: normal">LDTXで配信する2026年のイベント</div>
+<div id="autospace-fallback" lang="ja" style="text-autospace: normal">Twitchで配信中、YouTubeも3本</div>
+<div id="autospace-span" lang="ja" style="font-family: 'Hiragino Sans'; text-autospace: normal">視聴者<b>LDTX</b>さん</div>
+<div id="ellipsis-bidi" class="ellipsis">Tip from مرحبا بالعالم of five dollars</div>
+<div id="ellipsis-rtl" class="ellipsis" dir="rtl">مرحبا، شكرا جزيلا على الاشتراك الشهري</div>
