@@ -90,6 +90,16 @@ parallelism to the runner CPU count. The reusable workflow runs Corelibs on Linu
 The macOS test invocation runs the complete suite, while Corelibs also runs
 separately on Linux.
 
+## Web Widget
+
+`Packages/LDTXWebWidget` defines the C target `LDTXWebWidgetWire` (display list wire format and
+decoder) and the Swift target `LDTXWebWidget` (WebKit host and page scripts). It is macOS-only
+and is not yet referenced by XcodeGen. See [Web Widget](web-widget.md).
+
+```sh
+swift test --package-path Packages/LDTXWebWidget
+```
+
 ## Xcode Cloud tests
 
 After changing the LDTXApp test target list, regenerate the checked-in test

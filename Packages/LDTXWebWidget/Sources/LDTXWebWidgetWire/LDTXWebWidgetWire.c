@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+#include "LDTXWebWidgetWire.h"
+
+#include <math.h>
+#include <string.h>
+
+enum {
+  kHeaderSize = 24,
+  kFrameSize = 45,
+  kItemMinimumSize = 45,
+  kGlyphSize = 5,
+};
+
+typedef struct {
+  const uint8_t *p, *end;
+  int bad;
+} Reader;
+
+static inline int need(Reader *r, size_t n) {
+  if ((size_t)(r->end - r->p) < n)
+    r->bad = 1;
+  return !r->bad;
+}
+
+static inline float f32(Reader *r) {
+  float v = 0;
+  if (need(r, 4)) {
+    memcpy(&v, r->p, 4);
+    r->p += 4;
+  }
+  return isfinite(v) ? v : (r->bad = 1, 0);
+}
+
+static inline uint32_t u32(Reader *r) {
+  uint32_t v = 0;
+  if (need(r, 4)) {
+    memcpy(&v, r->p, 4);
+    r->p += 4;
+  }
+  return v;
+}
+
+static inline uint16_t u16(Reader *r) {
+  uint16_t v = 0;
+  if (need(r, 2)) {
+    memcpy(&v, r->p, 2);
+    r->p += 2;
+  }
+  return v;
+}
+
+static inline uint8_t u8(Reader *r) { return need(r, 1) ? *r->p++ : 0; }
+
+static inline uint32_t string(Reader *r, uint32_t count) {
+  uint32_t v = u32(r);
+  if (v != LDTX_WEB_WIDGET_NO_STRING && v >= count)
+    r->bad = 1;
+  return v;
+}
+
+static void matrix(Reader *r, float m[6]) {
+  for (int k = 0; k < 6; k++)
+    m[k] = f32(r);
+}
+
+int ldtx_web_widget_wire_read_header(const uint8_t *data, size_t length, LDTXWebWidgetWireHeader *header) {
+  Reader r = {data, data + length, 0};
+  if (!data || !header || length < kHeaderSize)
+    return -1;
+  uint32_t magic = u32(&r), version = u32(&r);
+  if (magic != LDTX_WEB_WIDGET_WIRE_MAGIC || version != LDTX_WEB_WIDGET_WIRE_VERSION)
+    return -1;
+  header->itemCount = u32(&r);
+  header->glyphCount = u32(&r);
+  header->frameCount = u32(&r);
+  header->canvasColor = u32(&r);
+  // Every record has a minimum size, so counts larger than the payload are rejected before the
+  // caller allocates for them.
+  size_t body = length - kHeaderSize;
+  if ((uint64_t)header->frameCount * kFrameSize + (uint64_t)header->itemCount * kItemMinimumSize +
+          (uint64_t)header->glyphCount * kGlyphSize >
+      body)
+    return -1;
+  return 0;
+}
+
+int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t stringCount, LDTXWebWidgetItem *items,
+                                size_t itemCapacity, LDTXWebWidgetGlyph *glyphs, size_t glyphCapacity,
+                                LDTXWebWidgetFrameEmbedding *frames, size_t frameCapacity) {
+  LDTXWebWidgetWireHeader header;
+  if (ldtx_web_widget_wire_read_header(data, length, &header) != 0)
+    return -1;
+  if (header.canvasColor != LDTX_WEB_WIDGET_NO_STRING && header.canvasColor >= stringCount)
+    return -1;
+  if (header.itemCount > itemCapacity || header.glyphCount > glyphCapacity || header.frameCount > frameCapacity)
+    return -1;
+  Reader r = {data + kHeaderSize, data + length, 0};
+
+  for (uint32_t i = 0; i < header.frameCount; i++) {
+    LDTXWebWidgetFrameEmbedding *f = &frames[i];
+    memset(f, 0, sizeof *f);
+    matrix(&r, f->m);
+    f->x = f32(&r);
+    f->y = f32(&r);
+    f->w = f32(&r);
+    f->h = f32(&r);
+    f->opacity = f32(&r);
+    f->visible = u8(&r) != 0;
+  }
+
+  uint32_t g = 0;
+  for (uint32_t i = 0; i < header.itemCount && !r.bad; i++) {
+    LDTXWebWidgetItem *it = &items[i];
+    memset(it, 0, sizeof *it);
+    it->fill = it->border = it->source = it->fontFamily = LDTX_WEB_WIDGET_NO_STRING;
+    it->kind = u8(&r);
+    matrix(&r, it->m);
+    it->x = f32(&r);
+    it->y = f32(&r);
+    it->w = f32(&r);
+    it->h = f32(&r);
+    it->opacity = f32(&r);
+    switch (it->kind) {
+    case LDTXWebWidgetItemKindBox:
+      it->fill = string(&r, stringCount);
+      it->radius = f32(&r);
+      it->borderWidth = f32(&r);
+      it->border = string(&r, stringCount);
+      break;
+    case LDTXWebWidgetItemKindImage:
+      it->source = string(&r, stringCount);
+      it->radius = f32(&r);
+      break;
+    case LDTXWebWidgetItemKindText: {
+      it->fontFamily = string(&r, stringCount);
+      it->fontSize = f32(&r);
+      it->fontWeight = u16(&r);
+      it->italic = u8(&r) != 0;
+      it->fill = string(&r, stringCount);
+      it->source = string(&r, stringCount);
+      uint32_t n = u32(&r);
+      if (r.bad || n > header.glyphCount - g)
+        return -1;
+      it->glyphStart = g;
+      it->glyphCount = n;
+      for (uint32_t k = 0; k < n; k++, g++) {
+        memset(&glyphs[g], 0, sizeof glyphs[g]);
+        glyphs[g].x = f32(&r);
+        glyphs[g].length = u8(&r);
+      }
+      break;
+    }
+    default:
+      return -1;
+    }
+  }
+  if (r.bad || g != header.glyphCount || r.p != r.end)
+    return -1;
+  return 0;
+}
+
+static void multiply(const float p[6], const float q[6], float out[6]) {
+  float o[6] = {
+      p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1],        p[0] * q[2] + p[2] * q[3],
+      p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5],
+  };
+  memcpy(out, o, sizeof o);
+}
+
+/// The bounding box of rectangle (x, y, w, h) under transform m, as (x, y, w, h).
+static void bounds(const float m[6], float x, float y, float w, float h, float out[4]) {
+  float xs[4] = {x, x + w, x, x + w}, ys[4] = {y, y, y + h, y + h};
+  float minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
+  for (int k = 0; k < 4; k++) {
+    float px = m[0] * xs[k] + m[2] * ys[k] + m[4];
+    float py = m[1] * xs[k] + m[3] * ys[k] + m[5];
+    minX = fminf(minX, px);
+    minY = fminf(minY, py);
+    maxX = fmaxf(maxX, px);
+    maxY = fmaxf(maxY, py);
+  }
+  out[0] = minX;
+  out[1] = minY;
+  out[2] = maxX - minX;
+  out[3] = maxY - minY;
+}
+
+void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const LDTXWebWidgetFrameEmbedding *e,
+                                 uint32_t stringBase, uint32_t glyphBase) {
+  const float offset[6] = {1, 0, 0, 1, e->x, e->y};
+  float toParent[6];
+  multiply(e->m, offset, toParent);
+  float box[4];
+  bounds(toParent, 0, 0, e->w, e->h, box);
+  for (size_t i = 0; i < count; i++) {
+    LDTXWebWidgetItem *it = &items[i];
+    multiply(toParent, it->m, it->m);
+    it->opacity *= e->opacity;
+    float clip[4] = {box[0], box[1], box[2], box[3]};
+    if (it->hasClip) {
+      float inner[4];
+      bounds(toParent, it->clip[0], it->clip[1], it->clip[2], it->clip[3], inner);
+      float x0 = fmaxf(clip[0], inner[0]), y0 = fmaxf(clip[1], inner[1]);
+      float x1 = fminf(clip[0] + clip[2], inner[0] + inner[2]);
+      float y1 = fminf(clip[1] + clip[3], inner[1] + inner[3]);
+      clip[0] = x0;
+      clip[1] = y0;
+      clip[2] = fmaxf(0, x1 - x0);
+      clip[3] = fmaxf(0, y1 - y0);
+    }
+    memcpy(it->clip, clip, sizeof clip);
+    it->hasClip = 1;
+    uint32_t *strings[4] = {&it->fill, &it->border, &it->source, &it->fontFamily};
+    for (int k = 0; k < 4; k++)
+      if (*strings[k] != LDTX_WEB_WIDGET_NO_STRING)
+        *strings[k] += stringBase;
+    it->glyphStart += glyphBase;
+  }
+}

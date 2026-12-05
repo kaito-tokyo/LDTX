@@ -1,0 +1,239 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+@testable import LDTXWebWidget
+import LDTXWebWidgetWire
+import Testing
+
+/// Builds wire payloads the way capture.js does.
+private struct WireWriter {
+  var bytes: [UInt8] = []
+
+  mutating func u8(_ v: UInt8) { bytes.append(v) }
+  mutating func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { bytes += $0 } }
+  mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { bytes += $0 } }
+  mutating func f32(_ v: Float) { u32(v.bitPattern) }
+  mutating func geometry(
+    m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, opacity: Float = 1
+  ) {
+    for v in m { f32(v) }
+    f32(x)
+    f32(y)
+    f32(w)
+    f32(h)
+    f32(opacity)
+  }
+
+  mutating func header(
+    items: UInt32, glyphs: UInt32, frames: UInt32, canvasColor: UInt32 = LDTX_WEB_WIDGET_NO_STRING
+  ) {
+    u32(LDTX_WEB_WIDGET_WIRE_MAGIC)
+    u32(LDTX_WEB_WIDGET_WIRE_VERSION)
+    u32(items)
+    u32(glyphs)
+    u32(frames)
+    u32(canvasColor)
+  }
+
+  mutating func box(x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING) {
+    u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
+    geometry(x: x, y: y, w: 10, h: 20)
+    u32(fill)
+    f32(4)
+    f32(1)
+    u32(border)
+  }
+
+  mutating func text(family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)]) {
+    u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
+    geometry(x: 1, y: 2, w: 30, h: 16)
+    u32(family)
+    f32(16)
+    u16(700)
+    u8(0)
+    u32(fill)
+    u32(line)
+    u32(UInt32(glyphs.count))
+    for (x, length) in glyphs {
+      f32(x)
+      u8(length)
+    }
+  }
+}
+
+private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFrameCapture {
+  try WebWidgetFrameCapture(bytes: w.bytes[...], strings: strings)
+}
+
+@Suite struct WireTests {
+  @Test func decodesItemsGlyphsAndFrames() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 2, frames: 1, canvasColor: 0)
+    w.geometry(m: [2, 0, 0, 2, 5, 6], x: 10, y: 20, w: 300, h: 200, opacity: 0.5)
+    w.u8(1)
+    w.box(x: 3, y: 4, fill: 0)
+    w.text(family: 1, fill: 0, line: 2, glyphs: [(1, 1), (9, 2)])
+    let strings = ["rgb(1, 2, 3)", "Helvetica", "a😀"]
+    let capture = try decode(w, strings)
+
+    #expect(capture.list.canvasColor == "rgb(1, 2, 3)")
+    #expect(capture.list.items.count == 2)
+    let box = capture.list.items[0]
+    #expect(box.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue))
+    #expect(box.x == 3 && box.y == 4 && box.radius == 4 && box.borderWidth == 1)
+    #expect(capture.list.string(box.fill) == "rgb(1, 2, 3)")
+    #expect(capture.list.string(box.border) == nil)
+    let text = capture.list.items[1]
+    #expect(text.fontWeight == 700 && text.glyphStart == 0 && text.glyphCount == 2)
+    #expect(capture.list.string(text.source) == "a😀")
+    #expect(capture.list.glyphs.map(\.x) == [1, 9])
+    #expect(capture.frames.count == 1)
+    #expect(capture.frames[0].visible == 1 && capture.frames[0].opacity == 0.5)
+  }
+
+  @Test func decodesPayloadPackedIntoUTF16() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.box(x: 7, y: 8, fill: 0)
+    // An odd byte count is padded with one zero byte, as capture.js does.
+    var padded = w.bytes
+    w.u8(0)
+    if padded.count % 2 == 1 { padded.append(0) }
+    let units = stride(from: 0, to: padded.count, by: 2).map {
+      UInt16(padded[$0]) | UInt16(padded[$0 + 1]) << 8
+    }
+    let payload = String(utf16CodeUnits: units, count: units.count)
+    let capture = try WebWidgetFrameCapture(
+      payload: payload, byteLength: w.bytes.count - 1, strings: ["red"])
+    #expect(capture.list.items.first?.x == 7)
+  }
+
+  @Test func rejectsMalformedPayloads() throws {
+    var valid = WireWriter()
+    valid.header(items: 1, glyphs: 0, frames: 0)
+    valid.box(x: 0, y: 0, fill: 0)
+    #expect(throws: Never.self) { try decode(valid, ["red"]) }
+
+    var magic = valid
+    magic.bytes[0] ^= 0xff
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(magic, ["red"]) }
+
+    var truncated = valid
+    truncated.bytes.removeLast()
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(truncated, ["red"]) }
+
+    var trailing = valid
+    trailing.u8(0)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(trailing, ["red"]) }
+
+    // String index 0 with an empty table.
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(valid, []) }
+
+    var huge = WireWriter()
+    huge.header(items: .max, glyphs: 0, frames: 0)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(huge, []) }
+
+    var nan = WireWriter()
+    nan.header(items: 1, glyphs: 0, frames: 0)
+    nan.u8(0)
+    nan.geometry(x: .nan, y: 0, w: 1, h: 1)
+    nan.u32(0)
+    nan.f32(0)
+    nan.f32(0)
+    nan.u32(0)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(nan, ["red"]) }
+
+    var kind = WireWriter()
+    kind.header(items: 1, glyphs: 0, frames: 0)
+    kind.u8(9)
+    kind.geometry(x: 0, y: 0, w: 1, h: 1)
+    kind.u32(0)
+    kind.f32(0)
+    kind.f32(0)
+    kind.u32(0)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
+  }
+
+  @Test func rejectsGlyphCountsThatDisagreeWithHeader() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 3, frames: 0)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [(0, 1), (1, 1)])
+    w.f32(0)
+    w.u8(0)  // room for the third glyph the header claims
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(w, ["ab"]) }
+  }
+
+  @Test func rejectsGlyphsLongerThanTheirLine() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 2, frames: 0)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [(0, 1), (1, 2)])
+    #expect(throws: WebWidgetWireError.glyphsExceedLine(item: 0)) { try decode(w, ["ab"]) }
+  }
+
+  @Test func embedsChildFrameInParentSpace() throws {
+    var parent = WireWriter()
+    parent.header(items: 1, glyphs: 0, frames: 0)
+    parent.box(x: 0, y: 0, fill: 0)
+    var list = try decode(parent, ["red"]).list
+
+    var child = WireWriter()
+    child.header(items: 2, glyphs: 1, frames: 0)
+    child.box(x: 3, y: 4, fill: 0)
+    child.text(family: 1, fill: 0, line: 1, glyphs: [(2, 1)])
+    let childList = try decode(child, ["blue", "x"]).list
+
+    var embedding = LDTXWebWidgetFrameEmbedding()
+    embedding.m = (2, 0, 0, 2, 10, 20)
+    embedding.x = 5
+    embedding.y = 6
+    embedding.w = 100
+    embedding.h = 50
+    embedding.opacity = 0.5
+    embedding.visible = 1
+    list.embed(childList, at: embedding)
+
+    #expect(list.items.count == 3)
+    #expect(list.strings == ["red", "blue", "x"])
+    let box = list.items[1]
+    // Child space → parent: translate by the content box, then the parent's transform.
+    #expect([box.m.0, box.m.1, box.m.2, box.m.3, box.m.4, box.m.5] == [2, 0, 0, 2, 20, 32])
+    #expect(box.opacity == 0.5)
+    #expect(box.hasClip == 1)
+    #expect([box.clip.0, box.clip.1, box.clip.2, box.clip.3] == [20, 32, 200, 100])
+    #expect(list.string(box.fill) == "blue")
+    let text = list.items[2]
+    #expect(list.string(text.source) == "x" && list.string(text.fontFamily) == "x")
+    #expect(text.glyphStart == 0 && list.glyphs.count == 1)
+    #expect(list.items[0].hasClip == 0)
+  }
+
+  @Test func nestedClipsIntersect() throws {
+    var child = WireWriter()
+    child.header(items: 1, glyphs: 0, frames: 0)
+    child.box(x: 0, y: 0, fill: 0)
+    var inner = try decode(child, ["red"]).list
+    var e = LDTXWebWidgetFrameEmbedding()
+    e.m = (1, 0, 0, 1, 0, 0)
+    e.x = 10
+    e.y = 10
+    e.w = 50
+    e.h = 50
+    e.opacity = 1
+    e.visible = 1
+    var outer = WebWidgetDisplayList()
+    outer.embed(inner, at: e)
+    inner = outer
+    var top = WebWidgetDisplayList()
+    var e2 = e
+    e2.x = 30
+    e2.y = 0
+    e2.w = 40
+    e2.h = 40
+    top.embed(inner, at: e2)
+    let clip = top.items[0].clip
+    // Inner clip (10, 10, 50, 50) moves to (40, 10, 50, 50); the outer box is (30, 0, 40, 40).
+    #expect([clip.0, clip.1, clip.2, clip.3] == [40, 10, 30, 30])
+  }
+}
