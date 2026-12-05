@@ -80,7 +80,8 @@
         return {
           line: cs.textDecorationLine, color: cs.textDecorationColor,
           style: cs.textDecorationStyle, thickness: cs.textDecorationThickness,
-          offset: cs.textUnderlineOffset,
+          offset: cs.textUnderlineOffset, fontSize: parseFloat(cs.fontSize),
+          ascent: ascentOf(cs).ascent, descent: ascentOf(cs).descent,
         };
       }
       if (e === block) break;
@@ -177,7 +178,7 @@
             color: p.cs.color, letterSpacing: p.cs.letterSpacing, verticalAlign: 'image',
             spikeFont: null, fillColor: p.cs.webkitTextFillColor, strokeWidth: 0,
             strokeColor: p.cs.webkitTextStrokeColor, paintOrder: 'normal', textShadow: 'none',
-            decoration: null,
+            decoration: null, textAutospace: p.cs.textAutospace || 'normal',
           });
           text += '\uFFFC';
           continue;
@@ -201,6 +202,7 @@
           fillColor: p.cs.webkitTextFillColor, strokeWidth: parseFloat(p.cs.webkitTextStrokeWidth) || 0,
           strokeColor: p.cs.webkitTextStrokeColor, paintOrder: p.cs.paintOrder,
           textShadow: p.cs.textShadow, decoration: decorationOf(p.parent, blockOf(p.parent)),
+          textAutospace: p.cs.textAutospace || 'normal',
         });
         text += s;
       }
