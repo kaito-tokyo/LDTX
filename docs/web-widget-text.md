@@ -94,19 +94,20 @@ Trailing white space that hangs under CSS rules is excluded from the measured wi
 ## Fonts
 
 `font-family` is resolved against fonts installed on macOS, following the CSS Fonts 4 matching
-order: width, then style, then weight, then per-character fallback, and system fallback when the
-list is exhausted.
+order: width, then style, then weight, then per-character fallback. When no family in the list
+is installed, WebKit's standard family, Times, is used.
 
 - **Deliberate deviation:** CSS Fonts 4 says that an `@font-face` family with no usable faces is
   treated as missing and must not match a platform font of the same name. LDTX does use an
   installed font of the same name, so a user who installs a font such as Montserrat gets it.
-- Generic families follow WebKit's default settings: `sans-serif` is Helvetica, `serif` is Times
-  and `monospace` is Courier New, with per-character fallback for other scripts. `system-ui` and
-  `ui-*` use the system font descriptors and their designs. The current
-  `WebWidgetTextRasterizer.resolveFont` maps `sans-serif` to the system UI font, which drew a
-  fallback line 12px narrower in the spike, and has to change.
-- Family names match case-insensitively across all localized names, so `ヒラギノ角ゴシック`
-  and `"Hiragino Sans"` resolve to the same family.
+- Generic families follow WebKit's default settings on macOS: `sans-serif` is Helvetica, `serif`
+  is Times, `monospace` is Courier, `cursive` is Apple Chancery, `fantasy` is Papyrus and
+  `emoji` is Apple Color Emoji, with per-character fallback for other scripts. `system-ui` and
+  `ui-*` use the system font descriptors and their designs. Mapping `sans-serif` to the system UI
+  font instead drew a fallback line 12px narrower in the spike.
+- Family names match case-insensitively across all localized names, whatever the user's
+  language, so `ヒラギノ角ゴシック` and `"Hiragino Sans"` resolve to the same family. Asking
+  CoreText for the family's faces with the family name as a mandatory attribute does this.
 - A family's face is chosen by the CSS Fonts 4 matching algorithm (width, then style, then
   weight) over the family's installed faces, not by asking CoreText for the nearest weight trait.
   Each face's CSS weight and width come from its OS/2 `usWeightClass` and `usWidthClass`, or from
@@ -271,7 +272,7 @@ Matched within one device pixel:
   inside it, and in a right-to-left block.
 - Face matching for Helvetica Neue (300, 500, 600), Avenir Next (500, 600, 800), Hiragino Sans
   (300 to 800) and `system-ui` (400, 600).
-- `sans-serif`, `serif` and `monospace` as Helvetica, Times and Courier New.
+- `sans-serif`, `serif` and `monospace` as Helvetica, Times and Courier.
 - Synthetic bold (Chalkduster) and synthetic oblique (Hiragino Sans).
 - `text-autospace: normal` inside a text node, and WebKit's initial `no-autospace`.
 - Horizontal compression down to the limit, and overflow beyond it.
@@ -279,4 +280,3 @@ Matched within one device pixel:
 Known differences:
 
 - `text-autospace` across inline element boundaries: up to 0.125em per line, by design.
-- `monospace` (Courier New): ink 1px lower at the top.

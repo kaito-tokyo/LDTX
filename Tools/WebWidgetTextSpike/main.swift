@@ -134,7 +134,7 @@ func families(_ list: String) -> [String] {
 }
 
 /// Generic families. `sans-serif`, `serif` and `monospace` follow WebKit's default settings
-/// (Helvetica, Times and Courier New); `system-ui` and `ui-*` use the system font descriptors.
+/// (Helvetica, Times and Courier); `system-ui` and `ui-*` use the system font descriptors.
 /// `--generic-system` restores the old mapping of `sans-serif` to the system UI font.
 func genericFont(_ name: String, size: CGFloat) -> CTFont? {
   switch name.lowercased() {
@@ -144,7 +144,7 @@ func genericFont(_ name: String, size: CGFloat) -> CTFont? {
   case "sans-serif": CTFontCreateWithName("Helvetica" as CFString, size, nil)
   case "serif", "ui-serif":
     CTFontCreateWithName("Times" as CFString, size, nil)
-  case "monospace": CTFontCreateWithName("Courier New" as CFString, size, nil)
+  case "monospace": CTFontCreateWithName("Courier" as CFString, size, nil)
   case "ui-monospace":
     CTFontCreateUIFontForLanguage(.userFixedPitch, size, nil)
   default: nil
@@ -315,8 +315,9 @@ func resolveFace(_ s: Capture.Segment) -> CTFont {
     if traitMatching { return styled(descriptor) }
     if let font = matched(family) { return font }
   }
-  return matched("Helvetica")
-    ?? styled(CTFontCopyFontDescriptor(genericFont("sans-serif", size: size)!))
+  // WebKit's standard family when nothing in the list is installed.
+  return matched("Times")
+    ?? styled(CTFontCopyFontDescriptor(genericFont("serif", size: size)!))
 }
 
 func parseColor(_ css: String) -> CGColor {
