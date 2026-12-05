@@ -299,9 +299,14 @@ struct WebWidgetRendererIntegrationTestSuite {
         Self.image(0, 0, 16, 16, source: greenIndex, opacity: 0.5, m: (2, 0, 0, 2, 32, 32)),
       ], strings: strings)
 
-    // Images that have not loaded are skipped; the frame is still drawn.
+    // Images that have not loaded are skipped; the frame is still drawn. A renderer that cannot
+    // start fetches keeps them unloaded: a data: URL can finish loading before `texture(for:)`
+    // returns, so the first frame of a normal renderer may already draw it.
+    var noFetches = WebWidgetImageCache.Limits()
+    noFetches.maximumConcurrentFetches = 0
+    let unloaded = try MetalWebWidgetRenderer(device: device, imageLimits: noFetches)
     let first = try read(
-      try #require(try renderer.render(list, width: 64, height: 64, scale: 1)), device: device)
+      try #require(try unloaded.render(list, width: 64, height: 64, scale: 1)), device: device)
     expect(first.pixel(16, 20), red: 0, green: 0, blue: 0, alpha: 0)
     expect(first.pixel(16, 8), red: 0, green: 0, blue: 1, alpha: 1)
 
@@ -353,9 +358,10 @@ struct WebWidgetRendererIntegrationTestSuite {
     let source = try Self.pngDataURL(width: 8, height: 8, red: 1, green: 0, blue: 0)
     // Each cache is released right after starting a download, before the download has
     // created its URL session task. Starting a task on an invalidated session aborts the process.
+    // The result is not checked: a data: URL can finish loading before `texture(for:)` returns.
     for index in 0..<200 {
       let cache = WebWidgetImageCache(device: device)
-      #expect(cache.texture(for: source + String(repeating: "=", count: index % 3)) == nil)
+      _ = cache.texture(for: source + String(repeating: "=", count: index % 3))
     }
     try await Task.sleep(for: .milliseconds(500))
   }
