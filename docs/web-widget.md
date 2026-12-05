@@ -128,6 +128,9 @@ and script errors private.
   `reload(named:)` loads a runtime's page again from the start; it changes nothing in the
   Workspace.
 
+Text drawing is being redesigned to set whole lines with CoreText inside WebKit's layout instead
+of placing each cluster at WebKit's position. See the draft [Web Widget Text](web-widget-text.md).
+
 ## Limitations
 
 - Group opacity is approximated by multiplying opacity into each item.
