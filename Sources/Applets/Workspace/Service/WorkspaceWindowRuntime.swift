@@ -34,8 +34,10 @@ public final class WorkspaceWindowRuntime {
   public private(set) var visionResults: [Int64: String] = [:]
   public private(set) var variableStore: [LDTXVariableKey: String]
   private var variableStoreGeneration = UUID()
-  @ObservationIgnored let landscapeOverlays = ProgramOverlayProducer()
-  @ObservationIgnored let portraitOverlays = ProgramOverlayProducer()
+  /// One Web Widget runtime per Web Widget component, shared by both canvases.
+  @ObservationIgnored let webWidgets: WebWidgetSessionPool
+  @ObservationIgnored let landscapeOverlays: ProgramOverlayProducer
+  @ObservationIgnored let portraitOverlays: ProgramOverlayProducer
   @ObservationIgnored private var isShutDown = false
   var visionArchiveHandler: ((Int64, CIImage, String) -> Void)?
   var visionArchiveTimedHandler: ((Int64, CIImage, String, UInt64?, URL) -> Void)?
@@ -54,6 +56,10 @@ public final class WorkspaceWindowRuntime {
     self.physicalDeviceIDsProvider = physicalDeviceIDs
     self.localStateProvider = localState
     self.selectProgramHandler = selectProgram
+    let webWidgets = WebWidgetSessionPool()
+    self.webWidgets = webWidgets
+    landscapeOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
+    portraitOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
     variableStore = [LDTXVariableKey: String](definition: persistence.runtimeWorkspace.definition)
     persistence.runtimeWorkspaceAdopted = { [weak self] workspace in
       guard let self else { return }
@@ -77,6 +83,7 @@ public final class WorkspaceWindowRuntime {
 
   public func shutdown() {
     isShutDown = true
+    webWidgets.retireAll()
     landscapeOverlays.stop()
     portraitOverlays.stop()
     componentFrameRenderer?.retainComponents([])
@@ -100,6 +107,7 @@ public final class WorkspaceWindowRuntime {
     }
     phase("rendering", completed: true)
     phase("overlays", completed: false)
+    webWidgets.retireAll()
     for overlay in [landscapeOverlays, portraitOverlays] {
       await withCheckedContinuation { continuation in
         overlay.stop { continuation.resume() }
@@ -182,6 +190,7 @@ public final class WorkspaceWindowRuntime {
         definition.videoComponents.compactMap {
           $0.internalID
         }))
+    webWidgets.synchronize(WorkspaceV4RenderGraph.webWidgetComponents(definition))
     updateRuntime(landscapeRuntime, target: .landscape)
     updateRuntime(portraitRuntime, target: .portrait)
   }

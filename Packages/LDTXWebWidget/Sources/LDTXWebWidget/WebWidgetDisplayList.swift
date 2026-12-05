@@ -19,6 +19,19 @@ public struct WebWidgetDisplayList: Sendable {
 
   public init() {}
 
+  /// Makes a display list directly, as for drawing fixed lists in tests. String indices must be
+  /// valid for `strings`, and glyph ranges for `glyphs`.
+  public init(
+    items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], strings: [String] = [],
+    canvasColor: String? = nil
+  ) {
+    self.items = items
+    self.glyphs = glyphs
+    self.strings = strings
+    self.canvasColor = canvasColor
+    stringTableByteCount = WebWidgetCaptureLimits.byteCount(of: strings)
+  }
+
   /// The string at `index`, or nil for `LDTX_WEB_WIDGET_NO_STRING`.
   public func string(_ index: UInt32) -> String? {
     index == LDTX_WEB_WIDGET_NO_STRING ? nil : strings[Int(index)]

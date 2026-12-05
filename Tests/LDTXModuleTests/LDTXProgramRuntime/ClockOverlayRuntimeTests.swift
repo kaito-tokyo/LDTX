@@ -858,6 +858,39 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertNil(registry.placement(forStepNamed: "widget"))
   }
 
+  @Test("LUB-1072: Program overlay registry attaches Web Widget entries to their runtime")
+  func programOverlayRegistryAttachesWebWidgetEntries() throws {
+    let device = try unwrap(MTLCreateSystemDefaultDevice())
+    let board = WebWidgetPublicationBoard()
+    let registry = try ProgramOverlayRegistry(
+      device: device, currentTimeProvider: SystemClockCurrentTimeProvider(), webWidgets: board)
+    let step = CompositeProgramStep(
+      id: "widget",
+      component: .webWidget(
+        WebWidgetComponent(
+          url: "https://example.com", viewportWidth: 320, viewportHeight: 180,
+          destinationWidth: 0.5, destinationHeight: 0.5)))
+    registry.synchronize(
+      composite: CompositeProgramDefinition(steps: [step]), outputWidth: 1280, outputHeight: 720)
+    assertEqual(board.demand("widget"), .init(isVisible: true, scale: 2))
+
+    let generation = UUID()
+    board.register("widget", generation: generation)
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .b5g6r5Unorm, width: 640, height: 360, mipmapped: false)
+    let texture = try ClockOverlayTexture(
+      colorTexture: try unwrap(device.makeTexture(descriptor: descriptor)))
+    assertTrue(board.publish(texture, name: "widget", generation: generation))
+    let retained = try unwrap(registry.retainedTexture(forStepNamed: "widget"))
+    assertTrue(retained.colorTexture === texture.colorTexture)
+    assertEqual(retained.destinationRect, SIMD4<UInt32>(0, 0, 640, 360))
+
+    registry.synchronize(
+      composite: CompositeProgramDefinition(), outputWidth: 1280, outputHeight: 720)
+    assertEqual(board.demand("widget").isVisible, false)
+    assertNil(registry.retainedTexture(forStepNamed: "widget"))
+  }
+
   @Test("LUB-1072: Producer prepares overlays for a Program with only a Web Widget")
   func producerPreparesOverlaysForWebWidgetOnlyProgram() async throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())

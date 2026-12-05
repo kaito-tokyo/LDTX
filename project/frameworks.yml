@@ -294,6 +294,8 @@ targets:
             destination: resources
       - path: Resources/LDTX/Metal/ClockOverlayShaders.metal
         buildPhase: resources
+      - path: Resources/LDTX/Metal/WebWidgetShaders.metal
+        buildPhase: resources
     dependencies:
       - target: LDTXWorkspaceAppletInterface
       - target: LDTXRichText

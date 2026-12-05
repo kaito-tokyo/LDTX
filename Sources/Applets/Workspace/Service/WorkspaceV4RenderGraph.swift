@@ -141,6 +141,17 @@ public struct WorkspaceV4RenderGraph: Sendable {
       })
   }
 
+  /// The saved Web Widget components, keyed by the step name every canvas gives them.
+  public static func webWidgetComponents(
+    _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
+  ) -> [String: WebWidgetComponent] {
+    var components: [String: WebWidgetComponent] = [:]
+    for (id, component) in componentsByInternalID(definition) {
+      if case .webWidget(let widget) = component { components["v4-\(id)"] = widget }
+    }
+    return components
+  }
+
   static func componentsByInternalID(
     _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
     variableStore: [LDTXVariableKey: String]? = nil

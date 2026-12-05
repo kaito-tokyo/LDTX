@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 **Web Widget** is a **Video Component** that renders a web page, such as a StreamElements widget, as an overlay. The page runs in WebKit with host-driven time, and LDTX draws the display list it captures from the page; WebKit's own pixels are not used. Its appearance belongs to the **Video Component**; its inclusion, order, position, and Scale belong to each **Program**'s **Video Layer**.
 
 > [!NOTE]
-> Programs place **Web Widget layers**, but no page is run or drawn yet, so a **Web Widget layer** currently draws nothing. The page runtime is described in [Web Widget](../web-widget.md).
+> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. Images in the page are not drawn yet, and a **Web Widget** cannot yet be added or edited from the Workspace window. The page runtime is described in [Web Widget](../web-widget.md).
 
 ## Appearance
 
@@ -28,6 +28,27 @@ A **Web Widget** cannot be used as a Vision input.
 **Web Widget** uses the selected Canvas's **Program Video Layer** X, Y, and uniform Scale. X and Y are in that Canvas's logical coordinate space: **1920 × 1080** for Landscape and **1080 × 1920** for Portrait. The **Web Widget** component definition does not persist placement.
 
 At Scale 1, a **Web Widget layer** covers its viewport width × height in Canvas pixels with its top-left corner at the layer's X and Y. Scale multiplies that extent. Like a Clock, the image is drawn at its intrinsic size and the compositor scales it; parts outside the Canvas are clipped.
+
+## Page Lifecycle
+
+Each **Web Widget** component runs one page for the whole Workspace, so Landscape and Portrait show the same page state. The page starts when the component is saved and stops when the component is removed or the Workspace closes.
+
+- While the layer is shown on any Canvas, the page produces a frame at its frame rate, and each frame is drawn and shown.
+- While it is hidden everywhere, page time keeps running at the frame rate but nothing is drawn, so the page is up to date when it is shown again.
+- Page time follows real time. A late frame is skipped rather than delayed.
+- A page that fails to load, or that stops answering for ten frames in a row, is reloaded after 1, 2, 4 … seconds, up to a minute. The last frame stays on screen meanwhile.
+- Changing the URL reloads the page. Changing the viewport lays the page out again without reloading it. Changing the frame rate changes only the pacing.
+
+The page may navigate only to `https`, `http`, `data:` and `blob:` URLs, `about:blank` and `about:srcdoc`. Downloads, new windows, camera and microphone access, and media autoplay are refused.
+
+## Known Limitations
+
+- Images are not drawn yet.
+- Colors pass through the same RGB565 overlay boundary as Clock and Dynamic Text, so gradients and photographs band.
+- Only `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and `color(display-p3 …)` colors are drawn; other color syntax is drawn transparent.
+- Text is drawn with the fonts installed on the Mac; web fonts the page loads are not used.
+- Canvas, video, SVG and pseudo-element content is not drawn, as described in [Web Widget](../web-widget.md).
+- Audio the page plays through Web Audio may reach the speakers; it is not part of the Program mix.
 
 Changing **Web Widget appearance** updates every **Program** that uses it. Changing a **Web Widget layer**'s position, scale, or order affects only that **Program**.
 

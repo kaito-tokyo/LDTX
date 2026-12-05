@@ -1,0 +1,286 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+import LDTXWebWidget
+import LDTXWebWidgetWire
+import Metal
+import OSLog
+
+enum MetalWebWidgetRendererError: Error, Equatable {
+  case commandQueueCreationFailed
+  case shaderLibraryUnavailable
+  case shaderFunctionUnavailable
+  case textureCreationFailed
+  case bufferCreationFailed
+  case commandEncodingFailed
+  case renderFailed
+}
+
+/// Draws a captured display list with Metal and converts it to the overlay boundary.
+///
+/// Items are drawn in paint order into a premultiplied RGBA8 canvas of the viewport size times
+/// the raster scale: boxes as rounded-rectangle distance fields, text as cached CoreText line
+/// textures. Image items are not drawn yet. A final pass splits the canvas into straight RGB565
+/// color and R8 alpha. Output textures rotate through a pool of three, and one is reused only once
+/// nothing else references it. Confined to one serial queue.
+// @unchecked Sendable: Only `WebWidgetRenderWorker` uses a renderer, and only on its serial queue.
+final class MetalWebWidgetRenderer: @unchecked Sendable {
+  private struct Uniforms {
+    var scale: Float
+    var targetSize: SIMD2<Float>
+  }
+
+  private struct ItemColors {
+    var fill: SIMD4<Float>
+    var border: SIMD4<Float>
+  }
+
+  private struct Quad {
+    var rect: SIMD4<Float>
+    var item: UInt32
+  }
+
+  static let outputPoolSize = 3
+
+  private let device: MTLDevice
+  private let commandQueue: MTLCommandQueue
+  private let boxPipeline: MTLRenderPipelineState
+  private let texturePipeline: MTLRenderPipelineState
+  private let colorAlphaPipeline: MTLRenderPipelineState
+  let text: WebWidgetTextRasterizer
+  private var canvas: MTLTexture?
+  private var outputs: [ClockOverlayTexture] = []
+  private var colorCache: [String: WebWidgetColor] = [:]
+  private var unsupportedColorLogged = false
+
+  init(device: MTLDevice) throws {
+    guard let commandQueue = device.makeCommandQueue() else {
+      throw MetalWebWidgetRendererError.commandQueueCreationFailed
+    }
+    self.device = device
+    self.commandQueue = commandQueue
+    text = WebWidgetTextRasterizer(device: device)
+    let library = try Self.makeShaderLibrary(device: device)
+    func function(_ name: String) throws -> MTLFunction {
+      guard let function = library.makeFunction(name: name) else {
+        throw MetalWebWidgetRendererError.shaderFunctionUnavailable
+      }
+      return function
+    }
+    func canvasPipeline(vertex: String, fragment: String) throws -> MTLRenderPipelineState {
+      let descriptor = MTLRenderPipelineDescriptor()
+      descriptor.vertexFunction = try function(vertex)
+      descriptor.fragmentFunction = try function(fragment)
+      let attachment = descriptor.colorAttachments[0]!
+      attachment.pixelFormat = .rgba8Unorm
+      attachment.isBlendingEnabled = true
+      attachment.rgbBlendOperation = .add
+      attachment.alphaBlendOperation = .add
+      attachment.sourceRGBBlendFactor = .one
+      attachment.sourceAlphaBlendFactor = .one
+      attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+      attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+      return try device.makeRenderPipelineState(descriptor: descriptor)
+    }
+    boxPipeline = try canvasPipeline(vertex: "webWidgetBoxVertex", fragment: "webWidgetBoxFragment")
+    texturePipeline = try canvasPipeline(
+      vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
+    let split = MTLRenderPipelineDescriptor()
+    split.vertexFunction = try function("webWidgetFullScreenVertex")
+    split.fragmentFunction = try function("webWidgetColorAlphaFragment")
+    split.colorAttachments[0].pixelFormat = .b5g6r5Unorm
+    split.colorAttachments[1].pixelFormat = .r8Unorm
+    colorAlphaPipeline = try device.makeRenderPipelineState(descriptor: split)
+  }
+
+  /// The premultiplied color of a CSS color string. Unsupported syntax is transparent and is
+  /// logged once per renderer.
+  func color(_ css: String?) -> WebWidgetColor {
+    guard let css else { return .transparent }
+    if let color = colorCache[css] { return color }
+    let color: WebWidgetColor
+    if let parsed = WebWidgetColor(css: css) {
+      color = parsed
+    } else {
+      color = .transparent
+      if !unsupportedColorLogged {
+        unsupportedColorLogged = true
+        Logger(subsystem: "tokyo.kaito.ldtx", category: "web-widget").info(
+          "Web widget color syntax is unsupported and drawn transparent: \(css, privacy: .private)")
+      }
+    }
+    if colorCache.count > 4_096 { colorCache.removeAll() }
+    colorCache[css] = color
+    return color
+  }
+
+  /// Draws `list` for a viewport of `width` × `height` CSS pixels at `scale` target pixels per CSS
+  /// pixel. Returns nil when every output texture is still referenced; the caller keeps showing
+  /// the previous texture.
+  func render(
+    _ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float
+  ) throws -> ClockOverlayTexture? {
+    let targetWidth = max(Int((Float(width) * scale).rounded()), 1)
+    let targetHeight = max(Int((Float(height) * scale).rounded()), 1)
+    guard let output = try reusableOutput(width: targetWidth, height: targetHeight) else {
+      return nil
+    }
+    let canvas = try canvasTexture(width: targetWidth, height: targetHeight)
+    guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+      throw MetalWebWidgetRendererError.commandEncodingFailed
+    }
+
+    let background = color(list.canvasColor)
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = canvas
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].storeAction = .store
+    pass.colorAttachments[0].clearColor = MTLClearColor(
+      red: Double(background.red), green: Double(background.green),
+      blue: Double(background.blue), alpha: Double(background.alpha))
+    guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+      throw MetalWebWidgetRendererError.commandEncodingFailed
+    }
+    if !list.items.isEmpty {
+      try encodeItems(list, encoder: encoder, scale: scale, targetWidth, targetHeight)
+    }
+    encoder.endEncoding()
+
+    let split = MTLRenderPassDescriptor()
+    split.colorAttachments[0].texture = output.colorTexture
+    split.colorAttachments[0].loadAction = .dontCare
+    split.colorAttachments[0].storeAction = .store
+    split.colorAttachments[1].texture = output.alphaTexture
+    split.colorAttachments[1].loadAction = .dontCare
+    split.colorAttachments[1].storeAction = .store
+    guard let splitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: split) else {
+      throw MetalWebWidgetRendererError.commandEncodingFailed
+    }
+    splitEncoder.setRenderPipelineState(colorAlphaPipeline)
+    splitEncoder.setFragmentTexture(canvas, index: 0)
+    splitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    splitEncoder.endEncoding()
+    commandBuffer.commit()
+    commandBuffer.waitUntilCompleted()
+    guard commandBuffer.status == .completed else {
+      throw MetalWebWidgetRendererError.renderFailed
+    }
+    return output
+  }
+
+  private func encodeItems(
+    _ list: WebWidgetDisplayList, encoder: MTLRenderCommandEncoder, scale: Float,
+    _ targetWidth: Int, _ targetHeight: Int
+  ) throws {
+    let items = list.items
+    let colors = items.map { item -> ItemColors in
+      guard item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) else {
+        return ItemColors(fill: .zero, border: .zero)
+      }
+      let fill = color(list.string(item.fill))
+      let border = color(list.string(item.border))
+      return ItemColors(
+        fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha),
+        border: SIMD4(border.red, border.green, border.blue, border.alpha))
+    }
+    guard
+      let itemBuffer = items.withUnsafeBytes({
+        device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+      }),
+      let colorBuffer = colors.withUnsafeBytes({
+        device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+      })
+    else { throw MetalWebWidgetRendererError.bufferCreationFailed }
+    var uniforms = Uniforms(
+      scale: scale, targetSize: SIMD2(Float(targetWidth), Float(targetHeight)))
+    encoder.setVertexBuffer(itemBuffer, offset: 0, index: 0)
+    encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+    encoder.setFragmentBuffer(itemBuffer, offset: 0, index: 0)
+    encoder.setFragmentBuffer(colorBuffer, offset: 0, index: 1)
+
+    // Consecutive boxes are one instanced draw; each text line is its own draw. Paint order is
+    // kept because draws in one pass blend in submission order.
+    var boxStart: Int?
+    func flushBoxes(upTo end: Int) {
+      guard let start = boxStart else { return }
+      encoder.setRenderPipelineState(boxPipeline)
+      encoder.drawPrimitives(
+        type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: end - start,
+        baseInstance: start)
+      boxStart = nil
+    }
+    for (index, item) in items.enumerated() {
+      switch item.kind {
+      case UInt8(LDTXWebWidgetItemKindBox.rawValue):
+        if boxStart == nil { boxStart = index }
+      case UInt8(LDTXWebWidgetItemKindText.rawValue):
+        flushBoxes(upTo: index)
+        guard let line = text.line(for: item, in: list, targetScale: scale) else { continue }
+        var quad = Quad(rect: line.rect, item: UInt32(index))
+        encoder.setRenderPipelineState(texturePipeline)
+        encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setFragmentTexture(line.texture, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+      default:
+        // Images are not drawn yet.
+        flushBoxes(upTo: index)
+      }
+    }
+    flushBoxes(upTo: items.count)
+  }
+
+  private func canvasTexture(width: Int, height: Int) throws -> MTLTexture {
+    if let canvas, canvas.width == width, canvas.height == height { return canvas }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = [.renderTarget, .shaderRead]
+    descriptor.storageMode = .private
+    guard let texture = device.makeTexture(descriptor: descriptor) else {
+      throw MetalWebWidgetRendererError.textureCreationFailed
+    }
+    canvas = texture
+    return texture
+  }
+
+  /// An output texture of the given size that nothing outside this renderer references.
+  private func reusableOutput(width: Int, height: Int) throws -> ClockOverlayTexture? {
+    outputs.removeAll { $0.colorTexture.width != width || $0.colorTexture.height != height }
+    for index in outputs.indices where isKnownUniquelyReferenced(&outputs[index]) {
+      let output = outputs.remove(at: index)
+      outputs.append(output)
+      return output
+    }
+    guard outputs.count < Self.outputPoolSize else { return nil }
+    func texture(_ format: MTLPixelFormat) throws -> MTLTexture {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: format, width: width, height: height, mipmapped: false)
+      descriptor.usage = [.renderTarget, .shaderRead]
+      descriptor.storageMode = .private
+      guard let texture = device.makeTexture(descriptor: descriptor) else {
+        throw MetalWebWidgetRendererError.textureCreationFailed
+      }
+      return texture
+    }
+    let output = try ClockOverlayTexture(
+      colorTexture: texture(.b5g6r5Unorm), alphaTexture: texture(.r8Unorm))
+    outputs.append(output)
+    return output
+  }
+
+  private static func makeShaderLibrary(device: MTLDevice) throws -> MTLLibrary {
+    if let library = try? device.makeDefaultLibrary(bundle: ldtxProgramRuntimeBundle),
+      library.functionNames.contains("webWidgetBoxVertex")
+    {
+      return library
+    }
+    guard
+      let sourceURL = ldtxProgramRuntimeBundle.url(
+        forResource: "WebWidgetShaders", withExtension: "metal"),
+      let source = try? String(contentsOf: sourceURL, encoding: .utf8)
+    else { throw MetalWebWidgetRendererError.shaderLibraryUnavailable }
+    return try device.makeLibrary(source: source, options: nil)
+  }
+}

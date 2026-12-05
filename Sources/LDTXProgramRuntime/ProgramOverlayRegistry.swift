@@ -32,16 +32,19 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
   private let currentTimeProvider: any ClockCurrentTimeProviding
   private let renderer: MetalClockOverlayRenderer
   private var entriesByStepName: [String: Entry] = [:]
-  /// Web Widgets are placed, but no producer publishes their textures yet.
+  /// Web Widget entries attached to `webWidgets`, whose runtimes publish into them.
   private var webWidgetGenerationsByStepName: [String: UUID] = [:]
+  private let webWidgets: WebWidgetPublicationBoard?
   private var textureStore = ProgramOverlayTextureStore()
   private let draining = DispatchGroup()
 
   init(
     device: MTLDevice,
-    currentTimeProvider: any ClockCurrentTimeProviding
+    currentTimeProvider: any ClockCurrentTimeProviding,
+    webWidgets: WebWidgetPublicationBoard? = nil
   ) throws {
     self.currentTimeProvider = currentTimeProvider
+    self.webWidgets = webWidgets
     renderer = try MetalClockOverlayRenderer(device: device)
   }
 
@@ -74,6 +77,10 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
         textureStore.place(
           step.name, generation: generation,
           destination: placement.destinationRect, source: placement.sourceRect)
+        webWidgets?.attach(
+          step.name, store: textureStore, generation: generation,
+          scale: Self.webWidgetScale(
+            component, outputWidth: outputWidth, outputHeight: outputHeight))
         continue
       }
       guard case .clock(var component) = step.component else { continue }
@@ -162,8 +169,9 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
     for stepName in removedStepNames {
       if let runtime = entriesByStepName.removeValue(forKey: stepName)?.runtime { retire(runtime) }
     }
-    webWidgetGenerationsByStepName = webWidgetGenerationsByStepName.filter {
-      activeStepNames.contains($0.key)
+    for name in webWidgetGenerationsByStepName.keys where !activeStepNames.contains(name) {
+      webWidgets?.detach(name, store: textureStore)
+      webWidgetGenerationsByStepName.removeValue(forKey: name)
     }
     textureStore.retain(activeStepNames)
   }
@@ -178,6 +186,9 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
 
   func deactivateAll(completionHandler: @escaping @Sendable () -> Void = {}) {
     textureStore.retain([])
+    for name in webWidgetGenerationsByStepName.keys {
+      webWidgets?.detach(name, store: textureStore)
+    }
     webWidgetGenerationsByStepName.removeAll()
     let entries = entriesByStepName.values
     entriesByStepName.removeAll()
@@ -196,6 +207,18 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
 
   deinit {
     deactivateAll()
+  }
+
+  /// Target pixels per CSS pixel at which a Web Widget step is drawn.
+  static func webWidgetScale(
+    _ component: WebWidgetComponent, outputWidth: Int, outputHeight: Int
+  ) -> Float {
+    guard component.viewportWidth > 0, component.viewportHeight > 0 else { return 1 }
+    let x = abs(component.destinationWidth) * Float(outputWidth) / Float(component.viewportWidth)
+    let y =
+      abs(component.destinationHeight) * Float(outputHeight) / Float(component.viewportHeight)
+    let scale = max(x, y)
+    return scale.isFinite ? scale : 1
   }
 
   /// Places a Canvas-normalized destination in output pixels, clipping it to the output.

@@ -214,6 +214,12 @@ the relevant design or feature documentation instead.
   Entitlements that weaken library validation belong only to that process.
 - The application treats every reply from such a process as untrusted input and
   validates its size, format, and timing.
+- Web content, such as a Web Widget page, runs in WebKit's own sandboxed
+  WebContent process, and that sandbox is its process boundary; the app adds no
+  process of its own. Such a page needs the network, so the rule above that the
+  process has no network access does not apply to it. The application still treats
+  every capture from the page as untrusted input and validates its size, format,
+  and timing.
 
 ## Overlay production is independent of Program frame rendering
 
@@ -224,6 +230,10 @@ the relevant design or feature documentation instead.
 - Workspace owns Clock and Dynamic Text texture producers separately from
   ProgramRuntime, preview consumers, output consumers, and on-demand frame rendering.
   Producers can prepare and update textures without requesting a Program frame.
+- Workspace owns one Web Widget runtime per Web Widget component, shared by every
+  canvas, so page state never diverges between canvases. Each canvas's producer
+  only places that runtime's texture; it never creates or stops the runtime. The
+  runtime reuses an output texture only once no store or snapshot references it.
 - Dynamic Text observes the Workspace's ephemeral variable state. Changes schedule
   texture generation independently; they do not poll at frame rate or reconfigure
   ProgramRuntime. Clock updates use their own timer.
