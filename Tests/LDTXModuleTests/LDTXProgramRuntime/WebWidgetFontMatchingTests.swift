@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoreText
+import Foundation
 @testable import LDTXProgramRuntime
 import Testing
 
@@ -108,5 +109,103 @@ struct WebWidgetFontResolutionIntegrationTestSuite {
   func familyNames() {
     #expect(Self.familyName(Self.resolve("helvetica neue")) == "Helvetica Neue")
     #expect(Self.familyName(Self.resolve("ヒラギノ角ゴシック")) == "Hiragino Sans")
+  }
+}
+
+/// Synthetic bold and oblique as WebKit draws them, on fonts installed with macOS.
+@Suite(.tags(.medium))
+struct WebWidgetFontSynthesisIntegrationTestSuite {
+  private typealias Rasterizer = WebWidgetTextRasterizer
+
+  private static func synthesis(_ family: String, weight: UInt16 = 400, italic: Bool = false)
+    -> (font: CTFont, synthesis: Rasterizer.Synthesis)
+  {
+    let font = Rasterizer.resolveFont(family: family, size: 72, weight: weight, italic: italic)
+    return (font, Rasterizer.Synthesis(primaryFont: font, weight: weight, italic: italic))
+  }
+
+  @Test("LUB-1072: Web Widget synthesizes only faces a family lacks")
+  func synthesizedFaces() {
+    let chalkduster = Self.synthesis("Chalkduster", weight: 700)
+    #expect(chalkduster.synthesis.bold(chalkduster.font))
+    #expect(!chalkduster.synthesis.oblique(chalkduster.font))
+    let chalkdusterSemibold = Self.synthesis("Chalkduster", weight: 600)
+    #expect(chalkdusterSemibold.synthesis.bold(chalkdusterSemibold.font))
+    let chalkdusterMedium = Self.synthesis("Chalkduster", weight: 500)
+    #expect(!chalkdusterMedium.synthesis.bold(chalkdusterMedium.font))
+    let helveticaNeue = Self.synthesis("Helvetica Neue", weight: 700, italic: true)
+    #expect(!helveticaNeue.synthesis.bold(helveticaNeue.font))
+    #expect(!helveticaNeue.synthesis.oblique(helveticaNeue.font))
+    let hiragino = Self.synthesis("Hiragino Sans", italic: true)
+    #expect(hiragino.synthesis.oblique(hiragino.font))
+    // The system font and its fallbacks are never synthesized.
+    let system = Self.synthesis("system-ui", weight: 700, italic: true)
+    #expect(!system.synthesis.bold(system.font))
+    #expect(!system.synthesis.oblique(system.font))
+    let emoji = Self.synthesis("Chalkduster", weight: 700)
+    let emojiFont = CTFontCreateWithName("Apple Color Emoji" as CFString, 72, nil)
+    #expect(!emoji.synthesis.bold(emojiFont))
+  }
+
+  /// The ink bounds of `text` drawn with `Rasterizer.draw` at x 20 on a baseline at y 40.
+  private static func ink(
+    _ text: String, family: String, weight: UInt16 = 400, italic: Bool = false
+  ) throws -> (minX: Int, maxX: Int, count: Int, topRowMinX: Int) {
+    let (font, synthesis) = Self.synthesis(family, weight: weight, italic: italic)
+    let width = 400
+    let height = 140
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.setFillColor(gray: 0, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let line = CTLineCreateWithAttributedString(
+      NSAttributedString(
+        string: text,
+        attributes: [
+          NSAttributedString.Key(kCTFontAttributeName as String): font,
+          NSAttributedString.Key(kCTForegroundColorAttributeName as String):
+            CGColor(gray: 1, alpha: 1),
+        ]))
+    Rasterizer.draw(line, in: context, at: CGPoint(x: 20, y: 40), synthesis: synthesis)
+    let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var minX = width
+    var maxX = -1
+    var count = 0
+    var topRow: Int?
+    var topRowMinX = width
+    // Rows run from the top of the image.
+    for y in 0..<height {
+      for x in 0..<width where pixels[y * width + x] > 127 {
+        minX = min(minX, x)
+        maxX = max(maxX, x)
+        count += 1
+        if topRow == nil { topRow = y }
+        if topRow == y { topRowMinX = min(topRowMinX, x) }
+      }
+    }
+    return (minX, maxX, count, topRowMinX)
+  }
+
+  @Test("LUB-1072: Web Widget synthetic bold draws a second impression size / 36 to the right")
+  func syntheticBoldDrawing() throws {
+    let regular = try Self.ink("Il", family: "Chalkduster")
+    let bold = try Self.ink("Il", family: "Chalkduster", weight: 700)
+    // 72 / 36 = 2 pixels wider on the right, same left edge, more ink.
+    #expect(bold.minX == regular.minX)
+    #expect(bold.maxX == regular.maxX + 2)
+    #expect(bold.count > regular.count)
+  }
+
+  @Test("LUB-1072: Web Widget synthetic oblique skews glyphs by 14 degrees")
+  func syntheticObliqueDrawing() throws {
+    let upright = try Self.ink("l", family: "Hiragino Sans")
+    let oblique = try Self.ink("l", family: "Hiragino Sans", italic: true)
+    // The bottom stays on the baseline; the top of the stem leans right by about
+    // tan(14°) × its height above the baseline.
+    let shift = oblique.topRowMinX - upright.topRowMinX
+    #expect(shift >= 10 && shift <= 16, "top shifted by \(shift)")
+    #expect(abs(oblique.minX - upright.minX) <= 1)
   }
 }
