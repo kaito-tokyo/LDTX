@@ -1224,6 +1224,44 @@ what is left. Each line still gets its own draw, its glyph quads are copied to m
 item's offset, and its key is rebuilt every frame, including when it stands still. Timing the
 renderer's encoding apart from the rasterizer would show which of these to remove first.
 
+### H16: what is left of a frame is the text lines' bookkeeping, not their draws
+
+**Hypothesis.** H15 guessed that the renderer's work per line, one draw and a copy of its glyph
+quads, is most of what is left. Clocks in a frame of 400 lines drawn from the atlas said
+otherwise. Encoding the lines' draws took 0.2 ms; getting the lines took 2.8 ms moving and
+0.9 ms still; committing and waiting for the GPU took 1.3 to 1.7 ms, of which 0.9 ms is spent
+without any items, about half of it running the clear and the split into color and alpha. Per
+line, reading its strings and parsing its CSS color took 1.5 to 1.7 µs, moving or still, which
+is two thirds of a still line. The renderer keeps parsed colors, but the rasterizer parsed a
+line's color again every frame. Keeping them should take about 0.6 ms off 400 lines.
+
+**Formal check.** `WebWidgetColor(css:)` depends only on its string, so a parsed color, or nil
+for unsupported syntax, can be kept by string and used again. The table is cleared past 4096
+colors, as the renderer's is.
+
+**Measurement.** The renderer, text, font and overlay suites of the module tests passed, the
+atlas comparison of H12 stayed byte for byte equal at target scales 1 and 2, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Whole frames, measured as in H12:
+
+| Lines | moving, textures (ms) | moving, atlas (ms) | still, textures (ms) | still, atlas (ms) |
+|---|---|---|---|---|
+| 100 | 17.5 | 1.09 | 1.68 | 0.65 |
+| 400 | 68.0 | 3.5 | 67.7 | 1.43 |
+| 1600 | 257.3 | 12.0 | 257.0 | 4.4 |
+
+**Result.** Holds. 400 still lines cost 1.4 ms instead of 2.3, and moving ones 3.5 ms instead of
+4.0. Line textures did not gain, within run-to-run noise, as their frames are spent drawing
+coverage.
+
+**Concern for the next iteration.** A moving line still costs about 5 µs: about 1.7 µs to look
+it up, insert it into the line cache and evict another, although a phase rarely comes back;
+about 1 µs to prepare it, which resolves its font, makes a CGColor, and copies the font's
+MATH table to find its descent; and about 2.2 µs to place its glyphs. The font, color and
+descent do not depend on the phase, so the layout could keep them too. Of a still frame, about
+0.9 ms does not depend on the items at all.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
