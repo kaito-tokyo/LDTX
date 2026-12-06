@@ -355,6 +355,11 @@ final class WebWidgetTextRasterizer {
   /// run twice, the second time d / 2 over; pixel fits matched that at every size from 12px to
   /// 48px, with Core Graphics snapping each impression to the device pixel grid in both.
   /// Advances are unchanged; cluster positions come from WebKit.
+  ///
+  /// The line's origin goes into the glyph positions given to `CTFontDrawGlyphs`, not into the
+  /// text matrix: a fractional translation in the text matrix resamples a color bitmap glyph
+  /// such as an emoji, so it would land a fraction of a pixel off WebKit's. Outline glyphs come
+  /// out the same either way.
   static func draw(
     _ line: CTLine, in context: CGContext, at origin: CGPoint, synthesis: Synthesis
   ) {
@@ -362,15 +367,25 @@ final class WebWidgetTextRasterizer {
       let attributes = CTRunGetAttributes(run) as NSDictionary
       guard let value = attributes[kCTFontAttributeName as String] else { continue }
       let font = value as! CTFont
-      context.textMatrix =
-        synthesis.oblique(font)
-        ? CGAffineTransform(a: 1, b: 0, c: syntheticObliqueSkew, d: 1, tx: 0, ty: 0) : .identity
+      let count = CTRunGetGlyphCount(run)
+      guard count > 0 else { continue }
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var positions = [CGPoint](repeating: .zero, count: count)
+      CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+      if let color = attributes[kCTForegroundColorAttributeName as String] {
+        context.setFillColor(color as! CGColor)
+      }
+      let skew = synthesis.oblique(font) ? syntheticObliqueSkew : 0
       let offsets: [CGFloat] =
         synthesis.bold(font)
         ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0]
+      // The baseline stays in the text matrix, because the matrix skews the positions too. It
+      // falls on a whole device pixel, so it does not resample bitmaps.
+      context.textMatrix = CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: origin.y)
       for offset in offsets {
-        context.textPosition = CGPoint(x: origin.x + offset, y: origin.y)
-        CTRunDraw(run, context, CFRange(location: 0, length: 0))
+        let placed = positions.map { CGPoint(x: $0.x + origin.x + offset, y: $0.y) }
+        CTFontDrawGlyphs(font, glyphs, placed, count, context)
       }
     }
     context.textMatrix = .identity

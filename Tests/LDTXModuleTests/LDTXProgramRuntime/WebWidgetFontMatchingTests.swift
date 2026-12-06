@@ -270,6 +270,59 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     #expect(shift >= 10 && shift <= 16, "top shifted by \(shift)")
     #expect(abs(oblique.minX - upright.minX) <= 1)
   }
+
+  /// The RGBA pixels of 😀 in Apple Color Emoji at 32px on a baseline at (20.375, 40), drawn by
+  /// `drawing`.
+  private static func emojiPixels(_ drawing: (CTLine, CGContext, CGPoint) -> Void) throws
+    -> [UInt8]
+  {
+    let font = CTFontCreateWithName("Apple Color Emoji" as CFString, 32, nil)
+    let width = 80
+    let height = 60
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let line = CTLineCreateWithAttributedString(
+      NSAttributedString(
+        string: "\u{1F600}",
+        attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+    drawing(line, context, CGPoint(x: 20.375, y: 40))
+    let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    return Array(UnsafeBufferPointer(start: pixels, count: width * height * 4))
+  }
+
+  @Test("LUB-1072: Web Widget draws color bitmap glyphs at fractional positions as WebKit does")
+  func colorBitmapDrawing() throws {
+    let ours = try Self.emojiPixels { line, context, origin in
+      Rasterizer.draw(
+        line, in: context, at: origin, synthesis: Rasterizer.Synthesis(weight: 400, italic: false))
+    }
+    // WebKit draws glyphs with CTFontDrawGlyphs at their positions in the line.
+    let webKit = try Self.emojiPixels { line, context, origin in
+      for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+        let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String]
+        let count = CTRunGetGlyphCount(run)
+        var glyphs = [CGGlyph](repeating: 0, count: count)
+        var positions = [CGPoint](repeating: .zero, count: count)
+        CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+        CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+        let placed = positions.map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }
+        CTFontDrawGlyphs(font as! CTFont, glyphs, placed, count, context)
+      }
+    }
+    // A fractional translation in the text matrix resamples the bitmap.
+    let translated = try Self.emojiPixels { line, context, origin in
+      context.textMatrix = CGAffineTransform(translationX: origin.x, y: origin.y)
+      for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+        CTRunDraw(run, context, CFRange(location: 0, length: 0))
+      }
+    }
+    #expect(ours.contains { $0 != 0 })
+    #expect(ours == webKit)
+    #expect(translated != webKit)
+  }
 }
 
 /// Where Web Widget lines and clusters are placed, so their pixels land where WebKit's do.

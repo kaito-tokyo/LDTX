@@ -151,6 +151,10 @@ is installed, WebKit's standard family, Times, is used.
     came from glyph placement, not from the impressions: once glyphs land on WebKit's device
     positions ([Web Widget](web-widget.md), Drawing in LDTX), regular lines match WebKit
     exactly and bold lines within 0.2% of ink.
+  - Emoji lines, compared in color over white, match WebKit exactly, including bold and italic
+    `system-ui` and Chalkduster with Apple Color Emoji fallback, skin tone modifiers, a VS16
+    heart and a flag. An earlier ink comparison that showed emoji lines carrying more ink than
+    WebKit's was an artifact of measuring a color glyph's coverage as gray.
 - OpenType features from `font-variant-*`, `font-kerning` and `font-feature-settings` are merged
   in the CSS precedence order into one de-duplicated list, last value winning, and passed through
   `kCTFontFeatureSettingsAttribute`.

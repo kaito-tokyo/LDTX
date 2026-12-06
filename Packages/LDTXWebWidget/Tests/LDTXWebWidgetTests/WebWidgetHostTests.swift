@@ -89,6 +89,13 @@ private let twoBoxesPage = """
   <div style="width:10px;height:10px;background:blue"></div>
   """
 
+/// Emoji sequences that span several code points: a skin tone modifier, a variation selector,
+/// a flag, and a ZWJ sequence.
+private let emojiPage = """
+  <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
+  <div>A\u{1F44D}\u{1F3FD}\u{2764}\u{FE0F}\u{1F1EF}\u{1F1F5}\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}B</div>
+  """
+
 @MainActor
 private func boxes(_ list: WebWidgetDisplayList, fill: String) -> [LDTXWebWidgetItem] {
   list.items.filter {
@@ -194,6 +201,18 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(try await host.renderFrame(at: 0).items.count == 2)
     host.captureLimits.maximumItemCount = 1
     await #expect(throws: WebWidgetError.captureTooLarge) { try await host.renderFrame(at: 16) }
+  }
+
+  @Test func emojiSequencesAreSingleGlyphs() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
+    host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    let glyphs = list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)]
+    #expect(glyphs.map(\.length) == [1, 4, 2, 4, 8, 1])
+    #expect(zip(glyphs, glyphs.dropFirst()).allSatisfy { $0.x < $1.x })
   }
 
   @Test func renderingBeforeLoadFails() async throws {
