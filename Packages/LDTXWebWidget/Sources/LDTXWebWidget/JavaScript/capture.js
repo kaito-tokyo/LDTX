@@ -96,10 +96,9 @@ const transformMatrix = (value, W, H) => {
   return m;
 };
 
-// The element's own transform about its origin, as a DOMMatrix in its local space, where the
-// border box's top left is the origin and (w, h) its size.
-const ownMatrix = (el, cs, w, h) => {
-  const W = snap(w), H = snap(h);
+// The element's transform origin and `transform` property in its local space, where the border
+// box's top left is the origin and (W, H) its size snapped to device pixels.
+const originAndTransform = (el, cs, W, H) => {
   let origin = null, transform = null;
   try {
     const map = el.computedStyleMap();
@@ -114,6 +113,40 @@ const ownMatrix = (el, cs, w, h) => {
   if (!origin || origin.length < 2) origin = cs.transformOrigin.split(' ');
   const ox = length(originKeywords[origin[0]] ?? origin[0], W);
   const oy = length(originKeywords[origin[1]] ?? origin[1], H);
+  return [ox, oy, transform];
+};
+
+// The element's own transform about its origin, in its local space: translate, rotate, scale,
+// then transform. A 2D transform is composed in script as an affine array, which costs fewer
+// calls into WebKit than DOMMatrix methods.
+const angleUnits = { deg: Math.PI / 180, rad: 1, grad: Math.PI / 200, turn: 2 * Math.PI };
+const ownAffine = (el, cs, w, h) => {
+  const W = snap(w), H = snap(h);
+  const [ox, oy, transform] = originAndTransform(el, cs, W, H);
+  let m = [1, 0, 0, 1, ox, oy];
+  if (cs.translate !== 'none') {
+    const [x, y = '0px'] = cs.translate.split(' ');
+    m = multiply(m, [1, 0, 0, 1, length(x, W), length(y, H)]);
+  }
+  if (cs.rotate !== 'none') {
+    // Without depth, the axis is z or (0, 0, ±1).
+    const r = cs.rotate.split(' ');
+    const angle = r[r.length - 1];
+    const sign = r.length === 4 ? Math.sign(parseFloat(r[2])) : 1;
+    const a = sign * parseFloat(angle) * (angleUnits[angle.match(/[a-z]+$/)?.[0]] ?? 0);
+    m = multiply(m, [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0]);
+  }
+  if (cs.scale !== 'none') {
+    const [sx, sy = sx] = cs.scale.split(' ').map(parseFloat);
+    m = multiply(m, [sx, 0, 0, sy, 0, 0]);
+  }
+  return multiply(multiply(m, affine(transform)), [1, 0, 0, 1, -ox, -oy]);
+};
+
+// The same for a transform with depth, as a DOMMatrix flattened by the caller.
+const ownMatrix = (el, cs, w, h) => {
+  const W = snap(w), H = snap(h);
+  const [ox, oy, transform] = originAndTransform(el, cs, W, H);
   const m = new DOMMatrix().translateSelf(ox, oy);
   if (cs.translate !== 'none') {
     const [x, y = '0px', z = '0px'] = cs.translate.split(' ');
@@ -252,7 +285,7 @@ const extract = () => {
       let x, y, w, h, m = pm, g = pg;
       if (size) {
         [w, h] = size;
-        const own = b.transformed ? affine(ownMatrix(el, cs, w, h)) : identity;
+        const own = !b.transformed ? identity : b.depth ? affine(ownMatrix(el, cs, w, h)) : ownAffine(el, cs, w, h);
         [x, y] = boxPosition(pg, b.depth ? identity : own, w, h, r);
         if (b.transformed) {
           m = multiply(pm, placed(own, x, y));
