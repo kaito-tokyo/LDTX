@@ -150,11 +150,12 @@ and script errors private.
   the shader composites the slices in order. Regular text usually needs two slices and synthetic
   bold about seven; past eight, further glyphs are merged into the last slice. Color glyphs are
   blended as is, which rounds as Core Graphics draws images.
-- A pixel comparison of the canvas with WebKit at 2x matched 96 of 101 lines exactly: black,
-  colored and translucent text on white, black, gray and blue pages from 12px to 48px, regular,
-  synthetic bold at alphas from 0.1 to 0.9, synthetic oblique, Times, Hiragino, CJK fallbacks and
-  emoji. In synthetic bold oblique Chalkduster, one pixel of "3" differs by up to 2 / 255 where
-  Core Graphics, drawing the same glyphs, matches LDTX.
+- The pixel comparison (Verification) matches WebKit at 2x exactly on 97 of its 105 lines:
+  black, colored and translucent text on white, black, gray and blue pages from 12px to 48px,
+  regular, synthetic bold at alphas from 0.1 to 0.7, synthetic oblique, Times, Hiragino, CJK
+  fallbacks and emoji. In synthetic bold oblique Chalkduster, one pixel of "3" differs by up to 2
+  / 255 where Core Graphics, drawing the same glyphs, matches LDTX; and kerned pairs are off
+  (Limitations).
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
@@ -200,3 +201,20 @@ resource bundle embedded in `LDTX.app`.
 producer in the app host. `WebWidgetRendererIntegrationTestSuite` and
 `WebWidgetRuntimeIntegrationTestSuite` in `LDTXModuleTests` draw fixed display lists and drive
 runtimes with a stand-in page session, without WebKit.
+
+`WebWidgetPixelComparisonHostedTests` is the yardstick for drawing text as WebKit does. It lays
+out a corpus of text lines in WebKit, draws the captured display list on the canvas at 2x and
+compares the RGB of every line with WebKit's snapshot. WebKit's pixels depend on the macOS
+release and its fonts, so it runs only when asked:
+
+```sh
+TEST_RUNNER_LDTX_WEB_WIDGET_PIXEL_COMPARISON=/tmp/web-widget-pixels xcodebuild test \
+  -project LDTX.xcodeproj -scheme LDTXAppHostedTests \
+  -only-testing:LDTXAppHostedTests/WebWidgetPixelComparisonHostedTests
+```
+
+A non-empty value is a directory for `report.tsv` (each line's largest channel difference and
+the pixels that differ), `diffs.tsv` (every differing pixel) and each line's RGB from both
+sides. A line must match WebKit exactly unless the test's `baseline` lists it, and then by no
+more than listed. A line that does better than its baseline fails too, so a change that
+improves the drawing tightens the baseline, and its diff shows the improvement.
