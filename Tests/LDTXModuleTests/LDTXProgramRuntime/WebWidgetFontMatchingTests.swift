@@ -121,7 +121,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     -> (font: CTFont, synthesis: Rasterizer.Synthesis)
   {
     let font = Rasterizer.resolveFont(family: family, size: 72, weight: weight, italic: italic)
-    return (font, Rasterizer.Synthesis(primaryFont: font, weight: weight, italic: italic))
+    return (font, Rasterizer.Synthesis(weight: weight, italic: italic))
   }
 
   @Test("LUB-1072: Web Widget synthesizes only faces a family lacks")
@@ -138,13 +138,22 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     #expect(!helveticaNeue.synthesis.oblique(helveticaNeue.font))
     let hiragino = Self.synthesis("Hiragino Sans", italic: true)
     #expect(hiragino.synthesis.oblique(hiragino.font))
-    // The system font and its fallbacks are never synthesized.
+    // The system font has real bold and italic faces, but its fallbacks are synthesized like
+    // any other font's: WebKit slants a Japanese fallback of italic system-ui.
     let system = Self.synthesis("system-ui", weight: 700, italic: true)
     #expect(!system.synthesis.bold(system.font))
     #expect(!system.synthesis.oblique(system.font))
-    let emoji = Self.synthesis("Chalkduster", weight: 700)
+    let japanese = CTFontCreateForString(
+      system.font, "文字" as CFString, CFRange(location: 0, length: 2))
+    #expect(system.synthesis.oblique(japanese))
+    // Apple Color Emoji is never synthesized, nor is the variant the system font falls back to.
     let emojiFont = CTFontCreateWithName("Apple Color Emoji" as CFString, 72, nil)
-    #expect(!emoji.synthesis.bold(emojiFont))
+    #expect(!system.synthesis.bold(emojiFont))
+    #expect(!system.synthesis.oblique(emojiFont))
+    let systemEmoji = CTFontCreateForString(
+      system.font, "😀" as CFString, CFRange(location: 0, length: 2))
+    #expect(!system.synthesis.bold(systemEmoji))
+    #expect(!system.synthesis.oblique(systemEmoji))
   }
 
   /// The ink bounds of `text` drawn with `Rasterizer.draw` at x 20 on a baseline at y 40.

@@ -164,7 +164,7 @@ final class WebWidgetTextRasterizer {
     let baselineFromTop = padding + (item.h - (ascent + descent)) / 2 + ascent
     let baseline = CGFloat((rect.w - baselineFromTop) * scale)
 
-    let synthesis = Synthesis(primaryFont: font, weight: key.fontWeight, italic: key.italic)
+    let synthesis = Synthesis(weight: key.fontWeight, italic: key.italic)
     let units = Array(key.text.utf16)
     var offset = 0
     var drawn = false
@@ -207,31 +207,31 @@ final class WebWidgetTextRasterizer {
 
   /// Which faces WebKit synthesizes for a text run (`computeNecessarySynthesis`): bold when the
   /// weight is 600 or more and a run's font lacks the bold trait, oblique when italic is asked
-  /// for and the font lacks the italic trait. The system font and its fallbacks, and Apple Color
-  /// Emoji, are never synthesized.
+  /// for and the font lacks the italic trait. Each run is judged by its own font, so fallback
+  /// fonts are synthesized too, including those of the system font. Apple Color Emoji is never
+  /// synthesized. WebKit's `isPlatformFont` exemption covers only font cascades built straight
+  /// from a platform font for native controls, never a CSS family such as `system-ui`.
   struct Synthesis {
     var weight: UInt16
     var italic: Bool
-    var enabled: Bool
 
-    init(primaryFont: CTFont, weight: UInt16, italic: Bool) {
+    init(weight: UInt16, italic: Bool) {
       self.weight = weight == 0 ? 400 : weight
       self.italic = italic
-      enabled = !(CTFontCopyFamilyName(primaryFont) as String).hasPrefix(".")
     }
 
     func bold(_ font: CTFont) -> Bool {
-      enabled && weight >= 600 && !Self.isColorEmoji(font)
+      weight >= 600 && !Self.isAppleColorEmoji(font)
         && !CTFontGetSymbolicTraits(font).contains(.traitBold)
     }
 
     func oblique(_ font: CTFont) -> Bool {
-      enabled && italic && !Self.isColorEmoji(font)
+      italic && !Self.isAppleColorEmoji(font)
         && !CTFontGetSymbolicTraits(font).contains(.traitItalic)
     }
 
-    private static func isColorEmoji(_ font: CTFont) -> Bool {
-      CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs)
+    private static func isAppleColorEmoji(_ font: CTFont) -> Bool {
+      ["AppleColorEmoji", ".AppleColorEmojiUI"].contains(CTFontCopyPostScriptName(font) as String)
     }
   }
 
