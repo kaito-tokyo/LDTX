@@ -65,6 +65,37 @@ private struct WireWriter {
   }
 }
 
+/// A delta as capture.js writes it, for a list of `items` items and `frames` frames.
+private func delta(
+  items: UInt32, frames: UInt32, changedItems: [(UInt32, [Float], Float)],
+  changedFrames: [(UInt32, [Float], Float)] = [], version: UInt32 = LDTX_WEB_WIDGET_WIRE_VERSION
+) -> [UInt8] {
+  var w = WireWriter()
+  w.u32(LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC)
+  w.u32(version)
+  w.u32(items)
+  w.u32(frames)
+  w.u32(UInt32(changedItems.count))
+  w.u32(UInt32(changedFrames.count))
+  for (index, m, opacity) in changedItems + changedFrames {
+    w.u32(index)
+    for v in m { w.f32(v) }
+    w.f32(opacity)
+  }
+  return w.bytes
+}
+
+/// A list of two boxes and one frame.
+private func twoBoxes() throws -> WebWidgetFrameCapture {
+  var w = WireWriter()
+  w.header(items: 2, glyphs: 0, frames: 1)
+  w.geometry(x: 0, y: 0, w: 100, h: 100)
+  w.u8(1)
+  w.box(x: 3, y: 4, fill: 0)
+  w.box(x: 5, y: 6, fill: 0)
+  return try decode(w, ["red"])
+}
+
 private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFrameCapture {
   try WebWidgetFrameCapture(bytes: w.bytes[...], strings: strings)
 }
@@ -156,6 +187,46 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     kind.f32(0)
     kind.u32(0)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
+  }
+
+  @Test func appliesDeltasToMapsAndOpacity() throws {
+    var capture = try twoBoxes()
+    let bytes = delta(
+      items: 2, frames: 1, changedItems: [(1, [0, 1, -1, 0, 7, 8], 0.25)],
+      changedFrames: [(0, [2, 0, 0, 2, 0, 0], 0.5)])
+    #expect(WebWidgetFrameCapture.isDelta(bytes[...]))
+    try capture.apply(delta: bytes[...])
+    let (first, second) = (capture.list.items[0], capture.list.items[1])
+    #expect([first.m.0, first.m.3, first.m.4] == [1, 1, 0] && first.opacity == 1)
+    #expect([second.m.0, second.m.1, second.m.2, second.m.4, second.m.5] == [0, 1, -1, 7, 8])
+    #expect(second.opacity == 0.25 && second.x == 5 && second.y == 6)
+    #expect(capture.frames[0].m.0 == 2 && capture.frames[0].opacity == 0.5)
+  }
+
+  @Test func rejectsMalformedDeltasWithoutChangingTheList() throws {
+    let identity: [Float] = [1, 0, 0, 1, 0, 0]
+    let moved: [Float] = [1, 0, 0, 1, 9, 9]
+    var truncated = delta(items: 2, frames: 1, changedItems: [(0, moved, 1)])
+    truncated.removeLast()
+    var extra = delta(items: 2, frames: 1, changedItems: [(0, moved, 1)])
+    extra.append(0)
+    let cases: [[UInt8]] = [
+      // A later entry is out of range, so the valid first entry must not be applied either.
+      delta(items: 2, frames: 1, changedItems: [(0, moved, 1), (2, identity, 1)]),
+      delta(items: 2, frames: 1, changedItems: [(0, moved, 1)], changedFrames: [(1, identity, 1)]),
+      delta(items: 2, frames: 1, changedItems: [(0, moved, .nan)]),
+      delta(items: 2, frames: 1, changedItems: [(0, [1, 0, 0, 1, .infinity, 0], 1)]),
+      delta(items: 3, frames: 1, changedItems: [(0, moved, 1)]),
+      delta(items: 2, frames: 0, changedItems: [(0, moved, 1)]),
+      delta(items: 2, frames: 1, changedItems: [(0, moved, 1)], version: 1),
+      truncated, extra, [],
+    ]
+    for bytes in cases {
+      var capture = try twoBoxes()
+      #expect(throws: WebWidgetWireError.malformedPayload) { try capture.apply(delta: bytes[...]) }
+      #expect(capture.list.items.allSatisfy { $0.m.4 == 0 && $0.opacity == 1 })
+      #expect(capture.frames[0].opacity == 1)
+    }
   }
 
   @Test func decodesTextStyleBits() throws {

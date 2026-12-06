@@ -21,6 +21,15 @@
 //
 // Strings (CSS colors, font families, image URLs and text lines) travel in a separate table and
 // are referenced by index; LDTX_WEB_WIDGET_NO_STRING marks an absent string.
+//
+// A delta updates the last list of the same frame when only maps and opacity changed:
+//
+//   header   u32 magic, u32 version, u32 itemCount, u32 frameCount, u32 changedItemCount,
+//            u32 changedFrameCount
+//   items    changedItemCount × { u32 index, f32 m[6], f32 opacity }
+//   frames   changedFrameCount × { u32 index, f32 m[6], f32 opacity }
+//
+// itemCount and frameCount are those of the list it applies to.
 #ifndef LDTX_WEB_WIDGET_WIRE_H
 #define LDTX_WEB_WIDGET_WIRE_H
 
@@ -33,6 +42,7 @@ extern "C" {
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
 #define LDTX_WEB_WIDGET_WIRE_VERSION 2u
+#define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
 typedef enum {
@@ -107,6 +117,16 @@ int ldtx_web_widget_wire_read_header(const uint8_t *data, size_t length, LDTXWeb
 int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t stringCount, LDTXWebWidgetItem *items,
                                 size_t itemCapacity, LDTXWebWidgetGlyph *glyphs, size_t glyphCapacity,
                                 LDTXWebWidgetFrameEmbedding *frames, size_t frameCapacity);
+
+/// Returns nonzero if `data` starts with the delta magic.
+int ldtx_web_widget_wire_is_delta(const uint8_t *data, size_t length);
+
+/// Applies a delta to a list of `itemCount` items and `frameCount` frames. The whole delta is
+/// validated before anything is written: the version, the counts of the list it was made for,
+/// the length, every index and every number. Returns 0 on success and -1 on malformed input,
+/// leaving the arrays unchanged.
+int ldtx_web_widget_wire_apply_delta(const uint8_t *data, size_t length, LDTXWebWidgetItem *items, size_t itemCount,
+                                     LDTXWebWidgetFrameEmbedding *frames, size_t frameCount);
 
 /// Moves a child frame's items into its parent's space: prepends the embedding's transform and
 /// content-box offset, multiplies opacity, clips to the content box, and offsets string and glyph
