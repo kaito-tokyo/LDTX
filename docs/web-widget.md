@@ -177,6 +177,9 @@ and script errors private.
 
 Text drawing is being redesigned to set whole lines with CoreText inside WebKit's layout instead
 of placing each cluster at WebKit's position. See the draft [Web Widget Text](web-widget-text.md).
+The display list itself is being redesigned into typed property and content tables drawn in
+the order of a separate Ordering Array, with 3D transforms, paint order and group opacity. See
+the draft [Web Widget Display List](web-widget-display-list.md).
 
 ## Limitations
 
