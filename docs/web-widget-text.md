@@ -150,7 +150,12 @@ is installed, WebKit's standard family, Times, is used.
     regular ones in both, and Tifinagh is emboldened in both. The 5% of bold ink LDTX lacked
     came from glyph placement, not from the impressions: once glyphs land on WebKit's device
     positions ([Web Widget](web-widget.md), Drawing in LDTX), regular lines match WebKit
-    exactly and bold lines within 0.2% of ink.
+    exactly. The last 0.2% came from compositing: WebKit draws each impression over the opaque
+    page, so overlaps darken the color under them and round toward more ink, while impressions
+    drawn over a transparent texture accumulate alpha and round toward less. LDTX draws bold
+    runs on an opaque white layer and fills the text color through its inverse, and bold lines
+    now match WebKit exactly. For text other than black, rounding over the page depends on the
+    page's colors, so an exact match is only guaranteed for black text on white.
   - Emoji lines, compared in color over white, match WebKit exactly, including bold and italic
     `system-ui` and Chalkduster with Apple Color Emoji fallback, skin tone modifiers, a VS16
     heart and a flag. An earlier ink comparison that showed emoji lines carrying more ink than

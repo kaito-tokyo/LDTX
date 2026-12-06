@@ -271,6 +271,59 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     #expect(abs(oblique.minX - upright.minX) <= 1)
   }
 
+  /// The coverage of bold Chalkduster "Illuminate" at 32px on a baseline at (20.3, 40) in an
+  /// RGBA context at 2x that starts `opaque` white or transparent, drawn by `drawing`: one minus
+  /// the red channel when opaque, the alpha channel otherwise.
+  private static func boldCoverage(
+    opaque: Bool, _ drawing: (CTLine, CGContext, CGPoint, Rasterizer.Synthesis) -> Void
+  ) throws -> [UInt8] {
+    let (font, synthesis) = Self.synthesis("Chalkduster", weight: 700)
+    let width = 480
+    let height = 120
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          | CGBitmapInfo.byteOrder32Big.rawValue))
+    if opaque {
+      context.setFillColor(gray: 1, alpha: 1)
+      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    context.scaleBy(x: 2, y: 2)
+    let line = CTLineCreateWithAttributedString(
+      NSAttributedString(
+        string: "Illuminate",
+        attributes: [
+          NSAttributedString.Key(kCTFontAttributeName as String): font,
+          NSAttributedString.Key(kCTForegroundColorAttributeName as String):
+            CGColor(gray: 0, alpha: 1),
+        ]))
+    drawing(line, context, CGPoint(x: 20.3, y: 20), synthesis)
+    let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    return (0..<width * height).map { opaque ? 255 - pixels[$0 * 4] : pixels[$0 * 4 + 3] }
+  }
+
+  @Test("LUB-1072: Web Widget composites synthetic bold impressions as over an opaque page")
+  func syntheticBoldCompositing() throws {
+    // WebKit draws the impressions over the page, each darkening what is under it.
+    let webKit = try Self.boldCoverage(opaque: true) { line, context, origin, synthesis in
+      Rasterizer.draw(line, in: context, at: origin, synthesis: synthesis)
+    }
+    let ours = try Self.boldCoverage(opaque: false) { line, context, origin, synthesis in
+      let layer = Rasterizer.BoldLayer(width: 480, height: 120, transform: context.ctm)
+      Rasterizer.draw(line, in: context, at: origin, synthesis: synthesis, bold: layer)
+      layer.composite(into: context, color: CGColor(gray: 0, alpha: 1))
+    }
+    // Over a transparent texture, overlaps accumulate alpha and round lighter.
+    let transparent = try Self.boldCoverage(opaque: false) { line, context, origin, synthesis in
+      Rasterizer.draw(line, in: context, at: origin, synthesis: synthesis)
+    }
+    #expect(ours.contains { $0 > 128 })
+    #expect(ours == webKit)
+    #expect(transparent != webKit)
+  }
+
   /// The RGBA pixels of 😀 in Apple Color Emoji at 32px on a baseline at (20.375, 40), drawn by
   /// `drawing`.
   private static func emojiPixels(_ drawing: (CTLine, CGContext, CGPoint) -> Void) throws

@@ -128,8 +128,11 @@ and script errors private.
   Graphics quantizes each glyph and synthetic bold impression to the device pixels WebKit uses.
   Glyphs are drawn with `CTFontDrawGlyphs` and the line's x origin goes into the glyph positions,
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
-  as emoji. A pixel comparison with WebKit at 2x matched regular text exactly, bold text within
-  0.2% of ink, and emoji lines in color exactly. Other transforms sample the texture.
+  as emoji. Synthetic bold runs are drawn black on an opaque white layer and the text color is
+  filled through its inverse, because WebKit composites the impressions over the opaque page:
+  drawn over a transparent texture, overlaps would round up to 3 / 255 lighter. A pixel
+  comparison with WebKit at 2x matched regular, synthetic bold and oblique text exactly, and
+  emoji lines in color exactly. Other transforms sample the texture.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
