@@ -258,6 +258,49 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(ink(0..<32) == ink(32..<64))
   }
 
+  @Test("LUB-1072: Web Widget text cache evicts the least recently used line")
+  func textCacheEvictsLeastRecentlyUsed() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let strings = ["rgb(255, 255, 255)", "Helvetica", "AAAA", "BBBB", "CCCC", "DDDD"]
+    func line(_ source: UInt32) -> LDTXWebWidgetItem {
+      var item = LDTXWebWidgetItem()
+      item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      item.m = Self.identity
+      item.w = 60
+      item.h = 20
+      item.opacity = 1
+      item.fontSize = 16
+      item.fontWeight = 400
+      item.typeset = 1
+      item.fill = 0
+      item.fontFamily = 1
+      item.source = source
+      item.border = LDTX_WEB_WIDGET_NO_STRING
+      return item
+    }
+    let list = WebWidgetDisplayList(items: [], strings: strings)
+    let probe = WebWidgetTextRasterizer(device: device)
+    _ = probe.line(for: line(2), in: list, targetScale: 1)
+    let lineBytes = probe.cachedByteCount
+    #expect(lineBytes > 0)
+    // Room for three of the four lines, which rasterize to the same size.
+    let text = WebWidgetTextRasterizer(device: device, byteLimit: lineBytes * 3)
+    func texture(_ source: UInt32) throws -> MTLTexture {
+      let line = try #require(text.line(for: line(source), in: list, targetScale: 1))
+      return try #require(line.coverage ?? line.color)
+    }
+    let a = try texture(2)
+    let b = try texture(3)
+    _ = try texture(4)
+    // Using A again leaves B the least recently used, so D evicts B.
+    #expect(try texture(2) === a)
+    _ = try texture(5)
+    #expect(text.cachedLineCount == 3)
+    #expect(text.cachedByteCount <= lineBytes * 3)
+    #expect(try texture(2) === a)
+    #expect(try texture(3) !== b)
+  }
+
   @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")
   func textCompositesAsCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

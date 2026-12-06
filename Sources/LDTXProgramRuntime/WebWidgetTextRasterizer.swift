@@ -67,9 +67,13 @@ final class WebWidgetTextRasterizer {
 
   private let device: MTLDevice
   private let byteLimit: Int
-  private var lines: [Key: Line] = [:]
-  /// Keys from least to most recently used.
-  private var order: [Key] = []
+  private var lines: [Key: (line: Line, lastUse: Int)] = [:]
+  /// Uses in order, oldest first. A key may appear more than once; only the entry whose stamp
+  /// matches the line's `lastUse` counts, so a use appends instead of searching.
+  private var uses: [(key: Key, stamp: Int)] = []
+  /// Where the live part of `uses` starts; entries before it have been evicted or superseded.
+  private var usesStart = 0
+  private var useCount = 0
   private var byteCount = 0
   private var fonts: [FontKey: ResolvedFont] = [:]
 
@@ -115,7 +119,7 @@ final class WebWidgetTextRasterizer {
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y)
     var line: Line
-    if let cached = lines[key] {
+    if let cached = lines[key]?.line {
       touch(key)
       line = cached
     } else {
@@ -217,17 +221,27 @@ final class WebWidgetTextRasterizer {
   }
 
   private func touch(_ key: Key) {
-    if let index = order.lastIndex(of: key) { order.remove(at: index) }
-    order.append(key)
+    useCount += 1
+    lines[key]?.lastUse = useCount
+    uses.append((key, useCount))
+    // Drop evicted and superseded entries once they outnumber live ones, so `uses` stays
+    // proportional to the cache.
+    if usesStart > uses.count / 2 || uses.count - usesStart > 2 * lines.count + 64 {
+      uses = uses[usesStart...].filter { lines[$0.key]?.lastUse == $0.stamp }
+      usesStart = 0
+    }
   }
 
   private func insert(_ line: Line, for key: Key) {
-    lines[key] = line
-    order.append(key)
+    lines[key] = (line, 0)
     byteCount += line.byteCount
-    while byteCount > byteLimit, order.count > 1 {
-      let evicted = order.removeFirst()
-      if let removed = lines.removeValue(forKey: evicted) { byteCount -= removed.byteCount }
+    touch(key)
+    while byteCount > byteLimit, lines.count > 1, usesStart < uses.count {
+      let (evicted, stamp) = uses[usesStart]
+      usesStart += 1
+      guard let removed = lines[evicted], removed.lastUse == stamp else { continue }
+      lines.removeValue(forKey: evicted)
+      byteCount -= removed.line.byteCount
     }
   }
 
