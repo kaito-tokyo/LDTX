@@ -77,3 +77,30 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     XCTAssertEqual(atan2(Double(nested.m.1), Double(nested.m.0)) * 180 / .pi, 45, accuracy: 1e-3)
   }
 }
+
+extension WebWidgetCaptureHostedTests {
+  static let wrappedPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px Helvetica">
+    <div style="width:120px">alpha   beta gamma <b>delta</b> epsilon</div>
+    <div style="letter-spacing:2px">spaced</div>
+    """
+
+  /// Text is read a line at a time and laid out by LDTX, except where WebKit spaces glyphs in
+  /// ways CoreText is not told about, such as letter-spacing. White space collapses as in CSS,
+  /// including at the wrap before "epsilon". An element's own text comes before its children's.
+  func testCaptureReadsTextByLine() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
+    host.loadHTMLString(Self.wrappedPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    let list = try await host.renderFrame(at: 0)
+    let lines = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    XCTAssertEqual(
+      lines.compactMap { list.string($0.source) },
+      ["alpha beta", "gamma", "epsilon", "delta", "spaced"])
+    XCTAssertEqual(lines.map(\.typeset), [1, 1, 1, 1, 0])
+    XCTAssertEqual(Set(lines.prefix(2).map(\.x)), [0])
+    XCTAssertLessThan(lines[0].y, lines[1].y)
+  }
+}

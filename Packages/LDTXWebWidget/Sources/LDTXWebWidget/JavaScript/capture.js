@@ -237,6 +237,104 @@ const borderBoxSize = cs => {
   return [w, h];
 };
 
+// Text is read a line at a time where LDTX lays out each line as WebKit does, so the capture
+// sends where lines are and leaves glyph positions to CoreText (see
+// docs/web-widget-display-list.md, H6). That holds for left-to-right text with collapsed white
+// space and without spacing, justification or font features that CoreText is not given.
+const typesetStyle = cs =>
+  (cs.letterSpacing === 'normal' || cs.letterSpacing === '0px') && cs.wordSpacing === '0px'
+  && !cs.textAlign.startsWith('justify') && cs.textAlignLast !== 'justify'
+  && cs.fontFeatureSettings === 'normal' && cs.fontVariationSettings === 'normal'
+  && cs.fontVariantLigatures === 'normal' && cs.fontVariantNumeric === 'normal'
+  && cs.fontVariantCaps === 'normal' && cs.fontVariantEastAsian === 'normal'
+  && cs.fontKerning !== 'none' && cs.textRendering !== 'optimizespeed'
+  && cs.direction === 'ltr' && cs.textTransform === 'none'
+  && (cs.whiteSpaceCollapse ? cs.whiteSpaceCollapse === 'collapse' : /^(normal|nowrap)$/.test(cs.whiteSpace));
+// Right-to-left scripts, and CJK next to other scripts where text-autospace adds space.
+const typesetText = text => !/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(text)
+  && !/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(text);
+
+// The lines of text node `n` under map `g`: each line's extent from one rect list of the whole
+// node, the cluster each later line starts at by binary search over single-cluster rects, and
+// its top and height from that cluster's rect.
+// White space is collapsed as CSS does for `white-space: normal`: runs become one space, none
+// at a line's start or end, and a node's leading space only if WebKit gave it a rect.
+const typesetLines = (n, g, height) => {
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  const rows = [];
+  for (const fragment of range.getClientRects()) {
+    const q = invertRect(g, fragment, height);
+    const row = rows.find(r => Math.abs(r.y - q.y) <= 0.5);
+    if (row) {
+      const right = Math.max(row.x + row.w, q.x + q.w);
+      row.x = Math.min(row.x, q.x);
+      row.w = right - row.x;
+    } else rows.push(q);
+  }
+  if (!rows.length) return [];
+  rows.sort((a, b) => a.y - b.y);
+  const parts = [], starts = [];
+  let offset = 0;
+  for (const c of clusters(n.data)) {
+    const space = /^\s+$/.test(c);
+    if (!space) starts.push(parts.length);
+    parts.push({ c, offset, space });
+    offset += c.length;
+  }
+  // The rect of the k-th non-space cluster, read once.
+  const read = new Map();
+  const cluster = k => {
+    if (read.has(k)) return read.get(k);
+    const part = parts[starts[k]];
+    range.setStart(n, part.offset);
+    range.setEnd(n, part.offset + part.c.length);
+    const rect = range.getClientRects()[0];
+    const q = rect ? invertRect(g, rect, height) : null;
+    read.set(k, q);
+    return q;
+  };
+  const top = k => cluster(k)?.y ?? -Infinity;
+  // The first non-space cluster of each row, by binary search over non-space clusters.
+  const firsts = [0];
+  for (let row = 1; row < rows.length; row++) {
+    let low = firsts[row - 1] + 1, high = starts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (top(mid) >= rows[row].y - 0.5) high = mid;
+      else low = mid + 1;
+    }
+    firsts.push(low);
+  }
+  const lines = [];
+  for (let row = 0; row < rows.length; row++) {
+    const from = starts[firsts[row]], to = row + 1 < rows.length ? starts[firsts[row + 1]] : parts.length;
+    if (from === undefined) break;
+    const glyphs = [];
+    // A node's leading space, on the first row, stays only if it was not collapsed into the
+    // previous node's.
+    if (row === 0 && from > 0) {
+      range.setStart(n, 0);
+      range.setEnd(n, parts[from].offset);
+      const rect = range.getClientRects()[0];
+      if (rect && rect.width + rect.height > 0 && rect.width > 0.01) glyphs.push({ c: ' ', x: rows[0].x });
+    }
+    for (let k = from; k < to; k++) {
+      const part = parts[k];
+      if (!part.space) glyphs.push({ c: part.c, x: rows[row].x });
+      else if (k + 1 < to && !parts[k + 1].space) glyphs.push({ c: ' ', x: rows[row].x });
+    }
+    // The row's rect spans every font of its runs; the line's top and height are those of its
+    // first cluster, as WebKit places the baseline by the first run's font. The line starts at
+    // that cluster too unless it keeps a leading space.
+    const first = cluster(firsts[row]) ?? rows[row];
+    const x = glyphs[0]?.c === ' ' ? rows[row].x : first.x;
+    for (const glyph of glyphs) glyph.x = x;
+    lines.push({ x, y: first.y, w: rows[row].x + rows[row].w - x, h: first.h, glyphs });
+  }
+  return lines;
+};
+
 // Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
 // `g` is the part of it that WebKit applies while the capture reads positions: it leaves out the
 // transforms with depth, which are taken off by a paused script animation on top of the
@@ -339,10 +437,19 @@ const extract = () => {
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
         italic: cs.fontStyle !== 'normal' };
       const aligned = axisAligned(g);
+      // Read only for elements with text: most elements have none.
+      let typesettable;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
-        const range = document.createRange();
         const height = aligned ? undefined : caretHeight(n, g);
+        typesettable ??= typesetStyle(cs);
+        if (typesettable && typesetText(n.data)) {
+          for (const line of typesetLines(n, g, height)) {
+            items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset: true });
+          }
+          continue;
+        }
+        const range = document.createRange();
         let line = null, i = 0;
         for (const ch of clusters(n.data)) {
           range.setStart(n, i);
@@ -378,7 +485,7 @@ const extract = () => {
   return { items, frames, canvasColor };
 };
 
-const MAGIC = 0x3157574c, VERSION = 1, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, VERSION = 2, NO_STRING = 0xffffffff;
 const encode = list => {
   const strings = [], index = new Map();
   const string = s => {
@@ -409,7 +516,7 @@ const encode = list => {
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8(it.font.italic ? 1 : 0); u32(string(it.fill));
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;
       u32(string(text)); u32(it.glyphs.length);

@@ -38,10 +38,18 @@ Media playback (`<video>`, audio) is outside the virtual clock and not supported
 
 `capture.js` runs in an isolated content world of every frame, so pages can neither see nor
 replace it. For each frame it reads computed styles and layout, and emits boxes, images and text
-lines with per-glyph positions. Each item carries the 2D transform accumulated from its ancestors
-and its own `transform`, and the multiplied opacity. To read untransformed layout it overrides
-`transform` with a paused script animation, cancelled afterwards: writing the style would start
-CSS transitions, and transitions win over `!important` in the cascade.
+lines. Each item carries the 2D transform accumulated from its ancestors and its own
+`transform`, and the multiplied opacity. Untransformed layout is rebuilt from client rects and
+each element's size and transform. Only under transforms with depth does it override the
+transform properties with a paused script animation, cancelled afterwards: writing the style
+would start CSS transitions, and transitions win over `!important` in the cascade.
+
+A text node's lines are read from one rect list of the whole node, and the cluster each line
+starts at is found by binary search over single-cluster rects. Such a line is marked typeset and
+carries no glyph positions: LDTX lays it out with CoreText. Text that WebKit spaces in ways
+CoreText is not told about (letter-spacing, word-spacing, justification, font features and
+variants, `text-transform`, preserved white space, right-to-left text, and CJK, where
+`text-autospace` adds space) is still read a cluster at a time with each cluster's position.
 
 Iframes, including sandboxed blob iframes, are resolved to their frames through JS handles
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's
@@ -114,7 +122,7 @@ and script errors private.
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
   emoji sequence with a skin tone modifier, a variation selector, a flag or a ZWJ stays one
   cluster; a cluster longer than 255 UTF-16 code units, which one glyph length can't hold, is
-  split into code points. Each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces
+  split into code points. In a line that is not typeset, each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces
   that survive white-space collapsing are captured too but not drawn, so a line's CoreText
   layout matches WebKit's.
 - `glyph.x` comes from a client rect, which floors a cluster's offset within its text box to a
@@ -185,7 +193,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 
 - Group opacity is approximated by multiplying opacity into each item.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
-- Per-glyph text measurement dominates capture time on text-heavy pages.
+- Per-cluster text measurement, still used for CJK and specially spaced text, dominates capture
+  time on pages with such text.
 - Canvas, video, SVG and pseudo-element content are not captured.
 
 ## Verification

@@ -138,7 +138,11 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       it->fontFamily = string(&r, stringCount);
       it->fontSize = f32(&r);
       it->fontWeight = u16(&r);
-      it->italic = u8(&r) != 0;
+      uint8_t style = u8(&r);
+      if (style > 3)
+        return -1;
+      it->italic = style & 1;
+      it->typeset = (style >> 1) & 1;
       it->fill = string(&r, stringCount);
       it->source = string(&r, stringCount);
       uint32_t n = u32(&r);

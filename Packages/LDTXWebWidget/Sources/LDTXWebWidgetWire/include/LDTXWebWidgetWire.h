@@ -14,8 +14,10 @@
 //   items    itemCount × { u8 kind, f32 m[6], f32 x, y, w, h, opacity, kind-specific fields }
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
-//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 italic, u32 fill, u32 source,
+//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, u32 fill, u32 source,
 //            u32 glyphCount, glyphCount × { f32 x, u8 length }
+//            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
+//            the line out itself), other bits zero
 //
 // Strings (CSS colors, font families, image URLs and text lines) travel in a separate table and
 // are referenced by index; LDTX_WEB_WIDGET_NO_STRING marks an absent string.
@@ -30,7 +32,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 1u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 2u
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
 typedef enum {
@@ -63,7 +65,9 @@ typedef struct {
   uint8_t kind;
   uint8_t italic;
   uint8_t hasClip;
-  uint8_t reserved[3];
+  /// Text: nonzero when the glyphs' x are not WebKit's positions, so LDTX lays the line out.
+  uint8_t typeset;
+  uint8_t reserved[2];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

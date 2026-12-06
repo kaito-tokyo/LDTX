@@ -42,8 +42,9 @@ final class WebWidgetTextRasterizer {
     var color: String
     /// The raster scale as a power of two exponent.
     var scaleExponent: Int
-    /// Cluster offsets from the line's left edge, in 1/64 CSS pixels.
-    var offsets: [Int32]
+    /// Cluster offsets from the line's left edge, in 1/64 CSS pixels, or nil for a typeset line,
+    /// which CoreText lays out on its own.
+    var offsets: [Int32]?
     var heightBits: UInt32
     /// Where the item's origin falls within a target pixel, in 1/64 pixels, when the line is
     /// drawn pixel for pixel; zero otherwise.
@@ -110,7 +111,8 @@ final class WebWidgetTextRasterizer {
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
       italic: item.italic != 0, color: colorString, scaleExponent: exponent,
-      offsets: glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
+      offsets: item.typeset != 0
+        ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y)
     var line: Line
     if let cached = lines[key] {
@@ -132,11 +134,12 @@ final class WebWidgetTextRasterizer {
   /// CSS pixel, while it draws glyphs at fractional advances. So when CoreText's layout of the
   /// whole line, with synthetic bold's extra advance of size / 36 per glyph, puts a cluster in
   /// the whole pixel WebKit reported, the cluster is drawn at CoreText's offset; otherwise, as
-  /// when shaping or spacing differs, at WebKit's. WebKit gives a space the font's own space
+  /// when shaping or spacing differs, at WebKit's. Without `captured`, for a typeset line,
+  /// every cluster is drawn at CoreText's offset. WebKit gives a space the font's own space
   /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
   /// applies between a space and the next glyph, so the line here is laid out the same way.
   static func clusterOffsets(
-    text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float],
+    text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float]?,
     synthesis: Synthesis
   ) -> [Float] {
     let line = CTLineCreateWithAttributedString(
@@ -176,8 +179,12 @@ final class WebWidgetTextRasterizer {
     var start = 0
     for (index, length) in lengths.enumerated() {
       defer { start += max(length, 0) }
-      let reported = index < captured.count ? captured[index] : 0
       let laidOut = (start..<start + max(length, 0)).compactMap { origins[$0] }.min()
+      guard let captured else {
+        offsets.append(laidOut.map { Float($0) } ?? offsets.last ?? 0)
+        continue
+      }
+      let reported = index < captured.count ? captured[index] : 0
       if let laidOut, case let x = Float(laidOut), x >= reported - 1 / 128,
         x < reported + 1 + 1 / 128
       {
@@ -275,7 +282,7 @@ final class WebWidgetTextRasterizer {
     let units = Array(key.text.utf16)
     let offsets = Self.clusterOffsets(
       text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
-      captured: key.offsets.map { Float($0) / 64 }, synthesis: synthesis)
+      captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
     var offset = 0
     for (index, glyph) in glyphs.enumerated() {
       let length = Int(glyph.length)

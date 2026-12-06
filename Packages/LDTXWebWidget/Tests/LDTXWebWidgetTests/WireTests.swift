@@ -46,13 +46,15 @@ private struct WireWriter {
     u32(border)
   }
 
-  mutating func text(family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)]) {
+  mutating func text(
+    family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0
+  ) {
     u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
     geometry(x: 1, y: 2, w: 30, h: 16)
     u32(family)
     f32(16)
     u16(700)
-    u8(0)
+    u8(style)
     u32(fill)
     u32(line)
     u32(UInt32(glyphs.count))
@@ -154,6 +156,22 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     kind.f32(0)
     kind.u32(0)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
+  }
+
+  @Test func decodesTextStyleBits() throws {
+    var w = WireWriter()
+    w.header(items: 3, glyphs: 0, frames: 0)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 1)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 2)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3)
+    let items = try decode(w, ["x"]).list.items
+    #expect(items.map(\.italic) == [1, 0, 1])
+    #expect(items.map(\.typeset) == [0, 1, 1])
+
+    var unknown = WireWriter()
+    unknown.header(items: 1, glyphs: 0, frames: 0)
+    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 4)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
   }
 
   @Test func defaultLimits() {

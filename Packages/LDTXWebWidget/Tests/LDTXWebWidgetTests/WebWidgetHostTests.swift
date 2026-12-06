@@ -212,7 +212,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
     let glyphs = list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)]
     #expect(glyphs.map(\.length) == [1, 4, 2, 4, 8, 1])
-    #expect(zip(glyphs, glyphs.dropFirst()).allSatisfy { $0.x < $1.x })
+    // A typeset line leaves glyph positions to LDTX; a measured one has them in order.
+    #expect(text.typeset != 0 || zip(glyphs, glyphs.dropFirst()).allSatisfy { $0.x < $1.x })
   }
 
   @Test func renderingBeforeLoadFails() async throws {
