@@ -22,7 +22,7 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 ///
 /// Items are drawn in paint order into a premultiplied RGBA8 canvas of the viewport size times
 /// the raster scale: boxes as rounded-rectangle distance fields, text as cached CoreText line
-/// textures, images as cached decoded textures under a rounded mask. An image that has not loaded
+/// textures composited as Core Graphics composites text over the page, images as cached decoded textures under a rounded mask. An image that has not loaded
 /// yet is skipped; its fetch never holds up the frame. A final pass splits the canvas into straight RGB565
 /// color and R8 alpha. Output textures rotate through a pool of three, and one is reused only once
 /// nothing else references it. Confined to one serial queue.
@@ -49,11 +49,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let commandQueue: MTLCommandQueue
   private let boxPipeline: MTLRenderPipelineState
   private let texturePipeline: MTLRenderPipelineState
+  private let textPipeline: MTLRenderPipelineState
   private let imagePipeline: MTLRenderPipelineState
   private let colorAlphaPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
   let images: WebWidgetImageCache
-  private var canvas: MTLTexture?
+  /// The premultiplied RGBA8 canvas of the last frame.
+  private(set) var canvas: MTLTexture?
   private var outputs: [ClockOverlayTexture] = []
   private var colorCache: [String: WebWidgetColor] = [:]
   private var unsupportedColorLogged = false
@@ -93,6 +95,12 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
     imagePipeline = try canvasPipeline(
       vertex: "webWidgetBoxVertex", fragment: "webWidgetImageFragment")
+    // Text reads the canvas pixel under it and blends in the shader, so blending is off.
+    let text = MTLRenderPipelineDescriptor()
+    text.vertexFunction = try function("webWidgetQuadVertex")
+    text.fragmentFunction = try function("webWidgetTextFragment")
+    text.colorAttachments[0].pixelFormat = .rgba8Unorm
+    textPipeline = try device.makeRenderPipelineState(descriptor: text)
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
     split.fragmentFunction = try function("webWidgetColorAlphaFragment")
@@ -182,6 +190,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   ) throws {
     let items = list.items
     let colors = items.map { item -> ItemColors in
+      if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) {
+        let fill = color(list.string(item.fill))
+        return ItemColors(
+          fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha), border: .zero)
+      }
       guard item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) else {
         return ItemColors(fill: .zero, border: .zero)
       }
@@ -225,11 +238,14 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         flushBoxes(upTo: index)
         guard let line = text.line(for: item, in: list, targetScale: scale) else { continue }
         var quad = Quad(rect: line.rect, item: UInt32(index))
-        encoder.setRenderPipelineState(texturePipeline)
         encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
         encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
-        encoder.setFragmentTexture(line.texture, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        for (texture, pipeline) in [(line.color, texturePipeline), (line.coverage, textPipeline)] {
+          guard let texture else { continue }
+          encoder.setRenderPipelineState(pipeline)
+          encoder.setFragmentTexture(texture, index: 0)
+          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        }
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):
         flushBoxes(upTo: index)
         guard let source = list.string(item.source), let texture = images.texture(for: source)

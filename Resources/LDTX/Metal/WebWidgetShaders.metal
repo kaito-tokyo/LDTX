@@ -161,6 +161,52 @@ fragment float4 webWidgetTextureFragment(
     return color * webWidgetCoverage(items[input.item], input.canvas);
 }
 
+// Composites one impression of text with coverage a (0 to 255) of a color whose straight
+// components are `source` and alpha `alpha` (0 to 255) over the premultiplied destination d, in
+// 8-bit steps as Core Graphics composites text: an opaque color as floor((s a + d (255 - a)) /
+// 255), a translucent one by rounding its premultiplied color, its effective coverage e and each
+// term on its own. Pixel fits against Core Graphics matched these on every channel over opaque,
+// translucent and transparent destinations.
+static float4 webWidgetCompositeText(float4 d, float4 source, float alpha, float a) {
+    if (a <= 0) {
+        return d;
+    }
+    if (alpha >= 255) {
+        return floor((source * a + d * (255 - a)) / 255);
+    }
+    float4 premultiplied = rint(source * alpha / 255);
+    float e = rint(a * alpha / 255);
+    return rint(premultiplied * a / 255) + rint(d * (255 - e) / 255);
+}
+
+// Fills the text color through a line's coverage texture over the canvas pixel under it. The
+// red channel is the first impression, green the impression at d / 2, drawn twice as WebKit
+// does, and blue the impression at d; regular text has only red.
+fragment float4 webWidgetTextFragment(
+    WebWidgetVertexOutput input [[stage_in]],
+    float4 destination [[color(0)]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetItemColors* colors [[buffer(1)]],
+    constant WebWidgetQuad& quad [[buffer(2)]],
+    texture2d<float> coverage [[texture(0)]]
+) {
+    constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
+    float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
+    float3 impressions = coverage.sample(linearClamp, uv).rgb * 255
+        * webWidgetCoverage(items[input.item], input.canvas);
+    // A texel sampled at its center comes back within rounding of a whole step.
+    impressions = select(impressions, rint(impressions), abs(impressions - rint(impressions)) < 0.01);
+    float4 color = colors[input.item].fill;
+    float alpha = rint(color.a * 255);
+    float4 source = float4(color.a > 0 ? rint(saturate(color.rgb / color.a) * 255) : float3(0), 255);
+    float4 d = rint(destination * 255);
+    d = webWidgetCompositeText(d, source, alpha, impressions.r);
+    d = webWidgetCompositeText(d, source, alpha, impressions.g);
+    d = webWidgetCompositeText(d, source, alpha, impressions.g);
+    d = webWidgetCompositeText(d, source, alpha, impressions.b);
+    return d / 255;
+}
+
 // An image stretched over the item's box, masked by its rounded corners.
 fragment float4 webWidgetImageFragment(
     WebWidgetVertexOutput input [[stage_in]],
