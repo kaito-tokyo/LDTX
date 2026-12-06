@@ -75,9 +75,8 @@ func run() async throws {
   let counts = ["elements", "visited", "transformed", "textNodes", "clusters", "items", "bytes"]
   let times = [
     "extractMs", "encodeMs", "styleMs", "orderStyleMs", "boxesMs", "overridesMs", "matrixStringMs",
-    "matrixTypedMs", "textMs",
-    "textWithoutRectsMs",
-    "textWholeNodeMs", "touchMs",
+    "matrixTypedMs", "sizeMs", "typedMapMs", "typedOriginMs", "typedTransformMs", "ownMatrixMs",
+    "textMs", "textWithoutRectsMs", "textWholeNodeMs", "touchMs",
   ]
   var report =
     (["case"] + counts + times + ["ipcEmptyMs", "ipcCaptureMs"]).joined(separator: "\t") + "\n"

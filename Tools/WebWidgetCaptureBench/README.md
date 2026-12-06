@@ -48,7 +48,9 @@ functions. The stage columns repeat one stage of `extract()` with the same DOM c
 paint order and joins those into a signature, `boxesMs` reads boxes, `overridesMs` takes
 transforms off and puts them back with the style recalculation that forces, `matrixStringMs`
 and `matrixTypedMs` read every transformed element's matrix from the computed string or Typed
-OM, `textMs` reads the rect of every text
+OM, `sizeMs`, `typedMapMs`, `typedOriginMs`, `typedTransformMs` and `ownMatrixMs` repeat the
+steps that rebuild a transformed element's position (its size, its Typed OM map, its transform
+origin and transform there, and its whole own matrix), `textMs` reads the rect of every text
 cluster, `textWithoutRectsMs` walks the clusters without reading rects, and `textWholeNodeMs`
 reads one rect list per text node. `ipcEmptyMs` and `ipcCaptureMs` are the median round trips
 of an empty `callAsyncJavaScript` and of `__ldtxCapture()` from Swift.
