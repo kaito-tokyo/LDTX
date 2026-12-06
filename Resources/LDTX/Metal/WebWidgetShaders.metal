@@ -161,50 +161,61 @@ fragment float4 webWidgetTextureFragment(
     return color * webWidgetCoverage(items[input.item], input.canvas);
 }
 
+// n / 255 as Core Graphics approximates it for each term of a text composite, times 256.
+static float4 webWidgetDivide255(float4 n) {
+    return n + floor(n / 256) + 1;
+}
+
 // Composites one impression of text with coverage a (0 to 255) of a color whose straight
 // components are `source` and alpha `alpha` (0 to 255) over the premultiplied destination d, in
-// 8-bit steps as Core Graphics composites text: an opaque color as floor((s a + d (255 - a)) /
-// 255), a translucent one by rounding its premultiplied color, its effective coverage e and each
-// term on its own. Pixel fits against Core Graphics matched these on every channel over opaque,
-// translucent and transparent destinations.
+// 8-bit steps as Core Graphics composites text. Opaque black is floor(d (255 - a) / 255). Any
+// other opaque color divides s a and d (255 - a) by 255 on their own as n + n / 256 + 1 in
+// 1 / 256 steps and floors their sum, which rounds up where an exact division would leave 254 /
+// 255. A translucent color rounds its premultiplied color, its effective coverage e and each term
+// on its own. Sweeps of every color component, coverage and destination against Core Graphics
+// matched these exactly over opaque, translucent and transparent destinations.
 static float4 webWidgetCompositeText(float4 d, float4 source, float alpha, float a) {
     if (a <= 0) {
         return d;
     }
     if (alpha >= 255) {
-        return floor((source * a + d * (255 - a)) / 255);
+        if (all(source.rgb == 0)) {
+            return floor((source * a + d * (255 - a)) / 255);
+        }
+        return floor((webWidgetDivide255(source * a) + webWidgetDivide255(d * (255 - a))) / 256);
     }
     float4 premultiplied = rint(source * alpha / 255);
     float e = rint(a * alpha / 255);
     return rint(premultiplied * a / 255) + rint(d * (255 - e) / 255);
 }
 
-// Fills the text color through a line's coverage texture over the canvas pixel under it. The
-// red channel is the first impression, green the impression at d / 2, drawn twice as WebKit
-// does, and blue the impression at d; regular text has only red.
+// Fills the text color through a line's coverage over the canvas pixel under it, one slice
+// after another: slice k holds the k-th glyph drawn over the pixel in WebKit's order, so
+// overlapping glyphs and synthetic bold impressions are composited one at a time.
 fragment float4 webWidgetTextFragment(
     WebWidgetVertexOutput input [[stage_in]],
     float4 destination [[color(0)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     constant WebWidgetQuad& quad [[buffer(2)]],
-    texture2d<float> coverage [[texture(0)]]
+    texture2d_array<float> coverage [[texture(0)]]
 ) {
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
-    float3 impressions = coverage.sample(linearClamp, uv).rgb * 255
-        * webWidgetCoverage(items[input.item], input.canvas);
-    // A texel sampled at its center comes back within rounding of a whole step.
-    impressions = select(impressions, rint(impressions), abs(impressions - rint(impressions)) < 0.01);
+    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas);
     float4 color = colors[input.item].fill;
     // Core Graphics rounds 8-bit color halves away from zero (0.7 is 179, not 178).
     float alpha = floor(color.a * 255 + 0.5);
     float4 source = float4(color.a > 0 ? floor(saturate(color.rgb / color.a) * 255 + 0.5) : float3(0), 255);
     float4 d = rint(destination * 255);
-    d = webWidgetCompositeText(d, source, alpha, impressions.r);
-    d = webWidgetCompositeText(d, source, alpha, impressions.g);
-    d = webWidgetCompositeText(d, source, alpha, impressions.g);
-    d = webWidgetCompositeText(d, source, alpha, impressions.b);
+    // At most WebWidgetTextRasterizer.Layers.maximumSlices.
+    uint slices = min(coverage.get_array_size(), 8u);
+    for (uint slice = 0; slice < slices; slice++) {
+        float a = coverage.sample(linearClamp, uv, slice).r * scale;
+        // A texel sampled at its center comes back within rounding of a whole step.
+        a = abs(a - rint(a)) < 0.01 ? rint(a) : a;
+        d = webWidgetCompositeText(d, source, alpha, a);
+    }
     return d / 255;
 }
 

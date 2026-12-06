@@ -108,7 +108,7 @@ and script errors private.
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB: an 8-bit
-  coverage texture, with one channel per synthetic bold impression when the line has any, and a
+  coverage texture array, whose slice k holds at each pixel the k-th glyph drawn over it, and a
   premultiplied RGBA texture for color glyphs such as emoji. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
@@ -137,16 +137,24 @@ and script errors private.
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
   black. The text fragment shader reads the canvas pixel under it (programmable blending) and
-  applies each impression in 8-bit steps: floor((c a + d (255 - a)) / 255) for an opaque color c,
-  and for a translucent one the rounded premultiplied color, effective coverage and terms. The
-  color's alpha is rounded to 8 bits with halves away from zero, as Core Graphics rounds it, so
-  0.7 is 179.
-  Synthetic bold impressions are applied one at a time, the one at d / 2 twice, so their overlaps
-  round as WebKit's do. Color glyphs are blended as is, which rounds as Core Graphics draws
-  images. A pixel comparison of the canvas with WebKit at 2x matched 67 lines exactly or within 1
-  / 255 on a few pixels: black, colored and translucent text on white, black, gray and blue pages
-  from 12px to 48px, synthetic bold and oblique, fallbacks and emoji. Synthetic bold at alphas
-  from 0.1 to 0.9 matched exactly.
+  applies each glyph in 8-bit steps. Opaque black is floor(d (255 - a) / 255). Any other opaque
+  color c divides c a and d (255 - a) by 255 on their own as n + floor(n / 256) + 1 in 1 / 256
+  steps and floors their sum, so it rounds up where an exact division would leave 254 / 255. A
+  translucent color rounds its premultiplied color, effective coverage and terms. The color's
+  alpha is rounded to 8 bits with halves away from zero, as Core Graphics rounds it, so 0.7 is
+  179. These match Core Graphics for every color component, coverage and destination level.
+- Core Graphics composites each glyph over the page on its own, so where glyphs overlap, as
+  synthetic bold impressions, touching serifs, antialiased edges and combining marks do, it
+  rounds once per glyph. The rasterizer draws each glyph on its own in WebKit's order, a run of
+  glyphs in one font at a time and each run one impression at a time, the one at d / 2 twice, and
+  the shader composites the slices in order. Regular text usually needs two slices and synthetic
+  bold about seven; past eight, further glyphs are merged into the last slice. Color glyphs are
+  blended as is, which rounds as Core Graphics draws images.
+- A pixel comparison of the canvas with WebKit at 2x matched 96 of 101 lines exactly: black,
+  colored and translucent text on white, black, gray and blue pages from 12px to 48px, regular,
+  synthetic bold at alphas from 0.1 to 0.9, synthetic oblique, Times, Hiragino, CJK fallbacks and
+  emoji. In synthetic bold oblique Chalkduster, one pixel of "3" differs by up to 2 / 255 where
+  Core Graphics, drawing the same glyphs, matches LDTX.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
@@ -171,6 +179,8 @@ of placing each cluster at WebKit's position. See the draft [Web Widget Text](we
 ## Limitations
 
 - Group opacity is approximated by multiplying opacity into each item.
+- Kerned pairs can land off WebKit's positions: in bold Chalkduster, the A's of "AVA" are drawn
+  about half a device pixel from where WebKit draws them.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-glyph text measurement dominates capture time on text-heavy pages.
 - Canvas, video, SVG and pseudo-element content are not captured.

@@ -261,7 +261,7 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")
   func textCompositesAsCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    // Bold Chalkduster is synthesized, so its coverage has three impressions; Helvetica is not.
+    // Bold Chalkduster is synthesized, so its coverage has four impressions; Helvetica is not.
     // An alpha of 0.7 is 178.5 / 255, which Core Graphics rounds up.
     for (family, weight, fill) in [(6, 700, 8), (5, 400, 9), (6, 700, 10)]
       as [(UInt32, UInt16, UInt32)]
@@ -297,11 +297,14 @@ struct WebWidgetRendererIntegrationTestSuite {
       // The same line's coverage composited over the box on the CPU.
       let line = try #require(renderer.text.line(for: text, in: list, targetScale: 2))
       let coverage = try #require(line.coverage)
-      let channels = coverage.pixelFormat == .r8Unorm ? 1 : 4
-      var bytes = [UInt8](repeating: 0, count: coverage.width * coverage.height * channels)
-      coverage.getBytes(
-        &bytes, bytesPerRow: coverage.width * channels,
-        from: MTLRegionMake2D(0, 0, coverage.width, coverage.height), mipmapLevel: 0)
+      let slices = (0..<coverage.arrayLength).map { slice in
+        var bytes = [UInt8](repeating: 0, count: coverage.width * coverage.height)
+        coverage.getBytes(
+          &bytes, bytesPerRow: coverage.width, bytesPerImage: coverage.width * coverage.height,
+          from: MTLRegionMake2D(0, 0, coverage.width, coverage.height), mipmapLevel: 0,
+          slice: slice)
+        return bytes
+      }
       let color = renderer.color(Self.strings[Int(fill)])
       let source = [color.red, color.green, color.blue].map {
         Int(($0 / color.alpha * 255).rounded())
@@ -317,23 +320,23 @@ struct WebWidgetRendererIntegrationTestSuite {
           let tx = x - originX
           let ty = y - originY
           let inside = tx >= 0 && ty >= 0 && tx < coverage.width && ty < coverage.height
-          let texel = (ty * coverage.width + tx) * channels
-          let impressions =
-            !inside
-            ? [0]
-            : channels == 1 ? [Int(bytes[texel])] : [0, 1, 1, 2].map { Int(bytes[texel + $0]) }
+          let texel = ty * coverage.width + tx
+          let impressions = inside ? slices.map { Int($0[texel]) } : [0]
           if impressions.contains(where: { $0 > 0 }) { drawn += 1 }
           for (channel, start) in [20, 40, 120, 255].enumerated() {
             expected[(y * 128 + x) * 4 + channel] = UInt8(
               impressions.reduce(start) {
                 WebWidgetFontSynthesisIntegrationTestSuite.compositeText(
-                  $0, source: channel < 3 ? source[channel] : 255, alpha: alpha, coverage: $1)
+                  $0, source: channel < 3 ? source[channel] : 255, alpha: alpha, coverage: $1,
+                  black: source == [0, 0, 0])
               })
           }
         }
       }
       #expect(drawn > 100)
-      #expect(channels == (weight == 700 ? 4 : 1))
+      // Synthetic bold draws four impressions over the middle of its strokes, and neighboring
+      // glyphs overlap at their antialiased edges.
+      #expect(coverage.arrayLength >= (weight == 700 ? 4 : 2))
       #expect(canvas == expected, "\(Self.strings[Int(family)])")
     }
   }
