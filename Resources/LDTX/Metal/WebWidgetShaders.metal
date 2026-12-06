@@ -223,6 +223,64 @@ fragment float4 webWidgetTextFragment(
     return d / 255;
 }
 
+// A glyph raster of a line drawn from the atlas, in an item's untransformed CSS pixels.
+struct WebWidgetGlyph {
+    float4 rect;
+    float4 texels;
+    uint item;
+};
+
+struct WebWidgetGlyphOutput {
+    float4 position [[position]];
+    float2 local;
+    float2 canvas;
+    uint item [[flat]];
+    float4 rect [[flat]];
+    float4 texels [[flat]];
+};
+
+vertex WebWidgetGlyphOutput webWidgetGlyphVertex(
+    uint vertexID [[vertex_id]],
+    uint instanceID [[instance_id]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetUniforms& uniforms [[buffer(1)]],
+    constant WebWidgetGlyph* glyphs [[buffer(2)]]
+) {
+    constant WebWidgetGlyph& glyph = glyphs[instanceID];
+    WebWidgetVertexOutput v = webWidgetVertex(items[glyph.item], glyph.rect, webWidgetCorners[vertexID],
+                                              glyph.item, uniforms);
+    WebWidgetGlyphOutput output;
+    output.position = v.position;
+    output.local = v.local;
+    output.canvas = v.canvas;
+    output.item = glyph.item;
+    output.rect = glyph.rect;
+    output.texels = glyph.texels;
+    return output;
+}
+
+// Composites one glyph raster as webWidgetTextFragment composites one slice. A line's glyphs
+// are instances of one draw, and Apple GPUs run fragments that read the color attachment in
+// primitive order, so overlapping glyphs composite in the order the slices keep.
+fragment float4 webWidgetGlyphFragment(
+    WebWidgetGlyphOutput input [[stage_in]],
+    float4 destination [[color(0)]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetItemColors* colors [[buffer(1)]],
+    texture2d<float> atlas [[texture(0)]]
+) {
+    float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
+    uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
+    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas);
+    float4 color = colors[input.item].fill;
+    float alpha = floor(color.a * 255 + 0.5);
+    float4 source = float4(color.a > 0 ? floor(saturate(color.rgb / color.a) * 255 + 0.5) : float3(0), 255);
+    float4 d = rint(destination * 255);
+    float a = atlas.read(texel).r * scale;
+    a = abs(a - rint(a)) < 0.01 ? rint(a) : a;
+    return webWidgetCompositeText(d, source, alpha, a) / 255;
+}
+
 // An image stretched over the item's box, masked by its rounded corners.
 fragment float4 webWidgetImageFragment(
     WebWidgetVertexOutput input [[stage_in]],
