@@ -137,14 +137,20 @@ is installed, WebKit's standard family, Times, is used.
     only to font cascades built from a platform font for native controls. Apple Color Emoji,
     including the `.AppleColorEmojiUI` variant the system font falls back to, is never
     synthesized.
+  - WebKit expands `system-ui` and `ui-*` into the system font followed by the fonts of its
+    CoreText cascade list (`CTFontCopyDefaultCascadeListForLanguages`), and never synthesizes
+    bold for those (`FontFamilySpecificationCoreText::fontRanges`); oblique still is. LDTX
+    therefore does not embolden a run whose font is the system font or in its cascade list,
+    such as Apple Symbols (Runic), Khmer Sangam MN or STIX Two Math. Fonts outside the list,
+    such as Noto Sans Tifinagh, come from WebKit's system fallback and are emboldened.
   - A pixel comparison with WebKit at 2x (black text, LDTX's alpha against WebKit's coverage)
     matched the oblique skew on Hiragino Sans and on the Japanese, Runic and Cherokee fallbacks
     of italic `system-ui`. With four bold impressions, a bold Chalkduster line's error fell to
     that of its regular line. Bold lines still carry about 5% less ink than WebKit's where a
     glyph lands a device pixel or two from WebKit's position, because the snapped impressions
     then fall differently; drawing at the CSS size under a scaled CTM did not change LDTX's
-    pixels. WebKit also leaves the Apple Symbols fallback (Runic) of bold `system-ui`
-    unemboldened while emboldening it under other families; LDTX emboldens it.
+    pixels. Bold `system-ui` lines in Runic and Khmer carry the same ink as regular ones in
+    both, and Tifinagh is emboldened in both.
 - OpenType features from `font-variant-*`, `font-kerning` and `font-feature-settings` are merged
   in the CSS precedence order into one de-duplicated list, last value winning, and passed through
   `kCTFontFeatureSettingsAttribute`.
