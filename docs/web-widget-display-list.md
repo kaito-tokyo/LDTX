@@ -871,6 +871,56 @@ in capture and transfer, so the capture is no longer where frame time goes. The 
 copies the whole item array to the GPU every frame, even after a delta, which is the next
 place to measure.
 
+### H9: the renderer's per-frame GPU copy is worth removing
+
+**Hypothesis.** After H8, the renderer's copy of the whole item array into a new GPU buffer on
+every frame is a large part of what a frame costs, so a persistent buffer updated only where a
+delta changed items would save time.
+
+**Formal check.** Nothing contradicted it before measuring: `render` makes two buffers per
+frame, one for the items and one for their colors. Reading the
+rest of the frame showed two more per-item costs worth timing. Every text line is looked up
+in the text cache, whose least-recently-used `touch` searched and removed the key from an
+array, so a frame of n cached lines did O(n²) work. The cache key also holds the line's
+sub-pixel phase, so text moved by a fraction of a pixel is rasterized again.
+
+**Measurement.** A module test built with `-O` rendered synthetic lists into a 1280 × 720
+canvas and timed the median of 30 frames of each stage. Lines were cached before timing,
+except in the animated rows, which move every line by 0.37 px per frame.
+
+| List | `render` (ms) | empty list (ms) | colors (ms) | item copy (ms) | text lookups (ms) |
+|---|---|---|---|---|---|
+| 1000 boxes | 0.62 | 0.46 | 0.05 | 0.02 | — |
+| 4000 boxes | 1.12 | 0.50 | 0.25 | 0.05 | — |
+| 100 lines | 1.04 | 0.50 | 0.005 | 0.003 | 0.37 |
+| 400 lines | 3.18 | 0.31 | 0.014 | 0.009 | 1.90 |
+| 1600 lines | 22.45 | 0.71 | 0.056 | 0.020 | 19.23 |
+| 100 lines, animated | 5.44 | | | | |
+| 400 lines, animated | 20.48 | | | | |
+
+With `touch` replaced by stamped uses (each use appends the key with a counter, and eviction
+skips entries whose stamp is no longer the line's latest), the lookups became linear:
+
+| List | `render` before (ms) | after (ms) | text lookups before (ms) | after (ms) |
+|---|---|---|---|---|
+| 400 lines | 3.18 | 2.30 | 1.90 | 1.07 |
+| 1600 lines | 22.45 | 6.71 | 19.23 | 4.32 |
+
+The six Web Widget suites of the module tests passed, with a new test that checks the cache
+still evicts the least recently used line.
+
+**Result.** Refuted for the copy: copying 4000 items takes 0.05 ms, a twentieth of the frame.
+The fixed cost of an empty frame (the canvas pass, the split into RGB565 and R8, and waiting
+for the GPU) is 0.3 to 0.7 ms, and text dominates everything else. The O(n²) lookup was real
+and is now linear, about 2.7 µs per cached line.
+
+**Concern for the next iteration.** Text moved by sub-pixel amounts is rasterized again on
+every frame: 400 animated lines take 20 ms and fill the 64 MB cache with phases that never
+come back. The phase is in the key so that static text lands on WebKit's device pixels
+(H2e). Whether WebKit itself rasterizes a composited, transform-animated text layer again on
+every frame, or rasterizes it once and moves the bitmap, decides whether the renderer can
+reuse a line's raster while it moves.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
