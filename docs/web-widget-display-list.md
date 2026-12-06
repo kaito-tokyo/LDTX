@@ -886,7 +886,8 @@ sub-pixel phase, so text moved by a fraction of a pixel is rasterized again.
 
 **Measurement.** A module test built with `-O` rendered synthetic lists into a 1280 × 720
 canvas and timed the median of 30 frames of each stage. Lines were cached before timing,
-except in the animated rows, which move every line by 0.37 px per frame.
+except in the animated rows, which move every line by 0.37 px per frame. The lines had no
+glyphs, so the animated rows measure blank lines; H10b measures moving lines with glyphs.
 
 | List | `render` (ms) | empty list (ms) | colors (ms) | item copy (ms) | text lookups (ms) |
 |---|---|---|---|---|---|
@@ -920,6 +921,98 @@ come back. The phase is in the key so that static text lands on WebKit's device 
 (H2e). Whether WebKit itself rasterizes a composited, transform-animated text layer again on
 every frame, or rasterizes it once and moves the bitmap, decides whether the renderer can
 reuse a line's raster while it moves.
+
+### H10: Core Graphics draws a glyph from a few bitmaps per pixel
+
+**Hypothesis.** The text cache keys a line by its sub-pixel phase in 1/64 pixel, so text that
+moves is rasterized again on almost every frame (H9). Core Graphics, which draws each glyph
+and synthetic bold impression on its own into the line (`Layers`), quantizes glyph positions
+(docs/web-widget.md), so a line has far fewer distinct rasters than phases, and a glyph's raster
+depends only on a small sub-pixel bin and moves by whole pixels.
+
+**Formal check.** Nothing in the line rasterizer contradicts it: every impression is drawn
+by `CTFontDrawGlyphs` at its own origin, coverage is kept per impression in `Layers`, and the
+baseline is rounded to a whole raster pixel, so the vertical phase only decides which pixel
+the baseline rounds to.
+
+**Measurement.** Module tests drew lines through `WebWidgetTextRasterizer` at a target scale
+of 2 and every phase k / 64, and single glyphs straight into a Core Graphics context with
+the rasterizer's settings, comparing bitmaps byte for byte.
+
+- A line had 2 to 36 distinct rasters over the 64 horizontal phases (Hiragino Sans 14px
+  "東京都の天気は晴れ": 2; Helvetica 16px "The quick brown fox jumps": 36), and exactly 2 over
+  the 64 vertical phases: one per row the baseline rounds to.
+- A glyph moved by whole device pixels is the same bitmap shifted, for every size from 4 to
+  72 px at scales 0.5, 1, 2 and 4 in SF, Helvetica and Hiragino Sans.
+- Within a pixel, a glyph at device position x is drawn from bin ⌊(x + 1/1024) · n⌋ of n,
+  moved by ⌊x + 1/1024⌋ pixels. Every boundary found at 1/4096 pixel (sizes 6, 14, 20 and
+  40) falls on this formula.
+- n depends only on the font size in device pixels, s: n = min(5, ⌈(100/3) / s⌉). The
+  changes at s = 8.34375, 11.125, 16.671875 and 33.34375, found in 1/64 steps, are the first
+  steps past 100 / 3m, and are the same in Helvetica, SF and Hiragino Sans W6. Below about 1.5
+  px glyphs are too small for every bin to differ.
+
+So at a target scale of 2, text up to 8 CSS px has 3 to 5 bins, text up to 16.6 px has 2,
+and larger text has 1: it only moves by whole device pixels.
+
+**Result.** Holds. A glyph impression's raster is a function of its font, glyph, device
+size, color and bin, drawn at a whole-pixel offset. The 1/64 phase in the line key is finer
+than anything Core Graphics draws, and a line is a composition of glyph rasters that a
+moving line could reuse.
+
+**Concern for the next iteration.** Two ways to use it remain to be measured: keying lines by
+each impression's bin and pixel offset instead of the phase (exact, but a moving line of many
+glyphs still changes its key on most frames), or caching glyph rasters and compositing the
+impressions of a line in order on the GPU, which `webWidgetTextFragment` already does per
+slice. The second would rasterize a moving line no more than once per glyph and bin, if
+compositing glyph by glyph matches the `Layers` slices exactly, and it has to be checked
+against the WebKit pixel comparison. The bin formula is Core Graphics' behavior on this
+macOS release, which the pixel comparison would also catch if it changed.
+
+### H10b: lines can be assembled from cached glyph rasters
+
+**Hypothesis.** `Layers` already draws every glyph impression on its own and composites
+impressions in draw order per pixel (slice k is the k-th glyph over a pixel), so a glyph
+raster drawn once per font, glyph, color, transform and bin (H10), moved by whole pixels, can
+stand in for drawing the glyph again. Lines assembled that way are the same bytes, and a moving
+line costs much less.
+
+**Formal check.** A raster is a function of what the key holds: the font, glyph, scale, text
+matrix (skew), fill color, horizontal bin and the exact vertical fraction. The glyph's device
+origin is its position under the text matrix and the scale, as the run is drawn. The vertical
+fraction is kept exactly rather than binned, since H10 measured only horizontal bins. A
+raster is stored relative to the whole-pixel shift it was drawn at, so placing it at another
+shift is the move H10 measured. Slices are filled as before, so the GPU path is unchanged.
+
+**Measurement.** A rasterizer with the glyph cache and one drawing every glyph rendered 1452
+lines: SF, Helvetica, Hiragino Sans oblique, Times italic, synthetic bold Chalkduster, emoji
+and a translucent color, from 7 px to 40 px, at target scales 1 and 2, at 22 horizontal and 3
+vertical phases each. Every line's coverage, color texture and rectangle were byte for byte
+equal, and the cached side drew 740 glyph rasters in all. The WebKit pixel comparison passed
+with its baseline unchanged.
+
+Moving lines (system-ui 14 px, 37 glyphs, moved by 0.37 CSS px per frame at a target scale of
+2), median of 30 frames after the first, with real glyphs. H9's animated rows had lines
+without glyphs, so they measured blank lines.
+
+| Moving lines | without glyph cache (ms) | with (ms) |
+|---|---|---|
+| 100 | 41.7 | 29.1 |
+| 400 | 172.3 | 118.2 |
+
+The cache held 62 glyph rasters. Timing the stages of each moving line with the cache: 155 µs
+lays the line out (cluster offsets, one `CTLine` per cluster, the draw list), 50 µs assembles
+the coverage (187 µs when drawing every glyph), and 65 µs makes and fills a new texture.
+
+**Result.** Holds: assembling lines from glyph rasters is exact and cuts a moving line by 30
+%, but drawing glyphs was the smaller part. Moving text still costs about 0.29 ms per line
+per frame, because everything about the line is redone at every phase.
+
+**Concern for the next iteration.** None of the layout depends on the phase: the cluster
+offsets, the glyphs and their positions only move with it. Caching the layout per line without
+its phase would leave about 0.12 ms of assembly and texture upload per line. Compositing glyph
+rasters on the GPU from an atlas, in draw order as `webWidgetTextFragment` composites slices,
+would leave neither.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
