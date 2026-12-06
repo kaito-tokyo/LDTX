@@ -543,6 +543,55 @@ more than an untransformed one.
 not the size reads or the matrix arithmetic. To be split in the benchmark before choosing a
 cheaper path.
 
+### H5b: Typed OM is most of a transformed element's extra cost
+
+**Hypothesis.** Of the about 6 µs that a transformed element adds in H5, most is
+`computedStyleMap()` and its reads.
+
+**Formal check.** The steps are independent DOM calls, so each can be repeated on its own in
+the benchmark, as the stage columns already are.
+
+**Measurement.** New stage columns, per capture of `transforms:1000` (1000 transformed boxes,
+extract 9.2 ms against 3.0 ms for 1000 untransformed ones):
+
+| Step | Clean | Dirty |
+| --- | ---: | ---: |
+| Size from computed style (`sizeMs`) | 1.73 ms | 4.76 ms |
+| `computedStyleMap()` alone (`typedMapMs`) | 0.01 ms | 0.01 ms |
+| Its `transform-origin` (`typedOriginMs`) | 0.62 ms | 3.39 ms |
+| Its `transform` (`typedTransformMs`) | 0.67 ms | 3.51 ms |
+| The whole own matrix (`ownMatrixMs`) | 3.36 ms | 6.12 ms |
+
+The dirty rows include the style recalculation the first read pays, which the capture pays
+once whichever way it reads.
+
+**Result.** Refuted. Creating the Typed OM map is free, and its two reads with `toMatrix()` are
+about 1.6 µs. The rest is spread: 1.7 µs reading the size, 1.1 µs composing the own matrix with
+DOMMatrix methods, and about 1 µs solving the position and accumulating matrices. No single
+step dominates.
+
+### H5c: composing 2D transforms in script is cheaper than DOMMatrix
+
+**Hypothesis.** Each DOMMatrix method is a call into WebKit, and a rotation given by the
+`rotate` property was parsed from a string into a DOMMatrix. Composing transforms without
+depth as affine arrays in script saves most of the 1.1 µs.
+
+**Formal check.** The composition is translate, rotate, scale, then transform, about the
+origin; without depth the rotation axis is z or (0, 0, ±1), whose sign flips the angle. The
+computed rotation angle can be in any angle unit. Transforms with depth keep DOMMatrix.
+
+**Measurement.** The captures of both prototype versions on the pages of H5 were identical in
+every item, matrix and glyph to five decimals. `ownMatrixMs` on `transforms:1000` fell from
+3.36 to 2.63 ms and extract from 9.23 to 8.70 ms, about the run-to-run spread of 0.4 ms. On
+the 360-element page of H2b, where many boxes use the individual properties, extract fell from
+4.9 to 3.4 ms.
+
+**Result.** Holds: 0.7 µs less per transformed element, and 30 % less on pages using the
+individual transform properties. The remaining 5.5 µs is spread over steps that each read
+WebKit state the rebuild needs, so further cuts would have to read less state, for example by
+reusing an element's size and transform across frames while its style is unchanged, which
+belongs to frame updates.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
