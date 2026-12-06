@@ -239,9 +239,12 @@ final class WebWidgetTextRasterizer {
   static let syntheticObliqueSkew = CGFloat(tan(14 * Double.pi / 180))
 
   /// Draws `line` with its baseline origin at `origin`, synthesizing bold and oblique per glyph
-  /// run as WebKit does (`FontCascadeCoreText.cpp`): an oblique run is skewed by the text matrix,
-  /// and a bold run is drawn a second time font size / 36 to the right. Advances are unchanged;
-  /// cluster positions come from WebKit.
+  /// run as WebKit does: an oblique run is skewed by the text matrix, and a bold run is drawn at
+  /// 0, d / 2 (twice) and d to the right, where d is the font size / 36. WebKit's source draws
+  /// only 0 and d (`FontCascadeCoreText.cpp`), but the WebKit in macOS draws the two-impression
+  /// run twice, the second time d / 2 over; pixel fits matched that at every size from 12px to
+  /// 48px, with Core Graphics snapping each impression to the device pixel grid in both.
+  /// Advances are unchanged; cluster positions come from WebKit.
   static func draw(
     _ line: CTLine, in context: CGContext, at origin: CGPoint, synthesis: Synthesis
   ) {
@@ -252,15 +255,19 @@ final class WebWidgetTextRasterizer {
       context.textMatrix =
         synthesis.oblique(font)
         ? CGAffineTransform(a: 1, b: 0, c: syntheticObliqueSkew, d: 1, tx: 0, ty: 0) : .identity
-      context.textPosition = origin
-      CTRunDraw(run, context, CFRange(location: 0, length: 0))
-      if synthesis.bold(font) {
-        context.textPosition = CGPoint(x: origin.x + CTFontGetSize(font) / 36, y: origin.y)
+      let offsets: [CGFloat] =
+        synthesis.bold(font)
+        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0]
+      for offset in offsets {
+        context.textPosition = CGPoint(x: origin.x + offset, y: origin.y)
         CTRunDraw(run, context, CFRange(location: 0, length: 0))
       }
     }
     context.textMatrix = .identity
   }
+
+  /// Where a synthetic bold run is drawn, in multiples of the font size / 36.
+  static let syntheticBoldImpressions: [CGFloat] = [0, 0.5, 0.5, 1]
 
   /// Resolves a CSS `font-family` list as WebKit does (docs/web-widget-text.md, Fonts): the
   /// first installed family wins and its face is chosen by CSS font matching; generic families
