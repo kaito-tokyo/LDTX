@@ -1141,6 +1141,46 @@ builds a glyph raster key with three arrays and hashes its font, and each impres
 positions into a new array. A key of fixed-size fields with an interned font, and looking up the
 raster and its atlas slot together, should halve it again.
 
+### H14: a glyph's raster is found by a key of a few integers
+
+**Hypothesis.** H13 named building glyph raster keys as most of what is left. Clocks around
+placing 400 moving lines' glyphs put building the keys at about 60 ns a glyph, and looking them
+up at about 275 ns: finding the raster and then the atlas slot each hashed the key's three arrays
+of transform, text matrix and fill color, and its font. Those depend only on the run, so
+interning them once into a style id, and keying a glyph by its style id, glyph, bin and
+vertical fraction, should halve placing a line's glyphs.
+
+**Formal check.** Two old keys are equal when their font, transform, text matrix, fill, glyph,
+bin and vertical fraction are equal. A style id stands for one font, transform, text matrix
+and fill, so two new keys are equal in the same cases, as long as an id never comes to stand for
+another style. Ids are counted up and never reused, also when the style table is cleared, so a
+raster or atlas slot cached under an old id is never found for a new style. The bins depend
+only on the font size and the transform, so they move into the style too. Each cluster is a
+line of its own, so a run is mostly one glyph; consecutive runs with the same font and text
+matrix reuse the previous style without a lookup.
+
+**Measurement.** The renderer, text, font and overlay suites of the module tests passed, the
+atlas comparison of H12 stayed byte for byte equal at target scales 1 and 2, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Whole frames, measured as in H12:
+
+| Lines | moving, textures (ms) | moving, atlas (ms) | still, textures (ms) | still, atlas (ms) |
+|---|---|---|---|---|
+| 100 | 16.5 | 2.5 | 1.38 | 0.80 |
+| 400 | 62.2 | 7.9 | 62.4 | 2.3 |
+| 1600 | 236.6 | 31.9 | 237.6 | 6.7 |
+
+**Result.** Holds. Moving text from the atlas costs a third less than in H13, about 20 µs per
+line, which is about 10 µs less spent placing glyphs. Line textures barely change, as most of
+their time goes to compositing slices.
+
+**Concern for the next iteration.** Outside placing glyphs, a moving line still costs about as
+much again: its key, with its text, is hashed for the line cache and again for the layout, and
+each phase collects its runs into layers and sorts them by impression before placing them. The
+order and styles of a line's glyphs do not depend on its phase, so the layout could keep them
+ready, leaving a phase only the bins, shifts and slots of its glyphs.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
