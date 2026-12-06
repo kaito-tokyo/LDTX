@@ -52,8 +52,10 @@ OM, `sizeMs`, `typedMapMs`, `typedOriginMs`, `typedTransformMs` and `ownMatrixMs
 steps that rebuild a transformed element's position (its size, its Typed OM map, its transform
 origin and transform there, and its whole own matrix), `textMs` reads the rect of every text
 cluster, `textWithoutRectsMs` walks the clusters without reading rects, and `textWholeNodeMs`
-reads one rect list per text node. `ipcEmptyMs` and `ipcCaptureMs` are the median round trips
-of an empty `callAsyncJavaScript` and of `__ldtxCapture()` from Swift.
+reads one rect list per text node. `ipcEmptyMs`, `ipcWholeMs` and `ipcCaptureMs` are the
+median round trips from Swift of an empty `callAsyncJavaScript`, of a whole capture
+(`__ldtxCapture('', true)`), and of a capture against the generation of the one before, as
+`WebWidgetHost` makes it: a delta when nothing but transforms and opacity changed.
 
 ## Results (2026-12-07, macOS 27.2, Apple silicon)
 
