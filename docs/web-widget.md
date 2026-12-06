@@ -32,6 +32,13 @@ same way without capturing, so page time keeps moving while the widget is not sh
 iframes are not captured by `renderFrame(at:)`, but their time advances too. Both calls clamp an
 earlier time to the latest time reached.
 
+Each frame takes one `callAsyncJavaScript` call in the capture world. That call runs the page
+world's tick by dispatching an `ldtx-tick` event on the document, which `clock.js` accepts by
+cancelling it and answers with `ldtx-ticked` once the tick finishes, then captures. A frame
+without the clock does not cancel the event and is skipped. The page can see and send these
+events, but it can already call the clock's tick itself, and doing so changes only its own
+frames.
+
 Media playback (`<video>`, audio) is outside the virtual clock and not supported yet.
 
 ## Capture

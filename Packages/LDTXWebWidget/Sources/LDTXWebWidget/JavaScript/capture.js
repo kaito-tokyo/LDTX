@@ -704,21 +704,43 @@ const frameHandles = () => {
   return handles;
 };
 
-// Returns the frame handles alone, for ticking child frames without capturing them.
-Object.defineProperty(window, '__ldtxFrames', { configurable: false, writable: false, value: frameHandles });
+// Runs this frame's tick in the page world (clock.js) and resolves with its errors. It rejects at
+// once if no clock accepted the tick.
+const tickPage = t => new Promise((resolve, reject) => {
+  const done = e => resolve(Array.isArray(e.detail) ? e.detail.map(String) : []);
+  document.addEventListener('ldtx-ticked', done, { once: true });
+  if (document.dispatchEvent(new CustomEvent('ldtx-tick', { detail: t, cancelable: true }))) {
+    document.removeEventListener('ldtx-ticked', done);
+    reject(new Error('This frame has no clock.'));
+  }
+});
+
+// Ticks the frame to `t` without capturing it. Returns [errors, frameHandles].
+Object.defineProperty(window, '__ldtxAdvance', {
+  configurable: false, writable: false,
+  value: async t => [await tickPage(t), frameHandles()],
+});
 
 // Returns [payload, byteLength, strings, frameHandles, generation, base]. The payload is a whole
 // list when `base` is empty and a delta against generation `base` otherwise. frameHandles is
 // empty without iframes. `whole` makes a full capture, for tests.
-Object.defineProperty(window, '__ldtxCapture', {
+const capture = (held, whole) => {
+  const { list, delta } = captureList(whole);
+  const base = delta && held === sentGeneration ? sentGeneration : '';
+  const result = base ? encodeDelta(list, delta) : encode(list);
+  sentGeneration = `${session}:${++generation}`;
+  result.push(list.frames.length ? frameHandles() : [], sentGeneration, base);
+  return result;
+};
+Object.defineProperty(window, '__ldtxCapture', { configurable: false, writable: false, value: capture });
+
+// Ticks the frame to `t` and captures it in one call. Returns what __ldtxCapture does, followed
+// by the tick's errors.
+Object.defineProperty(window, '__ldtxTickAndCapture', {
   configurable: false, writable: false,
-  value: (held, whole) => {
-    const { list, delta } = captureList(whole);
-    const base = delta && held === sentGeneration ? sentGeneration : '';
-    const result = base ? encodeDelta(list, delta) : encode(list);
-    sentGeneration = `${session}:${++generation}`;
-    result.push(list.frames.length ? frameHandles() : [], sentGeneration, base);
-    return result;
+  value: async (t, held, whole) => {
+    const errors = await tickPage(t);
+    return [...capture(held, whole), errors];
   },
 });
 

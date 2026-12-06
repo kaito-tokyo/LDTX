@@ -140,21 +140,23 @@ public final class WebWidgetHost {
     try await withFrameTimeout { [self] in try await advance(frame: nil, time: time, depth: 0) }
   }
 
-  private func tick(frame: WKFrameInfo?, time: Double) async throws {
-    let errors = try await webView.callAsyncJavaScript(
-      "return await window.__ldtxTick(t)", arguments: ["t": time], in: frame, contentWorld: .page)
+  /// Logs the errors page callbacks threw during a tick.
+  private func logCallbackErrors(_ errors: Any?) {
     for error in errors as? [String] ?? [] {
       logger.debug("Web widget callback failed: \(error, privacy: .private)")
     }
   }
 
-  /// Ticks `frame` and, up to `maximumFrameDepth`, every frame nested in it.
+  /// Ticks `frame` and, up to `maximumFrameDepth`, every frame nested in it. The capture world
+  /// runs the page world's tick, so each frame takes one call.
   private func advance(frame: WKFrameInfo?, time: Double, depth: Int) async throws {
-    try await tick(frame: frame, time: time)
-    guard depth < maximumFrameDepth else { return }
-    let handles = try await webView.callAsyncJavaScript(
-      "return window.__ldtxFrames()", in: frame, contentWorld: captureWorld)
-    for handle in handles as? [Any] ?? [] {
+    let result =
+      try await webView.callAsyncJavaScript(
+        "return await window.__ldtxAdvance(t)", arguments: ["t": time], in: frame,
+        contentWorld: captureWorld) as? [Any] ?? []
+    logCallbackErrors(result.first)
+    guard depth < maximumFrameDepth, result.count == 2 else { return }
+    for handle in result[1] as? [Any] ?? [] {
       try await advanceChild(handle, time: time, depth: depth + 1)
     }
   }
@@ -180,8 +182,7 @@ public final class WebWidgetHost {
     frame: WKFrameInfo?, path: [Int], time: Double, captured: inout Set<[Int]>
   ) async throws -> WebWidgetDisplayList {
     let depth = path.count
-    try await tick(frame: frame, time: time)
-    let own = try await captureOwnList(frame: frame, path: path)
+    let own = try await captureOwnList(frame: frame, path: path, time: time)
     var capture = own.0
     let handles = own.1
     captured.insert(path)
@@ -212,20 +213,29 @@ public final class WebWidgetHost {
     return capture.list
   }
 
-  /// Captures `frame`'s own list, as a delta against the list held for `path` when the frame
-  /// sends one, and returns it with the frame's iframe handles.
-  private func captureOwnList(frame: WKFrameInfo?, path: [Int]) async throws
+  /// Ticks `frame` to `time` and captures its own list in one call, as a delta against the list
+  /// held for `path` when the frame sends one, and returns it with the frame's iframe handles.
+  private func captureOwnList(frame: WKFrameInfo?, path: [Int], time: Double) async throws
     -> (WebWidgetFrameCapture, [Any])
   {
     var held = frameStates[path]
     // A delta against a list the host no longer holds (after an abandoned frame finished out of
-    // order) is answered by asking again without a generation, which gets a whole list.
-    for _ in 0..<2 {
+    // order) is answered by asking again, without ticking and without a generation, which gets
+    // a whole list.
+    for attempt in 0..<2 {
+      let arguments: [String: Any] = [
+        "t": time, "held": held?.generation ?? "", "whole": capturesWholeFrames,
+      ]
       let result = try await webView.callAsyncJavaScript(
-        "return window.__ldtxCapture(held, whole)",
-        arguments: ["held": held?.generation ?? "", "whole": capturesWholeFrames],
-        in: frame, contentWorld: captureWorld)
-      guard let parts = result as? [Any], parts.count == 6, let payload = parts[0] as? String,
+        attempt == 0
+          ? "return await window.__ldtxTickAndCapture(t, held, whole)"
+          : "return window.__ldtxCapture(held, whole)",
+        arguments: arguments, in: frame, contentWorld: captureWorld)
+      if attempt == 0, let parts = result as? [Any], parts.count == 7 {
+        logCallbackErrors(parts[6])
+      }
+      guard let parts = result as? [Any], parts.count == 6 + (attempt == 0 ? 1 : 0),
+        let payload = parts[0] as? String,
         let byteLength = (parts[1] as? NSNumber)?.intValue, let strings = parts[2] as? [String],
         let generation = parts[4] as? String, let base = parts[5] as? String
       else { throw WebWidgetError.malformedCapture }

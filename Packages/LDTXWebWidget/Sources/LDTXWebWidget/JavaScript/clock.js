@@ -107,30 +107,41 @@
   // Runs due timers in time order, then animation updates and events, then rAF callbacks, in the
   // order of the HTML rendering update. A microtask checkpoint follows each callback. Returns the
   // errors thrown by callbacks during this tick.
-  Object.defineProperty(window, '__ldtxTick', {
-    configurable: false, writable: false, enumerable: false,
-    value: async t => {
-      errors.length = 0;
-      if (!(t >= now)) t = now;
-      for (;;) {
-        let next = null;
-        for (const [id, timer] of timers) {
-          if (timer.at <= t && (!next || timer.at < next[1].at)) next = [id, timer];
-        }
-        if (!next) break;
-        const [id, timer] = next;
-        now = Math.max(now, timer.at);
-        if (timer.repeat) timer.at += timer.delay; else timers.delete(id);
-        run(timer.cb, timer.args);
-        await null;
+  const tick = async t => {
+    errors.length = 0;
+    if (!(t >= now)) t = now;
+    for (;;) {
+      let next = null;
+      for (const [id, timer] of timers) {
+        if (timer.at <= t && (!next || timer.at < next[1].at)) next = [id, timer];
       }
-      now = t;
-      sync(true);
-      const callbacks = [...rafs.values()];
-      rafs.clear();
-      for (const cb of callbacks) { run(cb, [t]); await null; }
-      sync(false);
-      return [...errors];
-    },
+      if (!next) break;
+      const [id, timer] = next;
+      now = Math.max(now, timer.at);
+      if (timer.repeat) timer.at += timer.delay; else timers.delete(id);
+      run(timer.cb, timer.args);
+      await null;
+    }
+    now = t;
+    sync(true);
+    const callbacks = [...rafs.values()];
+    rafs.clear();
+    for (const cb of callbacks) { run(cb, [t]); await null; }
+    sync(false);
+    return [...errors];
+  };
+  Object.defineProperty(window, '__ldtxTick', {
+    configurable: false, writable: false, enumerable: false, value: tick,
+  });
+  // The capture world ticks this frame in the same call that captures it: it dispatches
+  // `ldtx-tick` with the time on the document, this listener accepts it by cancelling the event,
+  // and `ldtx-ticked` carries the errors back. Events reach listeners in every world, and their
+  // details cross between worlds. The page can see and send these events too, but it can already
+  // call __ldtxTick, and faking them changes only its own frames.
+  document.addEventListener('ldtx-tick', e => {
+    e.preventDefault();
+    tick(Number(e.detail)).then(errors => {
+      document.dispatchEvent(new CustomEvent('ldtx-ticked', { detail: errors }));
+    });
   });
 })();
