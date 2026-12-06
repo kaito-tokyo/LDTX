@@ -1014,6 +1014,38 @@ its phase would leave about 0.12 ms of assembly and texture upload per line. Com
 rasters on the GPU from an atlas, in draw order as `webWidgetTextFragment` composites slices,
 would leave neither.
 
+### H11: a line's layout does not depend on its phase
+
+**Hypothesis.** A line's phase moves its x origin and decides which pixel its baseline rounds
+to, and nothing else. The cluster offsets, laid out with CoreText, and each cluster's `CTLine`
+can be made once per line and reused at every phase, removing most of the 155 µs of layout
+H10b measured per moving line.
+
+**Formal check.** In `rasterize`, the phase enters only the line's rectangle, its baseline
+and the x at which each cluster is drawn. `clusterOffsets` and the cluster lines read the
+text, font, color, synthesis and captured offsets, which the line key holds, and a `CTLine` is
+immutable. The layouts are kept under the line key with its phase set to zero.
+
+**Measurement.** H10b's moving lines, median of 30 frames after the first:
+
+| Moving lines | neither cache (ms) | layout cache (ms) | glyph cache (ms) | both (ms) |
+|---|---|---|---|---|
+| 100 | 41.7 | 29.6 | 29.1 | 16.2 |
+| 400 | 172.3 | 118.9 | 118.2 | 65.5 |
+
+The renderer, text placement, font synthesis and font resolution suites passed, including the
+comparison of a rasterizer that keeps glyph rasters and layouts across phases with fresh ones.
+
+**Result.** Holds: with both caches a moving line costs about 0.16 ms per frame, 38 % of what
+it did. What remains is assembling the coverage from glyph rasters and making a texture for
+the line at each phase, which the 64 MB line cache then evicts.
+
+**Concern for the next iteration.** Both remaining costs come from making a texture per line
+and phase. Compositing glyph rasters on the GPU from one atlas, in draw order as
+`webWidgetTextFragment` composites slices, would make a moving line cost only its draws. The
+order of overlapping glyphs within one instanced draw, which the slices keep today, has to
+hold there too.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
