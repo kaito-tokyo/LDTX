@@ -83,11 +83,14 @@ extension WebWidgetCaptureHostedTests {
     <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px Helvetica">
     <div style="width:120px">alpha   beta gamma <b>delta</b> epsilon</div>
     <div style="letter-spacing:2px">spaced</div>
+    <div style="width:60px">東京大阪京都名古屋</div>
+    <div style="text-autospace:normal">a漢</div>
     """
 
   /// Text is read a line at a time and laid out by LDTX, except where WebKit spaces glyphs in
-  /// ways CoreText is not told about, such as letter-spacing. White space collapses as in CSS,
-  /// including at the wrap before "epsilon". An element's own text comes before its children's.
+  /// ways CoreText is not told about, such as letter-spacing, or text-autospace next to CJK.
+  /// White space collapses as in CSS, including at the wrap before "epsilon". An element's own
+  /// text comes before its children's.
   func testCaptureReadsTextByLine() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
     host.loadHTMLString(Self.wrappedPage, baseURL: URL(string: "https://widget.invalid/"))
@@ -98,8 +101,8 @@ extension WebWidgetCaptureHostedTests {
     let lines = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
     XCTAssertEqual(
       lines.compactMap { list.string($0.source) },
-      ["alpha beta", "gamma", "epsilon", "delta", "spaced"])
-    XCTAssertEqual(lines.map(\.typeset), [1, 1, 1, 1, 0])
+      ["alpha beta", "gamma", "epsilon", "delta", "spaced", "東京大", "阪京都", "名古屋", "a漢"])
+    XCTAssertEqual(lines.map(\.typeset), [1, 1, 1, 1, 0, 1, 1, 1, 0])
     XCTAssertEqual(Set(lines.prefix(2).map(\.x)), [0])
     XCTAssertLessThan(lines[0].y, lines[1].y)
   }

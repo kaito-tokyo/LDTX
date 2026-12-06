@@ -48,8 +48,9 @@ A text node's lines are read from one rect list of the whole node, and the clust
 starts at is found by binary search over single-cluster rects. Such a line is marked typeset and
 carries no glyph positions: LDTX lays it out with CoreText. Text that WebKit spaces in ways
 CoreText is not told about (letter-spacing, word-spacing, justification, font features and
-variants, `text-transform`, preserved white space, right-to-left text, and CJK, where
-`text-autospace` adds space) is still read a cluster at a time with each cluster's position.
+variants, `text-transform`, preserved white space, right-to-left text, vertical writing modes,
+and CJK where `text-autospace` is set) is still read a cluster at a time with each cluster's
+position.
 
 Iframes, including sandboxed blob iframes, are resolved to their frames through JS handles
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's
@@ -193,8 +194,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 
 - Group opacity is approximated by multiplying opacity into each item.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
-- Per-cluster text measurement, still used for CJK and specially spaced text, dominates capture
-  time on pages with such text.
+- Per-cluster text measurement, still used for specially spaced text, dominates capture time on
+  pages with such text.
 - Canvas, video, SVG and pseudo-element content are not captured.
 
 ## Verification

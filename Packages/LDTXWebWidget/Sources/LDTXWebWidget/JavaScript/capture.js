@@ -241,18 +241,22 @@ const borderBoxSize = cs => {
 // sends where lines are and leaves glyph positions to CoreText (see
 // docs/web-widget-display-list.md, H6). That holds for left-to-right text with collapsed white
 // space and without spacing, justification or font features that CoreText is not given.
+// 0: never; 1: any text; 2: text without CJK, where text-autospace adds space between CJK and
+// other scripts. WebKit's initial value is no-autospace, and it trims no CJK punctuation (H6b).
 const typesetStyle = cs =>
-  (cs.letterSpacing === 'normal' || cs.letterSpacing === '0px') && cs.wordSpacing === '0px'
+  !((cs.letterSpacing === 'normal' || cs.letterSpacing === '0px') && cs.wordSpacing === '0px'
   && !cs.textAlign.startsWith('justify') && cs.textAlignLast !== 'justify'
   && cs.fontFeatureSettings === 'normal' && cs.fontVariationSettings === 'normal'
   && cs.fontVariantLigatures === 'normal' && cs.fontVariantNumeric === 'normal'
   && cs.fontVariantCaps === 'normal' && cs.fontVariantEastAsian === 'normal'
   && cs.fontKerning !== 'none' && cs.textRendering !== 'optimizespeed'
-  && cs.direction === 'ltr' && cs.textTransform === 'none'
-  && (cs.whiteSpaceCollapse ? cs.whiteSpaceCollapse === 'collapse' : /^(normal|nowrap)$/.test(cs.whiteSpace));
-// Right-to-left scripts, and CJK next to other scripts where text-autospace adds space.
-const typesetText = text => !/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(text)
-  && !/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(text);
+  && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb' && cs.textTransform === 'none'
+  && (cs.whiteSpaceCollapse ? cs.whiteSpaceCollapse === 'collapse' : /^(normal|nowrap)$/.test(cs.whiteSpace)))
+    ? 0 : (cs.textAutospace ?? 'no-autospace') === 'no-autospace' ? 1 : 2;
+// Right-to-left scripts never; CJK only where text-autospace adds no space.
+const typesetText = (text, style) => style !== 0
+  && !/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(text)
+  && (style === 1 || !/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(text));
 
 // The lines of text node `n` under map `g`: each line's extent from one rect list of the whole
 // node, the cluster each later line starts at by binary search over single-cluster rects, and
@@ -443,7 +447,7 @@ const extract = () => {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
         const height = aligned ? undefined : caretHeight(n, g);
         typesettable ??= typesetStyle(cs);
-        if (typesettable && typesetText(n.data)) {
+        if (typesetText(n.data, typesettable)) {
           for (const line of typesetLines(n, g, height)) {
             items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset: true });
           }
