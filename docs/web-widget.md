@@ -107,7 +107,9 @@ and script errors private.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
-  color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. The CSS family
+  color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB: an 8-bit
+  coverage texture, with one channel per synthetic bold impression when the line has any, and a
+  premultiplied RGBA texture for color glyphs such as emoji. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
   emoji sequence with a skin tone modifier, a variation selector, a flag or a ZWJ stays one
@@ -121,18 +123,28 @@ and script errors private.
   WebKit draws it; otherwise at `glyph.x`.
 - The font is made at the CSS size and drawn on a scaled context, so variable fonts such as the
   system font pick the optical size and tracking WebKit uses. The baseline is the line box's
-  bottom minus the font's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
-  raster pixel as WebKit rounds it.
+  bottom minus WebKit's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
+  raster pixel as WebKit rounds it. WebKit's descent is CoreText's, the OS/2 typo descender for
+  fonts with a MATH table, and at least 3 pixels for Hiragino fonts with a line gap of 3 or
+  more, which moves small Hiragino text up to 1.5 CSS pixels higher.
 - When an item's transform maps raster pixels one to one onto target pixels, its texture is
   placed on whole target pixels and the item's subpixel phase is drawn inside it, so Core
   Graphics quantizes each glyph and synthetic bold impression to the device pixels WebKit uses.
   Glyphs are drawn with `CTFontDrawGlyphs` and the line's x origin goes into the glyph positions,
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
-  as emoji. Synthetic bold runs are drawn black on an opaque white layer and the text color is
-  filled through its inverse, because WebKit composites the impressions over the opaque page:
-  drawn over a transparent texture, overlaps would round up to 3 / 255 lighter. A pixel
-  comparison with WebKit at 2x matched regular, synthetic bold and oblique text exactly, and
-  emoji lines in color exactly. Other transforms sample the texture.
+  as emoji. Other transforms sample the texture.
+- Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
+  opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
+  glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
+  black. The text fragment shader reads the canvas pixel under it (programmable blending) and
+  applies each impression in 8-bit steps: floor((c a + d (255 - a)) / 255) for an opaque color c,
+  and for a translucent one the rounded premultiplied color, effective coverage and terms.
+  Synthetic bold impressions are applied one at a time, the one at d / 2 twice, so their overlaps
+  round as WebKit's do. Color glyphs are blended as is, which rounds as Core Graphics draws
+  images. A pixel comparison of the canvas with WebKit at 2x matched 67 lines exactly or within 1
+  / 255 on a few pixels: black, colored and translucent text on white, black, gray and blue pages
+  from 12px to 48px, synthetic bold and oblique, fallbacks and emoji. Translucent synthetic bold
+  differs by up to 4 / 255 where impressions pile up.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over

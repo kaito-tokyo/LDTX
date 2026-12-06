@@ -118,10 +118,10 @@ struct WebWidgetFontResolutionIntegrationTestSuite {
 struct WebWidgetFontSynthesisIntegrationTestSuite {
   private typealias Rasterizer = WebWidgetTextRasterizer
 
-  private static func synthesis(_ family: String, weight: UInt16 = 400, italic: Bool = false)
-    -> (font: CTFont, synthesis: Rasterizer.Synthesis)
-  {
-    let resolved = Rasterizer.resolve(family: family, size: 72, weight: weight, italic: italic)
+  private static func synthesis(
+    _ family: String, weight: UInt16 = 400, italic: Bool = false, size: CGFloat = 72
+  ) -> (font: CTFont, synthesis: Rasterizer.Synthesis) {
+    let resolved = Rasterizer.resolve(family: family, size: size, weight: weight, italic: italic)
     return (
       resolved.font,
       Rasterizer.Synthesis(
@@ -271,57 +271,111 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     #expect(abs(oblique.minX - upright.minX) <= 1)
   }
 
-  /// The coverage of bold Chalkduster "Illuminate" at 32px on a baseline at (20.3, 40) in an
-  /// RGBA context at 2x that starts `opaque` white or transparent, drawn by `drawing`: one minus
-  /// the red channel when opaque, the alpha channel otherwise.
-  private static func boldCoverage(
-    opaque: Bool, _ drawing: (CTLine, CGContext, CGPoint, Rasterizer.Synthesis) -> Void
-  ) throws -> [UInt8] {
-    let (font, synthesis) = Self.synthesis("Chalkduster", weight: 700)
+  /// One step of Core Graphics' text compositing in 8 bits, as `webWidgetCompositeText` does it:
+  /// coverage `a` of a color with straight components `source` and alpha `alpha` over the
+  /// premultiplied destination `d`.
+  static func compositeText(_ d: Int, source: Int, alpha: Int, coverage a: Int) -> Int {
+    guard a > 0 else { return d }
+    if alpha == 255 { return (source * a + d * (255 - a)) / 255 }
+    let premultiplied = (source * alpha + 127) / 255
+    let e = (a * alpha + 127) / 255
+    return (premultiplied * a + 127) / 255 + (d * (255 - e) + 127) / 255
+  }
+
+  /// Draws `text` at 2x on a baseline at (10.3, 20) both ways and counts the channels that
+  /// differ: as WebKit draws it, into an opaque RGBA page of `background`, and as LDTX does,
+  /// into coverage layers filled with the opaque `color`, composited over `background` with
+  /// `compositeText` one impression at a time.
+  private static func compositingMismatches(
+    _ text: String, family: String, size: CGFloat, weight: UInt16,
+    color: (Int, Int, Int, Int), background: (Int, Int, Int)
+  ) throws -> (mismatches: Int, ink: Int) {
+    let (font, synthesis) = Self.synthesis(family, weight: weight, size: size)
     let width = 480
-    let height = 120
-    let context = try #require(
+    let height = 100
+    func srgb(_ r: Int, _ g: Int, _ b: Int, _ a: Int) -> CGColor {
+      CGColor(
+        srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255,
+        alpha: CGFloat(a) / 255)
+    }
+    func line(_ color: CGColor) -> CTLine {
+      CTLineCreateWithAttributedString(
+        NSAttributedString(
+          string: text,
+          attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+          ]))
+    }
+    let origin = CGPoint(x: 10.3, y: 20)
+    let page = try #require(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
           | CGBitmapInfo.byteOrder32Big.rawValue))
-    if opaque {
-      context.setFillColor(gray: 1, alpha: 1)
-      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    page.setFillColor(srgb(background.0, background.1, background.2, 255))
+    page.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    page.scaleBy(x: 2, y: 2)
+    Rasterizer.draw(
+      line(srgb(color.0, color.1, color.2, color.3)), in: page, at: origin, synthesis: synthesis)
+    let opaque = srgb(color.0, color.1, color.2, 255)
+    let layers = Rasterizer.Layers(
+      width: width, height: height, transform: CGAffineTransform(scaleX: 2, y: 2), fill: opaque)
+    Rasterizer.draw(line(opaque), in: layers, at: origin, synthesis: synthesis)
+    let impressions = layers.impressions.map { $0?.data?.assumingMemoryBound(to: UInt8.self) }
+    let pixels = try #require(page.data).assumingMemoryBound(to: UInt8.self)
+    let source = [color.0, color.1, color.2]
+    let destination = [background.0, background.1, background.2]
+    var mismatches = 0
+    var ink = 0
+    for index in 0..<width * height {
+      let coverage = [0, 1, 1, 2].map { impressions[$0].map { Int($0[index]) } ?? 0 }
+      ink += coverage[0]
+      for channel in 0..<3 {
+        let composited = coverage.reduce(destination[channel]) {
+          Self.compositeText($0, source: source[channel], alpha: color.3, coverage: $1)
+        }
+        if composited != Int(pixels[index * 4 + channel]) { mismatches += 1 }
+      }
     }
-    context.scaleBy(x: 2, y: 2)
-    let line = CTLineCreateWithAttributedString(
-      NSAttributedString(
-        string: "Illuminate",
-        attributes: [
-          NSAttributedString.Key(kCTFontAttributeName as String): font,
-          NSAttributedString.Key(kCTForegroundColorAttributeName as String):
-            CGColor(gray: 0, alpha: 1),
-        ]))
-    drawing(line, context, CGPoint(x: 20.3, y: 20), synthesis)
-    let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-    return (0..<width * height).map { opaque ? 255 - pixels[$0 * 4] : pixels[$0 * 4 + 3] }
+    return (mismatches, ink)
   }
 
-  @Test("LUB-1072: Web Widget composites synthetic bold impressions as over an opaque page")
-  func syntheticBoldCompositing() throws {
-    // WebKit draws the impressions over the page, each darkening what is under it.
-    let webKit = try Self.boldCoverage(opaque: true) { line, context, origin, synthesis in
-      Rasterizer.draw(line, in: context, at: origin, synthesis: synthesis)
+  @Test("LUB-1072: Web Widget composites text coverage as Core Graphics draws text on a page")
+  func textCompositing() throws {
+    // Regular and synthetic bold text, light and dark, opaque and translucent, over light and
+    // dark pages. Core Graphics occasionally rounds a channel the other way.
+    for (text, family, size, weight) in [
+      ("Illuminate", "system-ui", 12, 400), ("Illuminate", "Chalkduster", 18, 700),
+      ("Illuminate", "Hiragino Sans", 32, 400),
+    ] as [(String, String, CGFloat, UInt16)] {
+      for (color, background) in [
+        ((0, 0, 0, 255), (255, 255, 255)), ((255, 255, 255, 255), (0, 0, 0)),
+        ((220, 20, 60, 255), (100, 100, 100)), ((255, 220, 0, 255), (20, 40, 120)),
+        ((220, 20, 60, 153), (20, 40, 120)),
+      ] as [((Int, Int, Int, Int), (Int, Int, Int))] where weight == 400 || color.3 == 255 {
+        let result = try Self.compositingMismatches(
+          text, family: family, size: size, weight: weight, color: color,
+          background: background)
+        #expect(result.ink > 0)
+        #expect(
+          result.mismatches <= 480 * 100 * 3 / 10_000,
+          "\(family) \(size) \(color) over \(background): \(result.mismatches)")
+      }
     }
-    let ours = try Self.boldCoverage(opaque: false) { line, context, origin, synthesis in
-      let layer = Rasterizer.BoldLayer(width: 480, height: 120, transform: context.ctm)
-      Rasterizer.draw(line, in: context, at: origin, synthesis: synthesis, bold: layer)
-      layer.composite(into: context, color: CGColor(gray: 0, alpha: 1))
+  }
+
+  @Test(
+    "LUB-1072: Web Widget draws coverage in the text color, as font smoothing thickens light text")
+  func coverageFollowsTextColor() throws {
+    func ink(_ color: (Int, Int, Int, Int)) throws -> Int {
+      try Self.compositingMismatches(
+        "Illuminate", family: "system-ui", size: 12, weight: 400, color: color,
+        background: (0, 0, 0)
+      ).ink
     }
-    // Over a transparent texture, overlaps accumulate alpha and round lighter.
-    let transparent = try Self.boldCoverage(opaque: false) { line, context, origin, synthesis in
-      Rasterizer.draw(line, in: context, at: origin, synthesis: synthesis)
-    }
-    #expect(ours.contains { $0 > 128 })
-    #expect(ours == webKit)
-    #expect(transparent != webKit)
+    #expect(try ink((255, 255, 255, 255)) > ink((0, 0, 0, 255)))
   }
 
   /// The RGBA pixels of 😀 in Apple Color Emoji at 32px on a baseline at (20.375, 40), drawn by

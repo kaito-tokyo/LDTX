@@ -66,7 +66,8 @@ struct WebWidgetRendererIntegrationTestSuite {
 
   private static let strings = [
     "rgb(255, 0, 0)", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(255, 255, 255)", "Hello",
-    "\"No Such Family\", Helvetica, sans-serif",
+    "\"No Such Family\", Helvetica, sans-serif", "Chalkduster", "rgb(20, 40, 120)",
+    "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)",
   ]
   private static let red: UInt32 = 0
   private static let blue: UInt32 = 1
@@ -255,6 +256,102 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
     #expect(ink(0..<32) > 40)
     #expect(ink(0..<32) == ink(32..<64))
+  }
+
+  @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")
+  func textCompositesAsCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    // Bold Chalkduster is synthesized, so its coverage has three impressions; Helvetica is not.
+    for (family, weight, fill) in [(6, 700, 8), (5, 400, 9)] as [(UInt32, UInt16, UInt32)] {
+      let renderer = try MetalWebWidgetRenderer(device: device)
+      var text = LDTXWebWidgetItem()
+      text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      text.m = Self.identity
+      text.x = 4
+      text.y = 8
+      text.w = 56
+      text.h = 24
+      text.opacity = 1
+      text.fontSize = 18
+      text.fontWeight = weight
+      text.fill = fill
+      text.source = 4
+      text.fontFamily = family
+      text.border = LDTX_WEB_WIDGET_NO_STRING
+      text.glyphStart = 0
+      text.glyphCount = 5
+      let glyphs = (0..<5).map { index -> LDTXWebWidgetGlyph in
+        var glyph = LDTXWebWidgetGlyph()
+        glyph.x = 4 + Float(index) * 11
+        glyph.length = 1
+        return glyph
+      }
+      let list = WebWidgetDisplayList(
+        items: [Self.box(0, 0, 64, 40, fill: 7), text], glyphs: glyphs, strings: Self.strings)
+      _ = try #require(try renderer.render(list, width: 64, height: 40, scale: 2))
+      let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+
+      // The same line's coverage composited over the box on the CPU.
+      let line = try #require(renderer.text.line(for: text, in: list, targetScale: 2))
+      let coverage = try #require(line.coverage)
+      let channels = coverage.pixelFormat == .r8Unorm ? 1 : 4
+      var bytes = [UInt8](repeating: 0, count: coverage.width * coverage.height * channels)
+      coverage.getBytes(
+        &bytes, bytesPerRow: coverage.width * channels,
+        from: MTLRegionMake2D(0, 0, coverage.width, coverage.height), mipmapLevel: 0)
+      let color = renderer.color(Self.strings[Int(fill)])
+      let source = [color.red, color.green, color.blue].map {
+        Int(($0 / color.alpha * 255).rounded())
+      }
+      let alpha = Int((color.alpha * 255).rounded())
+      let originX = Int((line.rect.x * 2).rounded())
+      let originY = Int((line.rect.y * 2).rounded())
+      var expected = [UInt8](repeating: 0, count: 128 * 80 * 4)
+      var drawn = 0
+      for y in 0..<80 {
+        for x in 0..<128 {
+          let tx = x - originX
+          let ty = y - originY
+          let inside = tx >= 0 && ty >= 0 && tx < coverage.width && ty < coverage.height
+          let texel = (ty * coverage.width + tx) * channels
+          let impressions =
+            !inside
+            ? [0]
+            : channels == 1 ? [Int(bytes[texel])] : [0, 1, 1, 2].map { Int(bytes[texel + $0]) }
+          if impressions.contains(where: { $0 > 0 }) { drawn += 1 }
+          for (channel, start) in [20, 40, 120, 255].enumerated() {
+            expected[(y * 128 + x) * 4 + channel] = UInt8(
+              impressions.reduce(start) {
+                WebWidgetFontSynthesisIntegrationTestSuite.compositeText(
+                  $0, source: channel < 3 ? source[channel] : 255, alpha: alpha, coverage: $1)
+              })
+          }
+        }
+      }
+      #expect(drawn > 100)
+      #expect(channels == (weight == 700 ? 4 : 1))
+      #expect(canvas == expected, "\(Self.strings[Int(family)])")
+    }
+  }
+
+  /// The premultiplied RGBA8 pixels of a private canvas texture.
+  private func readCanvas(_ canvas: MTLTexture, device: MTLDevice) throws -> [UInt8] {
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: canvas.width, height: canvas.height, mipmapped: false)
+    descriptor.storageMode = .shared
+    let shared = try #require(device.makeTexture(descriptor: descriptor))
+    let queue = try #require(device.makeCommandQueue())
+    let commands = try #require(queue.makeCommandBuffer())
+    let blit = try #require(commands.makeBlitCommandEncoder())
+    blit.copy(from: canvas, to: shared)
+    blit.endEncoding()
+    commands.commit()
+    commands.waitUntilCompleted()
+    var bytes = [UInt8](repeating: 0, count: canvas.width * canvas.height * 4)
+    shared.getBytes(
+      &bytes, bytesPerRow: canvas.width * 4,
+      from: MTLRegionMake2D(0, 0, canvas.width, canvas.height), mipmapLevel: 0)
+    return bytes
   }
 
   @Test("LUB-1072: Web Widget output textures are reused only when unreferenced")
