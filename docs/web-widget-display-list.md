@@ -1106,6 +1106,41 @@ a font hash for each one. Placing a line's glyphs from its layout, with only the
 whole-pixel shift computed per phase, or computing them in the vertex shader, would leave
 little more than the draw.
 
+### H13: a moving line's cost is its glyph runs, read again at every phase
+
+**Hypothesis.** H12 guessed that placing glyphs in the atlas is most of a moving line's 57 µs.
+A profile of 400 moving lines over 62 frames, with clocks around each step, said otherwise:
+laying out and drawing the clusters took 72% of the time spent getting lines, and placing
+their glyphs 23%. The layout (H11) keeps a CTLine for each cluster, so at every phase each
+cluster's glyph runs were read out again: their font and color from the run's attributes,
+their glyphs and positions into new arrays, and the synthesis decided by the font's traits and
+PostScript name. Keeping those runs in the layout leaves a phase only the origin to add.
+
+**Formal check.** A run's font, glyphs, positions, color, oblique skew and bold impression
+offsets depend only on the cluster's CTLine and the synthesis. Both come from the layout key,
+which has every field of the line's key except its phase. The origin, which carries the phase,
+is still added when the line is drawn, so every glyph is drawn at the same position as before.
+
+**Measurement.** The renderer, text, font and overlay suites of the module tests passed, and
+so did the atlas comparison of H12, byte for byte on the 1/64 grid at target scales 1 and 2.
+The WebKit pixel comparison passed with its baseline unchanged.
+
+Whole frames, measured as in H12:
+
+| Lines | moving, textures (ms) | moving, atlas (ms) | still, textures (ms) | still, atlas (ms) |
+|---|---|---|---|---|
+| 100 | 16.9 | 3.3 | 1.45 | 0.85 |
+| 400 | 63.9 | 12.0 | 63.0 | 2.3 |
+| 1600 | 242.1 | 43.8 | 242.3 | 6.7 |
+
+**Result.** Holds. Moving text from the atlas costs half what it did in H12, about 30 µs per
+line, and the line textures also gain about a sixth.
+
+**Concern for the next iteration.** Placing glyphs is now most of what is left. Each glyph
+builds a glyph raster key with three arrays and hashes its font, and each impression maps its
+positions into a new array. A key of fixed-size fields with an interned font, and looking up the
+raster and its atlas slot together, should halve it again.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
