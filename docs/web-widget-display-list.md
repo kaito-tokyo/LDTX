@@ -777,6 +777,52 @@ Sending only the changed maps and opacity, as [Frame updates](#frame-updates) pl
 next hypothesis. How often to take a periodic full frame, against how long a CSSOM change may
 stay unseen, is to be decided with it.
 
+### H7c: a partial frame sent as a delta costs about two round trips
+
+**Hypothesis.** After H7b, a frame's cost is the transfer and decoding of the whole list. A
+partial frame sent as the indices of changed items and frames with their new maps and
+opacity costs little more than the round trips each frame already makes.
+
+**Formal check.** A partial frame keeps the item and frame counts, the order, the strings and
+the glyphs, so a delta of 32 bytes per changed item or frame (u32 index, f32 m[6], f32 opacity)
+describes it fully, and the limits checked on the last full list still hold. Two parts of the
+host constrain it:
+
+- `WebWidgetDisplayList.embed` writes the iframe's map into the child's items, so the host
+  has to keep each frame's own list and embed it again after applying a delta, instead of
+  keeping only the merged list.
+- `withFrameTimeout` discards the result of a capture that took too long, while the page
+  already counts it as sent. A delta must therefore name the list it applies to: the host
+  passes the generation of the list it holds, and the capture sends a full list when it does
+  not match its own.
+
+**Measurement.** A test in the package timed each step of 60 frames from Swift on a
+`WebWidgetHost` with the prototype in a second content world: the tick, the capture call, and
+decoding (`WebWidgetFrameCapture`) or patching the kept items. `renderFrame` is the host as it
+is, for reference.
+
+| Page | `renderFrame` (ms) | Full: call + decode (ms) | Partial, full list: call + decode (ms) | Partial, delta: call + patch (ms) | Bytes full / delta |
+|---|---|---|---|---|---|
+| `overlay:100` | 11.7 | 10.6 + 0.61 | 0.56 + 0.59 | 0.14 + 0.002 | 56953 / 76 |
+| `overlay:20` | 3.3 | 2.5 + 0.14 | 0.30 + 0.13 | 0.14 + 0.002 | 12193 / 76 |
+| Rotating page of H7b | 1.0 | 0.56 + 0.02 | 0.19 + 0.02 | 0.18 + 0.003 | 1509 / 492 |
+| `transforms:1000` (no animation) | 10.5 | 10.0 + 0.47 | 0.58 + 0.46 | 0.17 + 0.002 | 61024 / 12 |
+| `boxes:4000` (no animation) | 15.3 | 14.0 + 1.72 | 0.95 + 1.73 | 0.16 + 0.002 | 244024 / 12 |
+
+The tick took 0.13 to 0.26 ms in every case. 129 of 130 captures on each page were partial.
+
+**Result.** Holds: with deltas a frame costs the tick and one capture call, about 0.3 ms,
+whatever the list's size. Decoding a full list cost as much as encoding and sending it
+(0.6 ms on `overlay:100`, 1.7 ms on `boxes:4000`), so the delta also removes host work that the
+capture benchmark does not show. Upload to the GPU, which copies the whole item array each
+frame, was not measured and is the renderer's share of the same saving.
+
+**Concern for the next iteration.** About 0.3 ms per frame is now two round trips: the tick
+runs in the page world and the capture in the isolated one, and each iframe adds both again.
+Whether one call can do both, and how often a periodic full capture must run to bound a missed
+CSSOM change, are the next questions; the generation protocol above is a precondition for
+any of them.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
