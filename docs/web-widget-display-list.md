@@ -1313,6 +1313,62 @@ the canvas, the split into color and alpha, and a commit followed by a wait. Whe
 can be folded into the canvas pass, and how much of the wait is scheduling rather than work,
 is to be measured with GPU timestamps.
 
+### H18: the split into color and alpha can be the last draw of the canvas pass
+
+**Hypothesis.** H17 left about 0.9 ms of every frame that does not depend on the items. With
+no items at 1280 × 720 and a target scale of 2, committing an empty command buffer and waiting
+for it took 0.02 ms, so submission alone is cheap. A frame took 0.7 ms: about 0.13 ms from
+commit to the GPU starting, 0.32 ms on the GPU, and 0.24 ms from the GPU finishing to the
+waiting thread waking. Without the pass that splits the canvas into RGB565 color and R8 alpha,
+the GPU took 0.03 ms, so the split was nearly all of the GPU's fixed work: it stored the RGBA8
+canvas, read it back, and wrote the outputs. Drawn as the last draw of the canvas pass, reading
+each pixel from the tile as text already does, the split would leave the canvas memoryless and
+take most of the 0.3 ms away.
+
+**Formal check.** Each draw in a pass that reads its color attachment sees every earlier draw
+over the pixel, so the last draw reads the finished canvas. It reads the RGBA8 attachment as the
+old pass read the stored texture, as unorm values converted to float, and computes the outputs
+with the same operations. Every pipeline of the pass declares the two output attachments with
+nothing written to them, and the split writes nothing to the canvas. The outputs are written
+whole, so they need no load. A renderer that tests read the canvas from keeps it stored.
+
+**Measurement.** The old split pass, run over the kept canvas, and the new last draw gave byte
+for byte equal outputs at target scales 1 and 2, over an opaque, a translucent and a
+transparent page with all 256 alpha values. The renderer, text, font and overlay suites of the
+module tests passed, the atlas comparison of H12 stayed byte for byte equal, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Empty frames, median of 60, each probe run on its own (Swift Testing runs tests in parallel, and
+two probes sharing the GPU inflate each other's GPU time):
+
+| Size | wall, before (ms) | wall, H18 (ms) | GPU, before (ms) | GPU, H18 (ms) |
+|---|---|---|---|---|
+| 1280 × 720 at 1 | 0.45 | 0.35 to 0.44 | 0.10 | 0.04 to 0.09 |
+| 1280 × 720 at 2 | 0.68 to 0.69 | 0.46 to 0.67 | 0.32 | 0.14 to 0.30 |
+| 1920 × 1080 at 2 | 1.08 to 1.09 | 0.66 to 1.04 | 0.68 | 0.30 to 0.64 |
+
+Whole frames of the lines from the atlas, measured as in H12 without a stored canvas, two runs
+each, before and after run back to back:
+
+| Lines | moving, before (ms) | moving, H18 (ms) | still, before (ms) | still, H18 (ms) | GPU still, before (ms) | GPU still, H18 (ms) |
+|---|---|---|---|---|---|---|
+| 100 | 1.41 to 1.42 | 0.92 to 1.27 | 1.18 to 1.19 | 0.68 to 1.04 | 0.71 | 0.28 to 0.59 |
+| 400 | 2.57 to 3.34 | 2.48 to 2.56 | 1.19 | 1.11 to 1.13 | 0.57 to 0.58 | 0.53 |
+| 1600 | 7.76 to 7.95 | 7.52 to 7.80 | 3.92 | 3.83 to 3.84 | 2.01 | 1.96 |
+
+**Result.** Holds for the work: the GPU does less in every run, and the canvas, 14.7 MB at
+2560 × 1440, is neither written nor read back on any frame. How much less time that takes is
+not predictable. The same frame's GPU time differed by a factor of two between runs, and 100
+lines took more GPU time than 400, which fits the GPU clocking down under light work. Runs
+with the canvas stored gave 100 still lines 0.76 ms before the change and 1.1 ms after, though
+the GPU did less. So a light frame's time follows the GPU's clock more than its work.
+
+**Concern for the next iteration.** The frame still waits for the GPU synchronously, and about
+0.37 ms of an empty frame is the commit reaching the GPU and the waiting thread waking. Handing
+the output on before the GPU finishes, ordered for the compositor by a shared event, would take
+that off the render queue, but it changes when a texture may be reused and read. Whether the
+GPU's clock state can be held steady enough to measure light frames needs settling first.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
