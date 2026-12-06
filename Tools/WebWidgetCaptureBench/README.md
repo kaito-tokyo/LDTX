@@ -44,8 +44,11 @@ been tried in Safari yet; the results below come from the harness.
 WebKit coarsens `performance.now()` to 1 ms, so every measurement repeats its work for at least
 200 ms and reports the time per repetition. `extractMs` and `encodeMs` time capture.js's own
 functions. The stage columns repeat one stage of `extract()` with the same DOM calls:
-`styleMs` reads computed styles, `boxesMs` reads boxes, `overridesMs` takes transforms off and
-puts them back with the style recalculation that forces, `textMs` reads the rect of every text
+`styleMs` reads computed styles, `orderStyleMs` reads them plus the properties that decide
+paint order and joins those into a signature, `boxesMs` reads boxes, `overridesMs` takes
+transforms off and puts them back with the style recalculation that forces, `matrixStringMs`
+and `matrixTypedMs` read every transformed element's matrix from the computed string or Typed
+OM, `textMs` reads the rect of every text
 cluster, `textWithoutRectsMs` walks the clusters without reading rects, and `textWholeNodeMs`
 reads one rect list per text node. `ipcEmptyMs` and `ipcCaptureMs` are the median round trips
 of an empty `callAsyncJavaScript` and of `__ldtxCapture()` from Swift.
