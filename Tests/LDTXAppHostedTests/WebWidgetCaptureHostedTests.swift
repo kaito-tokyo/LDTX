@@ -38,4 +38,106 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
       })
     XCTAssertEqual(moved.m.4, 10)
   }
+
+  static let animatedFramePage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0">
+    <style>@keyframes p { to { translate: 100px 0 } }</style>
+    <iframe style="position:absolute;left:20px;top:30px;width:300px;height:80px;border:0;
+      animation:p 1s linear forwards" srcdoc="<style>@keyframes c { to { translate: 50px 0 } }</style>
+      <body style='margin:0;font:20px -apple-system'>
+      <div style='animation:c 1s linear forwards'>child</div>"></iframe>
+    """
+
+  /// Frames where only transforms animate are sent as deltas; an iframe that moves takes its
+  /// child frame's items with it, and the child's own animation adds to that.
+  func testAnimatedFramesMoveIframeContent() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 480, height: 200))
+    host.loadHTMLString(Self.animatedFramePage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    func child(at time: Double) async throws -> LDTXWebWidgetItem {
+      let list = try await host.renderFrame(at: time)
+      return try XCTUnwrap(
+        list.items.first {
+          $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) && list.string($0.source) == "child"
+        })
+    }
+    let start = try await child(at: 0)
+    let left = start.m.4 + start.m.0 * start.x
+    XCTAssertEqual(start.clip.0, 20, accuracy: 1e-3)
+    for time in stride(from: 50.0, through: 1000, by: 50) {
+      let item = try await child(at: time)
+      XCTAssertEqual(item.m.4 + item.m.0 * item.x - left, 0.15 * Float(time), accuracy: 1e-2)
+      XCTAssertEqual(item.clip.0, 20 + 0.1 * Float(time), accuracy: 1e-2)
+    }
+  }
+
+  static let transformedPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
+    <div style="position:absolute;left:40px;top:60px;width:100px;height:20px;background:#f00;
+      rotate:90deg;transform-origin:0 0"></div>
+    <div style="position:absolute;left:200px;top:100px;width:120px;transform:rotate(30deg)">
+      <div style="margin-left:7px;transform:rotate(15deg)">nested</div></div>
+    """
+
+  /// Positions are rebuilt from transformed bounding boxes rather than read with transforms
+  /// taken off, and the individual transform properties count as transforms.
+  func testCaptureRebuildsLayoutPositionsUnderTransforms() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 300))
+    host.loadHTMLString(Self.transformedPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    let list = try await host.renderFrame(at: 0)
+    let box = try XCTUnwrap(
+      list.items.first {
+        $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
+          && list.string($0.fill) == "rgb(255, 0, 0)"
+      })
+    XCTAssertEqual(box.x, 40, accuracy: 1e-3)
+    XCTAssertEqual(box.y, 60, accuracy: 1e-3)
+    // rotate: 90deg about (40, 60).
+    XCTAssertEqual(box.m.0, 0, accuracy: 1e-5)
+    XCTAssertEqual(box.m.1, 1, accuracy: 1e-5)
+    XCTAssertEqual(box.m.4, 100, accuracy: 1e-3)
+    XCTAssertEqual(box.m.5, 20, accuracy: 1e-3)
+
+    let nested = try XCTUnwrap(
+      list.items.first {
+        $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) && list.string($0.source) == "nested"
+      })
+    XCTAssertEqual(nested.x, 207, accuracy: 1e-3)
+    XCTAssertEqual(atan2(Double(nested.m.1), Double(nested.m.0)) * 180 / .pi, 45, accuracy: 1e-3)
+  }
+}
+
+extension WebWidgetCaptureHostedTests {
+  static let wrappedPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px Helvetica">
+    <div style="width:120px">alpha   beta gamma <b>delta</b> epsilon</div>
+    <div style="letter-spacing:2px">spaced</div>
+    <div style="width:60px">東京大阪京都名古屋</div>
+    <div style="text-autospace:normal">a漢</div>
+    """
+
+  /// Text is read a line at a time and laid out by LDTX, except where WebKit spaces glyphs in
+  /// ways CoreText is not told about, such as letter-spacing, or text-autospace next to CJK.
+  /// White space collapses as in CSS, including at the wrap before "epsilon". An element's own
+  /// text comes before its children's.
+  func testCaptureReadsTextByLine() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
+    host.loadHTMLString(Self.wrappedPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    let list = try await host.renderFrame(at: 0)
+    let lines = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    XCTAssertEqual(
+      lines.compactMap { list.string($0.source) },
+      ["alpha beta", "gamma", "epsilon", "delta", "spaced", "東京大", "阪京都", "名古屋", "a漢"])
+    XCTAssertEqual(lines.map(\.typeset), [1, 1, 1, 1, 0, 1, 1, 1, 0])
+    XCTAssertEqual(Set(lines.prefix(2).map(\.x)), [0])
+    XCTAssertLessThan(lines[0].y, lines[1].y)
+  }
 }

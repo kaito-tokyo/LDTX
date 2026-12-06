@@ -151,9 +151,10 @@ instead be rebuilt:
 
 ### Text lines
 
-Reading a rect per cluster is replaced by one rect list per text node, which costs at most
-0.1 ms in every benchmark case, and line boundaries found by binary search with carets, as
-[Web Widget Text](web-widget-text.md) describes.
+Reading a rect per cluster is replaced by one rect list per text node and line starts found by
+binary search over single-cluster rects (H6). LDTX lays the line out with CoreText, as
+[Web Widget Text](web-widget-text.md) describes. CJK text takes the per-cluster path only
+where `text-autospace` is set (H6b).
 
 ### Walk
 
@@ -171,7 +172,8 @@ frame sends:
 3. The Ordering Array, when it changed.
 
 LDTX keeps the tables and the textures made from them, such as text line textures, across
-frames. The first step of the migration still sends everything every frame.
+frames. Today's list already sends a frame where only transforms and opacity animated as a
+delta of maps and opacity (H7b, H7c); other frames are sent whole.
 
 ## Renderer
 
@@ -481,6 +483,351 @@ Typed OM keeps them.
 percentage of the snapping difference, at most 1/4 px at a device scale of 2. Reading the
 percentage components costs no extra Typed OM calls beyond those H2 measured; it is timed
 together with the rebuild once capture.js uses it.
+
+### H5: capture.js without overrides keeps today's output and is faster
+
+**Hypothesis.** capture.js can rebuild every position as in H2f and H2g instead of taking 2D
+transforms off, keeping today's wire format and pixels, at a lower cost on transformed pages.
+
+**Formal check.** Three kinds of rect need inverting, with different knowns:
+
+- Boxes with a size in their computed style: the size is known, so only the position is
+  solved (H2).
+- A rect whose map has no rotation or skew maps to a rect, so it inverts exactly with nothing
+  known. Untransformed elements under such maps take this path and read no extra styles.
+- Text clusters and non-replaced inline boxes under rotation or skew: from the extents alone,
+  width and height are singular at 45°. A collapsed range's caret is a zero-width rect of the
+  text's height, whose extents give that height at any angle (`(width + height) / (|c| + |d|)`).
+  With the height known, the width comes from the better-conditioned extent. An inline box
+  broken over lines inverts each line's rect with its text's height plus vertical padding and
+  borders.
+
+Transforms with depth (`matrix3d`, 3D rotations, `z` translations and scales) cannot be undone
+from 2D boxes, so those elements alone are still taken off by paused animations, now of all
+four transform properties. Their descendants are inverted through the remaining 2D maps. The
+individual transform properties are composed into each item's matrix, which fixes their being
+ignored (H1).
+
+**Measurement.** Positions against today's capture changed to take all four transform
+properties off, on the 360-element page of H2b and a text page of wrapped paragraphs at 0°, 17°,
+45°, 90° with a percentage, a scale, `rotate: -123deg`, skew with Japanese and emoji, nested
+rotations, a `rotateY` with a rotated inline block, and a translation:
+
+| Page | Items | Worst position or size | Worst glyph x |
+| --- | ---: | ---: | ---: |
+| Boxes | 360 | 0.035 px | — |
+| Boxes without `calc()` | 360 | 0.0001 px | — |
+| Text | 38 | 0.00004 px | 0.00003 px |
+
+The 0.035 px is the `calc()` mixing a percentage and a length, as H2g predicted. The hosted
+tests, the pixel comparison included, pass unchanged. A new hosted test checks a `rotate: 90deg`
+box and nested rotated text, and fails on today's capture. In the benchmark, per capture:
+
+| Case | Transformed | Today: extract / round trip | Prototype: extract / round trip |
+| --- | ---: | ---: | ---: |
+| boxes:1000 | 0 | 2.96 / 3.53 ms | 2.96 / 3.66 ms |
+| transforms:250 | 250 | 3.94 / 4.48 ms | 2.27 / 3.00 ms |
+| transforms:1000 | 1000 | 19.0 / 17.6 ms | 9.09 / 10.4 ms |
+| transforms:1000:dirty | 1000 | 20.8 / 16.3 ms | 11.8 / 9.95 ms |
+| spans:1600 | 0 | 6.73 / 7.69 ms | 7.10 / 7.77 ms |
+| overlay:100 | 1 | 55.3 / 58.0 ms | 56.0 / 58.6 ms |
+
+Today's round trips do not include the about 9 µs per element that WebKit defers to after an
+override. The first version read every element's size from its style and made untransformed
+boxes 60 % slower; the exact path for maps without rotation or skew removed that.
+
+**Result.** The hypothesis holds: positions are those of today's capture to 1e-4 px except
+under `calc()`, and transformed elements cost half as much. Text-heavy pages are unchanged, as
+their time is the cluster rects (Text lines). Each transformed element still costs about 6 µs
+more than an untransformed one.
+
+**Next hypothesis.** H5b: most of those 6 µs are `computedStyleMap()` and its Typed OM reads,
+not the size reads or the matrix arithmetic. To be split in the benchmark before choosing a
+cheaper path.
+
+### H5b: Typed OM is most of a transformed element's extra cost
+
+**Hypothesis.** Of the about 6 µs that a transformed element adds in H5, most is
+`computedStyleMap()` and its reads.
+
+**Formal check.** The steps are independent DOM calls, so each can be repeated on its own in
+the benchmark, as the stage columns already are.
+
+**Measurement.** New stage columns, per capture of `transforms:1000` (1000 transformed boxes,
+extract 9.2 ms against 3.0 ms for 1000 untransformed ones):
+
+| Step | Clean | Dirty |
+| --- | ---: | ---: |
+| Size from computed style (`sizeMs`) | 1.73 ms | 4.76 ms |
+| `computedStyleMap()` alone (`typedMapMs`) | 0.01 ms | 0.01 ms |
+| Its `transform-origin` (`typedOriginMs`) | 0.62 ms | 3.39 ms |
+| Its `transform` (`typedTransformMs`) | 0.67 ms | 3.51 ms |
+| The whole own matrix (`ownMatrixMs`) | 3.36 ms | 6.12 ms |
+
+The dirty rows include the style recalculation the first read pays, which the capture pays
+once whichever way it reads.
+
+**Result.** Refuted. Creating the Typed OM map is free, and its two reads with `toMatrix()` are
+about 1.6 µs. The rest is spread: 1.7 µs reading the size, 1.1 µs composing the own matrix with
+DOMMatrix methods, and about 1 µs solving the position and accumulating matrices. No single
+step dominates.
+
+### H5c: composing 2D transforms in script is cheaper than DOMMatrix
+
+**Hypothesis.** Each DOMMatrix method is a call into WebKit, and a rotation given by the
+`rotate` property was parsed from a string into a DOMMatrix. Composing transforms without
+depth as affine arrays in script saves most of the 1.1 µs.
+
+**Formal check.** The composition is translate, rotate, scale, then transform, about the
+origin; without depth the rotation axis is z or (0, 0, ±1), whose sign flips the angle. The
+computed rotation angle can be in any angle unit. Transforms with depth keep DOMMatrix.
+
+**Measurement.** The captures of both prototype versions on the pages of H5 were identical in
+every item, matrix and glyph to five decimals. `ownMatrixMs` on `transforms:1000` fell from
+3.36 to 2.63 ms and extract from 9.23 to 8.70 ms, about the run-to-run spread of 0.4 ms. On
+the 360-element page of H2b, where many boxes use the individual properties, extract fell from
+4.9 to 3.4 ms.
+
+**Result.** Holds: 0.7 µs less per transformed element, and 30 % less on pages using the
+individual transform properties. The remaining 5.5 µs is spread over steps that each read
+WebKit state the rebuild needs, so further cuts would have to read less state, for example by
+reusing an element's size and transform across frames while its style is unchanged, which
+belongs to frame updates.
+
+### H6: text lines per node keep the pixels and remove the quadratic cost
+
+**Hypothesis.** The rasterizer already prefers CoreText's offsets wherever they fall in the
+pixel WebKit reports, so per-cluster positions add nothing it needs. A line's extent comes from
+one rect list per text node, the cluster each later line starts at from a binary search over
+single-cluster rects, and the line's top and height from its first cluster. The capture then
+costs O(L log L) per node instead of a rect query per cluster, each O(L) in WebKit.
+
+**Formal check.** A rect of a whole node unions the fonts of every run on the line, so a
+fallback font such as Tifinagh's makes it taller than the line's first run: top and height are
+taken from the first cluster. Fragment rects are quantized to 1/64 px, so under rotation a
+line's x comes from its first cluster too, except where a kept leading space starts it. White
+space is collapsed as CSS does: a run becomes one space, none at a line's end, and a node's
+leading space only if WebKit gave it a rect. The fast path is taken only where CoreText's
+layout matches WebKit's: no letter- or word-spacing, justification, font features, variants,
+`text-transform` or preserved white space, left-to-right direction, and no right-to-left or
+CJK characters. Lines from it are marked typeset in the wire's text style byte (bit 1, wire
+version 2), and the rasterizer ignores the glyph positions of such lines. An element's own text
+still comes before its children's, as before.
+
+**Measurement.** Every hosted test passed, including the comparison with WebKit's pixels.
+Item counts are unchanged in every benchmark case.
+
+| Case | Before (ms) | After (ms) |
+|---|---|---|
+| line:1600 | 216 | 0.28 |
+| line:400 | 14.9 | 0.08 |
+| wrap:1600 | 11.7 | 2.4 |
+| spans:1600 | 7.1 | 2.2 |
+| overlay:100 | 58.3 | 9.4 |
+| line-ja:1600 | 422 | 416 |
+
+The first version read the style checks for every element and made `boxes:4000` 30 % slower
+(12.0 to 15.9 ms); reading them only for elements with text restored it to 12.1 ms.
+
+**Result.** Holds for the pages it covers: text-heavy captures are 5 to 700 times faster.
+
+**Concern for the next iteration (H6b).** CJK text, excluded because `text-autospace` adds
+space between CJK and other scripts that CoreText does not, still costs O(L²): 416 ms for a
+1600-character line. Whether a CJK-only line, or a line with its autospace read from the
+rects at script boundaries, can be typeset is the next hypothesis.
+
+### H6b: CJK lines can be typeset unless text-autospace is set
+
+**Hypothesis.** H6 excluded CJK because `text-autospace` adds space between CJK and other
+scripts and `text-spacing-trim` trims CJK punctuation, neither of which CoreText applies. If
+WebKit applies neither by default, CJK lines can take the line path wherever
+`text-autospace` keeps its initial value.
+
+**Formal check.** In WKWebView on macOS 27.2, the computed `text-autospace` is
+`no-autospace` by default, with or without `lang="ja"`. Pairs of CJK, Latin, digits and CJK
+punctuation such as 「 」 （ ） 。 、 measured as wide as their two characters apart, and
+「（漢 as wide as three ideographs: no space is added and none trimmed. `text-spacing-trim`
+is not supported. Setting `text-autospace: normal` adds 2.5 px (1/8 em at 20 px) between "a"
+and "漢", so text with CJK keeps the per-cluster path wherever the computed value is not
+`no-autospace`. Vertical writing modes are excluded from the line path too, since its lines are
+horizontal. Line breaks between ideographs need no change: line starts are found by binary
+search over any non-space cluster.
+
+**Measurement.** Every hosted test passed, including the comparison with WebKit's pixels, whose
+rows include "文字漢字永東京 あいう" in Hiragino Sans and Chalkduster and "Illuminate 123 文字"
+in fifteen fonts; those rows are now typeset and still match WebKit exactly. A hosted test
+checks that ideographs wrap into typeset lines and that `text-autospace: normal` falls back.
+Item counts and sizes are unchanged in every benchmark case.
+
+| Case | Before (ms) | After (ms) |
+|---|---|---|
+| line-ja:100 | 1.91 | 0.04 |
+| line-ja:400 | 27.4 | 0.12 |
+| line-ja:1600 | 416 | 0.42 |
+
+**Result.** Holds: Japanese lines cost what Latin ones do. The per-cluster path remains for
+text WebKit spaces on its own: letter- and word-spacing, justification, font features,
+`text-transform`, preserved white space, right-to-left text and `text-autospace`.
+
+**Concern for the next iteration (H7).** The H6 table's remaining large costs are box-heavy
+and transformed pages (`boxes:4000` 12 ms, `transforms:1000` 9 ms). Cutting them belongs to
+frame updates, which reuse what did not change.
+
+### H7: a frame where nothing changed can be detected for less than it costs to capture
+
+**Hypothesis.** The capture world can tell, for much less than a capture, that nothing that
+affects the list changed since the last frame, and then reuse the last list whole: DOM
+changes from a MutationObserver, running animations from `document.getAnimations()`, and
+scrolling, loads and font loads from events.
+
+**Formal check.** By specification a MutationObserver sees DOM, attribute (inline style
+included) and text changes but not CSSOM: `insertRule`, a rule's declarations, constructed
+and adopted style sheets, `disabled` sheets and `selectorText`. Rendering also depends on
+scroll offsets, image and font loads, media queries such as `prefers-color-scheme`, and
+animations. A probe in a windowless WKWebView confirmed each of these:
+
+- Mutation records reach an observer in the capture world: `style`, `class`, text data and
+  `src` changes each produced one.
+- `scroll` events fire on documents and on scrolled elements without a window.
+- A running script animation is listed by `getAnimations()` with `playState` `running`.
+- `insertRule`, a rule's `style.width`, and `adoptedStyleSheets` produced nothing, as the
+  specification says.
+
+Wrapping CSSOM writers in the page world, as `clock.js` wraps timers, and dispatching an event
+to the capture world caught `insertRule`, `replaceSync`, the `adoptedStyleSheets` setter, and a
+rule's `style` setters (1466 setters on the declaration prototype). It missed
+`adoptedStyleSheets.push`, which mutates an observable array without a setter, `disabled`,
+`selectorText`, and by extension every other CSSOM writer not listed, such as `MediaList`
+and keyframe rules. The list is open-ended, so the check cannot be proved complete.
+
+**Measurement.** The check (draining the observer and filtering `getAnimations()`) cost
+0.2 µs on every benchmark page, including `boxes:4000` with 4007 elements, against 2 to 12 ms
+for a capture. An attribute write observed each frame added 0.7 µs. The page-world wrapper made
+inline style writes four times slower: 1000 `style.transform` writes took 0.55 ms instead of
+0.14 ms, because inline declarations share the wrapped prototype.
+
+**Result.** Holds for cost, but not for correctness: the check is free, but a CSSOM change can
+escape it and leave a stale frame, and wrapping CSSOM taxes pages that animate inline styles.
+It also saves nothing where it matters most: the `overlay` case runs one infinite
+`transform: scale()` animation, so no frame of it is unchanged, and stream overlays usually
+animate something. Reusing whole frames would need a periodic full capture to bound staleness.
+
+**Concern for the next iteration (H7b).** Animations of `transform` and `opacity` alone do not
+change layout. When the observer saw no change and every running animation animates only those
+properties, the last list is still right except for the animated elements' maps and opacity,
+and their descendants'. Recomputing only those, from the animated elements' computed
+transforms, would make an animated overlay's frame cost about what its animated elements
+cost. Whether that holds, and how it bounds the CSSOM gap, is the next hypothesis. On
+`boxes:4000`, reading the ten benchmarked styles takes 4.4 ms and reading boxes 1.2 ms of the
+12.5 ms capture; where the rest goes is unmeasured.
+
+### H7b: frames that only animate transform and opacity need no layout reads
+
+**Hypothesis.** When the observer of H7 saw no change and every running animation animates
+only `transform`, `translate`, `rotate`, `scale` or `opacity`, layout is unchanged. The last
+list is then right except for the animated elements' maps and opacity and their descendants',
+which can be recomposed from each element's own transform without reading layout.
+
+**Formal check.** Each item keeps its geometry in the space of its nearest transformed ancestor
+and carries the accumulated map, and H2e and H2f found that space independent of the layer's
+own transform: offsets snap in the parent layer, and percentages resolve against the snapped
+border box. So a full capture records, per element, its parent, its own factor
+`placed(own, x, y)` (or none), its size and position, its own opacity, and the range of its
+items; items of one element are contiguous in DOM order. A partial frame reads only the
+animated elements' computed styles, rebuilds their own factors from the recorded size and
+position, and recomposes maps and opacity down the recorded tree. A full capture is taken
+instead when:
+
+- the observer saw a DOM change, a scroll, a load or a font load;
+- a running animation animates any other property, or targets a pseudo-element;
+- an animation that is not layout-free appeared or went away, since a filled one still affects
+  layout;
+- the last capture or an animated element has a transform with depth, whose map is not 2D.
+
+An animation that appears or ends on a layout-free property marks its target as animated, so
+its element returns to its base transform. Animations whose targets were not captured (in
+`display: none` subtrees) are ignored. The gaps are H7's: CSSOM writes, and `setKeyframes` or
+`updateTiming` on a paused or filled animation, are invisible, so the capture still has to
+take a full frame periodically.
+
+**Measurement.** A prototype captured each page in two content worlds for 24 frames 77 ms
+apart: one always in full, one partially after the first frame. Animations were driven by
+their start times, as `clock.js` drives them.
+
+| Page | Items | Partial frames | Largest difference | Full (ms) | Partial (ms) |
+|---|---|---|---|---|---|
+| Rotating text, nested transform, opacity and `translate` animations | 17 | 23 of 24 | 1.9e-5 px | 0.22 | 0.010 |
+| `overlay:20` | 105 | 23 of 24 | 3.5e-5 px | 2.05 | 0.006 |
+| `overlay:100` | 505 | 23 of 24 | 3.5e-5 px | 9.70 | 0.006 |
+| `transforms:1000` (no animation) | 1000 | 23 of 24 | 0 | 9.30 | 0.004 |
+| A `width` animation | 4 | 0 of 24 | 0 | 0.05 | 0.05 |
+| The rotating page with an attribute written every frame | 17 | 0 of 24 | 0 | 0.22 | 0.22 |
+
+Every frame of the animated pages differed from the one before, and the lists matched in
+structure; the differences are in sizes that the full capture solves again at each angle. The
+partial time includes reading the animations and the animated elements' styles.
+
+**Result.** Holds: on an overlay that only animates transforms and opacity, extraction falls
+from 9.7 ms to 6 µs, and pages with layout animations or DOM changes fall back to full
+captures with nothing lost.
+
+**Concern for the next iteration (H7c).** A partial frame still encodes and sends the whole
+list: on `overlay:100` the round trip of a capture was 11.1 ms against 9.8 ms of extraction,
+so about 1.3 ms of encoding, transfer and decoding remains per frame and grows with the list.
+Sending only the changed maps and opacity, as [Frame updates](#frame-updates) plans, is the
+next hypothesis. How often to take a periodic full frame, against how long a CSSOM change may
+stay unseen, is to be decided with it.
+
+### H7c: a partial frame sent as a delta costs about two round trips
+
+**Hypothesis.** After H7b, a frame's cost is the transfer and decoding of the whole list. A
+partial frame sent as the indices of changed items and frames with their new maps and
+opacity costs little more than the round trips each frame already makes.
+
+**Formal check.** A partial frame keeps the item and frame counts, the order, the strings and
+the glyphs, so a delta of 32 bytes per changed item or frame (u32 index, f32 m[6], f32 opacity)
+describes it fully, and the limits checked on the last full list still hold. Two parts of the
+host constrain it:
+
+- `WebWidgetDisplayList.embed` writes the iframe's map into the child's items, so the host
+  has to keep each frame's own list and embed it again after applying a delta, instead of
+  keeping only the merged list.
+- `withFrameTimeout` discards the result of a capture that took too long, while the page
+  already counts it as sent. A delta must therefore name the list it applies to: the host
+  passes the generation of the list it holds, and the capture sends a full list when it does
+  not match its own.
+
+**Measurement.** A test in the package timed each step of 60 frames from Swift on a
+`WebWidgetHost` with the prototype in a second content world: the tick, the capture call, and
+decoding (`WebWidgetFrameCapture`) or patching the kept items. `renderFrame` is the host as it
+is, for reference.
+
+| Page | `renderFrame` (ms) | Full: call + decode (ms) | Partial, full list: call + decode (ms) | Partial, delta: call + patch (ms) | Bytes full / delta |
+|---|---|---|---|---|---|
+| `overlay:100` | 11.7 | 10.6 + 0.61 | 0.56 + 0.59 | 0.14 + 0.002 | 56953 / 76 |
+| `overlay:20` | 3.3 | 2.5 + 0.14 | 0.30 + 0.13 | 0.14 + 0.002 | 12193 / 76 |
+| Rotating page of H7b | 1.0 | 0.56 + 0.02 | 0.19 + 0.02 | 0.18 + 0.003 | 1509 / 492 |
+| `transforms:1000` (no animation) | 10.5 | 10.0 + 0.47 | 0.58 + 0.46 | 0.17 + 0.002 | 61024 / 12 |
+| `boxes:4000` (no animation) | 15.3 | 14.0 + 1.72 | 0.95 + 1.73 | 0.16 + 0.002 | 244024 / 12 |
+
+The tick took 0.13 to 0.26 ms in every case. 129 of 130 captures on each page were partial.
+
+**Result.** Holds: with deltas a frame costs the tick and one capture call, about 0.3 ms,
+whatever the list's size. Decoding a full list cost as much as encoding and sending it
+(0.6 ms on `overlay:100`, 1.7 ms on `boxes:4000`), so the delta also removes host work that the
+capture benchmark does not show. Upload to the GPU, which copies the whole item array each
+frame, was not measured and is the renderer's share of the same saving.
+
+**Implementation.** `capture.js` and `WebWidgetHost` now make partial frames and send them as
+deltas, with the generation protocol above and a full capture every 60th frame. With the host's
+generation, a capture round trip on `overlay:100` fell from 11.2 to 0.28 ms and on `boxes:4000`
+from 14.4 to 0.40 ms (`ipcWholeMs` against `ipcCaptureMs`); full captures cost what they did.
+
+**Concern for the next iteration.** About 0.3 ms per frame is now two round trips: the tick
+runs in the page world and the capture in the isolated one, and each iframe adds both again.
+Whether one call can do both, and how often a periodic full capture must run to bound a missed
+CSSOM change, are the next questions; the generation protocol above is a precondition for
+any of them.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 

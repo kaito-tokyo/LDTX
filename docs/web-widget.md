@@ -38,19 +38,42 @@ Media playback (`<video>`, audio) is outside the virtual clock and not supported
 
 `capture.js` runs in an isolated content world of every frame, so pages can neither see nor
 replace it. For each frame it reads computed styles and layout, and emits boxes, images and text
-lines with per-glyph positions. Each item carries the 2D transform accumulated from its ancestors
-and its own `transform`, and the multiplied opacity. To read untransformed layout it overrides
-`transform` with a paused script animation, cancelled afterwards: writing the style would start
-CSS transitions, and transitions win over `!important` in the cascade.
+lines. Each item carries the 2D transform accumulated from its ancestors and its own
+`transform`, and the multiplied opacity. Untransformed layout is rebuilt from client rects and
+each element's size and transform. Only under transforms with depth does it override the
+transform properties with a paused script animation, cancelled afterwards: writing the style
+would start CSS transitions, and transitions win over `!important` in the cascade.
+
+A text node's lines are read from one rect list of the whole node, and the cluster each line
+starts at is found by binary search over single-cluster rects. Such a line is marked typeset and
+carries no glyph positions: LDTX lays it out with CoreText. Text that WebKit spaces in ways
+CoreText is not told about (letter-spacing, word-spacing, justification, font features and
+variants, `text-transform`, preserved white space, right-to-left text, vertical writing modes,
+and CJK where `text-autospace` is set) is still read a cluster at a time with each cluster's
+position.
 
 Iframes, including sandboxed blob iframes, are resolved to their frames through JS handles
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's
 space and are clipped to the iframe's content box.
 
+When nothing changed since a frame's last capture except animations of `transform`,
+`translate`, `rotate`, `scale` and `opacity`, layout is unchanged, and the capture updates its
+last list instead of reading layout again: it recomposes the maps and opacity of the animated
+elements and their descendants from each element's own transform. Changes are seen through a
+MutationObserver, scroll, resize and load events, font loads, and the page's animations; an
+animation of any other property that runs, starts or ends forces a full capture, and so does a
+transform with depth. CSSOM writes are not seen, so every 60th capture is full. See H7 and H7b
+in [Web Widget Display List](web-widget-display-list.md).
+
 ## Wire format
 
-Every frame's capture is sent whole on every tick; there are no diffs. `LDTXWebWidgetWire.h`
-defines the binary layout and the flat C structures it decodes into. `callAsyncJavaScript`
+A frame's capture is sent whole, or as a delta when it was a partial frame: the new maps and
+opacity of the items and iframes that changed. `WebWidgetHost` keeps each frame's own list by
+its path of iframe indices and embeds child lists again after a delta. Each capture is named by
+a generation unique to the frame's document; the host passes the generation it holds, and a
+frame sends a delta only against the list it sent last, so a capture the host discarded after a
+timeout is followed by a whole one. `LDTXWebWidgetWire.h` defines the binary layouts and the
+flat C structures they decode into; a delta is validated whole before it is applied. `callAsyncJavaScript`
 cannot return binary data, so the bytes travel as a string of UTF-16 code units, which measured
 fastest. Strings (colors, font families, image URLs and text lines) travel in a separate table.
 
@@ -114,7 +137,7 @@ and script errors private.
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
   emoji sequence with a skin tone modifier, a variation selector, a flag or a ZWJ stays one
   cluster; a cluster longer than 255 UTF-16 code units, which one glyph length can't hold, is
-  split into code points. Each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces
+  split into code points. In a line that is not typeset, each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces
   that survive white-space collapsing are captured too but not drawn, so a line's CoreText
   layout matches WebKit's.
 - `glyph.x` comes from a client rect, which floors a cluster's offset within its text box to a
@@ -185,7 +208,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 
 - Group opacity is approximated by multiplying opacity into each item.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
-- Per-glyph text measurement dominates capture time on text-heavy pages.
+- Per-cluster text measurement, still used for specially spaced text, dominates capture time on
+  pages with such text.
+- A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
+  while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
 
 ## Verification

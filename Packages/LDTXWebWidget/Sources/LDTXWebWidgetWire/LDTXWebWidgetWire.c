@@ -12,6 +12,8 @@ enum {
   kFrameSize = 45,
   kItemMinimumSize = 45,
   kGlyphSize = 5,
+  kDeltaHeaderSize = 24,
+  kDeltaEntrySize = 32,
 };
 
 typedef struct {
@@ -87,6 +89,55 @@ int ldtx_web_widget_wire_read_header(const uint8_t *data, size_t length, LDTXWeb
   return 0;
 }
 
+int ldtx_web_widget_wire_is_delta(const uint8_t *data, size_t length) {
+  uint32_t magic = 0;
+  if (!data || length < 4)
+    return 0;
+  memcpy(&magic, data, 4);
+  return magic == LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC;
+}
+
+// Reads one delta entry; returns its index, or UINT32_MAX if it is out of range or not finite.
+static uint32_t delta_entry(Reader *r, size_t count, float m[6], float *opacity) {
+  uint32_t index = u32(r);
+  matrix(r, m);
+  *opacity = f32(r);
+  return r->bad || index >= count ? UINT32_MAX : index;
+}
+
+int ldtx_web_widget_wire_apply_delta(const uint8_t *data, size_t length, LDTXWebWidgetItem *items, size_t itemCount,
+                                     LDTXWebWidgetFrameEmbedding *frames, size_t frameCount) {
+  Reader r = {data, data + length, 0};
+  if (!data || length < kDeltaHeaderSize || (itemCount && !items) || (frameCount && !frames))
+    return -1;
+  uint32_t magic = u32(&r), version = u32(&r), listItems = u32(&r), listFrames = u32(&r);
+  uint32_t changedItems = u32(&r), changedFrames = u32(&r);
+  if (magic != LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC || version != LDTX_WEB_WIDGET_WIRE_VERSION || listItems != itemCount ||
+      listFrames != frameCount ||
+      (uint64_t)kDeltaHeaderSize + ((uint64_t)changedItems + changedFrames) * kDeltaEntrySize != length)
+    return -1;
+  float m[6], opacity;
+  // Validate everything, then apply in a second pass.
+  for (int apply = 0; apply < 2; apply++) {
+    r.p = data + kDeltaHeaderSize;
+    for (uint32_t i = 0; i < changedItems + changedFrames; i++) {
+      int isItem = i < changedItems;
+      uint32_t index = delta_entry(&r, isItem ? itemCount : frameCount, m, &opacity);
+      if (index == UINT32_MAX)
+        return -1;
+      if (!apply)
+        continue;
+      float *target = isItem ? items[index].m : frames[index].m;
+      memcpy(target, m, sizeof m);
+      if (isItem)
+        items[index].opacity = opacity;
+      else
+        frames[index].opacity = opacity;
+    }
+  }
+  return 0;
+}
+
 int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t stringCount, LDTXWebWidgetItem *items,
                                 size_t itemCapacity, LDTXWebWidgetGlyph *glyphs, size_t glyphCapacity,
                                 LDTXWebWidgetFrameEmbedding *frames, size_t frameCapacity) {
@@ -138,7 +189,11 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       it->fontFamily = string(&r, stringCount);
       it->fontSize = f32(&r);
       it->fontWeight = u16(&r);
-      it->italic = u8(&r) != 0;
+      uint8_t style = u8(&r);
+      if (style > 3)
+        return -1;
+      it->italic = style & 1;
+      it->typeset = (style >> 1) & 1;
       it->fill = string(&r, stringCount);
       it->source = string(&r, stringCount);
       uint32_t n = u32(&r);

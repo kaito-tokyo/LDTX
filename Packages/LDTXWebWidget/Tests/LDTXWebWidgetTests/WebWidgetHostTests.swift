@@ -96,6 +96,44 @@ private let emojiPage = """
   <div>A\u{1F44D}\u{1F3FD}\u{2764}\u{FE0F}\u{1F1EF}\u{1F1F5}\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}B</div>
   """
 
+/// Animations of transform, translate and opacity, with nested and rotated text, and a static
+/// paragraph.
+private let animatedPage = """
+  <!doctype html><meta charset="utf-8"><style>
+  @keyframes spin { to { transform: rotate(360deg) } }
+  @keyframes fade { from { opacity: 1 } to { opacity: 0.2 } }
+  @keyframes slide { from { translate: 0 0 } to { translate: 80px 13.3px } }
+  body { margin: 0; font: 18px Helvetica; }
+  #spin { position: absolute; left: 40px; top: 30px; width: 160px; padding: 7px;
+    background: #c33; animation: spin 3s linear infinite; }
+  #inner { transform: translateX(10%) scale(1.2); background: #36c; width: 50%; }
+  #fade { position: absolute; left: 300px; top: 40px; width: 100px; height: 40px;
+    background: #3c6; animation: fade 2s infinite alternate; }
+  #slide { position: absolute; left: 260px; top: 160px;
+    animation: slide 1.7s infinite alternate ease-in-out; }
+  </style>
+  <div id="spin">Spinning text that wraps <b>bold</b><div id="inner">inner</div></div>
+  <div id="fade">fading <span>span</span></div>
+  <div id="slide"><div style="width:30px;height:30px;background:#999"></div>slide</div>
+  <p id="p" style="position:absolute;top:260px;left:10px">static</p>
+  """
+
+@MainActor
+private func expectClose(
+  _ a: WebWidgetDisplayList, _ b: WebWidgetDisplayList,
+  sourceLocation: SourceLocation = #_sourceLocation
+) {
+  #expect(a.items.count == b.items.count, sourceLocation: sourceLocation)
+  for (x, y) in zip(a.items, b.items) {
+    let mx = [x.m.0, x.m.1, x.m.2, x.m.3, x.m.4, x.m.5, x.x, x.y, x.w, x.h]
+    let my = [y.m.0, y.m.1, y.m.2, y.m.3, y.m.4, y.m.5, y.x, y.y, y.w, y.h]
+    let close = zip(mx, my).allSatisfy { abs($0 - $1) < 1e-3 } && abs(x.opacity - y.opacity) < 1e-5
+    #expect(
+      close && x.kind == y.kind && a.string(x.source) == b.string(y.source),
+      sourceLocation: sourceLocation)
+  }
+}
+
 @MainActor
 private func boxes(_ list: WebWidgetDisplayList, fill: String) -> [LDTXWebWidgetItem] {
   list.items.filter {
@@ -212,7 +250,42 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
     let glyphs = list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)]
     #expect(glyphs.map(\.length) == [1, 4, 2, 4, 8, 1])
-    #expect(zip(glyphs, glyphs.dropFirst()).allSatisfy { $0.x < $1.x })
+    // A typeset line leaves glyph positions to LDTX; a measured one has them in order.
+    #expect(text.typeset != 0 || zip(glyphs, glyphs.dropFirst()).allSatisfy { $0.x < $1.x })
+  }
+
+  @Test func animatedFramesArriveAsDeltasAndMatchWholeCaptures() async throws {
+    let partial = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+    let whole = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+    whole.capturesWholeFrames = true
+    for host in [partial, whole] {
+      host.loadHTMLString(animatedPage, baseURL: URL(string: "https://widget.invalid/"))
+      try await host.waitUntilReady()
+    }
+    var moved = 0
+    var previous: WebWidgetDisplayList?
+    for frame in 0..<20 {
+      let time = Double(frame) * 77
+      let list = try await partial.renderFrame(at: time)
+      expectClose(list, try await whole.renderFrame(at: time))
+      if let previous, previous.items.map(\.m.4) != list.items.map(\.m.4) { moved += 1 }
+      previous = list
+    }
+    #expect(moved == 19)
+    #expect(partial.deltaCount == 19 && whole.deltaCount == 0)
+
+    // A DOM change is captured whole, and a list the host no longer holds is sent again whole.
+    for host in [partial, whole] {
+      _ = try await host.webView.evaluateJavaScript(
+        "document.getElementById('p').textContent = 'changed'")
+    }
+    #expect(lines(try await partial.renderFrame(at: 2000)).contains("changed"))
+    #expect(partial.deltaCount == 19)
+    partial.frameStates = [:]
+    expectClose(try await partial.renderFrame(at: 2100), try await whole.renderFrame(at: 2100))
+    #expect(partial.deltaCount == 19)
+    _ = try await partial.renderFrame(at: 2200)
+    #expect(partial.deltaCount == 20)
   }
 
   @Test func renderingBeforeLoadFails() async throws {

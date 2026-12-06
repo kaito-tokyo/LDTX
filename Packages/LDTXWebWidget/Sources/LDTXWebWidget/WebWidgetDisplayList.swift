@@ -113,6 +113,13 @@ struct WebWidgetFrameCapture {
     guard stringBytes <= limits.maximumStringTableByteCount else {
       throw WebWidgetError.captureTooLarge
     }
+    try self.init(
+      bytes: Self.bytes(payload: payload, byteLength: byteLength), strings: strings,
+      limits: limits, stringBytes: stringBytes)
+  }
+
+  /// The `byteLength` bytes packed into a capture.js payload's UTF-16 code units.
+  static func bytes(payload: String, byteLength: Int) throws -> ArraySlice<UInt8> {
     let units = payload.utf16.count
     guard byteLength >= 0, byteLength <= units * 2, byteLength + 1 >= units * 2 else {
       throw WebWidgetWireError.malformedPayload
@@ -123,8 +130,26 @@ struct WebWidgetFrameCapture {
         raw.baseAddress!.assumingMemoryBound(to: unichar.self),
         range: NSRange(location: 0, length: units))
     }
-    try self.init(
-      bytes: bytes[0..<byteLength], strings: strings, limits: limits, stringBytes: stringBytes)
+    return bytes[0..<byteLength]
+  }
+
+  /// Whether `bytes` is a delta rather than a whole list.
+  static func isDelta(_ bytes: ArraySlice<UInt8>) -> Bool {
+    bytes.withUnsafeBufferPointer { ldtx_web_widget_wire_is_delta($0.baseAddress, $0.count) != 0 }
+  }
+
+  /// Applies a delta made against this capture: new maps and opacity for some items and
+  /// frames. On malformed input nothing changes.
+  mutating func apply(delta bytes: ArraySlice<UInt8>) throws {
+    let status = bytes.withUnsafeBufferPointer { b in
+      list.items.withUnsafeMutableBufferPointer { i in
+        frames.withUnsafeMutableBufferPointer { f in
+          ldtx_web_widget_wire_apply_delta(
+            b.baseAddress, b.count, i.baseAddress, i.count, f.baseAddress, f.count)
+        }
+      }
+    }
+    guard status == 0 else { throw WebWidgetWireError.malformedPayload }
   }
 
   /// Decodes a wire payload. Header counts and the string table are checked against `limits`

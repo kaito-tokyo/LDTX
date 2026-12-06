@@ -5,7 +5,8 @@
 // Benchmark for Web Widget capture (README.md): loads each case of pages/bench.html in a
 // windowless WKWebView, runs the repository's capture.js in an isolated content world as
 // WebWidgetHost does, and times its stages with pages/bench.js. It also times the IPC round trip
-// of an empty call and of a whole capture, as WebWidgetHost makes it.
+// of an empty call, of a whole capture, and of a capture as WebWidgetHost makes it, which is a
+// delta when only transforms and opacity animate.
 //
 // Usage: main <repo-root> <out-dir> [case:n[:dirty] ...]
 
@@ -75,12 +76,12 @@ func run() async throws {
   let counts = ["elements", "visited", "transformed", "textNodes", "clusters", "items", "bytes"]
   let times = [
     "extractMs", "encodeMs", "styleMs", "orderStyleMs", "boxesMs", "overridesMs", "matrixStringMs",
-    "matrixTypedMs", "textMs",
-    "textWithoutRectsMs",
-    "textWholeNodeMs", "touchMs",
+    "matrixTypedMs", "sizeMs", "typedMapMs", "typedOriginMs", "typedTransformMs", "ownMatrixMs",
+    "textMs", "textWithoutRectsMs", "textWholeNodeMs", "touchMs",
   ]
   var report =
-    (["case"] + counts + times + ["ipcEmptyMs", "ipcCaptureMs"]).joined(separator: "\t") + "\n"
+    (["case"] + counts + times + ["ipcEmptyMs", "ipcWholeMs", "ipcCaptureMs"]).joined(
+      separator: "\t") + "\n"
 
   for spec in cases {
     let parts = spec.split(separator: ":").map(String.init)
@@ -127,23 +128,34 @@ func run() async throws {
         "return __ldtxBench({ dirty })", arguments: ["dirty": dirty], in: nil, contentWorld: world)
       as? [String: Any] ?? [:]
 
-    // IPC: the median round trip of an empty call and of a whole capture.
+    // IPC: the median round trip of an empty call, of a whole capture, and of a capture against
+    // the generation of the last one, as the host holds it.
     var empty: [Double] = []
     var whole: [Double] = []
+    var held: [Double] = []
+    var generation = ""
     for _ in 0..<15 {
       var start = ContinuousClock.now
       _ = try await webView.callAsyncJavaScript("return 0", in: nil, contentWorld: world)
       empty.append(milliseconds(ContinuousClock.now - start))
       start = ContinuousClock.now
-      _ = try await webView.callAsyncJavaScript(
-        "return window.__ldtxCapture()", in: nil, contentWorld: world)
+      var parts =
+        try await webView.callAsyncJavaScript(
+          "return window.__ldtxCapture('', true)", in: nil, contentWorld: world) as? [Any] ?? []
       whole.append(milliseconds(ContinuousClock.now - start))
+      generation = parts.count > 4 ? parts[4] as? String ?? "" : ""
+      start = ContinuousClock.now
+      parts =
+        try await webView.callAsyncJavaScript(
+          "return window.__ldtxCapture(held)", arguments: ["held": generation], in: nil,
+          contentWorld: world) as? [Any] ?? []
+      held.append(milliseconds(ContinuousClock.now - start))
     }
     let median = { (values: [Double]) in values.sorted()[values.count / 2] }
 
     let columns =
       [spec] + counts.map { "\(result[$0] ?? "-")" } + times.map { format(result[$0]) }
-      + [String(format: "%.3f", median(empty)), String(format: "%.3f", median(whole))]
+      + [median(empty), median(whole), median(held)].map { String(format: "%.3f", $0) }
     report += columns.joined(separator: "\t") + "\n"
     print(spec, format(result["extractMs"]), format(result["encodeMs"]))
   }

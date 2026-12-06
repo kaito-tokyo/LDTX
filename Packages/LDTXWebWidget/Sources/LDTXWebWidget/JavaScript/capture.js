@@ -46,11 +46,304 @@ const forEachIframe = (root, body) => {
 
 const hiddenFrame = { m: [1, 0, 0, 1, 0, 0], x: 0, y: 0, w: 0, h: 0, opacity: 0, visible: false };
 
-// Reads every element's layout with transforms taken off, so boxes and glyph positions are in
-// untransformed CSS pixels; each item carries the matrix accumulated from its own and its
-// ancestors' transforms. Transforms are taken off by a paused script animation of
-// transform: none on top of the element's effect stack, cancelled afterwards. Writing the style
-// instead would start CSS transitions, and transitions win over !important in the cascade.
+// Positions are read without taking transforms off. Every API that returns a position gives the
+// bounding box of the transformed geometry, so each element's untransformed layout position is
+// rebuilt from its bounding box, its size and the transforms that map it (see
+// docs/web-widget-display-list.md, H2 to H2g). Sizes come from computed styles, with padding
+// truncated to 1/64 px as layout does. Percentages in transform origins and translations resolve
+// against the border box snapped to device pixels, as WebKit builds a layer's transform.
+const identity = [1, 0, 0, 1, 0, 0];
+const truncate64 = v => Math.floor(v * 64) / 64;
+const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
+const length = (v, reference) => (v.endsWith('%') ? (parseFloat(v) / 100) * reference : px(v));
+const affine = d => [d.a, d.b, d.c, d.d, d.e, d.f];
+// `local` about the point (x, y): T(x, y) local T(-x, -y).
+const placed = (local, x, y) => multiply(multiply([1, 0, 0, 1, x, y], local), [1, 0, 0, 1, -x, -y]);
+const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+// A map without rotation or skew maps rects to rects, so any rect inverts exactly.
+const axisAligned = m => Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9;
+
+const hasTransform = cs =>
+  cs.transform !== 'none' || cs.translate !== 'none' || cs.rotate !== 'none' || cs.scale !== 'none';
+// Transforms with depth cannot be undone from 2D bounding boxes; such elements are still measured
+// with their transforms taken off.
+const hasDepth = cs => {
+  if (cs.transform.startsWith('matrix3d')) return true;
+  if (cs.translate.split(' ').length > 2 || cs.scale.split(' ').length > 2) return true;
+  const rotate = cs.rotate.split(' ');
+  return rotate.length === 2 ? rotate[0] !== 'z' : rotate.length === 4 && (rotate[0] !== '0' || rotate[1] !== '0');
+};
+
+const originKeywords = { left: '0%', center: '50%', right: '100%', top: '0%', bottom: '100%' };
+// The `transform` property from Typed OM as a matrix, with percentages in translations resolved
+// against the W × H reference box. Null where Typed OM gives no transform value.
+const transformMatrix = (value, W, H) => {
+  if (!(value instanceof CSSTransformValue)) return null;
+  try {
+    return value.toMatrix();
+  } catch {
+    // toMatrix() throws for percentages; only then are the parts resolved one by one.
+  }
+  const resolve = (v, size) => {
+    if (!(v instanceof CSSUnitValue)) throw new TypeError('unresolved length');
+    return v.unit === 'percent' ? (v.value / 100) * size : v.to('px').value;
+  };
+  const m = new DOMMatrix();
+  for (const part of value) {
+    if (part instanceof CSSTranslate) m.translateSelf(resolve(part.x, W), resolve(part.y, H), resolve(part.z, 0));
+    else m.multiplySelf(part.toMatrix());
+  }
+  return m;
+};
+
+// The element's transform origin and `transform` property in its local space, where the border
+// box's top left is the origin and (W, H) its size snapped to device pixels.
+const originAndTransform = (el, cs, W, H) => {
+  let origin = null, transform = null;
+  try {
+    const map = el.computedStyleMap();
+    origin = String(map.get('transform-origin')).split(' ');
+    transform = transformMatrix(map.get('transform'), W, H);
+  } catch {
+    transform = null;
+  }
+  // Typed OM has no transform value for calc() mixing percentages and lengths; the computed
+  // matrix, resolved against the unsnapped box, is used instead.
+  if (!transform) transform = new DOMMatrix(cs.transform === 'none' ? undefined : cs.transform);
+  if (!origin || origin.length < 2) origin = cs.transformOrigin.split(' ');
+  const ox = length(originKeywords[origin[0]] ?? origin[0], W);
+  const oy = length(originKeywords[origin[1]] ?? origin[1], H);
+  return [ox, oy, transform];
+};
+
+// The element's own transform about its origin, in its local space: translate, rotate, scale,
+// then transform. A 2D transform is composed in script as an affine array, which costs fewer
+// calls into WebKit than DOMMatrix methods.
+const angleUnits = { deg: Math.PI / 180, rad: 1, grad: Math.PI / 200, turn: 2 * Math.PI };
+const ownAffine = (el, cs, w, h) => {
+  const W = snap(w), H = snap(h);
+  const [ox, oy, transform] = originAndTransform(el, cs, W, H);
+  let m = [1, 0, 0, 1, ox, oy];
+  if (cs.translate !== 'none') {
+    const [x, y = '0px'] = cs.translate.split(' ');
+    m = multiply(m, [1, 0, 0, 1, length(x, W), length(y, H)]);
+  }
+  if (cs.rotate !== 'none') {
+    // Without depth, the axis is z or (0, 0, ±1).
+    const r = cs.rotate.split(' ');
+    const angle = r[r.length - 1];
+    const sign = r.length === 4 ? Math.sign(parseFloat(r[2])) : 1;
+    const a = sign * parseFloat(angle) * (angleUnits[angle.match(/[a-z]+$/)?.[0]] ?? 0);
+    m = multiply(m, [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0]);
+  }
+  if (cs.scale !== 'none') {
+    const [sx, sy = sx] = cs.scale.split(' ').map(parseFloat);
+    m = multiply(m, [sx, 0, 0, sy, 0, 0]);
+  }
+  return multiply(multiply(m, affine(transform)), [1, 0, 0, 1, -ox, -oy]);
+};
+
+// The same for a transform with depth, as a DOMMatrix flattened by the caller.
+const ownMatrix = (el, cs, w, h) => {
+  const W = snap(w), H = snap(h);
+  const [ox, oy, transform] = originAndTransform(el, cs, W, H);
+  const m = new DOMMatrix().translateSelf(ox, oy);
+  if (cs.translate !== 'none') {
+    const [x, y = '0px', z = '0px'] = cs.translate.split(' ');
+    m.translateSelf(length(x, W), length(y, H), px(z));
+  }
+  if (cs.rotate !== 'none') {
+    const r = cs.rotate.split(' ');
+    const angle = r[r.length - 1];
+    const axis = r.length === 1 ? 'z' : r.length === 2 ? r[0] : null;
+    const rotation = axis ? `rotate${axis.toUpperCase()}(${angle})` : `rotate3d(${r.slice(0, 3).join(',')}, ${angle})`;
+    m.multiplySelf(new DOMMatrix(rotation));
+  }
+  if (cs.scale !== 'none') {
+    const [sx, sy = sx, sz = '1'] = cs.scale.split(' ');
+    m.scaleSelf(parseFloat(sx), parseFloat(sy), parseFloat(sz));
+  }
+  return m.multiplySelf(transform).translateSelf(-ox, -oy);
+};
+
+// The top left (x, y) of a w × h box whose corners, offset by `local` and mapped by `parent`,
+// have the bounding box `r`. Linear in (x, y) once the extreme corners are known.
+const boxPosition = (parent, local, w, h, r) => {
+  let minX = Infinity, minY = Infinity;
+  for (const [cx, cy] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+    const [lx, ly] = apply(local, cx, cy);
+    const [qx, qy] = apply(parent, lx, ly);
+    if (qx < minX) minX = qx;
+    if (qy < minY) minY = qy;
+  }
+  const rx = r.left - minX, ry = r.top - minY;
+  const det = parent[0] * parent[3] - parent[2] * parent[1];
+  return [(parent[3] * rx - parent[2] * ry) / det, (-parent[1] * rx + parent[0] * ry) / det];
+};
+
+// The untransformed rect whose image under `m` has the bounding box `r`. With rotation or skew
+// the size is solved from the box's extents, which needs `knownHeight` where the extents alone
+// are ill-conditioned (near 45°); without it, the result there is approximate.
+const invertRect = (m, r, knownHeight) => {
+  const [a, b, c, d, e, f] = m;
+  let w, h;
+  if (axisAligned(m)) {
+    w = r.width / Math.abs(a);
+    h = r.height / Math.abs(d);
+  } else if (knownHeight !== undefined) {
+    h = knownHeight;
+    w = Math.abs(a) >= Math.abs(b)
+      ? (r.width - Math.abs(c) * h) / Math.abs(a)
+      : (r.height - Math.abs(d) * h) / Math.abs(b);
+  } else {
+    const det = Math.abs(a) * Math.abs(d) - Math.abs(c) * Math.abs(b);
+    w = (Math.abs(d) * r.width - Math.abs(c) * r.height) / det;
+    h = (-Math.abs(b) * r.width + Math.abs(a) * r.height) / det;
+  }
+  const rx = r.left - e - Math.min(0, a) * w - Math.min(0, c) * h;
+  const ry = r.top - f - Math.min(0, b) * w - Math.min(0, d) * h;
+  const det = a * d - c * b;
+  return { x: (d * rx - c * ry) / det, y: (-b * rx + a * ry) / det, w, h };
+};
+
+// Under rotation or skew, a text rect's extents do not determine its height near 45°. A caret
+// is a zero-width rect of the text's height whose extents give that height at any angle. Returns
+// undefined for text without a visible character or a caret.
+const caretHeight = (node, m) => {
+  const start = node.data.search(/\S/);
+  if (start < 0) return undefined;
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, start);
+  const caret = range.getClientRects()[0];
+  return caret ? (caret.width + caret.height) / (Math.abs(m[2]) + Math.abs(m[3])) : undefined;
+};
+
+// Padding and borders on both sides, with padding truncated to 1/64 px as layout does.
+const horizontalInsets = cs =>
+  truncate64(px(cs.paddingLeft)) + truncate64(px(cs.paddingRight)) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
+const verticalInsets = cs =>
+  truncate64(px(cs.paddingTop)) + truncate64(px(cs.paddingBottom)) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+
+// The size of an element's border box from its computed style, or null for boxes without one
+// there (non-replaced inline boxes, SVG shapes).
+const borderBoxSize = cs => {
+  if (!cs.width.endsWith('px') || !cs.height.endsWith('px')) return null;
+  let w = px(cs.width), h = px(cs.height);
+  if (cs.boxSizing !== 'border-box') {
+    w += horizontalInsets(cs);
+    h += verticalInsets(cs);
+  }
+  return [w, h];
+};
+
+// Text is read a line at a time where LDTX lays out each line as WebKit does, so the capture
+// sends where lines are and leaves glyph positions to CoreText (see
+// docs/web-widget-display-list.md, H6). That holds for left-to-right text with collapsed white
+// space and without spacing, justification or font features that CoreText is not given.
+// 0: never; 1: any text; 2: text without CJK, where text-autospace adds space between CJK and
+// other scripts. WebKit's initial value is no-autospace, and it trims no CJK punctuation (H6b).
+const typesetStyle = cs =>
+  !((cs.letterSpacing === 'normal' || cs.letterSpacing === '0px') && cs.wordSpacing === '0px'
+  && !cs.textAlign.startsWith('justify') && cs.textAlignLast !== 'justify'
+  && cs.fontFeatureSettings === 'normal' && cs.fontVariationSettings === 'normal'
+  && cs.fontVariantLigatures === 'normal' && cs.fontVariantNumeric === 'normal'
+  && cs.fontVariantCaps === 'normal' && cs.fontVariantEastAsian === 'normal'
+  && cs.fontKerning !== 'none' && cs.textRendering !== 'optimizespeed'
+  && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb' && cs.textTransform === 'none'
+  && (cs.whiteSpaceCollapse ? cs.whiteSpaceCollapse === 'collapse' : /^(normal|nowrap)$/.test(cs.whiteSpace)))
+    ? 0 : (cs.textAutospace ?? 'no-autospace') === 'no-autospace' ? 1 : 2;
+// Right-to-left scripts never; CJK only where text-autospace adds no space.
+const typesetText = (text, style) => style !== 0
+  && !/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(text)
+  && (style === 1 || !/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(text));
+
+// The lines of text node `n` under map `g`: each line's extent from one rect list of the whole
+// node, the cluster each later line starts at by binary search over single-cluster rects, and
+// its top and height from that cluster's rect.
+// White space is collapsed as CSS does for `white-space: normal`: runs become one space, none
+// at a line's start or end, and a node's leading space only if WebKit gave it a rect.
+const typesetLines = (n, g, height) => {
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  const rows = [];
+  for (const fragment of range.getClientRects()) {
+    const q = invertRect(g, fragment, height);
+    const row = rows.find(r => Math.abs(r.y - q.y) <= 0.5);
+    if (row) {
+      const right = Math.max(row.x + row.w, q.x + q.w);
+      row.x = Math.min(row.x, q.x);
+      row.w = right - row.x;
+    } else rows.push(q);
+  }
+  if (!rows.length) return [];
+  rows.sort((a, b) => a.y - b.y);
+  const parts = [], starts = [];
+  let offset = 0;
+  for (const c of clusters(n.data)) {
+    const space = /^\s+$/.test(c);
+    if (!space) starts.push(parts.length);
+    parts.push({ c, offset, space });
+    offset += c.length;
+  }
+  // The rect of the k-th non-space cluster, read once.
+  const read = new Map();
+  const cluster = k => {
+    if (read.has(k)) return read.get(k);
+    const part = parts[starts[k]];
+    range.setStart(n, part.offset);
+    range.setEnd(n, part.offset + part.c.length);
+    const rect = range.getClientRects()[0];
+    const q = rect ? invertRect(g, rect, height) : null;
+    read.set(k, q);
+    return q;
+  };
+  const top = k => cluster(k)?.y ?? -Infinity;
+  // The first non-space cluster of each row, by binary search over non-space clusters.
+  const firsts = [0];
+  for (let row = 1; row < rows.length; row++) {
+    let low = firsts[row - 1] + 1, high = starts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (top(mid) >= rows[row].y - 0.5) high = mid;
+      else low = mid + 1;
+    }
+    firsts.push(low);
+  }
+  const lines = [];
+  for (let row = 0; row < rows.length; row++) {
+    const from = starts[firsts[row]], to = row + 1 < rows.length ? starts[firsts[row + 1]] : parts.length;
+    if (from === undefined) break;
+    const glyphs = [];
+    // A node's leading space, on the first row, stays only if it was not collapsed into the
+    // previous node's.
+    if (row === 0 && from > 0) {
+      range.setStart(n, 0);
+      range.setEnd(n, parts[from].offset);
+      const rect = range.getClientRects()[0];
+      if (rect && rect.width + rect.height > 0 && rect.width > 0.01) glyphs.push({ c: ' ', x: rows[0].x });
+    }
+    for (let k = from; k < to; k++) {
+      const part = parts[k];
+      if (!part.space) glyphs.push({ c: part.c, x: rows[row].x });
+      else if (k + 1 < to && !parts[k + 1].space) glyphs.push({ c: ' ', x: rows[row].x });
+    }
+    // The row's rect spans every font of its runs; the line's top and height are those of its
+    // first cluster, as WebKit places the baseline by the first run's font. The line starts at
+    // that cluster too unless it keeps a leading space.
+    const first = cluster(firsts[row]) ?? rows[row];
+    const x = glyphs[0]?.c === ' ' ? rows[row].x : first.x;
+    for (const glyph of glyphs) glyph.x = x;
+    lines.push({ x, y: first.y, w: rows[row].x + rows[row].w - x, h: first.h, glyphs });
+  }
+  return lines;
+};
+
+// Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
+// `g` is the part of it that WebKit applies while the capture reads positions: it leaves out the
+// transforms with depth, which are taken off by a paused script animation on top of the
+// element's effect stack, cancelled afterwards. Writing the style instead would start CSS
+// transitions, and transitions win over !important in the cascade.
 // The walk does not enter an element with display: none, so nothing in it is styled or measured,
 // but iframes in it are listed as hidden frames, in document order, so their pages keep time.
 const extract = () => {
@@ -64,18 +357,24 @@ const extract = () => {
       el = skipSubtree(walker);
       continue;
     }
-    before.set(el, { transform: cs.transform, origin: cs.transformOrigin, opacity: parseFloat(cs.opacity) });
+    const transformed = hasTransform(cs);
+    before.set(el, { transformed, depth: transformed && hasDepth(cs), opacity: parseFloat(cs.opacity) });
     el = walker.nextNode();
   }
   const overrides = [];
   for (const [el, b] of before) {
-    if (!b || b.transform === 'none') continue;
-    const a = el.animate([{ transform: 'none' }, { transform: 'none' }], { duration: 1, fill: 'both' });
+    if (!b || !b.depth) continue;
+    const none = { transform: 'none', translate: 'none', rotate: 'none', scale: 'none' };
+    const a = el.animate([none, none], { duration: 1, fill: 'both' });
     a.pause();
     a.currentTime = 0;
     overrides.push(a);
   }
-  const items = [], frames = [], state = new Map();
+  // Each element visited gets a record for partial frames (see partialFrame): its parent's
+  // record, its own transform placed at its position (null without one), its geometry, its own
+  // opacity, and where its items start. An element's items are contiguous and in DOM order.
+  const items = [], frames = [], state = new Map(), records = [];
+  let depth = false;
   try {
     for (const [el, b] of before) {
       if (!b) {
@@ -83,40 +382,87 @@ const extract = () => {
         continue;
       }
       const parent = el.parentElement ? state.get(el.parentElement) : null;
+      const pm = parent ? parent.m : identity, pg = parent ? parent.g : identity;
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      let m = parent ? parent.m : [1, 0, 0, 1, 0, 0];
-      if (b.transform !== 'none') {
-        const d = new DOMMatrix(b.transform);
-        const [ox, oy] = b.origin.split(' ').map(px);
-        const ax = r.x + ox, ay = r.y + oy;
-        m = multiply(m, multiply([1, 0, 0, 1, ax, ay], multiply([d.a, d.b, d.c, d.d, d.e, d.f], [1, 0, 0, 1, -ax, -ay])));
+      // Under a map without rotation or skew, an untransformed element's bounding box inverts
+      // exactly, so its size is not read from its style.
+      const size = b.transformed || !axisAligned(pg) ? borderBoxSize(cs) : null;
+      let x, y, w, h, m = pm, g = pg, local = null;
+      if (b.depth) depth = true;
+      if (size) {
+        [w, h] = size;
+        const own = !b.transformed ? identity : b.depth ? affine(ownMatrix(el, cs, w, h)) : ownAffine(el, cs, w, h);
+        [x, y] = boxPosition(pg, b.depth ? identity : own, w, h, r);
+        if (b.transformed) {
+          local = placed(own, x, y);
+          m = multiply(pm, local);
+          if (!b.depth) g = multiply(pg, placed(own, x, y));
+        }
+      } else if (axisAligned(pg)) {
+        ({ x, y, w, h } = invertRect(pg, r));
+      } else {
+        // An inline box broken over lines has one rect per line. Each is inverted with the
+        // height of the element's text plus its vertical padding and borders, and the item
+        // covers them all, as it does without transforms.
+        let height;
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = text.nextNode(); n && height === undefined; n = text.nextNode()) height = caretHeight(n, pg);
+        if (height !== undefined) {
+          height += verticalInsets(cs);
+        }
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (const fragment of el.getClientRects()) {
+          const q = invertRect(pg, fragment, height);
+          left = Math.min(left, q.x);
+          top = Math.min(top, q.y);
+          right = Math.max(right, q.x + q.w);
+          bottom = Math.max(bottom, q.y + q.h);
+        }
+        [x, y, w, h] = left <= right ? [left, top, right - left, bottom - top] : [r.x, r.y, 0, 0];
       }
+      [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
-      state.set(el, { m, opacity });
-      const insetLeft = px(cs.borderLeftWidth) + px(cs.paddingLeft);
-      const insetTop = px(cs.borderTopWidth) + px(cs.paddingTop);
-      const contentWidth = el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight);
-      const contentHeight = el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom);
+      const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
+        m, opacity, itemStart: items.length, itemEnd: 0, frame: -1 };
+      records.push(record);
+      state.set(el, { m, g, opacity, record });
+      const paddingLeft = truncate64(px(cs.paddingLeft)), paddingTop = truncate64(px(cs.paddingTop));
+      const insetLeft = px(cs.borderLeftWidth) + paddingLeft;
+      const insetTop = px(cs.borderTopWidth) + paddingTop;
+      const contentWidth = w - insetLeft - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight));
+      const contentHeight = h - insetTop - px(cs.borderBottomWidth) - truncate64(px(cs.paddingBottom));
       if (el.localName === 'iframe') {
-        frames.push({ m, x: r.x + insetLeft, y: r.y + insetTop, w: contentWidth, h: contentHeight, opacity,
+        record.frame = frames.length;
+        frames.push({ m, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight, opacity,
           visible: cs.visibility === 'visible' });
       }
       if (cs.visibility !== 'visible') continue;
-      const base = { m, x: r.x, y: r.y, w: r.width, h: r.height, opacity };
-      const root = el === document.documentElement || el === document.body;
-      if (!root && r.width > 0 && r.height > 0) {
+      const base = { m, x, y, w, h, opacity };
+      const isRoot = el === document.documentElement || el === document.body;
+      if (!isRoot && w > 0 && h > 0) {
         items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
           borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
       }
       if (el.localName === 'img' && el.complete) {
-        items.push({ ...base, kind: 1, x: r.x + insetLeft, y: r.y + insetTop, w: contentWidth, h: contentHeight,
+        items.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,
           source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
         italic: cs.fontStyle !== 'normal' };
+      const aligned = axisAligned(g);
+      // Read only for elements with text: most elements have none.
+      let typesettable;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
+        const height = aligned ? undefined : caretHeight(n, g);
+        typesettable ??= typesetStyle(cs);
+        if (typesetText(n.data, typesettable)) {
+          for (const line of typesetLines(n, g, height)) {
+            items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset: true });
+          }
+          continue;
+        }
         const range = document.createRange();
         let line = null, i = 0;
         for (const ch of clusters(n.data)) {
@@ -130,17 +476,17 @@ const extract = () => {
           if (space && !line) continue;
           const rects = range.getClientRects();
           if (!rects.length) continue;
-          const rc = rects[rects.length - 1];
+          const rc = invertRect(g, rects[rects.length - 1], height);
           if (space) {
-            if (rc.width > 0 && Math.abs(rc.top - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.left });
+            if (rc.w > 0.01 && Math.abs(rc.y - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.x });
             continue;
           }
-          if (!line || Math.abs(rc.top - line.y) > 0.5) {
-            line = { ...base, kind: 2, x: rc.left, y: rc.top, w: 0, h: rc.height, font, fill: cs.color, glyphs: [] };
+          if (!line || Math.abs(rc.y - line.y) > 0.5) {
+            line = { ...base, kind: 2, x: rc.x, y: rc.y, w: 0, h: rc.h, font, fill: cs.color, glyphs: [] };
             items.push(line);
           }
-          line.glyphs.push({ c: ch, x: rc.left });
-          line.w = rc.right - line.x;
+          line.glyphs.push({ c: ch, x: rc.x });
+          line.w = rc.x + rc.w - line.x;
         }
       }
     }
@@ -150,10 +496,142 @@ const extract = () => {
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
   const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
-  return { items, frames, canvasColor };
+  for (let i = 0; i < records.length; i++) records[i].itemEnd = i + 1 < records.length ? records[i + 1].itemStart : items.length;
+  return { items, frames, canvasColor, records, depth };
 };
 
-const MAGIC = 0x3157574c, VERSION = 1, NO_STRING = 0xffffffff;
+// Partial frames (docs/web-widget-display-list.md, H7b): when nothing changed since the last
+// capture but animations of transform and opacity, layout is unchanged, so the last list is
+// updated by recomposing maps and opacity from the animated elements' own transforms. Changes
+// are seen through a MutationObserver, scroll, resize and load events, and the page's
+// animations. CSSOM writes are not seen, so every `fullCaptureInterval`-th capture is full.
+const fullCaptureInterval = 60;
+const layoutFreeProperties = new Set(['transform', 'translate', 'rotate', 'scale', 'opacity']);
+const timingKeys = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+const layoutFreeCache = new WeakMap();
+const isLayoutFree = a => {
+  let free = layoutFreeCache.get(a);
+  if (free !== undefined) return free;
+  free = false;
+  const effect = a.effect;
+  if (effect && effect.target && !effect.pseudoElement) {
+    if (typeof CSSTransition !== 'undefined' && a instanceof CSSTransition) {
+      free = layoutFreeProperties.has(a.transitionProperty);
+    } else if (typeof effect.getKeyframes === 'function') {
+      free = true;
+      for (const k of effect.getKeyframes()) {
+        for (const p in k) if (!timingKeys.has(p) && !layoutFreeProperties.has(p)) free = false;
+      }
+    }
+  }
+  layoutFreeCache.set(a, free);
+  return free;
+};
+let changed = true;
+const changeObserver = new MutationObserver(() => { changed = true; });
+changeObserver.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+const markChanged = () => { changed = true; };
+for (const type of ['scroll', 'resize']) window.addEventListener(type, markChanged, true);
+for (const type of ['load', 'error']) document.addEventListener(type, markChanged, true);
+document.fonts.addEventListener('loadingdone', markChanged);
+// The last list, the animations in effect when it was made with their targets, and the
+// captures since the last full one.
+let last = null, lastAnimations = new Map(), sinceFull = 0;
+
+// The records of elements whose animations changed since the last list, or null if this frame
+// needs a full capture.
+const animatedRecords = () => {
+  if (changeObserver.takeRecords().length) changed = true;
+  if (changed || !last || last.depth || sinceFull + 1 >= fullCaptureInterval) return null;
+  const byElement = last.byElement ??= new Map(last.records.map(r => [r.el, r]));
+  const animations = new Map(), targets = new Set();
+  for (const a of document.getAnimations()) {
+    if (a.playState === 'idle') continue;
+    const target = a.effect && a.effect.target;
+    animations.set(a, target);
+    if (!isLayoutFree(a)) {
+      // A layout animation that is new or still running changes layout; a paused or filled one
+      // that was there before does not.
+      if (a.playState === 'running' || !lastAnimations.has(a)) return null;
+      continue;
+    }
+    const r = byElement.get(target);
+    if (r) targets.add(r);
+  }
+  for (const [a, target] of lastAnimations) {
+    if (animations.has(a)) continue;
+    // An animation that ended or was cancelled leaves its element at its base style.
+    if (!isLayoutFree(a)) return null;
+    const r = byElement.get(target);
+    if (r) targets.add(r);
+  }
+  lastAnimations = animations;
+  return targets;
+};
+
+// Updates `last` for animated records and returns the indices of the items and frames that
+// changed, or null if an animated element now has a transform with depth.
+const partialFrame = targets => {
+  const styles = [];
+  for (const r of targets) {
+    const cs = getComputedStyle(r.el);
+    if (hasDepth(cs)) return null;
+    styles.push([r, cs]);
+  }
+  const dirty = new Set();
+  for (const [r, cs] of styles) {
+    r.local = hasTransform(cs) ? placed(ownAffine(r.el, cs, r.w, r.h), r.x, r.y) : null;
+    r.ownOpacity = parseFloat(cs.opacity);
+    dirty.add(r);
+  }
+  const { items, frames, records } = last;
+  const changedItems = [], changedFrames = [];
+  for (const r of records) {
+    const p = r.parent;
+    if (!dirty.has(r) && !(p && dirty.has(p))) continue;
+    dirty.add(r);
+    r.m = r.local ? multiply(p ? p.m : identity, r.local) : p ? p.m : identity;
+    r.opacity = (p ? p.opacity : 1) * r.ownOpacity;
+    for (let i = r.itemStart; i < r.itemEnd; i++) {
+      items[i].m = r.m;
+      items[i].opacity = r.opacity;
+      changedItems.push(i);
+    }
+    if (r.frame >= 0) {
+      frames[r.frame] = { ...frames[r.frame], m: r.m, opacity: r.opacity };
+      changedFrames.push(r.frame);
+    }
+  }
+  return { changedItems, changedFrames };
+};
+
+// The current list, and what changed since the last one if only maps and opacity did. `whole`
+// skips partial frames.
+const captureList = whole => {
+  const targets = whole ? null : animatedRecords();
+  const delta = targets && partialFrame(targets);
+  if (delta) {
+    sinceFull++;
+    return { list: last, delta };
+  }
+  changed = false;
+  changeObserver.takeRecords();
+  last = extract();
+  lastAnimations = new Map();
+  for (const a of document.getAnimations()) if (a.playState !== 'idle') lastAnimations.set(a, a.effect && a.effect.target);
+  sinceFull = 0;
+  return { list: last, delta: null };
+};
+
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 2, NO_STRING = 0xffffffff;
+// The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
+// callAsyncJavaScript returns. An odd length is padded with one zero byte.
+const packBytes = (buffer, length) => {
+  const units = new Uint16Array(buffer, 0, (length + 1) >> 1);
+  let payload = '';
+  for (let i = 0; i < units.length; i += 8192) payload += String.fromCharCode.apply(null, units.subarray(i, i + 8192));
+  return payload;
+};
 const encode = list => {
   const strings = [], index = new Map();
   const string = s => {
@@ -184,20 +662,38 @@ const encode = list => {
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8(it.font.italic ? 1 : 0); u32(string(it.fill));
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;
       u32(string(text)); u32(it.glyphs.length);
       for (const g of it.glyphs) { f32(g.x); u8(g.c.length); }
     }
   }
-  // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
-  // callAsyncJavaScript returns. An odd length is padded with one zero byte.
-  const units = new Uint16Array(buffer, 0, (o + 1) >> 1);
-  let payload = '';
-  for (let i = 0; i < units.length; i += 8192) payload += String.fromCharCode.apply(null, units.subarray(i, i + 8192));
-  return [payload, o, strings];
+  return [packBytes(buffer, o), o, strings];
 };
+
+// A delta against the last list (LDTXWebWidgetWire.h): new maps and opacity of changed items
+// and frames.
+const encodeDelta = (list, { changedItems, changedFrames }) => {
+  const length = 24 + (changedItems.length + changedFrames.length) * 32;
+  const buffer = new ArrayBuffer(length), view = new DataView(buffer);
+  let o = 0;
+  const f32 = v => { view.setFloat32(o, finite(v), true); o += 4; };
+  const u32 = v => { view.setUint32(o, v, true); o += 4; };
+  u32(DELTA_MAGIC); u32(VERSION); u32(list.items.length); u32(list.frames.length);
+  u32(changedItems.length); u32(changedFrames.length);
+  const entry = (i, e) => { u32(i); for (let k = 0; k < 6; k++) f32(e.m[k]); f32(e.opacity); };
+  for (const i of changedItems) entry(i, list.items[i]);
+  for (const i of changedFrames) entry(i, list.frames[i]);
+  return [packBytes(buffer, o), o, []];
+};
+
+// Each capture is named by a generation unique to this world. The host passes the generation of
+// the list it holds for this frame, and a delta is sent only against the list this world sent
+// last, so a capture the host discarded is followed by a full one.
+// crypto.randomUUID needs a secure context, which a widget page served over http is not.
+const session = Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(36)).join('');
+let generation = 0, sentGeneration = '';
 
 // One JS handle per iframe element in document order, null when it has no window.
 const frameHandles = () => {
@@ -211,13 +707,17 @@ const frameHandles = () => {
 // Returns the frame handles alone, for ticking child frames without capturing them.
 Object.defineProperty(window, '__ldtxFrames', { configurable: false, writable: false, value: frameHandles });
 
-// Returns [payload, byteLength, strings, frameHandles]. frameHandles is empty without iframes.
+// Returns [payload, byteLength, strings, frameHandles, generation, base]. The payload is a whole
+// list when `base` is empty and a delta against generation `base` otherwise. frameHandles is
+// empty without iframes. `whole` makes a full capture, for tests.
 Object.defineProperty(window, '__ldtxCapture', {
   configurable: false, writable: false,
-  value: () => {
-    const list = extract();
-    const result = encode(list);
-    result.push(list.frames.length ? frameHandles() : []);
+  value: (held, whole) => {
+    const { list, delta } = captureList(whole);
+    const base = delta && held === sentGeneration ? sentGeneration : '';
+    const result = base ? encodeDelta(list, delta) : encode(list);
+    sentGeneration = `${session}:${++generation}`;
+    result.push(list.frames.length ? frameHandles() : [], sentGeneration, base);
     return result;
   },
 });

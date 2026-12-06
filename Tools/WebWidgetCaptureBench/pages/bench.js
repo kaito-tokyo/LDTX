@@ -127,6 +127,29 @@ const __ldtxBench = ({ budget = 200, dirty = false } = {}) => {
     touch();
     for (const el of transformed) el.computedStyleMap().get('transform').toMatrix();
   }) - result.touchMs;
+  // The steps extract() takes per transformed element to rebuild its position, each repeated
+  // on its own: reading its size, creating its Typed OM map, reading its transform origin and
+  // transform there, and the whole own matrix with the individual transform properties.
+  result.sizeMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) borderBoxSize(getComputedStyle(el));
+  }) - result.touchMs;
+  result.typedMapMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) el.computedStyleMap();
+  }) - result.touchMs;
+  result.typedOriginMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) String(el.computedStyleMap().get('transform-origin'));
+  }) - result.touchMs;
+  result.typedTransformMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) el.computedStyleMap().get('transform');
+  }) - result.touchMs;
+  result.ownMatrixMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) ownAffine(el, getComputedStyle(el), 20, 20);
+  }) - result.touchMs;
   result.textMs = benchTime(budget, () => {
     const range = document.createRange();
     for (const n of textNodes) {
