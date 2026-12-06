@@ -297,8 +297,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       }
       return all
     }
-    // One rasterizer keeps its glyph rasters across phases; the other draws every glyph.
-    let cached = WebWidgetTextRasterizer(device: device)
+    // One rasterizer keeps its glyph rasters across phases; the other draws every glyph. Both
+    // draw line textures, which are compared here.
+    let cached = WebWidgetTextRasterizer(device: device, usesAtlas: false)
     let fonts:
       [(
         family: UInt32, size: Float, weight: UInt16, italic: UInt8, fill: UInt32,
@@ -343,6 +344,102 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(try #require(cached.glyphRasters).count < 200)
   }
 
+  @Test("LUB-1072: Web Widget lines drawn from the glyph atlas match lines drawn from textures")
+  func glyphAtlasMatchesLineTextures() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let strings = [
+      "rgb(0, 0, 0)", "rgb(255, 255, 255)", "rgba(220, 20, 60, 0.6)", "system-ui",
+      "\"Hiragino Sans\"", "Chalkduster", "Times", "Illuminate 123 文字", "東京都の天気は晴れ",
+      "AVAWAY ffi fl Tj", "Hi 😀 ok", "rgb(40, 90, 200)",
+    ]
+    func canvas(_ renderer: MetalWebWidgetRenderer) throws -> [UInt8] {
+      let canvas = try #require(renderer.canvas)
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .rgba8Unorm, width: canvas.width, height: canvas.height, mipmapped: false)
+      descriptor.storageMode = .shared
+      let shared = try #require(device.makeTexture(descriptor: descriptor))
+      let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+      let blit = try #require(commands.makeBlitCommandEncoder())
+      blit.copy(from: canvas, to: shared)
+      blit.endEncoding()
+      commands.commit()
+      commands.waitUntilCompleted()
+      var pixels = [UInt8](repeating: 0, count: canvas.width * canvas.height * 4)
+      shared.getBytes(
+        &pixels, bytesPerRow: canvas.width * 4,
+        from: MTLRegionMake2D(0, 0, canvas.width, canvas.height), mipmapLevel: 0)
+      return pixels
+    }
+    // Family, size, weight, italic, fill, text, opacity. Synthetic bold overlaps four
+    // impressions of every glyph; the emoji line keeps its texture.
+    let lines: [(UInt32, Float, UInt16, UInt8, UInt32, UInt32, Float)] = [
+      (3, 18, 400, 0, 0, 7, 1), (4, 24, 400, 1, 2, 8, 1), (5, 18, 700, 0, 1, 9, 1),
+      (5, 32, 700, 1, 2, 9, 0.5), (6, 12, 400, 0, 1, 10, 1),
+    ]
+    for scale in [1, 2] as [Float] {
+      let atlas = try MetalWebWidgetRenderer(device: device)
+      let textures = try MetalWebWidgetRenderer(device: device, usesGlyphAtlas: false)
+      for frame in 0..<4 {
+        var glyphs: [LDTXWebWidgetGlyph] = []
+        var items = [Self.box(0, 0, 320, 240, fill: 11)]
+        for (index, line) in lines.enumerated() {
+          let units = strings[Int(line.5)].utf16.count
+          var item = LDTXWebWidgetItem()
+          item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+          // Offsets on the 1/64 target pixel grid, where a line texture lands on whole pixels.
+          item.m = (
+            1, 0, 0, 1, Float((frame * 23 + index * 7) % 64) / 64 / scale + Float(frame),
+            Float((frame * 11 + index * 5) % 64) / 64 / scale
+          )
+          item.x = 4
+          item.y = Float(index) * 44 + 2
+          // Wider than every line, which a line texture would clip and the atlas would not.
+          item.w = 600
+          item.h = line.1 * 1.3
+          item.opacity = line.6
+          item.fontSize = line.1
+          item.fontWeight = line.2
+          item.italic = line.3
+          item.typeset = 1
+          item.fill = line.4
+          item.fontFamily = line.0
+          item.source = line.5
+          item.border = LDTX_WEB_WIDGET_NO_STRING
+          if index == 0 {
+            item.hasClip = 1
+            item.clip = (10, 0, 80, 240)
+          }
+          item.glyphStart = UInt32(glyphs.count)
+          item.glyphCount = UInt32(units)
+          for _ in 0..<units {
+            var glyph = LDTXWebWidgetGlyph()
+            glyph.length = 1
+            glyphs.append(glyph)
+          }
+          items.append(item)
+          if index == 2 {
+            // An overlapping line in the same font.
+            item.m.4 += 3 + 21 / 64 / scale
+            item.m.5 += 4 + 7 / 64 / scale
+            items.append(item)
+          }
+        }
+        let list = WebWidgetDisplayList(items: items, glyphs: glyphs, strings: strings)
+        _ = try atlas.render(list, width: 320, height: 240, scale: scale)
+        _ = try textures.render(list, width: 320, height: 240, scale: scale)
+        let drawn = try canvas(atlas)
+        let expected = try canvas(textures)
+        let differing = drawn.indices.filter { drawn[$0] != expected[$0] }
+        let width = Int(320 * scale)
+        #expect(
+          differing.isEmpty,
+          "scale \(scale) frame \(frame): \(differing.count) bytes differ, first at x \(differing.first.map { $0 / 4 % width } ?? 0) y \(differing.first.map { $0 / 4 / width } ?? 0) channel \(differing.first.map { $0 % 4 } ?? 0): \(differing.first.map { drawn[$0] } ?? 0) from the atlas, \(differing.first.map { expected[$0] } ?? 0) from textures"
+        )
+      }
+      #expect(try #require(atlas.text.atlas).count > 0)
+    }
+  }
+
   @Test("LUB-1072: Web Widget text cache evicts the least recently used line")
   func textCacheEvictsLeastRecentlyUsed() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
@@ -364,12 +461,12 @@ struct WebWidgetRendererIntegrationTestSuite {
       return item
     }
     let list = WebWidgetDisplayList(items: [], strings: strings)
-    let probe = WebWidgetTextRasterizer(device: device)
+    let probe = WebWidgetTextRasterizer(device: device, usesAtlas: false)
     _ = probe.line(for: line(2), in: list, targetScale: 1)
     let lineBytes = probe.cachedByteCount
     #expect(lineBytes > 0)
     // Room for three of the four lines, which rasterize to the same size.
-    let text = WebWidgetTextRasterizer(device: device, byteLimit: lineBytes * 3)
+    let text = WebWidgetTextRasterizer(device: device, byteLimit: lineBytes * 3, usesAtlas: false)
     func texture(_ source: UInt32) throws -> MTLTexture {
       let line = try #require(text.line(for: line(source), in: list, targetScale: 1))
       return try #require(line.coverage ?? line.color)
@@ -394,7 +491,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     for (family, weight, fill) in [(6, 700, 8), (5, 400, 9), (6, 700, 10)]
       as [(UInt32, UInt16, UInt32)]
     {
-      let renderer = try MetalWebWidgetRenderer(device: device)
+      let renderer = try MetalWebWidgetRenderer(device: device, usesGlyphAtlas: false)
       var text = LDTXWebWidgetItem()
       text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
       text.m = Self.identity

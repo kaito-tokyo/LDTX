@@ -21,9 +21,11 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 /// Draws a captured display list with Metal and converts it to the overlay boundary.
 ///
 /// Items are drawn in paint order into a premultiplied RGBA8 canvas of the viewport size times
-/// the raster scale: boxes as rounded-rectangle distance fields, text as cached CoreText line
-/// textures composited as Core Graphics composites text over the page, images as cached decoded textures under a rounded mask. An image that has not loaded
-/// yet is skipped; its fetch never holds up the frame. A final pass splits the canvas into straight RGB565
+/// the raster scale: boxes as rounded-rectangle distance fields, text composited as Core
+/// Graphics composites text over the page, images as cached decoded textures under a rounded
+/// mask. A line drawn pixel for pixel is drawn glyph by glyph from the glyph atlas, one instanced
+/// draw per line; other lines, and lines with color glyphs, are cached CoreText line textures.
+/// An image that has not loaded yet is skipped; its fetch never holds up the frame. A final pass splits the canvas into straight RGB565
 /// color and R8 alpha. Output textures rotate through a pool of three, and one is reused only once
 /// nothing else references it. Confined to one serial queue.
 // @unchecked Sendable: Only `WebWidgetRenderWorker` uses a renderer, and only on its serial queue.
@@ -43,6 +45,12 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     var item: UInt32
   }
 
+  private struct Glyph {
+    var rect: SIMD4<Float>
+    var texels: SIMD4<Float>
+    var item: UInt32
+  }
+
   static let outputPoolSize = 3
 
   private let device: MTLDevice
@@ -50,6 +58,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let boxPipeline: MTLRenderPipelineState
   private let texturePipeline: MTLRenderPipelineState
   private let textPipeline: MTLRenderPipelineState
+  private let glyphPipeline: MTLRenderPipelineState
   private let imagePipeline: MTLRenderPipelineState
   private let colorAlphaPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
@@ -60,13 +69,16 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private var colorCache: [String: WebWidgetColor] = [:]
   private var unsupportedColorLogged = false
 
-  init(device: MTLDevice, imageLimits: WebWidgetImageCache.Limits = .init()) throws {
+  init(
+    device: MTLDevice, imageLimits: WebWidgetImageCache.Limits = .init(),
+    usesGlyphAtlas: Bool = true
+  ) throws {
     guard let commandQueue = device.makeCommandQueue() else {
       throw MetalWebWidgetRendererError.commandQueueCreationFailed
     }
     self.device = device
     self.commandQueue = commandQueue
-    text = WebWidgetTextRasterizer(device: device)
+    text = WebWidgetTextRasterizer(device: device, usesAtlas: usesGlyphAtlas)
     images = WebWidgetImageCache(device: device, limits: imageLimits)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String) throws -> MTLFunction {
@@ -101,6 +113,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text.fragmentFunction = try function("webWidgetTextFragment")
     text.colorAttachments[0].pixelFormat = .rgba8Unorm
     textPipeline = try device.makeRenderPipelineState(descriptor: text)
+    text.vertexFunction = try function("webWidgetGlyphVertex")
+    text.fragmentFunction = try function("webWidgetGlyphFragment")
+    glyphPipeline = try device.makeRenderPipelineState(descriptor: text)
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
     split.fragmentFunction = try function("webWidgetColorAlphaFragment")
@@ -237,6 +252,30 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       case UInt8(LDTXWebWidgetItemKindText.rawValue):
         flushBoxes(upTo: index)
         guard let line = text.line(for: item, in: list, targetScale: scale) else { continue }
+        if let atlas = line.atlas, !line.glyphs.isEmpty {
+          let glyphs = line.glyphs.map {
+            Glyph(rect: $0.rect, texels: $0.texels, item: UInt32(index))
+          }
+          let length = glyphs.count * MemoryLayout<Glyph>.stride
+          if length <= 4_096 {
+            glyphs.withUnsafeBytes {
+              encoder.setVertexBytes($0.baseAddress!, length: length, index: 2)
+            }
+          } else {
+            guard
+              let buffer = glyphs.withUnsafeBytes({
+                device.makeBuffer(
+                  bytes: $0.baseAddress!, length: length, options: .storageModeShared)
+              })
+            else { throw MetalWebWidgetRendererError.bufferCreationFailed }
+            encoder.setVertexBuffer(buffer, offset: 0, index: 2)
+          }
+          encoder.setRenderPipelineState(glyphPipeline)
+          encoder.setFragmentTexture(atlas, index: 0)
+          encoder.drawPrimitives(
+            type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: glyphs.count)
+          continue
+        }
         var quad = Quad(rect: line.rect, item: UInt32(index))
         encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
         encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
