@@ -109,9 +109,12 @@ and script errors private.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
-  character. Each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces that survive
-  white-space collapsing are captured too but not drawn, so a line's CoreText layout matches
-  WebKit's.
+  character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
+  emoji sequence with a skin tone modifier, a variation selector, a flag or a ZWJ stays one
+  cluster; a cluster longer than 255 UTF-16 code units, which one glyph length can't hold, is
+  split into code points. Each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces
+  that survive white-space collapsing are captured too but not drawn, so a line's CoreText
+  layout matches WebKit's.
 - `glyph.x` comes from a client rect, which floors a cluster's offset within its text box to a
   whole CSS pixel. When CoreText's layout of the whole line, with synthetic bold's wider advances,
   puts the cluster inside that pixel, the cluster is drawn at CoreText's fractional offset, as
@@ -123,8 +126,10 @@ and script errors private.
 - When an item's transform maps raster pixels one to one onto target pixels, its texture is
   placed on whole target pixels and the item's subpixel phase is drawn inside it, so Core
   Graphics quantizes each glyph and synthetic bold impression to the device pixels WebKit uses.
-  A pixel comparison with WebKit at 2x matched regular text exactly and bold text within 0.2% of
-  ink. Other transforms sample the texture.
+  Glyphs are drawn with `CTFontDrawGlyphs` and the line's x origin goes into the glyph positions,
+  as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
+  as emoji. A pixel comparison with WebKit at 2x matched regular text exactly, bold text within
+  0.2% of ink, and emoji lines in color exactly. Other transforms sample the texture.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over

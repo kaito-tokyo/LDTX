@@ -9,6 +9,18 @@
   if (window.__ldtxCapture) return;
   const px = v => parseFloat(v) || 0;
   const finite = v => (Number.isFinite(v) ? v : 0);
+  // Text is captured by grapheme cluster, so emoji sequences (modifiers, variation selectors,
+  // flags, ZWJ sequences) and combining marks are drawn as one cluster. A cluster longer than the
+  // wire format's 255 UTF-16 units is split into code points.
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  const clusters = text => {
+    const out = [];
+    for (const { segment } of graphemes.segment(text)) {
+      if (segment.length <= 255) out.push(segment);
+      else for (const ch of segment) out.push(ch);
+    }
+    return out;
+  };
   const multiply = (p, q) => [
     p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1],
     p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3],
@@ -76,14 +88,14 @@
           if (n.nodeType !== 3 || !n.data.trim()) continue;
           const range = document.createRange();
           let line = null, i = 0;
-          for (const ch of n.data) {
+          for (const ch of clusters(n.data)) {
             range.setStart(n, i);
             range.setEnd(n, i + ch.length);
             i += ch.length;
             // White space that survives collapsing is kept as a space, so the rasterizer lays out
             // the line with its advance; collapsed white space has no rect. A line never starts
             // with white space, and white space does not widen it.
-            const space = /\s/.test(ch);
+            const space = /^\s+$/.test(ch);
             if (space && !line) continue;
             const rects = range.getClientRects();
             if (!rects.length) continue;
