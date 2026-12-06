@@ -155,7 +155,10 @@ is installed, WebKit's standard family, Times, is used.
     impressions accumulated in one texture round toward less. LDTX keeps each impression's
     coverage in its own channel and composites them one at a time over the canvas pixel under
     the text, as Core Graphics does ([Web Widget](web-widget.md), Drawing in LDTX), so bold
-    lines in an opaque color match WebKit exactly over any page.
+    lines in an opaque color match WebKit exactly over any page. Translucent bold lines differed
+    by up to 4 / 255 only at alphas such as 0.7 and 0.3, whose 8-bit value is a half (178.5,
+    76.5): Core Graphics rounds it away from zero, and the shader had rounded it to even. With
+    the alpha rounded as Core Graphics rounds it, they match WebKit exactly too.
   - Emoji lines, compared in color over white, match WebKit exactly, including bold and italic
     `system-ui` and Chalkduster with Apple Color Emoji fallback, skin tone modifiers, a VS16
     heart and a flag. An earlier ink comparison that showed emoji lines carrying more ink than

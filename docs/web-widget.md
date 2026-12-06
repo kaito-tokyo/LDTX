@@ -138,13 +138,15 @@ and script errors private.
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
   black. The text fragment shader reads the canvas pixel under it (programmable blending) and
   applies each impression in 8-bit steps: floor((c a + d (255 - a)) / 255) for an opaque color c,
-  and for a translucent one the rounded premultiplied color, effective coverage and terms.
+  and for a translucent one the rounded premultiplied color, effective coverage and terms. The
+  color's alpha is rounded to 8 bits with halves away from zero, as Core Graphics rounds it, so
+  0.7 is 179.
   Synthetic bold impressions are applied one at a time, the one at d / 2 twice, so their overlaps
   round as WebKit's do. Color glyphs are blended as is, which rounds as Core Graphics draws
   images. A pixel comparison of the canvas with WebKit at 2x matched 67 lines exactly or within 1
   / 255 on a few pixels: black, colored and translucent text on white, black, gray and blue pages
-  from 12px to 48px, synthetic bold and oblique, fallbacks and emoji. Translucent synthetic bold
-  differs by up to 4 / 255 where impressions pile up.
+  from 12px to 48px, synthetic bold and oblique, fallbacks and emoji. Synthetic bold at alphas
+  from 0.1 to 0.9 matched exactly.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over

@@ -353,8 +353,8 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
       for (color, background) in [
         ((0, 0, 0, 255), (255, 255, 255)), ((255, 255, 255, 255), (0, 0, 0)),
         ((220, 20, 60, 255), (100, 100, 100)), ((255, 220, 0, 255), (20, 40, 120)),
-        ((220, 20, 60, 153), (20, 40, 120)),
-      ] as [((Int, Int, Int, Int), (Int, Int, Int))] where weight == 400 || color.3 == 255 {
+        ((220, 20, 60, 153), (20, 40, 120)), ((255, 220, 0, 179), (20, 40, 120)),
+      ] as [((Int, Int, Int, Int), (Int, Int, Int))] {
         let result = try Self.compositingMismatches(
           text, family: family, size: size, weight: weight, color: color,
           background: background)

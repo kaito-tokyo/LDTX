@@ -67,7 +67,7 @@ struct WebWidgetRendererIntegrationTestSuite {
   private static let strings = [
     "rgb(255, 0, 0)", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(255, 255, 255)", "Hello",
     "\"No Such Family\", Helvetica, sans-serif", "Chalkduster", "rgb(20, 40, 120)",
-    "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)",
+    "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)", "rgba(255, 220, 0, 0.7)",
   ]
   private static let red: UInt32 = 0
   private static let blue: UInt32 = 1
@@ -262,7 +262,10 @@ struct WebWidgetRendererIntegrationTestSuite {
   func textCompositesAsCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     // Bold Chalkduster is synthesized, so its coverage has three impressions; Helvetica is not.
-    for (family, weight, fill) in [(6, 700, 8), (5, 400, 9)] as [(UInt32, UInt16, UInt32)] {
+    // An alpha of 0.7 is 178.5 / 255, which Core Graphics rounds up.
+    for (family, weight, fill) in [(6, 700, 8), (5, 400, 9), (6, 700, 10)]
+      as [(UInt32, UInt16, UInt32)]
+    {
       let renderer = try MetalWebWidgetRenderer(device: device)
       var text = LDTXWebWidgetItem()
       text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
@@ -303,7 +306,8 @@ struct WebWidgetRendererIntegrationTestSuite {
       let source = [color.red, color.green, color.blue].map {
         Int(($0 / color.alpha * 255).rounded())
       }
-      let alpha = Int((color.alpha * 255).rounded())
+      let alpha = Int((color.alpha * 255).rounded(.toNearestOrAwayFromZero))
+      if fill == 10 { #expect(alpha == 179) }
       let originX = Int((line.rect.x * 2).rounded())
       let originY = Int((line.rect.y * 2).rounded())
       var expected = [UInt8](repeating: 0, count: 128 * 80 * 4)
