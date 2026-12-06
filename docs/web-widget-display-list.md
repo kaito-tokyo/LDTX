@@ -1262,6 +1262,57 @@ MATH table to find its descent; and about 2.2 µs to place its glyphs. The font,
 descent do not depend on the phase, so the layout could keep them too. Of a still frame, about
 0.9 ms does not depend on the items at all.
 
+### H17: a line's layout can keep its preparation and its last placement
+
+**Hypothesis.** H16 left a moving line with about 1.7 µs of line cache bookkeeping and about
+1 µs of preparation. Every phase of a line placed in the atlas was looked up in the line cache,
+missed, was inserted, and could evict another line, although a moving line's phase rarely comes
+back. Its preparation resolved the font, made a CGColor and copied the font's MATH table to
+find its descent, though none of these depends on the phase. If the layout keeps the font,
+the opaque fill and the descent, and the line last placed in the atlas with its phase, a still
+line is found with one lookup and a moving one skips the line cache.
+
+**Formal check.** The layout key is the line key without its phase. The font is resolved from
+the family, size, weight and style, the fill from the color, and the descent from the font, all
+of which the layout key fixes, so they are the values the preparation computed. A kept
+placement is used only at the phase it was placed at and only while its atlas texture is the
+current one, which is the check the line cache made for lines in the atlas. A line placed in
+the atlas is no longer inserted into the line cache, so the cache holds only line textures.
+Its bytes now bound only those, and placements are bounded by the layout table's 4096 entries.
+
+**Measurement.** The renderer, text, font and overlay suites of the module tests passed, the
+atlas comparison of H12 stayed byte for byte equal at target scales 1 and 2, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Whole frames swing by about 0.15 ms between runs, as most of a still frame is the fixed GPU work
+that H16 found, so the lines alone were also timed: every item's `line(for:)` over the same
+frames, median of 30 frames, H16 and H17 built and run back to back.
+
+| Lines | moving, H16 (ms) | moving, H17 (ms) | still, H16 (ms) | still, H17 (ms) |
+|---|---|---|---|---|
+| 100 | 0.46 | 0.29 | 0.06 | 0.04 |
+| 400 | 1.69 | 1.04 | 0.24 | 0.15 |
+| 1600 | 7.00 | 4.31 | 0.96 | 0.59 |
+
+Whole frames from the atlas, measured as in H12, H16 and H17 run back to back, three or four runs
+each:
+
+| Lines | moving, H16 (ms) | moving, H17 (ms) | still, H16 (ms) | still, H17 (ms) |
+|---|---|---|---|---|
+| 100 | 1.05 to 1.61 | 1.20 to 1.39 | 0.64 to 1.22 | 0.62 to 1.17 |
+| 400 | 3.2 to 3.7 | 2.5 to 2.7 | 1.32 to 1.67 | 1.17 to 1.56 |
+| 1600 | 10.9 to 11.4 | 7.6 to 9.9 | 4.3 | 3.9 |
+
+**Result.** Holds. Getting a moving line costs about 2.6 µs instead of 4.2, and a still one
+0.4 µs instead of 0.6. With 100 lines the whole frame is mostly fixed GPU work and the gain is
+within its noise.
+
+**Concern for the next iteration.** A still frame of 400 lines spends 0.15 ms on its lines and
+over 1 ms waiting for the GPU, about 0.9 ms of which is spent without any items: a clear of
+the canvas, the split into color and alpha, and a commit followed by a wait. Whether the split
+can be folded into the canvas pass, and how much of the wait is scheduling rather than work,
+is to be measured with GPU timestamps.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
