@@ -127,8 +127,8 @@ transitions, which win over `!important`. A survey on macOS 27.2 found that posi
 instead be rebuilt:
 
 - **Elements.** An element's size comes from its computed style: `width` and `height` are used
-  values in 1/64 pixels, padding is reported as specified and must be rounded to 1/64 as layout
-  does (3.1px is laid out as 3.09375px), and border widths are rounded to device pixels (1.2px
+  values in 1/64 pixels, padding is reported as specified and must be truncated to 1/64 as layout
+  does (3.1px is laid out as 3.09375px and 1.7px as 1.6875px, see H2d), and border widths are rounded to device pixels (1.2px
   is reported as 1px at a scale of 1). Its position (x, y) is then the only unknown. With the
   transform known, assuming which corner gives the left and top edges of the bounding box makes
   both edges linear in (x, y); under perspective they become linear after clearing
@@ -203,9 +203,243 @@ comparison in `LDTXAppHostedTests`.
 
 ## Open questions
 
+The questions below are settled by iterations: a hypothesis is checked formally against the
+specifications and the existing code; if nothing contradicts it, it is measured in WKWebView
+with `Tools/WebWidgetCaptureBench` and the result is recorded under
+[Iterations](#iterations); a concern found on the way becomes the next hypothesis. WebKit's
+performance cannot be predicted without measuring, so no question is settled by argument alone.
+
 - Whether transforms are sent accumulated, as above, or as a tree that the renderer
-  accumulates, which would make a parent's change one record instead of many.
+  accumulates, which would make a parent's change one record instead of many (H2).
 - How the capture learns that order-affecting styles changed without reading every element's
-  style each frame.
-- The exact layout of record indices and type bits, and limits for hostile pages.
-- How iframes, whose lists are merged into their parent's today, map onto the tables.
+  style each frame (H1).
+- The exact layout of record indices and type bits, and limits for hostile pages (H3).
+- How iframes, whose lists are merged into their parent's today, map onto the tables (H4).
+
+## Iterations
+
+Measured on macOS 27.2, Apple silicon, 2026-12-07. Times are per capture.
+
+### H1: a per-frame order signature is cheap
+
+**Hypothesis.** Each frame, the capture reads every property that decides paint order from
+the computed styles it already reads, joins them into a signature and rebuilds the Ordering
+Array only when the signature changes. The extra reads cost about 1 µs per element.
+
+**Formal check.** The property set needed to find every stacking context and paint phase is
+larger than first assumed. Besides `position`, `z-index`, `opacity`, `transform`, `display`,
+`float`, `isolation`, `mix-blend-mode`, `filter`, `contain`, `will-change` and
+`transform-style`, it needs `translate`, `rotate` and `scale`, `perspective`,
+`backdrop-filter`, `clip-path`, `mask-image`, `container-type`, `view-transition-name`,
+`offset-path` and, for flex and grid items, `order` and `z-index` without positioning. A probe
+confirmed that WebKit reports `rotate: 30deg` and `translate` as their own properties while the
+computed `transform` stays `none`, and that a flex item's `order` and `z-index` are reported as
+set. Top-layer elements (dialogs, popovers) are ordered by the top layer, not by these
+properties, and are left out.
+
+Watching for changes instead of reading cannot be complete: style sheet rules edited through
+CSSOM (`insertRule`, `rule.style.zIndex = ...`) change no DOM node, so a MutationObserver does
+not see them, and CSS animations of `z-index` or `opacity` change order without any mutation.
+
+**Measurement.** `orderStyleMs` reads the same styles as `styleMs` plus the 20 order
+properties and builds the signature string.
+
+| Case | Elements | styleMs | orderStyleMs | Extra per element |
+| --- | ---: | ---: | ---: | ---: |
+| boxes:1000 | 1002 | 1.01 | 2.33 | 1.3 µs |
+| boxes:1000:dirty | 1002 | 3.26 | 4.51 | 1.3 µs |
+| boxes:4000 | 4002 | 4.12 | 9.27 | 1.3 µs |
+| transforms:1000 | 1002 | 1.52 | 2.85 | 1.3 µs |
+| overlay:100 | 205 | 0.20 | 0.47 | 1.3 µs |
+| spans:1600 | 163 | 0.16 | 0.36 | 1.2 µs |
+
+A run without the string build took the same time, and reading through `getPropertyValue`
+took 8–21 % longer: the cost is the property reads themselves, about 65 ns each.
+
+**Result.** The hypothesis holds: 0.26 ms per frame on the overlay. On a page of 4000 elements
+it is 5 ms, a third of a 60 fps frame; no sound way was found to skip the reads, so such pages
+pay it. If they matter, the next hypothesis is to read the order properties only on frames
+where a MutationObserver fired, an animation is running (`document.getAnimations()`) or a style
+sheet's rule count changed, accepting that in-place CSSOM rule edits are missed.
+
+**Found on the way.** capture.js reads only `transform`, so elements moved by `translate`,
+`rotate`, `scale` or `offset-path` are drawn untransformed today. The transform of a record is
+`translate · rotate · scale · transform`, then `offset-path`, each about its transform origin.
+
+### H2: transforms as a tree, rebuilt without overrides
+
+**Hypothesis.** Transforms are sent as a tree: only elements with a transform or a
+perspective have a node, holding its parent's index and `T(origin) · M · T(-origin)` in layout
+coordinates. Other elements use their nearest ancestor's node. The renderer accumulates the
+tree in one pass, as parents come before children. The capture rebuilds positions from
+bounding boxes and matrices instead of taking transforms off, at a fraction of the cost.
+
+**Formal check.** The rebuild of [Capture](#capture) composes each element's map from its
+parent's map and its own `T(origin) · M · T(-origin)`, which is exactly the tree's node, so the
+tree costs the capture nothing extra. A TreeWalker visits parents first, so assigning node
+indices in visit order gives every parent a smaller index than its children, which the decoder
+can check to rule out cycles. A child frame's root is its FrameEmbed's node (see H4).
+
+A probe found that Typed OM's `toMatrix()` throws for percentages (`translate(50%)`), and
+`computedStyleMap().get('transform')` is not a transform value at all for `calc()` with a
+percentage. Its double precision is then unavailable, so the capture falls back to parsing the
+computed `matrix(...)` string, whose six significant digits are within 0.005 px for
+translations under 10000 px and 5e-7 in rotation and scale terms.
+
+**Measurement.** Per transformed element, against today's override:
+
+| Case | Transformed | overridesMs | matrixStringMs | matrixTypedMs |
+| --- | ---: | ---: | ---: | ---: |
+| transforms:250 | 250 | 3.28 | 0.34 | 0.25 |
+| transforms:1000 | 1000 | 15.07 | 1.42 | 0.91 |
+| transforms:1000:dirty | 1000 | 15.14 | 4.08 | 3.56 |
+
+`overridesMs` does not include the about 9 µs per element that WebKit defers to after the
+capture. The dirty rows include the style recalculation the first read forces, which the
+capture pays once whichever way it reads.
+
+**Result.** The hypothesis holds. A rebuilt position costs about 0.9 µs for the matrix plus
+the bounding box (0.3 µs) and sizes from styles the capture already reads, against about 24 µs
+for an override with its deferred work. Typed OM is used first and the string is the fallback.
+The next hypothesis to measure is that the rebuild stays within 0.05 px of override positions
+across the benchmark's transform cases, including percentages and individual transform
+properties, before overrides are removed from capture.js.
+
+### H2b: rebuilt positions match the override positions within 0.05 px
+
+**Hypothesis.** Over many transform shapes, positions rebuilt as in H2 stay within 0.05 px of
+the layout positions read with every transform taken off.
+
+**Formal check.** The rebuild must compose `translate`, `rotate`, `scale` and `transform` in
+that order (H1), resolve percentages in `translate` against the border box, and bring padding
+to 1/64 as layout does. No contradiction was found.
+
+**Measurement.** A probe page of 60 absolutely positioned boxes, each holding nested
+transformed boxes and a transformed flex row (360 elements), mixes fractional positions,
+padding and borders, percentage and `calc()` translations, skew, negative scale, rotations,
+individual transform properties and transform origins. Each element's rebuilt position was
+compared with its position under a paused animation that takes all four transform properties
+off, and each rebuilt map with WebKit's own mapping (`webkitConvertPointFromNodeToPage`) at the
+top-left and bottom-right corners.
+
+| Compared with | Within 0.001 px | Within 0.05 px | Worst |
+| --- | ---: | ---: | ---: |
+| Layout positions with transforms off | — | 63 of 360 | 0.39 px |
+| WebKit's point mapping | 684 of 720 | 708 of 720 | 0.0625 px |
+
+The right and bottom edges, unused by the rebuild, agreed with the bounding boxes within
+1e-4 px. Typed OM and the computed string gave the same positions to 1e-5 px.
+
+**Result.** The hypothesis is refuted, but in the rebuild's favor. The positions disagree
+with layout positions by up to 0.39 px, growing with nesting, and an untransformed child
+inherits its transformed parent's difference. Yet the rebuilt maps reproduce WebKit's own
+mapping to 0.001 px at 95 % of corners. So WebKit does not map an element by its layout
+position and CSS matrix alone, and today's capture, which does exactly that, misplaces nested
+transformed content by up to that much. The worst WebKit mismatches, 0.0625 px, are at
+bottom-right corners and match the 1/32 px size errors of a few elements under a scale of 2,
+so they come from the sizes taken from computed styles, not from the positions.
+
+**Next hypotheses.**
+
+- H2c: content drawn with rebuilt maps is closer to WebKit's pixels than content drawn with
+  override positions and CSS matrices. To be checked with the pixel comparison in
+  `LDTXAppHostedTests` on nested rotated boxes.
+- H2d: the 1/32 px size errors come from how padding is brought to 1/64 (below).
+
+### H2d: layout truncates padding to 1/64
+
+**Hypothesis.** The size errors of H2b come from rounding padding to the nearest 1/64 px,
+where layout truncates it.
+
+**Formal check.** All 60 elements with a size error were the outer boxes with `padding: 3.1px
+1.7px`. Their laid-out widths imply 1.6875 px of padding per side: 1.7 × 64 = 108.8, truncated
+to 108, where rounding gives 109. 3.1 px gives 198/64 either way, which is why the survey did
+not see it.
+
+**Measurement.** The probe of H2b with padding truncated instead of rounded:
+
+| Compared with | Within 0.001 px | Worst |
+| --- | ---: | ---: |
+| Sizes with transforms off | 360 of 360 | 0 |
+| WebKit's point mapping | 720 of 720 | 0.00012 px |
+
+**Result.** The hypothesis holds. With truncated padding, the rebuild reproduces WebKit's own
+mapping at every corner of the probe page to float32 precision. H2c, whether that mapping is
+what WebKit paints, is next.
+
+### H2c: rebuilt maps are closer to WebKit's pixels than override positions
+
+**Hypothesis.** Since rebuilt maps reproduce WebKit's point mapping (H2d), content drawn with
+them lands closer to WebKit's pixels than content drawn with override positions and CSS
+matrices, as today.
+
+**Formal check.** For an affine map, the centroid of a painted parallelogram is the image of
+the box's center, so comparing the coverage-weighted centroid of a solid box in a WKWebView
+snapshot with each model's mapped center needs no rasterizer.
+
+**Measurement.** A page of 24 three-level nests of transformed boxes (rotations, scale, skew,
+percentages, a raw matrix), the innermost solid red, and four controls, snapshotted at a device
+scale of 2.
+
+| Boxes | Rebuilt: mean / max | Override: mean / max |
+| --- | ---: | ---: |
+| 24 nested | 0.36 / 1.50 px | 0.38 / 1.46 px |
+| Untransformed control | 0.09 px | 0.09 px |
+| Rotated control | 0.11 px | 0.17 px |
+| Rotated parent control | 0.05 px | 0.09 px |
+| Nested translations control | 0.08 px | 0.08 px |
+
+The 1.5 px case is clipped by the viewport's top edge; without it both models are within
+1 px. Rounding each layer's offset from its parent to device pixels, to the nearest or down,
+or to whole pixels, made the override model worse, not better.
+
+**Result.** Partly holds: rebuilt maps are never worse than override positions and better on
+rotated controls, but both are 0.05–1 px from the painted centroids. The untransformed control
+shows why: its box from 105.6 to 136.3 px was painted from 105.5 to 136.5 px, so WebKit snaps
+painted rects to device pixels, and under transforms it does so in the transformed space,
+where the error grows with nesting and scale. That is where WebKit paints, not where it lays
+out, so it belongs to the renderer, as text placement on device pixels already does, and does
+not change the capture: the rebuild gives the exact layout and transform, and overrides add
+nothing.
+
+**Next hypothesis.** H2e: WebKit snaps a box's rect to device pixels in the local space of
+its nearest transformed ancestor, scaled by that space's device scale, before applying the
+transform. To be checked by reproducing the 24 painted centroids from rebuilt maps within
+0.05 px, then built into the renderer's box pipeline with the pixel comparison.
+
+### H3: one u32 per index, 4 type bits and 28 index bits
+
+**Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
+and the low 28 the index in that type's table.
+
+**Formal check.** Sixteen types cover the "about ten per table" budget. 28 bits is far beyond
+`WebWidgetCaptureLimits` (20000 items, 200000 glyphs), so the limits, not the encoding, bound a
+hostile page. The decoder checks that each type is known, each index is in its table, each
+parent index is smaller than its child's (H2), and that Begin and End runs pair up. Limits are
+added for the depth of the transform tree, for effect nesting, since each level of nesting
+needs an intermediate texture (deeper effects fall back to multiplying opacity into records),
+and for records in one 3D context, which are sorted every frame. Nothing here depends on
+WebKit, so there is nothing to measure.
+
+**Concern for the next iteration.** Tables are filled in DOM order while runs follow paint
+order, so `z-index` reordering splits runs. How many runs real pages produce, and so how much
+batching survives, is to be counted once the capture builds an Ordering Array.
+
+### H4: one list per frame, embedded by FrameEmbed
+
+**Hypothesis.** Each frame keeps its own tables and Ordering Array. A FrameEmbed record in the
+parent's order draws the child's list there, with the embed's transform as the root of the
+child's tree and its clip around the child.
+
+**Formal check.** Today `WebWidgetDisplayList.embed` appends a child's items after all of its
+parent's, so parent content that CSS paints above an iframe is drawn below it; drawing the
+child at its FrameEmbed's place in the parent's order fixes this. Today's embed also intersects
+clips as axis-aligned bounding boxes in canvas space, which is too large for a rotated iframe;
+a clip in the embed's local space with its transform index is exact. Every frame is already
+captured by its own script call, so the capture is unchanged and nothing new runs in WebKit.
+LDTX no longer copies and rewrites a child's items each frame. Limits keep applying to the sum
+over a page's frames.
+
+**Result.** The hypothesis holds on the formal check; it adds no WebKit work to measure. Reusing
+an unchanged child frame's list across frames depends on its order signature (H1), and is
+measured with frame updates.
