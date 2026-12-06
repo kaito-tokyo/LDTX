@@ -111,7 +111,9 @@ func run() async throws {
 
     var components = URLComponents(
       url: pagesURL.appending(path: "bench.html"), resolvingAgainstBaseURL: false)!
-    components.queryItems = [URLQueryItem(name: "case", value: name), .init(name: "n", value: size)]
+    components.queryItems = [
+      URLQueryItem(name: "case", value: name), .init(name: "n", value: size),
+    ]
     try await withCheckedThrowingContinuation { continuation in
       loader.continuation = continuation
       webView.loadFileURL(components.url!, allowingReadAccessTo: pagesURL)
