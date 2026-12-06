@@ -215,6 +215,12 @@ and script errors private.
 - A frame whose list, size and scale equal the last frame's returns the last output without
   rendering, provided the last frame drew every image it named. The kept output holds a
   reference, so the pool does not reuse it meanwhile.
+- A frame with the same item count, size, scale and canvas color as such a last frame compares
+  the lists item by item: item bytes apart from string and glyph indices, the strings those
+  indices name, and the glyphs. Changed items' extents, old and new, are joined into one
+  rectangle of target pixels. If it covers at most half the target, the last output is copied
+  and only the items that touch the rectangle are drawn, scissored to it. A renderer that keeps
+  its canvas for tests always draws in full.
 - Each runtime reports a `WebWidgetRuntimeStatus` (loading, running, or retrying after a number
   of consecutive failures). `WebWidgetSessionPool` is observable, so the Inspector reads the
   status through `WorkspaceRuntimeActions.webWidgetStatus(internalID:)` and updates as it changes.

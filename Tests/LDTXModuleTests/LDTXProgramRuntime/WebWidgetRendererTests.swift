@@ -637,6 +637,73 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(again !== pending)
   }
 
+  @Test("LUB-1072: Web Widget draws only what changed and matches drawing everything")
+  func damagedFramesMatchFullFrames() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    func text(_ source: UInt32, _ strings: [String], x: Float, y: Float, size: Float)
+      -> (LDTXWebWidgetItem, Int)
+    {
+      var item = LDTXWebWidgetItem()
+      item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      item.m = (1, 0, 0, 1, 0.25, 0)
+      item.x = x
+      item.y = y
+      item.w = 200
+      item.h = size * 1.3
+      item.opacity = 1
+      item.fontSize = size
+      item.fontWeight = 400
+      item.typeset = 1
+      item.fill = 0
+      item.fontFamily = 1
+      item.source = source
+      item.border = LDTX_WEB_WIDGET_NO_STRING
+      return (item, strings[Int(source)].utf16.count)
+    }
+    // A clock that ticks, a box that moves, and lines that stay, some under the moving box.
+    func list(_ frame: Int, extraLine: Bool = false) -> WebWidgetDisplayList {
+      var strings = ["rgb(0, 0, 0)", "system-ui", "rgb(250, 250, 250)", "rgba(40, 90, 200, 0.5)"]
+      strings.append("12:00:0\(frame % 10)")
+      for index in 0..<8 { strings.append("Chat line \(index): the quick brown fox") }
+      var items = [Self.box(0, 0, 320, 240, fill: 2)]
+      var glyphs: [LDTXWebWidgetGlyph] = []
+      func append(_ entry: (LDTXWebWidgetItem, Int)) {
+        var item = entry.0
+        item.glyphStart = UInt32(glyphs.count)
+        item.glyphCount = UInt32(entry.1)
+        for _ in 0..<entry.1 {
+          var glyph = LDTXWebWidgetGlyph()
+          glyph.length = 1
+          glyphs.append(glyph)
+        }
+        items.append(item)
+      }
+      append(text(4, strings, x: 240, y: 4, size: 14))
+      for index in 0..<(extraLine ? 8 : 7) {
+        append(text(UInt32(5 + index), strings, x: 4, y: 40 + Float(index) * 22, size: 16))
+      }
+      items.append(Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: 3, radius: 6))
+      return WebWidgetDisplayList(items: items, glyphs: glyphs, strings: strings)
+    }
+    for scale in [1, 2] as [Float] {
+      let damaged = try MetalWebWidgetRenderer(device: device)
+      let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
+      for frame in 0..<6 {
+        let next = list(frame, extraLine: frame == 5)
+        let drawn = try read(
+          try #require(try damaged.render(next, width: 320, height: 240, scale: scale)),
+          device: device)
+        let expected = try read(
+          try #require(try full.render(next, width: 320, height: 240, scale: scale)),
+          device: device)
+        // The first frame and the one that adds a line are drawn in full.
+        #expect((damaged.lastDamage == nil) == (frame == 0 || frame == 5), "frame \(frame)")
+        #expect(drawn.color == expected.color, "scale \(scale) frame \(frame) color")
+        #expect(drawn.alpha == expected.alpha, "scale \(scale) frame \(frame) alpha")
+      }
+    }
+  }
+
   /// A `data:` URL of a PNG filled with one opaque sRGB color.
   private static func pngDataURL(
     width: Int, height: Int, red: CGFloat, green: CGFloat, blue: CGFloat

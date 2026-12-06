@@ -25,11 +25,13 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 /// Graphics composites text over the page, images as cached decoded textures under a rounded
 /// mask. A line drawn pixel for pixel is drawn glyph by glyph from the glyph atlas, one instanced
 /// draw per line; other lines, and lines with color glyphs, are cached CoreText line textures.
-/// An image that has not loaded yet is skipped; its fetch never holds up the frame. The last draw
-/// of the same pass splits the canvas into straight RGB565 color and R8 alpha, so the canvas
-/// stays in tile memory and is stored only for a renderer that keeps it. Output textures rotate
-/// through a pool of three, and one is reused only once nothing else references it. Confined to
-/// one serial queue.
+/// An image that has not loaded yet is skipped; its fetch never holds up the frame. A list equal
+/// to the last frame's returns the last output; a list whose changed items cover at most half the
+/// target draws only the rectangle they covered or cover, over a copy of the last output. The
+/// last draw of the same pass splits the canvas into straight RGB565 color and R8 alpha, so the
+/// canvas stays in tile memory and is stored only for a renderer that keeps it. Output textures
+/// rotate through a pool of three, and one is reused only once nothing else references it.
+/// Confined to one serial queue.
 // @unchecked Sendable: Only `WebWidgetRenderWorker` uses a renderer, and only on its serial queue.
 final class MetalWebWidgetRenderer: @unchecked Sendable {
   private struct Uniforms {
@@ -71,19 +73,57 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// otherwise a memoryless render target.
   private(set) var canvas: MTLTexture?
   private var outputs: [ClockOverlayTexture] = []
-  /// The last frame drawn and what it was drawn from, kept while every image it draws was loaded.
-  private var last:
-    (
-      list: WebWidgetDisplayList, width: Int, height: Int, scale: Float, output: ClockOverlayTexture
-    )?
+  /// A frame drawn and what it was drawn from, with each item's extent in target pixels.
+  private struct Frame {
+    var list: WebWidgetDisplayList
+    var width: Int
+    var height: Int
+    var scale: Float
+    var output: ClockOverlayTexture
+    var extents: [Extent]
+  }
+
+  /// A rectangle in target pixels, from (`minX`, `minY`) to (`maxX`, `maxY`). Empty if either
+  /// side is not positive.
+  struct Extent: Equatable {
+    var minX: Float
+    var minY: Float
+    var maxX: Float
+    var maxY: Float
+
+    static let empty = Extent(minX: .infinity, minY: .infinity, maxX: -.infinity, maxY: -.infinity)
+
+    var isEmpty: Bool { !(minX < maxX && minY < maxY) }
+
+    func union(_ other: Extent) -> Extent {
+      Extent(
+        minX: min(minX, other.minX), minY: min(minY, other.minY), maxX: max(maxX, other.maxX),
+        maxY: max(maxY, other.maxY))
+    }
+
+    func intersects(_ other: Extent) -> Bool {
+      !isEmpty && !other.isEmpty && minX < other.maxX && other.minX < maxX && minY < other.maxY
+        && other.minY < maxY
+    }
+  }
+
+  /// Whether a frame that changes only part of the last one draws only that part, over a copy of
+  /// the last output.
+  private let rendersDamage: Bool
+  /// The last frame drawn, kept while every image it draws was loaded.
+  private var last: Frame?
+  /// The part of the target that the last render drew, or nil if it drew all of it, for tests.
+  private(set) var lastDamage: MTLScissorRect?
   private var colorCache: [String: WebWidgetColor] = [:]
   private var unsupportedColorLogged = false
 
   init(
     device: MTLDevice, imageLimits: WebWidgetImageCache.Limits = .init(),
-    usesGlyphAtlas: Bool = true, keepsCanvas: Bool = false
+    usesGlyphAtlas: Bool = true, keepsCanvas: Bool = false, rendersDamage: Bool = true
   ) throws {
     self.keepsCanvas = keepsCanvas
+    // A kept canvas is read whole, so a renderer that keeps it draws every frame in full.
+    self.rendersDamage = rendersDamage && !keepsCanvas
     guard let commandQueue = device.makeCommandQueue() else {
       throw MetalWebWidgetRendererError.commandQueueCreationFailed
     }
@@ -177,20 +217,73 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     // A frame drawn from the same list at the same size, with every image already drawn, has
     // the same pixels, so the last output is returned again. Kept outputs are never reused for
     // another frame while they are kept.
-    if let last, last.width == width, last.height == height, last.scale == scale,
-      Self.isEqual(last.list, list)
-    {
-      return last.output
+    let previous = last.flatMap {
+      $0.width == width && $0.height == height && $0.scale == scale ? $0 : nil
     }
-    self.last = nil
+    last = nil
+    lastDamage = nil
+    if let previous, Self.isEqual(previous.list, list) {
+      last = previous
+      return previous.output
+    }
     let targetWidth = max(Int((Float(width) * scale).rounded()), 1)
     let targetHeight = max(Int((Float(height) * scale).rounded()), 1)
     guard let output = try reusableOutput(width: targetWidth, height: targetHeight) else {
       return nil
     }
+
+    // A frame whose items differ from the last frame's in a few places draws only the part of
+    // the target that those items covered or cover now, over a copy of the last output.
+    var damage: MTLScissorRect?
+    var extents: [Extent] = []
+    if rendersDamage, let previous, previous.list.canvasColor == list.canvasColor,
+      previous.list.items.count == list.items.count
+    {
+      extents = previous.extents
+      var changed = Extent.empty
+      let limit = Float(targetWidth * targetHeight) / 2
+      var small = true
+      // Once the changes cover more than half the target, the frame is drawn in full.
+      for index in list.items.indices where !Self.isSameItem(at: index, previous.list, list) {
+        changed = changed.union(extents[index])
+        extents[index] = extent(of: list.items[index], in: list, scale: scale)
+        changed = changed.union(extents[index])
+        if (min(changed.maxX, Float(targetWidth)) - max(changed.minX, 0))
+          * (min(changed.maxY, Float(targetHeight)) - max(changed.minY, 0)) > limit
+        {
+          small = false
+          break
+        }
+      }
+      let minX = max(Int(changed.minX.rounded(.down)), 0)
+      let minY = max(Int(changed.minY.rounded(.down)), 0)
+      let maxX = min(Int(changed.maxX.rounded(.up)), targetWidth)
+      let maxY = min(Int(changed.maxY.rounded(.up)), targetHeight)
+      if small, changed.isEmpty || minX >= maxX || minY >= maxY {
+        // Only bytes that draw nothing differ, such as a box's padding.
+        last = Frame(
+          list: list, width: width, height: height, scale: scale, output: previous.output,
+          extents: extents)
+        return previous.output
+      }
+      if small, (maxX - minX) * (maxY - minY) * 2 <= targetWidth * targetHeight {
+        damage = MTLScissorRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+      }
+    }
+
     let canvas = try canvasTexture(width: targetWidth, height: targetHeight)
     guard let commandBuffer = commandQueue.makeCommandBuffer() else {
       throw MetalWebWidgetRendererError.commandEncodingFailed
+    }
+    if damage != nil, let previous {
+      guard let blit = commandBuffer.makeBlitCommandEncoder() else {
+        throw MetalWebWidgetRendererError.commandEncodingFailed
+      }
+      blit.copy(from: previous.output.colorTexture, to: output.colorTexture)
+      if let from = previous.output.alphaTexture, let to = output.alphaTexture {
+        blit.copy(from: from, to: to)
+      }
+      blit.endEncoding()
     }
 
     let background = color(list.canvasColor)
@@ -200,7 +293,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     pass.colorAttachments[0].storeAction = keepsCanvas ? .store : .dontCare
     for (index, texture) in [(1, output.colorTexture), (2, output.alphaTexture)] {
       pass.colorAttachments[index].texture = texture
-      pass.colorAttachments[index].loadAction = .dontCare
+      pass.colorAttachments[index].loadAction = damage == nil ? .dontCare : .load
       pass.colorAttachments[index].storeAction = .store
     }
     pass.colorAttachments[0].clearColor = MTLClearColor(
@@ -210,9 +303,21 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       throw MetalWebWidgetRendererError.commandEncodingFailed
     }
     var drewEveryImage = true
-    if !list.items.isEmpty {
+    if let damage {
+      encoder.setScissorRect(damage)
+      let area = Extent(
+        minX: Float(damage.x), minY: Float(damage.y), maxX: Float(damage.x + damage.width),
+        maxY: Float(damage.y + damage.height))
+      if !list.items.isEmpty {
+        drewEveryImage = try encodeItems(
+          list, encoder: encoder, scale: scale, targetWidth, targetHeight,
+          included: extents.map { $0.intersects(area) }, extents: &extents)
+      }
+    } else if !list.items.isEmpty {
+      extents = Array(repeating: .empty, count: list.items.count)
       drewEveryImage = try encodeItems(
-        list, encoder: encoder, scale: scale, targetWidth, targetHeight)
+        list, encoder: encoder, scale: scale, targetWidth, targetHeight, included: nil,
+        extents: &extents)
     }
     // The split reads each canvas pixel from the tile, after every item drawn over it.
     encoder.setRenderPipelineState(splitPipeline)
@@ -223,10 +328,108 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     guard commandBuffer.status == .completed else {
       throw MetalWebWidgetRendererError.renderFailed
     }
+    lastDamage = damage
     // An image that was still loading would draw differently from the same list, and the next
-    // render is what asks for it again.
-    if drewEveryImage { last = (list, width, height, scale, output) }
+    // render is what asks for it again. Outside the damage, every image was drawn last frame.
+    if drewEveryImage {
+      last = Frame(
+        list: list, width: width, height: height, scale: scale, output: output, extents: extents)
+    }
     return output
+  }
+
+  /// Whether item `index` draws the same in `a` as in `b`: the same bytes apart from its string
+  /// and glyph indices, the same strings and the same glyphs.
+  static func isSameItem(
+    at index: Int, _ a: WebWidgetDisplayList, _ b: WebWidgetDisplayList
+  ) -> Bool {
+    var x = a.items[index]
+    var y = b.items[index]
+    guard a.string(x.fill) == b.string(y.fill), a.string(x.border) == b.string(y.border),
+      a.string(x.source) == b.string(y.source), a.string(x.fontFamily) == b.string(y.fontFamily),
+      x.glyphCount == y.glyphCount
+    else { return false }
+    let glyphsEqual = a.glyphs.withUnsafeBufferPointer { g in
+      b.glyphs.withUnsafeBufferPointer { h in
+        x.glyphCount == 0
+          || memcmp(
+            g.baseAddress! + Int(x.glyphStart), h.baseAddress! + Int(y.glyphStart),
+            Int(x.glyphCount) * MemoryLayout<LDTXWebWidgetGlyph>.stride) == 0
+      }
+    }
+    guard glyphsEqual else { return false }
+    x.fill = 0
+    x.border = 0
+    x.source = 0
+    x.fontFamily = 0
+    x.glyphStart = 0
+    y.fill = 0
+    y.border = 0
+    y.source = 0
+    y.fontFamily = 0
+    y.glyphStart = 0
+    return memcmp(&x, &y, MemoryLayout<LDTXWebWidgetItem>.size) == 0
+  }
+
+  /// The target pixels that `rect`, in the item's untransformed CSS pixels, can touch, with a
+  /// pixel to spare on each side.
+  private static func extent(of rect: SIMD4<Float>, item: LDTXWebWidgetItem, scale: Float)
+    -> Extent
+  {
+    var result = Extent.empty
+    for (u, v) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)] {
+      let px = rect.x + u * rect.z
+      let py = rect.y + v * rect.w
+      let x = (item.m.0 * px + item.m.2 * py + item.m.4) * scale
+      let y = (item.m.1 * px + item.m.3 * py + item.m.5) * scale
+      result = result.union(Extent(minX: x, minY: y, maxX: x, maxY: y))
+    }
+    guard result.minX.isFinite, result.minY.isFinite, result.maxX.isFinite, result.maxY.isFinite
+    else { return Extent(minX: -.infinity, minY: -.infinity, maxX: .infinity, maxY: .infinity) }
+    return Extent(
+      minX: result.minX - 1, minY: result.minY - 1, maxX: result.maxX + 1, maxY: result.maxY + 1)
+  }
+
+  /// The quad the box and image shaders draw for `item`, grown as they grow it for the edge.
+  private static func boxExtent(of item: LDTXWebWidgetItem, scale: Float) -> Extent {
+    let pixels =
+      max(
+        (item.m.0 * item.m.0 + item.m.1 * item.m.1).squareRoot(),
+        (item.m.2 * item.m.2 + item.m.3 * item.m.3).squareRoot()) * scale
+    let margin = 1.5 / max(pixels, 1e-3)
+    return extent(
+      of: SIMD4(item.x - margin, item.y - margin, item.w + 2 * margin, item.h + 2 * margin),
+      item: item, scale: scale)
+  }
+
+  private static func lineExtent(
+    of line: WebWidgetTextRasterizer.Line, item: LDTXWebWidgetItem, scale: Float
+  ) -> Extent {
+    // The glyphs' bounds in the item's own pixels, transformed once.
+    var low = SIMD2(line.rect.x, line.rect.y)
+    var high = low + SIMD2(line.rect.z, line.rect.w)
+    for glyph in line.glyphs {
+      let origin = SIMD2(glyph.rect.x, glyph.rect.y)
+      low = pointwiseMin(low, origin)
+      high = pointwiseMax(high, origin + SIMD2(glyph.rect.z, glyph.rect.w))
+    }
+    let size = high - low
+    return extent(of: SIMD4(low.x, low.y, size.x, size.y), item: item, scale: scale)
+  }
+
+  /// What `item` can draw over, in target pixels.
+  private func extent(of item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float)
+    -> Extent
+  {
+    switch item.kind {
+    case UInt8(LDTXWebWidgetItemKindBox.rawValue), UInt8(LDTXWebWidgetItemKindImage.rawValue):
+      return Self.boxExtent(of: item, scale: scale)
+    case UInt8(LDTXWebWidgetItemKindText.rawValue):
+      guard let line = text.line(for: item, in: list, targetScale: scale) else { return .empty }
+      return Self.lineExtent(of: line, item: item, scale: scale)
+    default:
+      return .empty
+    }
   }
 
   /// Whether `a` and `b` draw the same frame: the same bytes of items and glyphs, the same strings
@@ -246,7 +449,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
 
   private func encodeItems(
     _ list: WebWidgetDisplayList, encoder: MTLRenderCommandEncoder, scale: Float,
-    _ targetWidth: Int, _ targetHeight: Int
+    _ targetWidth: Int, _ targetHeight: Int, included: [Bool]?, extents: inout [Extent]
   ) throws -> Bool {
     var drewEveryImage = true
     let items = list.items
@@ -291,13 +494,21 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         baseInstance: start)
       boxStart = nil
     }
+    // A frame drawn in full records each item's extent; a frame drawn in part draws only the
+    // items marked included, whose extents the caller has.
     for (index, item) in items.enumerated() {
+      if let included, !included[index] {
+        flushBoxes(upTo: index)
+        continue
+      }
       switch item.kind {
       case UInt8(LDTXWebWidgetItemKindBox.rawValue):
         if boxStart == nil { boxStart = index }
+        if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
       case UInt8(LDTXWebWidgetItemKindText.rawValue):
         flushBoxes(upTo: index)
         guard let line = text.line(for: item, in: list, targetScale: scale) else { continue }
+        if included == nil { extents[index] = Self.lineExtent(of: line, item: item, scale: scale) }
         if let atlas = line.atlas, !line.glyphs.isEmpty {
           let glyphs = line.glyphs.map {
             Glyph(rect: $0.rect, texels: $0.texels, item: UInt32(index))
@@ -333,6 +544,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         }
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):
         flushBoxes(upTo: index)
+        if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
         guard let source = list.string(item.source) else { continue }
         guard let texture = images.texture(for: source) else {
           drewEveryImage = false
