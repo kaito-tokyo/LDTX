@@ -1428,6 +1428,49 @@ with the last one costs microseconds where rendering costs milliseconds. An equa
 publish the last texture again, as long as nothing else that the frame draws has changed: an
 image that has loaded since the last frame draws differently from the same list.
 
+### H20: an unchanged list can publish the last frame again
+
+**Hypothesis.** A frame's output depends only on its list, its size and scale, and the images
+the list names. If the list, size and scale equal the last frame's, and the last frame drew every
+image, the renderer can return the last output texture without encoding anything, and still
+frames under the app's pacing then cost microseconds instead of milliseconds.
+
+**Formal check.** The renderer reads nothing else that changes between frames: fonts, glyph
+rasters and the atlas are caches whose contents do not change what is drawn, and the canvas is
+cleared to the list's color every frame. Images are the exception, because a source not yet
+loaded is skipped and drawn once it arrives, so a frame that skipped one is never kept. Lists
+are compared by the bytes of their items and glyphs and by their strings and canvas color.
+Padding bytes or a negative zero that differ only make an equal list render again; they never
+make different lists compare equal. The kept output holds a reference, so the output pool cannot
+hand it to a later frame and overwrite it while it may still be returned. A list that changes
+pays one comparison, which stops at the first differing byte or at a different item count.
+
+**Measurement.** The paced frames of H19 at 60 fps and back to back, renderers before and after,
+each run alone; medians of 30 frames.
+
+| Lines | still, back to back, before (ms) | after (ms) | still, 60 fps, before (ms) | after (ms) | moving, 60 fps, before (ms) | after (ms) |
+|---|---|---|---|---|---|---|
+| 0 | 0.85 | 0.000 | 1.25 | 0.007 | 1.08 | 0.01 |
+| 100 | 1.10 | 0.003 | 2.11 | 0.018 | 2.71 | 2.36 |
+| 400 | 1.39 | 0.010 | 4.33 | 0.051 | 4.67 | 4.69 |
+| 1600 | 3.88 | 0.030 | 10.1 | 0.131 | 7.90 | 7.99 |
+
+The slowest still frame at 60 fps after the change took 0.21 ms at 1600 lines. Moving frames
+stayed within run-to-run noise. The renderer tests and the hosted pixel comparison with WebKit
+pass, and a new test checks that an equal list returns the same texture, that a different list
+or scale does not, and that a list whose image is still loading renders again.
+
+**Result.** Holds. A still overlay now costs 0.1 ms or less per frame at up to 1600 lines,
+instead of 1.2 to 10 ms, and frees the GPU of the canvas pass entirely. Moving lists pay nothing
+measurable for the comparison.
+
+**Concern for the next iteration.** The gain needs the whole list to be equal. A chat that
+receives one message, or a clock whose seconds tick, changes the list in a few items while most
+of the canvas stays as it was, and such a frame still renders every line and pays H19's paced
+cost in full. Whether the unchanged part of a canvas can be kept between frames, and whether
+drawing only what changed costs less than drawing everything once the clocks have ramped down,
+needs measuring: the pass's fixed costs may dominate a frame that changes a little.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
