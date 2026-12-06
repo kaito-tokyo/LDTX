@@ -668,10 +668,114 @@ Item counts and sizes are unchanged in every benchmark case.
 text WebKit spaces on its own: letter- and word-spacing, justification, font features,
 `text-transform`, preserved white space, right-to-left text and `text-autospace`.
 
-**Concern for the next iteration.** The H6 table's remaining large costs are box-heavy and
-transformed pages (`boxes:4000` 12 ms, `transforms:1000` 9 ms), whose time is in reading
-styles and layout per element rather than text; cutting them belongs to frame updates, which
-reuse what did not change.
+**Concern for the next iteration (H7).** The H6 table's remaining large costs are box-heavy
+and transformed pages (`boxes:4000` 12 ms, `transforms:1000` 9 ms). Cutting them belongs to
+frame updates, which reuse what did not change.
+
+### H7: a frame where nothing changed can be detected for less than it costs to capture
+
+**Hypothesis.** The capture world can tell, for much less than a capture, that nothing that
+affects the list changed since the last frame, and then reuse the last list whole: DOM
+changes from a MutationObserver, running animations from `document.getAnimations()`, and
+scrolling, loads and font loads from events.
+
+**Formal check.** By specification a MutationObserver sees DOM, attribute (inline style
+included) and text changes but not CSSOM: `insertRule`, a rule's declarations, constructed
+and adopted style sheets, `disabled` sheets and `selectorText`. Rendering also depends on
+scroll offsets, image and font loads, media queries such as `prefers-color-scheme`, and
+animations. A probe in a windowless WKWebView confirmed each of these:
+
+- Mutation records reach an observer in the capture world: `style`, `class`, text data and
+  `src` changes each produced one.
+- `scroll` events fire on documents and on scrolled elements without a window.
+- A running script animation is listed by `getAnimations()` with `playState` `running`.
+- `insertRule`, a rule's `style.width`, and `adoptedStyleSheets` produced nothing, as the
+  specification says.
+
+Wrapping CSSOM writers in the page world, as `clock.js` wraps timers, and dispatching an event
+to the capture world caught `insertRule`, `replaceSync`, the `adoptedStyleSheets` setter, and a
+rule's `style` setters (1466 setters on the declaration prototype). It missed
+`adoptedStyleSheets.push`, which mutates an observable array without a setter, `disabled`,
+`selectorText`, and by extension every other CSSOM writer not listed, such as `MediaList`
+and keyframe rules. The list is open-ended, so the check cannot be proved complete.
+
+**Measurement.** The check (draining the observer and filtering `getAnimations()`) cost
+0.2 µs on every benchmark page, including `boxes:4000` with 4007 elements, against 2 to 12 ms
+for a capture. An attribute write observed each frame added 0.7 µs. The page-world wrapper made
+inline style writes four times slower: 1000 `style.transform` writes took 0.55 ms instead of
+0.14 ms, because inline declarations share the wrapped prototype.
+
+**Result.** Holds for cost, but not for correctness: the check is free, but a CSSOM change can
+escape it and leave a stale frame, and wrapping CSSOM taxes pages that animate inline styles.
+It also saves nothing where it matters most: the `overlay` case runs one infinite
+`transform: scale()` animation, so no frame of it is unchanged, and stream overlays usually
+animate something. Reusing whole frames would need a periodic full capture to bound staleness.
+
+**Concern for the next iteration (H7b).** Animations of `transform` and `opacity` alone do not
+change layout. When the observer saw no change and every running animation animates only those
+properties, the last list is still right except for the animated elements' maps and opacity,
+and their descendants'. Recomputing only those, from the animated elements' computed
+transforms, would make an animated overlay's frame cost about what its animated elements
+cost. Whether that holds, and how it bounds the CSSOM gap, is the next hypothesis. On
+`boxes:4000`, reading the ten benchmarked styles takes 4.4 ms and reading boxes 1.2 ms of the
+12.5 ms capture; where the rest goes is unmeasured.
+
+### H7b: frames that only animate transform and opacity need no layout reads
+
+**Hypothesis.** When the observer of H7 saw no change and every running animation animates
+only `transform`, `translate`, `rotate`, `scale` or `opacity`, layout is unchanged. The last
+list is then right except for the animated elements' maps and opacity and their descendants',
+which can be recomposed from each element's own transform without reading layout.
+
+**Formal check.** Each item keeps its geometry in the space of its nearest transformed ancestor
+and carries the accumulated map, and H2e and H2f found that space independent of the layer's
+own transform: offsets snap in the parent layer, and percentages resolve against the snapped
+border box. So a full capture records, per element, its parent, its own factor
+`placed(own, x, y)` (or none), its size and position, its own opacity, and the range of its
+items; items of one element are contiguous in DOM order. A partial frame reads only the
+animated elements' computed styles, rebuilds their own factors from the recorded size and
+position, and recomposes maps and opacity down the recorded tree. A full capture is taken
+instead when:
+
+- the observer saw a DOM change, a scroll, a load or a font load;
+- a running animation animates any other property, or targets a pseudo-element;
+- an animation that is not layout-free appeared or went away, since a filled one still affects
+  layout;
+- the last capture or an animated element has a transform with depth, whose map is not 2D.
+
+An animation that appears or ends on a layout-free property marks its target as animated, so
+its element returns to its base transform. Animations whose targets were not captured (in
+`display: none` subtrees) are ignored. The gaps are H7's: CSSOM writes, and `setKeyframes` or
+`updateTiming` on a paused or filled animation, are invisible, so the capture still has to
+take a full frame periodically.
+
+**Measurement.** A prototype captured each page in two content worlds for 24 frames 77 ms
+apart: one always in full, one partially after the first frame. Animations were driven by
+their start times, as `clock.js` drives them.
+
+| Page | Items | Partial frames | Largest difference | Full (ms) | Partial (ms) |
+|---|---|---|---|---|---|
+| Rotating text, nested transform, opacity and `translate` animations | 17 | 23 of 24 | 1.9e-5 px | 0.22 | 0.010 |
+| `overlay:20` | 105 | 23 of 24 | 3.5e-5 px | 2.05 | 0.006 |
+| `overlay:100` | 505 | 23 of 24 | 3.5e-5 px | 9.70 | 0.006 |
+| `transforms:1000` (no animation) | 1000 | 23 of 24 | 0 | 9.30 | 0.004 |
+| A `width` animation | 4 | 0 of 24 | 0 | 0.05 | 0.05 |
+| The rotating page with an attribute written every frame | 17 | 0 of 24 | 0 | 0.22 | 0.22 |
+
+Every frame of the animated pages differed from the one before, and the lists matched in
+structure; the differences are in sizes that the full capture solves again at each angle. The
+partial time includes reading the animations and the animated elements' styles.
+
+**Result.** Holds: on an overlay that only animates transforms and opacity, extraction falls
+from 9.7 ms to 6 µs, and pages with layout animations or DOM changes fall back to full
+captures with nothing lost.
+
+**Concern for the next iteration (H7c).** A partial frame still encodes and sends the whole
+list: on `overlay:100` the round trip of a capture was 11.1 ms against 9.8 ms of extraction,
+so about 1.3 ms of encoding, transfer and decoding remains per frame and grows with the list.
+Sending only the changed maps and opacity, as [Frame updates](#frame-updates) plans, is the
+next hypothesis. How often to take a periodic full frame, against how long a CSSOM change may
+stay unseen, is to be decided with it.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
