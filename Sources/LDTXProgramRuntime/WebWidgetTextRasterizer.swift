@@ -694,6 +694,7 @@ final class WebWidgetTextRasterizer {
     func coverage() -> [[UInt8]] {
       var slices: [[UInt8]] = []
       var depth = [UInt8](repeating: 0, count: width * height)
+      var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
       // WebKit draws a run of glyphs in one font one impression after another, so draws are
       // grouped into runs of the same font and ordered by impression within each.
       var start = 0
@@ -704,9 +705,10 @@ final class WebWidgetTextRasterizer {
           ($0.element.impression, $0.offset) < ($1.element.impression, $1.offset)
         }
         for (_, draw) in run {
+          let style = rasters.map { style(of: draw, in: $0, last: &last) }
           for (glyph, position) in zip(draw.glyphs, draw.positions) {
             self.draw(
-              draw.font, glyph: glyph, at: position, textMatrix: draw.textMatrix,
+              draw.font, glyph: glyph, at: position, textMatrix: draw.textMatrix, style: style,
               into: &slices, depth: &depth)
           }
         }
@@ -717,17 +719,15 @@ final class WebWidgetTextRasterizer {
 
     private func draw(
       _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
-      into slices: inout [[UInt8]], depth: inout [UInt8]
+      style: GlyphRasters.Style?, into slices: inout [[UInt8]], depth: inout [UInt8]
     ) {
       let origin = position.applying(textMatrix).applying(transform)
       let raster: GlyphRasters.Raster?
       // Integer device offsets of the glyph's raster, bottom-up.
       let shiftX: Int
       let shiftY: Int
-      if let rasters {
-        let key = GlyphRasters.Key(
-          font: font, glyph: glyph, transform: transform, textMatrix: textMatrix, fill: fill,
-          origin: origin)
+      if let rasters, let style {
+        let key = GlyphRasters.Key(style: style, glyph: glyph, origin: origin)
         shiftX = key.shiftX
         shiftY = key.shiftY
         raster = rasters.raster(for: key) {
@@ -766,6 +766,24 @@ final class WebWidgetTextRasterizer {
           }
         }
       }
+    }
+
+    /// The interned style of `draw`'s glyphs. Consecutive runs mostly share a font and text
+    /// matrix, so `last` keeps the previous one to skip the lookup.
+    private func style(
+      of draw: Draw, in rasters: GlyphRasters,
+      last: inout (CTFont, CGAffineTransform, GlyphRasters.Style)?
+    ) -> GlyphRasters.Style {
+      let matrix = draw.textMatrix
+      if let (font, previous, style) = last, CFEqual(font, draw.font), previous.a == matrix.a,
+        previous.b == matrix.b, previous.c == matrix.c, previous.d == matrix.d
+      {
+        return style
+      }
+      let style = rasters.style(
+        font: draw.font, transform: transform, textMatrix: matrix, fill: fill)
+      last = (draw.font, matrix, style)
+      return style
     }
 
     /// Draws one glyph on its own, with its device position moved by (-shiftX, -shiftY) whole
@@ -818,6 +836,7 @@ final class WebWidgetTextRasterizer {
     func placements(in atlas: GlyphAtlas, scale: Float, origin: SIMD4<Float>) -> [GlyphQuad]? {
       guard let rasters else { return nil }
       var quads: [GlyphQuad] = []
+      var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
       var start = 0
       while start < draws.count {
         var end = start + 1
@@ -826,10 +845,11 @@ final class WebWidgetTextRasterizer {
           ($0.element.impression, $0.offset) < ($1.element.impression, $1.offset)
         }
         for (_, draw) in run {
+          let style = style(of: draw, in: rasters, last: &last)
           for (glyph, position) in zip(draw.glyphs, draw.positions) {
             let key = GlyphRasters.Key(
-              font: draw.font, glyph: glyph, transform: transform, textMatrix: draw.textMatrix,
-              fill: fill, origin: position.applying(draw.textMatrix).applying(transform))
+              style: style, glyph: glyph,
+              origin: position.applying(draw.textMatrix).applying(transform))
             guard
               let raster = rasters.raster(
                 for: key,
@@ -1109,12 +1129,37 @@ final class GlyphRasters {
     var bytes: [UInt8]
   }
 
-  struct Key: Hashable {
+  /// What a glyph's raster depends on besides the glyph and its position: the font, the
+  /// device transform, the text matrix without its translation, and the fill color.
+  private struct StyleKey: Hashable {
     var font: CTFont
-    var glyph: CGGlyph
-    var transform: [CGFloat]
-    var textMatrix: [CGFloat]
+    var transform: SIMD4<Double>
+    var textMatrix: SIMD4<Double>
     var fill: [CGFloat]
+
+    static func == (lhs: StyleKey, rhs: StyleKey) -> Bool {
+      lhs.transform == rhs.transform && lhs.textMatrix == rhs.textMatrix && lhs.fill == rhs.fill
+        && CFEqual(lhs.font, rhs.font)
+    }
+
+    func hash(into hasher: inout Hasher) {
+      hasher.combine(transform)
+      hasher.combine(textMatrix)
+      hasher.combine(fill)
+      hasher.combine(CFHash(font))
+    }
+  }
+
+  /// An interned style and its horizontal bins. Ids are never reused, so a key made with an id
+  /// names one style for the life of the process, also after the style table is cleared.
+  struct Style {
+    var id: Int
+    var bins: Int
+  }
+
+  struct Key: Hashable {
+    var style: Int
+    var glyph: CGGlyph
     /// The bin of the device x within its pixel, and the exact fraction of the device y.
     var binX: Int
     var fractionY: CGFloat
@@ -1122,40 +1167,49 @@ final class GlyphRasters {
     var shiftX: Int
     var shiftY: Int
 
-    init(
-      font: CTFont, glyph: CGGlyph, transform: CGAffineTransform, textMatrix: CGAffineTransform,
-      fill: CGColor, origin: CGPoint
-    ) {
-      self.font = font
+    init(style: Style, glyph: CGGlyph, origin: CGPoint) {
+      self.style = style.id
       self.glyph = glyph
-      self.transform = [transform.a, transform.b, transform.c, transform.d]
-      self.textMatrix = [textMatrix.a, textMatrix.b, textMatrix.c, textMatrix.d]
-      self.fill = fill.components ?? []
-      let size = CTFontGetSize(font) * max(abs(transform.a), abs(transform.d))
-      let bins = GlyphRasters.bins(deviceSize: size)
       let x = origin.x + 1.0 / 1024
       shiftX = Int(x.rounded(.down))
-      binX = min(bins - 1, Int(((x - CGFloat(shiftX)) * CGFloat(bins)).rounded(.down)))
+      binX = min(
+        style.bins - 1, Int(((x - CGFloat(shiftX)) * CGFloat(style.bins)).rounded(.down)))
       shiftY = Int(origin.y.rounded(.down))
       fractionY = origin.y - CGFloat(shiftY)
     }
 
     // Shift is where the raster goes, not what it looks like.
     static func == (lhs: Key, rhs: Key) -> Bool {
-      lhs.glyph == rhs.glyph && lhs.binX == rhs.binX && lhs.fractionY == rhs.fractionY
-        && lhs.transform == rhs.transform && lhs.textMatrix == rhs.textMatrix
-        && lhs.fill == rhs.fill && CFEqual(lhs.font, rhs.font)
+      lhs.style == rhs.style && lhs.glyph == rhs.glyph && lhs.binX == rhs.binX
+        && lhs.fractionY == rhs.fractionY
     }
 
     func hash(into hasher: inout Hasher) {
+      hasher.combine(style)
       hasher.combine(glyph)
       hasher.combine(binX)
       hasher.combine(fractionY)
-      hasher.combine(transform)
-      hasher.combine(textMatrix)
-      hasher.combine(fill)
-      hasher.combine(CFHash(font))
     }
+  }
+
+  private var styles: [StyleKey: Style] = [:]
+  private var nextStyle = 0
+
+  /// The interned style of glyphs of `font` drawn under `textMatrix` and `transform` in `fill`.
+  func style(
+    font: CTFont, transform: CGAffineTransform, textMatrix: CGAffineTransform, fill: CGColor
+  ) -> Style {
+    let key = StyleKey(
+      font: font, transform: SIMD4(transform.a, transform.b, transform.c, transform.d),
+      textMatrix: SIMD4(textMatrix.a, textMatrix.b, textMatrix.c, textMatrix.d),
+      fill: fill.components ?? [])
+    if let style = styles[key] { return style }
+    if styles.count >= Self.entryLimit { styles.removeAll() }
+    let size = CTFontGetSize(font) * max(abs(transform.a), abs(transform.d))
+    let style = Style(id: nextStyle, bins: Self.bins(deviceSize: size))
+    nextStyle += 1
+    styles[key] = style
+    return style
   }
 
   /// How many horizontal positions per device pixel Core Graphics draws a glyph of `deviceSize`
