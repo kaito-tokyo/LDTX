@@ -135,15 +135,16 @@ instead be rebuilt:
   denominators, which is yet to be tried. The solution is kept if the assumed corners are the
   extreme ones, and the right and bottom edges, unused so far, check it. In the survey, for
   rotations, scales and nesting, the rebuilt positions were within 0.04 px of the layout
-  positions read with transforms taken off. At 45° they differed by 0.09 px because WebKit
-  draws the element that far from where the CSS matrix puts it: its bounding box matched
-  WebKit's own point mapping (`webkitConvertPointFromNodeToPage`) exactly, so the rebuilt
-  position reproduces where WebKit draws.
+  positions read with transforms taken off. At 45° they differed by 0.09 px. H2f found why:
+  WebKit resolves percentages in `transform-origin` and `translate()` against the border box
+  snapped to device pixels, and with that reference box the rebuilt positions are the layout
+  positions to 1e-4 px. Where WebKit then paints is a renderer matter (H2e).
 - **Text.** A collapsed range has a zero-width caret rect. Under a transform its bounding box
   is that of a segment whose direction the transform gives, so the caret's x, y and height are
   linear in the same way. In the survey they matched to 0.01 px and the height to 1e-5 px.
-- **Matrices** come from `computedStyleMap().get('transform').toMatrix()`, in double precision,
-  rather than the six-digit `matrix(...)` string.
+- **Matrices** are composed from `translate`, `rotate`, `scale` and `transform`, read through
+  `computedStyleMap()` in double precision with percentages kept (H2g), rather than from the
+  six-digit `matrix(...)` string, which is the fallback for `calc()` with percentages.
 - **Fallback.** A transformed element whose geometry reaches behind the viewer, or whose check
   fails, is measured with its transform taken off by a paused animation, as today. Its
   descendants' remaining transforms are rebuilt as above.
@@ -398,14 +399,88 @@ rotated controls, but both are 0.05–1 px from the painted centroids. The untra
 shows why: its box from 105.6 to 136.3 px was painted from 105.5 to 136.5 px, so WebKit snaps
 painted rects to device pixels, and under transforms it does so in the transformed space,
 where the error grows with nesting and scale. That is where WebKit paints, not where it lays
-out, so it belongs to the renderer, as text placement on device pixels already does, and does
-not change the capture: the rebuild gives the exact layout and transform, and overrides add
-nothing.
+out, so it belongs to the renderer, as text placement on device pixels already does. H2e
+models it and H2f corrects the rebuild.
 
 **Next hypothesis.** H2e: WebKit snaps a box's rect to device pixels in the local space of
 its nearest transformed ancestor, scaled by that space's device scale, before applying the
 transform. To be checked by reproducing the 24 painted centroids from rebuilt maps within
 0.05 px, then built into the renderer's box pipeline with the pixel comparison.
+
+### H2e: WebKit paints transformed layers at device-pixel offsets
+
+**Hypothesis.** WebKit paints as `RenderLayer::paintLayerByApplyingTransform` reads: a
+transformed layer's layout offset from its painting root, plus the subpixel remainder carried
+from that root, is rounded to device pixels and becomes a translation before the layer's
+transform. The remainder is carried into the layer's contents and its nested transformed
+layers. The transform's reference box, which percentages in `transform-origin` and
+`translate()` resolve against, is the border box snapped to device pixels. Boxes are painted
+as rects snapped to device pixels in the space of their layer.
+
+**Formal check.** The model reproduces the untransformed control of H2c exactly: 105.6 px
+becomes 105.5 px and 136.3 px becomes 136.5 px. Nothing in it contradicts H2b to H2d, since
+`getBoundingClientRect()` maps geometry without the paint-time rounding of offsets.
+
+**Measurement.** The page of H2c, moved off the viewport's top edge, at a device scale of 2.
+The model was built step by step:
+
+| Model | Mean | Worst |
+| --- | ---: | ---: |
+| Layout positions and CSS matrices (today) | 0.30 px | 0.96 px |
+| Layer offsets rounded, remainders carried, rects snapped | 0.16 px | 0.36 px |
+| … and `transform-origin` percentages on the snapped box | — | 0.11 px |
+| … and `translate()` percentages on the snapped box | 0.002 px | 0.003 px |
+
+**Result.** The hypothesis holds: all 28 painted centroids, nested and controls, are reproduced
+within 0.003 px. The renderer can place boxes as WebKit paints them from layout positions,
+transforms with percentages and the device scale. The model used layout positions read with
+overrides; H2f removes them.
+
+### H2f: the snapped reference box makes rebuilt positions exact
+
+**Hypothesis.** The 0.39 px by which rebuilt positions missed layout positions in H2b comes from
+resolving percentages against the unsnapped border box. With the reference box of H2e, rebuilt
+positions equal layout positions.
+
+**Formal check.** `getBoundingClientRect()` maps through the layer's transform, which WebKit
+builds on the snapped reference box (H2e). The rebuild of H2b used the computed
+`transform-origin` and matrix, which `getComputedStyle()` resolves against the unsnapped box,
+and absorbed the difference into the position, which also explains why its maps still matched
+WebKit's mapping exactly. A percentage that is not resolved against the snapped box shifts
+the origin by up to the percentage of 1/4 px at a device scale of 2.
+
+**Measurement.** The 360-element probe of H2b, with percentages of `transform-origin`,
+`translate()` and the `translate` property resolved against the snapped border box:
+
+| Compared with | Worst |
+| --- | ---: |
+| Layout positions with transforms off | 0.000065 px |
+| WebKit's point mapping | 0.00012 px |
+
+**Result.** The hypothesis holds: rebuilt positions are layout positions, so the capture can
+send exact layout positions and transforms without any override, and the renderer applies
+H2e's paint snapping.
+
+### H2g: the capture can read percentages before they are resolved
+
+**Hypothesis.** H2f needs each percentage as written, but `getComputedStyle()` resolves them
+against the unsnapped box: `transform-origin: 12.5px 30%` is reported as `12.5px 6.20625px`.
+Typed OM keeps them.
+
+**Formal check.** A probe of `computedStyleMap()`:
+
+| Property | Typed OM gives |
+| --- | --- |
+| `transform: translate(50%, 10%) rotate(10deg)` | A `CSSTransformValue` whose `CSSTranslate` holds `50%` as a `CSSUnitValue` in `percent` |
+| `transform-origin: 12.5px 30%` | A `CSSStyleValue` reading `12.5px 30%` |
+| `translate: 20% 5px` | A `CSSStyleValue` reading `20% 5px` |
+| `transform: translateX(calc(10% + 3px))` | `undefined` |
+
+**Result.** The hypothesis holds except for `calc()` mixing percentages with lengths in
+`transform`. There the capture parses the computed matrix and the origin may be off by the
+percentage of the snapping difference, at most 1/4 px at a device scale of 2. Reading the
+percentage components costs no extra Typed OM calls beyond those H2 measured; it is timed
+together with the rebuild once capture.js uses it.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
