@@ -197,8 +197,9 @@ fragment float4 webWidgetTextFragment(
     // A texel sampled at its center comes back within rounding of a whole step.
     impressions = select(impressions, rint(impressions), abs(impressions - rint(impressions)) < 0.01);
     float4 color = colors[input.item].fill;
-    float alpha = rint(color.a * 255);
-    float4 source = float4(color.a > 0 ? rint(saturate(color.rgb / color.a) * 255) : float3(0), 255);
+    // Core Graphics rounds 8-bit color halves away from zero (0.7 is 179, not 178).
+    float alpha = floor(color.a * 255 + 0.5);
+    float4 source = float4(color.a > 0 ? floor(saturate(color.rgb / color.a) * 255 + 0.5) : float3(0), 255);
     float4 d = rint(destination * 255);
     d = webWidgetCompositeText(d, source, alpha, impressions.r);
     d = webWidgetCompositeText(d, source, alpha, impressions.g);
