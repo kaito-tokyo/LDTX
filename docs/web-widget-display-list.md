@@ -1471,6 +1471,63 @@ cost in full. Whether the unchanged part of a canvas can be kept between frames,
 drawing only what changed costs less than drawing everything once the clocks have ramped down,
 needs measuring: the pass's fixed costs may dominate a frame that changes a little.
 
+### H21: a frame that changes a few items can draw only where they are
+
+**Hypothesis.** When a list differs from the last frame's in a few items, such as a clock's
+text, the frame's pixels differ only where those items were drawn or are drawn now. Copying the
+last output and drawing only the items that touch that rectangle gives the same pixels as drawing
+everything, and under the app's pacing it costs much less than a full frame.
+
+**Formal check.** Every draw composites into the canvas pixel by pixel, in paint order, from the
+pixel below it and the item's own data, and the split converts each pixel by itself. So a pixel
+outside every changed item's old and new extent is drawn by the same unchanged items in the same
+order as last frame, and the copy of the last output is already its value. Inside the rectangle,
+every item that can touch it is drawn, in order, from a canvas cleared to the same color, which
+is what a full frame does there. An item's extent is conservative: a box or image is the quad its
+shader draws, grown by the same margin; a text line is its texture's rectangle joined with its
+glyph quads; either is transformed by the item's matrix, scaled, and grown by a pixel more. A
+non-finite transform gives an unbounded extent and a full frame. Items are matched by index, so
+the comparison ignores string and glyph indices, which shift as other items change, and compares
+the strings and glyphs they name instead. Lists with different item counts, canvas colors, sizes
+or scales are drawn in full, as are frames after one that skipped an image still loading. The
+scissor applies to the split too, so the output outside the rectangle keeps the copied pixels.
+
+**Measurement.** The paced probe of H19 at 1280 × 720 and a target scale of 2, with one change:
+a 20 px clock text in the top right corner. In frames 1 to 30 every line moves by 0.37 CSS px
+and the clock ticks. In frames 33 to 61 only the clock ticks. Medians of each range, two runs,
+partial frames off and on.
+
+| Lines | ticking, 60 fps, full (ms) | ticking, 60 fps, partial (ms) | ticking, back to back, full (ms) | partial (ms) |
+|---|---|---|---|---|
+| 0 | 1.98, 2.20 | 2.08, 2.06 | 0.59, 0.81 | 0.69, 0.88 |
+| 100 | 2.76, 2.62 | 2.10, 2.10 | 1.53, 1.37 | 0.68, 0.68 |
+| 400 | 4.72, 4.84 | 2.50, 2.79 | 1.80, 2.08 | 0.59, 0.59 |
+| 1600 | 7.62, 11.2 | 3.11, 2.34 | 4.15, 4.24 | 1.16, 1.16 |
+
+The rectangle around the clock was 22,074 target pixels, 0.6% of the target. Moving frames were
+drawn in full and took 7.91 and 8.04 ms without partial frames and 7.88 and 8.33 ms with them
+at 1600 lines back to back, and 7.89 and 8.25 ms against 7.89 and 8.21 ms at 60 fps. Fewer lines
+differed by up to 1.4 ms in either direction, more than the comparison could cost or save, so
+run order rather than the change. A first version took the extent of every glyph quad separately
+and cost moving frames 1.4 ms at 1600 lines; taking the glyphs' bounds first and transforming
+them once, and stopping the comparison once the changes cover half the target, removed that.
+A new renderer test draws a ticking clock, a moving box and still lines at scales 1 and 2 with
+and without partial frames and finds the outputs byte for byte equal, and the frame that adds a
+line drawn in full. The renderer tests and the hosted pixel comparison with WebKit pass.
+
+**Result.** Holds. A frame in which a clock ticks over 400 still lines now takes about 2.5 ms at
+60 fps instead of 4.8, and over 1600 lines about 2.3 to 3.1 ms instead of 7.6 to 11. With no
+lines, the copy of the output costs about 0.1 ms. What remains, about 2 ms at 60 fps, is what
+the clock alone costs drawn in full, 2.0 to 2.2 ms: submitting and waiting for the GPU at lowered
+clocks. Back to back, 1600 lines add about 0.5 ms over none, most of it the comparison.
+
+**Concern for the next iteration.** Items are matched by index, so a chat that appends a message
+changes the item count and is drawn in full, and one that scrolls moves every line. Both are
+common in overlays. Matching items by content where the counts differ, for example by the
+longest common prefix and suffix, would keep a new message at the bottom of a chat to its own
+rectangle, but a scroll still moves everything. Whether a chat's update is usually an append, a
+scroll, or both, needs a look at real pages before it is worth building.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
