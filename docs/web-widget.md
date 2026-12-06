@@ -56,10 +56,24 @@ Iframes, including sandboxed blob iframes, are resolved to their frames through 
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's
 space and are clipped to the iframe's content box.
 
+When nothing changed since a frame's last capture except animations of `transform`,
+`translate`, `rotate`, `scale` and `opacity`, layout is unchanged, and the capture updates its
+last list instead of reading layout again: it recomposes the maps and opacity of the animated
+elements and their descendants from each element's own transform. Changes are seen through a
+MutationObserver, scroll, resize and load events, font loads, and the page's animations; an
+animation of any other property that runs, starts or ends forces a full capture, and so does a
+transform with depth. CSSOM writes are not seen, so every 60th capture is full. See H7 and H7b
+in [Web Widget Display List](web-widget-display-list.md).
+
 ## Wire format
 
-Every frame's capture is sent whole on every tick; there are no diffs. `LDTXWebWidgetWire.h`
-defines the binary layout and the flat C structures it decodes into. `callAsyncJavaScript`
+A frame's capture is sent whole, or as a delta when it was a partial frame: the new maps and
+opacity of the items and iframes that changed. `WebWidgetHost` keeps each frame's own list by
+its path of iframe indices and embeds child lists again after a delta. Each capture is named by
+a generation unique to the frame's document; the host passes the generation it holds, and a
+frame sends a delta only against the list it sent last, so a capture the host discarded after a
+timeout is followed by a whole one. `LDTXWebWidgetWire.h` defines the binary layouts and the
+flat C structures they decode into; a delta is validated whole before it is applied. `callAsyncJavaScript`
 cannot return binary data, so the bytes travel as a string of UTF-16 code units, which measured
 fastest. Strings (colors, font families, image URLs and text lines) travel in a separate table.
 
@@ -196,6 +210,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text.
+- A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
+  while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
 
 ## Verification

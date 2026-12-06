@@ -39,6 +39,40 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     XCTAssertEqual(moved.m.4, 10)
   }
 
+  static let animatedFramePage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0">
+    <style>@keyframes p { to { translate: 100px 0 } }</style>
+    <iframe style="position:absolute;left:20px;top:30px;width:300px;height:80px;border:0;
+      animation:p 1s linear forwards" srcdoc="<style>@keyframes c { to { translate: 50px 0 } }</style>
+      <body style='margin:0;font:20px -apple-system'>
+      <div style='animation:c 1s linear forwards'>child</div>"></iframe>
+    """
+
+  /// Frames where only transforms animate are sent as deltas; an iframe that moves takes its
+  /// child frame's items with it, and the child's own animation adds to that.
+  func testAnimatedFramesMoveIframeContent() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 480, height: 200))
+    host.loadHTMLString(Self.animatedFramePage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    func child(at time: Double) async throws -> LDTXWebWidgetItem {
+      let list = try await host.renderFrame(at: time)
+      return try XCTUnwrap(
+        list.items.first {
+          $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) && list.string($0.source) == "child"
+        })
+    }
+    let start = try await child(at: 0)
+    let left = start.m.4 + start.m.0 * start.x
+    XCTAssertEqual(start.clip.0, 20, accuracy: 1e-3)
+    for time in stride(from: 50.0, through: 1000, by: 50) {
+      let item = try await child(at: time)
+      XCTAssertEqual(item.m.4 + item.m.0 * item.x - left, 0.15 * Float(time), accuracy: 1e-2)
+      XCTAssertEqual(item.clip.0, 20 + 0.1 * Float(time), accuracy: 1e-2)
+    }
+  }
+
   static let transformedPage = """
     <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
     <div style="position:absolute;left:40px;top:60px;width:100px;height:20px;background:#f00;

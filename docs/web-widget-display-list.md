@@ -172,7 +172,8 @@ frame sends:
 3. The Ordering Array, when it changed.
 
 LDTX keeps the tables and the textures made from them, such as text line textures, across
-frames. The first step of the migration still sends everything every frame.
+frames. Today's list already sends a frame where only transforms and opacity animated as a
+delta of maps and opacity (H7b, H7c); other frames are sent whole.
 
 ## Renderer
 
@@ -816,6 +817,11 @@ whatever the list's size. Decoding a full list cost as much as encoding and send
 (0.6 ms on `overlay:100`, 1.7 ms on `boxes:4000`), so the delta also removes host work that the
 capture benchmark does not show. Upload to the GPU, which copies the whole item array each
 frame, was not measured and is the renderer's share of the same saving.
+
+**Implementation.** `capture.js` and `WebWidgetHost` now make partial frames and send them as
+deltas, with the generation protocol above and a full capture every 60th frame. With the host's
+generation, a capture round trip on `overlay:100` fell from 11.2 to 0.28 ms and on `boxes:4000`
+from 14.4 to 0.40 ms (`ipcWholeMs` against `ipcCaptureMs`); full captures cost what they did.
 
 **Concern for the next iteration.** About 0.3 ms per frame is now two round trips: the tick
 runs in the page world and the capture in the isolated one, and each iframe adds both again.

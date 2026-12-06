@@ -44,6 +44,19 @@ public final class WebWidgetHost {
   /// How long `renderFrame(at:)` or `advance(to:)` may take before it throws `timedOut`.
   /// The page keeps running the abandoned work; its result is discarded.
   public var frameTimeout: Duration = .milliseconds(500)
+  /// Each frame's last capture, by its path of iframe indices from the top frame, and the
+  /// generation capture.js named it with. A frame sends a delta only against the generation
+  /// the host holds, so a frame missing here, or one that was discarded, is sent whole.
+  var frameStates: [[Int]: FrameState] = [:]
+  /// Captures every frame in full, without partial frames or deltas. For tests.
+  var capturesWholeFrames = false
+  /// How many frame captures arrived as deltas. For tests.
+  private(set) var deltaCount = 0
+
+  struct FrameState {
+    var generation: String
+    var capture: WebWidgetFrameCapture
+  }
 
   public init(viewportSize: CGSize) throws {
     let clock = try Self.script("clock")
@@ -82,12 +95,14 @@ public final class WebWidgetHost {
   /// Starts loading `url`. Page time restarts at zero.
   public func load(_ url: URL) {
     readiness.isReady = false
+    frameStates = [:]
     webView.load(URLRequest(url: url))
   }
 
   /// Starts loading an HTML document. Page time restarts at zero.
   public func loadHTMLString(_ html: String, baseURL: URL?) {
     readiness.isReady = false
+    frameStates = [:]
     webView.loadHTMLString(html, baseURL: baseURL)
   }
 
@@ -108,8 +123,11 @@ public final class WebWidgetHost {
   public func renderFrame(at time: Double) async throws -> WebWidgetDisplayList {
     guard readiness.isReady else { throw WebWidgetError.notReady }
     return try await withFrameTimeout { [self] in
-      let list = try await capture(frame: nil, time: time, depth: 0)
+      var captured: Set<[Int]> = []
+      let list = try await capture(frame: nil, path: [], time: time, captured: &captured)
       try list.check(captureLimits)
+      // Frames that were not captured this time are gone, hidden or failed.
+      frameStates = frameStates.filter { captured.contains($0.key) }
       return list
     }
   }
@@ -157,20 +175,18 @@ public final class WebWidgetHost {
     }
   }
 
-  private func capture(frame: WKFrameInfo?, time: Double, depth: Int) async throws
-    -> WebWidgetDisplayList
-  {
+  /// Captures `frame` at `path` and the frames nested in it, and returns the merged list.
+  private func capture(
+    frame: WKFrameInfo?, path: [Int], time: Double, captured: inout Set<[Int]>
+  ) async throws -> WebWidgetDisplayList {
+    let depth = path.count
     try await tick(frame: frame, time: time)
-    let result = try await webView.callAsyncJavaScript(
-      "return window.__ldtxCapture()", in: frame, contentWorld: captureWorld)
-    guard let parts = result as? [Any], parts.count == 4, let payload = parts[0] as? String,
-      let byteLength = (parts[1] as? NSNumber)?.intValue, let strings = parts[2] as? [String]
-    else { throw WebWidgetError.malformedCapture }
-    var capture = try WebWidgetFrameCapture(
-      payload: payload, byteLength: byteLength, strings: strings, limits: captureLimits)
+    let own = try await captureOwnList(frame: frame, path: path)
+    var capture = own.0
+    let handles = own.1
+    captured.insert(path)
     guard !capture.frames.isEmpty, depth < maximumFrameDepth else { return capture.list }
 
-    let handles = parts[3] as? [Any] ?? []
     for (index, embedding) in capture.frames.enumerated() where index < handles.count {
       // Hidden iframes are not captured, but their page time still advances.
       guard embedding.visible != 0 else {
@@ -180,7 +196,8 @@ public final class WebWidgetHost {
       guard let handle = handles[index] as? WKJSHandle, let child = await handle.windowProxyFrame
       else { continue }
       do {
-        let list = try await self.capture(frame: child, time: time, depth: depth + 1)
+        let list = try await self.capture(
+          frame: child, path: path + [index], time: time, captured: &captured)
         capture.list.embed(list, at: embedding)
         try capture.list.check(captureLimits)
       } catch let error as WebWidgetError {
@@ -193,6 +210,45 @@ public final class WebWidgetHost {
       }
     }
     return capture.list
+  }
+
+  /// Captures `frame`'s own list, as a delta against the list held for `path` when the frame
+  /// sends one, and returns it with the frame's iframe handles.
+  private func captureOwnList(frame: WKFrameInfo?, path: [Int]) async throws
+    -> (WebWidgetFrameCapture, [Any])
+  {
+    var held = frameStates[path]
+    // A delta against a list the host no longer holds (after an abandoned frame finished out of
+    // order) is answered by asking again without a generation, which gets a whole list.
+    for _ in 0..<2 {
+      let result = try await webView.callAsyncJavaScript(
+        "return window.__ldtxCapture(held, whole)",
+        arguments: ["held": held?.generation ?? "", "whole": capturesWholeFrames],
+        in: frame, contentWorld: captureWorld)
+      guard let parts = result as? [Any], parts.count == 6, let payload = parts[0] as? String,
+        let byteLength = (parts[1] as? NSNumber)?.intValue, let strings = parts[2] as? [String],
+        let generation = parts[4] as? String, let base = parts[5] as? String
+      else { throw WebWidgetError.malformedCapture }
+      let handles = parts[3] as? [Any] ?? []
+      let bytes = try WebWidgetFrameCapture.bytes(payload: payload, byteLength: byteLength)
+      var capture: WebWidgetFrameCapture
+      if WebWidgetFrameCapture.isDelta(bytes) {
+        guard !base.isEmpty, let state = frameStates[path], state.generation == base else {
+          held = nil
+          continue
+        }
+        capture = state.capture
+        try capture.apply(delta: bytes)
+        deltaCount += 1
+      } else {
+        guard base.isEmpty else { throw WebWidgetError.malformedCapture }
+        capture = try WebWidgetFrameCapture(
+          payload: payload, byteLength: byteLength, strings: strings, limits: captureLimits)
+      }
+      frameStates[path] = FrameState(generation: generation, capture: capture)
+      return (capture, handles)
+    }
+    throw WebWidgetError.malformedCapture
   }
 
   /// Runs `operation`, or throws `timedOut` once `frameTimeout` passes. WebKit cannot interrupt

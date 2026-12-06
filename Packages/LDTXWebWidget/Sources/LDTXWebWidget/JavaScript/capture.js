@@ -370,7 +370,11 @@ const extract = () => {
     a.currentTime = 0;
     overrides.push(a);
   }
-  const items = [], frames = [], state = new Map();
+  // Each element visited gets a record for partial frames (see partialFrame): its parent's
+  // record, its own transform placed at its position (null without one), its geometry, its own
+  // opacity, and where its items start. An element's items are contiguous and in DOM order.
+  const items = [], frames = [], state = new Map(), records = [];
+  let depth = false;
   try {
     for (const [el, b] of before) {
       if (!b) {
@@ -384,13 +388,15 @@ const extract = () => {
       // Under a map without rotation or skew, an untransformed element's bounding box inverts
       // exactly, so its size is not read from its style.
       const size = b.transformed || !axisAligned(pg) ? borderBoxSize(cs) : null;
-      let x, y, w, h, m = pm, g = pg;
+      let x, y, w, h, m = pm, g = pg, local = null;
+      if (b.depth) depth = true;
       if (size) {
         [w, h] = size;
         const own = !b.transformed ? identity : b.depth ? affine(ownMatrix(el, cs, w, h)) : ownAffine(el, cs, w, h);
         [x, y] = boxPosition(pg, b.depth ? identity : own, w, h, r);
         if (b.transformed) {
-          m = multiply(pm, placed(own, x, y));
+          local = placed(own, x, y);
+          m = multiply(pm, local);
           if (!b.depth) g = multiply(pg, placed(own, x, y));
         }
       } else if (axisAligned(pg)) {
@@ -417,13 +423,17 @@ const extract = () => {
       }
       [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
-      state.set(el, { m, g, opacity });
+      const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
+        m, opacity, itemStart: items.length, itemEnd: 0, frame: -1 };
+      records.push(record);
+      state.set(el, { m, g, opacity, record });
       const paddingLeft = truncate64(px(cs.paddingLeft)), paddingTop = truncate64(px(cs.paddingTop));
       const insetLeft = px(cs.borderLeftWidth) + paddingLeft;
       const insetTop = px(cs.borderTopWidth) + paddingTop;
       const contentWidth = w - insetLeft - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight));
       const contentHeight = h - insetTop - px(cs.borderBottomWidth) - truncate64(px(cs.paddingBottom));
       if (el.localName === 'iframe') {
+        record.frame = frames.length;
         frames.push({ m, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight, opacity,
           visible: cs.visibility === 'visible' });
       }
@@ -486,10 +496,142 @@ const extract = () => {
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
   const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
-  return { items, frames, canvasColor };
+  for (let i = 0; i < records.length; i++) records[i].itemEnd = i + 1 < records.length ? records[i + 1].itemStart : items.length;
+  return { items, frames, canvasColor, records, depth };
 };
 
-const MAGIC = 0x3157574c, VERSION = 2, NO_STRING = 0xffffffff;
+// Partial frames (docs/web-widget-display-list.md, H7b): when nothing changed since the last
+// capture but animations of transform and opacity, layout is unchanged, so the last list is
+// updated by recomposing maps and opacity from the animated elements' own transforms. Changes
+// are seen through a MutationObserver, scroll, resize and load events, and the page's
+// animations. CSSOM writes are not seen, so every `fullCaptureInterval`-th capture is full.
+const fullCaptureInterval = 60;
+const layoutFreeProperties = new Set(['transform', 'translate', 'rotate', 'scale', 'opacity']);
+const timingKeys = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+const layoutFreeCache = new WeakMap();
+const isLayoutFree = a => {
+  let free = layoutFreeCache.get(a);
+  if (free !== undefined) return free;
+  free = false;
+  const effect = a.effect;
+  if (effect && effect.target && !effect.pseudoElement) {
+    if (typeof CSSTransition !== 'undefined' && a instanceof CSSTransition) {
+      free = layoutFreeProperties.has(a.transitionProperty);
+    } else if (typeof effect.getKeyframes === 'function') {
+      free = true;
+      for (const k of effect.getKeyframes()) {
+        for (const p in k) if (!timingKeys.has(p) && !layoutFreeProperties.has(p)) free = false;
+      }
+    }
+  }
+  layoutFreeCache.set(a, free);
+  return free;
+};
+let changed = true;
+const changeObserver = new MutationObserver(() => { changed = true; });
+changeObserver.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+const markChanged = () => { changed = true; };
+for (const type of ['scroll', 'resize']) window.addEventListener(type, markChanged, true);
+for (const type of ['load', 'error']) document.addEventListener(type, markChanged, true);
+document.fonts.addEventListener('loadingdone', markChanged);
+// The last list, the animations in effect when it was made with their targets, and the
+// captures since the last full one.
+let last = null, lastAnimations = new Map(), sinceFull = 0;
+
+// The records of elements whose animations changed since the last list, or null if this frame
+// needs a full capture.
+const animatedRecords = () => {
+  if (changeObserver.takeRecords().length) changed = true;
+  if (changed || !last || last.depth || sinceFull + 1 >= fullCaptureInterval) return null;
+  const byElement = last.byElement ??= new Map(last.records.map(r => [r.el, r]));
+  const animations = new Map(), targets = new Set();
+  for (const a of document.getAnimations()) {
+    if (a.playState === 'idle') continue;
+    const target = a.effect && a.effect.target;
+    animations.set(a, target);
+    if (!isLayoutFree(a)) {
+      // A layout animation that is new or still running changes layout; a paused or filled one
+      // that was there before does not.
+      if (a.playState === 'running' || !lastAnimations.has(a)) return null;
+      continue;
+    }
+    const r = byElement.get(target);
+    if (r) targets.add(r);
+  }
+  for (const [a, target] of lastAnimations) {
+    if (animations.has(a)) continue;
+    // An animation that ended or was cancelled leaves its element at its base style.
+    if (!isLayoutFree(a)) return null;
+    const r = byElement.get(target);
+    if (r) targets.add(r);
+  }
+  lastAnimations = animations;
+  return targets;
+};
+
+// Updates `last` for animated records and returns the indices of the items and frames that
+// changed, or null if an animated element now has a transform with depth.
+const partialFrame = targets => {
+  const styles = [];
+  for (const r of targets) {
+    const cs = getComputedStyle(r.el);
+    if (hasDepth(cs)) return null;
+    styles.push([r, cs]);
+  }
+  const dirty = new Set();
+  for (const [r, cs] of styles) {
+    r.local = hasTransform(cs) ? placed(ownAffine(r.el, cs, r.w, r.h), r.x, r.y) : null;
+    r.ownOpacity = parseFloat(cs.opacity);
+    dirty.add(r);
+  }
+  const { items, frames, records } = last;
+  const changedItems = [], changedFrames = [];
+  for (const r of records) {
+    const p = r.parent;
+    if (!dirty.has(r) && !(p && dirty.has(p))) continue;
+    dirty.add(r);
+    r.m = r.local ? multiply(p ? p.m : identity, r.local) : p ? p.m : identity;
+    r.opacity = (p ? p.opacity : 1) * r.ownOpacity;
+    for (let i = r.itemStart; i < r.itemEnd; i++) {
+      items[i].m = r.m;
+      items[i].opacity = r.opacity;
+      changedItems.push(i);
+    }
+    if (r.frame >= 0) {
+      frames[r.frame] = { ...frames[r.frame], m: r.m, opacity: r.opacity };
+      changedFrames.push(r.frame);
+    }
+  }
+  return { changedItems, changedFrames };
+};
+
+// The current list, and what changed since the last one if only maps and opacity did. `whole`
+// skips partial frames.
+const captureList = whole => {
+  const targets = whole ? null : animatedRecords();
+  const delta = targets && partialFrame(targets);
+  if (delta) {
+    sinceFull++;
+    return { list: last, delta };
+  }
+  changed = false;
+  changeObserver.takeRecords();
+  last = extract();
+  lastAnimations = new Map();
+  for (const a of document.getAnimations()) if (a.playState !== 'idle') lastAnimations.set(a, a.effect && a.effect.target);
+  sinceFull = 0;
+  return { list: last, delta: null };
+};
+
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 2, NO_STRING = 0xffffffff;
+// The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
+// callAsyncJavaScript returns. An odd length is padded with one zero byte.
+const packBytes = (buffer, length) => {
+  const units = new Uint16Array(buffer, 0, (length + 1) >> 1);
+  let payload = '';
+  for (let i = 0; i < units.length; i += 8192) payload += String.fromCharCode.apply(null, units.subarray(i, i + 8192));
+  return payload;
+};
 const encode = list => {
   const strings = [], index = new Map();
   const string = s => {
@@ -527,13 +669,31 @@ const encode = list => {
       for (const g of it.glyphs) { f32(g.x); u8(g.c.length); }
     }
   }
-  // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
-  // callAsyncJavaScript returns. An odd length is padded with one zero byte.
-  const units = new Uint16Array(buffer, 0, (o + 1) >> 1);
-  let payload = '';
-  for (let i = 0; i < units.length; i += 8192) payload += String.fromCharCode.apply(null, units.subarray(i, i + 8192));
-  return [payload, o, strings];
+  return [packBytes(buffer, o), o, strings];
 };
+
+// A delta against the last list (LDTXWebWidgetWire.h): new maps and opacity of changed items
+// and frames.
+const encodeDelta = (list, { changedItems, changedFrames }) => {
+  const length = 24 + (changedItems.length + changedFrames.length) * 32;
+  const buffer = new ArrayBuffer(length), view = new DataView(buffer);
+  let o = 0;
+  const f32 = v => { view.setFloat32(o, finite(v), true); o += 4; };
+  const u32 = v => { view.setUint32(o, v, true); o += 4; };
+  u32(DELTA_MAGIC); u32(VERSION); u32(list.items.length); u32(list.frames.length);
+  u32(changedItems.length); u32(changedFrames.length);
+  const entry = (i, e) => { u32(i); for (let k = 0; k < 6; k++) f32(e.m[k]); f32(e.opacity); };
+  for (const i of changedItems) entry(i, list.items[i]);
+  for (const i of changedFrames) entry(i, list.frames[i]);
+  return [packBytes(buffer, o), o, []];
+};
+
+// Each capture is named by a generation unique to this world. The host passes the generation of
+// the list it holds for this frame, and a delta is sent only against the list this world sent
+// last, so a capture the host discarded is followed by a full one.
+// crypto.randomUUID needs a secure context, which a widget page served over http is not.
+const session = Array.from(crypto.getRandomValues(new Uint32Array(4)), v => v.toString(36)).join('');
+let generation = 0, sentGeneration = '';
 
 // One JS handle per iframe element in document order, null when it has no window.
 const frameHandles = () => {
@@ -547,13 +707,17 @@ const frameHandles = () => {
 // Returns the frame handles alone, for ticking child frames without capturing them.
 Object.defineProperty(window, '__ldtxFrames', { configurable: false, writable: false, value: frameHandles });
 
-// Returns [payload, byteLength, strings, frameHandles]. frameHandles is empty without iframes.
+// Returns [payload, byteLength, strings, frameHandles, generation, base]. The payload is a whole
+// list when `base` is empty and a delta against generation `base` otherwise. frameHandles is
+// empty without iframes. `whole` makes a full capture, for tests.
 Object.defineProperty(window, '__ldtxCapture', {
   configurable: false, writable: false,
-  value: () => {
-    const list = extract();
-    const result = encode(list);
-    result.push(list.frames.length ? frameHandles() : []);
+  value: (held, whole) => {
+    const { list, delta } = captureList(whole);
+    const base = delta && held === sentGeneration ? sentGeneration : '';
+    const result = base ? encodeDelta(list, delta) : encode(list);
+    sentGeneration = `${session}:${++generation}`;
+    result.push(list.frames.length ? frameHandles() : [], sentGeneration, base);
     return result;
   },
 });
