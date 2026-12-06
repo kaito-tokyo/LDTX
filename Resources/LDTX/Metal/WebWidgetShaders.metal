@@ -186,7 +186,11 @@ static float4 webWidgetCompositeText(float4 d, float4 source, float alpha, float
     }
     float4 premultiplied = rint(source * alpha / 255);
     float e = rint(a * alpha / 255);
-    return rint(premultiplied * a / 255) + rint(d * (255 - e) / 255);
+    float4 result = rint(premultiplied * a / 255) + rint(d * (255 - e) / 255);
+    // The alpha term is e itself; computed apart, it can round the other way where a is a half
+    // step, as under opacity 0.5, and leave an opaque page at 254.
+    result.a = e + rint(d.a * (255 - e) / 255);
+    return result;
 }
 
 // Fills the text color through a line's coverage over the canvas pixel under it, one slice
