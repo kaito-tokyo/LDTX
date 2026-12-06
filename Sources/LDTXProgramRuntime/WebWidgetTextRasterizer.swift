@@ -15,7 +15,8 @@ import Metal
 /// Each cluster is drawn at the position WebKit laid it out at (`glyph.x`), so differences
 /// between WebKit's and CoreText's shaping never shift the text. Confined to the renderer queue.
 final class WebWidgetTextRasterizer {
-  /// A rasterized line and the rectangle it covers in the item's untransformed CSS pixels.
+  /// A rasterized line and the rectangle it covers in the item's untransformed CSS pixels. In
+  /// the cache, the rectangle is relative to the item's origin.
   struct Line {
     var texture: MTLTexture
     var rect: SIMD4<Float>
@@ -33,6 +34,11 @@ final class WebWidgetTextRasterizer {
     var scaleExponent: Int
     /// Cluster offsets from the line's left edge, in 1/64 CSS pixels.
     var offsets: [Int32]
+    var heightBits: UInt32
+    /// Where the item's origin falls within a target pixel, in 1/64 pixels, when the line is
+    /// drawn pixel for pixel; zero otherwise.
+    var phaseX: Int
+    var phaseY: Int
   }
 
   private struct FontKey: Hashable {
@@ -86,22 +92,96 @@ final class WebWidgetTextRasterizer {
       let color = WebWidgetColor(css: colorString), color.alpha > 0
     else { return nil }
     let glyphs = list.glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)]
+    let exponent = Self.scaleExponent(
+      m: (item.m.0, item.m.1, item.m.2, item.m.3), targetScale: targetScale)
+    let phase = Self.pixelPhase(
+      item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
     let key = Key(
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
-      italic: item.italic != 0, color: colorString,
-      scaleExponent: Self.scaleExponent(
-        m: (item.m.0, item.m.1, item.m.2, item.m.3), targetScale: targetScale),
-      offsets: glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) })
-    if let line = lines[key] {
+      italic: item.italic != 0, color: colorString, scaleExponent: exponent,
+      offsets: glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
+      heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y)
+    var line: Line
+    if let cached = lines[key] {
       touch(key)
-      return line
+      line = cached
+    } else {
+      guard let rasterized = rasterize(key: key, item: item, glyphs: Array(glyphs), color: color)
+      else { return nil }
+      insert(rasterized, for: key)
+      line = rasterized
     }
-    guard let line = rasterize(key: key, item: item, glyphs: Array(glyphs), color: color) else {
-      return nil
-    }
-    insert(line, for: key)
+    line.rect.x += item.x
+    line.rect.y += item.y
     return line
+  }
+
+  /// Each cluster's offset from the line's left edge in CSS pixels. WebKit reports a cluster's
+  /// position from a range's client rect, which floors the offset within its text box to a whole
+  /// CSS pixel, while it draws glyphs at fractional advances. So when CoreText's layout of the
+  /// whole line, with synthetic bold's extra advance of size / 36 per glyph, puts a cluster in
+  /// the whole pixel WebKit reported, the cluster is drawn at CoreText's offset; otherwise, as
+  /// when shaping or spacing differs, at WebKit's.
+  static func clusterOffsets(
+    text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float],
+    synthesis: Synthesis
+  ) -> [Float] {
+    let line = CTLineCreateWithAttributedString(
+      NSAttributedString(string: text, attributes: attributes))
+    // The leftmost glyph origin of each UTF-16 index.
+    var origins: [Int: CGFloat] = [:]
+    var extra: CGFloat = 0
+    for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+      let count = CTRunGetGlyphCount(run)
+      guard count > 0 else { continue }
+      let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String]
+      let bold = font.map { synthesis.bold($0 as! CTFont) } ?? false
+      let advance = bold ? CTFontGetSize(font as! CTFont) / 36 : 0
+      var positions = [CGPoint](repeating: .zero, count: count)
+      var indices = [CFIndex](repeating: 0, count: count)
+      CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+      CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+      for (position, index) in zip(positions, indices) {
+        origins[index] = min(origins[index] ?? .infinity, position.x + extra)
+        extra += advance
+      }
+    }
+    var offsets: [Float] = []
+    var start = 0
+    for (index, length) in lengths.enumerated() {
+      defer { start += max(length, 0) }
+      let reported = index < captured.count ? captured[index] : 0
+      let laidOut = (start..<start + max(length, 0)).compactMap { origins[$0] }.min()
+      if let laidOut, case let x = Float(laidOut), x >= reported - 1 / 128,
+        x < reported + 1 + 1 / 128
+      {
+        offsets.append(x)
+      } else {
+        offsets.append(reported)
+      }
+    }
+    return offsets
+  }
+
+  /// Where the item's origin falls within a target pixel, in 1/64 pixels, when its transform
+  /// maps raster pixels one to one onto target pixels; (0, 0) otherwise. A line drawn with this
+  /// phase and placed on whole target pixels lands its glyphs where WebKit draws them, so Core
+  /// Graphics quantizes each glyph and synthetic bold impression to the same device pixels.
+  static func pixelPhase(item: LDTXWebWidgetItem, scale: Float, targetScale: Float) -> (
+    x: Int, y: Int
+  ) {
+    guard item.m.1 == 0, item.m.2 == 0, item.m.0 * targetScale == scale,
+      item.m.3 * targetScale == scale
+    else { return (0, 0) }
+    func phase(_ value: Float) -> Int {
+      guard value.isFinite else { return 0 }
+      return Int(((value - value.rounded(.down)) * 64).rounded(.down))
+    }
+    return (
+      phase(item.x * scale + item.m.4 * targetScale),
+      phase(item.y * scale + item.m.5 * targetScale)
+    )
   }
 
   private func touch(_ key: Key) {
@@ -126,14 +206,18 @@ final class WebWidgetTextRasterizer {
     let resolved = font(
       FontKey(
         family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
-        italic: key.italic), size: CGFloat(item.fontSize * scale))
+        italic: key.italic), size: CGFloat(item.fontSize))
     let font = resolved.font
-    // Room for overhangs: italics, descenders and glyphs taller than the line box.
-    let padding = item.fontSize * 0.5
-    var rect = SIMD4<Float>(item.x - padding, item.y - padding, item.w + 2 * padding, 0)
-    rect.w = item.h + 2 * padding
-    let width = Int((rect.z * scale).rounded(.up))
-    let height = Int((rect.w * scale).rounded(.up))
+    // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
+    // raster pixels. The item's origin sits `phase` into the first pixel after the padding.
+    let padding = (item.fontSize * 0.5 * scale).rounded(.up)
+    let phaseX = Float(key.phaseX) / 64
+    let phaseY = Float(key.phaseY) / 64
+    let width = Int((item.w * scale + 2 * padding).rounded(.up)) + 1
+    let height = Int((item.h * scale + 2 * padding).rounded(.up)) + 1
+    let rect = SIMD4<Float>(
+      -(padding + phaseX) / scale, -(padding + phaseY) / scale, Float(width) / scale,
+      Float(height) / scale)
     guard width > 0, height > 0, width <= Self.maximumDimension,
       height <= Self.maximumDimension
     else { return nil }
@@ -149,6 +233,10 @@ final class WebWidgetTextRasterizer {
     context.setShouldAntialias(true)
     context.setShouldSubpixelPositionFonts(true)
     context.setAllowsFontSubpixelPositioning(true)
+    // The font stays at the CSS size and the context is scaled, as WebKit draws on a device
+    // scaled context: a variable font such as the system font picks its optical size and
+    // tracking by point size, so a font made at the raster size would draw other glyphs.
+    context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
     let straight =
       color.alpha > 0
       ? CGColor(
@@ -159,15 +247,20 @@ final class WebWidgetTextRasterizer {
       NSAttributedString.Key(kCTFontAttributeName as String): font,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): straight,
     ]
-    // Center the font's ascent and descent in the line box, as CSS does for a single font.
-    let ascent = Float(CTFontGetAscent(font)) / scale
-    let descent = Float(CTFontGetDescent(font)) / scale
-    let baselineFromTop = padding + (item.h - (ascent + descent)) / 2 + ascent
-    let baseline = CGFloat((rect.w - baselineFromTop) * scale)
+    // The rect is the content area, so the baseline sits the font's descent above its bottom.
+    // WebKit's ascent can differ from CoreText's (Times, Helvetica and Courier get 15% more),
+    // but its descent is CoreText's. WebKit's baseline lands on the nearest whole device pixel,
+    // while Core Graphics would floor it in this bottom-up context, so it is rounded here.
+    let baselineFromTop =
+      (padding + phaseY + (item.h - Float(CTFontGetDescent(font))) * scale).rounded()
+    let baseline = CGFloat((Float(height) - baselineFromTop) / scale)
 
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
+    let offsets = Self.clusterOffsets(
+      text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
+      captured: key.offsets.map { Float($0) / 64 }, synthesis: synthesis)
     var offset = 0
     var drawn = false
     for (index, glyph) in glyphs.enumerated() {
@@ -178,7 +271,7 @@ final class WebWidgetTextRasterizer {
       guard !cluster.allSatisfy(\.isWhitespace) else { continue }
       let line = CTLineCreateWithAttributedString(
         NSAttributedString(string: cluster, attributes: attributes))
-      let x = (Float(key.offsets[index]) / 64 + padding) * scale
+      let x = offsets[index] + (padding + phaseX) / scale
       Self.draw(
         line, in: context, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
       drawn = true

@@ -146,11 +146,11 @@ is installed, WebKit's standard family, Times, is used.
   - A pixel comparison with WebKit at 2x (black text, LDTX's alpha against WebKit's coverage)
     matched the oblique skew on Hiragino Sans and on the Japanese, Runic and Cherokee fallbacks
     of italic `system-ui`. With four bold impressions, a bold Chalkduster line's error fell to
-    that of its regular line. Bold lines still carry about 5% less ink than WebKit's where a
-    glyph lands a device pixel or two from WebKit's position, because the snapped impressions
-    then fall differently; drawing at the CSS size under a scaled CTM did not change LDTX's
-    pixels. Bold `system-ui` lines in Runic and Khmer carry the same ink as regular ones in
-    both, and Tifinagh is emboldened in both.
+    that of its regular line. Bold `system-ui` lines in Runic and Khmer carry the same ink as
+    regular ones in both, and Tifinagh is emboldened in both. The 5% of bold ink LDTX lacked
+    came from glyph placement, not from the impressions: once glyphs land on WebKit's device
+    positions ([Web Widget](web-widget.md), Drawing in LDTX), regular lines match WebKit
+    exactly and bold lines within 0.2% of ink.
 - OpenType features from `font-variant-*`, `font-kerning` and `font-feature-settings` are merged
   in the CSS precedence order into one de-duplicated list, last value winning, and passed through
   `kCTFontFeatureSettingsAttribute`.

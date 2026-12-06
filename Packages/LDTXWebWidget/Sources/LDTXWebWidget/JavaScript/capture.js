@@ -80,10 +80,18 @@
             range.setStart(n, i);
             range.setEnd(n, i + ch.length);
             i += ch.length;
-            if (/\s/.test(ch)) continue;
+            // White space that survives collapsing is kept as a space, so the rasterizer lays out
+            // the line with its advance; collapsed white space has no rect. A line never starts
+            // with white space, and white space does not widen it.
+            const space = /\s/.test(ch);
+            if (space && !line) continue;
             const rects = range.getClientRects();
             if (!rects.length) continue;
             const rc = rects[rects.length - 1];
+            if (space) {
+              if (rc.width > 0 && Math.abs(rc.top - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.left });
+              continue;
+            }
             if (!line || Math.abs(rc.top - line.y) > 0.5) {
               line = { ...base, kind: 2, x: rc.left, y: rc.top, w: 0, h: rc.height, font, fill: cs.color, glyphs: [] };
               items.push(line);

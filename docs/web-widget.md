@@ -107,9 +107,24 @@ and script errors private.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
-  color, power-of-two raster scale and cluster offsets, up to 64 MiB. The CSS family list is
-  resolved in order, generic families map to system fonts, and CoreText falls back per character.
-  Each cluster is drawn at the `glyph.x` WebKit laid it out at.
+  color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. The CSS family
+  list is resolved in order, generic families map to system fonts, and CoreText falls back per
+  character. Each cluster is drawn at the `glyph.x` WebKit laid it out at. Spaces that survive
+  white-space collapsing are captured too but not drawn, so a line's CoreText layout matches
+  WebKit's.
+- `glyph.x` comes from a client rect, which floors a cluster's offset within its text box to a
+  whole CSS pixel. When CoreText's layout of the whole line, with synthetic bold's wider advances,
+  puts the cluster inside that pixel, the cluster is drawn at CoreText's fractional offset, as
+  WebKit draws it; otherwise at `glyph.x`.
+- The font is made at the CSS size and drawn on a scaled context, so variable fonts such as the
+  system font pick the optical size and tracking WebKit uses. The baseline is the line box's
+  bottom minus the font's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
+  raster pixel as WebKit rounds it.
+- When an item's transform maps raster pixels one to one onto target pixels, its texture is
+  placed on whole target pixels and the item's subpixel phase is drawn inside it, so Core
+  Graphics quantizes each glyph and synthetic bold impression to the device pixels WebKit uses.
+  A pixel comparison with WebKit at 2x matched regular text exactly and bold text within 0.2% of
+  ink. Other transforms sample the texture.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
