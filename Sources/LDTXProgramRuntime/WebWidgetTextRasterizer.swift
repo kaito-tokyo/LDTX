@@ -76,6 +76,16 @@ final class WebWidgetTextRasterizer {
   private var useCount = 0
   private var byteCount = 0
   private var fonts: [FontKey: ResolvedFont] = [:]
+  /// A line's clusters laid out without its phase: a moving line is laid out once.
+  private var layouts: [Key: [Cluster]] = [:]
+  static let layoutLimit = 4_096
+
+  /// A non-blank cluster of a line and its offset from the line's left edge in CSS pixels.
+  struct Cluster {
+    var offset: Float
+    var line: CTLine
+  }
+
   /// Glyph rasters shared by every line, so a line drawn again at another phase reuses them;
   /// nil draws every glyph anew.
   let glyphRasters: GlyphRasters?
@@ -135,6 +145,38 @@ final class WebWidgetTextRasterizer {
     line.rect.x += item.x
     line.rect.y += item.y
     return line
+  }
+
+  /// The clusters of the line `key` names, laid out once for every phase of it.
+  private func layout(
+    key: Key, glyphs: [LDTXWebWidgetGlyph], attributes: [NSAttributedString.Key: Any],
+    synthesis: Synthesis
+  ) -> [Cluster] {
+    var layoutKey = key
+    layoutKey.phaseX = 0
+    layoutKey.phaseY = 0
+    if let clusters = layouts[layoutKey] { return clusters }
+    let units = Array(key.text.utf16)
+    let offsets = Self.clusterOffsets(
+      text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
+      captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
+    var clusters: [Cluster] = []
+    var offset = 0
+    for (index, glyph) in glyphs.enumerated() {
+      let length = Int(glyph.length)
+      defer { offset += length }
+      guard length > 0, offset + length <= units.count else { continue }
+      let cluster = String(decoding: units[offset..<offset + length], as: UTF16.self)
+      guard !cluster.allSatisfy(\.isWhitespace) else { continue }
+      clusters.append(
+        Cluster(
+          offset: offsets[index],
+          line: CTLineCreateWithAttributedString(
+            NSAttributedString(string: cluster, attributes: attributes))))
+    }
+    if layouts.count >= Self.layoutLimit { layouts.removeAll() }
+    layouts[layoutKey] = clusters
+    return clusters
   }
 
   /// Each cluster's offset from the line's left edge in CSS pixels. WebKit reports a cluster's
@@ -298,21 +340,10 @@ final class WebWidgetTextRasterizer {
 
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
-    let units = Array(key.text.utf16)
-    let offsets = Self.clusterOffsets(
-      text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
-      captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
-    var offset = 0
-    for (index, glyph) in glyphs.enumerated() {
-      let length = Int(glyph.length)
-      defer { offset += length }
-      guard length > 0, offset + length <= units.count else { continue }
-      let cluster = String(decoding: units[offset..<offset + length], as: UTF16.self)
-      guard !cluster.allSatisfy(\.isWhitespace) else { continue }
-      let line = CTLineCreateWithAttributedString(
-        NSAttributedString(string: cluster, attributes: attributes))
-      let x = offsets[index] + (padding + phaseX) / scale
-      Self.draw(line, in: layers, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
+    for cluster in layout(key: key, glyphs: glyphs, attributes: attributes, synthesis: synthesis) {
+      let x = cluster.offset + (padding + phaseX) / scale
+      Self.draw(
+        cluster.line, in: layers, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
     }
     let slices = layers.coverage()
 

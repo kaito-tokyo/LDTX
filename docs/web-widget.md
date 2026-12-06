@@ -169,7 +169,7 @@ and script errors private.
   for a font of s device pixels, and moves it by whole pixels (docs/web-widget-display-list.md,
   H10). Each glyph impression is drawn once per font, glyph, color, scale and bin, and lines are
   assembled from those rasters, so a line drawn again at another phase, as moving text is,
-  draws no glyph anew.
+  draws no glyph anew. A line's clusters are laid out once for all of its phases.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
