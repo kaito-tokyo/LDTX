@@ -208,13 +208,18 @@ compares the RGB of every line with WebKit's snapshot. WebKit's pixels depend on
 release and its fonts, so it runs only when asked:
 
 ```sh
-TEST_RUNNER_LDTX_WEB_WIDGET_PIXEL_COMPARISON=/tmp/web-widget-pixels xcodebuild test \
+TEST_RUNNER_LDTX_WEB_WIDGET_PIXEL_COMPARISON=1 xcodebuild test \
   -project LDTX.xcodeproj -scheme LDTXAppHostedTests \
-  -only-testing:LDTXAppHostedTests/WebWidgetPixelComparisonHostedTests
+  -only-testing:LDTXAppHostedTests/WebWidgetPixelComparisonHostedTests \
+  -resultBundlePath /tmp/web-widget-pixels.xcresult
+xcrun xcresulttool export attachments --path /tmp/web-widget-pixels.xcresult \
+  --output-path /tmp/web-widget-pixels
 ```
 
-A non-empty value is a directory for `report.tsv` (each line's largest channel difference and
-the pixels that differ), `diffs.tsv` (every differing pixel) and each line's RGB from both
-sides. A line must match WebKit exactly unless the test's `baseline` lists it, and then by no
-more than listed. A line that does better than its baseline fails too, so a change that
-improves the drawing tightens the baseline, and its diff shows the improvement.
+The sandboxed app host can't write outside its container, so the test attaches its output to
+the result bundle: `report.tsv` (each line's largest channel difference and the pixels that
+differ), `diffs.tsv` (every differing pixel) and the RGB of each line that differs, from both
+sides; the export's `manifest.json` gives each file's attachment name. A line must match
+WebKit exactly unless the test's `baseline` lists it, and then by no more than listed. A line
+that does better than its baseline fails too, so a change that improves the drawing tightens
+the baseline, and its diff shows the improvement.

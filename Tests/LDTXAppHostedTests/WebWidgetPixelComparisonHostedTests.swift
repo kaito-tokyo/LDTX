@@ -18,8 +18,9 @@ import XCTest
 ///
 /// It runs only when `LDTX_WEB_WIDGET_PIXEL_COMPARISON` is set, through xcodebuild as
 /// `TEST_RUNNER_LDTX_WEB_WIDGET_PIXEL_COMPARISON`: WebKit's pixels depend on the macOS release
-/// and its fonts. A non-empty value is a directory that receives `report.tsv`, `diffs.tsv` and
-/// each row's RGB from both sides. A row must match WebKit exactly unless `baseline` lists it,
+/// and its fonts. It attaches `report.tsv`, `diffs.tsv` and the RGB of each row that differs,
+/// from both sides, to the result bundle: the sandboxed app host can't write outside its
+/// container. A row must match WebKit exactly unless `baseline` lists it,
 /// and then by no more than listed; a row that does better than its baseline fails too, so the
 /// baseline is tightened in the change that improves it.
 @MainActor
@@ -112,7 +113,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
   }
 
   func testCanvasMatchesWebKit() async throws {
-    guard let output = ProcessInfo.processInfo.environment["LDTX_WEB_WIDGET_PIXEL_COMPARISON"]
+    guard ProcessInfo.processInfo.environment["LDTX_WEB_WIDGET_PIXEL_COMPARISON"] != nil
     else { throw XCTSkip("Set LDTX_WEB_WIDGET_PIXEL_COMPARISON to compare with WebKit.") }
     let rows = Self.rows
     let height = Self.rowHeight * rows.count
@@ -154,15 +155,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     let canvas = try Self.readBack(try XCTUnwrap(renderer.canvas), device: device)
 
     let comparison = Self.compare(webKit, canvas, rows: rows)
-    if !output.isEmpty {
-      try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true)
-      try comparison.report.write(
-        toFile: output + "/report.tsv", atomically: true, encoding: .utf8)
-      try comparison.diffs.write(toFile: output + "/diffs.tsv", atomically: true, encoding: .utf8)
-      for (name, (ours, theirs)) in comparison.rgb {
-        try Data(theirs).write(to: URL(fileURLWithPath: output + "/\(name).webkit.rgb"))
-        try Data(ours).write(to: URL(fileURLWithPath: output + "/\(name).ldtx.rgb"))
-      }
+    func attach(_ data: Data, named name: String) {
+      let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
+      attachment.name = name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    attach(Data(comparison.report.utf8), named: "report.tsv")
+    attach(Data(comparison.diffs.utf8), named: "diffs.tsv")
+    for (name, (ours, theirs)) in comparison.rgb.sorted(by: { $0.key < $1.key }) {
+      attach(Data(theirs), named: "\(name).webkit.rgb")
+      attach(Data(ours), named: "\(name).ldtx.rgb")
     }
     for row in comparison.rows {
       let allowed = Self.baseline[row.name] ?? (0, 0)
@@ -218,7 +221,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       }
       comparison.rows.append((row.name, maximum, pixels))
       comparison.report += "\(row.name)\t\(maximum)\t\(pixels)\n"
-      comparison.rgb[row.name] = (ours, theirs)
+      if pixels > 0 { comparison.rgb[row.name] = (ours, theirs) }
     }
     return comparison
   }
