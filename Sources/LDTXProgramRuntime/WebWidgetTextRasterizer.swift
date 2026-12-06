@@ -43,6 +43,14 @@ final class WebWidgetTextRasterizer {
   }
 
   struct Key: Hashable {
+    /// This key at phase zero, which names the line's layout.
+    var phaseless: Key {
+      var key = self
+      key.phaseX = 0
+      key.phaseY = 0
+      return key
+    }
+
     var text: String
     var fontFamily: String
     var fontSizeBits: UInt32
@@ -103,14 +111,24 @@ final class WebWidgetTextRasterizer {
     var runs: [Run]
   }
 
-  /// A line laid out without its phase: its clusters and, once it is placed in the atlas, its
-  /// glyphs in the order they are composited.
+  /// A line laid out without its phase: its font, opaque fill and descent, its clusters, and,
+  /// once it is placed in the atlas, its glyphs in the order they are composited and its last
+  /// placement.
   final class Layout {
+    let font: ResolvedFont
+    let fill: CGColor
+    let descent: CGFloat
     let clusters: [Cluster]
     /// Nil until planned; then empty when the line has color glyphs or no glyph rasters.
     var plan: [PlannedGlyph]?
+    /// The line last placed in the atlas and its phase. A still line is drawn from it on every
+    /// frame, and a moving line replaces it, so phases do not fill the line cache.
+    var placed: (phaseX: Int, phaseY: Int, line: Line)?
 
-    init(clusters: [Cluster]) {
+    init(font: ResolvedFont, fill: CGColor, descent: CGFloat, clusters: [Cluster]) {
+      self.font = font
+      self.fill = fill
+      self.descent = descent
       self.clusters = clusters
     }
   }
@@ -198,13 +216,21 @@ final class WebWidgetTextRasterizer {
         item: item, scale: pow(2, Float(exponent)), targetScale: targetScale))
     var line: Line
     // A line whose atlas was replaced is drawn again into the current one.
-    if let cached = lines[key]?.line, cached.atlas === atlas?.texture || cached.glyphs.isEmpty {
+    if key.aligned, let texture = atlas?.texture,
+      let placed = layouts[key.phaseless]?.placed, placed.phaseX == key.phaseX,
+      placed.phaseY == key.phaseY, placed.line.atlas === texture
+    {
+      line = placed.line
+    } else if let cached = lines[key]?.line,
+      cached.atlas === atlas?.texture || cached.glyphs.isEmpty
+    {
       touch(key)
       line = cached
     } else {
       guard let rasterized = rasterize(key: key, item: item, glyphs: Array(glyphs), color: color)
       else { return nil }
-      insert(rasterized, for: key)
+      // A line placed in the atlas is kept by its layout instead.
+      if rasterized.atlas == nil { insert(rasterized, for: key) }
       line = rasterized
     }
     line.rect.x += item.x
@@ -227,13 +253,29 @@ final class WebWidgetTextRasterizer {
 
   /// The clusters of the line `key` names, laid out once for every phase of it.
   private func layout(
-    key: Key, glyphs: [LDTXWebWidgetGlyph], attributes: [NSAttributedString.Key: Any],
-    synthesis: Synthesis
+    key: Key, item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph], color: WebWidgetColor
   ) -> Layout {
-    var layoutKey = key
-    layoutKey.phaseX = 0
-    layoutKey.phaseY = 0
+    let layoutKey = key.phaseless
     if let layout = layouts[layoutKey] { return layout }
+    let resolved = font(
+      FontKey(
+        family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
+        italic: key.italic), size: CGFloat(item.fontSize))
+    let font = resolved.font
+    // The font stays at the CSS size and the layers are scaled, as WebKit draws on a device
+    // scaled context: a variable font such as the system font picks its optical size and
+    // tracking by point size, so a font made at the raster size would draw other glyphs.
+    // Coverage is drawn in the opaque text color, as WebKit's font smoothing thickens light
+    // glyphs more than dark ones; the color's alpha is applied when compositing.
+    let opaque = CGColor(
+      srgbRed: CGFloat(color.red / color.alpha), green: CGFloat(color.green / color.alpha),
+      blue: CGFloat(color.blue / color.alpha), alpha: 1)
+    let attributes: [NSAttributedString.Key: Any] = [
+      NSAttributedString.Key(kCTFontAttributeName as String): font,
+      NSAttributedString.Key(kCTForegroundColorAttributeName as String): opaque,
+    ]
+    let synthesis = Synthesis(
+      weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
     let offsets = Self.clusterOffsets(
       text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
@@ -255,7 +297,8 @@ final class WebWidgetTextRasterizer {
             synthesis: synthesis)))
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
-    let layout = Layout(clusters: clusters)
+    let layout = Layout(
+      font: resolved, fill: opaque, descent: Self.descent(of: font), clusters: clusters)
     layouts[layoutKey] = layout
     return layout
   }
@@ -472,11 +515,6 @@ final class WebWidgetTextRasterizer {
     key: Key, item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph], color: WebWidgetColor
   ) -> Line? {
     let scale = Float(pow(2.0, Double(key.scaleExponent)))
-    let resolved = font(
-      FontKey(
-        family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
-        italic: key.italic), size: CGFloat(item.fontSize))
-    let font = resolved.font
     // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
     // raster pixels. The item's origin sits `phase` into the first pixel after the padding.
     let padding = (item.fontSize * 0.5 * scale).rounded(.up)
@@ -491,30 +529,17 @@ final class WebWidgetTextRasterizer {
       height <= Self.maximumDimension
     else { return nil }
 
-    // The font stays at the CSS size and the layers are scaled, as WebKit draws on a device
-    // scaled context: a variable font such as the system font picks its optical size and
-    // tracking by point size, so a font made at the raster size would draw other glyphs.
-    // Coverage is drawn in the opaque text color, as WebKit's font smoothing thickens light
-    // glyphs more than dark ones; the color's alpha is applied when compositing.
-    let opaque = CGColor(
-      srgbRed: CGFloat(color.red / color.alpha), green: CGFloat(color.green / color.alpha),
-      blue: CGFloat(color.blue / color.alpha), alpha: 1)
+    let layout = layout(key: key, item: item, glyphs: glyphs, color: color)
+    let opaque = layout.fill
     let transform = CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale))
-    let attributes: [NSAttributedString.Key: Any] = [
-      NSAttributedString.Key(kCTFontAttributeName as String): font,
-      NSAttributedString.Key(kCTForegroundColorAttributeName as String): opaque,
-    ]
     // The rect is the content area, so the baseline sits WebKit's descent above its bottom.
     // WebKit's ascent can differ from CoreText's (Times, Helvetica and Courier get 15% more), so
     // the descent is used. WebKit's baseline lands on the nearest whole device pixel, while Core
     // Graphics would floor it in this bottom-up context, so it is rounded here.
     let baselineFromTop =
-      (padding + phaseY + (item.h - Float(Self.descent(of: font))) * scale).rounded()
+      (padding + phaseY + (item.h - Float(layout.descent)) * scale).rounded()
     let baseline = CGFloat((Float(height) - baselineFromTop) / scale)
 
-    let synthesis = Synthesis(
-      weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
-    let layout = layout(key: key, glyphs: glyphs, attributes: attributes, synthesis: synthesis)
     let shift = (padding + phaseX) / scale
     // If the atlas is replaced while the line is placed, its first glyphs are in the old
     // texture, so the line is placed again into the new one.
@@ -535,7 +560,9 @@ final class WebWidgetTextRasterizer {
       line.glyphs = glyphs
       line.atlas = atlas.texture
       line.byteCount = glyphs.count * MemoryLayout<GlyphQuad>.stride
-      return glyphs.isEmpty ? nil : line
+      guard !glyphs.isEmpty else { return nil }
+      layout.placed = (key.phaseX, key.phaseY, line)
+      return line
     }
     let layers = Layers(
       width: width, height: height, transform: transform, fill: opaque, rasters: glyphRasters)

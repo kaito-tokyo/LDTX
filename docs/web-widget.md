@@ -175,7 +175,8 @@ and script errors private.
   rasters are kept in one R8 atlas, and the line is one instanced draw of its glyphs in the order
   the coverage slices keep, each composited as one slice. Its glyphs land on whole target
   pixels at any phase, and glyphs past the line's box are drawn rather than clipped to its
-  texture.
+  texture. Such a line is kept with its layout at the last phase it was placed at, not in the
+  line cache, so a moving line does not fill the cache with phases.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
