@@ -120,7 +120,9 @@ and script errors private.
 - `glyph.x` comes from a client rect, which floors a cluster's offset within its text box to a
   whole CSS pixel. When CoreText's layout of the whole line, with synthetic bold's wider advances,
   puts the cluster inside that pixel, the cluster is drawn at CoreText's fractional offset, as
-  WebKit draws it; otherwise at `glyph.x`.
+  WebKit draws it; otherwise at `glyph.x`. That layout gives a space, tab, line feed or no-break
+  space the font's own advance, as WebKit does, so kerning between a space and the next glyph,
+  as in Chalkduster's " A", is not applied.
 - The font is made at the CSS size and drawn on a scaled context, so variable fonts such as the
   system font pick the optical size and tracking WebKit uses. The baseline is the line box's
   bottom minus WebKit's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
@@ -150,12 +152,11 @@ and script errors private.
   the shader composites the slices in order. Regular text usually needs two slices and synthetic
   bold about seven; past eight, further glyphs are merged into the last slice. Color glyphs are
   blended as is, which rounds as Core Graphics draws images.
-- The pixel comparison (Verification) matches WebKit at 2x exactly on 97 of its 105 lines:
+- The pixel comparison (Verification) matches WebKit at 2x exactly on 98 of its 105 lines:
   black, colored and translucent text on white, black, gray and blue pages from 12px to 48px,
   regular, synthetic bold at alphas from 0.1 to 0.7, synthetic oblique, Times, Hiragino, CJK
-  fallbacks and emoji. In synthetic bold oblique Chalkduster, one pixel of "3" differs by up to 2
-  / 255 where Core Graphics, drawing the same glyphs, matches LDTX; and kerned pairs are off
-  (Limitations).
+  fallbacks, kerned pairs and emoji. In synthetic bold oblique Chalkduster, one pixel of "3"
+  differs by up to 2 / 255 where Core Graphics, drawing the same glyphs, matches LDTX.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
@@ -180,8 +181,6 @@ of placing each cluster at WebKit's position. See the draft [Web Widget Text](we
 ## Limitations
 
 - Group opacity is approximated by multiplying opacity into each item.
-- Kerned pairs can land off WebKit's positions: in bold Chalkduster, the A's of "AVA" are drawn
-  about half a device pixel from where WebKit draws them.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-glyph text measurement dominates capture time on text-heavy pages.
 - Canvas, video, SVG and pseudo-element content are not captured.

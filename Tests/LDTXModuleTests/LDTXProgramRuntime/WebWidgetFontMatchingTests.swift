@@ -547,6 +547,31 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
       Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3] == spaced[3])
   }
 
+  @Test("Web Widget drops the kerning after a space, as WebKit does")
+  func clusterOffsetsDropKerningAfterSpace() throws {
+    let font = CTFontCreateWithName("Chalkduster" as CFString, 24, nil)
+    let bold = Rasterizer.Synthesis(weight: 700, italic: false)
+    let kerned = Self.laidOut("1 AVA", font: font, extra: 24 / 36)
+    var space = CGSize.zero
+    var glyph = try #require(Self.glyph(" ", font: font))
+    CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &space, 1)
+    // CoreText kerns the space and "A"; WebKit gives the space its own advance instead, and keeps
+    // the kerning of "AVA".
+    let kerning = Float(space.width) - (kerned[2] - kerned[1] - 24 / 36)
+    #expect(kerning > 1)
+    let expected = kerned.enumerated().map { $0.offset >= 2 ? $0.element + kerning : $0.element }
+    let result = Self.offsets(
+      "1 AVA", font: font, captured: expected.map { $0.rounded(.down) }, synthesis: bold)
+    #expect(zip(result, expected).allSatisfy { abs($0 - $1) < 1e-3 }, "\(result) \(expected)")
+  }
+
+  private static func glyph(_ character: Character, font: CTFont) -> CGGlyph? {
+    var units = Array(String(character).utf16)
+    var glyphs = [CGGlyph](repeating: 0, count: units.count)
+    guard CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count) else { return nil }
+    return glyphs[0]
+  }
+
   @Test("LUB-1072: Web Widget aligns lines to target pixels only when drawn one to one")
   func pixelPhase() {
     var item = LDTXWebWidgetItem()

@@ -34,9 +34,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // One pixel of a synthetic bold oblique "3" in Chalkduster.
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
-    "chalk24bi-whiteA-gray": (1, 2),
-    // The kerned A's of "AVA" land about half a device pixel off WebKit's.
-    "latinbi-chalk": (247, 443), "latinbi-chalk-x3": (247, 443), "latinbi-chalk-up": (245, 439),
+    "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
   ]
 
   struct Row {

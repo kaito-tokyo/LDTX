@@ -132,7 +132,9 @@ final class WebWidgetTextRasterizer {
   /// CSS pixel, while it draws glyphs at fractional advances. So when CoreText's layout of the
   /// whole line, with synthetic bold's extra advance of size / 36 per glyph, puts a cluster in
   /// the whole pixel WebKit reported, the cluster is drawn at CoreText's offset; otherwise, as
-  /// when shaping or spacing differs, at WebKit's.
+  /// when shaping or spacing differs, at WebKit's. WebKit gives a space the font's own space
+  /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
+  /// applies between a space and the next glyph, so the line here is laid out the same way.
   static func clusterOffsets(
     text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float],
     synthesis: Synthesis
@@ -142,6 +144,7 @@ final class WebWidgetTextRasterizer {
     // The leftmost glyph origin of each UTF-16 index.
     var origins: [Int: CGFloat] = [:]
     var extra: CGFloat = 0
+    let units = Array(text.utf16)
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
@@ -150,11 +153,23 @@ final class WebWidgetTextRasterizer {
       let advance = bold ? CTFontGetSize(font as! CTFont) / 36 : 0
       var positions = [CGPoint](repeating: .zero, count: count)
       var indices = [CFIndex](repeating: 0, count: count)
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var advances = [CGSize](repeating: .zero, count: count)
       CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
       CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
-      for (position, index) in zip(positions, indices) {
-        origins[index] = min(origins[index] ?? .infinity, position.x + extra)
+      CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+      for index in 0..<count {
+        let unit = indices[index] < units.count ? units[indices[index]] : 0
+        origins[indices[index]] = min(
+          origins[indices[index]] ?? .infinity, positions[index].x + extra)
         extra += advance
+        // WebKit's `FontCascade::treatAsSpace`: space, tab, line feed and no-break space.
+        if [0x20, 0x09, 0x0A, 0xA0].contains(unit), let font {
+          var nominal = CGSize.zero
+          CTFontGetAdvancesForGlyphs(font as! CTFont, .horizontal, &glyphs[index], &nominal, 1)
+          extra += nominal.width - advances[index].width
+        }
       }
     }
     var offsets: [Float] = []
