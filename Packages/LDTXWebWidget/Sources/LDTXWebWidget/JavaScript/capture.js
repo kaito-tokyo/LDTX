@@ -46,11 +46,169 @@ const forEachIframe = (root, body) => {
 
 const hiddenFrame = { m: [1, 0, 0, 1, 0, 0], x: 0, y: 0, w: 0, h: 0, opacity: 0, visible: false };
 
-// Reads every element's layout with transforms taken off, so boxes and glyph positions are in
-// untransformed CSS pixels; each item carries the matrix accumulated from its own and its
-// ancestors' transforms. Transforms are taken off by a paused script animation of
-// transform: none on top of the element's effect stack, cancelled afterwards. Writing the style
-// instead would start CSS transitions, and transitions win over !important in the cascade.
+// Positions are read without taking transforms off. Every API that returns a position gives the
+// bounding box of the transformed geometry, so each element's untransformed layout position is
+// rebuilt from its bounding box, its size and the transforms that map it (see
+// docs/web-widget-display-list.md, H2 to H2g). Sizes come from computed styles, with padding
+// truncated to 1/64 px as layout does. Percentages in transform origins and translations resolve
+// against the border box snapped to device pixels, as WebKit builds a layer's transform.
+const identity = [1, 0, 0, 1, 0, 0];
+const truncate64 = v => Math.floor(v * 64) / 64;
+const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
+const length = (v, reference) => (v.endsWith('%') ? (parseFloat(v) / 100) * reference : px(v));
+const affine = d => [d.a, d.b, d.c, d.d, d.e, d.f];
+// `local` about the point (x, y): T(x, y) local T(-x, -y).
+const placed = (local, x, y) => multiply(multiply([1, 0, 0, 1, x, y], local), [1, 0, 0, 1, -x, -y]);
+const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+// A map without rotation or skew maps rects to rects, so any rect inverts exactly.
+const axisAligned = m => Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9;
+
+const hasTransform = cs =>
+  cs.transform !== 'none' || cs.translate !== 'none' || cs.rotate !== 'none' || cs.scale !== 'none';
+// Transforms with depth cannot be undone from 2D bounding boxes; such elements are still measured
+// with their transforms taken off.
+const hasDepth = cs => {
+  if (cs.transform.startsWith('matrix3d')) return true;
+  if (cs.translate.split(' ').length > 2 || cs.scale.split(' ').length > 2) return true;
+  const rotate = cs.rotate.split(' ');
+  return rotate.length === 2 ? rotate[0] !== 'z' : rotate.length === 4 && (rotate[0] !== '0' || rotate[1] !== '0');
+};
+
+const originKeywords = { left: '0%', center: '50%', right: '100%', top: '0%', bottom: '100%' };
+// The `transform` property from Typed OM as a matrix, with percentages in translations resolved
+// against the W × H reference box. Null where Typed OM gives no transform value.
+const transformMatrix = (value, W, H) => {
+  if (!(value instanceof CSSTransformValue)) return null;
+  try {
+    return value.toMatrix();
+  } catch {
+    // toMatrix() throws for percentages; only then are the parts resolved one by one.
+  }
+  const resolve = (v, size) => {
+    if (!(v instanceof CSSUnitValue)) throw new TypeError('unresolved length');
+    return v.unit === 'percent' ? (v.value / 100) * size : v.to('px').value;
+  };
+  const m = new DOMMatrix();
+  for (const part of value) {
+    if (part instanceof CSSTranslate) m.translateSelf(resolve(part.x, W), resolve(part.y, H), resolve(part.z, 0));
+    else m.multiplySelf(part.toMatrix());
+  }
+  return m;
+};
+
+// The element's own transform about its origin, as a DOMMatrix in its local space, where the
+// border box's top left is the origin and (w, h) its size.
+const ownMatrix = (el, cs, w, h) => {
+  const W = snap(w), H = snap(h);
+  let origin = null, transform = null;
+  try {
+    const map = el.computedStyleMap();
+    origin = String(map.get('transform-origin')).split(' ');
+    transform = transformMatrix(map.get('transform'), W, H);
+  } catch {
+    transform = null;
+  }
+  // Typed OM has no transform value for calc() mixing percentages and lengths; the computed
+  // matrix, resolved against the unsnapped box, is used instead.
+  if (!transform) transform = new DOMMatrix(cs.transform === 'none' ? undefined : cs.transform);
+  if (!origin || origin.length < 2) origin = cs.transformOrigin.split(' ');
+  const ox = length(originKeywords[origin[0]] ?? origin[0], W);
+  const oy = length(originKeywords[origin[1]] ?? origin[1], H);
+  const m = new DOMMatrix().translateSelf(ox, oy);
+  if (cs.translate !== 'none') {
+    const [x, y = '0px', z = '0px'] = cs.translate.split(' ');
+    m.translateSelf(length(x, W), length(y, H), px(z));
+  }
+  if (cs.rotate !== 'none') {
+    const r = cs.rotate.split(' ');
+    const angle = r[r.length - 1];
+    const axis = r.length === 1 ? 'z' : r.length === 2 ? r[0] : null;
+    const rotation = axis ? `rotate${axis.toUpperCase()}(${angle})` : `rotate3d(${r.slice(0, 3).join(',')}, ${angle})`;
+    m.multiplySelf(new DOMMatrix(rotation));
+  }
+  if (cs.scale !== 'none') {
+    const [sx, sy = sx, sz = '1'] = cs.scale.split(' ');
+    m.scaleSelf(parseFloat(sx), parseFloat(sy), parseFloat(sz));
+  }
+  return m.multiplySelf(transform).translateSelf(-ox, -oy);
+};
+
+// The top left (x, y) of a w × h box whose corners, offset by `local` and mapped by `parent`,
+// have the bounding box `r`. Linear in (x, y) once the extreme corners are known.
+const boxPosition = (parent, local, w, h, r) => {
+  let minX = Infinity, minY = Infinity;
+  for (const [cx, cy] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+    const [lx, ly] = apply(local, cx, cy);
+    const [qx, qy] = apply(parent, lx, ly);
+    if (qx < minX) minX = qx;
+    if (qy < minY) minY = qy;
+  }
+  const rx = r.left - minX, ry = r.top - minY;
+  const det = parent[0] * parent[3] - parent[2] * parent[1];
+  return [(parent[3] * rx - parent[2] * ry) / det, (-parent[1] * rx + parent[0] * ry) / det];
+};
+
+// The untransformed rect whose image under `m` has the bounding box `r`. With rotation or skew
+// the size is solved from the box's extents, which needs `knownHeight` where the extents alone
+// are ill-conditioned (near 45°); without it, the result there is approximate.
+const invertRect = (m, r, knownHeight) => {
+  const [a, b, c, d, e, f] = m;
+  let w, h;
+  if (axisAligned(m)) {
+    w = r.width / Math.abs(a);
+    h = r.height / Math.abs(d);
+  } else if (knownHeight !== undefined) {
+    h = knownHeight;
+    w = Math.abs(a) >= Math.abs(b)
+      ? (r.width - Math.abs(c) * h) / Math.abs(a)
+      : (r.height - Math.abs(d) * h) / Math.abs(b);
+  } else {
+    const det = Math.abs(a) * Math.abs(d) - Math.abs(c) * Math.abs(b);
+    w = (Math.abs(d) * r.width - Math.abs(c) * r.height) / det;
+    h = (-Math.abs(b) * r.width + Math.abs(a) * r.height) / det;
+  }
+  const rx = r.left - e - Math.min(0, a) * w - Math.min(0, c) * h;
+  const ry = r.top - f - Math.min(0, b) * w - Math.min(0, d) * h;
+  const det = a * d - c * b;
+  return { x: (d * rx - c * ry) / det, y: (-b * rx + a * ry) / det, w, h };
+};
+
+// Under rotation or skew, a text rect's extents do not determine its height near 45°. A caret
+// is a zero-width rect of the text's height whose extents give that height at any angle. Returns
+// undefined for text without a visible character or a caret.
+const caretHeight = (node, m) => {
+  const start = node.data.search(/\S/);
+  if (start < 0) return undefined;
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, start);
+  const caret = range.getClientRects()[0];
+  return caret ? (caret.width + caret.height) / (Math.abs(m[2]) + Math.abs(m[3])) : undefined;
+};
+
+// Padding and borders on both sides, with padding truncated to 1/64 px as layout does.
+const horizontalInsets = cs =>
+  truncate64(px(cs.paddingLeft)) + truncate64(px(cs.paddingRight)) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
+const verticalInsets = cs =>
+  truncate64(px(cs.paddingTop)) + truncate64(px(cs.paddingBottom)) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+
+// The size of an element's border box from its computed style, or null for boxes without one
+// there (non-replaced inline boxes, SVG shapes).
+const borderBoxSize = cs => {
+  if (!cs.width.endsWith('px') || !cs.height.endsWith('px')) return null;
+  let w = px(cs.width), h = px(cs.height);
+  if (cs.boxSizing !== 'border-box') {
+    w += horizontalInsets(cs);
+    h += verticalInsets(cs);
+  }
+  return [w, h];
+};
+
+// Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
+// `g` is the part of it that WebKit applies while the capture reads positions: it leaves out the
+// transforms with depth, which are taken off by a paused script animation on top of the
+// element's effect stack, cancelled afterwards. Writing the style instead would start CSS
+// transitions, and transitions win over !important in the cascade.
 // The walk does not enter an element with display: none, so nothing in it is styled or measured,
 // but iframes in it are listed as hidden frames, in document order, so their pages keep time.
 const extract = () => {
@@ -64,13 +222,15 @@ const extract = () => {
       el = skipSubtree(walker);
       continue;
     }
-    before.set(el, { transform: cs.transform, origin: cs.transformOrigin, opacity: parseFloat(cs.opacity) });
+    const transformed = hasTransform(cs);
+    before.set(el, { transformed, depth: transformed && hasDepth(cs), opacity: parseFloat(cs.opacity) });
     el = walker.nextNode();
   }
   const overrides = [];
   for (const [el, b] of before) {
-    if (!b || b.transform === 'none') continue;
-    const a = el.animate([{ transform: 'none' }, { transform: 'none' }], { duration: 1, fill: 'both' });
+    if (!b || !b.depth) continue;
+    const none = { transform: 'none', translate: 'none', rotate: 'none', scale: 'none' };
+    const a = el.animate([none, none], { duration: 1, fill: 'both' });
     a.pause();
     a.currentTime = 0;
     overrides.push(a);
@@ -83,41 +243,73 @@ const extract = () => {
         continue;
       }
       const parent = el.parentElement ? state.get(el.parentElement) : null;
+      const pm = parent ? parent.m : identity, pg = parent ? parent.g : identity;
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      let m = parent ? parent.m : [1, 0, 0, 1, 0, 0];
-      if (b.transform !== 'none') {
-        const d = new DOMMatrix(b.transform);
-        const [ox, oy] = b.origin.split(' ').map(px);
-        const ax = r.x + ox, ay = r.y + oy;
-        m = multiply(m, multiply([1, 0, 0, 1, ax, ay], multiply([d.a, d.b, d.c, d.d, d.e, d.f], [1, 0, 0, 1, -ax, -ay])));
+      // Under a map without rotation or skew, an untransformed element's bounding box inverts
+      // exactly, so its size is not read from its style.
+      const size = b.transformed || !axisAligned(pg) ? borderBoxSize(cs) : null;
+      let x, y, w, h, m = pm, g = pg;
+      if (size) {
+        [w, h] = size;
+        const own = b.transformed ? affine(ownMatrix(el, cs, w, h)) : identity;
+        [x, y] = boxPosition(pg, b.depth ? identity : own, w, h, r);
+        if (b.transformed) {
+          m = multiply(pm, placed(own, x, y));
+          if (!b.depth) g = multiply(pg, placed(own, x, y));
+        }
+      } else if (axisAligned(pg)) {
+        ({ x, y, w, h } = invertRect(pg, r));
+      } else {
+        // An inline box broken over lines has one rect per line. Each is inverted with the
+        // height of the element's text plus its vertical padding and borders, and the item
+        // covers them all, as it does without transforms.
+        let height;
+        const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = text.nextNode(); n && height === undefined; n = text.nextNode()) height = caretHeight(n, pg);
+        if (height !== undefined) {
+          height += verticalInsets(cs);
+        }
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (const fragment of el.getClientRects()) {
+          const q = invertRect(pg, fragment, height);
+          left = Math.min(left, q.x);
+          top = Math.min(top, q.y);
+          right = Math.max(right, q.x + q.w);
+          bottom = Math.max(bottom, q.y + q.h);
+        }
+        [x, y, w, h] = left <= right ? [left, top, right - left, bottom - top] : [r.x, r.y, 0, 0];
       }
+      [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
-      state.set(el, { m, opacity });
-      const insetLeft = px(cs.borderLeftWidth) + px(cs.paddingLeft);
-      const insetTop = px(cs.borderTopWidth) + px(cs.paddingTop);
-      const contentWidth = el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight);
-      const contentHeight = el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom);
+      state.set(el, { m, g, opacity });
+      const paddingLeft = truncate64(px(cs.paddingLeft)), paddingTop = truncate64(px(cs.paddingTop));
+      const insetLeft = px(cs.borderLeftWidth) + paddingLeft;
+      const insetTop = px(cs.borderTopWidth) + paddingTop;
+      const contentWidth = w - insetLeft - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight));
+      const contentHeight = h - insetTop - px(cs.borderBottomWidth) - truncate64(px(cs.paddingBottom));
       if (el.localName === 'iframe') {
-        frames.push({ m, x: r.x + insetLeft, y: r.y + insetTop, w: contentWidth, h: contentHeight, opacity,
+        frames.push({ m, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight, opacity,
           visible: cs.visibility === 'visible' });
       }
       if (cs.visibility !== 'visible') continue;
-      const base = { m, x: r.x, y: r.y, w: r.width, h: r.height, opacity };
-      const root = el === document.documentElement || el === document.body;
-      if (!root && r.width > 0 && r.height > 0) {
+      const base = { m, x, y, w, h, opacity };
+      const isRoot = el === document.documentElement || el === document.body;
+      if (!isRoot && w > 0 && h > 0) {
         items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
           borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
       }
       if (el.localName === 'img' && el.complete) {
-        items.push({ ...base, kind: 1, x: r.x + insetLeft, y: r.y + insetTop, w: contentWidth, h: contentHeight,
+        items.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,
           source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
         italic: cs.fontStyle !== 'normal' };
+      const aligned = axisAligned(g);
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
         const range = document.createRange();
+        const height = aligned ? undefined : caretHeight(n, g);
         let line = null, i = 0;
         for (const ch of clusters(n.data)) {
           range.setStart(n, i);
@@ -130,17 +322,17 @@ const extract = () => {
           if (space && !line) continue;
           const rects = range.getClientRects();
           if (!rects.length) continue;
-          const rc = rects[rects.length - 1];
+          const rc = invertRect(g, rects[rects.length - 1], height);
           if (space) {
-            if (rc.width > 0 && Math.abs(rc.top - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.left });
+            if (rc.w > 0.01 && Math.abs(rc.y - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.x });
             continue;
           }
-          if (!line || Math.abs(rc.top - line.y) > 0.5) {
-            line = { ...base, kind: 2, x: rc.left, y: rc.top, w: 0, h: rc.height, font, fill: cs.color, glyphs: [] };
+          if (!line || Math.abs(rc.y - line.y) > 0.5) {
+            line = { ...base, kind: 2, x: rc.x, y: rc.y, w: 0, h: rc.h, font, fill: cs.color, glyphs: [] };
             items.push(line);
           }
-          line.glyphs.push({ c: ch, x: rc.left });
-          line.w = rc.right - line.x;
+          line.glyphs.push({ c: ch, x: rc.x });
+          line.w = rc.x + rc.w - line.x;
         }
       }
     }
