@@ -76,10 +76,14 @@ final class WebWidgetTextRasterizer {
   private var useCount = 0
   private var byteCount = 0
   private var fonts: [FontKey: ResolvedFont] = [:]
+  /// Glyph rasters shared by every line, so a line drawn again at another phase reuses them;
+  /// nil draws every glyph anew.
+  let glyphRasters: GlyphRasters?
 
-  init(device: MTLDevice, byteLimit: Int = 64 << 20) {
+  init(device: MTLDevice, byteLimit: Int = 64 << 20, cachesGlyphs: Bool = true) {
     self.device = device
     self.byteLimit = byteLimit
+    glyphRasters = cachesGlyphs ? GlyphRasters() : nil
   }
 
   var cachedByteCount: Int { byteCount }
@@ -278,7 +282,8 @@ final class WebWidgetTextRasterizer {
       blue: CGFloat(color.blue / color.alpha), alpha: 1)
     let layers = Layers(
       width: width, height: height,
-      transform: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale)), fill: opaque)
+      transform: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale)), fill: opaque,
+      rasters: glyphRasters)
     let attributes: [NSAttributedString.Key: Any] = [
       NSAttributedString.Key(kCTFontAttributeName as String): font,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): opaque,
@@ -541,16 +546,21 @@ final class WebWidgetTextRasterizer {
     private let height: Int
     private let transform: CGAffineTransform
     private let fill: CGColor
+    private let rasters: GlyphRasters?
     private var draws: [Draw] = []
     private var colorLayer: CGContext?
 
     /// Layers the size of a line's texture, with user space mapped by `transform`, whose
-    /// coverage is drawn with `fill`.
-    init(width: Int, height: Int, transform: CGAffineTransform, fill: CGColor) {
+    /// coverage is drawn with `fill`. Glyphs are drawn through `rasters` when given.
+    init(
+      width: Int, height: Int, transform: CGAffineTransform, fill: CGColor,
+      rasters: GlyphRasters? = nil
+    ) {
       self.width = width
       self.height = height
       self.transform = transform
       self.fill = fill
+      self.rasters = rasters
     }
 
     /// Adds `glyphs` at `positions` under `textMatrix` as impression `impression` of their run
@@ -595,37 +605,38 @@ final class WebWidgetTextRasterizer {
       _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
       into slices: inout [[UInt8]], depth: inout [UInt8]
     ) {
-      var glyph = glyph
-      var position = position
-      var box = CGRect.zero
-      CTFontGetBoundingRectsForGlyphs(font, .default, &glyph, &box, 1)
-      guard !box.isNull, box.width > 0, box.height > 0 else { return }
-      // The glyph's device pixels with room for antialiasing and font smoothing; the device
-      // origin is the bottom left.
-      let device = box.offsetBy(dx: position.x, dy: position.y).applying(textMatrix)
-        .applying(transform).insetBy(dx: -4, dy: -4)
-      let x0 = max(0, Int(device.minX.rounded(.down)))
-      let y0 = max(0, Int(device.minY.rounded(.down)))
-      let x1 = min(width, Int(device.maxX.rounded(.up)))
-      let y1 = min(height, Int(device.maxY.rounded(.up)))
-      guard x1 > x0, y1 > y0,
-        let scratch = Self.configure(
-          CGContext(
-            data: nil, width: x1 - x0, height: y1 - y0, bitsPerComponent: 8,
-            bytesPerRow: x1 - x0, space: CGColorSpaceCreateDeviceGray(),
-            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
-      else { return }
-      // Moved by whole pixels, the glyph lands on the same pixel phase as in the line.
-      scratch.translateBy(x: CGFloat(-x0), y: CGFloat(-y0))
-      scratch.concatenate(transform)
-      scratch.setFillColor(fill)
-      scratch.textMatrix = textMatrix
-      CTFontDrawGlyphs(font, &glyph, &position, 1, scratch)
-      guard let data = scratch.data?.assumingMemoryBound(to: UInt8.self) else { return }
+      let origin = position.applying(textMatrix).applying(transform)
+      let raster: GlyphRasters.Raster?
+      // Integer device offsets of the glyph's raster, bottom-up.
+      let shiftX: Int
+      let shiftY: Int
+      if let rasters {
+        let key = GlyphRasters.Key(
+          font: font, glyph: glyph, transform: transform, textMatrix: textMatrix, fill: fill,
+          origin: origin)
+        shiftX = key.shiftX
+        shiftY = key.shiftY
+        raster = rasters.raster(for: key) {
+          Self.rasterize(
+            font, glyph: glyph, at: position, textMatrix: textMatrix, transform: transform,
+            fill: fill, shiftX: key.shiftX, shiftY: key.shiftY)
+        }
+      } else {
+        shiftX = Int(origin.x.rounded(.down))
+        shiftY = Int(origin.y.rounded(.down))
+        raster = Self.rasterize(
+          font, glyph: glyph, at: position, textMatrix: textMatrix, transform: transform,
+          fill: fill, shiftX: shiftX, shiftY: shiftY)
+      }
+      guard let raster else { return }
+      let x0 = raster.x + shiftX
+      let y0 = raster.y + shiftY
+      let x1 = x0 + raster.width
+      let y1 = y0 + raster.height
       let top = height - y1
-      for row in 0..<(y1 - y0) {
-        for column in 0..<(x1 - x0) {
-          let value = data[row * scratch.bytesPerRow + column]
+      for row in max(0, -top)..<raster.height where top + row < height {
+        for column in max(0, -x0)..<raster.width where x0 + column < width {
+          let value = raster.bytes[row * raster.width + column]
           guard value > 0 else { continue }
           let pixel = (top + row) * width + x0 + column
           let slice = Int(depth[pixel])
@@ -641,6 +652,47 @@ final class WebWidgetTextRasterizer {
           }
         }
       }
+    }
+
+    /// Draws one glyph on its own, with its device position moved by (-shiftX, -shiftY) whole
+    /// pixels so its pixel phase is unchanged. The raster's origin is relative to that shift.
+    static func rasterize(
+      _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
+      transform: CGAffineTransform, fill: CGColor, shiftX: Int, shiftY: Int
+    ) -> GlyphRasters.Raster? {
+      var glyph = glyph
+      var position = position
+      var box = CGRect.zero
+      CTFontGetBoundingRectsForGlyphs(font, .default, &glyph, &box, 1)
+      guard !box.isNull, box.width > 0, box.height > 0 else { return nil }
+      // The glyph's device pixels with room for antialiasing and font smoothing; the device
+      // origin is the bottom left.
+      let device = box.offsetBy(dx: position.x, dy: position.y).applying(textMatrix)
+        .applying(transform).offsetBy(dx: CGFloat(-shiftX), dy: CGFloat(-shiftY))
+        .insetBy(dx: -4, dy: -4)
+      let x0 = Int(device.minX.rounded(.down))
+      let y0 = Int(device.minY.rounded(.down))
+      let x1 = Int(device.maxX.rounded(.up))
+      let y1 = Int(device.maxY.rounded(.up))
+      guard x1 > x0, y1 > y0,
+        let scratch = configure(
+          CGContext(
+            data: nil, width: x1 - x0, height: y1 - y0, bitsPerComponent: 8,
+            bytesPerRow: x1 - x0, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+      else { return nil }
+      // Moved by whole pixels, the glyph lands on the same pixel phase as in the line.
+      scratch.translateBy(x: CGFloat(-x0 - shiftX), y: CGFloat(-y0 - shiftY))
+      scratch.concatenate(transform)
+      scratch.setFillColor(fill)
+      scratch.textMatrix = textMatrix
+      CTFontDrawGlyphs(font, &glyph, &position, 1, scratch)
+      guard let data = scratch.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+      let width = x1 - x0
+      let height = y1 - y0
+      return GlyphRasters.Raster(
+        x: x0, y: y0, width: width, height: height,
+        bytes: Array(UnsafeBufferPointer(start: data, count: width * height)))
     }
 
     /// The color glyph layer, or nil if it can't be made.
@@ -878,5 +930,95 @@ final class WebWidgetTextRasterizer {
 extension Float {
   fileprivate func clamped(to range: ClosedRange<Float>) -> Float {
     isFinite ? Swift.min(Swift.max(self, range.lowerBound), range.upperBound) : 0
+  }
+}
+
+/// Glyph coverage rasters keyed by everything Core Graphics draws them from. Core Graphics
+/// moves a glyph by whole device pixels and draws it from one of n bitmaps per pixel, where n
+/// falls with the font's device size (docs/web-widget-display-list.md, H10), so a key holds the
+/// glyph's bin, not its exact position, and a raster is reused wherever the glyph lands in
+/// the same bin. Confined to the renderer queue.
+final class GlyphRasters {
+  struct Raster {
+    /// The bottom-left pixel relative to the key's shift, bottom-up.
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+    /// Coverage, top row first.
+    var bytes: [UInt8]
+  }
+
+  struct Key: Hashable {
+    var font: CTFont
+    var glyph: CGGlyph
+    var transform: [CGFloat]
+    var textMatrix: [CGFloat]
+    var fill: [CGFloat]
+    /// The bin of the device x within its pixel, and the exact fraction of the device y.
+    var binX: Int
+    var fractionY: CGFloat
+    /// Whole device pixels the raster is moved by.
+    var shiftX: Int
+    var shiftY: Int
+
+    init(
+      font: CTFont, glyph: CGGlyph, transform: CGAffineTransform, textMatrix: CGAffineTransform,
+      fill: CGColor, origin: CGPoint
+    ) {
+      self.font = font
+      self.glyph = glyph
+      self.transform = [transform.a, transform.b, transform.c, transform.d]
+      self.textMatrix = [textMatrix.a, textMatrix.b, textMatrix.c, textMatrix.d]
+      self.fill = fill.components ?? []
+      let size = CTFontGetSize(font) * max(abs(transform.a), abs(transform.d))
+      let bins = GlyphRasters.bins(deviceSize: size)
+      let x = origin.x + 1.0 / 1024
+      shiftX = Int(x.rounded(.down))
+      binX = min(bins - 1, Int(((x - CGFloat(shiftX)) * CGFloat(bins)).rounded(.down)))
+      shiftY = Int(origin.y.rounded(.down))
+      fractionY = origin.y - CGFloat(shiftY)
+    }
+
+    // Shift is where the raster goes, not what it looks like.
+    static func == (lhs: Key, rhs: Key) -> Bool {
+      lhs.glyph == rhs.glyph && lhs.binX == rhs.binX && lhs.fractionY == rhs.fractionY
+        && lhs.transform == rhs.transform && lhs.textMatrix == rhs.textMatrix
+        && lhs.fill == rhs.fill && CFEqual(lhs.font, rhs.font)
+    }
+
+    func hash(into hasher: inout Hasher) {
+      hasher.combine(glyph)
+      hasher.combine(binX)
+      hasher.combine(fractionY)
+      hasher.combine(transform)
+      hasher.combine(textMatrix)
+      hasher.combine(fill)
+      hasher.combine(CFHash(font))
+    }
+  }
+
+  /// How many horizontal positions per device pixel Core Graphics draws a glyph of `deviceSize`
+  /// pixels at.
+  static func bins(deviceSize: CGFloat) -> Int {
+    guard deviceSize > 0 else { return 1 }
+    return min(5, max(1, Int((100.0 / 3 / deviceSize).rounded(.up))))
+  }
+
+  static let entryLimit = 16_384
+  private var rasters: [Key: Raster?] = [:]
+  private(set) var rasterizedCount = 0
+
+  var count: Int { rasters.count }
+
+  /// The raster for `key`, drawn by `make` the first time. A raster is relative to its key's
+  /// shift, so the one drawn at another shift in the same bin is reused as is.
+  func raster(for key: Key, make: () -> Raster?) -> Raster? {
+    if let raster = rasters[key] { return raster }
+    if rasters.count >= Self.entryLimit { rasters.removeAll() }
+    rasterizedCount += 1
+    let raster = make()
+    rasters[key] = raster
+    return raster
   }
 }

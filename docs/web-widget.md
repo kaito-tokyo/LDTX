@@ -165,6 +165,11 @@ and script errors private.
   Glyphs are drawn with `CTFontDrawGlyphs` and the line's x origin goes into the glyph positions,
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
   as emoji. Other transforms sample the texture.
+- Core Graphics draws a glyph from one of n bitmaps per device pixel, n = min(5, ⌈(100/3) / s⌉)
+  for a font of s device pixels, and moves it by whole pixels (docs/web-widget-display-list.md,
+  H10). Each glyph impression is drawn once per font, glyph, color, scale and bin, and lines are
+  assembled from those rasters, so a line drawn again at another phase, as moving text is,
+  draws no glyph anew.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than

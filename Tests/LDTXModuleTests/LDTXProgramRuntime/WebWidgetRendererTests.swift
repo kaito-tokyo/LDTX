@@ -258,6 +258,91 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(ink(0..<32) == ink(32..<64))
   }
 
+  @Test("LUB-1072: Web Widget lines drawn from cached glyph rasters match drawing every glyph")
+  func glyphRastersMatchDrawingEveryGlyph() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let strings = [
+      "rgb(0, 0, 0)", "rgba(220, 20, 60, 0.6)", "system-ui", "\"Hiragino Sans\"", "Chalkduster",
+      "Times", "Illuminate 123 文字", "東京都の天気は晴れ", "The quick brown fox",
+    ]
+    func bytes(_ texture: MTLTexture?) throws -> [UInt8] {
+      guard let texture else { return [] }
+      let shared = try #require(
+        device.makeTexture(
+          descriptor: {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+              pixelFormat: texture.pixelFormat, width: texture.width, height: texture.height,
+              mipmapped: false)
+            descriptor.textureType = texture.textureType
+            descriptor.arrayLength = texture.arrayLength
+            descriptor.storageMode = .shared
+            return descriptor
+          }()))
+      let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+      let blit = try #require(commands.makeBlitCommandEncoder())
+      blit.copy(from: texture, to: shared)
+      blit.endEncoding()
+      commands.commit()
+      commands.waitUntilCompleted()
+      let bytesPerPixel = texture.pixelFormat == .r8Unorm ? 1 : 4
+      let sliceBytes = texture.width * texture.height * bytesPerPixel
+      var all: [UInt8] = []
+      for slice in 0..<texture.arrayLength {
+        var pixels = [UInt8](repeating: 0, count: sliceBytes)
+        shared.getBytes(
+          &pixels, bytesPerRow: texture.width * bytesPerPixel, bytesPerImage: sliceBytes,
+          from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0,
+          slice: slice)
+        all += pixels
+      }
+      return all
+    }
+    // One rasterizer keeps its glyph rasters across phases; the other draws every glyph.
+    let cached = WebWidgetTextRasterizer(device: device)
+    let fonts:
+      [(
+        family: UInt32, size: Float, weight: UInt16, italic: UInt8, fill: UInt32,
+        source: UInt32
+      )] = [
+        (2, 18, 400, 0, 0, 6), (2, 7, 400, 0, 1, 8), (3, 24, 400, 1, 0, 7), (4, 18, 700, 0, 0, 8),
+        (5, 20, 400, 1, 1, 8),
+      ]
+    for font in fonts {
+      for phase in stride(from: 0, to: 64, by: 7) {
+        var item = LDTXWebWidgetItem()
+        item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+        item.m = (1, 0, 0, 1, Float(phase) / 128, Float(phase % 3) / 128)
+        item.x = 3.3
+        item.w = 300
+        item.h = font.size * 1.4
+        item.opacity = 1
+        item.fontSize = font.size
+        item.fontWeight = font.weight
+        item.italic = font.italic
+        item.typeset = 1
+        item.fill = font.fill
+        item.fontFamily = font.family
+        item.source = font.source
+        item.border = LDTX_WEB_WIDGET_NO_STRING
+        let units = strings[Int(font.source)].utf16.count
+        item.glyphCount = UInt32(units)
+        let glyphs = (0..<units).map { _ -> LDTXWebWidgetGlyph in
+          var glyph = LDTXWebWidgetGlyph()
+          glyph.length = 1
+          return glyph
+        }
+        let list = WebWidgetDisplayList(items: [], glyphs: glyphs, strings: strings)
+        let plain = WebWidgetTextRasterizer(device: device, cachesGlyphs: false)
+        let expected = try #require(plain.line(for: item, in: list, targetScale: 2))
+        let actual = try #require(cached.line(for: item, in: list, targetScale: 2))
+        #expect(actual.rect == expected.rect, "\(font) phase \(phase)")
+        #expect(try bytes(actual.coverage) == bytes(expected.coverage), "\(font) phase \(phase)")
+      }
+    }
+    // Fifty lines of 7 to 19 glyphs, four impressions for bold: phases share glyph rasters.
+    #expect(try #require(cached.glyphRasters).count < 200)
+  }
+
   @Test("LUB-1072: Web Widget text cache evicts the least recently used line")
   func textCacheEvictsLeastRecentlyUsed() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
