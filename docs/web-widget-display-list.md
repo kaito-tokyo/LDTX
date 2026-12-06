@@ -482,6 +482,67 @@ percentage of the snapping difference, at most 1/4 px at a device scale of 2. Re
 percentage components costs no extra Typed OM calls beyond those H2 measured; it is timed
 together with the rebuild once capture.js uses it.
 
+### H5: capture.js without overrides keeps today's output and is faster
+
+**Hypothesis.** capture.js can rebuild every position as in H2f and H2g instead of taking 2D
+transforms off, keeping today's wire format and pixels, at a lower cost on transformed pages.
+
+**Formal check.** Three kinds of rect need inverting, with different knowns:
+
+- Boxes with a size in their computed style: the size is known, so only the position is
+  solved (H2).
+- A rect whose map has no rotation or skew maps to a rect, so it inverts exactly with nothing
+  known. Untransformed elements under such maps take this path and read no extra styles.
+- Text clusters and non-replaced inline boxes under rotation or skew: from the extents alone,
+  width and height are singular at 45°. A collapsed range's caret is a zero-width rect of the
+  text's height, whose extents give that height at any angle (`(width + height) / (|c| + |d|)`).
+  With the height known, the width comes from the better-conditioned extent. An inline box
+  broken over lines inverts each line's rect with its text's height plus vertical padding and
+  borders.
+
+Transforms with depth (`matrix3d`, 3D rotations, `z` translations and scales) cannot be undone
+from 2D boxes, so those elements alone are still taken off by paused animations, now of all
+four transform properties. Their descendants are inverted through the remaining 2D maps. The
+individual transform properties are composed into each item's matrix, which fixes their being
+ignored (H1).
+
+**Measurement.** Positions against today's capture changed to take all four transform
+properties off, on the 360-element page of H2b and a text page of wrapped paragraphs at 0°, 17°,
+45°, 90° with a percentage, a scale, `rotate: -123deg`, skew with Japanese and emoji, nested
+rotations, a `rotateY` with a rotated inline block, and a translation:
+
+| Page | Items | Worst position or size | Worst glyph x |
+| --- | ---: | ---: | ---: |
+| Boxes | 360 | 0.035 px | — |
+| Boxes without `calc()` | 360 | 0.0001 px | — |
+| Text | 38 | 0.00004 px | 0.00003 px |
+
+The 0.035 px is the `calc()` mixing a percentage and a length, as H2g predicted. The hosted
+tests, the pixel comparison included, pass unchanged. A new hosted test checks a `rotate: 90deg`
+box and nested rotated text, and fails on today's capture. In the benchmark, per capture:
+
+| Case | Transformed | Today: extract / round trip | Prototype: extract / round trip |
+| --- | ---: | ---: | ---: |
+| boxes:1000 | 0 | 2.96 / 3.53 ms | 2.96 / 3.66 ms |
+| transforms:250 | 250 | 3.94 / 4.48 ms | 2.27 / 3.00 ms |
+| transforms:1000 | 1000 | 19.0 / 17.6 ms | 9.09 / 10.4 ms |
+| transforms:1000:dirty | 1000 | 20.8 / 16.3 ms | 11.8 / 9.95 ms |
+| spans:1600 | 0 | 6.73 / 7.69 ms | 7.10 / 7.77 ms |
+| overlay:100 | 1 | 55.3 / 58.0 ms | 56.0 / 58.6 ms |
+
+Today's round trips do not include the about 9 µs per element that WebKit defers to after an
+override. The first version read every element's size from its style and made untransformed
+boxes 60 % slower; the exact path for maps without rotation or skew removed that.
+
+**Result.** The hypothesis holds: positions are those of today's capture to 1e-4 px except
+under `calc()`, and transformed elements cost half as much. Text-heavy pages are unchanged, as
+their time is the cluster rects (Text lines). Each transformed element still costs about 6 µs
+more than an untransformed one.
+
+**Next hypothesis.** H5b: most of those 6 µs are `computedStyleMap()` and its Typed OM reads,
+not the size reads or the matrix arithmetic. To be split in the benchmark before choosing a
+cheaper path.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
