@@ -153,8 +153,8 @@ instead be rebuilt:
 
 Reading a rect per cluster is replaced by one rect list per text node and line starts found by
 binary search over single-cluster rects (H6). LDTX lays the line out with CoreText, as
-[Web Widget Text](web-widget-text.md) describes. CJK text still takes the per-cluster path
-(H6b).
+[Web Widget Text](web-widget-text.md) describes. CJK text takes the per-cluster path only
+where `text-autospace` is set (H6b).
 
 ### Walk
 
@@ -634,6 +634,44 @@ The first version read the style checks for every element and made `boxes:4000` 
 space between CJK and other scripts that CoreText does not, still costs O(L²): 416 ms for a
 1600-character line. Whether a CJK-only line, or a line with its autospace read from the
 rects at script boundaries, can be typeset is the next hypothesis.
+
+### H6b: CJK lines can be typeset unless text-autospace is set
+
+**Hypothesis.** H6 excluded CJK because `text-autospace` adds space between CJK and other
+scripts and `text-spacing-trim` trims CJK punctuation, neither of which CoreText applies. If
+WebKit applies neither by default, CJK lines can take the line path wherever
+`text-autospace` keeps its initial value.
+
+**Formal check.** In WKWebView on macOS 27.2, the computed `text-autospace` is
+`no-autospace` by default, with or without `lang="ja"`. Pairs of CJK, Latin, digits and CJK
+punctuation such as 「 」 （ ） 。 、 measured as wide as their two characters apart, and
+「（漢 as wide as three ideographs: no space is added and none trimmed. `text-spacing-trim`
+is not supported. Setting `text-autospace: normal` adds 2.5 px (1/8 em at 20 px) between "a"
+and "漢", so text with CJK keeps the per-cluster path wherever the computed value is not
+`no-autospace`. Vertical writing modes are excluded from the line path too, since its lines are
+horizontal. Line breaks between ideographs need no change: line starts are found by binary
+search over any non-space cluster.
+
+**Measurement.** Every hosted test passed, including the comparison with WebKit's pixels, whose
+rows include "文字漢字永東京 あいう" in Hiragino Sans and Chalkduster and "Illuminate 123 文字"
+in fifteen fonts; those rows are now typeset and still match WebKit exactly. A hosted test
+checks that ideographs wrap into typeset lines and that `text-autospace: normal` falls back.
+Item counts and sizes are unchanged in every benchmark case.
+
+| Case | Before (ms) | After (ms) |
+|---|---|---|
+| line-ja:100 | 1.91 | 0.04 |
+| line-ja:400 | 27.4 | 0.12 |
+| line-ja:1600 | 416 | 0.42 |
+
+**Result.** Holds: Japanese lines cost what Latin ones do. The per-cluster path remains for
+text WebKit spaces on its own: letter- and word-spacing, justification, font features,
+`text-transform`, preserved white space, right-to-left text and `text-autospace`.
+
+**Concern for the next iteration.** The H6 table's remaining large costs are box-heavy and
+transformed pages (`boxes:4000` 12 ms, `transforms:1000` 9 ms), whose time is in reading
+styles and layout per element rather than text; cutting them belongs to frame updates, which
+reuse what did not change.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
