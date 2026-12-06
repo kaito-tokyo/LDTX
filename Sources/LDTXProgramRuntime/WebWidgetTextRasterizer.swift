@@ -88,6 +88,10 @@ final class WebWidgetTextRasterizer {
   private var useCount = 0
   private var byteCount = 0
   private var fonts: [FontKey: ResolvedFont] = [:]
+  /// Parsed text colors: a line's color is read every frame.
+  private var colors: [String: WebWidgetColor?] = [:]
+  static let colorLimit = 4_096
+
   /// A line's clusters laid out without its phase: a moving line is laid out once.
   private var layouts: [Key: Layout] = [:]
   static let layoutLimit = 4_096
@@ -176,7 +180,7 @@ final class WebWidgetTextRasterizer {
     guard let text = list.string(item.source), !text.isEmpty, item.fontSize.isFinite,
       item.fontSize > 0, item.w.isFinite, item.h.isFinite, item.w > 0, item.h > 0,
       let colorString = list.string(item.fill),
-      let color = WebWidgetColor(css: colorString), color.alpha > 0
+      let color = color(colorString), color.alpha > 0
     else { return nil }
     let glyphs = list.glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)]
     let exponent = Self.scaleExponent(
@@ -210,6 +214,15 @@ final class WebWidgetTextRasterizer {
       line.glyphs[index].rect.y += item.y
     }
     return line
+  }
+
+  /// `css` parsed as a color, nil for unsupported syntax.
+  private func color(_ css: String) -> WebWidgetColor? {
+    if let color = colors[css] { return color }
+    if colors.count >= Self.colorLimit { colors.removeAll() }
+    let color = WebWidgetColor(css: css)
+    colors[css] = color
+    return color
   }
 
   /// The clusters of the line `key` names, laid out once for every phase of it.
