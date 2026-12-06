@@ -19,11 +19,12 @@ final class WebWidgetTextRasterizer {
   /// the cache, the rectangle is relative to the item's origin.
   ///
   /// The renderer fills the text color through `coverage` as Core Graphics composites text
-  /// (`webWidgetTextFragment`). Its red channel is the coverage of the glyphs, or of a synthetic
-  /// bold run's impression at 0; green the impression at d / 2, which WebKit draws twice; blue
-  /// the impression at d. It is single-channel when the line has no synthetic bold. Color glyphs
-  /// such as emoji are drawn in their own colors into `color`, a premultiplied RGBA texture that
-  /// is blended as is. At least one of the two is present.
+  /// (`webWidgetTextFragment`), one slice after another. `coverage` is an 8-bit texture array
+  /// whose slice k holds, at each pixel, the coverage of the k-th glyph drawn over it in WebKit's
+  /// order (see `Layers`). Regular text whose glyphs don't overlap has one slice; synthetic bold
+  /// usually has four, one per impression. Color glyphs such as emoji are drawn in their own
+  /// colors into `color`, a premultiplied RGBA texture that is blended as is. At least one of the
+  /// two is present.
   struct Line {
     var coverage: MTLTexture?
     var color: MTLTexture?
@@ -131,7 +132,9 @@ final class WebWidgetTextRasterizer {
   /// CSS pixel, while it draws glyphs at fractional advances. So when CoreText's layout of the
   /// whole line, with synthetic bold's extra advance of size / 36 per glyph, puts a cluster in
   /// the whole pixel WebKit reported, the cluster is drawn at CoreText's offset; otherwise, as
-  /// when shaping or spacing differs, at WebKit's.
+  /// when shaping or spacing differs, at WebKit's. WebKit gives a space the font's own space
+  /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
+  /// applies between a space and the next glyph, so the line here is laid out the same way.
   static func clusterOffsets(
     text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float],
     synthesis: Synthesis
@@ -141,6 +144,7 @@ final class WebWidgetTextRasterizer {
     // The leftmost glyph origin of each UTF-16 index.
     var origins: [Int: CGFloat] = [:]
     var extra: CGFloat = 0
+    let units = Array(text.utf16)
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
@@ -149,11 +153,23 @@ final class WebWidgetTextRasterizer {
       let advance = bold ? CTFontGetSize(font as! CTFont) / 36 : 0
       var positions = [CGPoint](repeating: .zero, count: count)
       var indices = [CFIndex](repeating: 0, count: count)
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var advances = [CGSize](repeating: .zero, count: count)
       CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
       CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
-      for (position, index) in zip(positions, indices) {
-        origins[index] = min(origins[index] ?? .infinity, position.x + extra)
+      CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
+      for index in 0..<count {
+        let unit = indices[index] < units.count ? units[indices[index]] : 0
+        origins[indices[index]] = min(
+          origins[indices[index]] ?? .infinity, positions[index].x + extra)
         extra += advance
+        // WebKit's `FontCascade::treatAsSpace`: space, tab, line feed and no-break space.
+        if [0x20, 0x09, 0x0A, 0xA0].contains(unit), let font {
+          var nominal = CGSize.zero
+          CTFontGetAdvancesForGlyphs(font as! CTFont, .horizontal, &glyphs[index], &nominal, 1)
+          extra += nominal.width - advances[index].width
+        }
       }
     }
     var offsets: [Float] = []
@@ -272,42 +288,34 @@ final class WebWidgetTextRasterizer {
       let x = offsets[index] + (padding + phaseX) / scale
       Self.draw(line, in: layers, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
     }
+    let slices = layers.coverage()
 
-    func texture(_ format: MTLPixelFormat, _ bytes: UnsafeRawPointer, bytesPerRow: Int)
-      -> MTLTexture?
-    {
+    var line = Line(rect: rect, byteCount: 0)
+    if !slices.isEmpty {
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-        pixelFormat: format, width: width, height: height, mipmapped: false)
+        pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
+      descriptor.textureType = .type2DArray
+      descriptor.arrayLength = slices.count
       descriptor.usage = .shaderRead
       descriptor.storageMode = .shared
-      let texture = device.makeTexture(descriptor: descriptor)
-      texture?.replace(
-        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes,
-        bytesPerRow: bytesPerRow)
-      return texture
-    }
-    var line = Line(rect: rect, byteCount: 0)
-    let impressions = layers.impressions.map { $0?.data?.assumingMemoryBound(to: UInt8.self) }
-    if impressions[1] == nil, impressions[2] == nil, let regular = impressions[0] {
-      guard let coverage = texture(.r8Unorm, regular, bytesPerRow: width) else { return nil }
-      line.coverage = coverage
-      line.byteCount += width * height
-    } else if impressions.contains(where: { $0 != nil }) {
-      var interleaved = [UInt8](repeating: 0, count: width * height * 4)
-      for (channel, impression) in impressions.enumerated() {
-        guard let impression else { continue }
-        for index in 0..<width * height {
-          interleaved[index * 4 + channel] = impression[index]
-        }
-      }
-      guard let coverage = texture(.rgba8Unorm, interleaved, bytesPerRow: width * 4) else {
-        return nil
+      guard let coverage = device.makeTexture(descriptor: descriptor) else { return nil }
+      for (index, slice) in slices.enumerated() {
+        coverage.replace(
+          region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: index,
+          withBytes: slice, bytesPerRow: width, bytesPerImage: width * height)
       }
       line.coverage = coverage
-      line.byteCount += width * height * 4
+      line.byteCount += width * height * slices.count
     }
     if let data = layers.color?.data {
-      guard let color = texture(.rgba8Unorm, data, bytesPerRow: width * 4) else { return nil }
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+      descriptor.usage = .shaderRead
+      descriptor.storageMode = .shared
+      guard let color = device.makeTexture(descriptor: descriptor) else { return nil }
+      color.replace(
+        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: data,
+        bytesPerRow: width * 4)
       line.color = color
       line.byteCount += width * height * 4
     }
@@ -407,29 +415,28 @@ final class WebWidgetTextRasterizer {
   ) {
     draw(line, at: origin, synthesis: synthesis) { _, color, offsets in
       color.map { context.setFillColor($0) }
-      return offsets.map { ($0, context) }
+      return offsets.map { ($0, .context(context)) }
     }
   }
 
   /// Draws `line` with its baseline origin at `origin` into `layers`: color glyphs in their own
-  /// colors into the color layer, other glyphs as coverage into one layer per synthetic bold
-  /// impression, each impression once.
+  /// colors into the color layer, other glyphs into the coverage.
   static func draw(_ line: CTLine, in layers: Layers, at origin: CGPoint, synthesis: Synthesis) {
     draw(line, at: origin, synthesis: synthesis) { font, color, offsets in
       if CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) {
         guard let context = layers.color else { return [] }
         color.map { context.setFillColor($0) }
-        return offsets.map { ($0, context) }
+        return offsets.map { ($0, .context(context)) }
       }
-      // The impressions at 0, d / 2 and d, in the order of `syntheticBoldImpressions`.
-      var drawn: [CGFloat] = []
-      return offsets.compactMap { offset in
-        guard !drawn.contains(offset) else { return nil }
-        drawn.append(offset)
-        guard let context = layers.impression(min(drawn.count - 1, 2)) else { return nil }
-        return (offset, context)
-      }
+      return offsets.enumerated().map { ($1, .coverage(layers, impression: $0)) }
     }
+  }
+
+  /// Where `draw(_:at:synthesis:target:)` draws an impression: into a context, or into the
+  /// coverage of `layers` as impression `impression` of its run.
+  private enum Destination {
+    case context(CGContext)
+    case coverage(Layers, impression: Int)
   }
 
   /// Draws each glyph run of `line` with its baseline origin at `origin`, synthesizing bold and
@@ -447,7 +454,7 @@ final class WebWidgetTextRasterizer {
   /// out the same either way.
   private static func draw(
     _ line: CTLine, at origin: CGPoint, synthesis: Synthesis,
-    target: (CTFont, CGColor?, [CGFloat]) -> [(CGFloat, CGContext)]
+    target: (CTFont, CGColor?, [CGFloat]) -> [(CGFloat, Destination)]
   ) {
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let attributes = CTRunGetAttributes(run) as NSDictionary
@@ -464,31 +471,56 @@ final class WebWidgetTextRasterizer {
       let offsets: [CGFloat] =
         synthesis.bold(font)
         ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0]
-      for (offset, context) in target(font, color, offsets) {
+      for (offset, destination) in target(font, color, offsets) {
         // The baseline stays in the text matrix, because the matrix skews the positions too.
         // It falls on a whole device pixel, so it does not resample bitmaps.
-        context.textMatrix = CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: origin.y)
+        let matrix = CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: origin.y)
         let placed = positions.map { CGPoint(x: $0.x + origin.x + offset, y: $0.y) }
-        CTFontDrawGlyphs(font, glyphs, placed, count, context)
-        context.textMatrix = .identity
+        switch destination {
+        case .context(let context):
+          context.textMatrix = matrix
+          CTFontDrawGlyphs(font, glyphs, placed, count, context)
+          context.textMatrix = .identity
+        case .coverage(let layers, let impression):
+          layers.add(font, glyphs: glyphs, at: placed, textMatrix: matrix, impression: impression)
+        }
       }
     }
   }
 
-  /// The bitmaps a line is drawn into, each made on first use: an 8-bit coverage layer per
-  /// synthetic bold impression (0, d / 2 and d; regular text uses the first), and a premultiplied
-  /// RGBA layer for color glyphs.
+  /// The bitmaps a line is drawn into: its coverage, and a premultiplied RGBA layer for color
+  /// glyphs, made on first use.
   ///
-  /// The coverage layers are filled with the opaque text color `fill`. Core Graphics' font
-  /// smoothing, which WebKit leaves on, thickens glyphs by the luminance of their color, light
-  /// text the most, and it does so in an alpha-only bitmap as over an opaque page. Pixel fits
-  /// against WebKit matched this coverage on gray, blue, white and black at 12px to 32px.
+  /// The coverage is drawn with the opaque text color `fill`. Core Graphics' font smoothing,
+  /// which WebKit leaves on, thickens glyphs by the luminance of their color, light text the
+  /// most, and it does so in an alpha-only bitmap as over an opaque page. Pixel fits against
+  /// WebKit matched this coverage on gray, blue, white and black at 12px to 32px.
+  ///
+  /// Core Graphics composites each glyph over the page on its own, so where glyphs overlap, as
+  /// synthetic bold impressions, touching serifs, italics and combining marks do, the page is
+  /// rounded once per glyph. The coverage therefore keeps every glyph apart: `coverage()` draws
+  /// each glyph on its own in WebKit's order, a run of glyphs in one font at a time and each run
+  /// one impression at a time, and slice k holds, at each pixel, the k-th glyph drawn over it.
+  /// Past `maximumSlices`, further glyphs are merged into the last slice as an alpha-only bitmap
+  /// merges them.
   final class Layers {
+    /// The most slices a line gets, which bounds its texture and its compositing work where
+    /// glyphs pile up, such as text with many stacked combining marks. Synthetic bold takes four.
+    static let maximumSlices = 8
+
+    private struct Draw {
+      var font: CTFont
+      var glyphs: [CGGlyph]
+      var positions: [CGPoint]
+      var textMatrix: CGAffineTransform
+      var impression: Int
+    }
+
     private let width: Int
     private let height: Int
     private let transform: CGAffineTransform
     private let fill: CGColor
-    private(set) var impressions: [CGContext?] = [nil, nil, nil]
+    private var draws: [Draw] = []
     private var colorLayer: CGContext?
 
     /// Layers the size of a line's texture, with user space mapped by `transform`, whose
@@ -500,36 +532,113 @@ final class WebWidgetTextRasterizer {
       self.fill = fill
     }
 
-    /// The coverage layer of impression `index`, or nil if it can't be made.
-    func impression(_ index: Int) -> CGContext? {
-      if let context = impressions[index] { return context }
-      let context = make(
-        bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
-        info: CGImageAlphaInfo.alphaOnly.rawValue)
-      context?.setFillColor(fill)
-      impressions[index] = context
-      return context
+    /// Adds `glyphs` at `positions` under `textMatrix` as impression `impression` of their run
+    /// to the coverage.
+    func add(
+      _ font: CTFont, glyphs: [CGGlyph], at positions: [CGPoint], textMatrix: CGAffineTransform,
+      impression: Int
+    ) {
+      draws.append(
+        Draw(
+          font: font, glyphs: glyphs, positions: positions, textMatrix: textMatrix,
+          impression: impression))
+    }
+
+    /// Draws the glyphs added so far and returns the coverage slices, top row first; empty when
+    /// no glyph was added.
+    func coverage() -> [[UInt8]] {
+      var slices: [[UInt8]] = []
+      var depth = [UInt8](repeating: 0, count: width * height)
+      // WebKit draws a run of glyphs in one font one impression after another, so draws are
+      // grouped into runs of the same font and ordered by impression within each.
+      var start = 0
+      while start < draws.count {
+        var end = start + 1
+        while end < draws.count, CFEqual(draws[end].font, draws[start].font) { end += 1 }
+        let run = draws[start..<end].enumerated().sorted {
+          ($0.element.impression, $0.offset) < ($1.element.impression, $1.offset)
+        }
+        for (_, draw) in run {
+          for (glyph, position) in zip(draw.glyphs, draw.positions) {
+            self.draw(
+              draw.font, glyph: glyph, at: position, textMatrix: draw.textMatrix,
+              into: &slices, depth: &depth)
+          }
+        }
+        start = end
+      }
+      return slices
+    }
+
+    private func draw(
+      _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
+      into slices: inout [[UInt8]], depth: inout [UInt8]
+    ) {
+      var glyph = glyph
+      var position = position
+      var box = CGRect.zero
+      CTFontGetBoundingRectsForGlyphs(font, .default, &glyph, &box, 1)
+      guard !box.isNull, box.width > 0, box.height > 0 else { return }
+      // The glyph's device pixels with room for antialiasing and font smoothing; the device
+      // origin is the bottom left.
+      let device = box.offsetBy(dx: position.x, dy: position.y).applying(textMatrix)
+        .applying(transform).insetBy(dx: -4, dy: -4)
+      let x0 = max(0, Int(device.minX.rounded(.down)))
+      let y0 = max(0, Int(device.minY.rounded(.down)))
+      let x1 = min(width, Int(device.maxX.rounded(.up)))
+      let y1 = min(height, Int(device.maxY.rounded(.up)))
+      guard x1 > x0, y1 > y0,
+        let scratch = Self.configure(
+          CGContext(
+            data: nil, width: x1 - x0, height: y1 - y0, bitsPerComponent: 8,
+            bytesPerRow: x1 - x0, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+      else { return }
+      // Moved by whole pixels, the glyph lands on the same pixel phase as in the line.
+      scratch.translateBy(x: CGFloat(-x0), y: CGFloat(-y0))
+      scratch.concatenate(transform)
+      scratch.setFillColor(fill)
+      scratch.textMatrix = textMatrix
+      CTFontDrawGlyphs(font, &glyph, &position, 1, scratch)
+      guard let data = scratch.data?.assumingMemoryBound(to: UInt8.self) else { return }
+      let top = height - y1
+      for row in 0..<(y1 - y0) {
+        for column in 0..<(x1 - x0) {
+          let value = data[row * scratch.bytesPerRow + column]
+          guard value > 0 else { continue }
+          let pixel = (top + row) * width + x0 + column
+          let slice = Int(depth[pixel])
+          if slice < Self.maximumSlices {
+            if slice == slices.count {
+              slices.append([UInt8](repeating: 0, count: width * height))
+            }
+            slices[slice][pixel] = value
+            depth[pixel] += 1
+          } else {
+            let last = Int(slices[slice - 1][pixel])
+            slices[slice - 1][pixel] = UInt8(last + (Int(value) * (255 - last) + 127) / 255)
+          }
+        }
+      }
     }
 
     /// The color glyph layer, or nil if it can't be made.
     var color: CGContext? {
       if let colorLayer { return colorLayer }
-      colorLayer = make(
-        bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        info: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+      colorLayer = Self.configure(
+        CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue))
+      colorLayer?.concatenate(transform)
       return colorLayer
     }
 
-    private func make(bytesPerRow: Int, space: CGColorSpace, info: UInt32) -> CGContext? {
-      guard
-        let context = CGContext(
-          data: nil, width: width, height: height, bitsPerComponent: 8,
-          bytesPerRow: bytesPerRow, space: space, bitmapInfo: info)
-      else { return nil }
-      context.setShouldAntialias(true)
-      context.setShouldSubpixelPositionFonts(true)
-      context.setAllowsFontSubpixelPositioning(true)
-      context.concatenate(transform)
+    private static func configure(_ context: CGContext?) -> CGContext? {
+      context?.setShouldAntialias(true)
+      context?.setShouldSubpixelPositionFonts(true)
+      context?.setAllowsFontSubpixelPositioning(true)
       return context
     }
   }

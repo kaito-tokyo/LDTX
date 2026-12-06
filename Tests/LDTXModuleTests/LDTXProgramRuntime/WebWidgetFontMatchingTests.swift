@@ -273,19 +273,84 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
 
   /// One step of Core Graphics' text compositing in 8 bits, as `webWidgetCompositeText` does it:
   /// coverage `a` of a color with straight components `source` and alpha `alpha` over the
-  /// premultiplied destination `d`.
-  static func compositeText(_ d: Int, source: Int, alpha: Int, coverage a: Int) -> Int {
+  /// premultiplied destination `d`. `black` is whether the color is opaque black.
+  static func compositeText(
+    _ d: Int, source: Int, alpha: Int, coverage a: Int, black: Bool = false
+  ) -> Int {
     guard a > 0 else { return d }
-    if alpha == 255 { return (source * a + d * (255 - a)) / 255 }
+    if alpha == 255, black { return (source * a + d * (255 - a)) / 255 }
+    if alpha == 255 {
+      func divide(_ n: Int) -> Int { n + (n >> 8) + 1 }
+      return (divide(source * a) + divide(d * (255 - a))) >> 8
+    }
     let premultiplied = (source * alpha + 127) / 255
     let e = (a * alpha + 127) / 255
     return (premultiplied * a + 127) / 255 + (d * (255 - e) + 127) / 255
   }
 
+  @Test("LUB-1072: Web Widget composites text in Core Graphics' arithmetic for every 8-bit input")
+  func textCompositingArithmetic() throws {
+    // Core Graphics composites a glyph as it fills a color through a mask. An 8-bit gray image
+    // holding every coverage on each row, filled over rows of every destination level, checks
+    // `compositeText` exhaustively. Opaque colors other than black round up where an exact
+    // division would leave 254 / 255, so c = 0 rounds differently in blue than in black.
+    var mask = [UInt8](repeating: 0, count: 256 * 256)
+    for row in 0..<256 {
+      for column in 0..<256 { mask[row * 256 + column] = UInt8(column) }
+    }
+    let provider = try #require(CGDataProvider(data: Data(mask) as CFData))
+    let image = try #require(
+      CGImage(
+        width: 256, height: 256, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 256,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    for color in [
+      (0, 0, 0, 255), (255, 255, 255, 255), (0, 0, 255, 255), (220, 20, 60, 255),
+      (128, 128, 128, 255), (10, 200, 90, 255), (220, 20, 60, 153), (255, 220, 0, 179),
+      (0, 0, 0, 77),
+    ] {
+      let context = try #require(
+        CGContext(
+          data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 256 * 4,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue))
+      let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+      for row in 0..<256 {
+        for column in 0..<256 {
+          let index = (row * 256 + column) * 4
+          (pixels[index], pixels[index + 1], pixels[index + 2]) = (
+            UInt8(row), UInt8(row), UInt8(row)
+          )
+          pixels[index + 3] = 255
+        }
+      }
+      context.clip(to: CGRect(x: 0, y: 0, width: 256, height: 256), mask: image)
+      context.setFillColor(
+        CGColor(
+          srgbRed: CGFloat(color.0) / 255, green: CGFloat(color.1) / 255,
+          blue: CGFloat(color.2) / 255, alpha: CGFloat(color.3) / 255))
+      context.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
+      let source = [color.0, color.1, color.2]
+      var mismatches = 0
+      for row in 0..<256 {
+        for coverage in 0..<256 {
+          for channel in 0..<3 {
+            let expected = Self.compositeText(
+              row, source: source[channel], alpha: color.3, coverage: coverage,
+              black: source == [0, 0, 0])
+            if expected != Int(pixels[(row * 256 + coverage) * 4 + channel]) { mismatches += 1 }
+          }
+        }
+      }
+      #expect(mismatches == 0, "\(color): \(mismatches)")
+    }
+  }
+
   /// Draws `text` at 2x on a baseline at (10.3, 20) both ways and counts the channels that
   /// differ: as WebKit draws it, into an opaque RGBA page of `background`, and as LDTX does,
-  /// into coverage layers filled with the opaque `color`, composited over `background` with
-  /// `compositeText` one impression at a time.
+  /// into coverage slices filled with the opaque `color`, composited over `background` with
+  /// `compositeText` one slice at a time.
   private static func compositingMismatches(
     _ text: String, family: String, size: CGFloat, weight: UInt16,
     color: (Int, Int, Int, Int), background: (Int, Int, Int)
@@ -323,18 +388,20 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let layers = Rasterizer.Layers(
       width: width, height: height, transform: CGAffineTransform(scaleX: 2, y: 2), fill: opaque)
     Rasterizer.draw(line(opaque), in: layers, at: origin, synthesis: synthesis)
-    let impressions = layers.impressions.map { $0?.data?.assumingMemoryBound(to: UInt8.self) }
+    let slices = layers.coverage()
     let pixels = try #require(page.data).assumingMemoryBound(to: UInt8.self)
     let source = [color.0, color.1, color.2]
     let destination = [background.0, background.1, background.2]
     var mismatches = 0
     var ink = 0
     for index in 0..<width * height {
-      let coverage = [0, 1, 1, 2].map { impressions[$0].map { Int($0[index]) } ?? 0 }
-      ink += coverage[0]
+      let coverage = slices.map { Int($0[index]) }
+      ink += coverage.first ?? 0
       for channel in 0..<3 {
         let composited = coverage.reduce(destination[channel]) {
-          Self.compositeText($0, source: source[channel], alpha: color.3, coverage: $1)
+          Self.compositeText(
+            $0, source: source[channel], alpha: color.3, coverage: $1,
+            black: source == [0, 0, 0])
         }
         if composited != Int(pixels[index * 4 + channel]) { mismatches += 1 }
       }
@@ -345,10 +412,10 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
   @Test("LUB-1072: Web Widget composites text coverage as Core Graphics draws text on a page")
   func textCompositing() throws {
     // Regular and synthetic bold text, light and dark, opaque and translucent, over light and
-    // dark pages. Core Graphics occasionally rounds a channel the other way.
+    // dark pages. The serifs of Times' "m" and "i" touch, so their glyphs overlap.
     for (text, family, size, weight) in [
       ("Illuminate", "system-ui", 12, 400), ("Illuminate", "Chalkduster", 18, 700),
-      ("Illuminate", "Hiragino Sans", 32, 400),
+      ("Illuminate", "Hiragino Sans", 32, 400), ("Illuminate", "Times", 20, 400),
     ] as [(String, String, CGFloat, UInt16)] {
       for (color, background) in [
         ((0, 0, 0, 255), (255, 255, 255)), ((255, 255, 255, 255), (0, 0, 0)),
@@ -360,7 +427,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
           background: background)
         #expect(result.ink > 0)
         #expect(
-          result.mismatches <= 480 * 100 * 3 / 10_000,
+          result.mismatches == 0,
           "\(family) \(size) \(color) over \(background): \(result.mismatches)")
       }
     }
@@ -478,6 +545,31 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     spaced[3] += 5
     #expect(
       Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3] == spaced[3])
+  }
+
+  @Test("Web Widget drops the kerning after a space, as WebKit does")
+  func clusterOffsetsDropKerningAfterSpace() throws {
+    let font = CTFontCreateWithName("Chalkduster" as CFString, 24, nil)
+    let bold = Rasterizer.Synthesis(weight: 700, italic: false)
+    let kerned = Self.laidOut("1 AVA", font: font, extra: 24 / 36)
+    var space = CGSize.zero
+    var glyph = try #require(Self.glyph(" ", font: font))
+    CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &space, 1)
+    // CoreText kerns the space and "A"; WebKit gives the space its own advance instead, and keeps
+    // the kerning of "AVA".
+    let kerning = Float(space.width) - (kerned[2] - kerned[1] - 24 / 36)
+    #expect(kerning > 1)
+    let expected = kerned.enumerated().map { $0.offset >= 2 ? $0.element + kerning : $0.element }
+    let result = Self.offsets(
+      "1 AVA", font: font, captured: expected.map { $0.rounded(.down) }, synthesis: bold)
+    #expect(zip(result, expected).allSatisfy { abs($0 - $1) < 1e-3 }, "\(result) \(expected)")
+  }
+
+  private static func glyph(_ character: Character, font: CTFont) -> CGGlyph? {
+    var units = Array(String(character).utf16)
+    var glyphs = [CGGlyph](repeating: 0, count: units.count)
+    guard CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count) else { return nil }
+    return glyphs[0]
   }
 
   @Test("LUB-1072: Web Widget aligns lines to target pixels only when drawn one to one")

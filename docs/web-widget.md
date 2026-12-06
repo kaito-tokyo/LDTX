@@ -108,7 +108,7 @@ and script errors private.
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB: an 8-bit
-  coverage texture, with one channel per synthetic bold impression when the line has any, and a
+  coverage texture array, whose slice k holds at each pixel the k-th glyph drawn over it, and a
   premultiplied RGBA texture for color glyphs such as emoji. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
@@ -120,7 +120,9 @@ and script errors private.
 - `glyph.x` comes from a client rect, which floors a cluster's offset within its text box to a
   whole CSS pixel. When CoreText's layout of the whole line, with synthetic bold's wider advances,
   puts the cluster inside that pixel, the cluster is drawn at CoreText's fractional offset, as
-  WebKit draws it; otherwise at `glyph.x`.
+  WebKit draws it; otherwise at `glyph.x`. That layout gives a space, tab, line feed or no-break
+  space the font's own advance, as WebKit does, so kerning between a space and the next glyph,
+  as in Chalkduster's " A", is not applied.
 - The font is made at the CSS size and drawn on a scaled context, so variable fonts such as the
   system font pick the optical size and tracking WebKit uses. The baseline is the line box's
   bottom minus WebKit's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
@@ -137,16 +139,24 @@ and script errors private.
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
   black. The text fragment shader reads the canvas pixel under it (programmable blending) and
-  applies each impression in 8-bit steps: floor((c a + d (255 - a)) / 255) for an opaque color c,
-  and for a translucent one the rounded premultiplied color, effective coverage and terms. The
-  color's alpha is rounded to 8 bits with halves away from zero, as Core Graphics rounds it, so
-  0.7 is 179.
-  Synthetic bold impressions are applied one at a time, the one at d / 2 twice, so their overlaps
-  round as WebKit's do. Color glyphs are blended as is, which rounds as Core Graphics draws
-  images. A pixel comparison of the canvas with WebKit at 2x matched 67 lines exactly or within 1
-  / 255 on a few pixels: black, colored and translucent text on white, black, gray and blue pages
-  from 12px to 48px, synthetic bold and oblique, fallbacks and emoji. Synthetic bold at alphas
-  from 0.1 to 0.9 matched exactly.
+  applies each glyph in 8-bit steps. Opaque black is floor(d (255 - a) / 255). Any other opaque
+  color c divides c a and d (255 - a) by 255 on their own as n + floor(n / 256) + 1 in 1 / 256
+  steps and floors their sum, so it rounds up where an exact division would leave 254 / 255. A
+  translucent color rounds its premultiplied color, effective coverage and terms. The color's
+  alpha is rounded to 8 bits with halves away from zero, as Core Graphics rounds it, so 0.7 is
+  179. These match Core Graphics for every color component, coverage and destination level.
+- Core Graphics composites each glyph over the page on its own, so where glyphs overlap, as
+  synthetic bold impressions, touching serifs, antialiased edges and combining marks do, it
+  rounds once per glyph. The rasterizer draws each glyph on its own in WebKit's order, a run of
+  glyphs in one font at a time and each run one impression at a time, the one at d / 2 twice, and
+  the shader composites the slices in order. Regular text usually needs two slices and synthetic
+  bold about seven; past eight, further glyphs are merged into the last slice. Color glyphs are
+  blended as is, which rounds as Core Graphics draws images.
+- The pixel comparison (Verification) matches WebKit at 2x exactly on 98 of its 105 lines:
+  black, colored and translucent text on white, black, gray and blue pages from 12px to 48px,
+  regular, synthetic bold at alphas from 0.1 to 0.7, synthetic oblique, Times, Hiragino, CJK
+  fallbacks, kerned pairs and emoji. In synthetic bold oblique Chalkduster, one pixel of "3"
+  differs by up to 2 / 255 where Core Graphics, drawing the same glyphs, matches LDTX.
 - `WebWidgetColor` parses `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
@@ -190,3 +200,25 @@ resource bundle embedded in `LDTX.app`.
 producer in the app host. `WebWidgetRendererIntegrationTestSuite` and
 `WebWidgetRuntimeIntegrationTestSuite` in `LDTXModuleTests` draw fixed display lists and drive
 runtimes with a stand-in page session, without WebKit.
+
+`WebWidgetPixelComparisonHostedTests` is the yardstick for drawing text as WebKit does. It lays
+out a corpus of text lines in WebKit, draws the captured display list on the canvas at 2x and
+compares the RGB of every line with WebKit's snapshot. WebKit's pixels depend on the macOS
+release and its fonts, so it runs only when asked:
+
+```sh
+TEST_RUNNER_LDTX_WEB_WIDGET_PIXEL_COMPARISON=1 xcodebuild test \
+  -project LDTX.xcodeproj -scheme LDTXAppHostedTests \
+  -only-testing:LDTXAppHostedTests/WebWidgetPixelComparisonHostedTests \
+  -resultBundlePath /tmp/web-widget-pixels.xcresult
+xcrun xcresulttool export attachments --path /tmp/web-widget-pixels.xcresult \
+  --output-path /tmp/web-widget-pixels
+```
+
+The sandboxed app host can't write outside its container, so the test attaches its output to
+the result bundle: `report.tsv` (each line's largest channel difference and the pixels that
+differ), `diffs.tsv` (every differing pixel) and the RGB of each line that differs, from both
+sides; the export's `manifest.json` gives each file's attachment name. A line must match
+WebKit exactly unless the test's `baseline` lists it, and then by no more than listed. A line
+that does better than its baseline fails too, so a change that improves the drawing tightens
+the baseline, and its diff shows the improvement.
