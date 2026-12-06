@@ -54,7 +54,7 @@ final class WebWidgetTextRasterizer {
   /// Keys from least to most recently used.
   private var order: [Key] = []
   private var byteCount = 0
-  private var fonts: [FontKey: CTFont] = [:]
+  private var fonts: [FontKey: ResolvedFont] = [:]
 
   init(device: MTLDevice, byteLimit: Int = 64 << 20) {
     self.device = device
@@ -123,10 +123,11 @@ final class WebWidgetTextRasterizer {
     key: Key, item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph], color: WebWidgetColor
   ) -> Line? {
     let scale = Float(pow(2.0, Double(key.scaleExponent)))
-    let font = font(
+    let resolved = font(
       FontKey(
         family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
         italic: key.italic), size: CGFloat(item.fontSize * scale))
+    let font = resolved.font
     // Room for overhangs: italics, descenders and glyphs taller than the line box.
     let padding = item.fontSize * 0.5
     var rect = SIMD4<Float>(item.x - padding, item.y - padding, item.w + 2 * padding, 0)
@@ -164,7 +165,8 @@ final class WebWidgetTextRasterizer {
     let baselineFromTop = padding + (item.h - (ascent + descent)) / 2 + ascent
     let baseline = CGFloat((rect.w - baselineFromTop) * scale)
 
-    let synthesis = Synthesis(weight: key.fontWeight, italic: key.italic)
+    let synthesis = Synthesis(
+      weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
     var offset = 0
     var drawn = false
@@ -194,15 +196,22 @@ final class WebWidgetTextRasterizer {
     return Line(texture: texture, rect: rect, byteCount: bytesPerRow * height)
   }
 
-  private func font(_ key: FontKey, size: CGFloat) -> CTFont {
+  private func font(_ key: FontKey, size: CGFloat) -> ResolvedFont {
     var key = key
     key.sizeBits = Float(size).bitPattern
     if let font = fonts[key] { return font }
-    let font = Self.resolveFont(
+    let font = Self.resolve(
       family: key.family, size: size, weight: key.weight, italic: key.italic)
     if fonts.count > 256 { fonts.removeAll() }
     fonts[key] = font
     return font
+  }
+
+  /// A resolved `font-family` list: the primary font, and when it is the system font, the
+  /// PostScript names of the fonts in its cascade list.
+  struct ResolvedFont {
+    var font: CTFont
+    var systemCascade: Set<String> = []
   }
 
   /// Which faces WebKit synthesizes for a text run (`computeNecessarySynthesis`): bold when the
@@ -211,18 +220,26 @@ final class WebWidgetTextRasterizer {
   /// fonts are synthesized too, including those of the system font. Apple Color Emoji is never
   /// synthesized. WebKit's `isPlatformFont` exemption covers only font cascades built straight
   /// from a platform font for native controls, never a CSS family such as `system-ui`.
+  ///
+  /// WebKit expands `system-ui` and `ui-*` into the system font and the fonts of its CoreText
+  /// cascade list, and never synthesizes bold for those (`FontFamilySpecificationCoreText`), so
+  /// a run whose font is in `systemCascade` is not emboldened. Fonts outside the list come from
+  /// WebKit's system fallback and are emboldened.
   struct Synthesis {
     var weight: UInt16
     var italic: Bool
+    var systemCascade: Set<String>
 
-    init(weight: UInt16, italic: Bool) {
+    init(weight: UInt16, italic: Bool, systemCascade: Set<String> = []) {
       self.weight = weight == 0 ? 400 : weight
       self.italic = italic
+      self.systemCascade = systemCascade
     }
 
     func bold(_ font: CTFont) -> Bool {
       weight >= 600 && !Self.isAppleColorEmoji(font)
         && !CTFontGetSymbolicTraits(font).contains(.traitBold)
+        && !systemCascade.contains(CTFontCopyPostScriptName(font) as String)
     }
 
     func oblique(_ font: CTFont) -> Bool {
@@ -274,17 +291,36 @@ final class WebWidgetTextRasterizer {
   /// map to WebKit's default families; when nothing matches, the standard family (Times) is
   /// used. CoreText falls back per character for glyphs the chosen font lacks.
   static func resolveFont(family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont {
+    resolve(family: family, size: size, weight: weight, italic: italic).font
+  }
+
+  /// `resolveFont`, with the system font's cascade list when the system font was chosen.
+  static func resolve(family: String, size: CGFloat, weight: UInt16, italic: Bool) -> ResolvedFont {
     let weight = weight == 0 ? 400 : weight
     for name in families(family) {
       if let font = genericFont(name, size: size, weight: weight, italic: italic) {
         return font
       }
       if let font = installedFont(name, size: size, weight: weight, italic: italic) {
-        return font
+        return ResolvedFont(font: font)
       }
     }
-    return installedFont(standardFamily, size: size, weight: weight, italic: italic)
-      ?? CTFontCreateWithName(standardFamily as CFString, size, nil)
+    return ResolvedFont(
+      font: installedFont(standardFamily, size: size, weight: weight, italic: italic)
+        ?? CTFontCreateWithName(standardFamily as CFString, size, nil))
+  }
+
+  /// The PostScript names of `font` and of the fonts in its CoreText cascade list, which WebKit
+  /// uses as the families of `system-ui` (`SystemFontDatabaseCoreText::computeCascadeList`).
+  static func cascadeNames(_ font: CTFont) -> Set<String> {
+    var names: Set<String> = [CTFontCopyPostScriptName(font) as String]
+    let list = CTFontCopyDefaultCascadeListForLanguages(font, nil) as? [CTFontDescriptor] ?? []
+    for descriptor in list {
+      if let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String {
+        names.insert(name)
+      }
+    }
+    return names
   }
 
   /// WebKit's standard font family on macOS, used when no family in the list is installed.
@@ -416,33 +452,31 @@ final class WebWidgetTextRasterizer {
   /// (`UnifiedWebPreferences.yaml`) and are matched like any installed family.
   private static func genericFont(
     _ name: String, size: CGFloat, weight: UInt16, italic: Bool
-  ) -> CTFont? {
+  ) -> ResolvedFont? {
     let systemFont: CTFontUIFontType
     switch name.lowercased() {
     case "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded":
       systemFont = .system
     case "ui-monospace":
       systemFont = .userFixedPitch
-    case "sans-serif":
-      return installedFont("Helvetica", size: size, weight: weight, italic: italic)
-    case "serif", "ui-serif":
-      return installedFont("Times", size: size, weight: weight, italic: italic)
-    case "monospace":
-      return installedFont("Courier", size: size, weight: weight, italic: italic)
-    case "cursive":
-      return installedFont("Apple Chancery", size: size, weight: weight, italic: italic)
-    case "fantasy":
-      return installedFont("Papyrus", size: size, weight: weight, italic: italic)
-    case "emoji":
-      return installedFont("Apple Color Emoji", size: size, weight: weight, italic: italic)
     default:
-      return nil
+      guard let family = defaultFamilies[name.lowercased()] else { return nil }
+      return installedFont(family, size: size, weight: weight, italic: italic).map {
+        ResolvedFont(font: $0)
+      }
     }
     guard let base = CTFontCreateUIFontForLanguage(systemFont, size, nil) else { return nil }
     var traits: [CFString: Any] = [kCTFontWeightTrait: cssWeight(weight)]
     if italic { traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
-    return styled(CTFontCopyFontDescriptor(base), traits: traits, size: size)
+    let font = styled(CTFontCopyFontDescriptor(base), traits: traits, size: size)
+    return ResolvedFont(font: font, systemCascade: cascadeNames(font))
   }
+
+  /// WebKit's default families on macOS for the other generic families.
+  private static let defaultFamilies = [
+    "sans-serif": "Helvetica", "serif": "Times", "ui-serif": "Times", "monospace": "Courier",
+    "cursive": "Apple Chancery", "fantasy": "Papyrus", "emoji": "Apple Color Emoji",
+  ]
 
   /// Maps a CSS weight (100–900) to a CoreText weight trait (-1–1).
   static func cssWeight(_ weight: UInt16) -> CGFloat {

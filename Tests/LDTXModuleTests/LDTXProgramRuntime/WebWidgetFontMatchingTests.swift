@@ -120,8 +120,12 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
   private static func synthesis(_ family: String, weight: UInt16 = 400, italic: Bool = false)
     -> (font: CTFont, synthesis: Rasterizer.Synthesis)
   {
-    let font = Rasterizer.resolveFont(family: family, size: 72, weight: weight, italic: italic)
-    return (font, Rasterizer.Synthesis(weight: weight, italic: italic))
+    let resolved = Rasterizer.resolve(family: family, size: 72, weight: weight, italic: italic)
+    return (
+      resolved.font,
+      Rasterizer.Synthesis(
+        weight: weight, italic: italic, systemCascade: resolved.systemCascade)
+    )
   }
 
   @Test("LUB-1072: Web Widget synthesizes only faces a family lacks")
@@ -154,6 +158,29 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
       system.font, "😀" as CFString, CFRange(location: 0, length: 2))
     #expect(!system.synthesis.bold(systemEmoji))
     #expect(!system.synthesis.oblique(systemEmoji))
+  }
+
+  @Test("LUB-1072: Web Widget never emboldens the system font's cascade list")
+  func systemCascadeBold() {
+    // WebKit expands system-ui into the fonts of the system font's cascade list and never
+    // synthesizes bold for them: Apple Symbols, which covers Runic, stays as it is. A font
+    // outside the list comes from the system fallback and is emboldened.
+    let system = Self.synthesis("system-ui", weight: 700)
+    let runic = CTFontCreateForString(
+      system.font, "ᚠ" as CFString, CFRange(location: 0, length: 1))
+    #expect(CTFontCopyPostScriptName(runic) as String == "AppleSymbols")
+    #expect(!system.synthesis.bold(runic))
+    let tifinagh = CTFontCreateForString(
+      system.font, "ⵜ" as CFString, CFRange(location: 0, length: 1))
+    #expect(!system.synthesis.systemCascade.contains(CTFontCopyPostScriptName(tifinagh) as String))
+    #expect(system.synthesis.bold(tifinagh))
+    // Oblique is still synthesized for the cascade list.
+    let italic = Self.synthesis("system-ui", weight: 700, italic: true)
+    #expect(italic.synthesis.oblique(runic))
+    // Under any other family, the same fallback is emboldened.
+    let chalkduster = Self.synthesis("Chalkduster", weight: 700)
+    #expect(chalkduster.synthesis.systemCascade.isEmpty)
+    #expect(chalkduster.synthesis.bold(runic))
   }
 
   /// The ink bounds of `text` drawn with `Rasterizer.draw` at x 20 on a baseline at y 40, or,
@@ -226,6 +253,10 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let thin = try Self.ink("ᚠᚢᚦ", family: "Apple Symbols", weight: 700)
     let twoImpressions = try Self.ink("ᚠᚢᚦ", family: "Apple Symbols", impressions: [0, 1])
     #expect(thin.total > twoImpressions.total)
+    // The same fallback of bold system-ui is drawn once, as WebKit does.
+    let systemRegular = try Self.ink("ᚠᚢᚦ", family: "system-ui")
+    let systemBold = try Self.ink("ᚠᚢᚦ", family: "system-ui", weight: 700)
+    #expect(systemBold.total == systemRegular.total)
   }
 
   @Test("LUB-1072: Web Widget synthetic oblique skews glyphs by 14 degrees")
