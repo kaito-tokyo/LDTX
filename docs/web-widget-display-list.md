@@ -871,6 +871,181 @@ in capture and transfer, so the capture is no longer where frame time goes. The 
 copies the whole item array to the GPU every frame, even after a delta, which is the next
 place to measure.
 
+### H9: the renderer's per-frame GPU copy is worth removing
+
+**Hypothesis.** After H8, the renderer's copy of the whole item array into a new GPU buffer on
+every frame is a large part of what a frame costs, so a persistent buffer updated only where a
+delta changed items would save time.
+
+**Formal check.** Nothing contradicted it before measuring: `render` makes two buffers per
+frame, one for the items and one for their colors. Reading the
+rest of the frame showed two more per-item costs worth timing. Every text line is looked up
+in the text cache, whose least-recently-used `touch` searched and removed the key from an
+array, so a frame of n cached lines did O(n²) work. The cache key also holds the line's
+sub-pixel phase, so text moved by a fraction of a pixel is rasterized again.
+
+**Measurement.** A module test built with `-O` rendered synthetic lists into a 1280 × 720
+canvas and timed the median of 30 frames of each stage. Lines were cached before timing,
+except in the animated rows, which move every line by 0.37 px per frame. The lines had no
+glyphs, so the animated rows measure blank lines; H10b measures moving lines with glyphs.
+
+| List | `render` (ms) | empty list (ms) | colors (ms) | item copy (ms) | text lookups (ms) |
+|---|---|---|---|---|---|
+| 1000 boxes | 0.62 | 0.46 | 0.05 | 0.02 | — |
+| 4000 boxes | 1.12 | 0.50 | 0.25 | 0.05 | — |
+| 100 lines | 1.04 | 0.50 | 0.005 | 0.003 | 0.37 |
+| 400 lines | 3.18 | 0.31 | 0.014 | 0.009 | 1.90 |
+| 1600 lines | 22.45 | 0.71 | 0.056 | 0.020 | 19.23 |
+| 100 lines, animated | 5.44 | | | | |
+| 400 lines, animated | 20.48 | | | | |
+
+With `touch` replaced by stamped uses (each use appends the key with a counter, and eviction
+skips entries whose stamp is no longer the line's latest), the lookups became linear:
+
+| List | `render` before (ms) | after (ms) | text lookups before (ms) | after (ms) |
+|---|---|---|---|---|
+| 400 lines | 3.18 | 2.30 | 1.90 | 1.07 |
+| 1600 lines | 22.45 | 6.71 | 19.23 | 4.32 |
+
+The six Web Widget suites of the module tests passed, with a new test that checks the cache
+still evicts the least recently used line.
+
+**Result.** Refuted for the copy: copying 4000 items takes 0.05 ms, a twentieth of the frame.
+The fixed cost of an empty frame (the canvas pass, the split into RGB565 and R8, and waiting
+for the GPU) is 0.3 to 0.7 ms, and text dominates everything else. The O(n²) lookup was real
+and is now linear, about 2.7 µs per cached line.
+
+**Concern for the next iteration.** Text moved by sub-pixel amounts is rasterized again on
+every frame: 400 animated lines take 20 ms and fill the 64 MB cache with phases that never
+come back. The phase is in the key so that static text lands on WebKit's device pixels
+(H2e). Whether WebKit itself rasterizes a composited, transform-animated text layer again on
+every frame, or rasterizes it once and moves the bitmap, decides whether the renderer can
+reuse a line's raster while it moves.
+
+### H10: Core Graphics draws a glyph from a few bitmaps per pixel
+
+**Hypothesis.** The text cache keys a line by its sub-pixel phase in 1/64 pixel, so text that
+moves is rasterized again on almost every frame (H9). Core Graphics, which draws each glyph
+and synthetic bold impression on its own into the line (`Layers`), quantizes glyph positions
+(docs/web-widget.md), so a line has far fewer distinct rasters than phases, and a glyph's raster
+depends only on a small sub-pixel bin and moves by whole pixels.
+
+**Formal check.** Nothing in the line rasterizer contradicts it: every impression is drawn
+by `CTFontDrawGlyphs` at its own origin, coverage is kept per impression in `Layers`, and the
+baseline is rounded to a whole raster pixel, so the vertical phase only decides which pixel
+the baseline rounds to.
+
+**Measurement.** Module tests drew lines through `WebWidgetTextRasterizer` at a target scale
+of 2 and every phase k / 64, and single glyphs straight into a Core Graphics context with
+the rasterizer's settings, comparing bitmaps byte for byte.
+
+- A line had 2 to 36 distinct rasters over the 64 horizontal phases (Hiragino Sans 14px
+  "東京都の天気は晴れ": 2; Helvetica 16px "The quick brown fox jumps": 36), and exactly 2 over
+  the 64 vertical phases: one per row the baseline rounds to.
+- A glyph moved by whole device pixels is the same bitmap shifted, for every size from 4 to
+  72 px at scales 0.5, 1, 2 and 4 in SF, Helvetica and Hiragino Sans.
+- Within a pixel, a glyph at device position x is drawn from bin ⌊(x + 1/1024) · n⌋ of n,
+  moved by ⌊x + 1/1024⌋ pixels. Every boundary found at 1/4096 pixel (sizes 6, 14, 20 and
+  40) falls on this formula.
+- n depends only on the font size in device pixels, s: n = min(5, ⌈(100/3) / s⌉). The
+  changes at s = 8.34375, 11.125, 16.671875 and 33.34375, found in 1/64 steps, are the first
+  steps past 100 / 3m, and are the same in Helvetica, SF and Hiragino Sans W6. Below about 1.5
+  px glyphs are too small for every bin to differ.
+
+So at a target scale of 2, text up to 8 CSS px has 3 to 5 bins, text up to 16.6 px has 2,
+and larger text has 1: it only moves by whole device pixels.
+
+**Result.** Holds. A glyph impression's raster is a function of its font, glyph, device
+size, color and bin, drawn at a whole-pixel offset. The 1/64 phase in the line key is finer
+than anything Core Graphics draws, and a line is a composition of glyph rasters that a
+moving line could reuse.
+
+**Concern for the next iteration.** Two ways to use it remain to be measured: keying lines by
+each impression's bin and pixel offset instead of the phase (exact, but a moving line of many
+glyphs still changes its key on most frames), or caching glyph rasters and compositing the
+impressions of a line in order on the GPU, which `webWidgetTextFragment` already does per
+slice. The second would rasterize a moving line no more than once per glyph and bin, if
+compositing glyph by glyph matches the `Layers` slices exactly, and it has to be checked
+against the WebKit pixel comparison. The bin formula is Core Graphics' behavior on this
+macOS release, which the pixel comparison would also catch if it changed.
+
+### H10b: lines can be assembled from cached glyph rasters
+
+**Hypothesis.** `Layers` already draws every glyph impression on its own and composites
+impressions in draw order per pixel (slice k is the k-th glyph over a pixel), so a glyph
+raster drawn once per font, glyph, color, transform and bin (H10), moved by whole pixels, can
+stand in for drawing the glyph again. Lines assembled that way are the same bytes, and a moving
+line costs much less.
+
+**Formal check.** A raster is a function of what the key holds: the font, glyph, scale, text
+matrix (skew), fill color, horizontal bin and the exact vertical fraction. The glyph's device
+origin is its position under the text matrix and the scale, as the run is drawn. The vertical
+fraction is kept exactly rather than binned, since H10 measured only horizontal bins. A
+raster is stored relative to the whole-pixel shift it was drawn at, so placing it at another
+shift is the move H10 measured. Slices are filled as before, so the GPU path is unchanged.
+
+**Measurement.** A rasterizer with the glyph cache and one drawing every glyph rendered 1452
+lines: SF, Helvetica, Hiragino Sans oblique, Times italic, synthetic bold Chalkduster, emoji
+and a translucent color, from 7 px to 40 px, at target scales 1 and 2, at 22 horizontal and 3
+vertical phases each. Every line's coverage, color texture and rectangle were byte for byte
+equal, and the cached side drew 740 glyph rasters in all. The WebKit pixel comparison passed
+with its baseline unchanged.
+
+Moving lines (system-ui 14 px, 37 glyphs, moved by 0.37 CSS px per frame at a target scale of
+2), median of 30 frames after the first, with real glyphs. H9's animated rows had lines
+without glyphs, so they measured blank lines.
+
+| Moving lines | without glyph cache (ms) | with (ms) |
+|---|---|---|
+| 100 | 41.7 | 29.1 |
+| 400 | 172.3 | 118.2 |
+
+The cache held 62 glyph rasters. Timing the stages of each moving line with the cache: 155 µs
+lays the line out (cluster offsets, one `CTLine` per cluster, the draw list), 50 µs assembles
+the coverage (187 µs when drawing every glyph), and 65 µs makes and fills a new texture.
+
+**Result.** Holds: assembling lines from glyph rasters is exact and cuts a moving line by 30
+%, but drawing glyphs was the smaller part. Moving text still costs about 0.29 ms per line
+per frame, because everything about the line is redone at every phase.
+
+**Concern for the next iteration.** None of the layout depends on the phase: the cluster
+offsets, the glyphs and their positions only move with it. Caching the layout per line without
+its phase would leave about 0.12 ms of assembly and texture upload per line. Compositing glyph
+rasters on the GPU from an atlas, in draw order as `webWidgetTextFragment` composites slices,
+would leave neither.
+
+### H11: a line's layout does not depend on its phase
+
+**Hypothesis.** A line's phase moves its x origin and decides which pixel its baseline rounds
+to, and nothing else. The cluster offsets, laid out with CoreText, and each cluster's `CTLine`
+can be made once per line and reused at every phase, removing most of the 155 µs of layout
+H10b measured per moving line.
+
+**Formal check.** In `rasterize`, the phase enters only the line's rectangle, its baseline
+and the x at which each cluster is drawn. `clusterOffsets` and the cluster lines read the
+text, font, color, synthesis and captured offsets, which the line key holds, and a `CTLine` is
+immutable. The layouts are kept under the line key with its phase set to zero.
+
+**Measurement.** H10b's moving lines, median of 30 frames after the first:
+
+| Moving lines | neither cache (ms) | layout cache (ms) | glyph cache (ms) | both (ms) |
+|---|---|---|---|---|
+| 100 | 41.7 | 29.6 | 29.1 | 16.2 |
+| 400 | 172.3 | 118.9 | 118.2 | 65.5 |
+
+The renderer, text placement, font synthesis and font resolution suites passed, including the
+comparison of a rasterizer that keeps glyph rasters and layouts across phases with fresh ones.
+
+**Result.** Holds: with both caches a moving line costs about 0.16 ms per frame, 38 % of what
+it did. What remains is assembling the coverage from glyph rasters and making a texture for
+the line at each phase, which the 64 MB line cache then evicts.
+
+**Concern for the next iteration.** Both remaining costs come from making a texture per line
+and phase. Compositing glyph rasters on the GPU from one atlas, in draw order as
+`webWidgetTextFragment` composites slices, would make a moving line cost only its draws. The
+order of overlapping glyphs within one instanced draw, which the slices keep today, has to
+hold there too.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
