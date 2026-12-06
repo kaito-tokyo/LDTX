@@ -92,10 +92,23 @@ final class WebWidgetTextRasterizer {
   private var layouts: [Key: [Cluster]] = [:]
   static let layoutLimit = 4_096
 
-  /// A non-blank cluster of a line and its offset from the line's left edge in CSS pixels.
+  /// A non-blank cluster of a line, its offset from the line's left edge in CSS pixels, and
+  /// its glyph runs.
   struct Cluster {
     var offset: Float
-    var line: CTLine
+    var runs: [Run]
+  }
+
+  /// A glyph run of a laid out line with its synthesis resolved: its font, glyphs, positions
+  /// from the line's origin, foreground color, oblique skew, and bold impression offsets.
+  struct Run {
+    var font: CTFont
+    var glyphs: [CGGlyph]
+    var positions: [CGPoint]
+    var color: CGColor?
+    var skew: CGFloat
+    var impressions: [CGFloat]
+    var colorGlyphs: Bool
   }
 
   /// Glyph rasters shared by every line, so a line drawn again at another phase reuses them;
@@ -198,8 +211,10 @@ final class WebWidgetTextRasterizer {
       clusters.append(
         Cluster(
           offset: offsets[index],
-          line: CTLineCreateWithAttributedString(
-            NSAttributedString(string: cluster, attributes: attributes))))
+          runs: Self.runs(
+            of: CTLineCreateWithAttributedString(
+              NSAttributedString(string: cluster, attributes: attributes)),
+            synthesis: synthesis)))
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
     layouts[layoutKey] = clusters
@@ -375,8 +390,7 @@ final class WebWidgetTextRasterizer {
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     for cluster in layout(key: key, glyphs: glyphs, attributes: attributes, synthesis: synthesis) {
       let x = cluster.offset + (padding + phaseX) / scale
-      Self.draw(
-        cluster.line, in: layers, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
+      Self.draw(cluster.runs, in: layers, at: CGPoint(x: CGFloat(x), y: baseline))
     }
     // If the atlas is replaced while the line is placed, its first glyphs are in the old
     // texture, so the line is placed again into the new one.
@@ -517,11 +531,11 @@ final class WebWidgetTextRasterizer {
 
   /// Draws `line` with its baseline origin at `origin` into `context` as WebKit draws it over
   /// the page: each glyph run in its own color, synthetic bold as four impressions (see
-  /// `draw(_:at:synthesis:target:)`).
+  /// `draw(_:at:target:)`).
   static func draw(
     _ line: CTLine, in context: CGContext, at origin: CGPoint, synthesis: Synthesis
   ) {
-    draw(line, at: origin, synthesis: synthesis) { _, color, offsets in
+    draw(runs(of: line, synthesis: synthesis), at: origin) { _, color, offsets in
       color.map { context.setFillColor($0) }
       return offsets.map { ($0, .context(context)) }
     }
@@ -530,8 +544,13 @@ final class WebWidgetTextRasterizer {
   /// Draws `line` with its baseline origin at `origin` into `layers`: color glyphs in their own
   /// colors into the color layer, other glyphs into the coverage.
   static func draw(_ line: CTLine, in layers: Layers, at origin: CGPoint, synthesis: Synthesis) {
-    draw(line, at: origin, synthesis: synthesis) { font, color, offsets in
-      if CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) {
+    draw(runs(of: line, synthesis: synthesis), in: layers, at: origin)
+  }
+
+  /// Draws laid out `runs` with their baseline origin at `origin` into `layers`.
+  static func draw(_ runs: [Run], in layers: Layers, at origin: CGPoint) {
+    draw(runs, at: origin) { run, color, offsets in
+      if run.colorGlyphs {
         guard let context = layers.color else { return [] }
         color.map { context.setFillColor($0) }
         return offsets.map { ($0, .context(context)) }
@@ -540,30 +559,16 @@ final class WebWidgetTextRasterizer {
     }
   }
 
-  /// Where `draw(_:at:synthesis:target:)` draws an impression: into a context, or into the
+  /// Where `draw(_:at:target:)` draws an impression: into a context, or into the
   /// coverage of `layers` as impression `impression` of its run.
   private enum Destination {
     case context(CGContext)
     case coverage(Layers, impression: Int)
   }
 
-  /// Draws each glyph run of `line` with its baseline origin at `origin`, synthesizing bold and
-  /// oblique per run as WebKit does: an oblique run is skewed by the text matrix, and a bold run
-  /// is drawn at 0, d / 2 (twice) and d to the right, where d is the font size / 36. WebKit's
-  /// source draws only 0 and d (`FontCascadeCoreText.cpp`), but the WebKit in macOS draws the
-  /// two-impression run twice, the second time d / 2 over; pixel fits matched that at every size
-  /// from 12px to 48px, with Core Graphics snapping each impression to the device pixel grid in
-  /// both. Advances are unchanged; cluster positions come from WebKit. `target` gets a run's
-  /// font, its color and its impression offsets, and returns where to draw each impression.
-  ///
-  /// The line's origin goes into the glyph positions given to `CTFontDrawGlyphs`, not into the
-  /// text matrix: a fractional translation in the text matrix resamples a color bitmap glyph
-  /// such as an emoji, so it would land a fraction of a pixel off WebKit's. Outline glyphs come
-  /// out the same either way.
-  private static func draw(
-    _ line: CTLine, at origin: CGPoint, synthesis: Synthesis,
-    target: (CTFont, CGColor?, [CGFloat]) -> [(CGFloat, Destination)]
-  ) {
+  /// The glyph runs of `line`, each with the synthesis `draw(_:at:target:)` applies to it.
+  static func runs(of line: CTLine, synthesis: Synthesis) -> [Run] {
+    var runs: [Run] = []
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let attributes = CTRunGetAttributes(run) as NSDictionary
       guard let value = attributes[kCTFontAttributeName as String] else { continue }
@@ -574,20 +579,47 @@ final class WebWidgetTextRasterizer {
       var positions = [CGPoint](repeating: .zero, count: count)
       CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
       CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
-      let color = attributes[kCTForegroundColorAttributeName as String].map { $0 as! CGColor }
-      let skew = synthesis.oblique(font) ? syntheticObliqueSkew : 0
-      let offsets: [CGFloat] =
-        synthesis.bold(font)
-        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0]
-      for (offset, destination) in target(font, color, offsets) {
+      runs.append(
+        Run(
+          font: font, glyphs: glyphs, positions: positions,
+          color: attributes[kCTForegroundColorAttributeName as String].map { $0 as! CGColor },
+          skew: synthesis.oblique(font) ? syntheticObliqueSkew : 0,
+          impressions: synthesis.bold(font)
+            ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0],
+          colorGlyphs: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs)))
+    }
+    return runs
+  }
+
+  /// Draws each glyph run of a line with its baseline origin at `origin`, synthesizing bold and
+  /// oblique per run as WebKit does: an oblique run is skewed by the text matrix, and a bold run
+  /// is drawn at 0, d / 2 (twice) and d to the right, where d is the font size / 36. WebKit's
+  /// source draws only 0 and d (`FontCascadeCoreText.cpp`), but the WebKit in macOS draws the
+  /// two-impression run twice, the second time d / 2 over; pixel fits matched that at every size
+  /// from 12px to 48px, with Core Graphics snapping each impression to the device pixel grid in
+  /// both. Advances are unchanged; cluster positions come from WebKit. `target` gets a run,
+  /// its color and its impression offsets, and returns where to draw each impression.
+  ///
+  /// The line's origin goes into the glyph positions given to `CTFontDrawGlyphs`, not into the
+  /// text matrix: a fractional translation in the text matrix resamples a color bitmap glyph
+  /// such as an emoji, so it would land a fraction of a pixel off WebKit's. Outline glyphs come
+  /// out the same either way.
+  private static func draw(
+    _ runs: [Run], at origin: CGPoint,
+    target: (Run, CGColor?, [CGFloat]) -> [(CGFloat, Destination)]
+  ) {
+    for run in runs {
+      for (offset, destination) in target(run, run.color, run.impressions) {
         // The baseline stays in the text matrix, because the matrix skews the positions too.
         // It falls on a whole device pixel, so it does not resample bitmaps.
-        let matrix = CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: origin.y)
-        let placed = positions.map { CGPoint(x: $0.x + origin.x + offset, y: $0.y) }
+        let matrix = CGAffineTransform(a: 1, b: 0, c: run.skew, d: 1, tx: 0, ty: origin.y)
+        let placed = run.positions.map { CGPoint(x: $0.x + origin.x + offset, y: $0.y) }
+        let font = run.font
+        let glyphs = run.glyphs
         switch destination {
         case .context(let context):
           context.textMatrix = matrix
-          CTFontDrawGlyphs(font, glyphs, placed, count, context)
+          CTFontDrawGlyphs(font, glyphs, placed, glyphs.count, context)
           context.textMatrix = .identity
         case .coverage(let layers, let impression):
           layers.add(font, glyphs: glyphs, at: placed, textMatrix: matrix, impression: impression)
