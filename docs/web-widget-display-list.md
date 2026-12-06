@@ -151,9 +151,10 @@ instead be rebuilt:
 
 ### Text lines
 
-Reading a rect per cluster is replaced by one rect list per text node, which costs at most
-0.1 ms in every benchmark case, and line boundaries found by binary search with carets, as
-[Web Widget Text](web-widget-text.md) describes.
+Reading a rect per cluster is replaced by one rect list per text node and line starts found by
+binary search over single-cluster rects (H6). LDTX lays the line out with CoreText, as
+[Web Widget Text](web-widget-text.md) describes. CJK text still takes the per-cluster path
+(H6b).
 
 ### Walk
 
@@ -591,6 +592,48 @@ individual transform properties. The remaining 5.5 µs is spread over steps that
 WebKit state the rebuild needs, so further cuts would have to read less state, for example by
 reusing an element's size and transform across frames while its style is unchanged, which
 belongs to frame updates.
+
+### H6: text lines per node keep the pixels and remove the quadratic cost
+
+**Hypothesis.** The rasterizer already prefers CoreText's offsets wherever they fall in the
+pixel WebKit reports, so per-cluster positions add nothing it needs. A line's extent comes from
+one rect list per text node, the cluster each later line starts at from a binary search over
+single-cluster rects, and the line's top and height from its first cluster. The capture then
+costs O(L log L) per node instead of a rect query per cluster, each O(L) in WebKit.
+
+**Formal check.** A rect of a whole node unions the fonts of every run on the line, so a
+fallback font such as Tifinagh's makes it taller than the line's first run: top and height are
+taken from the first cluster. Fragment rects are quantized to 1/64 px, so under rotation a
+line's x comes from its first cluster too, except where a kept leading space starts it. White
+space is collapsed as CSS does: a run becomes one space, none at a line's end, and a node's
+leading space only if WebKit gave it a rect. The fast path is taken only where CoreText's
+layout matches WebKit's: no letter- or word-spacing, justification, font features, variants,
+`text-transform` or preserved white space, left-to-right direction, and no right-to-left or
+CJK characters. Lines from it are marked typeset in the wire's text style byte (bit 1, wire
+version 2), and the rasterizer ignores the glyph positions of such lines. An element's own text
+still comes before its children's, as before.
+
+**Measurement.** Every hosted test passed, including the comparison with WebKit's pixels.
+Item counts are unchanged in every benchmark case.
+
+| Case | Before (ms) | After (ms) |
+|---|---|---|
+| line:1600 | 216 | 0.28 |
+| line:400 | 14.9 | 0.08 |
+| wrap:1600 | 11.7 | 2.4 |
+| spans:1600 | 7.1 | 2.2 |
+| overlay:100 | 58.3 | 9.4 |
+| line-ja:1600 | 422 | 416 |
+
+The first version read the style checks for every element and made `boxes:4000` 30 % slower
+(12.0 to 15.9 ms); reading them only for elements with text restored it to 12.1 ms.
+
+**Result.** Holds for the pages it covers: text-heavy captures are 5 to 700 times faster.
+
+**Concern for the next iteration (H6b).** CJK text, excluded because `text-autospace` adds
+space between CJK and other scripts that CoreText does not, still costs O(L²): 416 ms for a
+1600-character line. Whether a CJK-only line, or a line with its autospace read from the
+rects at script boundaries, can be typeset is the next hypothesis.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
