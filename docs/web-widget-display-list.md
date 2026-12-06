@@ -1369,6 +1369,65 @@ the output on before the GPU finishes, ordered for the compositor by a shared ev
 that off the render queue, but it changes when a texture may be reused and read. Whether the
 GPU's clock state can be held steady enough to measure light frames needs settling first.
 
+### H19: under the app's pacing, the wait for the GPU does not bound the frame rate
+
+**Hypothesis.** H18 left the renderer waiting for the GPU on every frame, about 0.37 ms of an
+empty frame, and found that back-to-back frames run at clocks that follow their own load. The
+app does not render back to back: a Web Widget renders one frame at a time, at its frame rate,
+and the render queue is idle between frames. Under that pacing the wait should cost the same
+fraction of a frame, and handing the output on before the GPU finishes should be worth doing
+only if a frame's capture and render come close to its interval.
+
+**Formal check.** `WebWidgetOverlayRuntime.runFrames` starts a frame at the pacer's deadline,
+captures it on the main actor, awaits the render on the worker's serial queue, publishes the
+texture, and only then waits for the next deadline. One frame is in flight, so the render's
+wait delays the publication of its own frame and never the start of the next, as long as
+capture and render fit in the interval. Not waiting would take that delay off each frame's
+latency but would not raise the frame rate. Nothing here can change a pixel, so there is
+nothing to check for exactness.
+
+**Measurement.** The 1280 × 720 frames of H12 at a target scale of 2, rendered on a
+user-initiated thread as the worker's queue is, back to back or each at the next deadline of a
+30 or 60 fps clock; medians of 30 frames. The phases are from the command buffer's GPU start
+and end times around its commit and wait.
+
+| Lines | still, back to back (ms) | still, 30 fps (ms) | still, 60 fps (ms) | moving, 60 fps (ms) |
+|---|---|---|---|---|
+| 0 | 0.64 | 1.35 | 1.24 | 1.25 |
+| 100 | 1.35 | 2.09 | 2.07 | 3.47 |
+| 400 | 1.29 | 4.66 | 4.65 | 5.19 |
+| 1600 | 3.86 | 10.0 | 10.5 | 7.7 |
+
+Still frames at 60 fps, split by phase:
+
+| Lines | commit to GPU start (ms) | GPU (ms) | GPU end to wake (ms) | the rest, on the CPU (ms) |
+|---|---|---|---|---|
+| 0 | 0.59 | 0.30 | 0.27 | 0.08 |
+| 100 | 0.60 | 0.59 | 0.27 | 0.61 |
+| 400 | 0.64 | 1.65 | 0.28 | 2.09 |
+| 1600 | 0.71 | 6.12 | 0.30 | 3.31 |
+
+Back to back, 400 still lines spent 0.13 ms reaching the GPU, 0.60 ms on it, and 0.35 ms on the
+CPU. A thread at the test's default priority gave paced still frames within 0.4 ms of these. The
+renderer before H18, run under the same pacing right before H18's, took 1.35 to 1.39 ms for an
+empty frame against 1.23 to 1.34 ms, 2.25 to 2.33 ms for 100 still lines against 2.15 to 2.23
+ms, and was within run-to-run noise of it at 400 and 1600 lines.
+
+**Result.** Holds. Under the app's pacing, waiting costs about 0.9 ms of each frame, 0.6 ms to
+reach the GPU and 0.3 ms to wake, and delays only that frame's publication: 400 lines take
+4.7 ms of a 16.7 ms interval at 60 fps. The pacing matters more than the wait. Paced frames cost
+two to three times the back-to-back ones, on the CPU as much as on the GPU, which fits both
+clocking down between frames, and the GPU's time varied from 1.96 to 6.1 ms for the same 1600
+lines. So back-to-back measurements, used since H9, rank changes correctly but understate what
+a frame costs in the app, and H18's gain is about 0.1 ms per frame there.
+
+**Concern for the next iteration.** Since every paced frame pays clock ramp-up on both
+processors, the cheapest frame is one not rendered. A still overlay, such as a chat that has not
+moved, sends the same list frame after frame, and comparing a list's items, glyphs and strings
+with the last one costs microseconds where rendering costs milliseconds. An equal list could
+publish the last texture again, as long as nothing else that the frame draws has changed: an
+image that has loaded since the last frame draws differently from the same list.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
