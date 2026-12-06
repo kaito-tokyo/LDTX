@@ -377,8 +377,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       (5, 32, 700, 1, 2, 9, 0.5), (6, 12, 400, 0, 1, 10, 1),
     ]
     for scale in [1, 2] as [Float] {
-      let atlas = try MetalWebWidgetRenderer(device: device)
-      let textures = try MetalWebWidgetRenderer(device: device, usesGlyphAtlas: false)
+      let atlas = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+      let textures = try MetalWebWidgetRenderer(
+        device: device, usesGlyphAtlas: false, keepsCanvas: true)
       for frame in 0..<4 {
         var glyphs: [LDTXWebWidgetGlyph] = []
         var items = [Self.box(0, 0, 320, 240, fill: 11)]
@@ -491,7 +492,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     for (family, weight, fill) in [(6, 700, 8), (5, 400, 9), (6, 700, 10)]
       as [(UInt32, UInt16, UInt32)]
     {
-      let renderer = try MetalWebWidgetRenderer(device: device, usesGlyphAtlas: false)
+      let renderer = try MetalWebWidgetRenderer(
+        device: device, usesGlyphAtlas: false, keepsCanvas: true)
       var text = LDTXWebWidgetItem()
       text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
       text.m = Self.identity

@@ -132,8 +132,9 @@ and script errors private.
 - WebKit calls stay on the main actor. `MetalWebWidgetRenderer` runs on a dedicated serial queue:
   it draws items in paint order into a premultiplied RGBA8 canvas of the viewport size times the
   raster scale (2 when a canvas magnifies the widget and the canvas stays within 8,388,608 pixels,
-  otherwise 1), then splits it into straight RGB565 color and R8 alpha. The item array is copied
-  into an `MTLBuffer` as is.
+  otherwise 1), then splits it into straight RGB565 color and R8 alpha as the last draw of the
+  same pass, so the canvas stays in tile memory and is not stored. The item array is copied into
+  an `MTLBuffer` as is.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,

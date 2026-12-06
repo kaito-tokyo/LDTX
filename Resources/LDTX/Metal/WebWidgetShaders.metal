@@ -310,21 +310,20 @@ vertex WebWidgetFullScreenOutput webWidgetFullScreenVertex(uint vertexID [[verte
     return output;
 }
 
-struct WebWidgetColorAlphaOutput {
-    half4 color [[color(0)]];
-    half4 alpha [[color(1)]];
+struct WebWidgetSplitOutput {
+    half4 color [[color(1)]];
+    half4 alpha [[color(2)]];
 };
 
-// Splits the premultiplied canvas into straight RGB565 color and R8 alpha, the overlay
-// boundary the compositor reads.
-fragment WebWidgetColorAlphaOutput webWidgetColorAlphaFragment(
+// Splits the premultiplied canvas pixel under it into straight RGB565 color and R8 alpha, the
+// overlay boundary the compositor reads, as the last draw of the canvas pass.
+fragment WebWidgetSplitOutput webWidgetSplitFragment(
     WebWidgetFullScreenOutput input [[stage_in]],
-    texture2d<float, access::read> canvas [[texture(0)]]
+    float4 premultiplied [[color(0)]]
 ) {
-    float4 premultiplied = canvas.read(uint2(input.position.xy));
     float alpha = premultiplied.a;
     float3 straight = alpha > 0 ? saturate(premultiplied.rgb / alpha) : float3(0);
-    WebWidgetColorAlphaOutput output;
+    WebWidgetSplitOutput output;
     output.color = half4(half3(straight), 1.0h);
     output.alpha = half4(half(alpha), 0.0h, 0.0h, 1.0h);
     return output;

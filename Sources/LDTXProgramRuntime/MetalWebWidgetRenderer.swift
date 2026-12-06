@@ -25,9 +25,11 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 /// Graphics composites text over the page, images as cached decoded textures under a rounded
 /// mask. A line drawn pixel for pixel is drawn glyph by glyph from the glyph atlas, one instanced
 /// draw per line; other lines, and lines with color glyphs, are cached CoreText line textures.
-/// An image that has not loaded yet is skipped; its fetch never holds up the frame. A final pass splits the canvas into straight RGB565
-/// color and R8 alpha. Output textures rotate through a pool of three, and one is reused only once
-/// nothing else references it. Confined to one serial queue.
+/// An image that has not loaded yet is skipped; its fetch never holds up the frame. The last draw
+/// of the same pass splits the canvas into straight RGB565 color and R8 alpha, so the canvas
+/// stays in tile memory and is stored only for a renderer that keeps it. Output textures rotate
+/// through a pool of three, and one is reused only once nothing else references it. Confined to
+/// one serial queue.
 // @unchecked Sendable: Only `WebWidgetRenderWorker` uses a renderer, and only on its serial queue.
 final class MetalWebWidgetRenderer: @unchecked Sendable {
   private struct Uniforms {
@@ -60,10 +62,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let textPipeline: MTLRenderPipelineState
   private let glyphPipeline: MTLRenderPipelineState
   private let imagePipeline: MTLRenderPipelineState
-  private let colorAlphaPipeline: MTLRenderPipelineState
+  private let splitPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
   let images: WebWidgetImageCache
-  /// The premultiplied RGBA8 canvas of the last frame.
+  /// Whether the canvas is stored after each frame, for tests that read it back.
+  private let keepsCanvas: Bool
+  /// The premultiplied RGBA8 canvas of the last frame, kept only when `keepsCanvas` is set;
+  /// otherwise a memoryless render target.
   private(set) var canvas: MTLTexture?
   private var outputs: [ClockOverlayTexture] = []
   private var colorCache: [String: WebWidgetColor] = [:]
@@ -71,8 +76,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
 
   init(
     device: MTLDevice, imageLimits: WebWidgetImageCache.Limits = .init(),
-    usesGlyphAtlas: Bool = true
+    usesGlyphAtlas: Bool = true, keepsCanvas: Bool = false
   ) throws {
+    self.keepsCanvas = keepsCanvas
     guard let commandQueue = device.makeCommandQueue() else {
       throw MetalWebWidgetRendererError.commandQueueCreationFailed
     }
@@ -91,6 +97,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       let descriptor = MTLRenderPipelineDescriptor()
       descriptor.vertexFunction = try function(vertex)
       descriptor.fragmentFunction = try function(fragment)
+      Self.addOutputAttachments(to: descriptor)
       let attachment = descriptor.colorAttachments[0]!
       attachment.pixelFormat = .rgba8Unorm
       attachment.isBlendingEnabled = true
@@ -112,16 +119,27 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text.vertexFunction = try function("webWidgetQuadVertex")
     text.fragmentFunction = try function("webWidgetTextFragment")
     text.colorAttachments[0].pixelFormat = .rgba8Unorm
+    Self.addOutputAttachments(to: text)
     textPipeline = try device.makeRenderPipelineState(descriptor: text)
     text.vertexFunction = try function("webWidgetGlyphVertex")
     text.fragmentFunction = try function("webWidgetGlyphFragment")
     glyphPipeline = try device.makeRenderPipelineState(descriptor: text)
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
-    split.fragmentFunction = try function("webWidgetColorAlphaFragment")
-    split.colorAttachments[0].pixelFormat = .b5g6r5Unorm
-    split.colorAttachments[1].pixelFormat = .r8Unorm
-    colorAlphaPipeline = try device.makeRenderPipelineState(descriptor: split)
+    split.fragmentFunction = try function("webWidgetSplitFragment")
+    split.colorAttachments[0].pixelFormat = .rgba8Unorm
+    split.colorAttachments[0].writeMask = []
+    split.colorAttachments[1].pixelFormat = .b5g6r5Unorm
+    split.colorAttachments[2].pixelFormat = .r8Unorm
+    splitPipeline = try device.makeRenderPipelineState(descriptor: split)
+  }
+
+  /// Declares the output color and alpha attachments, which share the canvas pass, unwritten.
+  private static func addOutputAttachments(to descriptor: MTLRenderPipelineDescriptor) {
+    descriptor.colorAttachments[1].pixelFormat = .b5g6r5Unorm
+    descriptor.colorAttachments[1].writeMask = []
+    descriptor.colorAttachments[2].pixelFormat = .r8Unorm
+    descriptor.colorAttachments[2].writeMask = []
   }
 
   /// The premultiplied color of a CSS color string. Unsupported syntax is transparent and is
@@ -165,7 +183,12 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = canvas
     pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].storeAction = .store
+    pass.colorAttachments[0].storeAction = keepsCanvas ? .store : .dontCare
+    for (index, texture) in [(1, output.colorTexture), (2, output.alphaTexture)] {
+      pass.colorAttachments[index].texture = texture
+      pass.colorAttachments[index].loadAction = .dontCare
+      pass.colorAttachments[index].storeAction = .store
+    }
     pass.colorAttachments[0].clearColor = MTLClearColor(
       red: Double(background.red), green: Double(background.green),
       blue: Double(background.blue), alpha: Double(background.alpha))
@@ -175,22 +198,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     if !list.items.isEmpty {
       try encodeItems(list, encoder: encoder, scale: scale, targetWidth, targetHeight)
     }
+    // The split reads each canvas pixel from the tile, after every item drawn over it.
+    encoder.setRenderPipelineState(splitPipeline)
+    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     encoder.endEncoding()
-
-    let split = MTLRenderPassDescriptor()
-    split.colorAttachments[0].texture = output.colorTexture
-    split.colorAttachments[0].loadAction = .dontCare
-    split.colorAttachments[0].storeAction = .store
-    split.colorAttachments[1].texture = output.alphaTexture
-    split.colorAttachments[1].loadAction = .dontCare
-    split.colorAttachments[1].storeAction = .store
-    guard let splitEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: split) else {
-      throw MetalWebWidgetRendererError.commandEncodingFailed
-    }
-    splitEncoder.setRenderPipelineState(colorAlphaPipeline)
-    splitEncoder.setFragmentTexture(canvas, index: 0)
-    splitEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-    splitEncoder.endEncoding()
     commandBuffer.commit()
     commandBuffer.waitUntilCompleted()
     guard commandBuffer.status == .completed else {
@@ -304,8 +315,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     if let canvas, canvas.width == width, canvas.height == height { return canvas }
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
-    descriptor.usage = [.renderTarget, .shaderRead]
-    descriptor.storageMode = .private
+    descriptor.usage = keepsCanvas ? [.renderTarget, .shaderRead] : .renderTarget
+    descriptor.storageMode = keepsCanvas ? .private : .memoryless
     guard let texture = device.makeTexture(descriptor: descriptor) else {
       throw MetalWebWidgetRendererError.textureCreationFailed
     }
