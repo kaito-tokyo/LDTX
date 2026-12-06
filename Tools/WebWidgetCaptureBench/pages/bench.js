@@ -80,6 +80,23 @@ const __ldtxBench = ({ budget = 200, dirty = false } = {}) => {
       cs.backgroundColor; cs.borderTopWidth; cs.fontFamily; cs.fontSize;
     }
   }) - result.touchMs;
+  // The same styles plus every property that decides paint order (stacking contexts, paint
+  // phases, flex and grid order), joined into one signature per frame as the display list's
+  // Ordering Array would compare it.
+  result.orderStyleMs = benchTime(budget, () => {
+    touch();
+    let signature = '';
+    for (const el of visited) {
+      const cs = getComputedStyle(el);
+      cs.transform; cs.transformOrigin; cs.opacity; cs.display; cs.visibility; cs.color;
+      cs.backgroundColor; cs.borderTopWidth; cs.fontFamily; cs.fontSize;
+      signature += cs.position + cs.zIndex + cs.translate + cs.rotate + cs.scale + cs.perspective
+        + cs.filter + cs.backdropFilter + cs.mixBlendMode + cs.isolation + cs.clipPath
+        + cs.maskImage + cs.willChange + cs.contain + cs.containerType + cs.viewTransitionName
+        + cs.float + cs.order + cs.transformStyle + cs.offsetPath + '|';
+    }
+    return signature;
+  }) - result.touchMs;
   result.boxesMs = benchTime(budget, () => {
     touch();
     for (const el of visited) { el.getBoundingClientRect(); el.clientWidth; el.clientHeight; }
@@ -99,6 +116,17 @@ const __ldtxBench = ({ budget = 200, dirty = false } = {}) => {
     getComputedStyle(document.documentElement).opacity;
     document.documentElement.getBoundingClientRect();
   });
+  // Reading each transformed element's matrix, as rebuilding positions without overrides
+  // needs: parsed from the computed string (six significant digits), or from Typed OM (double
+  // precision).
+  result.matrixStringMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) new DOMMatrix(getComputedStyle(el).transform);
+  }) - result.touchMs;
+  result.matrixTypedMs = benchTime(budget, () => {
+    touch();
+    for (const el of transformed) el.computedStyleMap().get('transform').toMatrix();
+  }) - result.touchMs;
   result.textMs = benchTime(budget, () => {
     const range = document.createRange();
     for (const n of textNodes) {

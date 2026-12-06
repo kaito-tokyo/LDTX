@@ -74,7 +74,9 @@ func run() async throws {
   let bench = try String(contentsOf: pagesURL.appending(path: "bench.js"), encoding: .utf8)
   let counts = ["elements", "visited", "transformed", "textNodes", "clusters", "items", "bytes"]
   let times = [
-    "extractMs", "encodeMs", "styleMs", "boxesMs", "overridesMs", "textMs", "textWithoutRectsMs",
+    "extractMs", "encodeMs", "styleMs", "orderStyleMs", "boxesMs", "overridesMs", "matrixStringMs",
+    "matrixTypedMs", "textMs",
+    "textWithoutRectsMs",
     "textWholeNodeMs", "touchMs",
   ]
   var report =
