@@ -5,6 +5,7 @@
 import CoreText
 import Foundation
 @testable import LDTXProgramRuntime
+import LDTXWebWidgetWire
 import Testing
 
 /// The CSS Fonts 4 face matching that Web Widget text uses, on made-up faces.
@@ -268,5 +269,72 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let shift = oblique.topRowMinX - upright.topRowMinX
     #expect(shift >= 10 && shift <= 16, "top shifted by \(shift)")
     #expect(abs(oblique.minX - upright.minX) <= 1)
+  }
+}
+
+/// Where Web Widget lines and clusters are placed, so their pixels land where WebKit's do.
+@Suite(.tags(.medium))
+struct WebWidgetTextPlacementIntegrationTestSuite {
+  private typealias Rasterizer = WebWidgetTextRasterizer
+
+  /// CoreText's offset of each character of `text` in `font`, plus `extra` per preceding glyph.
+  private static func laidOut(_ text: String, font: CTFont, extra: Float = 0) -> [Float] {
+    let line = CTLineCreateWithAttributedString(
+      NSAttributedString(
+        string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+    let run = (CTLineGetGlyphRuns(line) as! [CTRun])[0]
+    var positions = [CGPoint](repeating: .zero, count: CTRunGetGlyphCount(run))
+    CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+    return positions.enumerated().map { Float($0.element.x) + Float($0.offset) * extra }
+  }
+
+  private static func offsets(
+    _ text: String, font: CTFont, captured: [Float], synthesis: Rasterizer.Synthesis
+  ) -> [Float] {
+    Rasterizer.clusterOffsets(
+      text: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font],
+      lengths: Array(repeating: 1, count: captured.count), captured: captured,
+      synthesis: synthesis)
+  }
+
+  @Test("LUB-1072: Web Widget recovers fractional cluster offsets that WebKit floors")
+  func clusterOffsetsRecoverFractions() {
+    let font = CTFontCreateWithName("Chalkduster" as CFString, 32, nil)
+    let regular = Rasterizer.Synthesis(weight: 400, italic: false)
+    let exact = Self.laidOut("Illuminate", font: font)
+    // WebKit's client rects floor each offset to a whole CSS pixel.
+    #expect(
+      Self.offsets(
+        "Illuminate", font: font, captured: exact.map { $0.rounded(.down) }, synthesis: regular)
+        == exact)
+    // Synthetic bold widens every advance by size / 36.
+    let bold = Rasterizer.Synthesis(weight: 700, italic: false)
+    let widened = Self.laidOut("Illuminate", font: font, extra: 32 / 36)
+    let result = Self.offsets(
+      "Illuminate", font: font, captured: widened.map { $0.rounded(.down) }, synthesis: bold)
+    #expect(zip(result, widened).allSatisfy { abs($0 - $1) < 1e-3 })
+    // Where WebKit's layout differs from CoreText's, WebKit's offset is kept.
+    var spaced = exact.map { $0.rounded(.down) }
+    spaced[3] += 5
+    #expect(
+      Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3] == spaced[3])
+  }
+
+  @Test("LUB-1072: Web Widget aligns lines to target pixels only when drawn one to one")
+  func pixelPhase() {
+    var item = LDTXWebWidgetItem()
+    item.m = (1, 0, 0, 1, 0, 0)
+    item.x = 8.296875
+    item.y = 1.5
+    // At 2x, the line starts 0.59375 into a target pixel and on a pixel edge vertically.
+    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (38, 0))
+    // The item's translation counts too.
+    item.m = (1, 0, 0, 1, 0.25, 0)
+    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (6, 0))
+    // Rotated or resampled lines are not aligned.
+    item.m = (0, 1, -1, 0, 0, 0)
+    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (0, 0))
+    item.m = (1, 0, 0, 1, 0, 0)
+    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 1.5) == (0, 0))
   }
 }

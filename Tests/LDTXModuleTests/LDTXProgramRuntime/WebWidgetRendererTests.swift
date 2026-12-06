@@ -222,6 +222,41 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(outside == 0)
   }
 
+  @Test("LUB-1072: Web Widget draws one cached line at each of its positions")
+  func cachedLineDrawsAtEachPosition() throws {
+    var line = LDTXWebWidgetItem()
+    line.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    line.m = Self.identity
+    line.x = 4
+    line.w = 56
+    line.h = 24
+    line.opacity = 1
+    line.fontSize = 20
+    line.fontWeight = 400
+    line.fill = Self.white
+    line.source = 4
+    line.fontFamily = 5
+    line.border = LDTX_WEB_WIDGET_NO_STRING
+    line.glyphStart = 0
+    line.glyphCount = 5
+    var lower = line
+    line.y = 2
+    lower.y = 34
+    let glyphs = (0..<5).map { index -> LDTXWebWidgetGlyph in
+      var glyph = LDTXWebWidgetGlyph()
+      glyph.x = 4 + Float(index) * 11
+      glyph.length = 1
+      return glyph
+    }
+    let image = try render([line, lower], glyphs: glyphs)
+    // Both lines share one texture, and each is drawn in its own line box.
+    func ink(_ rows: Range<Int>) -> Int {
+      rows.reduce(0) { sum, y in sum + (0..<64).filter { image.pixel($0, y).alpha > 0.5 }.count }
+    }
+    #expect(ink(0..<32) > 40)
+    #expect(ink(0..<32) == ink(32..<64))
+  }
+
   @Test("LUB-1072: Web Widget output textures are reused only when unreferenced")
   func outputTexturesAreReusedOnlyWhenUnreferenced() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
