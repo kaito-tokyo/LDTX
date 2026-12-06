@@ -71,6 +71,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// otherwise a memoryless render target.
   private(set) var canvas: MTLTexture?
   private var outputs: [ClockOverlayTexture] = []
+  /// The last frame drawn and what it was drawn from, kept while every image it draws was loaded.
+  private var last:
+    (
+      list: WebWidgetDisplayList, width: Int, height: Int, scale: Float, output: ClockOverlayTexture
+    )?
   private var colorCache: [String: WebWidgetColor] = [:]
   private var unsupportedColorLogged = false
 
@@ -169,6 +174,15 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   func render(
     _ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float
   ) throws -> ClockOverlayTexture? {
+    // A frame drawn from the same list at the same size, with every image already drawn, has
+    // the same pixels, so the last output is returned again. Kept outputs are never reused for
+    // another frame while they are kept.
+    if let last, last.width == width, last.height == height, last.scale == scale,
+      Self.isEqual(last.list, list)
+    {
+      return last.output
+    }
+    self.last = nil
     let targetWidth = max(Int((Float(width) * scale).rounded()), 1)
     let targetHeight = max(Int((Float(height) * scale).rounded()), 1)
     guard let output = try reusableOutput(width: targetWidth, height: targetHeight) else {
@@ -195,8 +209,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
       throw MetalWebWidgetRendererError.commandEncodingFailed
     }
+    var drewEveryImage = true
     if !list.items.isEmpty {
-      try encodeItems(list, encoder: encoder, scale: scale, targetWidth, targetHeight)
+      drewEveryImage = try encodeItems(
+        list, encoder: encoder, scale: scale, targetWidth, targetHeight)
     }
     // The split reads each canvas pixel from the tile, after every item drawn over it.
     encoder.setRenderPipelineState(splitPipeline)
@@ -207,13 +223,32 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     guard commandBuffer.status == .completed else {
       throw MetalWebWidgetRendererError.renderFailed
     }
+    // An image that was still loading would draw differently from the same list, and the next
+    // render is what asks for it again.
+    if drewEveryImage { last = (list, width, height, scale, output) }
     return output
+  }
+
+  /// Whether `a` and `b` draw the same frame: the same bytes of items and glyphs, the same strings
+  /// and the same canvas color. Unequal padding or a negative zero only costs a render.
+  static func isEqual(_ a: WebWidgetDisplayList, _ b: WebWidgetDisplayList) -> Bool {
+    func sameBytes<T>(_ x: [T], _ y: [T]) -> Bool {
+      x.count == y.count
+        && x.withUnsafeBytes { x in
+          y.withUnsafeBytes { y in
+            x.count == 0 || memcmp(x.baseAddress!, y.baseAddress!, x.count) == 0
+          }
+        }
+    }
+    return a.canvasColor == b.canvasColor && sameBytes(a.items, b.items)
+      && sameBytes(a.glyphs, b.glyphs) && a.strings == b.strings
   }
 
   private func encodeItems(
     _ list: WebWidgetDisplayList, encoder: MTLRenderCommandEncoder, scale: Float,
     _ targetWidth: Int, _ targetHeight: Int
-  ) throws {
+  ) throws -> Bool {
+    var drewEveryImage = true
     let items = list.items
     let colors = items.map { item -> ItemColors in
       if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) {
@@ -298,8 +333,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         }
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):
         flushBoxes(upTo: index)
-        guard let source = list.string(item.source), let texture = images.texture(for: source)
-        else { continue }
+        guard let source = list.string(item.source) else { continue }
+        guard let texture = images.texture(for: source) else {
+          drewEveryImage = false
+          continue
+        }
         encoder.setRenderPipelineState(imagePipeline)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.drawPrimitives(
@@ -309,6 +347,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       }
     }
     flushBoxes(upTo: items.count)
+    return drewEveryImage
   }
 
   private func canvasTexture(width: Int, height: Int) throws -> MTLTexture {

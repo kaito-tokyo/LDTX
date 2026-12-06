@@ -212,6 +212,9 @@ and script errors private.
   out. A failed or rejected source is logged privately and not fetched again.
 - Output textures rotate through a pool of three. One is reused only once no store, snapshot or
   compositor command references it.
+- A frame whose list, size and scale equal the last frame's returns the last output without
+  rendering, provided the last frame drew every image it named. The kept output holds a
+  reference, so the pool does not reuse it meanwhile.
 - Each runtime reports a `WebWidgetRuntimeStatus` (loading, running, or retrying after a number
   of consecutive failures). `WebWidgetSessionPool` is observable, so the Inspector reads the
   status through `WorkspaceRuntimeActions.webWidgetStatus(internalID:)` and updates as it changes.

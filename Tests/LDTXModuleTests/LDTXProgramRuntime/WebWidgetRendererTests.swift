@@ -592,17 +592,49 @@ struct WebWidgetRendererIntegrationTestSuite {
   func outputTexturesAreReusedOnlyWhenUnreferenced() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
-    let list = WebWidgetDisplayList(
-      items: [Self.box(0, 0, 4, 4, fill: Self.red)], strings: Self.strings)
+    // Each frame draws another list, as an unchanged one returns the last output.
+    func list(_ frame: Int) -> WebWidgetDisplayList {
+      WebWidgetDisplayList(
+        items: [Self.box(Float(frame), 0, 4, 4, fill: Self.red)], strings: Self.strings)
+    }
     var held: [ClockOverlayTexture] = []
-    for _ in 0..<MetalWebWidgetRenderer.outputPoolSize {
-      held.append(try #require(try renderer.render(list, width: 8, height: 8, scale: 1)))
+    for frame in 0..<MetalWebWidgetRenderer.outputPoolSize {
+      held.append(try #require(try renderer.render(list(frame), width: 8, height: 8, scale: 1)))
     }
     #expect(Set(held.map { ObjectIdentifier($0) }).count == MetalWebWidgetRenderer.outputPoolSize)
-    #expect(try renderer.render(list, width: 8, height: 8, scale: 1) == nil)
+    #expect(try renderer.render(list(3), width: 8, height: 8, scale: 1) == nil)
     let released = ObjectIdentifier(held.removeFirst())
-    let reused = try #require(try renderer.render(list, width: 8, height: 8, scale: 1))
+    let reused = try #require(try renderer.render(list(4), width: 8, height: 8, scale: 1))
     #expect(ObjectIdentifier(reused) == released)
+  }
+
+  @Test("LUB-1072: Web Widget returns the last output for an unchanged list")
+  func unchangedListsReturnTheLastOutput() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device)
+    func list(_ x: Float) -> WebWidgetDisplayList {
+      WebWidgetDisplayList(items: [Self.box(x, 0, 4, 4, fill: Self.red)], strings: Self.strings)
+    }
+    let first = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
+    let same = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
+    #expect(same === first)
+    let resized = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 2))
+    #expect(resized !== first)
+    let moved = try #require(try renderer.render(list(1), width: 8, height: 8, scale: 2))
+    #expect(moved !== resized)
+    #expect(try read(moved, device: device).pixel(0, 0).alpha == 0)
+
+    // A frame with an image still loading is drawn again, as the image may have loaded since.
+    var noFetches = WebWidgetImageCache.Limits()
+    noFetches.maximumConcurrentFetches = 0
+    let unloaded = try MetalWebWidgetRenderer(device: device, imageLimits: noFetches)
+    let source = "data:image/png;base64,"
+    let image = WebWidgetDisplayList(
+      items: [Self.image(0, 0, 4, 4, source: UInt32(Self.strings.count))],
+      strings: Self.strings + [source])
+    let pending = try #require(try unloaded.render(image, width: 8, height: 8, scale: 1))
+    let again = try #require(try unloaded.render(image, width: 8, height: 8, scale: 1))
+    #expect(again !== pending)
   }
 
   /// A `data:` URL of a PNG filled with one opaque sRGB color.
