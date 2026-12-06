@@ -829,6 +829,48 @@ Whether one call can do both, and how often a periodic full capture must run to 
 CSSOM change, are the next questions; the generation protocol above is a precondition for
 any of them.
 
+### H8: one call can tick and capture a frame
+
+**Hypothesis.** The capture world can run the page world's tick itself, so a frame costs one
+`callAsyncJavaScript` call instead of two, in `renderFrame` and in `advance` alike.
+
+**Formal check.** The capture world cannot see the page world's functions, but both see the
+same DOM, and an event dispatched in one world reaches listeners in every world
+synchronously. A probe in WKWebView confirmed it: the capture world dispatched an event on the
+document with the time, a page-world listener ran an asynchronous tick whose rAF callback
+changed the DOM and queued a microtask, and an event back resolved the capture world's
+promise. Both details crossed worlds (a number one way, an array of strings the other), and
+the rAF change and its microtask were visible to the capture world when it went on. The
+microtask queue is shared, so the clock's checkpoints between callbacks behave as before.
+
+The clock accepts a tick by cancelling the event, so a frame without the clock is detected at
+once and skipped, as a failing tick call was before, instead of waiting for the frame timeout.
+A page can listen to, block or fake these events, but it can already call the clock's tick, and
+each of those changes only its own frames, as a busy page does.
+
+**Measurement.** A package test timed the median of 200 calls each of `renderFrame` and
+`advance` on a `WebWidgetHost`, with the scripts and host of `main` and with one call per
+frame.
+
+| Page | `renderFrame` before (ms) | after (ms) | `advance` before (ms) | after (ms) |
+|---|---|---|---|---|
+| `overlay:100` (delta frames) | 0.333 | 0.210 | 0.293 | 0.177 |
+| `overlay:20` | 0.336 | 0.215 | 0.298 | 0.182 |
+| `transforms:0` (empty) | 0.319 | 0.197 | 0.299 | 0.182 |
+| `boxes:4000` (delta frames) | 0.377 | 0.241 | 0.353 | 0.208 |
+
+Every hosted test passed, including the comparison with WebKit's pixels and the animated
+iframe; iframes cannot be timed in the package tests, whose JS handles fail outside the app
+host, but each saves one call per frame in the same way.
+
+**Result.** Holds: a frame costs 37 to 40 % less, and what remains is about one round trip
+(0.12 ms, H7c's `ipcEmptyMs`) plus the tick and the capture.
+
+**Concern for the next iteration.** At 60 fps a frame now costs about 1.3 % of its 16.7 ms
+in capture and transfer, so the capture is no longer where frame time goes. The renderer still
+copies the whole item array to the GPU every frame, even after a delta, which is the next
+place to measure.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
