@@ -261,6 +261,7 @@ final class WebWidgetTextRasterizer {
     let offsets = Self.clusterOffsets(
       text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { Float($0) / 64 }, synthesis: synthesis)
+    let bold = BoldLayer(width: width, height: height, transform: context.ctm)
     var offset = 0
     var drawn = false
     for (index, glyph) in glyphs.enumerated() {
@@ -273,9 +274,11 @@ final class WebWidgetTextRasterizer {
         NSAttributedString(string: cluster, attributes: attributes))
       let x = offsets[index] + (padding + phaseX) / scale
       Self.draw(
-        line, in: context, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis)
+        line, in: context, at: CGPoint(x: CGFloat(x), y: baseline), synthesis: synthesis,
+        bold: bold)
       drawn = true
     }
+    bold.composite(into: context, color: straight)
     guard drawn, let data = context.data else { return nil }
 
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -360,8 +363,12 @@ final class WebWidgetTextRasterizer {
   /// text matrix: a fractional translation in the text matrix resamples a color bitmap glyph
   /// such as an emoji, so it would land a fraction of a pixel off WebKit's. Outline glyphs come
   /// out the same either way.
+  ///
+  /// With `bold`, synthetic bold runs are drawn into that layer instead of `context`, so their
+  /// overlapping impressions composite as they do in WebKit.
   static func draw(
-    _ line: CTLine, in context: CGContext, at origin: CGPoint, synthesis: Synthesis
+    _ line: CTLine, in context: CGContext, at origin: CGPoint, synthesis: Synthesis,
+    bold: BoldLayer? = nil
   ) {
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let attributes = CTRunGetAttributes(run) as NSDictionary
@@ -373,22 +380,95 @@ final class WebWidgetTextRasterizer {
       var positions = [CGPoint](repeating: .zero, count: count)
       CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
       CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
-      if let color = attributes[kCTForegroundColorAttributeName as String] {
+      let emboldened = synthesis.bold(font)
+      let target = emboldened ? bold?.context ?? context : context
+      if target !== context {
+        target.setFillColor(gray: 0, alpha: 1)
+      } else if let color = attributes[kCTForegroundColorAttributeName as String] {
         context.setFillColor(color as! CGColor)
       }
       let skew = synthesis.oblique(font) ? syntheticObliqueSkew : 0
       let offsets: [CGFloat] =
-        synthesis.bold(font)
-        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0]
+        emboldened ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0]
       // The baseline stays in the text matrix, because the matrix skews the positions too. It
       // falls on a whole device pixel, so it does not resample bitmaps.
-      context.textMatrix = CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: origin.y)
+      target.textMatrix = CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: origin.y)
       for offset in offsets {
         let placed = positions.map { CGPoint(x: $0.x + origin.x + offset, y: $0.y) }
-        CTFontDrawGlyphs(font, glyphs, placed, count, context)
+        CTFontDrawGlyphs(font, glyphs, placed, count, target)
       }
+      target.textMatrix = .identity
     }
-    context.textMatrix = .identity
+  }
+
+  /// Where synthetic bold runs are drawn before they reach the line's texture. WebKit draws each
+  /// impression of a bold run over an opaque page, so where impressions overlap, each one darkens
+  /// the color under it, rounded in 8 bits. Drawn over a transparent texture, the same impressions
+  /// would accumulate alpha instead and round the other way, leaving overlaps up to 3 / 255
+  /// lighter than WebKit's. The layer is opaque white with the impressions drawn in black, and
+  /// its inverse is the coverage the text color is filled through.
+  ///
+  /// The layer is made on first use, so lines without synthetic bold don't pay for it.
+  final class BoldLayer {
+    private let width: Int
+    private let height: Int
+    private let transform: CGAffineTransform
+    private var layer: CGContext?
+
+    /// A layer the size of a line's texture, with the line context's user space `transform`.
+    init(width: Int, height: Int, transform: CGAffineTransform) {
+      self.width = width
+      self.height = height
+      self.transform = transform
+    }
+
+    /// The opaque white layer bold runs are drawn into, or nil if it can't be made.
+    var context: CGContext? {
+      if let layer { return layer }
+      guard
+        let context = CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue)
+      else { return nil }
+      context.setFillColor(gray: 1, alpha: 1)
+      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+      context.setShouldAntialias(true)
+      context.setShouldSubpixelPositionFonts(true)
+      context.setAllowsFontSubpixelPositioning(true)
+      context.concatenate(transform)
+      layer = context
+      return context
+    }
+
+    /// Fills `color` into `target` through the coverage of what was drawn, if anything was.
+    func composite(into target: CGContext, color: CGColor) {
+      guard let data = layer?.data else { return }
+      let pixels = data.assumingMemoryBound(to: UInt8.self)
+      var coverage = [UInt8](repeating: 0, count: width * height)
+      var any = false
+      for index in coverage.indices {
+        let value = 255 - pixels[index * 4]
+        coverage[index] = value
+        any = any || value != 0
+      }
+      guard any,
+        let provider = CGDataProvider(data: Data(coverage) as CFData),
+        let mask = CGImage(
+          width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+          bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+          bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+          provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+      else { return }
+      let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+      target.saveGState()
+      target.concatenate(target.ctm.inverted())
+      target.clip(to: bounds, mask: mask)
+      target.setFillColor(color)
+      target.fill(bounds)
+      target.restoreGState()
+    }
   }
 
   /// Where a synthetic bold run is drawn, in multiples of the font size / 36.
