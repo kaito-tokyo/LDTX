@@ -89,7 +89,7 @@ final class WebWidgetTextRasterizer {
   private var byteCount = 0
   private var fonts: [FontKey: ResolvedFont] = [:]
   /// A line's clusters laid out without its phase: a moving line is laid out once.
-  private var layouts: [Key: [Cluster]] = [:]
+  private var layouts: [Key: Layout] = [:]
   static let layoutLimit = 4_096
 
   /// A non-blank cluster of a line, its offset from the line's left edge in CSS pixels, and
@@ -97,6 +97,31 @@ final class WebWidgetTextRasterizer {
   struct Cluster {
     var offset: Float
     var runs: [Run]
+  }
+
+  /// A line laid out without its phase: its clusters and, once it is placed in the atlas, its
+  /// glyphs in the order they are composited.
+  final class Layout {
+    let clusters: [Cluster]
+    /// Nil until planned; then empty when the line has color glyphs or no glyph rasters.
+    var plan: [PlannedGlyph]?
+
+    init(clusters: [Cluster]) {
+      self.clusters = clusters
+    }
+  }
+
+  /// A glyph impression of a laid out line in compositing order, with what placing it at a
+  /// phase needs: its run's font, interned style and skew, its position in the run, its
+  /// cluster's offset, and its impression's offset.
+  struct PlannedGlyph {
+    var font: CTFont
+    var style: GlyphRasters.Style
+    var glyph: CGGlyph
+    var position: CGPoint
+    var clusterOffset: Float
+    var offset: CGFloat
+    var skew: CGFloat
   }
 
   /// A glyph run of a laid out line with its synthesis resolved: its font, glyphs, positions
@@ -191,11 +216,11 @@ final class WebWidgetTextRasterizer {
   private func layout(
     key: Key, glyphs: [LDTXWebWidgetGlyph], attributes: [NSAttributedString.Key: Any],
     synthesis: Synthesis
-  ) -> [Cluster] {
+  ) -> Layout {
     var layoutKey = key
     layoutKey.phaseX = 0
     layoutKey.phaseY = 0
-    if let clusters = layouts[layoutKey] { return clusters }
+    if let layout = layouts[layoutKey] { return layout }
     let units = Array(key.text.utf16)
     let offsets = Self.clusterOffsets(
       text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
@@ -217,8 +242,99 @@ final class WebWidgetTextRasterizer {
             synthesis: synthesis)))
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
-    layouts[layoutKey] = clusters
-    return clusters
+    let layout = Layout(clusters: clusters)
+    layouts[layoutKey] = layout
+    return layout
+  }
+
+  /// The glyph impressions of `layout` in the order `Layers.coverage()` composites them, drawn
+  /// under `transform` in `fill`; empty when the line has a color glyph, which the atlas does
+  /// not hold, or when glyph rasters are not cached.
+  private func plan(
+    _ layout: Layout, transform: CGAffineTransform, fill: CGColor
+  ) -> [PlannedGlyph] {
+    if let plan = layout.plan { return plan }
+    struct Draw {
+      var cluster: Int
+      var run: Run
+      var impression: Int
+    }
+    var draws: [Draw] = []
+    var hasColor = false
+    for (index, cluster) in layout.clusters.enumerated() {
+      for run in cluster.runs {
+        hasColor = hasColor || run.colorGlyphs
+        for impression in run.impressions.indices {
+          draws.append(Draw(cluster: index, run: run, impression: impression))
+        }
+      }
+    }
+    var plan: [PlannedGlyph] = []
+    if let glyphRasters, !hasColor {
+      for draw in Layers.paintOrder(draws, font: \.run.font, impression: \.impression) {
+        let run = draw.run
+        let style = glyphRasters.style(
+          font: run.font, transform: transform,
+          textMatrix: CGAffineTransform(a: 1, b: 0, c: run.skew, d: 1, tx: 0, ty: 0), fill: fill)
+        for (glyph, position) in zip(run.glyphs, run.positions) {
+          plan.append(
+            PlannedGlyph(
+              font: run.font, style: style, glyph: glyph, position: position,
+              clusterOffset: layout.clusters[draw.cluster].offset,
+              offset: run.impressions[draw.impression], skew: run.skew))
+        }
+      }
+    }
+    layout.plan = plan
+    return plan
+  }
+
+  /// Places `plan` in the atlas for a line whose clusters start `shift` CSS pixels into its
+  /// texture, with its baseline at `baseline`, in a texture `height` raster pixels tall at
+  /// `scale` raster pixels per CSS pixel, whose rectangle is `origin`. Each glyph is drawn as
+  /// `Layers` would draw it at that phase. Nil when a glyph's raster has no room in the atlas.
+  private func place(
+    _ plan: [PlannedGlyph], in atlas: GlyphAtlas, rasters: GlyphRasters,
+    transform: CGAffineTransform, fill: CGColor, shift: Float, baseline: CGFloat, height: Int,
+    scale: Float, origin: SIMD4<Float>
+  ) -> [GlyphQuad]? {
+    var quads: [GlyphQuad] = []
+    quads.reserveCapacity(plan.count)
+    for planned in plan {
+      // The same arithmetic as `draw(_:in:at:)` and `Layers.coverage()`, so each glyph lands in
+      // the same bin and shift.
+      let x = CGFloat(planned.clusterOffset + shift)
+      let position = CGPoint(x: planned.position.x + x + planned.offset, y: planned.position.y)
+      let matrix = CGAffineTransform(a: 1, b: 0, c: planned.skew, d: 1, tx: 0, ty: baseline)
+      let key = GlyphRasters.Key(
+        style: planned.style, glyph: planned.glyph,
+        origin: position.applying(matrix).applying(transform))
+      let slot: GlyphAtlas.Slot
+      if let cached = atlas.cachedSlot(for: key) {
+        slot = cached
+      } else {
+        guard
+          let raster = rasters.raster(
+            for: key,
+            make: {
+              Layers.rasterize(
+                planned.font, glyph: planned.glyph, at: position, textMatrix: matrix,
+                transform: transform, fill: fill, shiftX: key.shiftX, shiftY: key.shiftY)
+            })
+        else { continue }
+        guard let fresh = atlas.slot(for: key, raster: raster) else { return nil }
+        slot = fresh
+      }
+      let x0 = slot.x + key.shiftX
+      let top = height - (slot.y + key.shiftY + Int(slot.texels.w))
+      quads.append(
+        GlyphQuad(
+          rect: SIMD4(
+            origin.x + Float(x0) / scale, origin.y + Float(top) / scale, slot.texels.z / scale,
+            slot.texels.w / scale),
+          texels: slot.texels))
+    }
+    return quads
   }
 
   /// Each cluster's offset from the line's left edge in CSS pixels. WebKit reports a cluster's
@@ -370,10 +486,7 @@ final class WebWidgetTextRasterizer {
     let opaque = CGColor(
       srgbRed: CGFloat(color.red / color.alpha), green: CGFloat(color.green / color.alpha),
       blue: CGFloat(color.blue / color.alpha), alpha: 1)
-    let layers = Layers(
-      width: width, height: height,
-      transform: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale)), fill: opaque,
-      rasters: glyphRasters)
+    let transform = CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale))
     let attributes: [NSAttributedString.Key: Any] = [
       NSAttributedString.Key(kCTFontAttributeName as String): font,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): opaque,
@@ -388,17 +501,18 @@ final class WebWidgetTextRasterizer {
 
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
-    for cluster in layout(key: key, glyphs: glyphs, attributes: attributes, synthesis: synthesis) {
-      let x = cluster.offset + (padding + phaseX) / scale
-      Self.draw(cluster.runs, in: layers, at: CGPoint(x: CGFloat(x), y: baseline))
-    }
+    let layout = layout(key: key, glyphs: glyphs, attributes: attributes, synthesis: synthesis)
+    let shift = (padding + phaseX) / scale
     // If the atlas is replaced while the line is placed, its first glyphs are in the old
     // texture, so the line is placed again into the new one.
     var placed: [GlyphQuad]?
-    if key.aligned, let atlas, !layers.hasColor {
-      for _ in 0..<2 {
+    if key.aligned, let atlas, let glyphRasters {
+      let plan = plan(layout, transform: transform, fill: opaque)
+      for _ in 0..<2 where !plan.isEmpty {
         let texture = atlas.texture
-        placed = layers.placements(in: atlas, scale: scale, origin: rect)
+        placed = place(
+          plan, in: atlas, rasters: glyphRasters, transform: transform, fill: opaque,
+          shift: shift, baseline: baseline, height: height, scale: scale, origin: rect)
         if texture == nil || atlas.texture === texture { break }
         placed = nil
       }
@@ -409,6 +523,12 @@ final class WebWidgetTextRasterizer {
       line.atlas = atlas.texture
       line.byteCount = glyphs.count * MemoryLayout<GlyphQuad>.stride
       return glyphs.isEmpty ? nil : line
+    }
+    let layers = Layers(
+      width: width, height: height, transform: transform, fill: opaque, rasters: glyphRasters)
+    for cluster in layout.clusters {
+      let x = cluster.offset + shift
+      Self.draw(cluster.runs, in: layers, at: CGPoint(x: CGFloat(x), y: baseline))
     }
     let slices = layers.coverage()
 
@@ -697,24 +817,34 @@ final class WebWidgetTextRasterizer {
       var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
       // WebKit draws a run of glyphs in one font one impression after another, so draws are
       // grouped into runs of the same font and ordered by impression within each.
+      for draw in Self.paintOrder(draws, font: \.font, impression: \.impression) {
+        let style = rasters.map { style(of: draw, in: $0, last: &last) }
+        for (glyph, position) in zip(draw.glyphs, draw.positions) {
+          self.draw(
+            draw.font, glyph: glyph, at: position, textMatrix: draw.textMatrix, style: style,
+            into: &slices, depth: &depth)
+        }
+      }
+      return slices
+    }
+
+    /// `draws` in the order WebKit draws them: a run of draws in one font one impression after
+    /// another, each impression in the order it was added.
+    static func paintOrder<Draw>(
+      _ draws: [Draw], font: (Draw) -> CTFont, impression: (Draw) -> Int
+    ) -> [Draw] {
+      var ordered: [Draw] = []
+      ordered.reserveCapacity(draws.count)
       var start = 0
       while start < draws.count {
         var end = start + 1
-        while end < draws.count, CFEqual(draws[end].font, draws[start].font) { end += 1 }
-        let run = draws[start..<end].enumerated().sorted {
-          ($0.element.impression, $0.offset) < ($1.element.impression, $1.offset)
-        }
-        for (_, draw) in run {
-          let style = rasters.map { style(of: draw, in: $0, last: &last) }
-          for (glyph, position) in zip(draw.glyphs, draw.positions) {
-            self.draw(
-              draw.font, glyph: glyph, at: position, textMatrix: draw.textMatrix, style: style,
-              into: &slices, depth: &depth)
-          }
-        }
+        while end < draws.count, CFEqual(font(draws[end]), font(draws[start])) { end += 1 }
+        ordered += draws[start..<end].enumerated().sorted {
+          (impression($0.element), $0.offset) < (impression($1.element), $1.offset)
+        }.map(\.element)
         start = end
       }
-      return slices
+      return ordered
     }
 
     private func draw(
@@ -825,54 +955,6 @@ final class WebWidgetTextRasterizer {
       return GlyphRasters.Raster(
         x: x0, y: y0, width: width, height: height,
         bytes: Array(UnsafeBufferPointer(start: data, count: width * height)))
-    }
-
-    /// Whether a color glyph was drawn into the color layer.
-    var hasColor: Bool { colorLayer != nil }
-
-    /// The coverage as glyph rasters in `atlas`, in the order `coverage()` draws them, placed
-    /// in the line's rectangle `origin` (x, y in CSS pixels) at `scale` raster pixels per CSS
-    /// pixel. Nil when a glyph's raster has no room in the atlas.
-    func placements(in atlas: GlyphAtlas, scale: Float, origin: SIMD4<Float>) -> [GlyphQuad]? {
-      guard let rasters else { return nil }
-      var quads: [GlyphQuad] = []
-      var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
-      var start = 0
-      while start < draws.count {
-        var end = start + 1
-        while end < draws.count, CFEqual(draws[end].font, draws[start].font) { end += 1 }
-        let run = draws[start..<end].enumerated().sorted {
-          ($0.element.impression, $0.offset) < ($1.element.impression, $1.offset)
-        }
-        for (_, draw) in run {
-          let style = style(of: draw, in: rasters, last: &last)
-          for (glyph, position) in zip(draw.glyphs, draw.positions) {
-            let key = GlyphRasters.Key(
-              style: style, glyph: glyph,
-              origin: position.applying(draw.textMatrix).applying(transform))
-            guard
-              let raster = rasters.raster(
-                for: key,
-                make: {
-                  Self.rasterize(
-                    draw.font, glyph: glyph, at: position, textMatrix: draw.textMatrix,
-                    transform: transform, fill: fill, shiftX: key.shiftX, shiftY: key.shiftY)
-                })
-            else { continue }
-            guard let texels = atlas.slot(for: key, raster: raster) else { return nil }
-            let x = raster.x + key.shiftX
-            let top = height - (raster.y + key.shiftY + raster.height)
-            quads.append(
-              GlyphQuad(
-                rect: SIMD4(
-                  origin.x + Float(x) / scale, origin.y + Float(top) / scale,
-                  Float(raster.width) / scale, Float(raster.height) / scale),
-                texels: texels))
-          }
-        }
-        start = end
-      }
-      return quads
     }
 
     /// The color glyph layer, or nil if it can't be made.
@@ -1244,7 +1326,14 @@ final class GlyphAtlas {
   static let size = 2_048
   private let device: MTLDevice
   private(set) var texture: MTLTexture?
-  private var slots: [GlyphRasters.Key: SIMD4<Float>] = [:]
+  /// Where a raster sits in the texture, and its bottom-left pixel relative to its key's shift.
+  struct Slot {
+    var texels: SIMD4<Float>
+    var x: Int
+    var y: Int
+  }
+
+  private var slots: [GlyphRasters.Key: Slot] = [:]
   private var x = 0
   private var y = 0
   private var shelfHeight = 0
@@ -1255,8 +1344,13 @@ final class GlyphAtlas {
 
   var count: Int { slots.count }
 
-  /// The texels holding `raster`, uploading it the first time. Nil if it can't fit.
-  func slot(for key: GlyphRasters.Key, raster: GlyphRasters.Raster) -> SIMD4<Float>? {
+  /// The slot of the raster for `key`, if it was uploaded.
+  func cachedSlot(for key: GlyphRasters.Key) -> Slot? {
+    slots[key]
+  }
+
+  /// The slot holding `raster`, uploading it the first time. Nil if it can't fit.
+  func slot(for key: GlyphRasters.Key, raster: GlyphRasters.Raster) -> Slot? {
     if let slot = slots[key] { return slot }
     guard raster.width <= Self.size, raster.height <= Self.size else { return nil }
     if x + raster.width > Self.size {
@@ -1282,7 +1376,9 @@ final class GlyphAtlas {
         region: MTLRegionMake2D(x, y, raster.width, raster.height), mipmapLevel: 0,
         withBytes: $0.baseAddress!, bytesPerRow: raster.width)
     }
-    let slot = SIMD4<Float>(Float(x), Float(y), Float(raster.width), Float(raster.height))
+    let slot = Slot(
+      texels: SIMD4(Float(x), Float(y), Float(raster.width), Float(raster.height)),
+      x: raster.x, y: raster.y)
     slots[key] = slot
     x += raster.width
     shelfHeight = max(shelfHeight, raster.height)
