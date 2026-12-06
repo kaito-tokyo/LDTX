@@ -156,10 +156,12 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     #expect(!system.synthesis.oblique(systemEmoji))
   }
 
-  /// The ink bounds of `text` drawn with `Rasterizer.draw` at x 20 on a baseline at y 40.
+  /// The ink bounds of `text` drawn with `Rasterizer.draw` at x 20 on a baseline at y 40, or,
+  /// with `impressions`, drawn unsynthesized at those multiples of the font size / 36.
   private static func ink(
-    _ text: String, family: String, weight: UInt16 = 400, italic: Bool = false
-  ) throws -> (minX: Int, maxX: Int, count: Int, topRowMinX: Int) {
+    _ text: String, family: String, weight: UInt16 = 400, italic: Bool = false,
+    impressions: [CGFloat]? = nil
+  ) throws -> (minX: Int, maxX: Int, count: Int, topRowMinX: Int, total: Int) {
     let (font, synthesis) = Self.synthesis(family, weight: weight, italic: italic)
     let width = 400
     let height = 140
@@ -177,15 +179,25 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
           NSAttributedString.Key(kCTForegroundColorAttributeName as String):
             CGColor(gray: 1, alpha: 1),
         ]))
-    Rasterizer.draw(line, in: context, at: CGPoint(x: 20, y: 40), synthesis: synthesis)
+    if let impressions {
+      for impression in impressions {
+        Rasterizer.draw(
+          line, in: context, at: CGPoint(x: 20 + impression * CTFontGetSize(font) / 36, y: 40),
+          synthesis: Rasterizer.Synthesis(weight: 400, italic: false))
+      }
+    } else {
+      Rasterizer.draw(line, in: context, at: CGPoint(x: 20, y: 40), synthesis: synthesis)
+    }
     let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
     var minX = width
     var maxX = -1
     var count = 0
     var topRow: Int?
     var topRowMinX = width
+    var total = 0
     // Rows run from the top of the image.
     for y in 0..<height {
+      for x in 0..<width { total += Int(pixels[y * width + x]) }
       for x in 0..<width where pixels[y * width + x] > 127 {
         minX = min(minX, x)
         maxX = max(maxX, x)
@@ -194,10 +206,10 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
         if topRow == y { topRowMinX = min(topRowMinX, x) }
       }
     }
-    return (minX, maxX, count, topRowMinX)
+    return (minX, maxX, count, topRowMinX, total)
   }
 
-  @Test("LUB-1072: Web Widget synthetic bold draws a second impression size / 36 to the right")
+  @Test("LUB-1072: Web Widget synthetic bold spreads impressions over size / 36 to the right")
   func syntheticBoldDrawing() throws {
     let regular = try Self.ink("Il", family: "Chalkduster")
     let bold = try Self.ink("Il", family: "Chalkduster", weight: 700)
@@ -205,6 +217,15 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     #expect(bold.minX == regular.minX)
     #expect(bold.maxX == regular.maxX + 2)
     #expect(bold.count > regular.count)
+    // As in the WebKit in macOS, the run is drawn at 0, 1/2 (twice) and 1 of the offset.
+    let expected = try Self.ink(
+      "Il", family: "Chalkduster", impressions: Rasterizer.syntheticBoldImpressions)
+    #expect(bold.total == expected.total)
+    // Thin strokes show the middle impressions: they darken the overlap that two impressions
+    // leave lighter.
+    let thin = try Self.ink("ᚠᚢᚦ", family: "Apple Symbols", weight: 700)
+    let twoImpressions = try Self.ink("ᚠᚢᚦ", family: "Apple Symbols", impressions: [0, 1])
+    #expect(thin.total > twoImpressions.total)
   }
 
   @Test("LUB-1072: Web Widget synthetic oblique skews glyphs by 14 degrees")

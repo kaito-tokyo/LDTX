@@ -123,9 +123,13 @@ is installed, WebKit's standard family, Times, is used.
   WebKit does it, because WebKit's layout already assumed them (`computeNecessarySynthesis`,
   `FontCoreText.cpp`, `FontCascadeCoreText.cpp`):
   - Bold is synthesized when the weight is 600 or more and the chosen face lacks the bold trait.
-    The run is drawn twice, the second time size / 36 to the right, and every advance, spaces
-    included, grows by size / 36. WebKit's current source no longer adds the advance, but the
-    WebKit in macOS does, so LDTX follows the measured layout.
+    WebKit's source draws the run twice, the second time d = size / 36 to the right, but the
+    WebKit in macOS draws it four times, at 0, d / 2 (twice) and d: the two-impression run,
+    repeated d / 2 over. Pixel fits against WebKit matched that model at every size from 12px
+    to 48px (residual about 1/255 per pixel against 10 to 31 for two impressions), with Core
+    Graphics snapping each impression to the device pixel grid, so LDTX draws the same four.
+    Every advance, spaces included, also grows by size / 36. WebKit's current source no longer
+    adds the advance, but the WebKit in macOS does, so LDTX follows the measured layout.
   - Oblique is synthesized when italic or oblique is asked for and the face lacks the italic
     trait: a 14° skew in the text matrix, with unchanged advances.
   - Both are decided per glyph run when drawing, so fallback faces are synthesized on their own
@@ -135,11 +139,12 @@ is installed, WebKit's standard family, Times, is used.
     synthesized.
   - A pixel comparison with WebKit at 2x (black text, LDTX's alpha against WebKit's coverage)
     matched the oblique skew on Hiragino Sans and on the Japanese, Runic and Cherokee fallbacks
-    of italic `system-ui`, and the bold offset exactly from 36px up. Below 36px, WebKit's second
-    impression lands about 1.4 device pixels over where LDTX's lands about 1, so LDTX's
-    synthetic bold is slightly lighter; drawing at the CSS size under a scaled CTM did not
-    change LDTX's pixels. WebKit also leaves the Apple Symbols fallback (Runic) of bold
-    `system-ui` unemboldened while emboldening it under other families; LDTX emboldens it.
+    of italic `system-ui`. With four bold impressions, a bold Chalkduster line's error fell to
+    that of its regular line. Bold lines still carry about 5% less ink than WebKit's where a
+    glyph lands a device pixel or two from WebKit's position, because the snapped impressions
+    then fall differently; drawing at the CSS size under a scaled CTM did not change LDTX's
+    pixels. WebKit also leaves the Apple Symbols fallback (Runic) of bold `system-ui`
+    unemboldened while emboldening it under other families; LDTX emboldens it.
 - OpenType features from `font-variant-*`, `font-kerning` and `font-feature-settings` are merged
   in the CSS precedence order into one de-duplicated list, last value winning, and passed through
   `kCTFontFeatureSettingsAttribute`.
