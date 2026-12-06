@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Web Widget capture benchmark</title>
+<style>html, body { margin: 0; width: 1280px; height: 720px; background: #000; color: #fff; }</style>
+<script src="cases.js"></script>
+</head>
+<body>
+<script>
+  // Opened with ?case=<name>&n=<size>. The harness sets __ldtxHarness and runs capture.js and
+  // bench.js in its own content world; in Safari they run here, and the result is logged and
+  // kept in window.benchResult. Add &run=0 to only build the page, for profiling by hand with
+  // __ldtxBench() in the Web Inspector console.
+  const params = new URLSearchParams(location.search);
+  build(params.get('case') || 'overlay', Number(params.get('n') || 50));
+  if (!window.__ldtxHarness) {
+    window.webkit ??= {
+      messageHandlers: { ldtxWebWidgetReady: { postMessage() {} } }, createJSHandle: () => null,
+    };
+    const load = src => new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+    load('../../../Packages/LDTXWebWidget/Sources/LDTXWebWidget/JavaScript/capture.js')
+      .then(() => load('bench.js'))
+      .then(() => {
+        if (params.get('run') === '0') return;
+        window.benchResult = __ldtxBench({ dirty: params.get('dirty') === '1' });
+        console.log(JSON.stringify(window.benchResult, null, 2));
+      });
+  }
+</script>
+</body>
+</html>
