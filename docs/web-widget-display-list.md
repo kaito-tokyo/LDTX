@@ -5232,6 +5232,48 @@ Every other row was unchanged, the H97 row included.
 **Concern for the next iteration.** Ellipses on lines with letter or word spacing, and on later
 lines under `line-clamp`.
 
+### H105: ellipses on spaced lines
+
+**Hypothesis.** H97 and H104 sent typeset lines with letter or word spacing whole under
+`text-overflow: ellipsis`, because the canvas measures their prefixes without the spacing. CSS
+adds letter spacing after every cluster and word spacing to every space, so adding those to the
+canvas's prefix widths would place the cut.
+
+**Measurement.** Three rows were added at the end of the list, the same line with 1.5px letter
+spacing, 4px word spacing, and both. As largest difference and pixels that differ:
+
+| row | after |
+|---|---|
+| letter spacing | 0, 0 |
+| word spacing | 0, 0 |
+| both | 255, 115 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Prefixes.** A prefix of i clusters measures the canvas's width plus i letter spacings and a
+  word spacing per space. With either spacing alone the cut and the ellipsis land where WebKit's
+  do.
+- **Both.** With both, the cut falls where WebKit's does and the kept text matches, but WebKit
+  draws the ellipsis 4px further right, as far as the word spacing. Neither adding the spacing
+  to the kept text's last space nor the space's width accounts for that, so the row keeps a
+  baseline.
+- **Not covered.** Later lines under `line-clamp`.
+
+**Change.**
+
+- The capture cuts spaced lines, counting the spacing in each prefix.
+- The yardstick gains the three rows: one spacing alone matches WebKit exactly, and both together
+  keep a baseline.
+- A capture test checks a letter-spaced line cut with an ellipsis.
+
+**Result.** Confirmed for one spacing, which matches WebKit exactly. Partial for both, whose
+ellipsis lands short of WebKit's.
+
+**Concern for the next iteration.** Where WebKit places the ellipsis after text with both
+spacings.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
