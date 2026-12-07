@@ -5977,6 +5977,52 @@ Every other row was unchanged, the square shadow rows included.
 are the largest differences among the transformed rows. Elliptical radii and blurred shadows
 mixed with hard ones remain unsent.
 
+### H119: blurred shadows mixed with hard ones
+
+**Hypothesis.** H79 sent outer shadows without blur only when none was blurred, and H114 sent
+blurred ones only when all were. An element listing both kinds, as a ring of spread around a
+soft shadow does, sent none. WebKit paints each shadow on its own, the last listed first. So
+each kind can be sent as it already is, interleaved in that order, whenever every one of them
+can be.
+
+**Measurement.** Two rows were added after the rounded shadow rows: a square white box with a
+hard green shadow and a blurred one, and a rounded blue box with a 3px yellow ring of spread and
+a blurred shadow. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| shadow-mixed | 255, 3752 | 1, 200 |
+| shadow-round-mixed | 255, 5069 | 1, 184 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Order.** `paintBoxShadow` walks the shadows in their listed order, each drawn under those
+  before it. The capture tags each shadow with its index and sends them from the last listed to
+  the first, whatever their kind.
+- **Conditions.** Each kind keeps its own conditions:
+  - a hard shadow needs an opaque box or square corners, and a radius no smaller than its
+    spread;
+  - a blurred one needs circular corners that fit the box.
+
+  If any outer shadow fails its kind's condition, the element sends none, as before. Inset
+  shadows are counted apart and left to their own path.
+- **Overlap.** A hard shadow under an opaque box is sent as a whole box that the box covers. A
+  blurred one painted above it is clipped out of the box by the renderer. Neither shows inside
+  the box, as in WebKit.
+
+**Change.**
+
+- The capture sends blurred and hard outer shadows together in their order.
+- A capture test checks the items of three mixed shadows, the last listed first.
+- The two rows enter the baselines.
+
+**Result.** Confirmed within 1 level.
+
+**Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
+are the largest differences among the transformed rows. Elliptical radii remain unsent.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
