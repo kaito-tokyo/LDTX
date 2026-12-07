@@ -315,6 +315,24 @@ const hardShadows = cs => {
   return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
+// A square-cornered element's outer box shadows as [color, x, y, blur, spread] when each is
+// blurred, each sent as a shadow item that LDTX blurs as WebKit does (H114); empty otherwise.
+const blurredShadows = cs => {
+  if (cs.boxShadow === 'none') return [];
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return [];
+  const shadows = [];
+  const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?(\s+inset)?/g;
+  let count = 0;
+  for (const match of cs.boxShadow.matchAll(pattern)) {
+    count++;
+    if (match[6]) continue;
+    const blur = parseFloat(match[4]);
+    if (!(blur > 0)) return [];
+    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), blur, parseFloat(match[5] || '0')]);
+  }
+  return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
+};
+
 // A square-cornered element's inset box shadows as [color, x, y, spread] when none is blurred;
 // empty otherwise (H89).
 const insetShadows = cs => {
@@ -571,6 +589,15 @@ const smoothGradient = (cs, x, y, w, h) => {
   return { x: px0, y: py0, w: pw, h: ph, line, stops: stops.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
 };
 
+// The box an item paints in its own coordinates: a shadow's grown by its spread, moved by its
+// offset and grown by the blur's reach (H114); any other item's own box.
+const paintedBox = item => {
+  if (item.kind !== 5) return [item.x, item.y, item.w, item.h];
+  const [blur, dx, dy, spread] = item.shadow;
+  const reach = Math.max(Math.ceil(blur), 2) + spread;
+  return [item.x + dx - reach, item.y + dy - reach, item.w + 2 * reach, item.h + 2 * reach];
+};
+
 // Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
 // its own map is dropped, and a square box without a border is cut to the clips. Other items
 // that a clip cuts, and items under another map, are sent whole.
@@ -625,8 +652,8 @@ const clipList = (r, clips) => {
     Math.max(0, limit(canvas[3]) - limit(canvas[1]))];
   const inside = item => {
     const xs = [], ys = [];
-    for (const [px_, py_] of [[item.x, item.y], [item.x + item.w, item.y], [item.x, item.y + item.h],
-      [item.x + item.w, item.y + item.h]]) {
+    const [ex, ey, ew, eh] = paintedBox(item);
+    for (const [px_, py_] of [[ex, ey], [ex + ew, ey], [ex, ey + eh], [ex + ew, ey + eh]]) {
       const [cx, cy] = apply(item.m, px_, py_);
       xs.push(cx); ys.push(cy);
     }
@@ -646,8 +673,9 @@ const clipList = (r, clips) => {
   const clip = list => {
     const out = [];
     for (const item of list) {
+      const [ex, ey, ew, eh] = paintedBox(item);
+      if (ex + ew <= l || ex >= rr || ey + eh <= t || ey >= b) continue;
       const [x0, y0, x1, y1] = [item.x, item.y, item.x + item.w, item.y + item.h];
-      if (x1 <= l || x0 >= rr || y1 <= t || y0 >= b) continue;
       let kept = item;
       if (exact && item.kind === 0 && !(item.radius > 0) && !(item.borderWidth > 0)) {
         const [cx0, cy0, cx1, cy1] = [Math.max(x0, l), Math.max(y0, t), Math.min(x1, rr), Math.min(y1, b)];
@@ -1262,6 +1290,11 @@ const extract = () => {
         const radius = px(cs.borderTopLeftRadius);
         const covered = /^rgb\(/.test(cs.backgroundColor) && ['Top', 'Right', 'Bottom', 'Left'].every(s =>
           px(cs[`border${s}Width`]) === 0 || /^rgb\(/.test(cs[`border${s}Color`]));
+        // Blurred outer shadows of a square-cornered box, the last listed painted first (H114).
+        for (const [color, dx, dy, blur, spread] of blurredShadows(cs).reverse()) {
+          record.background.push({ ...base, kind: 5, fill: color, border: cs.backgroundColor,
+            shadow: [blur, dx, dy, spread] });
+        }
         for (const shadow of hardShadows(cs).reverse()) {
           const [color, dx, dy, spread] = shadow;
           const box = [x + dx - spread, y + dy - spread, w + 2 * spread, h + 2 * spread];
@@ -1643,7 +1676,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 9, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 10, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1688,6 +1721,7 @@ const encode = list => {
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);
     else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); }
+    else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);

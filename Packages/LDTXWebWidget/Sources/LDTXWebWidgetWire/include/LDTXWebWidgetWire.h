@@ -27,6 +27,10 @@
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line
+//     shadow u32 color, u32 background, f32 blur, dx, dy, spread: an outer box shadow of the
+//            item's box, a square-cornered border box whose background color is `background`,
+//            blurred by `blur` CSS pixels as WebKit blurs it, moved by (dx, dy) and grown by
+//            `spread`; none of it is painted inside the box
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -53,7 +57,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 9u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 10u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -63,6 +67,7 @@ typedef enum {
   LDTXWebWidgetItemKindText = 2,
   LDTXWebWidgetItemKindGroup = 3,
   LDTXWebWidgetItemKindGradient = 4,
+  LDTXWebWidgetItemKindShadow = 5,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
@@ -89,9 +94,11 @@ typedef struct {
   float radii[4];
   /// Gradient: the gradient line's start and end in the frame's untransformed CSS pixels.
   float gradient[4];
-  /// Box: background color. Text: text color.
+  /// Shadow: its blur, x and y offsets and spread in the frame's untransformed CSS pixels.
+  float shadow[4];
+  /// Box: background color. Text: text color. Shadow: its color.
   uint32_t fill;
-  /// Box: border color.
+  /// Box: border color. Shadow: the box's background color.
   uint32_t border;
   /// Image: source URL. Text: the line's text. Gradient: its stops.
   uint32_t source;

@@ -314,8 +314,13 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
     #expect(
       boxes.prefix(2).map { list.string($0.fill) } == ["rgb(220, 20, 60)", "rgba(0, 0, 0, 0.5)"])
-    // A blurred shadow is not sent.
-    #expect(!list.items.contains { list.string($0.fill) == "rgb(0, 128, 0)" })
+    // A blurred shadow is not sent as a box, but as a shadow item (H114).
+    #expect(!boxes.contains { list.string($0.fill) == "rgb(0, 128, 0)" })
+    #expect(
+      list.items.contains {
+        $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue)
+          && list.string($0.fill) == "rgb(0, 128, 0)"
+      })
   }
 
   @Test func outlinesFollowDescendantsInTheirLayer() async throws {
@@ -875,6 +880,33 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(
       [down.gradient.0, down.gradient.1, down.gradient.2, down.gradient.3] == [20, 44, 20, 84])
     #expect(list.string(down.source) == "rgba(255, 0, 0, 0.5) 0.25;rgb(0, 0, 255) 1")
+  }
+
+  @Test func blurredShadowsOfSquareBoxesAreSentAsShadowItems() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:10px;width:60px;height:30px;background:rgb(0,0,255);
+      box-shadow:4px 4px 6px rgba(0,0,0,0.5),-2px 1px 3px 2px rgb(0,160,0)"></div>
+      <div style="margin:10px;width:60px;height:30px;background:rgb(255,0,0);border-radius:4px;
+      box-shadow:4px 4px 6px rgba(0,0,0,0.5)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let shadows = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) }
+    // The square box's two, the last listed first, at its border box; the rounded box sends
+    // none.
+    try #require(shadows.count == 2)
+    #expect(
+      shadows.allSatisfy {
+        [$0.x, $0.y, $0.w, $0.h] == [10, 10, 60, 30] && list.string($0.border) == "rgb(0, 0, 255)"
+      })
+    #expect(list.string(shadows[0].fill) == "rgb(0, 160, 0)")
+    #expect([shadows[0].shadow.0, shadows[0].shadow.1, shadows[0].shadow.2, shadows[0].shadow.3] == [3, -2, 1, 2])
+    #expect(list.string(shadows[1].fill) == "rgba(0, 0, 0, 0.5)")
+    #expect([shadows[1].shadow.0, shadows[1].shadow.1, shadows[1].shadow.2, shadows[1].shadow.3] == [6, 4, 4, 0])
   }
 
   @Test func roundedClipsCarryTheirPaddingBoxRadii() async throws {

@@ -71,8 +71,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A smooth gradient inside a border, which WebKit dithers otherwise than Core Graphics does
     // over the padding box alone (H113).
     "gradient-border": (3, 6497),
-    // CSS the capture doesn't send: blurred shadows (H77).
-    "css-shadow": (118, 4490),
+    // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
+    // drawing of it does at the joins of its pixels (H114).
+    "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
+    "shadow-hole": (1, 208), "shadow-translate": (1, 200), "shadow-multiple": (3, 929),
     // One glyph of text inside a span, which differs with or without its underline (H98).
     "css-underline-span": (204, 197),
     // Decorations under a scale or rotation, which the renderer snaps in their own coordinates
@@ -837,6 +839,37 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='overflow:hidden;width:40px;height:24px;background:rgb(255,220,0)'>"
           + "<div style='transform:translate(5.5px,3.25px);width:60px;height:34px;background:rgb(0,0,255)'></div></div>"
+      ),
+      // Blurred box shadows, drawn as WebKit's ShadowBlur draws them (H114).
+      (
+        "shadow-small",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:20px;height:10px;background:rgb(0,0,255);"
+          + "box-shadow:3px 2px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "shadow-spread",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:50px;height:24px;background:rgb(255,220,0);"
+          + "box-shadow:-3px 5px 4px 2px rgb(220,20,60)'></div>"
+      ),
+      (
+        "shadow-hole",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:6px;width:50px;height:26px;background:rgba(0,0,255,0.3);"
+          + "box-shadow:4px 4px 8px rgba(0,0,0,0.6)'></div>"
+      ),
+      (
+        "shadow-translate",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:6px;width:50px;height:26px;transform:translate(3.5px,1.25px);"
+          + "background:rgb(0,0,255);box-shadow:4px 4px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "shadow-multiple",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:50px;height:24px;background:rgb(255,255,255);"
+          + "box-shadow:4px 4px 6px rgba(0,0,0,0.5),-2px -2px 3px rgb(0,160,0)'></div>"
       ),
       // Smooth linear gradients, drawn by Core Graphics (H113).
       (

@@ -73,6 +73,14 @@ private struct WireWriter {
     for v in line { f32(v) }
   }
 
+  mutating func shadow(color: UInt32, background: UInt32 = 0, values: [Float] = [6, 4, 4, 0]) {
+    u8(UInt8(LDTXWebWidgetItemKindShadow.rawValue))
+    itemGeometry(x: 8, y: 8, w: 60, h: 30)
+    u32(color)
+    u32(background)
+    for v in values { f32(v) }
+  }
+
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
     letterSpacing: Float = 0, wordSpacing: Float = 0
@@ -301,6 +309,33 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     short.header(items: 1, glyphs: 0, frames: 0)
     short.gradient(stops: 0, line: [0, 0, 1])
     #expect(throws: WebWidgetWireError.self) { try decode(short, ["red 0;blue 1"]) }
+  }
+
+  @Test func decodesShadows() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.shadow(color: 0, background: 1, values: [6, -3, 5, 2.5])
+    let capture = try decode(w, ["rgba(0, 0, 0, 0.5)", "rgb(0, 0, 255)"])
+    let item = capture.list.items[0]
+    #expect(item.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue))
+    #expect(capture.list.string(item.fill) == "rgba(0, 0, 0, 0.5)")
+    #expect(capture.list.string(item.border) == "rgb(0, 0, 255)")
+    #expect([item.shadow.0, item.shadow.1, item.shadow.2, item.shadow.3] == [6, -3, 5, 2.5])
+  }
+
+  @Test func rejectsShadowsWithoutColorsOrWithANegativeBlur() throws {
+    var missing = WireWriter()
+    missing.header(items: 1, glyphs: 0, frames: 0)
+    missing.shadow(color: LDTX_WEB_WIDGET_NO_STRING)
+    #expect(throws: WebWidgetWireError.self) { try decode(missing, ["red"]) }
+    var background = WireWriter()
+    background.header(items: 1, glyphs: 0, frames: 0)
+    background.shadow(color: 0, background: LDTX_WEB_WIDGET_NO_STRING)
+    #expect(throws: WebWidgetWireError.self) { try decode(background, ["red"]) }
+    var negative = WireWriter()
+    negative.header(items: 1, glyphs: 0, frames: 0)
+    negative.shadow(color: 0, values: [-1, 0, 0, 0])
+    #expect(throws: WebWidgetWireError.self) { try decode(negative, ["red"]) }
   }
 
   @Test func rejectsGroupsPastTheListOrTheirGroup() throws {

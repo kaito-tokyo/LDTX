@@ -69,7 +69,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     "\"No Such Family\", Helvetica, sans-serif", "Chalkduster", "rgb(20, 40, 120)",
     "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)", "rgba(255, 220, 0, 0.7)",
     "rgba(0, 160, 0, 0.5)", "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1",
-    "rgba(220, 20, 60, 0.8) 0;rgba(0, 0, 255, 0.2) 1",
+    "rgba(220, 20, 60, 0.8) 0;rgba(0, 0, 255, 0.2) 1", "rgba(0, 0, 0, 0.5)",
   ]
   private static let red: UInt32 = 0
   private static let blue: UInt32 = 1
@@ -1536,6 +1536,44 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
     #expect(largest.opaque == 0)
     #expect(largest.translucent == 0)
+  }
+
+  @Test("LUB-1072: Web Widget blurs shadows as WebKit's ShadowBlur does")
+  func shadowsBlurAsShadowBlur() {
+    // A Gaussian of half the radius, as three box blurs of an even or odd diameter (H114).
+    #expect(WebWidgetShadows.lobes(blur: 6).map { [$0.left, $0.right] } == [[2, 2], [2, 2], [2, 2]])
+    #expect(
+      WebWidgetShadows.lobes(blur: 12).map { [$0.left, $0.right] } == [[5, 4], [4, 5], [5, 5]])
+    // The edge of a run of opaque pixels, as WebKit's fixed-point sliding sums leave it.
+    var alpha = (0..<100).map { $0 >= 12 && $0 < 72 ? UInt8(255) : 0 }
+    WebWidgetShadows.blur(&alpha, width: 100, height: 1, blur: 6)
+    #expect(Array(alpha[66...78]) == [252, 246, 234, 213, 183, 146, 107, 71, 40, 20, 8, 2, 0])
+  }
+
+  @Test("LUB-1072: Web Widget draws a shadow around its box but not inside it")
+  func shadowsAreDrawnOutsideTheirBox() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    var shadow = LDTXWebWidgetItem()
+    shadow.kind = UInt8(LDTXWebWidgetItemKindShadow.rawValue)
+    shadow.m = Self.identity
+    (shadow.x, shadow.y, shadow.w, shadow.h) = (8, 8, 40, 30)
+    shadow.opacity = 1
+    shadow.fill = 14
+    shadow.border = Self.blue
+    shadow.shadow = (2, 12, 12, 0)
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 56, fill: Self.white), shadow], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 56, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func red(_ x: Int, _ y: Int) -> UInt8 { canvas[(y * 144 + x) * 4] }
+    // The shadow covers CSS pixels 20 to 60 across and 20 to 50 down, blurred 2 pixels either
+    // way. Inside the box, white; well inside the shadow, half black; at its blurred top edge,
+    // lighter; beyond its reach, white.
+    #expect(red(40, 40) == 255)
+    #expect(abs(Int(red(110, 90)) - 127) <= 1)
+    #expect(red(110, 39) > 128 && red(110, 39) < 255)
+    #expect(red(130, 110) == 255)
   }
 
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")

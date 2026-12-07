@@ -85,6 +85,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   let images: WebWidgetImageCache
   private let resampler: WebWidgetImageResampler
   let gradients: WebWidgetGradients
+  let shadows: WebWidgetShadows
   let cornerMasks: WebWidgetCornerMasks
   /// Whether the canvas is stored after each frame, for tests that read it back.
   private let keepsCanvas: Bool
@@ -155,6 +156,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     images = WebWidgetImageCache(device: device, limits: imageLimits)
     resampler = WebWidgetImageResampler(device: device)
     gradients = WebWidgetGradients(device: device)
+    shadows = WebWidgetShadows(device: device)
     cornerMasks = WebWidgetCornerMasks(device: device)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String, layered: Bool = false) throws -> MTLFunction {
@@ -490,6 +492,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       item: item, scale: scale)
   }
 
+  private static func shadowExtent(of item: LDTXWebWidgetItem, scale: Float) -> Extent {
+    var reach = item
+    let rect = WebWidgetShadows.reach(of: item, scale: scale)
+    (reach.x, reach.y, reach.w, reach.h) = (rect.x, rect.y, rect.z, rect.w)
+    return boxExtent(of: reach, scale: scale)
+  }
+
   private static func lineExtent(
     of line: WebWidgetTextRasterizer.Line, item: LDTXWebWidgetItem, scale: Float
   ) -> Extent {
@@ -516,6 +525,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     case UInt8(LDTXWebWidgetItemKindBox.rawValue), UInt8(LDTXWebWidgetItemKindImage.rawValue),
       UInt8(LDTXWebWidgetItemKindGradient.rawValue):
       return Self.boxExtent(of: item, scale: scale)
+    case UInt8(LDTXWebWidgetItemKindShadow.rawValue):
+      return Self.shadowExtent(of: item, scale: scale)
     case UInt8(LDTXWebWidgetItemKindText.rawValue):
       guard let line = text.line(for: item, in: list, targetScale: scale) else { return .empty }
       return Self.lineExtent(of: line, item: item, scale: scale)
@@ -725,6 +736,21 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(cornerMasks.texture, index: 1)
         encoder.drawPrimitives(
           type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1, baseInstance: index)
+      case UInt8(LDTXWebWidgetItemKindShadow.rawValue):
+        // A blurred shadow drawn by Core Graphics as WebKit draws it, on whole target pixels
+        // without the item's transform (H114).
+        flushBoxes(upTo: index)
+        if included == nil { extents[index] = Self.shadowExtent(of: item, scale: scale) }
+        guard
+          let drawing = shadows.drawing(
+            for: item, in: list, scale: scale, color: { self.color($0) })
+        else { continue }
+        var quad = Quad(rect: drawing.rect, item: UInt32(index), untransformed: 1)
+        encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setRenderPipelineState(texturePipeline[layered])
+        encoder.setFragmentTexture(drawing.texture, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):
         flushBoxes(upTo: index)
         if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
