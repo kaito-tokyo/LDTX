@@ -46,6 +46,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // than their area, and rotations, drawn with the distance field (H57).
     // Three pixels where a translucent border's corner under a translation meets its edges (H59).
     "xf-round-border-translucent": (1, 3),
+    // Images under a translation or scale, whose edge pixels Core Graphics covers by a rule
+    // that differs between left and bottom edges and isn't modeled yet (H60).
+    "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 150),
+    "xf-img-round-scale": (1, 152),
     "xf-translate-border": (34, 404), "xf-rotate-box": (34, 411), "xf-rotate-round": (34, 386),
   ]
 
@@ -345,6 +349,20 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
+    }
+    // Images under a translation or scale (H60).
+    for (name, style) in [
+      ("xf-img-translate", "transform:translate(10.25px,0.3px)"),
+      ("xf-img-scale", "transform:translate(3.3px,0.7px) scale(1.3,1.17)"),
+      ("xf-img-round-translate", "border-radius:8px;transform:translate(10.25px,0.3px)"),
+      ("xf-img-round-scale", "border-radius:9px;transform:translate(3.3px,0.7px) scale(1.3,1.17)"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "", background: (255, 255, 255),
+          text:
+            "<img src='\(image)' style='display:block;width:60px;height:30px;margin-top:13px;"
+            + "\(style)'>"))
     }
     // Under an ancestor's opacity, which WebKit composites as one layer (H56).
     rows.append(

@@ -519,6 +519,18 @@ fragment float4 webWidgetImageFragment(
     if (corners.z > 0 && input.snapped.x <= input.snapped.z) {
         mask = webWidgetCornerMask(input.position.xy, input.snapped, corners, maskAtlas);
     }
+    // Under a translation or scale, a square image covers its pixels as Core Graphics covers a
+    // rectangle, and a rounded one reads a mask filled at its offset and scale, as boxes do
+    // (H57, H58, H60).
+    bool aligned = input.aligned.x <= input.aligned.z;
+    if (aligned && (corners.z > 0 || radius == 0)) {
+        // The image's own edges, then the clip of its rounded path.
+        mask = webWidgetArea(input.position.xy, input.aligned);
+        if (corners.z > 0) {
+            float clip = webWidgetCornerMask(input.position.xy, float4(floor(input.aligned.xy), ceil(input.aligned.zw)), corners, maskAtlas);
+            mask = rint(mask * 255 * rint(clip * 255) / 255) / 255;
+        }
+    }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);
     float coverage = webWidgetCoverage(item, input.canvas);
@@ -531,6 +543,10 @@ fragment float4 webWidgetImageFragment(
         float4 layer = webWidgetCompositeFill(float4(0), color, rint(mask * 255));
         float4 d = rint(destination * 255);
         return webWidgetCompositeLayer(d, layer, floor(coverage * 255 + 0.5)) / 255;
+    }
+    if (aligned && (corners.z > 0 || radius == 0)) {
+        // Core Graphics composites a drawn image as a layer, rounding each term (H60).
+        return webWidgetCompositeLayer(rint(destination * 255), rint(color * 255), rint(mask * 255)) / 255;
     }
     // Blending is the shader's: source over.
     float4 result = color * mask;

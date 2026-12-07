@@ -103,7 +103,7 @@ final class WebWidgetCornerMasks {
     // A border thinner than half a target pixel is not modeled.
     if borderWidth > 0, border == 0 { return nil }
     guard identity else {
-      guard box, border == 0 || borderAlpha > 0 else { return nil }
+      guard border == 0 || borderAlpha > 0 else { return nil }
       return aligned(
         item, left: left, top: top, width: width, height: height, radius: radius, border: border,
         layer: border > 0 && borderAlpha < 1 && fillAlpha > 0, scale: scale)
