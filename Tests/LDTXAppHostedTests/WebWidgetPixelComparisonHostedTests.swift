@@ -42,15 +42,14 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Group opacity, which is approximated item by item: the text, or the inner box, is
     // composited over the background in its own layer instead of in one layer with it (H56).
     "group-badge": (56, 3497), "group-overlap": (59, 3200),
-    // Transformed rows: a border under a fractional translation, whose edges WebKit covers more
-    // than their area (H57), and rotations, covered by about their exact area (H61, H62).
+    // Rotations, covered by about their exact area (H61, H62).
     // Three pixels where a translucent border's corner under a translation meets its edges (H59).
     "xf-round-border-translucent": (1, 3),
     // Images under a translation or scale, whose edge pixels Core Graphics covers by a rule
     // that differs between left and bottom edges and isn't modeled yet (H60).
     "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 150),
     "xf-img-round-scale": (1, 152),
-    "xf-translate-border": (34, 404), "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 198),
+    "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 198),
   ]
 
   struct Row {

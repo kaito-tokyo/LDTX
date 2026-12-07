@@ -407,11 +407,9 @@ fragment float4 webWidgetBoxFragment(
         outerCoverage = webWidgetArea(input.position.xy, input.aligned);
         innerCoverage = outerCoverage;
     } else if (aligned) {
-        // WebKit covers a border's edges there by more than their area; the area is closer than
-        // the distance field.
-        outerCoverage = webWidgetOverlap(input.position.xy, input.aligned);
+        outerCoverage = webWidgetArea(input.position.xy, input.aligned);
         innerCoverage = all(input.alignedInner.xy < input.alignedInner.zw)
-            ? webWidgetOverlap(input.position.xy, input.alignedInner)
+            ? webWidgetArea(input.position.xy, input.alignedInner)
             : 0;
     }
     // A borderless square-cornered one under a rotation or skew covers about its exact area, as
@@ -462,7 +460,7 @@ fragment float4 webWidgetBoxFragment(
     // A box drawn from masks or, without a border, by its area, or under opacity, is composited
     // in Core Graphics' 8-bit steps (H51, H57). Under opacity, WebKit paints it into a transparent layer and composites the layer at
     // the opacity (H54).
-    if (masked || (aligned && borderWidth == 0) || rotated || coverage < 1) {
+    if (masked || aligned || rotated || coverage < 1) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if (masked && mask.inset.y != 0) {
@@ -479,7 +477,24 @@ fragment float4 webWidgetBoxFragment(
         } else {
             // The background extends under the border, which is painted over it.
             target = webWidgetCompositeFill(target, color.fill, rint(outerCoverage * 255));
-            target = webWidgetCompositeFill(target, color.border, rint(ring * 255));
+            if (aligned && !masked && borderWidth > 0) {
+                // WebKit paints a square border there as four side rectangles, each by its
+                // area, so the corners are painted twice (H63).
+                float4 o = input.aligned;
+                float4 i = all(input.alignedInner.xy < input.alignedInner.zw)
+                    ? input.alignedInner
+                    : float4(o.zw, o.xy);
+                float4 sides[4] = {
+                    float4(o.x, o.y, o.z, i.y), float4(o.x, i.w, o.z, o.w),
+                    float4(o.x, o.y, i.x, o.w), float4(i.z, o.y, o.z, o.w),
+                };
+                for (int side = 0; side < 4; side++) {
+                    float area = webWidgetArea(input.position.xy, sides[side]);
+                    target = webWidgetCompositeFill(target, color.border, rint(area * 255));
+                }
+            } else {
+                target = webWidgetCompositeFill(target, color.border, rint(ring * 255));
+            }
         }
         if (coverage < 1) {
             // Core Graphics rounds an 8-bit alpha half away from zero.
