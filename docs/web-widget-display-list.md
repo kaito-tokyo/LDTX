@@ -5134,6 +5134,56 @@ Every other row was unchanged.
 **Concern for the next iteration.** Wavy decorations and lines whose ink an underline or overline
 skips.
 
+### H103: decorations under transforms
+
+**Hypothesis.** H98 to H102 sent decorations only for axis-aligned text, rounded in the text's own
+coordinates. WebKit's graphics context snaps a decoration's origin in device pixels, through the
+transform, so mapping the origin through the element's map, snapping it there and mapping it back
+would place decorations under transforms too.
+
+**Measurement.** Three rows were added at the end of the list: an underline and a line-through
+under a translation of (10.25px, 0.3px), a scale of (1.13, 0.87) and a rotation of 3°. As largest
+difference and pixels that differ, before the change and after:
+
+| row | before | after |
+|---|---|---|
+| translation | 205, 716 | 0, 0 |
+| scale | 136, 818 | 136, 818 |
+| rotation | 255, 2469 | 253, 2070 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Snapping.** An underline's or overline's origin is rounded in the element's coordinates
+  first (`roundPointToDevicePixels`), and every line's origin is then mapped to device pixels,
+  x rounded and y rounded down the page (up where the map flips y), and mapped back
+  (`computeLineBoundsAndAntialiasingModeForText`).
+- **Translation.** Snapping through the map alone left the translated row blurred: the renderer
+  snaps a box's own coordinates before its map, as WebKit snaps backgrounds, which moved the
+  underline from 18.7 to 18.5 and, with the map's 0.3, off the device grid. Under a translation
+  alone the line is now sent where it lands, with no map, and keeps its own coordinates so that a
+  partial frame moving its element puts it back under the element's map.
+- **Scale and rotation.** Snapping through a scale measured worse than rounding in the element's
+  coordinates (145 against 136 levels), so a scaled line keeps that rounding. A rotated line is
+  sent under its map. Both keep baselines at their edges, which the renderer snaps in their own
+  coordinates.
+- **Not covered.** Skipped ink and wavy decorations, as before.
+
+**Change.**
+
+- The capture sends decorations of transformed text: snapped through a rotation, rounded in the
+  element's coordinates under a scale, and untransformed where they land under a translation.
+- The yardstick gains the three rows. The translated one matches WebKit exactly, and the scaled and
+  rotated ones keep baselines.
+- A capture test checks a translated underline sent untransformed on whole device pixels.
+
+**Result.** Confirmed for translations, which match WebKit exactly. Partial for rotations, which
+draw their lines but differ at the edges.
+
+**Concern for the next iteration.** Boxes under a scale or rotation that WebKit snaps in device
+pixels rather than in their own coordinates.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
