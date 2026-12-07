@@ -5098,6 +5098,42 @@ Every other row was unchanged.
 
 **Concern for the next iteration.** Dotted, dashed and wavy decorations.
 
+### H102: dotted and dashed decorations as rectangles
+
+**Hypothesis.** H101 left dotted, dashed and wavy decorations unsent. If WebKit's dots and dashes
+are hard-edged rectangles on device pixels, as its dotted and dashed borders are (H92, H93), the
+capture can send them as boxes along the line.
+
+**Measurement.** Two rows were added at the end of the list: dotted underline and line-through on
+18px text, and dashed ones 3px thick on 24px text. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| dotted, 18px | 255, 540 | 0, 0 |
+| dashed, 3px on 24px | 255, 1416 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Pattern.** In WebKit's pixels a dotted line is squares one thickness wide, one thickness
+  apart, and a dashed one is dashes two thicknesses long, two apart. Both start at the line's
+  start with no phase offset and are cut at its end, unlike borders, which balance the pattern
+  between corners. Their edges are hard, as the thickness is already a whole number of device
+  pixels.
+- **Not covered.** Wavy decorations, which WebKit draws as curves.
+
+**Change.**
+
+- The capture sends dotted and dashed decorations as rectangles along each line.
+- The yardstick gains the two rows, which match WebKit exactly.
+- A capture test checks the lengths and spacing of dots and dashes and the cut last one.
+
+**Result.** Confirmed. Dotted and dashed decorations match WebKit exactly.
+
+**Concern for the next iteration.** Wavy decorations and lines whose ink an underline or overline
+skips.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
