@@ -1927,6 +1927,55 @@ that is work: each cluster's rect costs a measure of its whole run, so a line co
 quadratic in its length. Letter-spaced or justified text of any length pays it whenever its
 line boxes change.
 
+### H29: letter-spaced text can be typeset with CoreText's kern
+
+**Hypothesis.** Text read a cluster at a time costs time quadratic in its line's length (H28's
+concern). Letter-spacing is its most common cause, and CoreText's kern attribute set to the
+letter-spacing places every cluster where WebKit does. Typeset like other text, a letter-spaced
+line then costs what an unspaced one does.
+
+**Formal check.** WebKit adds the letter-spacing to every cluster's advance, spaces included,
+and gives a space the font's own width (`ComplexTextController::adjustGlyphsAndAdvances`).
+CoreText's kern adds the same amount after every glyph. `clusterOffsets` already resets a
+space's advance to the font's width, so it has to keep the kern on that space. WebKit also
+forms no optional ligatures in spaced text. Ligatures need `kCTLigatureAttributeName` 0, which
+keeps only essential ones. The value 1 means standard ligatures, CoreText's default.
+
+**Measurement.**
+
+- **Quadratic cost.** A nowrap line read a cluster at a time took 99 ms at 640 characters and
+  1509 ms at 2560, past the 500 ms frame timeout. Wrapped text grew linearly with its lines.
+- **Placement probe.** The probe used twelve fonts, six spacings (1px, 2.5px, −0.5px, 0.1em,
+  0.33px and 3px) and Latin, CJK and emoji text. It compared 216 lines of 4264 clusters. Laid
+  out with kern, and with the kern kept on spaces, every cluster fell in the pixel WebKit
+  reported, under the criterion `clusterOffsets` uses. Without kern only 300 did.
+- **Ligatures.** In the pixel comparison, Helvetica "fluffy fi ffl" with spacing first lost its
+  "l" and "i". CoreText had joined them to the "f" with ligature value 1. Drawn per cluster,
+  they had no origin of their own and landed on the f. With value 0 the row matches.
+- **Capture time.** In release, a 14px system-ui line with 1px spacing took 4.6 ms for the first
+  capture at 2560 characters nowrap and 13.3 ms wrapped to 69 lines. Unspaced text took 4.2 and
+  12.1 ms. A later capture after a color change took about 0.5 ms either way.
+
+**Change.**
+
+- **Wire.** Text items carry an f32 letter-spacing (wire version 3), and `LDTXWebWidgetItem`
+  and its Metal mirror gain `letterSpacing`.
+- **Capture.** It treats spacing in pixels as typesettable. Any other computed value is still
+  read a cluster at a time.
+- **Rasterizer.** It keys lines by the spacing. It lays them out with kern and essential
+  ligatures only, keeps the kern on spaces, and draws each cluster without kern.
+- **Tests.** Five pixel comparison rows match WebKit exactly: 2px system-ui with CJK, 1.3px
+  Helvetica with fi and ffl, −0.7px Times, 4px bold Hiragino Sans and 0.15em bold oblique
+  Chalkduster.
+
+**Result.** Confirmed. Letter-spaced text no longer pays a cost quadratic in its length, and it
+draws as WebKit does.
+
+**Concern for the next iteration.** Without spacing, Helvetica's "fi" and "fl" differ from
+WebKit (460 pixels on "fluffy fi ffl" at 16px). WebKit draws the ligature. LDTX draws each
+cluster alone at an origin found by string index, and an index inside a ligature has none, so
+the "i" or "l" falls on the "f". The fault is in typeset text, independent of spacing.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
