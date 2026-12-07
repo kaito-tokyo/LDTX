@@ -2718,6 +2718,66 @@ without mipmaps. A large image drawn much smaller, such as a 4096-pixel photo in
 box, aliases where WebKit filters it down. Mipmapped textures or a downsampled copy could
 match it.
 
+### H47: images drawn smaller than their pixels alias where WebKit filters them
+
+**Hypothesis.** H46 left the concern that an image is stretched over its box by bilinear
+sampling without mipmaps, so a large image drawn small aliases where WebKit filters it. If
+WebKit draws an image through Core Graphics at a fixed interpolation quality, resampling the
+image once to its box's device pixels the same way would match it exactly.
+
+**Measurement.** A temporary hosted probe drew two 512-pixel PNGs at 2x in boxes of 64 to 300
+CSS pixels: a one-pixel checkerboard, and colored ellipses with one-pixel lines and
+transparent gaps. Each row compared WebKit's snapshot with the canvas, as mean absolute
+difference per pixel and pixels that differ:
+
+| box | checker, bilinear | detail, bilinear | checker, resampled | detail, resampled |
+|---|---|---|---|---|
+| 64 (4:1) | 0.010, 7696 | 0.48, 11947 | 0.00006, 4 | 0.00007, 3 |
+| 100 | 1.60, 37880 | 0.65, 24571 | 0.00006, 4 | 0.00007, 3 |
+| 160 | 3.75, 84832 | 0.66, 49507 | 0.00006, 4 | 0.00007, 3 |
+| 256 (1:1) | 0.00006, 2 | 0.00006, 3 | 0.00006, 2 | 0.00006, 3 |
+| 300 (upscaled) | 11.4, 354462 | 1.04, 114405 | 0.27, 213244 | 0.11, 77440 |
+
+Bilinear sampling of the checkerboard at 1.6:1 gave a moiré of 168, 87, 47, 128 and 208, where
+WebKit gave a flat 127 and 128.
+
+Drawing the decoded image into a context of the box's device size reproduced WebKit's pixels
+in every downscaled row, at both `.high` and `.default` interpolation quality.
+
+- **`.none`, `.low` and `.medium`:** they did not reproduce them.
+- **Upscaling:** it came within 1 for the checkerboard and 4 for the detail image.
+- **Stray pixels:** the pixels left in every row, the 1:1 rows included, lie diagonally
+  outside the image's corners. There the box mask's antialiasing leaves 6% to 10% coverage,
+  and WebKit draws nothing. That is a separate, existing difference.
+
+**Formal check.**
+
+- **Which images.** An image is resampled only when its transform is an upright scale and its
+  box's edges land on whole device pixels within 1e-3.
+- **Exact texels.** Under that transform each fragment center falls on a texel center of the
+  resampled copy, so bilinear sampling reads it exactly. The mask is 1 inside the box, as
+  before.
+- **Same size.** A copy is at most 16384 pixels a side and 4096² in all, as decoded images
+  are. An image whose box is its own pixel size is drawn from the decoded texture as before.
+- **Moving images.** An image under any other transform, including an animated scale, samples
+  the decoded texture as before, so moving images are never resampled per frame.
+
+**Change.**
+
+- `WebWidgetImageResampler` resamples a decoded texture to a device size with Core Graphics
+  at high quality.
+- It keeps the copies by source texture and size, up to 64 MiB, and drops them all past that.
+- The renderer draws an upright, pixel-aligned image from its copy.
+- A module test draws a 64-pixel checkerboard into 40 pixels and requires the canvas to equal
+  Core Graphics' drawing byte for byte. It fails without the change.
+
+**Result.** Confirmed. Downscaled images match WebKit's pixels, and upscaled ones come within
+4.
+
+**Concern for the next iteration.** The box mask tints the pixel diagonally outside each
+corner of a square box: 6% to 10% of an image's color, which WebKit does not draw. Boxes share
+the mask, so the same likely holds for their backgrounds where no neighbor covers it.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
