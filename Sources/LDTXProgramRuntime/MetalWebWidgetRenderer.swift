@@ -543,11 +543,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           }
           continue
         }
-        var quad = Quad(rect: line.rect, item: UInt32(index))
-        encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
-        encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
-        for (texture, pipeline) in [(line.color, texturePipeline), (line.coverage, textPipeline)] {
+        for (texture, rect, pipeline) in [
+          (line.color, line.colorRect, texturePipeline), (line.coverage, line.rect, textPipeline),
+        ] {
           guard let texture else { continue }
+          var quad = Quad(rect: rect, item: UInt32(index))
+          encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+          encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
           encoder.setRenderPipelineState(pipeline)
           encoder.setFragmentTexture(texture, index: 0)
           encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)

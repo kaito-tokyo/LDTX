@@ -452,7 +452,7 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("LUB-1072: Web Widget text cache evicts the least recently used line")
   func textCacheEvictsLeastRecentlyUsed() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    let strings = ["rgb(255, 255, 255)", "Helvetica", "AAAA", "BBBB", "CCCC", "DDDD"]
+    let strings = ["rgb(255, 255, 255)", "Helvetica", "A", "B", "C", "D"]
     func line(_ source: UInt32) -> LDTXWebWidgetItem {
       var item = LDTXWebWidgetItem()
       item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
@@ -467,9 +467,13 @@ struct WebWidgetRendererIntegrationTestSuite {
       item.fontFamily = 1
       item.source = source
       item.border = LDTX_WEB_WIDGET_NO_STRING
+      item.glyphCount = 1
       return item
     }
-    let list = WebWidgetDisplayList(items: [], strings: strings)
+    var glyph = LDTXWebWidgetGlyph()
+    glyph.length = 1
+    let list = WebWidgetDisplayList(
+      items: [], glyphs: [glyph], strings: strings)
     let probe = WebWidgetTextRasterizer(device: device, usesAtlas: false)
     _ = probe.line(for: line(2), in: list, targetScale: 1)
     let lineBytes = probe.cachedByteCount
@@ -478,7 +482,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     let text = WebWidgetTextRasterizer(device: device, byteLimit: lineBytes * 3, usesAtlas: false)
     func texture(_ source: UInt32) throws -> MTLTexture {
       let line = try #require(text.line(for: line(source), in: list, targetScale: 1))
-      return try #require(line.coverage ?? line.color)
+      return try #require(line.coverage)
     }
     let a = try texture(2)
     let b = try texture(3)
@@ -490,6 +494,45 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(text.cachedByteCount <= lineBytes * 3)
     #expect(try texture(2) === a)
     #expect(try texture(3) !== b)
+  }
+
+  @Test("LUB-1072: Web Widget crops a line's color layer to its color glyphs")
+  func colorLayerIsCropped() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let strings = ["rgb(0, 0, 0)", "system-ui", "Hello world 😀 again"]
+    var item = LDTXWebWidgetItem()
+    item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    // Scaled, so the line is drawn into its own texture.
+    item.m = (1.3, 0, 0, 1.3, 0, 0)
+    item.x = 5
+    item.y = 7
+    item.w = 300
+    item.h = 18
+    item.opacity = 1
+    item.fontSize = 14
+    item.fontWeight = 400
+    item.typeset = 1
+    item.fill = 0
+    item.fontFamily = 1
+    item.source = 2
+    item.border = LDTX_WEB_WIDGET_NO_STRING
+    item.glyphCount = UInt32(strings[2].utf16.count)
+    var glyph = LDTXWebWidgetGlyph()
+    glyph.length = 1
+    let list = WebWidgetDisplayList(
+      items: [], glyphs: Array(repeating: glyph, count: Int(item.glyphCount)), strings: strings)
+    let text = WebWidgetTextRasterizer(device: device)
+    let line = try #require(text.line(for: item, in: list, targetScale: 2))
+    let coverage = try #require(line.coverage)
+    let color = try #require(line.color)
+    // The emoji and a transparent pixel around it, within the line's rectangle.
+    #expect(color.width < coverage.width / 4)
+    #expect(color.height <= coverage.height)
+    let rect = line.rect
+    let colorRect = line.colorRect
+    #expect(colorRect.x > rect.x + 40 && colorRect.x + colorRect.z <= rect.x + rect.z)
+    #expect(colorRect.y >= rect.y && colorRect.y + colorRect.w <= rect.y + rect.w)
+    #expect(line.byteCount < coverage.width * coverage.height * 2)
   }
 
   @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")

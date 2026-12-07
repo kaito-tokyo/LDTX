@@ -23,12 +23,16 @@ final class WebWidgetTextRasterizer {
   /// whose slice k holds, at each pixel, the coverage of the k-th glyph drawn over it in WebKit's
   /// order (see `Layers`). Regular text whose glyphs don't overlap has one slice; synthetic bold
   /// usually has four, one per impression. Color glyphs such as emoji are drawn in their own
-  /// colors into `color`, a premultiplied RGBA texture that is blended as is. At least one of the
-  /// two is present.
+  /// colors into `color`, a premultiplied RGBA texture that is blended as is, cropped to
+  /// `colorRect`. At least one of the two is present.
   struct Line {
     var coverage: MTLTexture?
     var color: MTLTexture?
     var rect: SIMD4<Float>
+    /// The rectangle `color` covers, in the same pixels as `rect`: its color glyphs' pixels and
+    /// a transparent pixel around them, so sampling it between pixels blends as the whole layer
+    /// would (H41).
+    var colorRect = SIMD4<Float>(0, 0, 0, 0)
     var byteCount: Int
     /// The line as glyph rasters in `atlas`, drawn in order, instead of `coverage`.
     var glyphs: [GlyphQuad] = []
@@ -261,6 +265,8 @@ final class WebWidgetTextRasterizer {
     }
     line.rect.x += item.x
     line.rect.y += item.y
+    line.colorRect.x += item.x
+    line.colorRect.y += item.y
     for index in line.glyphs.indices {
       line.glyphs[index].rect.x += item.x
       line.glyphs[index].rect.y += item.y
@@ -787,19 +793,58 @@ final class WebWidgetTextRasterizer {
       line.coverage = coverage
       line.byteCount += width * height * slices.count
     }
-    if let data = layers.color?.data {
+    if let data = layers.color?.data?.assumingMemoryBound(to: UInt8.self),
+      let bounds = Self.opaqueBounds(of: data, width: width, height: height)
+    {
+      // Color glyphs usually cover a small part of the line, so the layer is cropped to them.
+      let x0 = max(bounds.x0 - 1, 0)
+      let y0 = max(bounds.y0 - 1, 0)
+      let x1 = min(bounds.x1 + 1, width - 1)
+      let y1 = min(bounds.y1 + 1, height - 1)
+      let colorWidth = x1 - x0 + 1
+      let colorHeight = y1 - y0 + 1
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-        pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+        pixelFormat: .rgba8Unorm, width: colorWidth, height: colorHeight, mipmapped: false)
       descriptor.usage = .shaderRead
       descriptor.storageMode = .shared
       guard let color = device.makeTexture(descriptor: descriptor) else { return nil }
       color.replace(
-        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: data,
-        bytesPerRow: width * 4)
+        region: MTLRegionMake2D(0, 0, colorWidth, colorHeight), mipmapLevel: 0,
+        withBytes: data + (y0 * width + x0) * 4, bytesPerRow: width * 4)
       line.color = color
-      line.byteCount += width * height * 4
+      line.colorRect = SIMD4(
+        rect.x + Float(x0) / scale, rect.y + Float(y0) / scale, Float(colorWidth) / scale,
+        Float(colorHeight) / scale)
+      line.byteCount += colorWidth * colorHeight * 4
     }
     return line.coverage == nil && line.color == nil ? nil : line
+  }
+
+  /// The pixels of a premultiplied RGBA bitmap, top row first, with nonzero alpha: the first and
+  /// last column and row, inclusive. Nil when every pixel is transparent.
+  static func opaqueBounds(of data: UnsafePointer<UInt8>, width: Int, height: Int) -> (
+    x0: Int, y0: Int, x1: Int, y1: Int
+  )? {
+    var x0 = width
+    var y0 = height
+    var x1 = -1
+    var y1 = -1
+    for row in 0..<height {
+      let pixels = data + row * width * 4
+      var first = -1
+      for column in 0..<width where pixels[column * 4 + 3] != 0 {
+        first = column
+        break
+      }
+      guard first >= 0 else { continue }
+      var last = width - 1
+      while pixels[last * 4 + 3] == 0 { last -= 1 }
+      x0 = min(x0, first)
+      x1 = max(x1, last)
+      y0 = min(y0, row)
+      y1 = row
+    }
+    return x1 < 0 ? nil : (x0, y0, x1, y1)
   }
 
   /// The descent WebKit gives `font` (`Font::platformInit`): CoreText's, or the OS/2 typo

@@ -153,7 +153,8 @@ and script errors private.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB: an 8-bit
   coverage texture array, whose slice k holds at each pixel the k-th glyph drawn over it, and a
-  premultiplied RGBA texture for color glyphs such as emoji. The CSS family
+  premultiplied RGBA texture for color glyphs such as emoji, cropped to those glyphs and a
+  transparent pixel around them. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
   emoji sequence with a skin tone modifier, a variation selector, a flag or a ZWJ stays one
