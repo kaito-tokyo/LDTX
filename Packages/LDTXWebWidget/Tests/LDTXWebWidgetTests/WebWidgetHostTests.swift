@@ -853,6 +853,25 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(abs(text[1].x - (text[0].x + text[0].w + 4)) < 0.001)
   }
 
+  @Test func lineClampsEndTheirLastLineWithAnEllipsis() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 16px system-ui;color:rgb(0,0,0)">
+      <div style="width:150px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">Clamped text runs on over several lines until it is cut</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // One ellipsis, after the second line and within the block.
+    let ellipses = text.filter { list.string($0.source) == "\u{2026}" }
+    try #require(ellipses.count == 1)
+    let lines = text.filter { list.string($0.source) != "\u{2026}" }.sorted { $0.y < $1.y }
+    try #require(lines.count >= 2)
+    #expect(abs(ellipses[0].y - lines[1].y) < 1 && ellipses[0].x + ellipses[0].w <= 150.01)
+  }
+
   @Test func ellipsesCutAcrossInlineChildren() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

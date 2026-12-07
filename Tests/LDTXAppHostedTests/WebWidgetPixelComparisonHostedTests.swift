@@ -809,6 +809,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:130px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0);letter-spacing:1px;word-spacing:3px",
         "A b c spaced words"
       ),
+      (
+        "clip-line-clamp",
+        "width:150px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;line-height:normal;font:400 16px system-ui;color:rgb(0,0,0)",
+        "Clamped text runs on over several lines until it is cut"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

@@ -552,8 +552,10 @@ const clipRecord = r => {
 // clusters that end before the ellipsis would, followed by it in the font of `block`, the style
 // of the block that truncates them (H97, H104).
 let ellipsisContext, ascentContext;
-const ellipsized = (lines, cs, block, limit, start) => lines.map(line => {
-  if (line.x + line.w <= limit + 0.01 || !line.glyphs.length) return line;
+// A line in `forced`, the last a line clamp keeps, ends with the ellipsis even when it fits (H107).
+const ellipsized = (lines, cs, block, limit, start, forced) => lines.map(line => {
+  const force = forced?.(line);
+  if ((!force && line.x + line.w <= limit + 0.01) || !line.glyphs.length) return line;
   ellipsisContext ??= new OffscreenCanvas(1, 1).getContext('2d');
   ellipsisContext.font = `${block.fontStyle} ${block.fontWeight} ${block.fontSize} ${block.fontFamily}`;
   const width = ellipsisContext.measureText('\u2026').width;
@@ -583,6 +585,23 @@ const ellipsized = (lines, cs, block, limit, start) => lines.map(line => {
   // The ellipsis is drawn on its own, in the block's font and color.
   return { ...line, w: right - line.x, glyphs, ellipsis: { x: right + gap, w: width } };
 });
+
+// The row a line clamp of `count` keeps last in `block`: its top and right edge, in the block's
+// coordinates under map `g`; null when the block has no more rows (H107).
+const clampedRow = (block, g, count) => {
+  const range = document.createRange();
+  range.selectNodeContents(block);
+  const rows = [];
+  for (const rect of range.getClientRects()) {
+    if (!rect.width) continue;
+    const q = invertRect(g, rect);
+    const row = rows.find(r => Math.abs(r.y - q.y) < q.h / 2);
+    if (row) row.right = Math.max(row.right, q.x + q.w);
+    else rows.push({ y: q.y, right: q.x + q.w });
+  }
+  rows.sort((a, b) => a.y - b.y);
+  return rows.length > count ? rows[count - 1] : null;
+};
 
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
@@ -1175,11 +1194,21 @@ const extract = () => {
         let block = el, bs = cs;
         while (bs.display === 'inline' && block.parentElement) bs = getComputedStyle(block = block.parentElement);
         let ellipses = null;
-        if (bs.textOverflow === 'ellipsis' && bs.overflowX !== 'visible' && bs.direction !== 'rtl'
+        const clamp = bs.display === '-webkit-box' && bs.webkitBoxOrient === 'vertical'
+          ? parseInt(bs.webkitLineClamp) || 0 : 0;
+        if ((clamp > 0 || (bs.textOverflow === 'ellipsis' && bs.overflowX !== 'visible')) && bs.direction !== 'rtl'
           && cs.direction !== 'rtl' && (block === el || aligned)) {
           const right = block === el ? x + w : (q => q.x + q.w)(invertRect(g, block.getBoundingClientRect()));
+          let forced;
+          if (clamp > 0) {
+            // The line a clamp keeps last, from the block's line rects; the ellipsis follows the
+            // text that ends it, so only that ends where the row does is cut (H107).
+            const row = clampedRow(block, g, clamp);
+            forced = line => row && Math.abs(line.y - row.y) < line.h / 2
+              && line.x + line.w >= row.right - 0.5;
+          }
           lines = ellipsized(lines, cs, bs, right - px(bs.borderRightWidth) - truncate64(px(bs.paddingRight)),
-            block !== el && n === el.firstChild ? x : undefined);
+            block !== el && n === el.firstChild ? x : undefined, forced);
           if (!truncated.has(block)) truncated.set(block, []);
           ellipses = truncated.get(block);
         }
