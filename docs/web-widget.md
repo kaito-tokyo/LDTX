@@ -150,10 +150,15 @@ and script errors private.
   an `MTLBuffer` as is.
 - The capture sends square-cornered borders of one opaque color but different widths as the
   background and four filled side boxes, which WebKit paints the same way, and a solid outline
-  as a transparent box with that border outside the element, its radius grown with it, sent
-  after the element's descendants that are neither positioned, transformed nor translucent, as
-  WebKit paints it. Under an opaque background and borders, each outer shadow without blur is
-  sent as a filled box under the element, grown by its spread and moved by its offset.
+  as a transparent box with that border outside the element, its radius grown with it. Under an
+  opaque background and borders, each outer shadow without blur is sent as a filled box under the
+  element, grown by its spread and moved by its offset.
+- The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
+  or a transformed or translucent one) paints its background, its stacking contexts with
+  negative z-indices, its own foreground, the elements in it outside other layers in tree order,
+  their outlines, and then its other layers by z-index. Layers that aren't stacking contexts
+  leave theirs to the context holding them. Floats and inline content are not split into
+  phases.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target

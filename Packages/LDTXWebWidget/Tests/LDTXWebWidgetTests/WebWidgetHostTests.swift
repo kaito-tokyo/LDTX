@@ -332,13 +332,41 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
-    // The outline after the child in flow, before the positioned one and the next sibling.
+    // The outline after the layer's contents, the next sibling included, and before the
+    // positioned child, which has a layer of its own.
     let colors = list.items.filter { $0.kind == 0 }.map {
       $0.borderWidth > 0 ? list.string($0.border) : list.string($0.fill)
     }
     #expect(
       colors == [
-        "rgb(0, 0, 255)", "rgb(0, 160, 0)", "rgb(220, 20, 60)", "rgb(0, 0, 0)", "rgb(255, 220, 0)",
+        "rgb(0, 0, 255)", "rgb(0, 160, 0)", "rgb(255, 220, 0)", "rgb(220, 20, 60)", "rgb(0, 0, 0)",
+      ])
+  }
+
+  @Test func layersArePaintedInStackingOrder() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;z-index:0;width:100px;height:60px;background:rgb(0,0,255)">
+        <div style="position:absolute;z-index:2;width:10px;height:10px;background:rgb(1,0,0)"></div>
+        <div style="position:absolute;width:10px;height:10px;background:rgb(2,0,0)">
+          <div style="position:absolute;z-index:-1;width:10px;height:10px;background:rgb(3,0,0)"></div>
+          <div style="position:absolute;z-index:1;width:10px;height:10px;background:rgb(4,0,0)"></div>
+        </div>
+        <div style="width:10px;height:10px;background:rgb(5,0,0)"></div>
+        <div style="opacity:0.5;width:10px;height:10px;background:rgb(6,0,0)"></div>
+      </div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The context's background, its negative layer (hoisted out of the positioned element that
+    // isn't a context), its child in flow, then layers by z-index and in tree order.
+    #expect(
+      list.items.filter { $0.kind == 0 }.map { list.string($0.fill) } == [
+        "rgb(0, 0, 255)", "rgb(3, 0, 0)", "rgb(5, 0, 0)", "rgb(2, 0, 0)", "rgb(6, 0, 0)",
+        "rgb(4, 0, 0)", "rgb(1, 0, 0)",
       ])
   }
 
@@ -377,8 +405,11 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       "<div>waffle</div><div style=position:absolute><div class=c>hello world</div></div>",
       "<div>waffle</div><div style=position:absolute> <span class=c>hello world</span></div>",
     ]
+    // Each section is a stacking context, so that its items stay in document order among the
+    // others' (H81).
     let page =
-      "<!doctype html><meta charset=utf-8><style>.c{text-transform:capitalize}</style><body>"
+      "<!doctype html><meta charset=utf-8><style>.c{text-transform:capitalize}"
+      + "section{position:relative;z-index:0}</style><body>"
       + cases.map { "<section>\($0)</section>" }.joined()
     let host = try WebWidgetHost(viewportSize: CGSize(width: 800, height: 600))
     host.loadHTMLString(page, baseURL: URL(string: "https://widget.invalid/"))

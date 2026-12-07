@@ -531,13 +531,37 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       ),
       (
         "css-outline-overflow",
-        "position:relative;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);outline:3px solid rgb(220,20,60)",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);outline:3px solid rgb(220,20,60)",
         "<div style='position:absolute;left:40px;top:-6px;width:30px;height:12px;background:rgb(0,160,0)'></div>"
       ),
       (
         "css-outline-overflow-flow",
         "display:flow-root;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);outline:3px solid rgb(220,20,60)",
         "<div style='margin:-6px 0 0 40px;width:30px;height:12px;background:rgb(0,160,0)'></div>"
+      ),
+      (
+        "stack-positioned",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255)",
+        "<div style='position:absolute;left:10px;top:5px;width:40px;height:30px;background:rgb(220,20,60)'></div>"
+          + "<div style='margin-left:30px;width:50px;height:20px;background:rgb(0,160,0)'></div>"
+      ),
+      (
+        "stack-z-index",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255)",
+        "<div style='position:absolute;z-index:2;left:10px;top:5px;width:40px;height:20px;background:rgb(220,20,60)'></div>"
+          + "<div style='position:absolute;z-index:1;left:30px;top:10px;width:40px;height:20px;background:rgb(0,160,0)'></div>"
+      ),
+      (
+        "stack-negative",
+        "z-index:0;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255)",
+        "<div style='width:30px;height:20px;background:rgb(255,220,0)'></div>"
+          + "<div style='position:absolute;z-index:-1;left:20px;top:5px;width:50px;height:30px;background:rgb(220,20,60)'></div>"
+      ),
+      (
+        "css-outline-sibling",
+        "width:60px;margin-top:13px;line-height:normal",
+        "<div style='height:20px;background:rgb(0,0,255);outline:3px solid rgb(220,20,60)'></div>"
+          + "<div style='margin:-4px 0 0 20px;width:40px;height:12px;background:rgb(0,160,0)'></div>"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))

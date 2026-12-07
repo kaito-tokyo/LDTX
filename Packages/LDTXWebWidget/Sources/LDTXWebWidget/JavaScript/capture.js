@@ -527,8 +527,54 @@ const textLines = (n, g, aligned, typeset, style, mapping) => {
   return lines;
 };
 
-// Whether WebKit paints an element in a layer of its own, after its ancestors' outlines (H80).
-const paintsInOwnLayer = (el, b) => b.transformed || b.opacity < 1 || getComputedStyle(el).position !== 'static';
+// Items in WebKit's paint order (H81). A layer is the root, a positioned element or a stacking
+// context: a transformed or translucent element, or a positioned one with a z-index. A layer
+// paints its background, the stacking contexts with negative z-indices it holds, its foreground,
+// then its descendants outside other layers in tree order, their outlines innermost first, its
+// own outline, and the remaining layers it holds by z-index, in tree order where they tie. A
+// layer that isn't a stacking context leaves the layers in it to the context holding it.
+const paintOrder = (root, items) => {
+  const emit = (record, list) => {
+    for (const item of list) {
+      record.indices.push(items.length);
+      items.push(item);
+    }
+  };
+  const held = (context, negative, others) => {
+    for (const c of context.children) {
+      if (c.layer) (c.z < 0 ? negative : others).push(c);
+      if (!c.context) held(c, negative, others);
+    }
+  };
+  const flow = r => {
+    for (const c of r.children) {
+      if (c.layer) continue;
+      emit(c, c.background);
+      emit(c, c.foreground);
+      flow(c);
+    }
+  };
+  const outlines = r => {
+    for (const c of r.children) {
+      if (c.layer) continue;
+      outlines(c);
+      if (c.outline) emit(c, [c.outline]);
+    }
+  };
+  const paint = layer => {
+    const negative = [], others = [];
+    if (layer.context) held(layer, negative, others);
+    const byZ = (a, b) => a.z - b.z;
+    emit(layer, layer.background);
+    for (const l of negative.sort(byZ)) paint(l);
+    emit(layer, layer.foreground);
+    flow(layer);
+    outlines(layer);
+    if (layer.outline) emit(layer, [layer.outline]);
+    for (const l of others.sort(byZ)) paint(l);
+  };
+  if (root) paint(root);
+};
 
 // Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
 // `g` is the part of it that WebKit applies while the capture reads positions: it leaves out the
@@ -563,35 +609,14 @@ const extract = () => {
   }
   // Each element visited gets a record for partial frames (see partialFrame): its parent's
   // record, its own transform placed at its position (null without one), its geometry, its own
-  // opacity, and where its items start. An element's items are contiguous and in DOM order,
-  // except its outline, listed in `extra`.
+  // opacity, and the indices of its items, which paintOrder places.
   const items = [], frames = [], state = new Map(), records = [];
-  // Outlines waiting for their elements' descendants painted in the same layer (H80).
-  const outlines = [];
-  const close = () => {
-    if (records.length) records[records.length - 1].itemEnd = items.length;
-  };
-  const flush = until => {
-    while (outlines.length > until) {
-      const { record, item } = outlines.pop();
-      record.extra.push(items.length);
-      items.push(item);
-    }
-  };
   let depth = false;
   try {
     for (const [el, b] of before) {
       if (!b) {
         frames.push(hiddenFrame);
         continue;
-      }
-      // WebKit paints an outline after the element's descendants in its own layer, and before
-      // descendants with layers of their own: positioned, transformed or translucent ones.
-      close();
-      if (outlines.length) {
-        let open = outlines.length;
-        while (open > 0 && !outlines[open - 1].record.el.contains(el)) open--;
-        flush(paintsInOwnLayer(el, b) ? 0 : open);
       }
       const parent = el.parentElement ? state.get(el.parentElement) : null;
       const pm = parent ? parent.m : identity, pg = parent ? parent.g : identity;
@@ -636,7 +661,12 @@ const extract = () => {
       [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
-        m, opacity, itemStart: items.length, itemEnd: 0, extra: [], frame: -1 };
+        m, opacity, indices: [], frame: -1, children: [], background: [], foreground: [], outline: null };
+      const positioned = cs.position !== 'static';
+      record.context = !parent || b.transformed || b.opacity < 1 || (positioned && cs.zIndex !== 'auto');
+      record.layer = record.context || positioned;
+      record.z = record.context ? parseInt(cs.zIndex) || 0 : 0;
+      if (parent) parent.record.children.push(record);
       records.push(record);
       state.set(el, { m, g, opacity, record });
       const paddingLeft = truncate64(px(cs.paddingLeft)), paddingTop = truncate64(px(cs.paddingTop));
@@ -658,7 +688,7 @@ const extract = () => {
         const radius = px(cs.borderTopLeftRadius);
         for (const shadow of hardShadows(cs).reverse()) {
           const [color, dx, dy, spread] = shadow;
-          items.push({ ...base, kind: 0, x: x + dx - spread, y: y + dy - spread, w: w + 2 * spread,
+          record.background.push({ ...base, kind: 0, x: x + dx - spread, y: y + dy - spread, w: w + 2 * spread,
             h: h + 2 * spread, fill: color, radius: radius > 0 ? Math.max(0, radius + spread) : 0, borderWidth: 0,
             border: color });
         }
@@ -666,29 +696,30 @@ const extract = () => {
         if (sides) {
           // Square-cornered borders of one opaque color but different widths: the background,
           // then each side as its own rectangle, as WebKit paints them (H63, H77).
-          items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0, border: cs.borderTopColor });
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
+            border: cs.borderTopColor });
           const [top, right, bottom, left] = sides;
           for (const [sx, sy, sw, sh] of [[x, y, w, top], [x, y + h - bottom, w, bottom], [x, y, left, h],
             [x + w - right, y, right, h]]) {
-            if (sw > 0 && sh > 0) items.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
+            if (sw > 0 && sh > 0) record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
               radius: 0, borderWidth: 0, border: cs.borderTopColor });
           }
         } else {
-          items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         }
       }
       if (!isRoot && w > 0 && h > 0 && cs.outlineStyle === 'solid' && px(cs.outlineWidth) > 0) {
         // A solid outline as a transparent box whose border lies outside the border box by the
-        // outline offset (H78), sent once the descendants it covers are (H80).
+        // outline offset (H78), painted after its layer's contents (H80, H81).
         const width = px(cs.outlineWidth), out = px(cs.outlineOffset) + width;
         const radius = px(cs.borderTopLeftRadius);
-        outlines.push({ record, item: { ...base, kind: 0, x: x - out, y: y - out, w: w + 2 * out,
-          h: h + 2 * out, fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? radius + out : 0, borderWidth: width,
-          border: cs.outlineColor } });
+        record.outline = { ...base, kind: 0, x: x - out, y: y - out, w: w + 2 * out, h: h + 2 * out,
+          fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? radius + out : 0, borderWidth: width,
+          border: cs.outlineColor };
       }
       if (el.localName === 'img' && el.complete) {
-        items.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,
+        record.foreground.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,
           source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
@@ -709,18 +740,17 @@ const extract = () => {
         const context = mapping?.kind === 'capitalize' ? capitalizeContext(n) : null;
         const nodeMapping = context === null ? mapping : { ...mapping, context };
         for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
-          items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
+          record.foreground.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }
       }
     }
-    close();
-    flush(0);
   } finally {
     for (const a of overrides) a.cancel();
   }
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
   const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
+  paintOrder(records[0], items);
   return { items, frames, canvasColor, records, depth };
 };
 
@@ -821,8 +851,7 @@ const partialFrame = targets => {
       items[i].opacity = r.opacity;
       changedItems.push(i);
     };
-    for (let i = r.itemStart; i < r.itemEnd; i++) update(i);
-    r.extra.forEach(update);
+    r.indices.forEach(update);
     if (r.frame >= 0) {
       frames[r.frame] = { ...frames[r.frame], m: r.m, opacity: r.opacity };
       changedFrames.push(r.frame);
