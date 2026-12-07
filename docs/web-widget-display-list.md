@@ -2831,6 +2831,81 @@ fraction, now match WebKit's pixels.
 per box. WebKit's corner coverage is not the distance field's linear ramp, so fitting its curve
 would be next.
 
+### H49: WebKit fills rounded boxes with Core Graphics
+
+**Hypothesis.** H48 left rounded corners differing by up to 31 levels. WebKit fills a rounded
+box with Core Graphics, so its corner coverage is Core Graphics' coverage of the box's snapped
+rounded rectangle. No closed form gives it: offline, exact circle-area coverage differed from
+Core Graphics by up to 9 levels, and Core Graphics' own corners are not quite symmetric.
+
+**Offline fit.** WebKit's pixels for boxes at 2x were compared with Core Graphics filling
+`CGPath(roundedRect:)` in a context scaled by 2 and flipped, as WebKit draws:
+
+- With the box's edges rounded to target pixels, as H48 found, radii 8, 15 and 12.25 matched
+  exactly.
+- A 3.3px radius matched only once it was rounded down to 1/64 CSS pixel, WebKit's layout unit.
+- A box at 20.25, 10.75 sized 40.5×30.25 kept a difference of 10 levels over 113 pixels under
+  every snapping tried. Unsnapped, the difference was 187.
+- Per-corner radii such as `20px 10px` are outside the display list, which has one radius.
+
+**Formal check.**
+
+- **Which boxes.** Only borderless boxes with a radius whose transform is the identity. Their
+  edges snap to whole target pixels, so only the corners depend on the radius. Borders and
+  transforms keep the distance field.
+- **Mask.** Core Graphics fills a rounded rectangle with the box's radius, at most
+  `2 × ceil(radius) + 2` pixels on each axis. Its first and last pixels on each axis are the
+  corners, and its middle pixel lies past both arcs, on the straight edge. The shader reads the
+  corners at the box's corners and the middle row and column between them. A box narrower than
+  that uses a mask of its own width, which is then the box itself.
+- **Radius.** WebKit's radius is rounded down to 1/64 CSS pixel and shrunk to half the box. The
+  mask's key is the radius in 1/64 target pixels, its size and the scale.
+- **Translation.** The mask is filled at the origin, and the box is placed at whole target
+  pixels. Core Graphics' coverage is assumed not to change under whole-pixel translation; the
+  module test fills each box where it is and compares.
+- **Memory.** Masks over 256 pixels on a side, radii over about 127 target pixels, keep the
+  distance field. One 1024² R8 atlas is 1 MiB. When it fills, a fresh atlas replaces it and the
+  frame's masks are placed again, so a frame's boxes all read one texture.
+- **Cost.** One small Core Graphics fill per new mask. Per frame, a key and a dictionary lookup
+  per rounded box, and one texture read per fragment.
+
+**Measurement.** A temporary hosted probe drew black boxes over a white page at 2x and compared
+WebKit's RGB with the canvas, as largest difference and channel values that differ:
+
+| box | before | after |
+|---|---|---|
+| 40×30, 8px radius | 35, 396 | 0, 0 |
+| 40.5×30.25 at 20.25, 10.75, 8px | 157, 828 | 10, 339 |
+| 3.3px radius | 32, 180 | 0, 0 |
+| 15px radius | 35, 732 | 1, 3 |
+| 41×31 at 20.5, 10.5, 12.25px | 35, 612 | 1, 3 |
+| 120×30 pill, 999px | 35, 732 | 0, 0 |
+| 2px radius | 35, 108 | 0, 0 |
+| 4.5px radius | 38, 252 | 0, 0 |
+| 24px radius | 39, 972 | 1, 3 |
+| 6px radius, `rgb(40, 120, 200)` | 28, 300 | 1, 124 |
+| 150×45, 16px radius | 35, 756 | 0, 0 |
+
+The remaining one-level differences in black are one pixel each. The colored box differs by one
+level where blending rounds differently.
+
+**Change.**
+
+- `WebWidgetCornerMasks` computes each box's key, fills masks with Core Graphics and packs them
+  into the atlas.
+- The renderer passes each item's mask slot to the box fragment, whose coverage for such a box is
+  the mask texel.
+- A module test fills four rounded boxes, including a pill and a fractional box, with Core
+  Graphics where they are and expects the canvas alpha to match at every pixel, from three masks.
+  It fails without the change.
+
+**Result.** Confirmed. Borderless rounded boxes now match WebKit's pixels at whole-pixel
+positions, and are within 10 levels at fractional ones.
+
+**Concern for the next iteration.** Rounded boxes with borders, and images with rounded corners,
+still use the distance field. Whether WebKit's border ring is the difference of two Core
+Graphics fills, and how it clips images, is next to measure.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
