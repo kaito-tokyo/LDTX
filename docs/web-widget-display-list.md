@@ -3300,6 +3300,66 @@ depending on images on the same page.
 **Concern for the next iteration.** Group opacity waits for the Effects table. The Chalkduster
 rows are the only other rows with baselines.
 
+### H57: boxes under transforms, and a shorter yardstick page
+
+**The yardstick first.** H56's pages of 32 rows weren't short enough. Adding rows under
+transforms moved the translucent fractional pill by a level again. Offline, Core Graphics
+painted H53's clipped layer for that pill identically in bitmaps up to 1120 pixels tall, and a
+level apart at 6 pixels in bitmaps 1792 pixels tall and more. A plain fill drifts only from
+about 8192. H56's explanation, images on the page, was this height in disguise. The yardstick
+now draws pages of 8 rows, 896 target pixels, and no longer gives images pages of their own.
+
+**Hypothesis.** Under a pure translation, WebKit rounds the translation to whole target pixels
+and draws as without one.
+
+**Measurement before.** Temporary rows under transforms, as largest difference and pixels that
+differ:
+
+| row | before | after |
+|---|---|---|
+| box under translate(10.25px, 0.5px) | 39, 4 | 0, 0 |
+| box under scale(1.5) | 22, 2 | 0, 0 |
+| box under scale(1.3, 1.17) | — | 0, 0 |
+| bordered box under translate(10.25px, 0.3px) | 117, 405 | 34, 404 |
+| rounded box under translate | 29, 128 | 29, 128 |
+| rounded box under scale(1.5) | 31, 84 | 31, 84 |
+| box under rotate(10deg) | 34, 411 | 34, 411 |
+| rounded box under rotate(10deg) | 34, 386 | 34, 386 |
+
+**Formal check.**
+
+- **Translation.** Rounding the translation moved the box a whole pixel from WebKit's: WebKit
+  leaves the 20.5-pixel translation fractional and covers the edge pixel by half. Refuted. The
+  four differing pixels of the translated box were its corners, where the distance field gives
+  a quarter-covered corner pixel the wrong value.
+- **Coverage.** Offline, Core Graphics filled rectangles covering a pixel by fractions on each
+  axis. It rounds the edges to 1/256 of a pixel, takes each axis's overlap `f` as
+  `floor(f × 255)`, and multiplies the two as `floor(x × y / 255)`. That matched all 7225 cases,
+  4225 on a 1/64 grid and 3000 at random fractions. `floor(area × 255)` missed 1811 of the grid,
+  and the same product without rounding edges missed 639 of the random ones.
+- **Composite.** With that coverage, a borderless box composites with H51's 8-bit fill.
+
+**Change.**
+
+- The vertex shader passes the target-pixel box of an item under a transform without rotation
+  or skew.
+- A borderless square-cornered box there is covered as Core Graphics covers an axis-aligned
+  rectangle, composited in 8-bit steps.
+- A bordered one is covered by its plain area in floating point, which is closer to WebKit than
+  the distance field, but WebKit covers that border's edges by more than their area. Neither
+  the 8-bit composite nor shrinking the background under the border, as H50 does for rounded
+  boxes, came closer.
+- The yardstick gains the rows above. Those not matching are baselined.
+- A module test draws boxes under a fractional translation and a fractional scale. It expects an
+  exact match with Core Graphics, and fails with the plain area.
+
+**Result.** Partly confirmed. Borderless square boxes under translation and scale match exactly.
+Rounding the translation was refuted.
+
+**Concern for the next iteration.** Rounded boxes under translation and scale still use the
+distance field. Masks could be rasterized at the box's fractional offset and scale. Rotations
+and borders under transforms remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
