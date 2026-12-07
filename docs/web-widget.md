@@ -166,7 +166,9 @@ and script errors private.
   ring between them, translucent, within four. A bordered rounded one there covers its ring and
   its background, shrunk by a target pixel under an opaque border, by their areas with arcs
   flattened, and a translucent border and its unclipped background are painted into a layer
-  covered by the rounded box's area, within four. A rounded box or image without a transform takes its coverage
+  covered by the rounded box's area, within four. An image there ramps its edges linearly over
+  a target pixel, multiplied at the corners, times the flattened area of its rounded clip,
+  within four. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
   its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
   two pixels wide, whose corners and middle row and column

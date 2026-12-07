@@ -52,8 +52,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 149),
     "xf-img-round-scale": (1, 152),
     "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 199),
-    "xf-rotate-border": (4, 339), "xf-rotate-border-translucent": (3, 321),
+    "xf-rotate-border": (4, 331), "xf-rotate-border-translucent": (3, 321),
     "xf-rotate-round-border": (4, 343), "xf-rotate-round-border-translucent": (4, 352),
+    // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
+    "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
   ]
 
   struct Row {
@@ -422,6 +424,18 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
             "box-sizing:border-box;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);"
             + "border:2px solid \(color);border-radius:9px;transform:rotate(10deg)",
           background: (255, 255, 255), text: ""))
+    }
+    // Images under a rotation (H67).
+    for (name, style) in [
+      ("xf-img-rotate", "transform:rotate(10deg)"),
+      ("xf-img-round-rotate", "border-radius:9px;transform:rotate(10deg)"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "", background: (255, 255, 255),
+          text:
+            "<img src='\(image)' style='display:block;width:60px;height:30px;margin-top:13px;"
+            + "\(style)'>"))
     }
     return rows
   }

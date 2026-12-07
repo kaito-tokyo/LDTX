@@ -1525,6 +1525,70 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 1)
   }
 
+  @Test("LUB-1072: Web Widget draws images under a rotation within four levels of Core Graphics")
+  func rotatedImagesMatchCoreGraphics() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    let source = try Self.pngDataURL(
+      width: 4, height: 4, red: 40 / 255, green: 120 / 255, blue: 200 / 255)
+    try await waitForImage(renderer, source)
+    let index = UInt32(Self.strings.count)
+    // Core Graphics ramps a drawn image's edges linearly over a target pixel, rather than
+    // covering them by area, and fills its rounded clip by area.
+    let angle: Float = 10 * .pi / 180
+    let (c, s) = (cos(angle), sin(angle))
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(0, 0, 128, 80, fill: Self.white),
+        Self.image(10, 4, 50, 24, source: index, m: (c, s, -s, c, 5.3, -1.1)),
+        Self.image(10, 40, 50, 24, source: index, radius: 9, m: (c, s, -s, c, 55.3, -1.1)),
+      ], strings: Self.strings + [source])
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let tile = try #require(
+      CGContext(
+        data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16, space: space,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    tile.setFillColor(CGColor(srgbRed: 40 / 255, green: 120 / 255, blue: 200 / 255, alpha: 1))
+    tile.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+    let image = try #require(tile.makeImage())
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    let rotation = CGAffineTransform(
+      a: CGFloat(c), b: CGFloat(s), c: CGFloat(-s), d: CGFloat(c), tx: 0, ty: 0)
+    for (rect, radius, shift) in [
+      (CGRect(x: 10, y: 4, width: 50, height: 24), 0.0, CGPoint(x: 5.3, y: -1.1)),
+      (CGRect(x: 10, y: 40, width: 50, height: 24), 9.0, CGPoint(x: 55.3, y: -1.1)),
+    ] {
+      context.saveGState()
+      context.concatenate(
+        rotation.concatenating(CGAffineTransform(translationX: shift.x, y: shift.y)))
+      if radius > 0 {
+        context.addPath(
+          CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.clip()
+      }
+      context.draw(image, in: rect)
+      context.restoreGState()
+    }
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    // One channel value in 256 × 160 pixels reaches four levels and 17 reach three.
+    #expect(largest <= 4)
+  }
+
   @Test("LUB-1072: Web Widget covers rotated boxes within two levels of Core Graphics")
   func rotatedBoxesMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

@@ -753,6 +753,25 @@ fragment float4 webWidgetImageFragment(
             mask = rint(mask * 255 * rint(clip * 255) / 255) / 255;
         }
     }
+    // Under a rotation or skew, by linear ramps at its edges, not their area, times the flattened
+    // area of its rounded clip near its edge (H67).
+    bool rotated = input.rotated != 0;
+    if (rotated) {
+        float2x2 linear = float2x2(float2(item.m[0], item.m[1]), float2(item.m[2], item.m[3]));
+        float2 shift = input.shiftRadius.xy;
+        // The image's edges are linear ramps a target pixel wide, multiplied at the corners.
+        float2 inside = halfSize - abs(p);
+        float2 ramps = saturate(0.5 + inside / max(fwidth(p), 1e-4));
+        mask = ramps.x * ramps.y;
+        if (radius > 0) {
+            float d = distance / max(fwidth(distance), 1e-4);
+            float area = d < -1.5 ? 1 : (d > 1.5 ? 0
+                : webWidgetRoundedQuadArea(input.position.xy, input.localBox, input.shiftRadius.zw,
+                                           linear, shift));
+            float clip = min(floor(area * 256), 255.0);
+            mask = rint(mask * 255 * clip / 255) / 255;
+        }
+    }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);
     float coverage = webWidgetCoverage(item, input.canvas);
@@ -766,7 +785,7 @@ fragment float4 webWidgetImageFragment(
         float4 d = rint(destination * 255);
         return webWidgetCompositeLayer(d, layer, floor(coverage * 255 + 0.5)) / 255;
     }
-    if (aligned && (corners.z > 0 || radius == 0)) {
+    if ((aligned && (corners.z > 0 || radius == 0)) || rotated) {
         // Core Graphics composites a drawn image as a layer, rounding each term (H60).
         return webWidgetCompositeLayer(rint(destination * 255), rint(color * 255), rint(mask * 255)) / 255;
     }
