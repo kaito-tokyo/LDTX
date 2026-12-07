@@ -2630,6 +2630,47 @@ only where a single line is wider than a texture at its scale.
 than WebKit's. Splitting a wide line into several textures at its own scale would keep it
 sharp. Lines that wide are rare, so this matters less than the loop's earlier costs.
 
+### H45: the texture side limit predates ink windows
+
+**Hypothesis.** H44 draws a line wider than 4096 raster pixels at a lower raster scale, so it is
+softer than WebKit's. H44 proposed splitting such a line into tiles. A simpler cause is the
+limit itself:
+
+- The limit dates from the first renderer, with no stated reason, when a texture spanned the
+  whole box.
+- Since H43, a texture spans only the text's ink.
+- Apple GPUs allow 16384-pixel textures.
+
+Allowing that side, and keeping the old 4096² pixels as an area cap, would draw long lines at
+their own scale without tiling and with no more memory per line than before.
+
+**Formal check.**
+
+- **Memory.** Each slice still holds at most 4096² bytes, and the color layer at most four
+  times that, as before. Only the shape is freed, so a line is never larger than one the old
+  limit allowed.
+- **Same drawing.** A line that fit before is drawn exactly as before. A line between the two
+  limits used to fall back (H44) and is now drawn at its own scale, as any fitting line is.
+- **GPU support.** `MTLDevice` on every Mac GPU family that runs LDTX supports 2D textures of
+  16384 pixels.
+
+**Measurement.** In the module test, a rotated ticker of about 3600 CSS pixels at 2x now takes
+a 2x texture over 7000 pixels wide, where H44 drew it at 1x. One of about 14000 CSS pixels still
+falls back to 1x. The pixel comparison matches WebKit on every row.
+
+**Change.**
+
+- `maximumDimension` is 16384, and a new `maximumArea` of 4096² bounds a line texture's pixels.
+- H44's test now covers both a line drawn at its own scale and one that falls back. It fails
+  without the change.
+
+**Result.** Confirmed. Lines up to 16384 raster pixels wide stay sharp without tiling, and
+H44's fallback is left for longer text.
+
+**Concern for the next iteration.** Image textures keep the same 4096-pixel side limit in
+`WebWidgetImageCache`, and that guard was never reconsidered. A widget image larger than that,
+such as a wide banner at 2x, may not be drawn.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
