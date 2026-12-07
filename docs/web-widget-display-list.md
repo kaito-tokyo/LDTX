@@ -5274,6 +5274,45 @@ ellipsis lands short of WebKit's.
 **Concern for the next iteration.** Where WebKit places the ellipsis after text with both
 spacings.
 
+### H106: an ellipsis after a space that doesn't fit
+
+**Hypothesis.** H105 left the row with both letter and word spacing with WebKit's ellipsis 4px
+further right, as far as the word spacing. Either the extra is a rule for both spacings together,
+growing with the spaces kept, or it belongs to the place the line is cut.
+
+**Measurement.** A row was added at the end of the list with both spacings, 1px and 3px, cut
+after two spaces in the middle of a word. It matched WebKit exactly before the change, so the
+extra is not a rule for both spacings. In the H105 row the cut falls at a space: "Spaced out"
+ends at 118.66, the space after it would end past the limit less the ellipsis's width, 124.13,
+and WebKit's ellipsis starts at 122.66, the word spacing beyond "out". With word spacing alone the
+space fits and is kept whole, which already matched.
+
+| row | before | after |
+|---|---|---|
+| both spacings, cut at a space | 255, 115 | 0, 0 |
+| both spacings, cut in a word | 0, 0 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Rule.** When the first cluster that doesn't fit is a space, the ellipsis moves by the space's
+  word spacing, and the space itself is not drawn. Elsewhere the ellipsis follows the kept text,
+  as before. With letter spacing alone the word spacing is zero, so that row is unchanged.
+- **Not covered.** Why WebKit moves the ellipsis by the word spacing alone is not confirmed in its
+  source; the rule is measured on one space with one font.
+
+**Change.**
+
+- The capture moves the ellipsis by a space's word spacing when the cut falls at that space.
+- The yardstick's row with both spacings matches WebKit exactly and leaves the baselines, and the
+  new row matches too.
+- A capture test checks the ellipsis moved by the word spacing after a space that doesn't fit.
+
+**Result.** Confirmed. Ellipses after spaced text match WebKit exactly.
+
+**Concern for the next iteration.** Ellipses on later lines under `line-clamp`.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
