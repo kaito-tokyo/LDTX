@@ -56,8 +56,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-rotate-round-border": (4, 343), "xf-rotate-round-border-translucent": (4, 352),
     // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
     "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
-    // Text under a scale or rotation, which is drawn from rasters made without it.
-    "xf-text-scale": (228, 2367), "xf-text-rotate": (225, 3528),
+    // Text under a scale or rotation, rasterized under its transform (H71).
+    "xf-text-scale": (12, 16), "xf-text-rotate": (52, 1801),
   ]
 
   struct Row {

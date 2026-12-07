@@ -45,6 +45,8 @@ struct WebWidgetUniforms {
 struct WebWidgetQuad {
     float4 rect;
     uint item;
+    // 1 when rect is in canvas pixels, drawn without the item's transform (H71).
+    uint untransformed;
 };
 
 struct WebWidgetVertexOutput {
@@ -141,7 +143,18 @@ vertex WebWidgetVertexOutput webWidgetQuadVertex(
     constant WebWidgetUniforms& uniforms [[buffer(1)]],
     constant WebWidgetQuad& quad [[buffer(2)]]
 ) {
-    return webWidgetVertex(items[quad.item], quad.rect, webWidgetCorners[vertexID], quad.item, uniforms);
+    if (quad.untransformed == 0) {
+        return webWidgetVertex(items[quad.item], quad.rect, webWidgetCorners[vertexID], quad.item, uniforms);
+    }
+    float2 canvas = quad.rect.xy + webWidgetCorners[vertexID] * quad.rect.zw;
+    float2 target = canvas * uniforms.scale;
+    WebWidgetVertexOutput output = {};
+    output.position = float4(target.x / uniforms.targetSize.x * 2 - 1,
+                             1 - target.y / uniforms.targetSize.y * 2, 0, 1);
+    output.local = canvas;
+    output.canvas = canvas;
+    output.item = quad.item;
+    return output;
 }
 
 // 1 where the target pixel centered at `position` lies in `rect` (left, top, right, bottom).

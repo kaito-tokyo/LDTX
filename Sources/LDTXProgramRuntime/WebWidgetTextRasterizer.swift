@@ -43,6 +43,9 @@ final class WebWidgetTextRasterizer {
     /// layer is drawn before the coverage (H39).
     var colorGlyphs: [GlyphQuad] = []
     var colorAtlas: MTLTexture?
+    /// Whether the rectangles are in canvas pixels and drawn without the item's transform: a
+    /// line rasterized under its transform (H71).
+    var untransformed = false
   }
 
   /// A glyph raster drawn at `rect`, in the item's untransformed CSS pixels, from the atlas
@@ -84,6 +87,10 @@ final class WebWidgetTextRasterizer {
     var phaseY: Int
     /// Whether the line is drawn pixel for pixel, so its glyphs can come from the atlas.
     var aligned: Bool
+    /// For a line rasterized under its item's transform, the bit patterns of the transform's
+    /// linear part and the target scale; the phases are then those of the item's origin in
+    /// target pixels (H71).
+    var device: [UInt32]? = nil
   }
 
   private struct FontKey: Hashable {
@@ -240,8 +247,17 @@ final class WebWidgetTextRasterizer {
     let glyphs = list.glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)]
     let exponent = Self.scaleExponent(
       m: (item.m.0, item.m.1, item.m.2, item.m.3), targetScale: targetScale)
-    let phase = Self.pixelPhase(
-      item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
+    // A line under a scale, rotation or skew is rasterized under its transform, as WebKit draws
+    // it, rather than sampled from a raster made without it (H71).
+    let device: [UInt32]? =
+      Self.isPixelAligned(item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
+        || (item.m.0 == 1 && item.m.1 == 0 && item.m.2 == 0 && item.m.3 == 1)
+      ? nil
+      : [item.m.0, item.m.1, item.m.2, item.m.3, targetScale].map(\.bitPattern)
+    let phase =
+      device == nil
+      ? Self.pixelPhase(item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
+      : Self.devicePhase(item: item, targetScale: targetScale)
     let requested = Key(
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
@@ -254,7 +270,8 @@ final class WebWidgetTextRasterizer {
       // drawn from a texture rather than glyph by glyph from the atlas (H54).
       aligned: item.opacity >= 1
         && Self.isPixelAligned(
-          item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
+          item: item, scale: pow(2, Float(exponent)), targetScale: targetScale),
+      device: device
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
@@ -282,6 +299,7 @@ final class WebWidgetTextRasterizer {
         key.aligned = false
         key.phaseX = 0
         key.phaseY = 0
+        key.device = nil
         tooWide = false
         if lowered.count >= Self.loweredLimit { lowered.removeAll() }
         lowered[requested] = key
@@ -299,6 +317,7 @@ final class WebWidgetTextRasterizer {
       if rasterized.atlas == nil, lines[key] == nil { insert(rasterized, for: key) }
       line = rasterized
     }
+    if line.untransformed { return line }
     line.rect.x += item.x
     line.rect.y += item.y
     line.colorRect.x += item.x
@@ -703,6 +722,24 @@ final class WebWidgetTextRasterizer {
       && item.m.3 * targetScale == scale
   }
 
+  /// The item's transform scaled to target pixels: the target pixel of a point in the item's
+  /// untransformed CSS pixels.
+  static func deviceOrigin(item: LDTXWebWidgetItem, targetScale: Float) -> SIMD2<Float> {
+    SIMD2(
+      item.m.0 * item.x + item.m.2 * item.y + item.m.4,
+      item.m.1 * item.x + item.m.3 * item.y + item.m.5) * targetScale
+  }
+
+  /// Where the item's origin falls within a target pixel under its transform, in 1/64 pixels.
+  static func devicePhase(item: LDTXWebWidgetItem, targetScale: Float) -> (x: Int, y: Int) {
+    let origin = deviceOrigin(item: item, targetScale: targetScale)
+    func phase(_ value: Float) -> Int {
+      guard value.isFinite else { return 0 }
+      return Int(((value - value.rounded(.down)) * 64).rounded(.down))
+    }
+    return (phase(origin.x), phase(origin.y))
+  }
+
   static func pixelPhase(item: LDTXWebWidgetItem, scale: Float, targetScale: Float) -> (
     x: Int, y: Int
   ) {
@@ -748,6 +785,11 @@ final class WebWidgetTextRasterizer {
     key: Key, item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph], color: WebWidgetColor,
     tooWide: inout Bool
   ) -> Line? {
+    if let device = key.device {
+      return rasterizeTransformed(
+        key: key, device: device.map(Float.init(bitPattern:)), item: item, glyphs: glyphs,
+        color: color, tooWide: &tooWide)
+    }
     let scale = Float(pow(2.0, Double(key.scaleExponent)))
     // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
     // raster pixels. The item's origin sits `phase` into the first pixel after the padding.
@@ -829,6 +871,14 @@ final class WebWidgetTextRasterizer {
       let x = cluster.offset + shift
       Self.draw(cluster.runs, in: layers, at: CGPoint(x: CGFloat(x), y: baseline))
     }
+    return texturedLine(layers: layers, width: width, height: height, rect: rect, scale: scale)
+  }
+
+  /// The line drawn in `layers`, `width` × `height` raster pixels covering `rect` at `scale`
+  /// raster pixels per unit of `rect`, as textures cropped to its ink.
+  private func texturedLine(
+    layers: Layers, width: Int, height: Int, rect: SIMD4<Float>, scale: Float
+  ) -> Line? {
     let slices = layers.coverage()
 
     var line = Line(rect: rect, byteCount: 0)
@@ -903,6 +953,71 @@ final class WebWidgetTextRasterizer {
       line.byteCount += colorWidth * colorHeight * 4
     }
     return line.coverage == nil && line.color == nil ? nil : line
+  }
+
+  /// A line rasterized under its item's transform `device` (its linear part, then the target
+  /// scale) into target pixels, as WebKit draws text under a scale, rotation or skew, with its
+  /// rectangles in canvas pixels (H71).
+  private func rasterizeTransformed(
+    key: Key, device: [Float], item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph],
+    color: WebWidgetColor, tooWide: inout Bool
+  ) -> Line? {
+    let targetScale = device[4]
+    let linear = (
+      a: device[0] * targetScale, b: device[1] * targetScale, c: device[2] * targetScale,
+      d: device[3] * targetScale
+    )
+    func map(_ x: Float, _ y: Float) -> SIMD2<Float> {
+      SIMD2(linear.a * x + linear.c * y, linear.b * x + linear.d * y)
+    }
+    // The columns the glyphs' ink can reach (H43) and the item's rows, with room for overhangs,
+    // in its CSS pixels from its origin.
+    let layout = layout(key: key, item: item, glyphs: glyphs, color: color)
+    guard let ink = Self.inkExtent(of: layout.clusters) else { return nil }
+    let padding = item.fontSize * 0.5
+    let left = Float(ink.lowerBound) - 4 / targetScale
+    let right = Float(ink.upperBound) + 4 / targetScale
+    let corners = [
+      map(left, -padding), map(right, -padding), map(left, item.h + padding),
+      map(right, item.h + padding),
+    ]
+    let phase = SIMD2(Float(key.phaseX), Float(key.phaseY)) / 64
+    let low = corners.reduce(SIMD2(repeating: Float.infinity)) { pointwiseMin($0, $1) } + phase
+    let high = corners.reduce(SIMD2(repeating: -Float.infinity)) { pointwiseMax($0, $1) } + phase
+    guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite else { return nil }
+    let floorLow = low.rounded(.down)
+    let width = Int((high.x - floorLow.x).rounded(.up)) + 1
+    let height = Int((high.y - floorLow.y).rounded(.up)) + 1
+    guard width > 0, height > 0 else { return nil }
+    guard width <= Self.maximumDimension, height <= Self.maximumDimension,
+      width * height <= Self.maximumArea
+    else {
+      tooWide = true
+      return nil
+    }
+    // The texture's top-left corner, on a whole target pixel.
+    let origin = Self.deviceOrigin(item: item, targetScale: targetScale).rounded(.down) + floorLow
+    let rect = SIMD4(
+      origin.x / targetScale, origin.y / targetScale, Float(width) / targetScale,
+      Float(height) / targetScale)
+    // Glyphs are laid out with x to the right and y up from the baseline, which WebKit lands on
+    // whole device pixels in layout, before the transform.
+    let baseline = ((item.h - Float(layout.descent)) * targetScale).rounded() / targetScale
+    let offset = phase - floorLow
+    let transform = CGAffineTransform(
+      a: CGFloat(linear.a), b: CGFloat(-linear.b), c: CGFloat(-linear.c), d: CGFloat(linear.d),
+      tx: CGFloat(offset.x + linear.c * baseline),
+      ty: CGFloat(Float(height) - offset.y - linear.d * baseline))
+    let layers = Layers(width: width, height: height, transform: transform, fill: layout.fill)
+    // Glyph origins stay quantized under a scale but not under a rotation or skew.
+    layers.quantizes = linear.b == 0 && linear.c == 0
+    for cluster in layout.clusters {
+      Self.draw(cluster.runs, in: layers, at: CGPoint(x: CGFloat(cluster.offset), y: 0))
+    }
+    var line = texturedLine(
+      layers: layers, width: width, height: height, rect: rect, scale: targetScale)
+    line?.untransformed = true
+    return line
   }
 
   /// The horizontal extent of the ink of `clusters` in CSS pixels from the line's left edge:
@@ -1237,6 +1352,9 @@ final class WebWidgetTextRasterizer {
     private let transform: CGAffineTransform
     private let fill: CGColor
     private let rasters: GlyphRasters?
+    /// Whether glyph origins are quantized to subpixel positions, as WebKit draws text without
+    /// a rotation or skew (H71).
+    var quantizes = true
     private var draws: [Draw] = []
     private var colorLayer: CGContext?
 
@@ -1336,7 +1454,7 @@ final class WebWidgetTextRasterizer {
         shiftY = Int(origin.y.rounded(.down))
         raster = Self.rasterize(
           font, glyph: glyph, at: position, textMatrix: textMatrix, transform: transform,
-          fill: fill, shiftX: shiftX, shiftY: shiftY)
+          fill: fill, shiftX: shiftX, shiftY: shiftY, quantizes: quantizes)
       }
       guard let raster else { return }
       let x0 = raster.x + shiftX
@@ -1406,7 +1524,8 @@ final class WebWidgetTextRasterizer {
     /// pixels so its pixel phase is unchanged. The raster's origin is relative to that shift.
     static func rasterize(
       _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
-      transform: CGAffineTransform, fill: CGColor, shiftX: Int, shiftY: Int
+      transform: CGAffineTransform, fill: CGColor, shiftX: Int, shiftY: Int,
+      quantizes: Bool = true
     ) -> GlyphRasters.Raster? {
       var glyph = glyph
       var position = position
@@ -1430,6 +1549,7 @@ final class WebWidgetTextRasterizer {
             bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
       else { return nil }
       // Moved by whole pixels, the glyph lands on the same pixel phase as in the line.
+      scratch.setShouldSubpixelQuantizeFonts(quantizes)
       scratch.translateBy(x: CGFloat(-x0 - shiftX), y: CGFloat(-y0 - shiftY))
       scratch.concatenate(transform)
       scratch.setFillColor(fill)

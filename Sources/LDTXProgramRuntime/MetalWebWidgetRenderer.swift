@@ -48,6 +48,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private struct Quad {
     var rect: SIMD4<Float>
     var item: UInt32
+    /// 1 when `rect` is in canvas pixels, drawn without the item's transform.
+    var untransformed: UInt32 = 0
   }
 
   private struct Glyph {
@@ -428,7 +430,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       high = pointwiseMax(high, origin + SIMD2(glyph.rect.z, glyph.rect.w))
     }
     let size = high - low
-    return extent(of: SIMD4(low.x, low.y, size.x, size.y), item: item, scale: scale)
+    // A line rasterized under its transform is already in canvas pixels (H71).
+    var drawn = item
+    if line.untransformed { drawn.m = (1, 0, 0, 1, 0, 0) }
+    return extent(of: SIMD4(low.x, low.y, size.x, size.y), item: drawn, scale: scale)
   }
 
   /// What `item` can draw over, in target pixels.
@@ -593,7 +598,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           (line.coverage, line.coverageRect, textPipeline),
         ] {
           guard let texture else { continue }
-          var quad = Quad(rect: rect, item: UInt32(index))
+          var quad = Quad(
+            rect: rect, item: UInt32(index), untransformed: line.untransformed ? 1 : 0)
           encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
           encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
           encoder.setRenderPipelineState(pipeline)

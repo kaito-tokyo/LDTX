@@ -543,7 +543,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let strings = ["rgb(0, 0, 0)", "system-ui", "LIVE 12:34 😀"]
     // At 2x: a 2500px box drawn pixel for pixel through the atlas, and a 1280px box scaled by
-    // 1.3, which takes a 4x raster 5120 pixels wide, drawn into its own texture.
+    // 1.3, 3328 target pixels wide, drawn into its own texture.
     for (width, scale) in [(Float(2500), Float(1)), (1280, 1.3)] {
       var item = LDTXWebWidgetItem()
       item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
@@ -572,8 +572,11 @@ struct WebWidgetRendererIntegrationTestSuite {
       } else {
         let coverage = try #require(line.coverage)
         #expect(coverage.width < 1_024)
-        // The text starts at the box's left edge.
-        #expect(line.coverageRect.x >= item.x - 24 && line.coverageRect.x < item.x + 4)
+        // The text starts at the box's left edge, scaled: the line is rasterized under its
+        // transform, in canvas pixels (H71).
+        #expect(line.untransformed)
+        let left = item.x * scale
+        #expect(line.coverageRect.x >= left - 24 && line.coverageRect.x < left + 4)
       }
     }
   }
@@ -906,6 +909,59 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(snapped.items[0].m.5 == 0.5)
     #expect(snapped.items[1].m.5 == 0.3)
     #expect(snapped.items[2].m.5 == 0.3)
+  }
+
+  @Test("LUB-1072: Web Widget rasterizes text under a scale or rotation under its transform")
+  func scaledAndRotatedTextIsRasterizedUnderItsTransform() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let rasterizer = WebWidgetTextRasterizer(device: device, usesAtlas: false)
+    var text = LDTXWebWidgetItem()
+    text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    text.x = 4
+    text.y = 16
+    text.w = 56
+    text.h = 32
+    text.opacity = 1
+    text.fontSize = 24
+    text.fontWeight = 400
+    text.fill = Self.white
+    text.source = 4
+    text.fontFamily = 5
+    text.border = LDTX_WEB_WIDGET_NO_STRING
+    text.glyphStart = 0
+    text.glyphCount = 5
+    let glyphs = (0..<5).map { index -> LDTXWebWidgetGlyph in
+      var glyph = LDTXWebWidgetGlyph()
+      glyph.x = 4 + Float(index) * 11
+      glyph.length = 1
+      return glyph
+    }
+    let angle: Float = 30 * .pi / 180
+    for m in [
+      (Float(1.13), Float(0), Float(0), Float(0.87), Float(3.3), Float(2.1)),
+      (cos(angle), sin(angle), -sin(angle), cos(angle), 40.3, -10.2),
+    ] {
+      text.m = m
+      let list = WebWidgetDisplayList(items: [text], glyphs: glyphs, strings: Self.strings)
+      let line = try #require(rasterizer.line(for: text, in: list, targetScale: 2))
+      // The texture is in canvas pixels, on whole target pixels, and holds the item's box.
+      #expect(line.untransformed)
+      #expect(line.coverage != nil)
+      let rect = line.rect
+      #expect((rect.x * 2).rounded() == rect.x * 2 && (rect.y * 2).rounded() == rect.y * 2)
+      for (u, v) in [(Float(0), Float(0)), (1, 0), (0, 1), (1, 1)] {
+        let px = text.x + u * text.w
+        let py = text.y + v * text.h
+        let x = m.0 * px + m.2 * py + m.4
+        let y = m.1 * px + m.3 * py + m.5
+        #expect(x >= rect.x && x <= rect.x + rect.z && y >= rect.y && y <= rect.y + rect.w)
+      }
+    }
+    // A translation alone keeps the line in the item's pixels, at its phase.
+    text.m = (1, 0, 0, 1, 10.25, 0.3)
+    let list = WebWidgetDisplayList(items: [text], glyphs: glyphs, strings: Self.strings)
+    let line = try #require(rasterizer.line(for: text, in: list, targetScale: 2))
+    #expect(!line.untransformed)
   }
 
   @Test("LUB-1072: Web Widget snaps square boxes without a transform to whole pixels")
