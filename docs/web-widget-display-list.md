@@ -2906,6 +2906,75 @@ positions, and are within 10 levels at fractional ones.
 still use the distance field. Whether WebKit's border ring is the difference of two Core
 Graphics fills, and how it clips images, is next to measure.
 
+### H50: WebKit fills rounded borders as even-odd rings
+
+**Hypothesis.** H49 left rounded boxes with borders, and images with rounded corners, on the
+distance field. WebKit fills a uniform border as the even-odd fill of the outer and inner
+rounded rectangles, and clips an image to the rounded rectangle, both with Core Graphics, so
+masks filled the same way would match them too.
+
+**Offline fit.** A temporary hosted probe recorded WebKit's pixels at 2x, and Core Graphics
+redrew each box several ways:
+
+- **Ring.** The even-odd fill of the snapped outer rectangle and the inner rectangle matched
+  exactly. The inner rectangle is inset by the border width rounded to target pixels, with the
+  radius less the border width. A stroke along the middle of the ring matched as well, and an
+  even-odd clip was a level off on a few pixels.
+- **Background under the border.** Filling the background on the outer path differed by 64
+  levels at the corners, and on the inner path by 63. Shrinking it by one target pixel on each
+  side, with the same radius, matched exactly. This is WebKit's background bleed avoidance
+  under an opaque border. Shrinking the radius as well was a level off.
+- **Translucent border.** A border at 50% alpha over a background differed by 32 levels at the
+  outer edge under every variant, and more with the shrunk background. WebKit paints
+  translucent borders another way, which this does not model.
+- **Image.** Clipping to the snapped rounded rectangle matched a fill of it exactly. An image at
+  20.25, 10.75 kept 13 levels over 468 values. No snapped edges or radius within ±0.5px in 1/64
+  steps removed that, as at H49's fractional box.
+
+**Formal check.**
+
+- **Which items.** Rounded boxes and images without a transform. A box's border must be opaque,
+  and its border width at least half a target pixel; a translucent or thinner border keeps the
+  distance field for the whole box.
+- **Ring mask.** Its key adds the border width in target pixels and the inner radius. It is at
+  most `2 × max(ceil(radius), border) + 2` pixels on a side, so its middle row and column lie
+  past both corners. A box with no inner rectangle fills the whole outer path.
+- **Background mask.** A rounded rectangle two pixels narrower and shorter than the box, read
+  one pixel in from each snapped edge.
+- **Shaders.** Each item's slots are its fill mask, its ring mask and the fill's inset. The box
+  fragment takes the fill from the first and the ring from the second, and composites them as
+  before. The image fragment takes its clip from the fill mask.
+- **Cost.** A bordered box adds one mask and one texture read per fragment.
+
+**Measurement.** The probe drew black borders over a white page, and blue backgrounds where
+noted, comparing RGB as largest difference and channel values that differ:
+
+| box | before | after |
+|---|---|---|
+| 60×40, 8px radius, 2px border | 35, 696 | 0, 0 |
+| 3px border, background | 86, 480 | 0, 0 |
+| 61×41 at 20.5, 10.5, 12.25px, 1.5px border | 35, 1128 | 1, 3 |
+| 4px radius, 6px border | 37, 216 | 0, 0 |
+| 120×40, 16px radius, 1px border, background | 86, 1136 | 1, 96 |
+| image, 8px radius | 35, 396 | 0, 0 |
+| image at 20.25, 10.75, 12.5px | 159, 1146 | 13, 468 |
+| 10px radius, translucent border, background | 55, 1888 | 55, 1888 |
+| 20px radius, 4px border | 39, 1728 | 1, 6 |
+
+**Change.**
+
+- `WebWidgetCornerMasks.request(of:borderAlpha:scale:)` returns an item's fill and ring masks and
+  the fill's inset, and `rasterize` fills a ring as the even-odd fill of two rounded rectangles.
+- The box fragment reads the fill and the ring from the masks; the image fragment reads its clip.
+- A module test draws three bordered boxes, one over a background, and expects the canvas to
+  match Core Graphics drawing them as WebKit does within a level. It fails without the change.
+
+**Result.** Confirmed. Opaque rounded borders, their backgrounds and rounded images match
+WebKit's pixels at whole-pixel positions, within a level where blending rounds.
+
+**Concern for the next iteration.** Translucent rounded borders still differ by up to 55 levels,
+and fractional rounded boxes and images by up to 13. Both are rarer than the cases fixed here.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
