@@ -118,6 +118,17 @@ private let animatedPage = """
   <p id="p" style="position:absolute;top:260px;left:10px">static</p>
   """
 
+/// Text whose lines a capture can reuse: plain, typeset and not, wrapped, and in a container that
+/// can move and rotate.
+private let linesPage = """
+  <!doctype html><meta charset="utf-8"><body style="margin:0;font:16px Helvetica">
+  <div id="c" style="position:absolute;left:10px;top:10px;width:300px">
+  <div id="a">Line two</div><div id="b">Colored line 文字 😀</div>
+  <div id="d">Spaced line</div><div id="e">Font line</div>
+  <div id="f">A paragraph long enough to wrap onto more than one line in a narrow box</div>
+  </div>
+  """
+
 @MainActor
 private func expectClose(
   _ a: WebWidgetDisplayList, _ b: WebWidgetDisplayList,
@@ -286,6 +297,39 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(partial.deltaCount == 19)
     _ = try await partial.renderFrame(at: 2200)
     #expect(partial.deltaCount == 20)
+  }
+
+  @Test func reusedTextLinesMatchAFreshCapture() async throws {
+    // Each change applies on top of the ones before it.
+    let changes = [
+      "", "document.getElementById('a').textContent = 'Line tWo'",
+      "document.getElementById('b').style.color = 'red'",
+      "document.getElementById('d').style.letterSpacing = '2px'",
+      "document.getElementById('c').style.left = '17px'",
+      "document.getElementById('e').style.fontFamily = 'Times'",
+      "document.getElementById('f').style.width = '120px'",
+      "document.getElementById('c').style.transform = 'rotate(10deg)'",
+    ]
+    let warm = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+    warm.loadHTMLString(linesPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await warm.waitUntilReady()
+    for (step, change) in changes.enumerated() {
+      _ = try await warm.webView.evaluateJavaScript(change + ";0")
+      let list = try await warm.renderFrame(at: Double(step))
+      let fresh = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+      fresh.loadHTMLString(linesPage, baseURL: URL(string: "https://widget.invalid/"))
+      try await fresh.waitUntilReady()
+      _ = try await fresh.webView.evaluateJavaScript(changes[...step].joined(separator: ";") + ";0")
+      let expected = try await fresh.renderFrame(at: Double(step))
+      #expect(list.items.count == expected.items.count, "step \(step)")
+      #expect(
+        list.items.withUnsafeBytes { Data($0) } == expected.items.withUnsafeBytes { Data($0) },
+        "step \(step)")
+      #expect(
+        list.glyphs.withUnsafeBytes { Data($0) } == expected.glyphs.withUnsafeBytes { Data($0) },
+        "step \(step)")
+      #expect(list.strings == expected.strings, "step \(step)")
+    }
   }
 
   @Test func renderingBeforeLoadFails() async throws {

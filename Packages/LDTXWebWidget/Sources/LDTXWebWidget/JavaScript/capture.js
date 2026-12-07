@@ -263,11 +263,9 @@ const typesetText = (text, style) => style !== 0
 // its top and height from that cluster's rect.
 // White space is collapsed as CSS does for `white-space: normal`: runs become one space, none
 // at a line's start or end, and a node's leading space only if WebKit gave it a rect.
-const typesetLines = (n, g, height) => {
-  const range = document.createRange();
-  range.selectNodeContents(n);
+const typesetLines = (n, g, height, range, fragments) => {
   const rows = [];
-  for (const fragment of range.getClientRects()) {
+  for (const fragment of fragments) {
     const q = invertRect(g, fragment, height);
     const row = rows.find(r => Math.abs(r.y - q.y) <= 0.5);
     if (row) {
@@ -336,6 +334,79 @@ const typesetLines = (n, g, height) => {
     for (const glyph of glyphs) glyph.x = x;
     lines.push({ x, y: first.y, w: rows[row].x + rows[row].w - x, h: first.h, glyphs });
   }
+  return lines;
+};
+
+// The lines of text node `n` that is not typeset: each cluster's rect read on its own.
+const clusterLines = (n, g, height) => {
+  const range = document.createRange();
+  const lines = [];
+  let line = null, i = 0;
+  for (const ch of clusters(n.data)) {
+    range.setStart(n, i);
+    range.setEnd(n, i + ch.length);
+    i += ch.length;
+    // White space that survives collapsing is kept as a space, so the rasterizer lays out the
+    // line with its advance; collapsed white space has no rect. A line never starts with white
+    // space, and white space does not widen it.
+    const space = /^\s+$/.test(ch);
+    if (space && !line) continue;
+    const rects = range.getClientRects();
+    if (!rects.length) continue;
+    const rc = invertRect(g, rects[rects.length - 1], height);
+    if (space) {
+      if (rc.w > 0.01 && Math.abs(rc.y - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.x });
+      continue;
+    }
+    if (!line || Math.abs(rc.y - line.y) > 0.5) {
+      line = { x: rc.x, y: rc.y, w: 0, h: rc.h, glyphs: [] };
+      lines.push(line);
+    }
+    line.glyphs.push({ c: ch, x: rc.x });
+    line.w = rc.x + rc.w - line.x;
+  }
+  return lines;
+};
+
+// The properties of an element's style that place its text within its line boxes, besides the
+// line boxes themselves.
+const textStyleKey = cs => [
+  cs.font, cs.fontFamily, cs.fontStretch, cs.fontSizeAdjust, cs.fontSynthesis, cs.fontOpticalSizing,
+  cs.fontFeatureSettings, cs.fontVariationSettings, cs.fontVariantLigatures, cs.fontVariantNumeric,
+  cs.fontVariantCaps, cs.fontVariantEastAsian, cs.fontVariantPosition, cs.fontKerning,
+  cs.letterSpacing, cs.wordSpacing, cs.textAlign, cs.textAlignLast, cs.textJustify, cs.textRendering,
+  cs.textTransform, cs.textAutospace, cs.direction, cs.unicodeBidi, cs.writingMode,
+  cs.textOrientation, cs.whiteSpace, cs.whiteSpaceCollapse, cs.textWrap, cs.tabSize, cs.hyphens,
+].join('|');
+
+// The lines of each text node as last read, reused while the node's text, its style, its map
+// and every rect of its line boxes are unchanged: a cluster's place within its line follows from
+// those. Reading a cluster's rect costs WebKit a measure of its whole run, about 0.3 µs per
+// character, while the node's own rects cost under 1 µs. A font load can change glyph advances,
+// so it drops every node's lines.
+let lineCache = new WeakMap();
+document.fonts.addEventListener('loadingdone', () => { lineCache = new WeakMap(); });
+const sameRects = (values, rects) => {
+  if (values.length !== rects.length * 4) return false;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (values[4 * i] !== r.x || values[4 * i + 1] !== r.y || values[4 * i + 2] !== r.width
+      || values[4 * i + 3] !== r.height) return false;
+  }
+  return true;
+};
+const textLines = (n, g, aligned, typeset, style) => {
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  const fragments = range.getClientRects();
+  const cached = lineCache.get(n);
+  if (cached && cached.data === n.data && cached.typeset === typeset && cached.style === style
+    && cached.g.every((v, i) => v === g[i]) && sameRects(cached.rects, fragments)) return cached.lines;
+  const height = aligned ? undefined : caretHeight(n, g);
+  const lines = typeset ? typesetLines(n, g, height, range, fragments) : clusterLines(n, g, height);
+  const rects = [];
+  for (const r of fragments) rects.push(r.x, r.y, r.width, r.height);
+  lineCache.set(n, { data: n.data, typeset, style, g: g.slice(), rects, lines });
   return lines;
 };
 
@@ -452,41 +523,14 @@ const extract = () => {
         italic: cs.fontStyle !== 'normal' };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable;
+      let typesettable, style;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
-        const height = aligned ? undefined : caretHeight(n, g);
         typesettable ??= typesetStyle(cs);
-        if (typesetText(n.data, typesettable)) {
-          for (const line of typesetLines(n, g, height)) {
-            items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset: true });
-          }
-          continue;
-        }
-        const range = document.createRange();
-        let line = null, i = 0;
-        for (const ch of clusters(n.data)) {
-          range.setStart(n, i);
-          range.setEnd(n, i + ch.length);
-          i += ch.length;
-          // White space that survives collapsing is kept as a space, so the rasterizer lays out
-          // the line with its advance; collapsed white space has no rect. A line never starts
-          // with white space, and white space does not widen it.
-          const space = /^\s+$/.test(ch);
-          if (space && !line) continue;
-          const rects = range.getClientRects();
-          if (!rects.length) continue;
-          const rc = invertRect(g, rects[rects.length - 1], height);
-          if (space) {
-            if (rc.w > 0.01 && Math.abs(rc.y - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.x });
-            continue;
-          }
-          if (!line || Math.abs(rc.y - line.y) > 0.5) {
-            line = { ...base, kind: 2, x: rc.x, y: rc.y, w: 0, h: rc.h, font, fill: cs.color, glyphs: [] };
-            items.push(line);
-          }
-          line.glyphs.push({ c: ch, x: rc.x });
-          line.w = rc.x + rc.w - line.x;
+        style ??= textStyleKey(cs);
+        const typeset = typesetText(n.data, typesettable);
+        for (const line of textLines(n, g, aligned, typeset, style)) {
+          items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }
       }
     }

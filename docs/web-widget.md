@@ -61,6 +61,11 @@ variants, `text-transform`, preserved white space, right-to-left text, vertical 
 and CJK where `text-autospace` is set) is still read a cluster at a time with each cluster's
 position.
 
+A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
+lines are kept from one capture to the next and reused while its text, the style properties that
+place text, its map and every rect of its line boxes are unchanged. Only the node's own rect
+list is read again. A font load drops every node's lines.
+
 Iframes, including sandboxed blob iframes, are resolved to their frames through JS handles
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's
 space and are clipped to the iframe's content box.
@@ -241,7 +246,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Group opacity is approximated by multiplying opacity into each item.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
-  pages with such text.
+  pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
