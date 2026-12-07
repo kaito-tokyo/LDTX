@@ -354,6 +354,31 @@ const hardTextShadows = cs => {
   return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
+// The solid underlines an element's text draws, from it and the inline ancestors that propagate
+// theirs to it, up to the nearest block, as [color, offset, thickness] in CSS pixels (H98). Their
+// geometry follows WebKit: an auto thickness is the decorating box's font size / 16 and an auto
+// offset max(1, ⌈font size / 32⌉). Other positions, styles and thicknesses send none.
+const underlines = el => {
+  const found = [];
+  for (let e = el; e; e = e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (cs.textDecorationLine.split(' ').includes('underline')) {
+      const size = px(cs.fontSize), thickness = cs.textDecorationThickness, offset = cs.textUnderlineOffset;
+      if (cs.textDecorationStyle !== 'solid' || cs.textUnderlinePosition !== 'auto') return [];
+      if (thickness !== 'auto' && !/px$/.test(thickness)) return [];
+      if (offset !== 'auto' && !/px$/.test(offset)) return [];
+      found.push([cs.textDecorationColor, offset === 'auto' ? Math.max(1, Math.ceil(size / 32)) : px(offset),
+        thickness === 'auto' ? size / 16 : px(thickness)]);
+    }
+    if (cs.display !== 'inline') break;
+  }
+  return found;
+};
+
+// Characters whose glyphs may reach below the baseline, where skipped ink would split an
+// underline: lines holding any are left without one (H98).
+const descending = /[^A-PR-Za-fhik-or-xz0-9\s.,'"!?:&%#*+=<>~-]/;
+
 // Whether an element's borders are all double, of one width and one color (H87).
 const doubleBorder = cs => {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
@@ -509,7 +534,7 @@ const clipRecord = r => {
 
 // Lines that overflow `limit` cut, as WebKit cuts them under text-overflow: ellipsis, to the
 // clusters that end before the ellipsis would, followed by it (H97).
-let ellipsisContext;
+let ellipsisContext, ascentContext;
 const ellipsized = (lines, cs, limit) => lines.map(line => {
   if (line.x + line.w <= limit + 0.01 || !line.glyphs.length) return line;
   ellipsisContext ??= new OffscreenCanvas(1, 1).getContext('2d');
@@ -1087,7 +1112,7 @@ const extract = () => {
         wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable, style, mapping, shadows;
+      let typesettable, style, mapping, shadows, decorations, ascent;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
         if (style === undefined) {
@@ -1095,6 +1120,14 @@ const extract = () => {
           mapping = caseMapping(cs, el);
           style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
           shadows = hardTextShadows(cs).reverse();
+          decorations = underlines(el).map(d => [...d, cs.textDecorationSkipInk !== 'none']);
+          if (decorations.length) {
+            ascentContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+            // The canvas rounds font metrics to whole pixels, so the ascent is read at 1000 times
+            // the size, where that rounding is below a LayoutUnit at the real one.
+            ascentContext.font = `${cs.fontStyle} ${cs.fontWeight} ${px(cs.fontSize) * 1000}px ${cs.fontFamily}`;
+            ascent = ascentContext.measureText('H').fontBoundingBoxAscent / 1000;
+          }
         }
         const typeset = typesetText(n.data, typesettable);
         // What capitalize continues depends on text outside the node, so it is part of the key.
@@ -1110,10 +1143,20 @@ const extract = () => {
         if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && cs.direction !== 'rtl') {
           lines = ellipsized(lines, cs, x + w - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight)));
         }
+        const drawn = aligned ? decorations.filter(([, , , skip]) => !skip
+          || !descending.test(n.data)) : [];
         for (const line of lines) {
           // Each line's shadows without blur, the last listed first, as copies under it (H86).
           for (const [color, dx, dy] of shadows) {
             list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset });
+          }
+          // Underlines under the text, as WebKit paints them: the box top plus the font's unrounded
+          // ascent and the offset, on the nearest device pixel, the thickness rounded up to one (H98).
+          for (const [color, offset, thickness] of drawn) {
+            const top = Math.round((line.y + ascent + offset) * devicePixelRatio) / devicePixelRatio;
+            const height = Math.ceil(thickness * devicePixelRatio) / devicePixelRatio;
+            list.push({ ...base, kind: 0, x: line.x, y: top, w: line.w, h: height, fill: color, radius: 0,
+              borderWidth: 0, border: color });
           }
           list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }

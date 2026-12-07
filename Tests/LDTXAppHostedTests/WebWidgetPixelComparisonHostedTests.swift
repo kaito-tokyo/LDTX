@@ -71,9 +71,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-background-clip-content": (19, 128),
     // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
     "css-gradient-stops": (1, 697),
-    // CSS the capture doesn't send: underlines, shadows, gradients and per-corner radii (H77).
-    "css-underline": (255, 729), "css-shadow": (118, 4490), "css-gradient": (255, 7200),
+    // CSS the capture doesn't send: blurred shadows, gradients and per-corner radii (H77).
+    "css-shadow": (118, 4490), "css-gradient": (255, 7200),
     "css-corners": (255, 245),
+    // One glyph of text inside a span, which differs with or without its underline (H98).
+    "css-underline-span": (204, 197),
   ]
 
   struct Row {
@@ -715,6 +717,15 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "clip-ellipsis",
         "width:110px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0)",
         "Ellipsis cuts this long line"
+      ),
+      (
+        "css-underline-large",
+        "font:400 30px system-ui;color:rgb(0,0,120);text-decoration:underline rgb(200,0,0)",
+        "Under 30"
+      ),
+      (
+        "css-underline-span", "font:400 18px system-ui;color:rgb(0,0,0)",
+        "Plain <span style='text-decoration:underline'>marked</span> text"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))

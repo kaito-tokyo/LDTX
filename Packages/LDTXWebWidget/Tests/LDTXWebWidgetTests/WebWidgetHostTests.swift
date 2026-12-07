@@ -690,6 +690,32 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(rect("rgb(4, 0, 0)") == [[10, 42, 40, 34]])
   }
 
+  @Test func underlinesAreSentAsBoxesUnderTheirText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:underline rgb(200,0,0)">Underlined 123</div>
+      <div>Plain <span style="text-decoration:underline rgb(0,0,200)">marked</span></div>
+      <div style="text-decoration:underline">jumpy</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let kinds = list.items.map(\.kind)
+    let underlines = list.items.enumerated().filter { $0.element.kind == 0 && $0.element.h < 3 }
+    // One under the block's text and one under the span's; a line whose glyphs may descend
+    // through its underline, where WebKit skips ink, gets none.
+    #expect(underlines.count == 2)
+    for (index, box) in underlines {
+      // Each is painted just before its line, below the baseline by the auto offset of 1px.
+      #expect(kinds[index + 1] == UInt8(LDTXWebWidgetItemKindText.rawValue))
+      let text = list.items[index + 1]
+      #expect(box.x == text.x && box.w == text.w)
+      #expect(box.y > text.y + 17 && box.y < text.y + text.h)
+    }
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(
