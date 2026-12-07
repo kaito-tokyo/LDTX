@@ -68,6 +68,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-double": (64, 36), "css-double-round": (1, 5), "css-outline-double": (63, 32),
     // A translucent rounded border with no background under it, along its outer edge (H90).
     "css-background-clip-content": (19, 128),
+    // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
+    "css-gradient-stops": (1, 697),
     // CSS the capture doesn't send: underlines, shadows, gradients and per-corner radii (H77).
     "css-underline": (255, 729), "css-shadow": (118, 4490), "css-gradient": (255, 7200),
     "css-corners": (255, 245),
@@ -681,6 +683,18 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       (
         "css-outline-double",
         "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);outline:6px double rgb(0,0,255)",
+        ""
+      ),
+      (
+        "css-gradient-stops",
+        "width:61px;height:30px;margin-top:13px;background:rgb(255,220,0) linear-gradient(90deg, "
+          + "rgb(220,20,60) 30%, rgb(0,0,255) 30%, rgb(0,0,255) 70%, rgba(0,160,0,0.5) 70%)",
+        ""
+      ),
+      (
+        "css-gradient-stops-vertical",
+        "width:60px;height:31px;margin-top:13px;background:linear-gradient(to bottom, "
+          + "rgb(220,20,60) 10px, rgb(0,0,255) 10px, rgb(0,0,255) 20.5px, rgb(0,160,0) 20.5px)",
         ""
       ),
     ] {

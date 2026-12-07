@@ -420,6 +420,59 @@ const dashedSides = (x, y, w, h, t, dotted) => {
   return rects;
 };
 
+// The constant segments of an element's background image as [x, y, w, h, color] rectangles, when
+// it is one linear gradient along an axis whose stops all have positions and whose colors change
+// only where two stops meet, over a square padding box with default sizing and no translucent
+// border it would repeat under; empty otherwise (H95).
+const hardGradient = (cs, x, y, w, h) => {
+  const image = cs.backgroundImage;
+  if (!image.startsWith('linear-gradient(') || !image.endsWith(')')) return [];
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return [];
+  if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
+    || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
+    || cs.backgroundOrigin !== 'padding-box') return [];
+  const sides = ['Left', 'Top', 'Right', 'Bottom'];
+  const widths = sides.map(s => (cs[`border${s}Style`] === 'none' ? 0 : px(cs[`border${s}Width`])));
+  if (widths.some((v, i) => v > 0 && !/^rgb\(/.test(cs[`border${sides[i]}Color`]))) return [];
+  const args = image.slice('linear-gradient('.length, -1).split(/,(?![^(]*\))/).map(a => a.trim());
+  const directions = { '90deg': 'right', 'to right': 'right', '270deg': 'left', 'to left': 'left',
+    '180deg': 'bottom', 'to bottom': 'bottom', '0deg': 'top', 'to top': 'top' };
+  let direction = 'bottom';
+  if (!/^(rgb|color\()/.test(args[0])) {
+    direction = directions[args.shift()];
+    if (!direction) return [];
+  }
+  const [px0, py0] = [x + widths[0], y + widths[1]];
+  const [pw, ph] = [w - widths[0] - widths[2], h - widths[1] - widths[3]];
+  const length = direction === 'right' || direction === 'left' ? pw : ph;
+  const stops = [];
+  for (const arg of args) {
+    const match = /^(rgba?\([^)]*\))\s+(-?[\d.]+)(px|%)$/.exec(arg);
+    if (!match) return [];
+    const at = match[3] === '%' ? (parseFloat(match[2]) / 100) * length : parseFloat(match[2]);
+    stops.push([match[1], Math.max(at, stops.length ? stops[stops.length - 1][1] : -Infinity)]);
+  }
+  if (stops.length < 2) return [];
+  const segments = [[stops[0][0], -Infinity, stops[0][1]]];
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const [[c0, p0], [c1, p1]] = [stops[i], stops[i + 1]];
+    if (p1 === p0) continue;
+    if (c0 !== c1) return [];
+    segments.push([c0, p0, p1]);
+  }
+  segments.push([stops[stops.length - 1][0], stops[stops.length - 1][1], Infinity]);
+  const rects = [];
+  for (const [color, from, to] of segments) {
+    const a = Math.max(0, from), b = Math.min(length, to);
+    if (b <= a || color === 'rgba(0, 0, 0, 0)') continue;
+    if (direction === 'right') rects.push([px0 + a, py0, b - a, ph, color]);
+    else if (direction === 'left') rects.push([px0 + length - b, py0, b - a, ph, color]);
+    else if (direction === 'bottom') rects.push([px0, py0 + a, pw, b - a, color]);
+    else rects.push([px0, py0 + length - b, pw, b - a, color]);
+  }
+  return rects;
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -898,6 +951,12 @@ const extract = () => {
         } else {
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
+        }
+        // A linear gradient whose colors change only at hard stops, along an axis: its constant
+        // segments as rectangles over the padding box (H95).
+        for (const [sx, sy, sw, sh, color] of hardGradient(cs, x, y, w, h)) {
+          record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0, borderWidth: 0,
+            border: color });
         }
         // Inset shadows without blur in a square padding box: the parts of it outside the box
         // moved by the offset and shrunk by the spread, the last listed painted first (H89).

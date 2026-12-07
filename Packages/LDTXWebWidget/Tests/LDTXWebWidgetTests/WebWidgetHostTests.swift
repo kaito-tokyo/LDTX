@@ -637,6 +637,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func hardStopGradientsAreSentAsRectangles() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;border:2px solid rgb(0,0,0);
+        background:linear-gradient(to left, rgb(1,0,0) 15px, rgb(2,0,0) 15px, rgb(2,0,0) 50%, rgb(3,0,0) 50%)"></div>
+      <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;
+        background:linear-gradient(90deg, rgb(4,0,0), rgb(5,0,0))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // From the right edge of the padding box (12, 22, 60, 30): 15px, then to the middle, then the rest.
+    let rects = list.items.filter { $0.kind == 0 && $0.borderWidth == 0 }.map {
+      [$0.x, $0.y, $0.w, $0.h]
+    }
+    #expect(rects.prefix(3) == [[57, 22, 15, 30], [42, 22, 15, 30], [12, 22, 30, 30]])
+    // A smooth gradient is not sent.
+    #expect(!list.items.contains { list.string($0.fill) == "rgb(4, 0, 0)" })
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

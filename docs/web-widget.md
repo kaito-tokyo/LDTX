@@ -159,7 +159,9 @@ and script errors private.
   that box, its radius shrunk by the inset, under the border on a transparent box. A square
   dashed or dotted border of one width and opaque color is sent as the background and the
   rectangles WebKit draws: a square at each end of each side, and dashes or square dots balanced
-  between them. Double, dashed and dotted outlines are sent the same way around the outline box. Each text shadow without blur is sent as
+  between them. Double, dashed and dotted outlines are sent the same way around the outline box.
+  A linear gradient along an axis whose colors change only at hard stops is sent as its constant
+  segments over the padding box. Each text shadow without blur is sent as
   a copy of the line in the shadow's color, moved by its offset, under the line. A double border
   is sent as two borders a third of its width each, the inner one inset by two thirds.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
