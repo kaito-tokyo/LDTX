@@ -68,9 +68,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-background-clip-content": (19, 128),
     // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
     "css-gradient-stops": (1, 697),
-    // CSS the capture doesn't send: blurred shadows, gradients and per-corner radii (H77).
+    // CSS the capture doesn't send: blurred shadows and gradients (H77).
     "css-shadow": (118, 4490), "css-gradient": (255, 7200),
-    "css-corners": (255, 245),
     // One glyph of text inside a span, which differs with or without its underline (H98).
     "css-underline-span": (204, 197),
     // Decorations under a scale or rotation, which the renderer snaps in their own coordinates

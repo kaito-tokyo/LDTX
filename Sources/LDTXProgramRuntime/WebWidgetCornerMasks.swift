@@ -144,7 +144,9 @@ final class WebWidgetCornerMasks {
     // A border thinner than half a target pixel is not modeled.
     if borderWidth > 0, border == 0 { return nil }
     guard identity else {
-      guard border == 0 || borderAlpha > 0 else { return nil }
+      // Corners of different radii under a transform keep the distance field.
+      guard border == 0 || borderAlpha > 0, item.radii.0 + item.radii.1 + item.radii.2 + item.radii.3 == 0
+      else { return nil }
       return aligned(
         item, left: left, top: top, width: width, height: height, radius: radius, border: border,
         layer: border > 0 && borderAlpha < 1 && fillAlpha > 0, scale: scale)
@@ -170,8 +172,23 @@ final class WebWidgetCornerMasks {
       else { return nil }
       return Request(fill: fill, ring: ring, inset: Int32(inset), layer: layer)
     }
-    guard let fill = key(radius: radius, width: width, height: height, scale: scale) else {
+    guard var fill = key(radius: radius, width: width, height: height, scale: scale) else {
       return nil
+    }
+    // Corners of different radii, each kept in layout units and shrunk by one factor where they
+    // overlap, filled with WebKit's Bézier corners (H112).
+    let radii = SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3)
+    if radii.max() > 0, box {
+      let css = (radii * 64).rounded(.down) / 64
+      var factor: Float = 1
+      for (a, b, side) in [
+        (css.x, css.y, item.w), (css.w, css.z, item.w), (css.x, css.w, item.h),
+        (css.y, css.z, item.h),
+      ] where a + b > 0 {
+        factor = min(factor, side / (a + b))
+      }
+      fill.corners = css * factor * stretch.x
+      fill.radius = SIMD2(repeating: fill.corners.max())
     }
     return Request(fill: fill, ring: nil, inset: 0)
   }
@@ -313,6 +330,45 @@ final class WebWidgetCornerMasks {
     return slot
   }
 
+  /// A rectangle with a radius per corner (top left, top right, bottom right, bottom left), with
+  /// WebKit's Bézier corners: control points 0.447715 of the radius from each corner's ends.
+  static func roundedRect(_ rect: CGRect, radii: SIMD4<Float>) -> CGPath {
+    let k: CGFloat = 0.447715
+    let (tl, tr, br, bl) = (CGFloat(radii.x), CGFloat(radii.y), CGFloat(radii.z), CGFloat(radii.w))
+    let path = CGMutablePath()
+    path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+    path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+    if tr > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.maxX, y: rect.minY + tr),
+        control1: CGPoint(x: rect.maxX - tr * k, y: rect.minY),
+        control2: CGPoint(x: rect.maxX, y: rect.minY + tr * k))
+    }
+    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+    if br > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.maxX - br, y: rect.maxY),
+        control1: CGPoint(x: rect.maxX, y: rect.maxY - br * k),
+        control2: CGPoint(x: rect.maxX - br * k, y: rect.maxY))
+    }
+    path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+    if bl > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.minX, y: rect.maxY - bl),
+        control1: CGPoint(x: rect.minX + bl * k, y: rect.maxY),
+        control2: CGPoint(x: rect.minX, y: rect.maxY - bl * k))
+    }
+    path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+    if tl > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.minX + tl, y: rect.minY),
+        control1: CGPoint(x: rect.minX, y: rect.minY + tl * k),
+        control2: CGPoint(x: rect.minX + tl * k, y: rect.minY))
+    }
+    path.closeSubpath()
+    return path
+  }
+
   /// The coverage of the key's rounded rectangle, or of its border ring as the even-odd fill of
   /// the outer and inner rounded rectangles, filled by Core Graphics in a top-down context scaled
   /// to target pixels as WebKit fills them, one byte per pixel from the top row.
@@ -340,49 +396,12 @@ final class WebWidgetCornerMasks {
         context.addPath(
           CGPath(roundedRect: rect, cornerWidth: width, cornerHeight: height, transform: nil))
       }
-      // A rounded rectangle with a radius per corner, drawn with WebKit's Bézier corners.
-      func addCorners(_ rect: CGRect, _ radii: SIMD4<Float>) {
-        let k: CGFloat = 0.447715
-        let (tl, tr, br, bl) = (CGFloat(radii.x), CGFloat(radii.y), CGFloat(radii.z), CGFloat(radii.w))
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
-        if tr > 0 {
-          path.addCurve(
-            to: CGPoint(x: rect.maxX, y: rect.minY + tr),
-            control1: CGPoint(x: rect.maxX - tr * k, y: rect.minY),
-            control2: CGPoint(x: rect.maxX, y: rect.minY + tr * k))
-        }
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
-        if br > 0 {
-          path.addCurve(
-            to: CGPoint(x: rect.maxX - br, y: rect.maxY),
-            control1: CGPoint(x: rect.maxX, y: rect.maxY - br * k),
-            control2: CGPoint(x: rect.maxX - br * k, y: rect.maxY))
-        }
-        path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
-        if bl > 0 {
-          path.addCurve(
-            to: CGPoint(x: rect.minX, y: rect.maxY - bl),
-            control1: CGPoint(x: rect.minX + bl * k, y: rect.maxY),
-            control2: CGPoint(x: rect.minX, y: rect.maxY - bl * k))
-        }
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
-        if tl > 0 {
-          path.addCurve(
-            to: CGPoint(x: rect.minX + tl, y: rect.minY),
-            control1: CGPoint(x: rect.minX, y: rect.minY + tl * k),
-            control2: CGPoint(x: rect.minX + tl * k, y: rect.minY))
-        }
-        path.closeSubpath()
-        context.addPath(path)
-      }
       let drawn = key.size == .zero ? SIMD2(Float(width), Float(height)) : key.size
       let shrink = CGFloat(key.shrink) / scale
       let rect = CGRect(x: 0, y: 0, width: CGFloat(drawn.x) / sx, height: CGFloat(drawn.y) / sy)
         .insetBy(dx: shrink, dy: shrink)
       if key.corners != .zero {
-        addCorners(rect, key.corners / Float(sx))
+        context.addPath(Self.roundedRect(rect, radii: key.corners / Float(sx)))
       } else {
         addRoundedRect(rect, radius: key.radius)
       }

@@ -1254,7 +1254,13 @@ const extract = () => {
           record.background.push({ ...base, kind: 0, fill: 'rgba(0, 0, 0, 0)', radius,
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         } else {
-          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
+          // A borderless box's corners of different radii travel each, with the largest as the
+          // box's radius (H112). A bordered one keeps its top left radius.
+          const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
+          const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
+          const differ = borderless && corners.some(v => v !== corners[0]);
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor,
+            radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         }
         // A linear gradient whose colors change only at hard stops, along an axis: its constant
@@ -1575,7 +1581,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 7, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 8, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1594,7 +1600,7 @@ const encode = list => {
   };
   let glyphCount = 0, capacity = 24 + list.frames.length * 45;
   for (const it of list.items) {
-    capacity += 128;
+    capacity += 144;
     if (it.glyphs) { glyphCount += it.glyphs.length; capacity += it.glyphs.length * 5; }
   }
   const buffer = new ArrayBuffer(capacity + (capacity & 1)), view = new DataView(buffer);
@@ -1611,9 +1617,11 @@ const encode = list => {
     u8(it.kind);
     box(it);
     // An overflow clip in canvas pixels (H108).
-    u8(it.clip ? (it.clipRadii ? 3 : 1) : 0);
+    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
+    // An item's own corners of different radii (H112).
+    if (it.radii) for (const v of it.radii) f32(v);
     if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);

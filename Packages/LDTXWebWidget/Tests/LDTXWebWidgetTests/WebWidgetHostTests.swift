@@ -825,6 +825,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes(list, fill: "rgb(0, 160, 0)").first?.hasClip == 0)
   }
 
+  @Test func cornersOfDifferentRadiiAreSentEach() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:30px;background:rgb(0,0,255);border-radius:0 12px 4px 8px"></div>
+      <div style="width:60px;height:30px;background:rgb(0,160,0);border-radius:6px"></div>
+      <div style="width:60px;height:30px;background:rgb(255,0,0);border:2px solid rgb(0,0,0);
+      border-radius:3px 9px"></div></body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let blue = try #require(boxes(list, fill: "rgb(0, 0, 255)").first)
+    let green = try #require(boxes(list, fill: "rgb(0, 160, 0)").first)
+    let red = try #require(boxes(list, fill: "rgb(255, 0, 0)").first)
+    // The largest radius is the box's; equal corners, and a bordered box's, send none.
+    #expect(blue.radius == 12 && [blue.radii.0, blue.radii.1, blue.radii.2, blue.radii.3] == [0, 12, 4, 8])
+    #expect(green.radius == 6 && green.radii.0 == 0 && green.radii.1 == 0)
+    #expect(red.radius == 3 && red.radii.1 == 0)
+  }
+
   @Test func roundedClipsCarryTheirPaddingBoxRadii() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

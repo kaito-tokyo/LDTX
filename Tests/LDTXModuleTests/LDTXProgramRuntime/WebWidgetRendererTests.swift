@@ -1403,31 +1403,8 @@ struct WebWidgetRendererIntegrationTestSuite {
             roundedRect: rect, cornerWidth: CGFloat(radii.0), cornerHeight: CGFloat(radii.0),
             transform: nil))
       } else {
-        // WebKit's Bézier corners.
-        let k: CGFloat = 0.447715
-        let (tl, tr, br, bl) = (
-          CGFloat(radii.0), CGFloat(radii.1), CGFloat(radii.2), CGFloat(radii.3)
-        )
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
-        path.addCurve(
-          to: CGPoint(x: rect.maxX, y: rect.minY + tr),
-          control1: CGPoint(x: rect.maxX - tr * k, y: rect.minY),
-          control2: CGPoint(x: rect.maxX, y: rect.minY + tr * k))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
-        path.addCurve(
-          to: CGPoint(x: rect.maxX - br, y: rect.maxY),
-          control1: CGPoint(x: rect.maxX, y: rect.maxY - br * k),
-          control2: CGPoint(x: rect.maxX - br * k, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
-        path.addCurve(
-          to: CGPoint(x: rect.minX + tl, y: rect.minY),
-          control1: CGPoint(x: rect.minX, y: rect.minY + tl * k),
-          control2: CGPoint(x: rect.minX + tl * k, y: rect.minY))
-        path.closeSubpath()
-        context.addPath(path)
+        context.addPath(
+          WebWidgetCornerMasks.roundedRect(rect, radii: SIMD4(radii.0, radii.1, radii.2, radii.3)))
       }
       context.clip()
       context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
@@ -1440,6 +1417,41 @@ struct WebWidgetRendererIntegrationTestSuite {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
     // The clip's coverage multiplies the fill's, as Core Graphics clips a fill (H111).
+    #expect(largest == 0)
+  }
+
+  @Test("LUB-1072: Web Widget fills corners of different radii as Core Graphics does")
+  func cornersOfDifferentRadiiMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // WebKit fills a box whose corners differ with its own Bézier corners (H112).
+    var box = Self.box(4, 4, 60, 30, fill: Self.blue, radius: 12)
+    box.radii = (0, 12, 4, 8)
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 40, fill: Self.white), box], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 144
+    let height = 80
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 72, height: 40))
+    context.addPath(
+      WebWidgetCornerMasks.roundedRect(
+        CGRect(x: 4, y: 4, width: 60, height: 30), radii: SIMD4(0, 12, 4, 8)))
+    context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+    context.fillPath()
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
     #expect(largest == 0)
   }
 

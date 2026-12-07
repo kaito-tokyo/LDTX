@@ -26,15 +26,17 @@ private struct WireWriter {
     f32(opacity)
   }
 
-  /// An item's geometry followed by its flags and, when given, its clip and the clip's radii.
+  /// An item's geometry followed by its flags and, when given, its clip, the clip's radii and
+  /// its own corner radii.
   mutating func itemGeometry(
     m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, clip: [Float]? = nil,
-    radii: [Float]? = nil
+    radii: [Float]? = nil, corners: [Float]? = nil
   ) {
     geometry(m: m, x: x, y: y, w: w, h: h)
-    u8(clip == nil ? 0 : radii == nil ? 1 : 3)
+    u8((clip == nil ? 0 : radii == nil ? 1 : 3) | (corners == nil ? 0 : 4))
     for v in clip ?? [] { f32(v) }
     for v in radii ?? [] { f32(v) }
+    for v in corners ?? [] { f32(v) }
   }
 
   mutating func header(
@@ -212,7 +214,8 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     // Unknown flags and a clip of negative size.
     // Radii without a clip, unknown flags, a clip of negative size and a negative radius.
     for (flags, clip) in [
-      (UInt8(2), [Float]()), (4, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+      (UInt8(2), [Float]()), (8, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+      (4, [0, -1, 0, 0]),
     ] {
       var bad = WireWriter()
       bad.header(items: 1, glyphs: 0, frames: 0)
@@ -235,7 +238,12 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     w.itemGeometry(x: 0, y: 0, w: 60, h: 40, clip: [8, 4.5, 40, 24], radii: [6, 0, 2.5, 0])
     w.u32(0)
     w.f32(0)
-    w.box(x: 3, y: 4, fill: 1)
+    w.u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
+    w.itemGeometry(x: 3, y: 4, w: 10, h: 20, corners: [0, 12, 4, 8])
+    w.u32(1)
+    w.f32(12)
+    w.f32(0)
+    w.u32(LDTX_WEB_WIDGET_NO_STRING)
     let capture = try decode(w, ["https://widget.invalid/a.png", "red"])
     let image = capture.list.items[0]
     let box = capture.list.items[1]
@@ -245,6 +253,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(
       [image.clipRadii.0, image.clipRadii.1, image.clipRadii.2, image.clipRadii.3] == [6, 0, 2.5, 0])
     #expect(box.hasClip == 0)
+    #expect([box.radii.0, box.radii.1, box.radii.2, box.radii.3] == [0, 12, 4, 8])
   }
 
   @Test func decodesGroups() throws {
