@@ -4303,6 +4303,49 @@ from 220 levels.
 **Concern for the next iteration.** Phases within a layer: floats, and text under the
 backgrounds of later blocks.
 
+### H82: paint phases within a layer
+
+**Hypothesis.** H81 paints each element in a layer whole, its background, then its text, then
+its children. WebKit paints a layer's contents in phases: the backgrounds of all its blocks,
+then floats, then inline content. Following the phases fixes text under a later block's
+background and floats over the blocks around them.
+
+**Measurement.** Two rows were added at the end of the list: a block whose background reaches
+up over the text of the block before it, and a float followed by a block in flow under it. As
+largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| text over a later block's background | 160, 654 | 0, 0 |
+| float over the following block | 220, 1440 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Phases.** CSS 2.1 appendix E and WebKit paint a layer's contents as block backgrounds in tree
+  order, floats, inline content, then outlines. Inline content covers text, replaced elements,
+  the backgrounds of inline boxes, and inline blocks.
+- **Whole.** Floats and inline blocks are painted as if each were a stacking context, without
+  taking its positioned descendants. The capture paints each of them whole, in its own phases,
+  at its place in the layer's float or inline phase.
+- **Order within inline content.** The capture sends an element's own text before its
+  children's, where WebKit follows the line boxes. They can differ only where an element's text
+  and an inline child's overlap.
+
+**Change.**
+
+- The capture paints a layer's contents in phases, with floats and inline blocks painted whole.
+- The yardstick gains the two rows, which match WebKit exactly.
+- A capture test checks the order of block backgrounds, a float, text, an inline box and an
+  inline block holding a float.
+
+**Result.** Confirmed. Text and floats overlapping blocks match WebKit exactly, down from 160
+and 220 levels.
+
+**Concern for the next iteration.** Stacking contexts the capture doesn't recognize:
+`isolation`, filters, and z-indices on flex and grid items.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
