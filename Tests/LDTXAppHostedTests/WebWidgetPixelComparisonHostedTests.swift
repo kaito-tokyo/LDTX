@@ -59,6 +59,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Text under a scale or rotation, rasterized under its transform (H71, H72, H73).
     "xf-text-scale": (12, 16), "xf-text-rotate": (4, 1410),
     "xf-text-skew": (3, 870), "xf-text-rotate-opacity": (3, 1259),
+    // Color glyphs under a rotation, whose bitmaps Core Graphics resamples differently (H75).
+    "xf-emoji-rotate": (37, 808),
+    // Overflow clips, which the capture doesn't send: the child is drawn unclipped (H75).
+    "xf-clip-rotate": (235, 3919), "clip-plain": (235, 3440),
   ]
 
   struct Row {
@@ -460,6 +464,27 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           name: name, style: "font: 400 18px system-ui;color:rgb(0,0,0);\(style)",
           background: (255, 255, 255), text: text))
     }
+    // Color glyphs and a clipped child under a rotation, and a clipped child without one (H75).
+    rows.append(
+      Row(
+        name: "xf-emoji-rotate",
+        style: "font: 400 18px system-ui;color:rgb(0,0,0);transform:rotate(3deg)",
+        background: (255, 255, 255), text: "Go 😀🎉 123"))
+    rows.append(
+      Row(
+        name: "xf-clip-rotate",
+        style: "width:60px;height:30px;margin-top:13px;overflow:hidden;transform:rotate(10deg)",
+        background: (255, 255, 255),
+        text:
+          "<div style='width:90px;height:20px;margin:-5px 0 0 -10px;"
+          + "background:rgb(220,20,60)'></div>"))
+    rows.append(
+      Row(
+        name: "clip-plain", style: "width:60px;height:30px;margin-top:13px;overflow:hidden",
+        background: (255, 255, 255),
+        text:
+          "<div style='width:90px;height:20px;margin:-5px 0 0 -10px;"
+          + "background:rgb(220,20,60)'></div>"))
     return rows
   }
 
