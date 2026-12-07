@@ -3498,6 +3498,40 @@ The image edge rule, which differs between edges, is left open.
 **Concern for the next iteration.** The image edge rule; square borders under transforms;
 rotations.
 
+### H61: rotated boxes by their exact area
+
+**First, the image edge rule.** H60 left Core Graphics' image edges open. Along one axis, the
+bottom edge fits `ceil(f × 255)` where the left fits `floor(f × 255)`. Nine products of the
+two, with and without rounding edges to 1/256, missed between 1129 and 3504 of 5596 cases. The
+rule stays open at a level, and the loop moved to a larger gap.
+
+**Hypothesis.** Core Graphics covers a pixel of a rotated rectangle by about the exact area of
+the pixel inside it. The distance field, 34 levels from WebKit on a rotated box, doesn't.
+
+**Formal check.** Offline, Core Graphics filled a 40.5 × 19.2 rectangle rotated by 10 degrees
+at a fractional center, and the exact area of each pixel inside it was computed by clipping
+the pixel against the rectangle's edges. Of 138 partly covered pixels, `min(floor(area × 256),
+255)` matched 114 and was a level off at the rest. `floor(area × 255)` was off at 72, 4 of them
+by more than a level. Rounding the corners to 1/256 first didn't help.
+
+**Measurement.** The rotated box row went from 34 levels at 411 pixels to 2 at 188. The rotated
+rounded box keeps the distance field.
+
+**Change.**
+
+- The vertex shader passes the corners of the snapped local box under a rotation or skew.
+- The box fragment covers a borderless square-cornered box there by its exact area, clipping
+  the pixel against the box's four edges, as `floor(area × 256)`, and composites it in 8-bit
+  steps.
+- The yardstick's rotated box baseline tightens to 2 levels at 188 pixels.
+- A module test fills a box rotated by 10 degrees at a fractional offset and expects Core
+  Graphics' fill within two levels, and fails with the distance field.
+
+**Result.** Partly confirmed. Rotated boxes are within two levels of WebKit, down from 34.
+
+**Concern for the next iteration.** Rotated rounded boxes and borders, square borders under
+transforms, and the image edge rule.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
