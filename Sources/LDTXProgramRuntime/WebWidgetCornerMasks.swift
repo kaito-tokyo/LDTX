@@ -5,6 +5,7 @@
 import CoreGraphics
 import LDTXWebWidgetWire
 import Metal
+import simd
 
 /// Rounded-rectangle coverage rasterized by Core Graphics, which WebKit fills rounded boxes,
 /// their borders and rounded images with (H49, H50).
@@ -20,14 +21,14 @@ final class WebWidgetCornerMasks {
   static let maximumSide = 256
 
   struct Key: Hashable {
-    /// The radius in target pixels, in 1/64 steps.
-    var radius: Int32
+    /// The horizontal and vertical radii in target pixels.
+    var radius: SIMD2<Float>
     var width: Int32
     var height: Int32
-    /// For a border ring, its width in target pixels and the inner radius in 1/64 steps; 0 for
-    /// a filled rounded rectangle.
+    /// For a border ring, its width in target pixels and the inner radii; 0 for a filled rounded
+    /// rectangle.
     var border: Int32 = 0
-    var innerRadius: Int32 = 0
+    var innerRadius: SIMD2<Float> = .zero
     /// The target pixels per canvas pixel, whose transform Core Graphics fills the path under.
     var scale: Float
   }
@@ -66,6 +67,8 @@ final class WebWidgetCornerMasks {
   /// nil for any other item, which keeps the distance field. A border must be opaque: WebKit
   /// draws a translucent one otherwise. Under an opaque border, WebKit shrinks the background by
   /// a target pixel so that its edge doesn't bleed through.
+  ///
+  /// WebKit scales a box's radii on each axis by how much snapping resized the box (H52).
   static func request(
     of item: LDTXWebWidgetItem, borderAlpha: Float, scale: Float
   ) -> Request? {
@@ -81,7 +84,9 @@ final class WebWidgetCornerMasks {
     guard width >= 1, height >= 1 else { return nil }
     // WebKit keeps a radius in layout units of 1/64 CSS pixel, and shrinks one that doesn't fit.
     let css = min((item.radius * 64).rounded(.down) / 64, item.w / 2, item.h / 2)
-    let radius = min(css * scale, width / 2, height / 2)
+    // Target pixels per CSS pixel of the box on each axis, once snapped.
+    let stretch = SIMD2(width / item.w, height / item.h)
+    let radius = css * stretch
     let borderWidth = box ? max(item.borderWidth, 0) : 0
     let border = (borderWidth * scale).rounded()
     // A border thinner than half a target pixel is not modeled.
@@ -90,12 +95,11 @@ final class WebWidgetCornerMasks {
       guard borderAlpha == 1,
         let fill = key(radius: radius, width: width - 2, height: height - 2, scale: scale)
       else { return nil }
-      let inner = max(css - borderWidth, 0) * scale
+      let inner = max(css - borderWidth, 0) * stretch
       let innerWidth = width - 2 * border
       let innerHeight = height - 2 * border
       let innerRadius =
-        innerWidth > 0 && innerHeight > 0
-        ? min(inner, innerWidth / 2, innerHeight / 2) : 0
+        innerWidth > 0 && innerHeight > 0 ? fit(inner, innerWidth, innerHeight) : .zero
       guard
         let ring = key(
           radius: radius, width: width, height: height, border: border,
@@ -112,19 +116,27 @@ final class WebWidgetCornerMasks {
   /// The mask of a box `width` × `height` target pixels: as large as the box, or past its corners
   /// and the border's inner corners by a pixel on each side.
   private static func key(
-    radius: Float, width: Float, height: Float, border: Float = 0, innerRadius: Float = 0,
-    scale: Float
+    radius: SIMD2<Float>, width: Float, height: Float, border: Float = 0,
+    innerRadius: SIMD2<Float> = .zero, scale: Float
   ) -> Key? {
     guard width >= 1, height >= 1 else { return nil }
-    let radius = min(radius, width / 2, height / 2)
-    let steps = (radius * 64).rounded()
-    guard steps >= 1 else { return nil }
-    let side = 2 * max((steps / 64).rounded(.up), border) + 2
+    let radius = fit(radius, width, height)
+    guard radius.min() >= 1.0 / 64 else { return nil }
+    let side = 2 * simd_max(radius.rounded(.up), SIMD2(repeating: border)) + 2
     let key = Key(
-      radius: Int32(steps), width: Int32(min(width, side)), height: Int32(min(height, side)),
-      border: Int32(border), innerRadius: Int32((innerRadius * 64).rounded()), scale: scale)
+      radius: radius, width: Int32(min(width, side.x)), height: Int32(min(height, side.y)),
+      border: Int32(border), innerRadius: innerRadius, scale: scale)
     guard key.width <= Self.maximumSide, key.height <= Self.maximumSide else { return nil }
     return key
+  }
+
+  /// `radius` shrunk by one factor until it fits a box `width` × `height`, as CSS and WebKit
+  /// shrink radii that overlap.
+  private static func fit(_ radius: SIMD2<Float>, _ width: Float, _ height: Float) -> SIMD2<Float> {
+    var factor: Float = 1
+    if radius.x > 0 { factor = min(factor, width / 2 / radius.x) }
+    if radius.y > 0 { factor = min(factor, height / 2 / radius.y) }
+    return radius * factor
   }
 
   /// The atlas slots of each request's masks, all in `texture`; zero for a request that is nil or
@@ -202,17 +214,18 @@ final class WebWidgetCornerMasks {
       let scale = CGFloat(key.scale)
       context.translateBy(x: 0, y: CGFloat(height))
       context.scaleBy(x: scale, y: -scale)
-      func addRoundedRect(_ rect: CGRect, radius: CGFloat) {
-        let corner = min(max(radius, 0), rect.width / 2, rect.height / 2)
+      // Radii already fit their rectangle; the clamp only guards Core Graphics' precondition.
+      func addRoundedRect(_ rect: CGRect, radius: SIMD2<Float>) {
+        let width = min(max(CGFloat(radius.x) / scale, 0), rect.width / 2)
+        let height = min(max(CGFloat(radius.y) / scale, 0), rect.height / 2)
         context.addPath(
-          CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))
+          CGPath(roundedRect: rect, cornerWidth: width, cornerHeight: height, transform: nil))
       }
       let rect = CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
-      addRoundedRect(rect, radius: CGFloat(key.radius) / 64 / scale)
+      addRoundedRect(rect, radius: key.radius)
       let inset = CGFloat(key.border) / scale
       if key.border > 0, rect.width > 2 * inset, rect.height > 2 * inset {
-        addRoundedRect(
-          rect.insetBy(dx: inset, dy: inset), radius: CGFloat(key.innerRadius) / 64 / scale)
+        addRoundedRect(rect.insetBy(dx: inset, dy: inset), radius: key.innerRadius)
       }
       context.setFillColor(CGColor(gray: 0, alpha: 1))
       context.fillPath(using: .evenOdd)

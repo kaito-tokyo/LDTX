@@ -37,9 +37,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
-    // Rounded corners of a box or image at fractional positions, which WebKit fills slightly
-    // differently from its snapped rectangle (H49, H50).
-    "round-frac": (10, 113), "round-img-frac": (11, 156),
     // A translucent rounded border, which WebKit draws another way (H50).
     "round-border-translucent": (55, 1560),
   ]

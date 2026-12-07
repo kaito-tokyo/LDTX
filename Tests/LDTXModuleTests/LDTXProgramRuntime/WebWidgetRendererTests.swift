@@ -961,11 +961,16 @@ struct WebWidgetRendererIntegrationTestSuite {
         let rect = CGRect(
           x: left, y: top, width: (CGFloat(x + w) * 2).rounded() / 2 - left,
           height: (CGFloat(y + h) * 2).rounded() / 2 - top)
-        let corner = min(CGFloat(radius), rect.width / 2, rect.height / 2)
+        // WebKit scales the radii by how much snapping resized the box (H52).
+        let corner = min(CGFloat(radius), CGFloat(w) / 2, CGFloat(h) / 2)
         context.addPath(
-          CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))
+          CGPath(
+            roundedRect: rect, cornerWidth: corner * rect.width / CGFloat(w),
+            cornerHeight: corner * rect.height / CGFloat(h), transform: nil))
+        // Each box is its own fill, as in WebKit; one path of all of them can rasterize a
+        // level differently.
+        context.fillPath()
       }
-      context.fillPath()
     }
     var mismatches = 0
     for index in 0..<width * height where canvas[index * 4 + 3] != expected[index] {
@@ -1008,9 +1013,14 @@ struct WebWidgetRendererIntegrationTestSuite {
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     context.translateBy(x: 0, y: CGFloat(height))
     context.scaleBy(x: 2, y: -2)
-    func roundedRect(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
-      let corner = min(max(radius, 0), rect.width / 2, rect.height / 2)
-      return CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+    // Radii that don't fit shrink by one factor, as in CSS.
+    func roundedRect(_ rect: CGRect, _ radii: CGSize) -> CGPath {
+      var factor: CGFloat = 1
+      if radii.width > 0 { factor = min(factor, rect.width / 2 / radii.width) }
+      if radii.height > 0 { factor = min(factor, rect.height / 2 / radii.height) }
+      return CGPath(
+        roundedRect: rect, cornerWidth: max(radii.width * factor, 0),
+        cornerHeight: max(radii.height * factor, 0), transform: nil)
     }
     for (x, y, w, h, radius, border, fill) in boxes {
       let left = (CGFloat(x) * 2).rounded() / 2
@@ -1018,14 +1028,21 @@ struct WebWidgetRendererIntegrationTestSuite {
       let rect = CGRect(
         x: left, y: top, width: (CGFloat(x + w) * 2).rounded() / 2 - left,
         height: (CGFloat(y + h) * 2).rounded() / 2 - top)
+      // WebKit scales the radii by how much snapping resized the box (H52).
+      func stretch(_ radius: Float) -> CGSize {
+        CGSize(
+          width: CGFloat(radius) * rect.width / CGFloat(w),
+          height: CGFloat(radius) * rect.height / CGFloat(h))
+      }
       if fill == 7 {
         context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
-        context.addPath(roundedRect(rect.insetBy(dx: 0.5, dy: 0.5), CGFloat(radius)))
+        context.addPath(roundedRect(rect.insetBy(dx: 0.5, dy: 0.5), stretch(radius)))
         context.fillPath()
       }
       let inset = (CGFloat(border) * 2).rounded() / 2
-      context.addPath(roundedRect(rect, CGFloat(radius)))
-      context.addPath(roundedRect(rect.insetBy(dx: inset, dy: inset), CGFloat(radius - border)))
+      context.addPath(roundedRect(rect, stretch(radius)))
+      context.addPath(
+        roundedRect(rect.insetBy(dx: inset, dy: inset), stretch(max(radius - border, 0))))
       context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
       context.fillPath(using: .evenOdd)
     }

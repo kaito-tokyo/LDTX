@@ -153,7 +153,8 @@ and script errors private.
   or image without a transform has hard edges, its box and border edges rounded to whole target
   pixels as WebKit snaps them. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
-  its radius at most two radii and two pixels wide, whose corners and middle row and column
+  its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
+  two pixels wide, whose corners and middle row and column
   stretch over the box, packed into a 1024² R8 atlas that is replaced when full. An opaque border
   is the even-odd fill of the outer and inner rounded rectangles, and the background under it is
   shrunk by a target pixel, as WebKit avoids bleeding; a translucent border keeps the distance
