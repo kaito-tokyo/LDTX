@@ -96,8 +96,12 @@ final class WebWidgetTextRasterizer {
   /// The largest raster scale: a line is never drawn above 8 target pixels per CSS pixel.
   static let maximumScaleExponent = 3
   static let minimumScaleExponent = -2
-  /// The longest side of a line texture.
-  static let maximumDimension = 4_096
+  /// The longest side of a line texture: the largest Apple GPUs support, so a long line of text
+  /// stays at its raster scale (H45).
+  static let maximumDimension = 16_384
+  /// The most pixels a line texture covers, which bounds each slice's memory as a 4096-pixel
+  /// square did.
+  static let maximumArea = 4_096 * 4_096
 
   private let device: MTLDevice
   private let byteLimit: Int
@@ -809,7 +813,9 @@ final class WebWidgetTextRasterizer {
     shift -= Float(left) / scale
     rect.x += Float(left) / scale
     rect.z = Float(width) / scale
-    guard width <= Self.maximumDimension, height <= Self.maximumDimension else {
+    guard width <= Self.maximumDimension, height <= Self.maximumDimension,
+      width * height <= Self.maximumArea
+    else {
       tooWide = true
       return nil
     }

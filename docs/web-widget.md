@@ -152,9 +152,9 @@ and script errors private.
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. A texture
-  spans only the columns its glyphs' ink can reach, so text in a box wider than a 4096-pixel
-  texture is drawn; text itself too wide for one is drawn at the highest lower raster scale it
-  fits, sampled up. Each texture is cropped to its drawn pixels and a blank pixel around them: an 8-bit
+  spans only the columns its glyphs' ink can reach, up to 16384 pixels wide and 4096² pixels in
+  all, so text in a wide box is drawn; text itself too large for one is drawn at the highest
+  lower raster scale it fits, sampled up. Each texture is cropped to its drawn pixels and a blank pixel around them: an 8-bit
   coverage texture array, whose slice k holds at each pixel the k-th glyph drawn over it, and a
   premultiplied RGBA texture for color glyphs such as emoji. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
