@@ -4544,6 +4544,49 @@ from 255 levels in about 1,700 pixels.
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
 
+### H88: shadows around boxes that don't cover them
+
+**Hypothesis.** H79 sends a shadow without blur only under an element that covers it, because
+WebKit paints no shadow under the border box. Around a square box, the shadow's visible part is
+its box minus the border box, at most four rectangles, which the capture can send as filled
+boxes.
+
+**Measurement.** A row was added at the end of the list: a translucent square box with an opaque
+shadow with a spread and a translucent one. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| shadows around a translucent box | 235, 2812 | 1, 816 |
+| with translucent square boxes in 8-bit steps | 1, 816 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Parts.** The bands above and below the border box span the shadow box's width, and those to
+  its left and right span the height between them, so the parts don't overlap and a translucent
+  shadow is painted once everywhere.
+- **Rounded corners.** The part of a rounded shadow outside a rounded box has curved inner edges,
+  which filled boxes can't draw, so a rounded box that doesn't cover its shadow sends none.
+- **Rounding.** The remaining level was the translucent shadow's half alpha. A square box without
+  a transform was blended in floats, which leaves 127.5 to round up, while Core Graphics rounds
+  alpha 0.5 to 128 and fills in 8-bit steps. A translucent one now takes the 8-bit path that
+  rounded and transformed boxes use, and the row matches exactly.
+
+**Change.**
+
+- The capture sends shadows around a square box that doesn't cover them as the parts outside it.
+- The renderer composites translucent square boxes without a transform in 8-bit steps.
+- The yardstick gains the row, which matches WebKit exactly.
+- A capture test checks the parts and that a rounded box sends none, and a module test checks
+  translucent square boxes against Core Graphics exactly.
+
+**Result.** Confirmed. Shadows around a translucent box match WebKit exactly, down from 235
+levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
