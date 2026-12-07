@@ -727,6 +727,20 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "css-underline-span", "font:400 18px system-ui;color:rgb(0,0,0)",
         "Plain <span style='text-decoration:underline'>marked</span> text"
       ),
+      (
+        "css-overline", "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:overline",
+        "Overlined 123"
+      ),
+      (
+        "css-line-through",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:line-through rgb(200,0,0)",
+        "Struck through 123"
+      ),
+      (
+        "css-decorations-thick",
+        "font:400 24px system-ui;color:rgb(0,0,120);text-decoration:underline overline line-through 3px",
+        "All three 24"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

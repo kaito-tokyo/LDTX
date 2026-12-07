@@ -354,21 +354,33 @@ const hardTextShadows = cs => {
   return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
-// The solid underlines an element's text draws, from it and the inline ancestors that propagate
-// theirs to it, up to the nearest block, as [color, offset, thickness] in CSS pixels (H98). Their
-// geometry follows WebKit: an auto thickness is the decorating box's font size / 16 and an auto
-// offset max(1, ⌈font size / 32⌉). Other positions, styles and thicknesses send none.
-const underlines = el => {
+// The solid decorations an element's text draws, from it and the inline ancestors that
+// propagate theirs to it, up to the nearest block, as { line, color, top, thickness } with `top`
+// below the text box's top less the ascent for an underline (H98), or below the box top for an
+// overline and a line-through (H100). Their geometry follows WebKit: an auto thickness is the
+// decorating box's font size / 16 and an auto underline offset max(1, ⌈font size / 32⌉); an
+// overline sits that auto thickness less its own below the top, and a line-through 2/3 of the
+// ascent below it, moved down by half the auto thickness less half its own. Other positions,
+// styles and thicknesses send none.
+const decorationLines = (el, ascent) => {
   const found = [];
   for (let e = el; e; e = e.parentElement) {
     const cs = getComputedStyle(e);
-    if (cs.textDecorationLine.split(' ').includes('underline')) {
+    const kinds = cs.textDecorationLine.split(' ').filter(k => k !== 'none');
+    if (kinds.length) {
       const size = px(cs.fontSize), thickness = cs.textDecorationThickness, offset = cs.textUnderlineOffset;
-      if (cs.textDecorationStyle !== 'solid' || cs.textUnderlinePosition !== 'auto') return [];
+      if (cs.textDecorationStyle !== 'solid' || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))) return [];
       if (thickness !== 'auto' && !/px$/.test(thickness)) return [];
-      if (offset !== 'auto' && !/px$/.test(offset)) return [];
-      found.push([cs.textDecorationColor, offset === 'auto' ? Math.max(1, Math.ceil(size / 32)) : px(offset),
-        thickness === 'auto' ? size / 16 : px(thickness)]);
+      const auto = size / 16, width = thickness === 'auto' ? auto : px(thickness);
+      for (const line of kinds) {
+        let top;
+        if (line === 'underline') {
+          if (cs.textUnderlinePosition !== 'auto' || (offset !== 'auto' && !/px$/.test(offset))) return [];
+          top = ascent + (offset === 'auto' ? Math.max(1, Math.ceil(size / 32)) : px(offset));
+        } else if (line === 'overline') top = auto - width;
+        else top = 2 / 3 * ascent + auto / 2 - width / 2;
+        found.push({ line, color: cs.textDecorationColor, top, thickness: width });
+      }
     }
     if (cs.display !== 'inline') break;
   }
@@ -376,8 +388,10 @@ const underlines = el => {
 };
 
 // Characters whose glyphs may reach below the baseline, where skipped ink would split an
-// underline: lines holding any are left without one (H98).
+// underline (H98), or above the ascent, where it would split an overline (H100): lines holding
+// any are left without one.
 const descending = /[^A-PR-Za-fhik-or-xz0-9\s.,'"!?:&%#*+=<>~-]/;
+const ascending = /[^\x20-\x7e]/;
 
 // Whether an element's borders are all double, of one width and one color (H87).
 const doubleBorder = cs => {
@@ -1120,13 +1134,15 @@ const extract = () => {
           mapping = caseMapping(cs, el);
           style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
           shadows = hardTextShadows(cs).reverse();
-          decorations = underlines(el).map(d => [...d, cs.textDecorationSkipInk !== 'none']);
-          if (decorations.length) {
+          decorations = cs.textDecorationLine === 'none' && cs.display !== 'inline' ? [] : null;
+          if (decorations === null) {
             ascentContext ??= new OffscreenCanvas(1, 1).getContext('2d');
             // The canvas rounds font metrics to whole pixels, so the ascent is read at 1000 times
             // the size, where that rounding is below a LayoutUnit at the real one.
             ascentContext.font = `${cs.fontStyle} ${cs.fontWeight} ${px(cs.fontSize) * 1000}px ${cs.fontFamily}`;
             ascent = ascentContext.measureText('H').fontBoundingBoxAscent / 1000;
+            const skip = cs.textDecorationSkipInk !== 'none';
+            decorations = decorationLines(el, ascent).map(d => ({ ...d, skip: skip && d.line !== 'line-through' }));
           }
         }
         const typeset = typesetText(n.data, typesettable);
@@ -1143,22 +1159,27 @@ const extract = () => {
         if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && cs.direction !== 'rtl') {
           lines = ellipsized(lines, cs, x + w - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight)));
         }
-        const drawn = aligned ? decorations.filter(([, , , skip]) => !skip
-          || !descending.test(n.data)) : [];
+        const drawn = aligned ? decorations.filter(d => !d.skip
+          || !(d.line === 'underline' ? descending : ascending).test(n.data)) : [];
+        const box = (line, d) => {
+          // WebKit rounds an underline's or overline's origin to a device pixel, and the graphics
+          // context then rounds every line's down the page, which alone places a line-through.
+          const snap = d.line === 'line-through' ? Math.ceil : Math.round;
+          const top = snap((line.y + d.top) * devicePixelRatio) / devicePixelRatio;
+          const height = Math.ceil(d.thickness * devicePixelRatio) / devicePixelRatio;
+          return { ...base, kind: 0, x: line.x, y: top, w: line.w, h: height, fill: d.color, radius: 0,
+            borderWidth: 0, border: d.color };
+        };
         for (const line of lines) {
           // Each line's shadows without blur, the last listed first, as copies under it (H86).
           for (const [color, dx, dy] of shadows) {
             list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset });
           }
-          // Underlines under the text, as WebKit paints them: the box top plus the font's unrounded
-          // ascent and the offset, on the nearest device pixel, the thickness rounded up to one (H98).
-          for (const [color, offset, thickness] of drawn) {
-            const top = Math.round((line.y + ascent + offset) * devicePixelRatio) / devicePixelRatio;
-            const height = Math.ceil(thickness * devicePixelRatio) / devicePixelRatio;
-            list.push({ ...base, kind: 0, x: line.x, y: top, w: line.w, h: height, fill: color, radius: 0,
-              borderWidth: 0, border: color });
-          }
+          // Underlines and overlines under the text and line-throughs over it, from the box top
+          // with the thickness rounded up to a device pixel, as WebKit paints them (H98, H100).
+          for (const d of drawn) if (d.line !== 'line-through') list.push(box(line, d));
           list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
+          for (const d of drawn) if (d.line === 'line-through') list.push(box(line, d));
         }
       }
     }

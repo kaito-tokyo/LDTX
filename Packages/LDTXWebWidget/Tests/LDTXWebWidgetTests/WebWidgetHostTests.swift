@@ -716,6 +716,29 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     }
   }
 
+  @Test func overlinesAndLineThroughsAreSentAsBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:overline line-through rgb(200,0,0)">Both 123</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    let kinds = list.items.map(\.kind)
+    let line = try #require(kinds.firstIndex(of: text))
+    try #require(line > 0 && line + 1 < kinds.count)
+    // The overline is painted before the text, at the box top, and the line-through after it,
+    // across the middle of the glyphs.
+    let overline = list.items[line - 1]
+    let lineThrough = list.items[line + 1]
+    #expect(kinds[line - 1] == 0 && kinds[line + 1] == 0)
+    #expect(overline.y == list.items[line].y.rounded() && overline.h < 3)
+    #expect(lineThrough.y > list.items[line].y + 9 && lineThrough.y < list.items[line].y + 14)
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(
