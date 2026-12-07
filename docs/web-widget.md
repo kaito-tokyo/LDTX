@@ -152,7 +152,8 @@ and script errors private.
   background and four filled side boxes, which WebKit paints the same way, and a solid outline
   as a transparent box with that border outside the element, its radius grown with it. Under an
   opaque background and borders, each outer shadow without blur is sent as a filled box under the
-  element, grown by its spread and moved by its offset.
+  element, grown by its spread and moved by its offset. Each text shadow without blur is sent as
+  a copy of the line in the shadow's color, moved by its offset, under the line.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
   or a stacking context: a transformed, translucent, isolated, fixed or sticky element, or a
   flex or grid item with a z-index) paints its background, its stacking contexts with

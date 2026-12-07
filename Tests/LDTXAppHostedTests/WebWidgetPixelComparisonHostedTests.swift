@@ -603,6 +603,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:120px;margin-top:13px;line-height:normal;font:400 18px system-ui;color:rgb(0,0,0)",
         "<span style='background:rgb(0,160,0);padding-right:12px;margin-right:-12px'>Ab</span>cd ef"
       ),
+      (
+        "css-text-shadow",
+        "width:160px;margin-top:13px;line-height:normal;font:400 18px system-ui;color:rgb(0,0,0);"
+          + "text-shadow:2px 1px 0 rgb(220,20,60),-1px -2px 0 rgba(0,0,255,0.5)",
+        "Shadow 123"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

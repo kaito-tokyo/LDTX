@@ -309,6 +309,18 @@ const hardShadows = cs => {
   return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
+// An element's text shadows as [color, x, y] when none is blurred; empty otherwise (H86).
+const hardTextShadows = cs => {
+  if (cs.textShadow === 'none') return [];
+  const shadows = [];
+  const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px/g;
+  for (const match of cs.textShadow.matchAll(pattern)) {
+    if (parseFloat(match[4]) !== 0) return [];
+    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3])]);
+  }
+  return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -774,13 +786,14 @@ const extract = () => {
         wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable, style, mapping;
+      let typesettable, style, mapping, shadows;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
         if (style === undefined) {
           typesettable = typesetStyle(cs);
           mapping = caseMapping(cs, el);
           style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
+          shadows = hardTextShadows(cs).reverse();
         }
         const typeset = typesetText(n.data, typesettable);
         // What capitalize continues depends on text outside the node, so it is part of the key.
@@ -793,6 +806,10 @@ const extract = () => {
         if (!record.text.has(after)) record.text.set(after, []);
         const list = record.text.get(after);
         for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
+          // Each line's shadows without blur, the last listed first, as copies under it (H86).
+          for (const [color, dx, dy] of shadows) {
+            list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset });
+          }
           list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }
       }
