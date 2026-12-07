@@ -4812,6 +4812,51 @@ from their corners' seams.
 group opacity, per-side colors and per-corner radii, blurred shadows, gradients, and H91's layer
 flag.
 
+### H95: hard-stop gradients as rectangles
+
+**Hypothesis.** A linear gradient along an axis whose colors change only where two stops meet is
+a set of solid stripes. The capture can send its constant segments as filled boxes over the
+padding box, with no new data in the display list.
+
+**Measurement.** Two rows were added at the end of the list: a horizontal gradient with
+percentage stops and a translucent last segment over a background color, and a vertical one with
+pixel stops, one at 20.5px. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| horizontal, percentages, translucent segment | 255, 7320 | 1, 697 |
+| vertical, pixel stops | 255, 7440 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Segments.** Before the first stop the first color holds, after the last the last, and between
+  two stops the color is constant only where they share it. Where two stops meet, the change is
+  hard. Any other pair makes a smooth gradient, which the capture still doesn't send. A position
+  before the one ahead of it moves up to it, as CSS Images 3 specifies.
+- **Edges.** Core Graphics samples a gradient at pixel centers, so a stop between pixels gives a
+  hard edge at the nearest pixel boundary. The renderer rounds an untransformed square box's
+  edges to whole pixels the same way, which the 20.5px stop confirms.
+- **Dithering.** The translucent segment differs by a level at scattered pixels: Core Graphics
+  dithers gradients, which plain fills don't reproduce. It stays as the row's baseline.
+- **Scope.** The image must be the only one, with default size, position, repeat, origin and
+  clip, over square corners, and borders must be opaque where the image would repeat under them.
+
+**Change.**
+
+- The capture sends hard-stop linear gradients along an axis as rectangles.
+- The yardstick gains the two rows, the horizontal one with a baseline for dithering.
+- A capture test checks a right-to-left gradient's segments inside a border, and that a smooth
+  gradient isn't sent.
+
+**Result.** Confirmed. Hard-stop gradients match WebKit exactly where opaque, and within a
+dithered level where translucent, down from 255 levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows, smooth gradients, and H91's
+layer flag.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
