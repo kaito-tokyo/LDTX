@@ -5604,6 +5604,78 @@ Every other row was unchanged.
 **Concern for the next iteration.** Blurred shadows (118 levels) and smooth gradients (255
 levels) are the largest differences left among the CSS rows.
 
+### H113: smooth linear gradients
+
+**Hypothesis.** Only linear gradients that change at hard stops were sent, as rectangles. Any
+other was dropped, which left the largest difference among the CSS rows. WebKit fills a gradient
+with Core Graphics, and Core Graphics dithers it by its position in the box alone. Sending the
+gradient line and stops, and filling a texture of the box's target pixels the same way, would
+match WebKit.
+
+**Measurement.** The yardstick's gradient rows, as largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| css-gradient | 255, 7200 | 0, 0 |
+| gradient-angle (30deg) | new | 0, 0 |
+| gradient-stops (px and % stops) | new | 0, 0 |
+| gradient-translucent | new | 0, 0 |
+| gradient-translate (3.5px, 1.25px) | new | 0, 0 |
+| gradient-border (3px border) | new | 3, 6497 |
+
+Every other row was unchanged. Along the way:
+
+- A Core Graphics gradient of translucent stops differed by 33 levels. It interpolates straight
+  colors, where WebKit interpolates premultiplied. A shading whose function interpolates
+  premultiplied and returns straight colors matched exactly. Returning premultiplied colors
+  differed by 47 levels.
+- The translated row differed by 1 level while the texture covered the box and was sampled at
+  half a pixel. Covering the target pixels the box touches, with the box clipped at its place,
+  matched exactly.
+- Inside a border, WebKit's dither differs by up to 3 levels, but its gradient line is the
+  same. None of these reproduced it offline:
+  - a context of the padding box or the border box, clipped or not, or at any offset;
+  - a shading in place of a gradient;
+  - an intermediate BGRA, 16-bit, Display P3, extended or linear buffer.
+
+  WebKit likely draws through a tiled pattern there.
+
+**Formal check.**
+
+- **Wire.** Version 9 adds item kind 4, a gradient. It carries a stops string ("color location"
+  pairs joined by ";") and four floats for the line's start and end in the frame's untransformed
+  CSS pixels. The decoder requires the string and finite floats.
+- **Capture.** A linear gradient is sent as a gradient item under these conditions:
+  - it has no hard stops;
+  - it is at an angle (deg, turn, rad, grad) or toward a side;
+  - its stops are `rgb()` or `rgba()`;
+  - the size, position, repeat and boxes are the defaults;
+  - its corners are square.
+
+  The line passes through the padding box's center, as long as its corners need. Stops in
+  pixels become fractions of the line, unplaced stops are spread between placed ones, and no
+  stop precedes the one before it.
+- **Renderer.** `WebWidgetGradients` fills and keeps textures, 32 at most. Locations beyond 0
+  to 1 lengthen the line passed to Core Graphics. A texture under a translation and scale is
+  drawn untransformed on the target pixels. Under rotation, it is the box at its scale and is
+  drawn as an image.
+- **Not covered.** Radial and conic gradients, repeating gradients, gradients with rounded
+  corners, other background sizes or positions, and stops in `color()`.
+
+**Change.**
+
+- The wire format, the capture and the renderer carry and draw linear gradients.
+- Wire tests decode a gradient and reject one without stops or with a short or infinite line.
+- A capture test checks the line and stops for an angle, a turn, and stops in percent and
+  pixels.
+- A renderer test matches opaque and translucent gradients against Core Graphics exactly.
+- css-gradient leaves the baseline list, and gradient-border enters it at (3, 6497).
+
+**Result.** Confirmed. Linear gradients match WebKit exactly, except inside a border.
+
+**Concern for the next iteration.** Blurred shadows (118 levels) are now the largest difference
+among the CSS rows.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
