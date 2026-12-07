@@ -357,9 +357,8 @@ static float webWidgetRoundedRect(float2 p, float2 halfSize, float radius) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-// Opacity and clip, shared by every item kind. The clip is compared in canvas pixels.
-static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas, float2 position,
-                               constant WebWidgetItemMasks& masks, texture2d<float> clipAtlas) {
+// Opacity and the clip's box, shared by every item kind. The clip is compared in canvas pixels.
+static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas) {
     float coverage = item.opacity;
     if (item.hasClip != 0) {
         float2 low = float2(item.clip[0], item.clip[1]);
@@ -367,36 +366,56 @@ static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas, floa
         if (any(canvas < low) || any(canvas >= high)) {
             coverage = 0;
         }
-        // A rounded clip covers a target pixel on a corner's arc by its area inside, sampled on a
-        // 16 by 16 grid, as Core Graphics clips to a rounded path (H110).
-        float2 center = (low + high) * 0.5;
-        bool right = canvas.x >= center.x, bottom = canvas.y >= center.y;
-        // A clip whose corners share a radius reads its Core Graphics mask.
-        if (coverage > 0 && masks.clip.z > 0) {
-            return coverage * webWidgetCornerMask(position, float4(masks.clipBox), masks.clip, clipAtlas);
-        }
-        float radius = item.clipRadii[bottom ? (right ? 2 : 3) : (right ? 1 : 0)];
-        if (coverage > 0 && radius > 0) {
-            float2 halfSize = (high - low) * 0.5;
-            radius = min(radius, min(halfSize.x, halfSize.y));
-            float2 p = canvas - center;
-            float pixel = max(fwidth(canvas.x), 1e-4);
-            float distance = webWidgetRoundedRect(p, halfSize, radius);
-            if (distance >= pixel) {
-                coverage = 0;
-            } else if (distance > -pixel) {
-                int inside = 0;
-                for (int j = 0; j < 16; j++) {
-                    for (int i = 0; i < 16; i++) {
-                        float2 offset = (float2(i, j) + 0.5) / 16 - 0.5;
-                        inside += webWidgetRoundedRect(p + offset * pixel, halfSize, radius) < 0 ? 1 : 0;
-                    }
-                }
-                coverage *= rint(float(inside) / 256 * 255) / 255;
-            }
-        }
     }
     return coverage;
+}
+
+// The coverage of a rounded clip's corners, 0 to 255; 255 inside or without one. A clip reads
+// the mask Core Graphics fills its path with; one whose mask didn't fit is sampled on a 16 by
+// 16 grid (H110). Core Graphics multiplies a fill's coverage by it, so the shaders composite
+// through it as through a path's coverage, not as opacity (H111).
+static float webWidgetRoundedClip(constant WebWidgetItem& item, float2 canvas, float2 position,
+                                  constant WebWidgetItemMasks& masks, texture2d<float> clipAtlas) {
+    if (item.hasClip == 0) {
+        return 255;
+    }
+    if (masks.clip.z > 0) {
+        return rint(webWidgetCornerMask(position, float4(masks.clipBox), masks.clip, clipAtlas) * 255);
+    }
+    float2 low = float2(item.clip[0], item.clip[1]);
+    float2 high = low + float2(item.clip[2], item.clip[3]);
+    float2 center = (low + high) * 0.5;
+    bool right = canvas.x >= center.x, bottom = canvas.y >= center.y;
+    float radius = item.clipRadii[bottom ? (right ? 2 : 3) : (right ? 1 : 0)];
+    if (radius <= 0) {
+        return 255;
+    }
+    float2 halfSize = (high - low) * 0.5;
+    radius = min(radius, min(halfSize.x, halfSize.y));
+    float2 p = canvas - center;
+    float pixel = max(fwidth(canvas.x), 1e-4);
+    float distance = webWidgetRoundedRect(p, halfSize, radius);
+    if (distance >= pixel) {
+        return 0;
+    }
+    if (distance <= -pixel) {
+        return 255;
+    }
+    int inside = 0;
+    for (int j = 0; j < 16; j++) {
+        for (int i = 0; i < 16; i++) {
+            float2 offset = (float2(i, j) + 0.5) / 16 - 0.5;
+            inside += webWidgetRoundedRect(p + offset * pixel, halfSize, radius) < 0 ? 1 : 0;
+        }
+    }
+    return rint(float(inside) / 256 * 255);
+}
+
+// Coverage a (0 to 255) through a clip's coverage c (0 to 255), divided by 255 as Core Graphics
+// divides each term of a composite.
+static float webWidgetClipped(float a, float c) {
+    float n = a * c;
+    return c >= 255 ? a : floor((n + floor(n / 256) + 1) / 256);
 }
 
 // n / 255 as Core Graphics approximates it for each term of a composite, times 256.
@@ -575,8 +594,9 @@ fragment WebWidgetTarget webWidgetBoxFragment(
             : 0;
     }
     WebWidgetItemColors color = colors[input.item];
-    float coverage = webWidgetCoverage(item, input.canvas, input.position.xy, masks[input.item], clipAtlas);
-    if (coverage <= 0) {
+    float coverage = webWidgetCoverage(item, input.canvas);
+    float clip = coverage > 0 ? webWidgetRoundedClip(item, input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
+    if (coverage <= 0 || clip <= 0) {
         return webWidgetTarget(destination);
     }
     // A box drawn from masks or, without a border, by its area, or under opacity, is composited
@@ -585,7 +605,7 @@ fragment WebWidgetTarget webWidgetBoxFragment(
     // 8-bit alpha Core Graphics rounds half away from zero (H88).
     bool translucentSquare = radius == 0 && input.snapped.x <= input.snapped.z
         && (color.fill.a < 1 || color.border.a < 1);
-    if (masked || aligned || rotated || coverage < 1 || translucentSquare) {
+    if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if ((masked && mask.inset.y != 0) || (rotatedRoundedBorder && translucentBorder)) {
@@ -599,10 +619,10 @@ fragment WebWidgetTarget webWidgetBoxFragment(
                 : webWidgetArea(input.position.xy, input.aligned);
             float4 layer = webWidgetCompositeFill(float4(0), color.fill, rint(background * 255));
             layer = webWidgetCompositeFill(layer, color.border, rint(ring * 255));
-            target = webWidgetCompositeLayer(target, layer, rint(outerCoverage * 255));
+            target = webWidgetCompositeLayer(target, layer, webWidgetClipped(rint(outerCoverage * 255), clip));
         } else {
             // The background extends under the border, which is painted over it.
-            target = webWidgetCompositeFill(target, color.fill, rint(outerCoverage * 255));
+            target = webWidgetCompositeFill(target, color.fill, webWidgetClipped(rint(outerCoverage * 255), clip));
             if ((aligned || rotatedBorder) && !masked && borderWidth > 0 && color.border.a >= 1) {
                 // WebKit paints an opaque square border under a transform as four side
                 // rectangles, each by its area, so the corners are painted twice (H63, H65). A
@@ -619,10 +639,10 @@ fragment WebWidgetTarget webWidgetBoxFragment(
                         ? webWidgetLocalRectCoverage(input.position.xy, sides[side], linear,
                                                      input.shiftRadius.xy)
                         : webWidgetArea(input.position.xy, sides[side]);
-                    target = webWidgetCompositeFill(target, color.border, rint(area * 255));
+                    target = webWidgetCompositeFill(target, color.border, webWidgetClipped(rint(area * 255), clip));
                 }
             } else {
-                target = webWidgetCompositeFill(target, color.border, rint(ring * 255));
+                target = webWidgetCompositeFill(target, color.border, webWidgetClipped(rint(ring * 255), clip));
             }
         }
         if (coverage < 1) {
@@ -649,7 +669,9 @@ fragment WebWidgetTarget webWidgetTextureFragment(
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
     float4 color = texture.sample(linearClamp, uv);
-    return webWidgetTarget(color * webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas));
+    float coverage = webWidgetCoverage(items[input.item], input.canvas);
+    float clip = coverage > 0 ? webWidgetRoundedClip(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
+    return webWidgetTarget(color * coverage * clip / 255);
 }
 
 // Composites one impression of text with coverage a (0 to 255) of a color whose straight
@@ -696,8 +718,9 @@ fragment WebWidgetTarget webWidgetTextFragment(
     float4 destination = webWidgetLayered ? groupLayer : canvas;
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
-    float opacity = webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas);
-    if (opacity <= 0) {
+    float opacity = webWidgetCoverage(items[input.item], input.canvas);
+    float clip = opacity > 0 ? webWidgetRoundedClip(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
+    if (opacity <= 0 || clip <= 0) {
         return webWidgetTarget(destination);
     }
     float4 color = colors[input.item].fill;
@@ -713,7 +736,7 @@ fragment WebWidgetTarget webWidgetTextFragment(
         float a = coverage.sample(linearClamp, uv, slice).r * 255;
         // A texel sampled at its center comes back within rounding of a whole step.
         a = abs(a - rint(a)) < 0.01 ? rint(a) : a;
-        target = webWidgetCompositeText(target, source, alpha, a);
+        target = webWidgetCompositeText(target, source, alpha, webWidgetClipped(a, clip));
     }
     if (opacity < 1) {
         target = webWidgetCompositeLayer(d, target, floor(opacity * 255 + 0.5));
@@ -773,13 +796,16 @@ fragment WebWidgetTarget webWidgetGlyphFragment(
     float4 destination = webWidgetLayered ? groupLayer : canvas;
     float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
     uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
-    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas);
+    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas);
     float4 color = colors[input.item].fill;
     float alpha = floor(color.a * 255 + 0.5);
     float4 source = float4(color.a > 0 ? floor(saturate(color.rgb / color.a) * 255 + 0.5) : float3(0), 255);
     float4 d = rint(destination * 255);
     float a = atlas.read(texel).r * scale;
     a = abs(a - rint(a)) < 0.01 ? rint(a) : a;
+    if (scale > 0) {
+        a = webWidgetClipped(a, webWidgetRoundedClip(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas));
+    }
     return webWidgetTarget(webWidgetCompositeText(d, source, alpha, a) / 255);
 }
 
@@ -794,7 +820,9 @@ fragment WebWidgetTarget webWidgetColorGlyphFragment(
 ) {
     float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
     uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
-    return webWidgetTarget(atlas.read(texel) * webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas));
+    float coverage = webWidgetCoverage(items[input.item], input.canvas);
+    float clip = coverage > 0 ? webWidgetRoundedClip(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
+    return webWidgetTarget(atlas.read(texel) * coverage * clip / 255);
 }
 
 // An image stretched over the item's box, masked by its rounded corners.
@@ -857,20 +885,23 @@ fragment WebWidgetTarget webWidgetImageFragment(
     }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);
-    float coverage = webWidgetCoverage(item, input.canvas, input.position.xy, masks[input.item], clipAtlas);
-    if (coverage <= 0) {
+    float coverage = webWidgetCoverage(item, input.canvas);
+    float clip = coverage > 0 ? webWidgetRoundedClip(item, input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
+    if (coverage <= 0 || clip <= 0) {
         return webWidgetTarget(destination);
     }
+    // A rounded clip's coverage multiplies the image's own (H111).
+    float clipped = webWidgetClipped(rint(mask * 255), clip);
     // Under opacity, WebKit draws the image into a transparent layer, clipped by its path, and
     // composites the layer at the opacity in Core Graphics' 8-bit steps (H54, H55).
     if (coverage < 1) {
-        float4 layer = webWidgetCompositeFill(float4(0), color, rint(mask * 255));
+        float4 layer = webWidgetCompositeFill(float4(0), color, clipped);
         float4 d = rint(destination * 255);
         return webWidgetTarget(webWidgetCompositeLayer(d, layer, floor(coverage * 255 + 0.5)) / 255);
     }
-    if ((aligned && (corners.z > 0 || radius == 0)) || rotated) {
+    if ((aligned && (corners.z > 0 || radius == 0)) || rotated || clip < 255) {
         // Core Graphics composites a drawn image as a layer, rounding each term (H60).
-        return webWidgetTarget(webWidgetCompositeLayer(rint(destination * 255), rint(color * 255), rint(mask * 255)) / 255);
+        return webWidgetTarget(webWidgetCompositeLayer(rint(destination * 255), rint(color * 255), clipped) / 255);
     }
     // Blending is the shader's: source over.
     float4 result = color * mask;

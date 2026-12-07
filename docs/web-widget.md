@@ -340,8 +340,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   dropped, and other items it cuts, an element's own text by its own overflow included, carry it
   in canvas pixels. A rounded clip carries its padding box's corner radii, also cut into by
   items inside its box that reach a corner. The shaders read its coverage from a mask that Core
-  Graphics fills with WebKit's path, within a level of WebKit, where several rounded clips meet
-  only at the corners they share. Clips made under a rotation or skew are not applied to items
+  Graphics fills with WebKit's path and multiply it into the coverage of each fill they
+  composite, matching WebKit, where several rounded clips meet only at the corners they share. Clips made under a rotation or skew are not applied to items
   they cut. Under `text-overflow: ellipsis` the capture cuts a block's overflowing line, in its
   own text and its inline descendants', at the clusters that end before the ellipsis, sends the
   ellipsis in the block's font and color, and drops the text after it. Under `-webkit-line-clamp`

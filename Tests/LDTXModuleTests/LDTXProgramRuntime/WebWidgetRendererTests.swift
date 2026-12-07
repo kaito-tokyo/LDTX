@@ -1364,7 +1364,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
   }
 
-  @Test("LUB-1072: Web Widget clips to rounded corners within a level of Core Graphics")
+  @Test("LUB-1072: Web Widget clips to rounded corners as Core Graphics does")
   func roundedClipsMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
@@ -1439,9 +1439,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    // Clip coverage is composited as a layer's opacity, which rounds a level off Core
-    // Graphics' clipped fill on some edge pixels.
-    #expect(largest <= 1)
+    // The clip's coverage multiplies the fill's, as Core Graphics clips a fill (H111).
+    #expect(largest == 0)
   }
 
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
