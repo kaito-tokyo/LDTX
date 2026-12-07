@@ -5351,6 +5351,56 @@ Every other row was unchanged.
 **Concern for the next iteration.** Remaining capture-only differences are mostly at transformed
 edges; the larger gaps need new data in the display list.
 
+### H108: item clips on the wire
+
+**Hypothesis.** H96 cut only square boxes to their overflow clips and sent text, images, bordered
+boxes and items under their own transforms whole. The decoded item already has a clip in canvas
+pixels that the fragment shaders apply, set until now only when frames are embedded. Sending each
+clipped item's clip on the wire, for clips made under maps without rotation or skew, would cut
+those items as WebKit does. The user allowed wire format changes for this study.
+
+**Measurement.** Four rows were added at the end of the list: a line of text in a clipping
+element, an image, a bordered box and a translated child in one. As largest difference and pixels
+that differ:
+
+| row | before | first try | after |
+|---|---|---|---|
+| text in its clipping element | 255, 2669 | 255, 2669 | 0, 0 |
+| image | 215, 5760 | 0, 0 | 0, 0 |
+| bordered box | 255, 4320 | 0, 0 | 0, 0 |
+| translated child | 255, 5382 | 0, 0 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Wire.** Version 5 adds a flags byte after each item's opacity; bit 0 says a clip rectangle in
+  canvas pixels follows. The decoder rejects other bits and clips of negative size, and an
+  embedded frame's box is intersected with an item's own clip as before.
+- **Clip.** Each clip made under a map without rotation or skew is mapped to canvas pixels,
+  snapped to device pixels, and intersected with the others. An item not wholly inside the result
+  carries it. The shaders keep fragments whose centers lie inside, a hard edge as WebKit's.
+- **Own text.** The first try left the text whole: an element's own text lies inside its own
+  overflow, while the capture applied only the clips around the element. Text now takes the
+  element's own clips too, and its box and outline keep only those around it.
+- **Partial frames.** A delta moves items without their clips, so a partial frame that would move
+  a clipped item is captured whole instead.
+- **Not covered.** Clips under a rotation or skew, and the rounded corners of a clip, which a
+  rectangle in canvas pixels can't express.
+
+**Change.**
+
+- The wire format carries an optional clip per item, and the capture sets it for clipped items.
+- The yardstick gains the four rows, which match WebKit exactly.
+- Wire tests decode a clip and reject bad flags and sizes, and a capture test checks the clips of
+  an element's own text and of a bordered child, and none on a box inside.
+
+**Result.** Confirmed. Text, images, bordered boxes and transformed children under axis-aligned
+overflow clips match WebKit exactly.
+
+**Concern for the next iteration.** Rounded clips and clips under rotations, and group opacity,
+which the wire format can now carry too.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
