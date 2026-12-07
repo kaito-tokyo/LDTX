@@ -1406,6 +1406,60 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget fills translucent square borders under transforms as WebKit does")
+  func transformedTranslucentSquareBordersMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // A translucent border isn't filled as four overlapping sides but once, as the even-odd
+    // ring of the outer and inner rectangles.
+    let page = Self.box(0, 0, 128, 80, fill: Self.white)
+    let moved = Self.box(
+      4, 4, 40, 20, fill: 7, border: 9, borderWidth: 1.5, m: (1, 0, 0, 1, 10.25, 0.3))
+    let scaled = Self.box(
+      4, 30, 40, 20, fill: 7, border: 9, borderWidth: 2, m: (1.3, 0, 0, 1.17, 50.15, 2.2))
+    let list = WebWidgetDisplayList(items: [page, moved, scaled], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    for (rect, border, transform) in [
+      (
+        CGRect(x: 4, y: 4, width: 40, height: 20), 1.5,
+        CGAffineTransform(translationX: 10.25, y: 0.3)
+      ),
+      (
+        CGRect(x: 4, y: 30, width: 40, height: 20), 2.0,
+        CGAffineTransform(a: 1.3, b: 0, c: 0, d: 1.17, tx: 50.15, ty: 2.2)
+      ),
+    ] {
+      context.saveGState()
+      context.concatenate(transform)
+      context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+      context.fill(rect)
+      context.addRect(rect)
+      context.addRect(rect.insetBy(dx: border, dy: border))
+      context.setFillColor(CGColor(srgbRed: 220 / 255, green: 20 / 255, blue: 60 / 255, alpha: 0.6))
+      context.fillPath(using: .evenOdd)
+      context.restoreGState()
+    }
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    // Within a level: the ring's edge pixels take the difference of the two rectangles' coverage.
+    #expect(largest <= 1)
+  }
+
   @Test("LUB-1072: Web Widget draws images under axis-aligned transforms within a level of WebKit")
   func transformedImagesMatchCoreGraphics() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

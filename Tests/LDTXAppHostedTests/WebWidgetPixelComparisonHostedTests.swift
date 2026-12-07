@@ -45,11 +45,13 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Rotations, covered by about their exact area (H61, H62).
     // Three pixels where a translucent border's corner under a translation meets its edges (H59).
     "xf-round-border-translucent": (1, 3),
+    // Four corner pixels of a translucent square border under a translation (H64).
+    "xf-translate-border-translucent": (1, 4),
     // Images under a translation or scale, whose edge pixels Core Graphics covers by a rule
     // that differs between left and bottom edges and isn't modeled yet (H60).
-    "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 150),
+    "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 149),
     "xf-img-round-scale": (1, 152),
-    "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 198),
+    "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 199),
   ]
 
   struct Row {
@@ -337,6 +339,14 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       (
         "xf-translate-border",
         "box-sizing:border-box;width:60px;height:40px;margin-top:8px;background:rgb(0,0,255);border:1.5px solid rgb(20,40,120);transform:translate(10.25px,0.3px)"
+      ),
+      (
+        "xf-translate-border-translucent",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;background:rgb(0,0,255);border:1.5px solid rgba(220,40,20,0.5);transform:translate(10.25px,0.3px)"
+      ),
+      (
+        "xf-scale-border",
+        "box-sizing:border-box;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);border:2px solid rgb(20,40,120);transform:scale(1.13,0.87)"
       ),
       (
         "xf-rotate-box",

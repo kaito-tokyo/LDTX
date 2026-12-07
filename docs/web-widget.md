@@ -153,8 +153,9 @@ and script errors private.
   or image without a transform has hard edges, its box and border edges rounded to whole target
   pixels as WebKit snaps them. Under a translation or scale without rotation, the box is snapped
   the same way before the transform, which can leave its edges between pixels: a square-cornered
-  box covers each pixel as Core Graphics covers an axis-aligned rectangle, its border painted as
-  four side rectangles that overlap at the corners as WebKit paints them, and a rounded one
+  box covers each pixel as Core Graphics covers an axis-aligned rectangle, an opaque border
+  painted as four side rectangles that overlap at the corners as WebKit paints them and a
+  translucent one as their union, and a rounded one
   reads masks of its fill and border ring filled at its offset within its edge pixels and its
   scale. An image there covers its edge pixels by the same rectangle coverage, times the mask
   of its rounded clip, within a level of WebKit. A borderless square-cornered box under a

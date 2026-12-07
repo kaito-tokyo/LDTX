@@ -477,9 +477,10 @@ fragment float4 webWidgetBoxFragment(
         } else {
             // The background extends under the border, which is painted over it.
             target = webWidgetCompositeFill(target, color.fill, rint(outerCoverage * 255));
-            if (aligned && !masked && borderWidth > 0) {
-                // WebKit paints a square border there as four side rectangles, each by its
-                // area, so the corners are painted twice (H63).
+            if (aligned && !masked && borderWidth > 0 && color.border.a >= 1) {
+                // WebKit paints an opaque square border there as four side rectangles, each by
+                // its area, so the corners are painted twice (H63). A translucent one is painted
+                // once, as their union (H64).
                 float4 o = input.aligned;
                 float4 i = all(input.alignedInner.xy < input.alignedInner.zw)
                     ? input.alignedInner
