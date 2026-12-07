@@ -117,6 +117,14 @@ static float webWidgetInside(float2 position, float4 rect) {
     return all(position > rect.xy) && all(position < rect.zw) ? 1.0 : 0.0;
 }
 
+// Mirrors WebWidgetCornerMasks.Slots: atlas texels (x, y, width, height) of an item's fill and
+// border ring masks, zero when absent, and the fill's inset from the snapped box in inset.x.
+struct WebWidgetItemMasks {
+    int4 fill;
+    int4 ring;
+    int4 inset;
+};
+
 // The mask texel along one axis for the target pixel p of a snapped box `extent` pixels long:
 // the mask's own pixels at either end, and its middle pixel along the straight edge between.
 static int webWidgetMaskIndex(int p, int extent, int size) {
@@ -165,7 +173,7 @@ fragment float4 webWidgetBoxFragment(
     WebWidgetVertexOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
-    constant int4* masks [[buffer(3)]],
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
     texture2d<float> maskAtlas [[texture(0)]]
 ) {
     constant WebWidgetItem& item = items[input.item];
@@ -194,14 +202,18 @@ fragment float4 webWidgetBoxFragment(
             ? webWidgetInside(input.position.xy, input.snappedInner) * outerCoverage
             : outerCoverage;
     }
-    // A borderless rounded box without a transform has the coverage Core Graphics fills its
-    // snapped path with, as in WebKit (H49).
-    int4 mask = masks[input.item];
-    if (radius > 0 && borderWidth == 0 && mask.z > 0 && input.snapped.x <= input.snapped.z) {
-        outerCoverage = webWidgetCornerMask(input.position.xy, input.snapped, mask, maskAtlas);
-        innerCoverage = outerCoverage;
-    }
     float ring = outerCoverage - innerCoverage;
+    // A rounded box without a transform has the coverage Core Graphics fills its snapped path
+    // and border ring with, its background shrunk under an opaque border, as in WebKit (H49,
+    // H50).
+    WebWidgetItemMasks mask = masks[input.item];
+    if (mask.fill.z > 0 && input.snapped.x <= input.snapped.z) {
+        float4 inset = float4(float2(mask.inset.x), float2(-mask.inset.x));
+        outerCoverage = webWidgetCornerMask(input.position.xy, input.snapped + inset, mask.fill, maskAtlas);
+        ring = mask.ring.z > 0
+            ? webWidgetCornerMask(input.position.xy, input.snapped, mask.ring, maskAtlas)
+            : 0;
+    }
     WebWidgetItemColors color = colors[input.item];
     // The background extends under the border, which is painted over it.
     float4 result = color.fill * outerCoverage;
@@ -357,7 +369,9 @@ fragment float4 webWidgetColorGlyphFragment(
 fragment float4 webWidgetImageFragment(
     WebWidgetVertexOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
-    texture2d<float> texture [[texture(0)]]
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
+    texture2d<float> texture [[texture(0)]],
+    texture2d<float> maskAtlas [[texture(1)]]
 ) {
     constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
     constant WebWidgetItem& item = items[input.item];
@@ -368,6 +382,11 @@ fragment float4 webWidgetImageFragment(
     float mask = saturate(0.5 - distance / max(fwidth(distance), 1e-4));
     if (radius == 0 && input.snapped.x <= input.snapped.z) {
         mask = webWidgetInside(input.position.xy, input.snapped);
+    }
+    // A rounded image without a transform is clipped as Core Graphics fills its snapped path (H50).
+    int4 corners = masks[input.item].fill;
+    if (corners.z > 0 && input.snapped.x <= input.snapped.z) {
+        mask = webWidgetCornerMask(input.position.xy, input.snapped, corners, maskAtlas);
     }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);

@@ -477,11 +477,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha),
         border: SIMD4(border.red, border.green, border.blue, border.alpha))
     }
-    // Rounded boxes that are drawn read their corners from Core Graphics masks (H49).
+    // Rounded boxes and images that are drawn read their coverage from Core Graphics masks (H49,
+    // H50).
     let masks = cornerMasks.slots(
       for: items.indices.map { index in
         if let included, !included[index] { return nil }
-        return WebWidgetCornerMasks.key(of: items[index], scale: scale)
+        return WebWidgetCornerMasks.request(
+          of: items[index], borderAlpha: colors[index].border.w, scale: scale)
       })
     guard
       let itemBuffer = items.withUnsafeBytes({
@@ -587,6 +589,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         }
         encoder.setRenderPipelineState(imagePipeline)
         encoder.setFragmentTexture(texture, index: 0)
+        encoder.setFragmentTexture(cornerMasks.texture, index: 1)
         encoder.drawPrimitives(
           type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1, baseInstance: index)
       default:

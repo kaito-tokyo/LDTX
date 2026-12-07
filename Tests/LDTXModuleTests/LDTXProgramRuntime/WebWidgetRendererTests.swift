@@ -975,6 +975,65 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(canvas[(30 * width + 40) * 4 + 3] == 255)
   }
 
+  @Test("LUB-1072: Web Widget fills opaque rounded borders with Core Graphics as WebKit does")
+  func roundedBordersMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    let none = LDTX_WEB_WIDGET_NO_STRING
+    // A border wider than its radius, a thin one on a fractional box, and one over a background,
+    // which WebKit shrinks by a target pixel under an opaque border.
+    let boxes: [(Float, Float, Float, Float, Float, Float, UInt32)] = [
+      (4, 4, 40, 30, 4, 6, none), (50.25, 4.75, 60.5, 30.25, 12.5, 1.5, none),
+      (4, 40, 70, 30, 16, 2, Self.red),
+    ]
+    let list = WebWidgetDisplayList(
+      items: boxes.map {
+        Self.box(
+          $0.0, $0.1, $0.2, $0.3, fill: $0.6, border: Self.blue, radius: $0.4,
+          borderWidth: $0.5)
+      }, strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    func roundedRect(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
+      let corner = min(max(radius, 0), rect.width / 2, rect.height / 2)
+      return CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+    }
+    for (x, y, w, h, radius, border, fill) in boxes {
+      let left = (CGFloat(x) * 2).rounded() / 2
+      let top = (CGFloat(y) * 2).rounded() / 2
+      let rect = CGRect(
+        x: left, y: top, width: (CGFloat(x + w) * 2).rounded() / 2 - left,
+        height: (CGFloat(y + h) * 2).rounded() / 2 - top)
+      if fill == Self.red {
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.addPath(roundedRect(rect.insetBy(dx: 0.5, dy: 0.5), CGFloat(radius)))
+        context.fillPath()
+      }
+      let inset = (CGFloat(border) * 2).rounded() / 2
+      context.addPath(roundedRect(rect, CGFloat(radius)))
+      context.addPath(roundedRect(rect.insetBy(dx: inset, dy: inset), CGFloat(radius - border)))
+      context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+      context.fillPath(using: .evenOdd)
+    }
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    // Blending a color over another may round a level differently from Core Graphics.
+    #expect(largest <= 1)
+    #expect(renderer.cornerMasks.count == 6)
+  }
+
   @Test("LUB-1072: Web Widget resamples upright images to their device pixels as WebKit does")
   func uprightImagesAreResampled() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
