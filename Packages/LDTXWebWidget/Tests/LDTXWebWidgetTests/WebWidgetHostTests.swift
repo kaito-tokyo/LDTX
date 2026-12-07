@@ -836,6 +836,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text[1].x <= 8 + 130)
   }
 
+  @Test func anEllipsisAtASpaceMovesByItsWordSpacing() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:1.5px;word-spacing:4px">Spaced out words here</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    try #require(text.count == 2)
+    // The space after "out" doesn't fit, but WebKit still moves the ellipsis by its 4px.
+    #expect(list.string(text[0].source) == "Spaced out")
+    #expect(abs(text[1].x - (text[0].x + text[0].w + 4)) < 0.001)
+  }
+
   @Test func ellipsesCutAcrossInlineChildren() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

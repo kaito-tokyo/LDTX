@@ -566,18 +566,22 @@ const ellipsized = (lines, cs, block, limit, start) => lines.map(line => {
   // text starts where the box does.
   const origin = measured && start !== undefined ? Math.max(line.x, start) : line.x;
   const glyphs = [];
-  let right = origin, prefix = '';
+  let right = origin, prefix = '', gap = 0;
   for (let i = 0; i < line.glyphs.length; i++) {
     prefix += line.glyphs[i].c;
     const end = measured ? origin + ellipsisContext.measureText(prefix).width + letter * (i + 1)
       + word * (prefix.match(/ /g)?.length ?? 0)
       : i + 1 < line.glyphs.length ? line.glyphs[i + 1].x : line.x + line.w;
-    if (end > limit - width) break;
+    // A space that doesn't fit still moves the ellipsis by its word spacing (H106).
+    if (end > limit - width) {
+      if (line.glyphs[i].c === ' ') gap = word;
+      break;
+    }
     glyphs.push(line.glyphs[i]);
     right = end;
   }
   // The ellipsis is drawn on its own, in the block's font and color.
-  return { ...line, w: right - line.x, glyphs, ellipsis: { x: right, w: width } };
+  return { ...line, w: right - line.x, glyphs, ellipsis: { x: right + gap, w: width } };
 });
 
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all

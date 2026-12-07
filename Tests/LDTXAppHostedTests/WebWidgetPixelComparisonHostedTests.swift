@@ -79,9 +79,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Decorations under a scale or rotation, which the renderer snaps in their own coordinates
     // where WebKit snaps them in device pixels (H103).
     "xf-decorations-scale": (136, 818), "xf-decorations-rotate": (253, 2070),
-    // An ellipsis after text with both letter and word spacing, which WebKit draws 4px further
-    // right, as far as the word spacing, while either alone matches (H105).
-    "clip-ellipsis-spaced": (255, 115),
   ]
 
   struct Row {
@@ -806,6 +803,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "clip-ellipsis-word-spaced",
         "width:130px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0);word-spacing:4px",
         "Spaced out words here"
+      ),
+      (
+        "clip-ellipsis-spaced-more",
+        "width:130px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0);letter-spacing:1px;word-spacing:3px",
+        "A b c spaced words"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
