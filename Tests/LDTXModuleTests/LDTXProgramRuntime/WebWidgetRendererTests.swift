@@ -1279,6 +1279,107 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  private static func group(count: UInt32, opacity: Float) -> LDTXWebWidgetItem {
+    var item = box(0, 0, 0, 0, fill: LDTX_WEB_WIDGET_NO_STRING, opacity: opacity)
+    item.kind = UInt8(LDTXWebWidgetItemKindGroup.rawValue)
+    item.glyphCount = count
+    return item
+  }
+
+  @Test("LUB-1072: Web Widget composites a group's items as one Core Graphics layer")
+  func groupsMatchCoreGraphicsLayers() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // WebKit paints a translucent element's items into one transparent layer and composites
+    // the layer at the element's opacity, so overlapping items don't show through each other.
+    // An item under opacity of its own within the group is a layer within that layer (H109).
+    let items = [
+      Self.box(0, 0, 64, 48, fill: Self.white),
+      Self.group(count: 3, opacity: 0.6),
+      Self.box(4, 4, 30, 20, fill: Self.red),
+      Self.box(14, 10, 30, 20, fill: Self.blue),
+      Self.box(24, 16, 30, 20, fill: 11, opacity: 0.5),
+      Self.box(40, 30, 20, 14, fill: Self.green),
+    ]
+    let list = WebWidgetDisplayList(items: items, strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 64, height: 48, scale: 1))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 64
+    let height = 48
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 1, y: -1)
+    func fill(_ rect: CGRect, _ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ alpha: CGFloat) {
+      context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha))
+      context.fill(rect)
+    }
+    func layer(opacity: CGFloat, _ draw: () -> Void) {
+      context.saveGState()
+      context.setAlpha(opacity)
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      draw()
+      context.endTransparencyLayer()
+      context.restoreGState()
+    }
+    fill(CGRect(x: 0, y: 0, width: 64, height: 48), 1, 1, 1, 1)
+    layer(opacity: 0.6) {
+      fill(CGRect(x: 4, y: 4, width: 30, height: 20), 1, 0, 0, 1)
+      fill(CGRect(x: 14, y: 10, width: 30, height: 20), 0, 0, 1, 1)
+      layer(opacity: 0.5) { fill(CGRect(x: 24, y: 16, width: 30, height: 20), 0, 160 / 255, 0, 0.5) }
+    }
+    fill(CGRect(x: 40, y: 30, width: 20, height: 14), 0, 1, 0, 1)
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
+  @Test("LUB-1072: Web Widget draws only what changed in a group and matches drawing everything")
+  func damagedGroupsMatchFullGroups() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let damaged = try MetalWebWidgetRenderer(device: device)
+    let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
+    // A box moves within a group, then the group fades, which draws the frame in full.
+    for (frame, opacity) in [(0, 0.6), (1, 0.6), (2, 0.6), (2, 0.4)] as [(Int, Float)] {
+      let items = [
+        Self.box(0, 0, 64, 48, fill: Self.white),
+        Self.group(count: 2, opacity: opacity),
+        Self.box(4, 4, 30, 20, fill: Self.red),
+        Self.box(10 + Float(frame) * 3, 10, 12, 12, fill: Self.blue),
+        Self.box(40, 30, 20, 14, fill: Self.green),
+      ]
+      let list = WebWidgetDisplayList(items: items, strings: Self.strings)
+      let drawn = try read(
+        try #require(try damaged.render(list, width: 64, height: 48, scale: 1)), device: device)
+      let expected = try read(
+        try #require(try full.render(list, width: 64, height: 48, scale: 1)), device: device)
+      #expect((damaged.lastDamage == nil) == (frame == 0 || opacity != 0.6))
+      #expect(drawn.color == expected.color && drawn.alpha == expected.alpha)
+    }
+  }
+
+  @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
+  func nestedGroupsFoldIntoTheirItems() {
+    let items = [
+      Self.group(count: 4, opacity: 0.5),
+      Self.box(0, 0, 1, 1, fill: Self.red, opacity: 0.8),
+      Self.group(count: 2, opacity: 0.5),
+      Self.box(0, 0, 1, 1, fill: Self.red),
+      Self.box(0, 0, 1, 1, fill: Self.red, opacity: 0.5),
+      Self.group(count: 1, opacity: 0.25),
+      Self.box(0, 0, 1, 1, fill: Self.red),
+    ]
+    let (folded, ends) = MetalWebWidgetRenderer.flatteningNestedGroups(items)
+    #expect(folded.map(\.opacity) == [0.5, 0.8, 1, 0.5, 0.25, 0.25, 1])
+    #expect(ends == [0: 5, 5: 7])
+  }
+
   @Test("LUB-1072: Web Widget covers boxes under axis-aligned transforms by their area")
   func axisAlignedBoxesMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

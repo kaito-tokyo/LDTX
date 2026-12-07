@@ -870,9 +870,16 @@ const textLines = (n, g, aligned, typeset, style, mapping) => {
 // images, inline boxes and inline blocks) in tree order, then outlines, children's before their
 // parent's. A float, an inline block or a flex or grid item is painted whole, in its phase, as a
 // layer's contents are.
+// A translucent layer painting two items or more, not counting clear boxes, is a group: WebKit paints it into a transparent
+// layer composited at its opacity, so its items are sent after a group item with their opacity
+// relative to the group's (H109). A layer whose opacity is animated is a group at any opacity,
+// so the list keeps its shape while it fades and deltas can carry the fade.
 const paintOrder = (root, items) => {
+  const emitting = new Set(), groups = [];
   const emit = (record, list) => {
+    emitting.add(record);
     for (const item of list) {
+      item.owner = record;
       record.indices.push(items.length);
       items.push(item);
     }
@@ -935,6 +942,7 @@ const paintOrder = (root, items) => {
     emit(r, r.outline);
   };
   const paint = layer => {
+    const start = items.length;
     const negative = [], others = [];
     if (layer.context) held(layer, negative, others);
     const byZ = (a, b) => a.z - b.z;
@@ -943,8 +951,71 @@ const paintOrder = (root, items) => {
     contents(layer);
     emit(layer, layer.outline);
     for (const l of others.sort(byZ)) paint(l);
+    let painting = 0;
+    for (let i = start; i < items.length && painting < 2; i++) if (paints(items[i])) painting++;
+    if ((layer.ownOpacity < 1 || layer.fading) && painting >= 2) {
+      groups.push({ layer, start, end: items.length });
+    }
   };
   if (root) paint(root);
+  if (!groups.length) return;
+  // Outer groups first where groups start together; they nest, as layers paint inside layers.
+  groups.sort((a, b) => a.start - b.start || b.end - a.end);
+  const placed = [], moved = new Array(items.length), open = [];
+  let next = 0;
+  for (let i = 0; i <= items.length; i++) {
+    while (open.length && open[open.length - 1].end === i) {
+      const g = open.pop();
+      g.marker.count = placed.length - g.index - 1;
+    }
+    if (i === items.length) break;
+    while (next < groups.length && groups[next].start === i) {
+      const g = groups[next++], outer = open[open.length - 1];
+      g.layer.outer = outer ? outer.layer : null;
+      g.marker = { kind: 3, m: identity, x: 0, y: 0, w: 0, h: 0, count: 0,
+        opacity: relativeOpacity(g.layer, g.layer.outer) };
+      g.index = placed.length;
+      placed.push(g.marker);
+      open.push(g);
+    }
+    const it = items[i], outer = open[open.length - 1];
+    if (outer) {
+      it.owner.group = outer.layer;
+      it.opacity = relativeOpacity(it.owner, outer.layer);
+    }
+    moved[i] = placed.length;
+    placed.push(it);
+  }
+  items.length = 0;
+  for (const it of placed) items.push(it);
+  for (const r of emitting) r.indices = r.indices.map(i => moved[i]);
+  for (const g of groups) g.layer.marker = g.index;
+};
+
+// Whether an item can paint: a box with a transparent fill and no visible border paints nothing.
+const clear = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
+const paints = it => it.kind !== 0 || !clear(it.fill) || (it.borderWidth > 0 && !clear(it.border));
+
+// The opacity of `record` within the group of layer `group`, or within the page if null: its own
+// and its ancestors' below the group's.
+const relativeOpacity = (record, group) => {
+  let opacity = 1;
+  for (let r = record; r && r !== group; r = r.parent) opacity *= r.ownOpacity;
+  return opacity;
+};
+
+// Elements whose opacity an animation or transition changes.
+const fadingElements = () => {
+  const fading = new Set();
+  for (const a of document.getAnimations()) {
+    const effect = a.effect;
+    if (a.playState === 'idle' || !effect || !effect.target || effect.pseudoElement) continue;
+    const fades = typeof CSSTransition !== 'undefined' && a instanceof CSSTransition
+      ? a.transitionProperty === 'opacity'
+      : typeof effect.getKeyframes === 'function' && effect.getKeyframes().some(k => 'opacity' in k);
+    if (fades) fading.add(effect.target);
+  }
+  return fading;
 };
 
 // Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
@@ -956,6 +1027,7 @@ const paintOrder = (root, items) => {
 // but iframes in it are listed as hidden frames, in document order, so their pages keep time.
 const extract = () => {
   const before = new Map();
+  const fading = fadingElements();
   const root = document.documentElement;
   const walker = root && elements(root);
   for (let el = root; el; ) {
@@ -1053,7 +1125,8 @@ const extract = () => {
       // without a position (H83).
       const item = parent && /(^|-)(flex|grid)$/.test(parent.record.display);
       record.display = cs.display;
-      record.context = !parent || b.transformed || b.opacity < 1 || cs.isolation === 'isolate'
+      record.fading = fading.has(el);
+      record.context = !parent || b.transformed || b.opacity < 1 || record.fading || cs.isolation === 'isolate'
         || cs.position === 'fixed' || cs.position === 'sticky' || ((positioned || item) && cs.zIndex !== 'auto');
       record.layer = record.context || positioned;
       record.z = record.context ? parseInt(cs.zIndex) || 0 : 0;
@@ -1418,13 +1491,21 @@ const partialFrame = targets => {
     if (!dirty.has(r) && !(p && dirty.has(p))) continue;
     dirty.add(r);
     // A clip travels in canvas pixels and a delta can't move it, so a moved clipped item takes
-    // a full capture (H108).
-    if (r.indices.some(i => items[i].clip)) return null;
+    // a full capture (H108). So does an element that turned translucent outside a stacking
+    // context, which changes paint order and groups.
+    if (r.indices.some(i => items[i].clip) || (r.ownOpacity < 1 && !r.context)) return null;
     r.m = r.local ? multiply(p ? p.m : identity, r.local) : p ? p.m : identity;
     r.opacity = (p ? p.opacity : 1) * r.ownOpacity;
+    // Items in a group take their opacity within it, and a group its own within the group
+    // holding it (H109).
+    const opacity = r.group ? relativeOpacity(r, r.group) : r.opacity;
+    if (r.marker !== undefined) {
+      items[r.marker].opacity = relativeOpacity(r, r.outer);
+      changedItems.push(r.marker);
+    }
     const update = i => {
       items[i].m = r.m;
-      items[i].opacity = r.opacity;
+      items[i].opacity = opacity;
       // A line sent where it lands moves with its element from its own coordinates (H103).
       if (items[i].local) Object.assign(items[i], items[i].local);
       changedItems.push(i);
@@ -1456,7 +1537,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 5, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 6, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1496,6 +1577,7 @@ const encode = list => {
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
+    else if (it.kind === 3) u32(it.count);
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);

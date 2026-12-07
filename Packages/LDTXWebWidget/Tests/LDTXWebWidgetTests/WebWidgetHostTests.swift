@@ -825,6 +825,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes(list, fill: "rgb(0, 160, 0)").first?.hasClip == 0)
   }
 
+  @Test func translucentLayersOfSeveralItemsAreSentAsGroups() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="opacity:0.5;background:rgb(0,0,255)">Group
+      <div style="opacity:0.5;width:10px;height:10px;background:rgb(255,0,0)"></div>
+      <div style="opacity:0.4;background:rgb(0,160,0)">Inner</div></div>
+      <div style="opacity:0.5;width:10px;height:10px;background:rgb(6,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let group = UInt8(LDTXWebWidgetItemKindGroup.rawValue)
+    let kinds = list.items.map(\.kind)
+    // The outer layer holds its background, its text, a single translucent box and an inner
+    // group of two; each opacity is relative to the group holding it. The lone box is no group.
+    #expect(kinds == [group, 0, 2, 0, group, 0, 2, 0])
+    #expect(list.items[0].glyphCount == 6 && list.items[4].glyphCount == 2)
+    #expect(list.items.map(\.opacity) == [0.5, 1, 1, 0.5, 0.4, 1, 1, 0.5])
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

@@ -163,7 +163,12 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
   }
 
   uint32_t g = 0;
+  // Where each open group ends, innermost last; groups nest at most this deep.
+  uint32_t ends[64];
+  int open = 0;
   for (uint32_t i = 0; i < header.itemCount && !r.bad; i++) {
+    while (open > 0 && ends[open - 1] == i)
+      open--;
     LDTXWebWidgetItem *it = &items[i];
     memset(it, 0, sizeof *it);
     it->fill = it->border = it->source = it->fontFamily = LDTX_WEB_WIDGET_NO_STRING;
@@ -220,6 +225,16 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       }
       break;
     }
+    case LDTXWebWidgetItemKindGroup: {
+      uint32_t n = u32(&r);
+      uint64_t end = (uint64_t)i + 1 + n;
+      if (r.bad || end > header.itemCount || (open > 0 && end > ends[open - 1]) ||
+          open == (int)(sizeof ends / sizeof ends[0]))
+        return -1;
+      it->glyphCount = n;
+      ends[open++] = (uint32_t)end;
+      break;
+    }
     default:
       return -1;
     }
@@ -262,10 +277,16 @@ void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const L
   multiply(e->m, offset, toParent);
   float box[4];
   bounds(toParent, 0, 0, e->w, e->h, box);
+  // Items in a group have opacity relative to it, so only the outermost items take the frame's.
+  size_t groupEnd = 0;
   for (size_t i = 0; i < count; i++) {
     LDTXWebWidgetItem *it = &items[i];
     multiply(toParent, it->m, it->m);
-    it->opacity *= e->opacity;
+    if (i >= groupEnd) {
+      it->opacity *= e->opacity;
+      if (it->kind == LDTXWebWidgetItemKindGroup)
+        groupEnd = i + 1 + it->glyphCount;
+    }
     float clip[4] = {box[0], box[1], box[2], box[3]};
     if (it->hasClip) {
       float inner[4];

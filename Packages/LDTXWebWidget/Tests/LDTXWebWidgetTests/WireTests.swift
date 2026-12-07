@@ -55,6 +55,13 @@ private struct WireWriter {
     u32(border)
   }
 
+  mutating func group(count: UInt32, opacity: Float = 0.5) {
+    u8(UInt8(LDTXWebWidgetItemKindGroup.rawValue))
+    geometry(x: 0, y: 0, w: 0, h: 0, opacity: opacity)
+    u8(0)
+    u32(count)
+  }
+
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
     letterSpacing: Float = 0, wordSpacing: Float = 0
@@ -231,6 +238,56 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       image.hasClip == 1
         && [image.clip.0, image.clip.1, image.clip.2, image.clip.3] == [8, 4.5, 40, 24])
     #expect(box.hasClip == 0)
+  }
+
+  @Test func decodesGroups() throws {
+    var w = WireWriter()
+    w.header(items: 5, glyphs: 0, frames: 0)
+    w.group(count: 4, opacity: 0.6)
+    w.box(x: 1, y: 2, fill: 0)
+    w.group(count: 2)
+    w.box(x: 3, y: 4, fill: 0)
+    w.box(x: 5, y: 6, fill: 0)
+    let items = try decode(w, ["red"]).list.items
+    #expect(items.map(\.kind) == [3, 0, 3, 0, 0])
+    #expect(items[0].glyphCount == 4 && items[0].opacity == 0.6)
+    #expect(items[2].glyphCount == 2 && items[2].opacity == 0.5)
+  }
+
+  @Test func rejectsGroupsPastTheListOrTheirGroup() throws {
+    // A group longer than the items after it.
+    var past = WireWriter()
+    past.header(items: 2, glyphs: 0, frames: 0)
+    past.group(count: 2)
+    past.box(x: 0, y: 0, fill: 0)
+    #expect(throws: WebWidgetWireError.self) { try decode(past, ["red"]) }
+    // A nested group ending after the group holding it.
+    var crossing = WireWriter()
+    crossing.header(items: 4, glyphs: 0, frames: 0)
+    crossing.group(count: 2)
+    crossing.box(x: 0, y: 0, fill: 0)
+    crossing.group(count: 1)
+    crossing.box(x: 0, y: 0, fill: 0)
+    #expect(throws: WebWidgetWireError.self) { try decode(crossing, ["red"]) }
+  }
+
+  @Test func embeddingMultipliesOnlyTheOpacityOutsideGroups() throws {
+    var child = WireWriter()
+    child.header(items: 4, glyphs: 0, frames: 0)
+    child.group(count: 2, opacity: 0.5)
+    child.box(x: 0, y: 0, fill: 0)
+    child.box(x: 0, y: 0, fill: 0)
+    child.box(x: 0, y: 0, fill: 0)
+    let childList = try decode(child, ["red"]).list
+    var embedding = LDTXWebWidgetFrameEmbedding()
+    embedding.m = (1, 0, 0, 1, 0, 0)
+    embedding.w = 100
+    embedding.h = 50
+    embedding.opacity = 0.5
+    embedding.visible = 1
+    var list = WebWidgetDisplayList()
+    list.embed(childList, at: embedding)
+    #expect(list.items.map(\.opacity) == [0.25, 1, 1, 0.5])
   }
 
   @Test func appliesDeltasToMapsAndOpacity() throws {

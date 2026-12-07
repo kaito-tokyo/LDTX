@@ -28,7 +28,10 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 /// An image that has not loaded yet is skipped; its fetch never holds up the frame. A list equal
 /// to the last frame's returns the last output. Each output remembers the frame it holds, and a
 /// list whose items differ from that frame's in places covering at most half the target draws
-/// only the rectangle they covered or cover, over what the output holds. The
+/// only the rectangle they covered or cover, over what the output holds. The items of an
+/// outermost group are drawn into a layer attachment of the same pass, which is composited over
+/// the canvas at the group's opacity after its last item; a nested group's opacity is multiplied
+/// into its items. The
 /// last draw of the same pass splits the canvas into straight RGB565 color and R8 alpha, so the
 /// canvas stays in tile memory and is stored only for a renderer that keeps it. Output textures
 /// rotate through a pool of three, and one is reused only once nothing else references it.
@@ -62,13 +65,22 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
 
   private let device: MTLDevice
   private let commandQueue: MTLCommandQueue
-  private let boxPipeline: MTLRenderPipelineState
-  private let texturePipeline: MTLRenderPipelineState
-  private let textPipeline: MTLRenderPipelineState
-  private let glyphPipeline: MTLRenderPipelineState
-  private let colorGlyphPipeline: MTLRenderPipelineState
-  private let imagePipeline: MTLRenderPipelineState
+  private let boxPipeline: Pipelines
+  private let texturePipeline: Pipelines
+  private let textPipeline: Pipelines
+  private let glyphPipeline: Pipelines
+  private let colorGlyphPipeline: Pipelines
+  private let imagePipeline: Pipelines
   private let splitPipeline: MTLRenderPipelineState
+  private let groupPipeline: MTLRenderPipelineState
+  /// A pipeline drawing into the canvas, and its variant drawing into the group layer.
+  private struct Pipelines {
+    var canvas: MTLRenderPipelineState
+    var layer: MTLRenderPipelineState
+    subscript(_ layered: Bool) -> MTLRenderPipelineState { layered ? layer : canvas }
+  }
+  /// The transparent layer that an outermost group's items are drawn into (H109).
+  private var groupLayer: MTLTexture?
   let text: WebWidgetTextRasterizer
   let images: WebWidgetImageCache
   private let resampler: WebWidgetImageResampler
@@ -143,13 +155,40 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     resampler = WebWidgetImageResampler(device: device)
     cornerMasks = WebWidgetCornerMasks(device: device)
     let library = try Self.makeShaderLibrary(device: device)
-    func function(_ name: String) throws -> MTLFunction {
-      guard let function = library.makeFunction(name: name) else {
+    func function(_ name: String, layered: Bool = false) throws -> MTLFunction {
+      let constants = MTLFunctionConstantValues()
+      var layered = layered
+      constants.setConstantValue(&layered, type: .bool, index: 0)
+      guard let function = try? library.makeFunction(name: name, constantValues: constants) else {
         throw MetalWebWidgetRendererError.shaderFunctionUnavailable
       }
       return function
     }
-    func canvasPipeline(vertex: String, fragment: String) throws -> MTLRenderPipelineState {
+    // Each item pipeline writes the canvas or, as its layered variant, only the group layer.
+    func pipelines(_ descriptor: MTLRenderPipelineDescriptor, fragment: String) throws
+      -> Pipelines
+    {
+      descriptor.fragmentFunction = try function(fragment)
+      let canvas = try device.makeRenderPipelineState(descriptor: descriptor)
+      descriptor.fragmentFunction = try function(fragment, layered: true)
+      let layer = descriptor.colorAttachments[3]!
+      let attachment = descriptor.colorAttachments[0]!
+      layer.writeMask = .all
+      layer.isBlendingEnabled = attachment.isBlendingEnabled
+      layer.rgbBlendOperation = attachment.rgbBlendOperation
+      layer.alphaBlendOperation = attachment.alphaBlendOperation
+      layer.sourceRGBBlendFactor = attachment.sourceRGBBlendFactor
+      layer.sourceAlphaBlendFactor = attachment.sourceAlphaBlendFactor
+      layer.destinationRGBBlendFactor = attachment.destinationRGBBlendFactor
+      layer.destinationAlphaBlendFactor = attachment.destinationAlphaBlendFactor
+      attachment.writeMask = []
+      let layered = try device.makeRenderPipelineState(descriptor: descriptor)
+      attachment.writeMask = .all
+      layer.writeMask = []
+      layer.isBlendingEnabled = false
+      return Pipelines(canvas: canvas, layer: layered)
+    }
+    func canvasPipeline(vertex: String, fragment: String) throws -> Pipelines {
       let descriptor = MTLRenderPipelineDescriptor()
       descriptor.vertexFunction = try function(vertex)
       descriptor.fragmentFunction = try function(fragment)
@@ -163,7 +202,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       attachment.sourceAlphaBlendFactor = .one
       attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
       attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-      return try device.makeRenderPipelineState(descriptor: descriptor)
+      return try pipelines(descriptor, fragment: fragment)
     }
     texturePipeline = try canvasPipeline(
       vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
@@ -172,20 +211,21 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     // Text reads the canvas pixel under it and blends in the shader, so blending is off.
     let text = MTLRenderPipelineDescriptor()
     text.vertexFunction = try function("webWidgetQuadVertex")
-    text.fragmentFunction = try function("webWidgetTextFragment")
     text.colorAttachments[0].pixelFormat = .rgba8Unorm
     Self.addOutputAttachments(to: text)
-    textPipeline = try device.makeRenderPipelineState(descriptor: text)
+    textPipeline = try pipelines(text, fragment: "webWidgetTextFragment")
     // Boxes read the canvas pixel under them too, to composite rounded boxes in 8-bit steps.
     text.vertexFunction = try function("webWidgetBoxVertex")
-    text.fragmentFunction = try function("webWidgetBoxFragment")
-    boxPipeline = try device.makeRenderPipelineState(descriptor: text)
+    boxPipeline = try pipelines(text, fragment: "webWidgetBoxFragment")
     // Images too, to composite them under opacity as layers.
-    text.fragmentFunction = try function("webWidgetImageFragment")
-    imagePipeline = try device.makeRenderPipelineState(descriptor: text)
+    imagePipeline = try pipelines(text, fragment: "webWidgetImageFragment")
     text.vertexFunction = try function("webWidgetGlyphVertex")
-    text.fragmentFunction = try function("webWidgetGlyphFragment")
-    glyphPipeline = try device.makeRenderPipelineState(descriptor: text)
+    glyphPipeline = try pipelines(text, fragment: "webWidgetGlyphFragment")
+    // A group's layer is composited over the canvas and cleared, wherever it was drawn.
+    text.vertexFunction = try function("webWidgetFullScreenVertex")
+    text.fragmentFunction = try function("webWidgetGroupFragment")
+    text.colorAttachments[3].writeMask = .all
+    groupPipeline = try device.makeRenderPipelineState(descriptor: text)
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
     split.fragmentFunction = try function("webWidgetSplitFragment")
@@ -193,15 +233,20 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     split.colorAttachments[0].writeMask = []
     split.colorAttachments[1].pixelFormat = .b5g6r5Unorm
     split.colorAttachments[2].pixelFormat = .r8Unorm
+    split.colorAttachments[3].pixelFormat = .rgba8Unorm
+    split.colorAttachments[3].writeMask = []
     splitPipeline = try device.makeRenderPipelineState(descriptor: split)
   }
 
-  /// Declares the output color and alpha attachments, which share the canvas pass, unwritten.
+  /// Declares the output color and alpha attachments and the group layer, which share the
+  /// canvas pass, unwritten.
   private static func addOutputAttachments(to descriptor: MTLRenderPipelineDescriptor) {
     descriptor.colorAttachments[1].pixelFormat = .b5g6r5Unorm
     descriptor.colorAttachments[1].writeMask = []
     descriptor.colorAttachments[2].pixelFormat = .r8Unorm
     descriptor.colorAttachments[2].writeMask = []
+    descriptor.colorAttachments[3].pixelFormat = .rgba8Unorm
+    descriptor.colorAttachments[3].writeMask = []
   }
 
   /// The premultiplied color of a CSS color string. Unsupported syntax is transparent and is
@@ -262,6 +307,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       var small = true
       // Once the changes cover more than half the target, the frame is drawn in full.
       for index in list.items.indices where !Self.isSameItem(at: index, held.list, list) {
+        // A group's change covers its items, whose extents it doesn't keep.
+        if list.items[index].kind == UInt8(LDTXWebWidgetItemKindGroup.rawValue) {
+          changed = Extent(
+            minX: 0, minY: 0, maxX: Float(targetWidth), maxY: Float(targetHeight))
+          small = false
+          break
+        }
         changed = changed.union(extents[index])
         extents[index] = extent(of: list.items[index], in: list, scale: scale)
         changed = changed.union(extents[index])
@@ -304,6 +356,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       pass.colorAttachments[index].loadAction = damage == nil ? .dontCare : .load
       pass.colorAttachments[index].storeAction = .store
     }
+    pass.colorAttachments[3].texture = try groupLayerTexture(width: targetWidth, height: targetHeight)
+    pass.colorAttachments[3].loadAction = .clear
+    pass.colorAttachments[3].storeAction = .dontCare
+    pass.colorAttachments[3].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
     pass.colorAttachments[0].clearColor = MTLClearColor(
       red: Double(background.red), green: Double(background.green),
       blue: Double(background.blue), alpha: Double(background.alpha))
@@ -319,7 +375,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       if !list.items.isEmpty {
         drewEveryImage = try encodeItems(
           list, encoder: encoder, scale: scale, targetWidth, targetHeight,
-          included: extents.map { $0.intersects(area) }, extents: &extents)
+          included: zip(list.items, extents).map {
+            $0.kind == UInt8(LDTXWebWidgetItemKindGroup.rawValue) || $1.intersects(area)
+          }, extents: &extents)
       }
     } else if !list.items.isEmpty {
       extents = Array(repeating: .empty, count: list.items.count)
@@ -365,14 +423,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       a.string(x.source) == b.string(y.source), a.string(x.fontFamily) == b.string(y.fontFamily),
       x.glyphCount == y.glyphCount
     else { return false }
-    let glyphsEqual = a.glyphs.withUnsafeBufferPointer { g in
-      b.glyphs.withUnsafeBufferPointer { h in
-        x.glyphCount == 0
-          || memcmp(
-            g.baseAddress! + Int(x.glyphStart), h.baseAddress! + Int(y.glyphStart),
-            Int(x.glyphCount) * MemoryLayout<LDTXWebWidgetGlyph>.stride) == 0
-      }
-    }
+    let glyphsEqual =
+      x.kind != UInt8(LDTXWebWidgetItemKindText.rawValue)
+      || x.kind != y.kind
+      || glyphsMatch(x, y, a, b)
     guard glyphsEqual else { return false }
     x.fill = 0
     x.border = 0
@@ -385,6 +439,22 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     y.fontFamily = 0
     y.glyphStart = 0
     return memcmp(&x, &y, MemoryLayout<LDTXWebWidgetItem>.size) == 0
+  }
+
+  /// Whether text items `x` of `a` and `y` of `b`, with as many glyphs, have the same glyphs. A
+  /// group's glyph count is its item count.
+  private static func glyphsMatch(
+    _ x: LDTXWebWidgetItem, _ y: LDTXWebWidgetItem, _ a: WebWidgetDisplayList,
+    _ b: WebWidgetDisplayList
+  ) -> Bool {
+    a.glyphs.withUnsafeBufferPointer { g in
+      b.glyphs.withUnsafeBufferPointer { h in
+        x.glyphCount == 0
+          || memcmp(
+            g.baseAddress! + Int(x.glyphStart), h.baseAddress! + Int(y.glyphStart),
+            Int(x.glyphCount) * MemoryLayout<LDTXWebWidgetGlyph>.stride) == 0
+      }
+    }
   }
 
   /// The target pixels that `rect`, in the item's untransformed CSS pixels, can touch, with a
@@ -493,7 +563,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     _ targetWidth: Int, _ targetHeight: Int, included: [Bool]?, extents: inout [Extent]
   ) throws -> Bool {
     var drewEveryImage = true
-    let items = list.items
+    let (items, groupEnds) = Self.flatteningNestedGroups(list.items)
     let colors = items.map { item -> ItemColors in
       if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) {
         let fill = color(list.string(item.fill))
@@ -540,9 +610,12 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     // Consecutive boxes are one instanced draw; each text line is its own draw. Paint order is
     // kept because draws in one pass blend in submission order.
     var boxStart: Int?
+    // The end of the outermost group being drawn into the layer, and its opacity.
+    var group: (end: Int, opacity: Float)?
+    var layered: Bool { group != nil }
     func flushBoxes(upTo end: Int) {
       guard let start = boxStart else { return }
-      encoder.setRenderPipelineState(boxPipeline)
+      encoder.setRenderPipelineState(boxPipeline[layered])
       encoder.setFragmentTexture(cornerMasks.texture, index: 0)
       encoder.drawPrimitives(
         type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: end - start,
@@ -551,12 +624,26 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
     // A frame drawn in full records each item's extent; a frame drawn in part draws only the
     // items marked included, whose extents the caller has.
+    func compositeGroup() {
+      guard var opacity = group?.opacity else { return }
+      encoder.setRenderPipelineState(groupPipeline)
+      encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.stride, index: 4)
+      encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+      group = nil
+    }
     for (index, item) in items.enumerated() {
+      if let end = group?.end, index == end {
+        flushBoxes(upTo: index)
+        compositeGroup()
+      }
       if let included, !included[index] {
         flushBoxes(upTo: index)
         continue
       }
       switch item.kind {
+      case UInt8(LDTXWebWidgetItemKindGroup.rawValue):
+        flushBoxes(upTo: index)
+        if let end = groupEnds[index] { group = (end, item.opacity) }
       case UInt8(LDTXWebWidgetItemKindBox.rawValue):
         if boxStart == nil { boxStart = index }
         if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
@@ -567,8 +654,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         if line.atlas != nil, !line.glyphs.isEmpty || !line.colorGlyphs.isEmpty {
           // Color glyphs first, as a line's color layer is drawn before its coverage.
           for (quads, atlas, pipeline) in [
-            (line.colorGlyphs, line.colorAtlas, colorGlyphPipeline),
-            (line.glyphs, line.atlas, glyphPipeline),
+            (line.colorGlyphs, line.colorAtlas, colorGlyphPipeline[layered]),
+            (line.glyphs, line.atlas, glyphPipeline[layered]),
           ] {
             guard let atlas, !quads.isEmpty else { continue }
             let glyphs = quads.map { Glyph(rect: $0.rect, texels: $0.texels, item: UInt32(index)) }
@@ -594,8 +681,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           continue
         }
         for (texture, rect, pipeline) in [
-          (line.color, line.colorRect, texturePipeline),
-          (line.coverage, line.coverageRect, textPipeline),
+          (line.color, line.colorRect, texturePipeline[layered]),
+          (line.coverage, line.coverageRect, textPipeline[layered]),
         ] {
           guard let texture else { continue }
           var quad = Quad(
@@ -621,7 +708,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         {
           texture = resampled
         }
-        encoder.setRenderPipelineState(imagePipeline)
+        encoder.setRenderPipelineState(imagePipeline[layered])
         encoder.setFragmentTexture(texture, index: 0)
         encoder.setFragmentTexture(cornerMasks.texture, index: 1)
         encoder.drawPrimitives(
@@ -631,7 +718,55 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       }
     }
     flushBoxes(upTo: items.count)
+    compositeGroup()
     return drewEveryImage
+  }
+
+  /// `items` with each nested group's opacity multiplied into its items, and where each
+  /// outermost group's items end, by the group's index. Only an outermost group is drawn as a
+  /// layer; a group within it draws its items into the same layer (H109).
+  static func flatteningNestedGroups(_ items: [LDTXWebWidgetItem])
+    -> ([LDTXWebWidgetItem], [Int: Int])
+  {
+    let group = UInt8(LDTXWebWidgetItemKindGroup.rawValue)
+    guard items.contains(where: { $0.kind == group }) else { return (items, [:]) }
+    var items = items
+    var ends: [Int: Int] = [:]
+    // Open nested groups' ends and opacities, innermost last.
+    var nested: [(end: Int, opacity: Float)] = []
+    var outerEnd = 0
+    for index in items.indices {
+      while let last = nested.last, last.end <= index { nested.removeLast() }
+      // The innermost open group's opacity already holds those around it.
+      let opacity = nested.last?.opacity ?? 1
+      let end = index + 1 + Int(items[index].glyphCount)
+      if index >= outerEnd {
+        if items[index].kind == group {
+          ends[index] = end
+          outerEnd = end
+        }
+        continue
+      }
+      items[index].opacity *= opacity
+      if items[index].kind == group {
+        nested.append((end, items[index].opacity))
+        items[index].opacity = 1
+      }
+    }
+    return (items, ends)
+  }
+
+  private func groupLayerTexture(width: Int, height: Int) throws -> MTLTexture {
+    if let groupLayer, groupLayer.width == width, groupLayer.height == height { return groupLayer }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .renderTarget
+    descriptor.storageMode = .memoryless
+    guard let texture = device.makeTexture(descriptor: descriptor) else {
+      throw MetalWebWidgetRendererError.textureCreationFailed
+    }
+    groupLayer = texture
+    return texture
   }
 
   private func canvasTexture(width: Int, height: Int) throws -> MTLTexture {

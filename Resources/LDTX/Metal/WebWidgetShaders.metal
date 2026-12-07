@@ -29,6 +29,23 @@ struct WebWidgetItem {
     uchar reserved[3];
 };
 
+// Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the
+// canvas (color 0); its pipeline writes only that attachment (H109).
+constant bool webWidgetLayered [[function_constant(0)]];
+
+// A fragment's color for the canvas and the group layer; a pipeline's write mask keeps one.
+struct WebWidgetTarget {
+    float4 canvas [[color(0)]];
+    float4 layer [[color(3)]];
+};
+
+static WebWidgetTarget webWidgetTarget(float4 color) {
+    WebWidgetTarget target;
+    target.canvas = color;
+    target.layer = color;
+    return target;
+}
+
 // Premultiplied colors resolved from an item's string table entries.
 struct WebWidgetItemColors {
     float4 fill;
@@ -390,14 +407,16 @@ static float4 webWidgetCompositeLayer(float4 d, float4 layer, float a) {
     return result;
 }
 
-fragment float4 webWidgetBoxFragment(
+fragment WebWidgetTarget webWidgetBoxFragment(
     WebWidgetVertexOutput input [[stage_in]],
-    float4 destination [[color(0)]],
+    float4 canvas [[color(0)]],
+    float4 groupLayer [[color(3)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     constant WebWidgetItemMasks* masks [[buffer(3)]],
     texture2d<float> maskAtlas [[texture(0)]]
 ) {
+    float4 destination = webWidgetLayered ? groupLayer : canvas;
     constant WebWidgetItem& item = items[input.item];
     float2 halfSize = float2(item.w, item.h) * 0.5;
     float2 p = input.local - float2(item.x, item.y) - halfSize;
@@ -525,7 +544,7 @@ fragment float4 webWidgetBoxFragment(
     WebWidgetItemColors color = colors[input.item];
     float coverage = webWidgetCoverage(item, input.canvas);
     if (coverage <= 0) {
-        return destination;
+        return webWidgetTarget(destination);
     }
     // A box drawn from masks or, without a border, by its area, or under opacity, is composited
     // in Core Graphics' 8-bit steps (H51, H57). Under opacity, WebKit paints it into a transparent layer and composites the layer at
@@ -577,16 +596,16 @@ fragment float4 webWidgetBoxFragment(
             // Core Graphics rounds an 8-bit alpha half away from zero.
             target = webWidgetCompositeLayer(d, target, floor(coverage * 255 + 0.5));
         }
-        return target / 255;
+        return webWidgetTarget(target / 255);
     }
     // The background extends under the border, which is painted over it.
     float4 result = color.fill * outerCoverage;
     result = color.border * ring + result * (1 - color.border.a * ring);
     // Blending is the shader's: source over.
-    return result + destination * (1 - result.a);
+    return webWidgetTarget(result + destination * (1 - result.a));
 }
 
-fragment float4 webWidgetTextureFragment(
+fragment WebWidgetTarget webWidgetTextureFragment(
     WebWidgetVertexOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetQuad& quad [[buffer(2)]],
@@ -595,7 +614,7 @@ fragment float4 webWidgetTextureFragment(
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
     float4 color = texture.sample(linearClamp, uv);
-    return color * webWidgetCoverage(items[input.item], input.canvas);
+    return webWidgetTarget(color * webWidgetCoverage(items[input.item], input.canvas));
 }
 
 // Composites one impression of text with coverage a (0 to 255) of a color whose straight
@@ -628,19 +647,21 @@ static float4 webWidgetCompositeText(float4 d, float4 source, float alpha, float
 // Fills the text color through a line's coverage over the canvas pixel under it, one slice
 // after another: slice k holds the k-th glyph drawn over the pixel in WebKit's order, so
 // overlapping glyphs and synthetic bold impressions are composited one at a time.
-fragment float4 webWidgetTextFragment(
+fragment WebWidgetTarget webWidgetTextFragment(
     WebWidgetVertexOutput input [[stage_in]],
-    float4 destination [[color(0)]],
+    float4 canvas [[color(0)]],
+    float4 groupLayer [[color(3)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     constant WebWidgetQuad& quad [[buffer(2)]],
     texture2d_array<float> coverage [[texture(0)]]
 ) {
+    float4 destination = webWidgetLayered ? groupLayer : canvas;
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
     float opacity = webWidgetCoverage(items[input.item], input.canvas);
     if (opacity <= 0) {
-        return destination;
+        return webWidgetTarget(destination);
     }
     float4 color = colors[input.item].fill;
     // Core Graphics rounds 8-bit color halves away from zero (0.7 is 179, not 178).
@@ -660,7 +681,7 @@ fragment float4 webWidgetTextFragment(
     if (opacity < 1) {
         target = webWidgetCompositeLayer(d, target, floor(opacity * 255 + 0.5));
     }
-    return target / 255;
+    return webWidgetTarget(target / 255);
 }
 
 // A glyph raster of a line drawn from the atlas, in an item's untransformed CSS pixels.
@@ -702,13 +723,15 @@ vertex WebWidgetGlyphOutput webWidgetGlyphVertex(
 // Composites one glyph raster as webWidgetTextFragment composites one slice. A line's glyphs
 // are instances of one draw, and Apple GPUs run fragments that read the color attachment in
 // primitive order, so overlapping glyphs composite in the order the slices keep.
-fragment float4 webWidgetGlyphFragment(
+fragment WebWidgetTarget webWidgetGlyphFragment(
     WebWidgetGlyphOutput input [[stage_in]],
-    float4 destination [[color(0)]],
+    float4 canvas [[color(0)]],
+    float4 groupLayer [[color(3)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     texture2d<float> atlas [[texture(0)]]
 ) {
+    float4 destination = webWidgetLayered ? groupLayer : canvas;
     float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
     uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
     float scale = 255 * webWidgetCoverage(items[input.item], input.canvas);
@@ -718,30 +741,32 @@ fragment float4 webWidgetGlyphFragment(
     float4 d = rint(destination * 255);
     float a = atlas.read(texel).r * scale;
     a = abs(a - rint(a)) < 0.01 ? rint(a) : a;
-    return webWidgetCompositeText(d, source, alpha, a) / 255;
+    return webWidgetTarget(webWidgetCompositeText(d, source, alpha, a) / 255);
 }
 
 // A color glyph raster of a line drawn from the color atlas: premultiplied color, blended over
 // the canvas as a line's color layer is.
-fragment float4 webWidgetColorGlyphFragment(
+fragment WebWidgetTarget webWidgetColorGlyphFragment(
     WebWidgetGlyphOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
     texture2d<float> atlas [[texture(0)]]
 ) {
     float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
     uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
-    return atlas.read(texel) * webWidgetCoverage(items[input.item], input.canvas);
+    return webWidgetTarget(atlas.read(texel) * webWidgetCoverage(items[input.item], input.canvas));
 }
 
 // An image stretched over the item's box, masked by its rounded corners.
-fragment float4 webWidgetImageFragment(
+fragment WebWidgetTarget webWidgetImageFragment(
     WebWidgetVertexOutput input [[stage_in]],
-    float4 destination [[color(0)]],
+    float4 canvas [[color(0)]],
+    float4 groupLayer [[color(3)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemMasks* masks [[buffer(3)]],
     texture2d<float> texture [[texture(0)]],
     texture2d<float> maskAtlas [[texture(1)]]
 ) {
+    float4 destination = webWidgetLayered ? groupLayer : canvas;
     constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
     constant WebWidgetItem& item = items[input.item];
     float2 halfSize = float2(item.w, item.h) * 0.5;
@@ -792,22 +817,22 @@ fragment float4 webWidgetImageFragment(
     float4 color = texture.sample(linearClamp, uv);
     float coverage = webWidgetCoverage(item, input.canvas);
     if (coverage <= 0) {
-        return destination;
+        return webWidgetTarget(destination);
     }
     // Under opacity, WebKit draws the image into a transparent layer, clipped by its path, and
     // composites the layer at the opacity in Core Graphics' 8-bit steps (H54, H55).
     if (coverage < 1) {
         float4 layer = webWidgetCompositeFill(float4(0), color, rint(mask * 255));
         float4 d = rint(destination * 255);
-        return webWidgetCompositeLayer(d, layer, floor(coverage * 255 + 0.5)) / 255;
+        return webWidgetTarget(webWidgetCompositeLayer(d, layer, floor(coverage * 255 + 0.5)) / 255);
     }
     if ((aligned && (corners.z > 0 || radius == 0)) || rotated) {
         // Core Graphics composites a drawn image as a layer, rounding each term (H60).
-        return webWidgetCompositeLayer(rint(destination * 255), rint(color * 255), rint(mask * 255)) / 255;
+        return webWidgetTarget(webWidgetCompositeLayer(rint(destination * 255), rint(color * 255), rint(mask * 255)) / 255);
     }
     // Blending is the shader's: source over.
     float4 result = color * mask;
-    return result + destination * (1 - result.a);
+    return webWidgetTarget(result + destination * (1 - result.a));
 }
 
 struct WebWidgetFullScreenOutput {
@@ -819,6 +844,22 @@ vertex WebWidgetFullScreenOutput webWidgetFullScreenVertex(uint vertexID [[verte
     WebWidgetFullScreenOutput output;
     output.position = float4(p * 2 - 1, 0, 1);
     return output;
+}
+
+// Composites the group layer under it over the canvas at the group's opacity, as WebKit
+// composites a transparency layer in Core Graphics' 8-bit steps, and clears the layer (H109).
+fragment WebWidgetTarget webWidgetGroupFragment(
+    WebWidgetFullScreenOutput input [[stage_in]],
+    float4 canvas [[color(0)]],
+    float4 layer [[color(3)]],
+    constant float& opacity [[buffer(4)]]
+) {
+    WebWidgetTarget target;
+    target.canvas = layer.a > 0
+        ? webWidgetCompositeLayer(rint(canvas * 255), rint(layer * 255), floor(opacity * 255 + 0.5)) / 255
+        : canvas;
+    target.layer = float4(0);
+    return target;
 }
 
 struct WebWidgetSplitOutput {

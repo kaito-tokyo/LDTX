@@ -20,6 +20,9 @@
 //            f32 wordSpacing, u32 fill, u32 source, u32 glyphCount, glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
 //            the line out itself), other bits zero
+//     group  u32 count: the next count items are drawn into a transparent layer composited at
+//            the group's opacity; their opacity is relative to it. A nested group ends within the
+//            group holding it.
 //
 // Strings (CSS colors, font families, image URLs and text lines) travel in a separate table and
 // are referenced by index; LDTX_WEB_WIDGET_NO_STRING marks an absent string.
@@ -43,7 +46,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 5u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 6u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -51,6 +54,7 @@ typedef enum {
   LDTXWebWidgetItemKindBox = 0,
   LDTXWebWidgetItemKindImage = 1,
   LDTXWebWidgetItemKindText = 2,
+  LDTXWebWidgetItemKindGroup = 3,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
@@ -77,6 +81,7 @@ typedef struct {
   uint32_t source;
   uint32_t fontFamily;
   uint32_t glyphStart;
+  /// Text: the number of glyphs. Group: the number of items that follow in the group.
   uint32_t glyphCount;
   uint16_t fontWeight;
   uint8_t kind;
@@ -136,7 +141,7 @@ int ldtx_web_widget_wire_apply_delta(const uint8_t *data, size_t length, LDTXWeb
                                      LDTXWebWidgetFrameEmbedding *frames, size_t frameCount);
 
 /// Moves a child frame's items into its parent's space: prepends the embedding's transform and
-/// content-box offset, multiplies opacity, clips to the content box, and offsets string and glyph
+/// content-box offset, multiplies the opacity of items outside groups, clips to the content box, and offsets string and glyph
 /// indices by the bases at which the child's tables are appended to the parent's. Clips are
 /// axis-aligned: under a rotated or skewed embedding they become the bounding box.
 void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const LDTXWebWidgetFrameEmbedding *embedding,

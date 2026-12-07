@@ -98,7 +98,11 @@ cannot return binary data, so the bytes travel as a string of UTF-16 code units,
 fastest. Strings (colors, font families, image URLs and text lines) travel in a separate table.
 An item may carry an overflow clip in canvas pixels, which the fragment shaders apply; a partial
 frame that would move a clipped item is captured whole instead, because a delta carries no
-clips.
+clips. A group item says that the items after it, as many as it counts, are drawn into one
+transparent layer composited at the group's opacity; their opacity is relative to the group's.
+The capture sends a translucent layer that paints two items or more as a group, and a layer whose
+opacity is animated as one at any opacity, so a fade still arrives as deltas that change the
+group's opacity. An element that turns translucent outside a stacking context is captured whole.
 
 The C decoder validates sizes, string indices and finite numbers. Swift additionally checks that
 glyph lengths fit their line text. Decoded items and glyphs have no pointers, so the arrays can
@@ -149,8 +153,11 @@ and script errors private.
   it draws items in paint order into a premultiplied RGBA8 canvas of the viewport size times the
   raster scale (2 when a canvas magnifies the widget and the canvas stays within 8,388,608 pixels,
   otherwise 1), then splits it into straight RGB565 color and R8 alpha as the last draw of the
-  same pass, so the canvas stays in tile memory and is not stored. The item array is copied into
-  an `MTLBuffer` as is.
+  same pass, so the canvas stays in tile memory and is not stored. An outermost group's items are
+  drawn into a transparent RGBA8 layer attachment of the same pass, also in tile memory, and a
+  full-screen draw after its last item composites the layer over the canvas at the group's
+  opacity in Core Graphics' 8-bit steps and clears it; a nested group's opacity is multiplied into
+  its items. The item array is copied into an `MTLBuffer` as is.
 - The capture sends square-cornered borders of one opaque color but different widths as the
   background and four filled side boxes, which WebKit paints the same way, and a solid outline
   as a transparent box with that border outside the element, its radius grown with it. Under an
@@ -323,10 +330,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 
 ## Limitations
 
-- Group opacity is approximated item by item: each box, image and text line under opacity is painted
-  into a transparent layer of its own and composited at the opacity, as WebKit composites one
-  element's layer, but overlapping items under one ancestor's opacity are not grouped. Text over
-  its own background under opacity differs from WebKit by up to 56 levels where they overlap.
+- Group opacity is drawn as one layer only for the outermost group: a translucent layer nested in
+  another has its opacity multiplied into its items, each composited in a layer of its own, so
+  its overlapping items show through each other. Child frames' items are drawn after their
+  parent's, outside its groups.
 - Clips are axis-aligned bounding boxes. `overflow` clipping is applied by the capture: square
   boxes without a border are cut to it in their own coordinates, items wholly outside it are
   dropped, and other items it cuts, an element's own text by its own overflow included, carry it

@@ -39,9 +39,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
-    // Group opacity, which is approximated item by item: the text, or the inner box, is
-    // composited over the background in its own layer instead of in one layer with it (H56).
-    "group-badge": (56, 3497), "group-overlap": (59, 3200),
     // Rotations, covered by about their exact area (H61, H62, H65, H66).
     // Three pixels where a translucent border's corner under a translation meets its edges (H59).
     "xf-round-border-translucent": (1, 3),
