@@ -3406,6 +3406,52 @@ offset within its edge pixels, and its scale, then covers it exactly.
 **Concern for the next iteration.** Borders and images under such transforms, and rotations,
 still use the distance field or plain area.
 
+### H59: rounded borders under a translation or scale
+
+**Hypothesis.** H58's masks extend to borders: WebKit fills the border ring and the background
+shrunk under an opaque border (H50) as paths under the item's transform. Masks of both, filled
+in the same frame at the box's offset and scale, cover them exactly.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| rounded box, 3px opaque border, under translate(10.25px, 0.3px) | 90, 480 | 0, 0 |
+| rounded box, 2px border, under translate(3.3px, 0.7px) scale(1.3, 1.17) | 79, 562 | 0, 0 |
+| rounded box, translucent border, under translate(10.25px, 0.3px) | 83, 1559 | 1, 3 |
+| square box, 1.5px border, under translate(10.25px, 0.3px) | 34, 404 | 34, 404 |
+
+**Formal check.**
+
+- **Opaque borders.** The background is shrunk by a target pixel in the item's local pixels,
+  before its scale, and the ring is the even-odd fill of the outer and inner rounded
+  rectangles, whose radii are the local outer radii less the border. Both match.
+- **Translucent borders.** H53 paints the background into the layer at full coverage, which
+  holds when the box's edges lie on whole pixels. Between pixels, the background rectangle
+  covers its edge pixels as Core Graphics covers an axis-aligned rectangle (H57). That took the
+  row from 49 levels to 1. Three pixels stay a level apart, two where the corner meets the
+  bottom edge and one on the top edge, and the row is baselined there.
+- **Square borders.** Masks with zero radii were worse than the plain area: 93 levels with the
+  background shrunk and 34 at 550 pixels without. WebKit draws square borders some other way,
+  and they keep H57's plain area.
+
+**Change.**
+
+- `WebWidgetCornerMasks` requests the fill and ring masks of a rounded bordered box under a
+  translation or scale. Its key gains how far the fill is inset in local pixels.
+- The box fragment reads the ring over the same pixels as the fill, and under a transform
+  paints a translucent border's background into the layer by the rectangle's coverage.
+- The yardstick gains the three rounded rows above.
+- A module test fills rounded boxes with opaque borders under a fractional translation and a
+  fractional scale. It expects Core Graphics' fill under the same transforms within one level at
+  one pixel, where H51's arithmetic is a level off, and fails when the background isn't shrunk.
+
+**Result.** Confirmed for opaque rounded borders. Translucent ones are within a level, and square
+ones are still unexplained.
+
+**Concern for the next iteration.** Square borders under transforms, images under transforms,
+and rotations.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
