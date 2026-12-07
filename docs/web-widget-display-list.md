@@ -4424,6 +4424,48 @@ Every other row was unchanged.
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
 
+### H85: text among inline children in document order
+
+**Hypothesis.** H82 sends an element's own text before its children's. WebKit paints inline
+content along the line boxes, so text after an inline child is painted after that child's
+background. Interleaving each text node with the element's children in document order fixes a
+child's background over the text that follows it.
+
+**Measurement.** A row was added at the end of the list: a span whose background reaches over
+the following text through a negative right margin. As largest difference and pixels that
+differ:
+
+| row | before | after |
+|---|---|---|
+| span background under the following text | 160, 256 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Order.** Line boxes follow document order within an element, so text that follows a child
+  is painted after the child's inline box. Each text node's items are keyed by the nearest
+  preceding sibling element with a record, and painted right after that child.
+- **Hidden siblings.** An element with `display:none` has no record, so text after it is keyed by
+  the visible sibling before it, or by the element's start.
+- **Bidirectional text.** WebKit paints line boxes in visual order. Mixed-direction text could
+  differ where a child's background overlaps text reordered across it; no row has it.
+- **Tests.** The hosted text capture test expected an element's own text before its child's
+  ("epsilon" before "delta"); it now expects document order.
+
+**Change.**
+
+- The capture paints an element's text interleaved with its children in document order.
+- The yardstick gains the row, which matches WebKit exactly.
+- A capture test checks text around an inline box, a hidden span and an inline block, and the
+  hosted text capture test expects document order.
+
+**Result.** Confirmed. A span's background under the following text matches WebKit exactly,
+down from 160 levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
