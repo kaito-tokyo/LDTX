@@ -287,7 +287,7 @@ final class WebWidgetTextRasterizer {
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
-    let (offsets, ligated) = Self.clusterLayout(
+    let (offsets, ligated, whole) = Self.clusterLayout(
       text: key.text, attributes: attributes, letterSpacing: letterSpacing,
       wordSpacing: CGFloat(Float(bitPattern: key.wordSpacingBits)),
       lengths: glyphs.map { Int($0.length) },
@@ -308,15 +308,23 @@ final class WebWidgetTextRasterizer {
       guard !cluster.allSatisfy(\.isWhitespace) else { continue }
       pieces.append((offsets[index], offset..<offset + length))
     }
-    let clusters = pieces.map { piece in
-      Cluster(
-        offset: piece.offset,
-        runs: Self.runs(
-          of: CTLineCreateWithAttributedString(
-            NSAttributedString(
-              string: String(decoding: units[piece.range], as: UTF16.self),
-              attributes: attributes)),
-          synthesis: synthesis))
+    let clusters: [Cluster]
+    if key.offsets == nil, letterSpacing == 0 {
+      // A typeset line takes its clusters' glyphs from the line's own layout, which places
+      // them as a layout of each cluster alone would (H33).
+      let runs = Self.clusterRuns(of: whole, ranges: pieces.map(\.range), synthesis: synthesis)
+      clusters = zip(pieces, runs).map { Cluster(offset: $0.offset, runs: $1) }
+    } else {
+      clusters = pieces.map { piece in
+        Cluster(
+          offset: piece.offset,
+          runs: Self.runs(
+            of: CTLineCreateWithAttributedString(
+              NSAttributedString(
+                string: String(decoding: units[piece.range], as: UTF16.self),
+                attributes: attributes)),
+            synthesis: synthesis))
+      }
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
     let layout = Layout(
@@ -444,7 +452,7 @@ final class WebWidgetTextRasterizer {
   static func clusterLayout(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
     wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
-  ) -> (offsets: [Float], ligated: [Bool]) {
+  ) -> (offsets: [Float], ligated: [Bool], line: CTLine) {
     var attributes = attributes
     if letterSpacing != 0 {
       attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = letterSpacing
@@ -504,7 +512,7 @@ final class WebWidgetTextRasterizer {
         offsets.append(reported)
       }
     }
-    return (offsets, ligated)
+    return (offsets, ligated, line)
   }
 
   /// Where the item's origin falls within a target pixel, in 1/64 pixels, when its transform
@@ -779,7 +787,6 @@ final class WebWidgetTextRasterizer {
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let attributes = CTRunGetAttributes(run) as NSDictionary
       guard let value = attributes[kCTFontAttributeName as String] else { continue }
-      let font = value as! CTFont
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
       var glyphs = [CGGlyph](repeating: 0, count: count)
@@ -787,15 +794,71 @@ final class WebWidgetTextRasterizer {
       CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
       CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
       runs.append(
-        Run(
-          font: font, glyphs: glyphs, positions: positions,
-          color: attributes[kCTForegroundColorAttributeName as String].map { $0 as! CGColor },
-          skew: synthesis.oblique(font) ? syntheticObliqueSkew : 0,
-          impressions: synthesis.bold(font)
-            ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0],
-          colorGlyphs: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs)))
+        makeRun(
+          font: value as! CTFont, attributes: attributes, glyphs: glyphs, positions: positions,
+          synthesis: synthesis))
     }
     return runs
+  }
+
+  /// The runs of each cluster in `ranges` (UTF-16 ranges of the line's text, in order) taken
+  /// from `line`, with positions from the cluster's first glyph, as a line of the cluster alone
+  /// would place them. Glyphs of text outside every range are left out.
+  static func clusterRuns(of line: CTLine, ranges: [Range<Int>], synthesis: Synthesis) -> [[Run]] {
+    // The cluster of each UTF-16 index, or -1.
+    var cluster = [Int](repeating: -1, count: ranges.last?.upperBound ?? 0)
+    for (index, range) in ranges.enumerated() {
+      for unit in range { cluster[unit] = index }
+    }
+    let piece = { (unit: CFIndex) -> Int? in
+      unit >= 0 && unit < cluster.count && cluster[unit] >= 0 ? cluster[unit] : nil
+    }
+    var runs = [[Run]](repeating: [], count: ranges.count)
+    var origins = [CGFloat?](repeating: nil, count: ranges.count)
+    for ctRun in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+      let attributes = CTRunGetAttributes(ctRun) as NSDictionary
+      guard let value = attributes[kCTFontAttributeName as String] else { continue }
+      let font = value as! CTFont
+      let count = CTRunGetGlyphCount(ctRun)
+      guard count > 0 else { continue }
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var positions = [CGPoint](repeating: .zero, count: count)
+      var indices = [CFIndex](repeating: 0, count: count)
+      CTRunGetGlyphs(ctRun, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetPositions(ctRun, CFRange(location: 0, length: 0), &positions)
+      CTRunGetStringIndices(ctRun, CFRange(location: 0, length: 0), &indices)
+      var start = 0
+      while start < count {
+        guard let index = piece(indices[start]) else {
+          start += 1
+          continue
+        }
+        var end = start + 1
+        while end < count, piece(indices[end]) == index { end += 1 }
+        let origin = origins[index] ?? positions[start].x
+        origins[index] = origin
+        runs[index].append(
+          makeRun(
+            font: font, attributes: attributes, glyphs: Array(glyphs[start..<end]),
+            positions: positions[start..<end].map { CGPoint(x: $0.x - origin, y: $0.y) },
+            synthesis: synthesis))
+        start = end
+      }
+    }
+    return runs
+  }
+
+  private static func makeRun(
+    font: CTFont, attributes: NSDictionary, glyphs: [CGGlyph], positions: [CGPoint],
+    synthesis: Synthesis
+  ) -> Run {
+    Run(
+      font: font, glyphs: glyphs, positions: positions,
+      color: attributes[kCTForegroundColorAttributeName as String].map { $0 as! CGColor },
+      skew: synthesis.oblique(font) ? syntheticObliqueSkew : 0,
+      impressions: synthesis.bold(font)
+        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0],
+      colorGlyphs: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs))
   }
 
   /// Draws each glyph run of a line with its baseline origin at `origin`, synthesizing bold and
