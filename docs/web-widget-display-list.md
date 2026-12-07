@@ -6074,6 +6074,51 @@ Every other row was unchanged, css-double-round included.
 **Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
 are the largest differences left, then css-background-clip-content (19).
 
+### H121: a layered border over a clipped background
+
+**Hypothesis.** css-background-clip-content differs by 19 levels on 128 pixels, all on the
+outer edge of its translucent border. WebKit paints a background clipped to the padding or
+content box with the border in one pass, and a translucent border over it goes through a
+transparency layer that covers the antialiased outer edge pixels twice. The renderer draws
+that border on its own transparent box (H90), where a translucent ring is filled without a
+layer. Marking such a border as layered and filling it as the renderer fills a translucent
+border over a background would match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | every translucent border layered | only `layered` borders |
+|---|---|---|---|
+| css-background-clip-content | 19, 128 | 0, 0 | 0, 0 |
+| round-border-translucent-alone | 0, 0 | 32, 148 | 0, 0 |
+
+Layering every translucent border on a transparent box broke the border painted alone, which
+WebKit fills without a layer. Every other row was unchanged with the flag.
+
+**Formal check.**
+
+- **Wire.** Version 12 adds bit 4 to an item's flags, layered: a border on a transparent box
+  that WebKit paints over a background sent apart. It decodes into `layered`, which takes the
+  item's last reserved byte, so the structure's layout and size are unchanged.
+- **Capture.** Only the border box of a clipped background is marked, and only when the
+  background isn't transparent, since without one WebKit has nothing to paint the border with.
+- **Renderer.** A translucent border is filled in a layer when its box has a fill or is marked
+  layered. Borders without the flag take the path they took before.
+- **Not covered.** A clipped background under a translucent border with a transform, and a
+  layered border of different widths per side.
+
+**Change.**
+
+- The wire format, capture and corner masks carry and draw layered borders.
+- A wire test decodes the flag. A capture test checks it on a clipped background's border box
+  and its absence on the background itself.
+- css-background-clip-content leaves the baselines.
+
+**Result.** Confirmed. A background clipped to its content box under a translucent border
+matches WebKit exactly.
+
+**Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
+remain the largest differences, then xf-text-scale (12).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
