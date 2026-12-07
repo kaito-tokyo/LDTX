@@ -5401,6 +5401,67 @@ overflow clips match WebKit exactly.
 **Concern for the next iteration.** Rounded clips and clips under rotations, and group opacity,
 which the wire format can now carry too.
 
+### H109: group opacity as one layer
+
+**Hypothesis.** WebKit paints a translucent element's items into one transparent layer and
+composites that layer at the element's opacity. Each item was sent with the multiplied opacity
+and composited in a layer of its own (H54). Text then blended over its own background at half
+strength, and an inner box showed the box under it. Drawing the items of a group into a layer
+attachment of the canvas pass, and compositing the attachment after the group's last item, would
+match WebKit without leaving tile memory.
+
+**Measurement.** These are the yardstick's two group rows, as largest difference and pixels that
+differ:
+
+| row | before | first try | after |
+|---|---|---|---|
+| badge: text over its background at opacity 0.6 | 56, 3497 | 0, 0 | 0, 0 |
+| overlapping boxes at opacity 0.5 | 59, 3200 | 0, 0 | 0, 0 |
+| image with rounded corners at opacity 0.5 | 0, 0 | 1, 59 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Wire.** Version 6 adds a group item kind, which carries the group's opacity and counts the
+  items after it that belong to the group. Those items carry opacity relative to the group. The
+  decoder rejects a group that runs past the list or past the group holding it. An embedded
+  frame's opacity multiplies only the items outside groups.
+- **Capture.** A layer becomes a group when it is translucent and paints two items or more. Its
+  group item is placed before its first item. Each item's opacity is the product of the opacities
+  from its element up to the group, and a group's opacity is relative to the group holding it.
+- **Renderer.** Every item pipeline has a variant that reads and writes a transparent RGBA8 layer
+  attachment instead of the canvas, chosen by a function constant. After an outermost group's
+  last item, a full-screen draw composites the layer over the canvas in Core Graphics' 8-bit
+  steps (H54) and clears it. A nested group's opacity is multiplied into its items. A changed
+  group draws the frame in full, and a partial frame always draws group items, so the layer is
+  composited wherever its items are drawn.
+- **First try.** The image row was off by a level. An image paints a clear box as well as the
+  image, so the lone image counted as a group of two. Inside the group the image skipped its own
+  clipped layer. Clear boxes no longer count toward a group.
+- **Fades.** A layer whose opacity is animated is a group at any opacity, and a stacking context
+  as in WebKit. Its list keeps its shape while it fades, so deltas carry the group's opacity. An
+  element that turns translucent outside a stacking context takes a full capture.
+- **Cost.** Each outermost group adds one full-screen draw that reads and writes tile memory. The
+  layer attachment is memoryless.
+- **Not covered.** Nested groups, whose items composite one by one inside the outer layer, and
+  child frames' items, which come after their parent's and outside its groups.
+
+**Change.**
+
+- The wire format carries group items, and the capture groups translucent layers.
+- The renderer draws an outermost group into the layer attachment and composites it.
+- Wire tests decode groups, reject crossing ones and check embedded opacity. A capture test
+  checks the groups and relative opacities of a nested page. Renderer tests match a group against
+  Core Graphics transparency layers exactly, fold nested groups, and match partial frames against
+  full ones.
+- The two group rows leave the baseline list.
+
+**Result.** Confirmed. A translucent element's overlapping items match WebKit exactly.
+
+**Concern for the next iteration.** Rounded clips and clips under rotations. Blurred shadows,
+smooth gradients and per-corner radii remain the largest differences.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
