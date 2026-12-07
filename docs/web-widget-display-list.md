@@ -3079,6 +3079,69 @@ positions too. The only box row still baselined is the translucent rounded borde
 WebKit draws them by a separate path, so matching it would mean modeling that path's clips and
 layers.
 
+### H53: WebKit paints translucent rounded borders in a clipped layer
+
+**Hypothesis.** The last baselined box row, a translucent rounded border over a background,
+differed by 55 levels at the outer edge under every fill and ring that H50 tried. WebKit may
+paint it in another order: the background and border into a layer, clipped by the box's path.
+
+**Offline fit.** H50's probe pixels were solved for the background's and the ring's effective
+coverage at each outer-edge pixel, against Core Graphics' coverage `o` of the outer path. In the
+red channel, everything covered the pixel by exactly `o`. In the blue channel, which the blue
+background leaves alone, the border covered it by `o²`. That is a layer holding the background
+at full coverage and the ring at its own coverage, composited through a clip of coverage `o`.
+Modeled in 8-bit steps, it matched every pixel of the row. A probe of six more boxes then
+found:
+
+- **No background.** A translucent border alone differed by 32 levels as a layer, and matched
+  as the ring filled on its own. Without a background, WebKit has nothing to keep from bleeding.
+- **Inner radii.** A fractional translucent pill was 2 levels off. Inner radii equal to the
+  scaled outer radii less the border matched it exactly. H50's rule, the CSS inner radius scaled
+  as in H52, did not; the two agree wherever snapping doesn't resize the box.
+- **Everything else.** A translucent background, translucent white over a dark background, a
+  border wider than its radius and a faint wide-radius border all matched exactly as layers.
+
+**Formal check.**
+
+- **Composite.** The layer starts transparent. The background is filled into it at coverage 255
+  inside the path, and then the ring at its mask's coverage, both in H51's 8-bit fill steps. The
+  layer is then composited over the canvas through the outer path's coverage `a`: `e` is
+  `a × alpha / 255` rounded, each channel is `layer × a / 255` rounded plus
+  `d × (255 − e) / 255` rounded, and alpha is `e` plus the destination's term. This is the
+  translucent text composite's shape with a premultiplied source.
+- **Masks.** A layered box reads the unshrunk fill mask, since WebKit doesn't shrink its
+  background, and its ring. `Slots.inset.y` marks it.
+- **Fallback.** A layered box under opacity or a clip blends as before.
+
+**Measurement.** Yardstick rows against WebKit, as largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| round-border-translucent | 55, 1560 | 0, 0 |
+| round-border-translucent-alone (new) | — | 0, 0 |
+| round-pill-translucent-frac (new) | — | 0, 0 |
+
+Every other row is unchanged, and the six probe boxes all match.
+
+**Change.**
+
+- `WebWidgetCornerMasks.request` takes the fill's alpha too, and requests a layer for a
+  translucent border over a background. Inner radii are the outer radii less the border.
+- The box fragment paints a layered box with `webWidgetCompositeLayer`.
+- The yardstick loses its last box baseline and gains the two new rows.
+- A module test draws a translucent border over an opaque background, one alone, and a
+  fractional pill over a translucent background. It expects an exact match with Core Graphics
+  filling each into a clipped transparency layer, and fails without the layer. The opaque
+  border test expects the new inner radii, and fails with the old ones.
+
+**Result.** Confirmed. Every box row in the yardstick matches WebKit exactly: square, rounded,
+bordered opaque or translucent, and images, at whole and fractional positions. The only rows
+still baselined are the synthetic bold oblique Chalkduster text.
+
+**Concern for the next iteration.** Rounded boxes under a transform or opacity, and per-corner
+radii, still use the distance field. The display list carries one radius, so per-corner radii
+would need the capture to send four.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
