@@ -4587,6 +4587,47 @@ levels.
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
 
+### H89: inset shadows without blur as parts
+
+**Hypothesis.** An inset shadow without blur fills the padding box except a hole: the padding
+box moved by the shadow's offset and shrunk by its spread. In a square padding box, that is at
+most four rectangles, which the capture can send as filled boxes over the background.
+
+**Measurement.** A row was added at the end of the list: a bordered square box with a
+translucent inset shadow with a spread and an opaque one. As largest difference and pixels that
+differ:
+
+| row | before | after |
+|---|---|---|
+| two inset shadows without blur | 210, 2624 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Geometry.** CSS Backgrounds 3 clips an inset shadow to the padding box and cuts out the box
+  moved by the offset and shrunk by the spread. The parts of the padding box outside the hole
+  are the same rectangles as H88's, and a hole that shrinks to nothing leaves the whole padding
+  box.
+- **Order.** Inset shadows are painted over the background and under the border and the
+  contents, the first listed on top. The parts lie within the padding box, so they don't meet
+  the border, and they are sent after the background, last listed first.
+- **Outer shadows.** An inset shadow used to stop the capture from sending an element's outer
+  shadows. Outer ones are now sent regardless, which the capture test checks.
+- **Rounded corners.** The hole and the padding box then have curved edges, so a rounded
+  element's inset shadows are not sent.
+
+**Change.**
+
+- The capture sends inset shadows without blur in a square padding box as filled parts.
+- The yardstick gains the row, which matches WebKit exactly.
+- A capture test checks the parts and that the outer shadow is still sent under the element.
+
+**Result.** Confirmed. Inset shadows without blur match WebKit exactly, down from 210 levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
