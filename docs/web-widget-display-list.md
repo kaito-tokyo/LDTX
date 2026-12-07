@@ -4077,6 +4077,54 @@ resamples it under the rotation, which the color layer can't set.
 **Concern for the next iteration.** Overflow clips, group opacity and per-side border colors,
 which change the display list.
 
+### H77: a survey of CSS the yardstick didn't cover
+
+**Hypothesis.** The yardstick found text under transforms (H70) and overflow clips (H75) only
+once rows for them were added. Common CSS not yet compared may hide more gaps, some of which
+the capture can send with the items it already has.
+
+**Measurement.** Six rows were added at the end of the list. As largest difference and pixels
+that differ:
+
+| row | before | after |
+|---|---|---|
+| `text-decoration:underline` | 255, 729 | 255, 729 |
+| `box-shadow:4px 4px 6px rgba(0,0,0,0.5)` | 118, 4490 | 118, 4490 |
+| `linear-gradient(90deg, …)` background | 255, 7200 | 255, 7200 |
+| `border-radius:0 12px 4px 8px` | 255, 245 | 255, 245 |
+| `border-width:1px 3px 5px 2px`, one color | 135, 1216 | 0, 0 |
+| `outline:2px solid` | 235, 1504 | 235, 1504 |
+
+**Formal check.**
+
+- **Not sent.** The capture reads one border width, color and radius, from the top side and top
+  left corner, and no decorations, shadows, gradients or outlines. Each of those rows draws
+  only what that leaves.
+- **Sides.** H63 found that WebKit paints a square-cornered opaque border as four side
+  rectangles. When the sides share one opaque color and differ only in width, sending the
+  background and four filled boxes paints exactly that, with no new data in the display list.
+  Different colors per side meet on diagonals and translucent sides would overlap, so both
+  keep the single box.
+- **Others.** An underline or an outline could also be sent as boxes, but its paint order needs
+  care, because an outline is painted over the element's descendants. Shadows, gradients and
+  per-corner radii need data the items don't have.
+- **Tests.** The package's capture test suite has two failures, `pageTimeAdvancesOnlyThroughTheHost`
+  and `advanceTicksEveryFrame`, with WebKit error 5, also with the capture script before this
+  change.
+
+**Change.**
+
+- The capture sends square-cornered solid borders of one opaque color and different widths as a
+  background box and four side boxes.
+- The yardstick gains the six rows; the per-side border row matches WebKit exactly and the
+  others get baselines.
+- A capture test checks that such a border becomes four side boxes and a uniform one stays on
+  its box.
+
+**Result.** Confirmed for per-side widths. The others need display list changes or ordering.
+
+**Concern for the next iteration.** Underlines as boxes, then outlines.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
