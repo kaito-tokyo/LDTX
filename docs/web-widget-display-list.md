@@ -4346,6 +4346,48 @@ and 220 levels.
 **Concern for the next iteration.** Stacking contexts the capture doesn't recognize:
 `isolation`, filters, and z-indices on flex and grid items.
 
+### H83: more stacking contexts, and flex items painted whole
+
+**Hypothesis.** H81 recognizes stacking contexts only from transforms, opacity and z-indices on
+positioned elements. CSS also makes them from `isolation:isolate`, fixed and sticky positions,
+and a z-index on a flex or grid item, which needs no position. Flex and grid items are also
+painted as inline blocks, whole. Recognizing these places their items as WebKit paints them.
+
+**Measurement.** Three rows were added at the end of the list. As largest difference and pixels
+that differ:
+
+| row | before | after |
+|---|---|---|
+| negative z-index inside an isolated block | 235, 4000 | 0, 0 |
+| flex item with a z-index under its next sibling in order | 220, 1600 | 0, 0 |
+| flex item's text under the next item's background | 160, 833 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Contexts.** CSS makes a stacking context of an isolated element, a fixed or sticky one, and
+  a flex or grid item with a z-index other than `auto`, positioned or not. The isolated row puts
+  the negative layer between the block's background and its contents; without the context it
+  went under the background, hoisted to the root.
+- **Flex and grid items.** CSS Flexbox and Grid paint their items as inline blocks, each whole in
+  the inline phase, so an item's text goes under a later item's background.
+- **Not covered.** `order` changes the paint order of flex items, and filters, masks, clip paths,
+  blending and `will-change` also make stacking contexts. The capture sends none of their effects
+  and no rows use them.
+
+**Change.**
+
+- The capture recognizes these stacking contexts and paints flex and grid items whole.
+- The yardstick gains the three rows, which match WebKit exactly.
+- A capture test checks an isolated block, flex items with and without a z-index, and a fixed
+  element.
+
+**Result.** Confirmed. These rows match WebKit exactly, down from up to 235 levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
