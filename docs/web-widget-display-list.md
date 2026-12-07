@@ -2429,6 +2429,66 @@ device pixels. Emoji lines at any phase already cost about what other lines do s
 translation still samples a whole line texture. That covers scaled, rotated and
 non-integer-scale items, which animations produce.
 
+### H41: a scaled emoji line outgrows the line cache through its color layer
+
+**Hypothesis.** H40 left text under transforms other than a pixel-for-pixel translation, which
+draws a whole line texture. Such a line is keyed by its power-of-two raster scale with no
+phase, so an animated transform should reuse one texture across frames. If it does not, the
+cost is in the cache, not in drawing.
+
+**Measurement.** H37's lines, each ending in " 😀", 100 at a time over 60 frames, at 2x. One
+run scaled every line by 1 + 0.01 per frame, the other rotated it by 1° per frame:
+
+| median per line per frame | before | after |
+|---|---|---|
+| scale, frame 0 (pixel for pixel, atlas) | 47 µs | 44 µs |
+| scale, later frames | 244 µs | 1.0 µs |
+| rotate, later frames | 0.96 µs | 1.0 µs |
+
+Rotation hit the cache. Scaling did not: past a scale of 1 the raster scale doubles to 4x, and
+each line then held:
+
+- a 1257×125 coverage slice, 157 KB;
+- a 1257×125 RGBA color layer, 628 KB, for one emoji.
+
+100 lines needed 78 MB against the cache's 64 MiB. Visiting them in order, least recently used
+eviction missed every line on every frame.
+
+**Formal check.** Cropping the color layer must draw the same pixels:
+
+- **Outside the crop.** Pixels outside the color glyphs' bounds are transparent, and
+  premultiplied zero blends to no change.
+- **Sampling.** The texture fragment samples with `clamp_to_zero`. A transparent pixel kept
+  around the crop makes the quad cover every fragment whose bilinear footprint reached a
+  nonzero pixel before.
+- **Same texels.** The crop starts on a whole pixel of the layer, so the cropped texture is
+  sampled at the same texel coordinates, offset by an integer.
+
+**Change.**
+
+- A line's color texture is cropped to its pixels with nonzero alpha, plus one transparent
+  pixel around them.
+- `Line.colorRect` gives the rectangle it covers, and the renderer draws the color layer
+  there.
+- A line whose color layer is empty gets no color texture.
+- The cache eviction test used lines without glyphs, which only produced an empty color layer,
+  and with this change produced no line at all. It now uses single-letter lines.
+- A new module test checks the crop.
+
+The scaled line above now holds 162 KB, and its color texture is 19×64. The emoji is cut by the
+item's width, as before. The pixel comparison matches WebKit on every row. The
+atlas-against-textures test, whose texture renderer draws emoji lines at fractional phases
+through the cropped layer, matches the atlas pixel for pixel.
+
+**Result.** Confirmed. The scale animation went from 244 µs to 1.0 µs per line per frame,
+because its lines now fit the cache. A line with a color glyph is about five times smaller at
+any scale.
+
+**Concern for the next iteration.** Coverage textures still span the item's whole width, even
+where the text is shorter, and the cache counts bytes, not lines. Far more lines, or larger
+scales, would again thrash in a cyclic order. Eviction that keeps a stable subset might be
+better for that order.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
