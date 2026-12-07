@@ -315,8 +315,7 @@ final class WebWidgetTextRasterizer {
         pieces[pieces.count - 1].range = last.range.lowerBound..<offset + length
         continue
       }
-      let cluster = String(decoding: units[offset..<offset + length], as: UTF16.self)
-      guard !cluster.allSatisfy(\.isWhitespace) else { continue }
+      guard !Self.isWhitespace(units[offset..<offset + length]) else { continue }
       pieces.append((offsets[index], offset..<offset + length))
     }
     let layout: Layout
@@ -549,10 +548,10 @@ final class WebWidgetTextRasterizer {
     }
     let line = CTLineCreateWithAttributedString(
       NSAttributedString(string: text, attributes: attributes))
-    // The leftmost glyph origin of each UTF-16 index.
-    var origins: [Int: CGFloat] = [:]
-    var extra: CGFloat = 0
     let units = Array(text.utf16)
+    // The leftmost glyph origin of each UTF-16 index, infinity for none.
+    var origins = [CGFloat](repeating: .infinity, count: units.count)
+    var extra: CGFloat = 0
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
@@ -568,12 +567,12 @@ final class WebWidgetTextRasterizer {
       CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
       CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
       for index in 0..<count {
-        let unit = indices[index] < units.count ? units[indices[index]] : 0
-        origins[indices[index]] = min(
-          origins[indices[index]] ?? .infinity, positions[index].x + extra)
+        let at = indices[index]
+        let unit = at >= 0 && at < units.count ? units[at] : 0
+        if at >= 0, at < units.count { origins[at] = min(origins[at], positions[index].x + extra) }
         extra += advance
         // WebKit's `FontCascade::treatAsSpace`: space, tab, line feed and no-break space.
-        if [0x20, 0x09, 0x0A, 0xA0].contains(unit), let font {
+        if unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0xA0, let font {
           var nominal = CGSize.zero
           CTFontGetAdvancesForGlyphs(font as! CTFont, .horizontal, &glyphs[index], &nominal, 1)
           extra += nominal.width + letterSpacing - advances[index].width
@@ -587,7 +586,11 @@ final class WebWidgetTextRasterizer {
     var start = 0
     for (index, length) in lengths.enumerated() {
       defer { start += max(length, 0) }
-      let laidOut = (start..<start + max(length, 0)).compactMap { origins[$0] }.min()
+      var leftmost = CGFloat.infinity
+      for unit in start..<min(start + max(length, 0), units.count) {
+        leftmost = min(leftmost, origins[unit])
+      }
+      let laidOut: CGFloat? = leftmost.isFinite ? leftmost : nil
       ligated.append(captured == nil && laidOut == nil && index > 0)
       guard let captured else {
         offsets.append(laidOut.map { Float($0) } ?? offsets.last ?? 0)
@@ -889,6 +892,14 @@ final class WebWidgetTextRasterizer {
           synthesis: synthesis))
     }
     return runs
+  }
+
+  /// Whether a cluster's UTF-16 units are all white space, without decoding ASCII (H36).
+  static func isWhitespace(_ units: ArraySlice<UInt16>) -> Bool {
+    if units.allSatisfy({ $0 < 0x80 }) {
+      return units.allSatisfy { $0 == 0x20 || (0x09...0x0D).contains($0) }
+    }
+    return String(decoding: units, as: UTF16.self).allSatisfy(\.isWhitespace)
   }
 
   /// The runs of each cluster in `ranges` (UTF-16 ranges of the line's text, in order) taken

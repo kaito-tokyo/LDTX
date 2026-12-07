@@ -623,4 +623,15 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
       }
     }
   }
+
+  @Test("LUB-1072: Web Widget tells white space clusters as Character does")
+  func whitespaceClustersMatchCharacter() {
+    var clusters = (0..<0x80).map { String(UnicodeScalar(UInt8($0))) }
+    clusters += [" \t", "\u{a0}", "\u{3000}", "\u{2003}", "\u{85}", "a b", "文", "😀", "e\u{301}"]
+    for cluster in clusters {
+      #expect(
+        Rasterizer.isWhitespace(ArraySlice(cluster.utf16)) == cluster.allSatisfy(\.isWhitespace),
+        "\(cluster.unicodeScalars.map { $0.value })")
+    }
+  }
 }
