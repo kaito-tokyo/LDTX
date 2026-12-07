@@ -890,6 +890,24 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(renderer.images.texture(for: source) != nil)
   }
 
+  @Test("LUB-1072: Web Widget moves translated text by whole target pixels vertically")
+  func textTranslationsSnapVertically() {
+    // WebKit keeps a translated line's horizontal fraction as a subpixel phase but lands its
+    // baseline on whole device pixels, so the vertical translation is rounded.
+    var text = LDTXWebWidgetItem()
+    text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    text.m = (1, 0, 0, 1, 10.25, 0.3)
+    var rotated = text
+    rotated.m = (0.8, 0.6, -0.6, 0.8, 10.25, 0.3)
+    let box = Self.box(0, 0, 10, 10, fill: Self.white, m: (1, 0, 0, 1, 10.25, 0.3))
+    let snapped = MetalWebWidgetRenderer.snappingTextTranslations(
+      of: WebWidgetDisplayList(items: [text, rotated, box], strings: Self.strings), scale: 2)
+    #expect(snapped.items[0].m.4 == 10.25)
+    #expect(snapped.items[0].m.5 == 0.5)
+    #expect(snapped.items[1].m.5 == 0.3)
+    #expect(snapped.items[2].m.5 == 0.3)
+  }
+
   @Test("LUB-1072: Web Widget snaps square boxes without a transform to whole pixels")
   func squareBoxesSnapToPixels() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

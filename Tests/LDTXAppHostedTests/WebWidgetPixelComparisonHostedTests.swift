@@ -56,6 +56,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-rotate-round-border": (4, 343), "xf-rotate-round-border-translucent": (4, 352),
     // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
     "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
+    // Text under a scale or rotation, which is drawn from rasters made without it.
+    "xf-text-scale": (228, 2367), "xf-text-rotate": (225, 3528),
   ]
 
   struct Row {
@@ -436,6 +438,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           text:
             "<img src='\(image)' style='display:block;width:60px;height:30px;margin-top:13px;"
             + "\(style)'>"))
+    }
+    // Text under transforms (H70).
+    for (name, transform) in [
+      ("xf-text-translate", "translate(10.25px,0.3px)"), ("xf-text-scale", "scale(1.13,0.87)"),
+      ("xf-text-rotate", "rotate(3deg)"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: 400 18px system-ui;color:rgb(0,0,0);transform:\(transform)",
+          background: (255, 255, 255), text: text))
     }
     return rows
   }

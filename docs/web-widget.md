@@ -209,7 +209,9 @@ and script errors private.
   Graphics quantizes each glyph and synthetic bold impression to the device pixels WebKit uses.
   Glyphs are drawn with `CTFontDrawGlyphs` and the line's x origin goes into the glyph positions,
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
-  as emoji. Other transforms sample the texture.
+  as emoji. Under a translation, WebKit keeps the horizontal fraction as that phase but lands
+  the baseline on whole device pixels, so the vertical translation is rounded first. Other
+  transforms sample the texture.
 - Core Graphics draws a glyph from one of n bitmaps per device pixel, n = min(5, ⌈(100/3) / s⌉)
   for a font of s device pixels, and moves it by whole pixels (docs/web-widget-display-list.md,
   H10). Each glyph impression is drawn once per font, glyph, color, scale and bin, and lines are

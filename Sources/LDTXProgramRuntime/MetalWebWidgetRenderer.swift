@@ -229,6 +229,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   func render(
     _ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float
   ) throws -> ClockOverlayTexture? {
+    let list = Self.snappingTextTranslations(of: list, scale: scale)
     // A frame drawn from the same list at the same size, with every image already drawn, has
     // the same pixels, so the last output is returned again. Kept outputs are never reused for
     // another frame while they are kept.
@@ -443,6 +444,28 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     default:
       return .empty
     }
+  }
+
+  /// `list` with each text item under a pure translation moved vertically by whole target
+  /// pixels. WebKit keeps such a line's horizontal fraction as a subpixel phase, which the line's
+  /// phase models, but lands its baseline on whole device pixels after the translation (H70).
+  static func snappingTextTranslations(of list: WebWidgetDisplayList, scale: Float)
+    -> WebWidgetDisplayList
+  {
+    func snaps(_ item: LDTXWebWidgetItem) -> Bool {
+      item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) && item.m.0 == 1 && item.m.1 == 0
+        && item.m.2 == 0 && item.m.3 == 1
+        && (item.m.5 * scale).rounded() != item.m.5 * scale
+    }
+    guard list.items.contains(where: snaps) else { return list }
+    let items = list.items.map { item in
+      guard snaps(item) else { return item }
+      var snapped = item
+      snapped.m.5 = (item.m.5 * scale).rounded() / scale
+      return snapped
+    }
+    return WebWidgetDisplayList(
+      items: items, glyphs: list.glyphs, strings: list.strings, canvasColor: list.canvasColor)
   }
 
   /// Whether `a` and `b` draw the same frame: the same bytes of items and glyphs, the same strings
