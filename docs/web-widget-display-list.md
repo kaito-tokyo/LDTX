@@ -5184,6 +5184,54 @@ draw their lines but differ at the edges.
 **Concern for the next iteration.** Boxes under a scale or rotation that WebKit snaps in device
 pixels rather than in their own coordinates.
 
+### H104: ellipses across inline children
+
+**Hypothesis.** H97 cut only an element's own text under `text-overflow: ellipsis`. WebKit
+truncates the block's whole line, across inline children: the box the cut falls in keeps its
+clusters before the ellipsis, the ellipsis follows in the block's style, and later boxes are
+hidden. Cutting each text node at the block's limit and dropping the text after the first cut
+would do the same.
+
+**Measurement.** Two rows were added at the end of the list: a line cut inside a bold element
+with an italic one after it, and one cut inside a colored span. As largest difference and pixels
+that differ:
+
+| row | first try | after |
+|---|---|---|
+| cut in bold | 255, 142 | 0, 0 |
+| cut in a colored span | 235, 105 | 0, 0 |
+
+Every other row was unchanged, the H97 row included.
+
+**Formal check.**
+
+- **Cut.** Each text node is cut at the limit of the block its inline ancestors lie in. The first
+  try cut both rows in the right place.
+- **Ellipsis style.** WebKit draws the ellipsis in the block's font and color, regular and black
+  here, not the bold or blue of the box it follows. The first try drew it as the cut line's last
+  glyph, in that line's font and color; it is now an item of its own.
+- **Ellipsis position.** A typeset line starts at its first cluster's rect, which WebKit snaps to
+  a whole pixel (H99): the span's line started at 104.0 where its run starts at 104.43, which put
+  the ellipsis half a pixel early. An inline box's first text is now measured from the box's
+  start.
+- **Later text.** Text in nodes that start after the first cut is dropped, as WebKit hides it.
+- **Not covered.** Only a block's first line is cut, lines with letter or word spacing are sent
+  whole, and decorations of dropped text are dropped with it while the cut line's keep their
+  width.
+
+**Change.**
+
+- The capture cuts a block's line across its inline children, sends the ellipsis as its own item
+  in the block's style, and drops the text after it.
+- The yardstick gains the two rows, which match WebKit exactly.
+- A capture test checks a line cut inside a bold child, the ellipsis's style and the dropped text
+  after it, and the H97 test expects the ellipsis as its own item.
+
+**Result.** Confirmed. Ellipses across inline children match WebKit exactly.
+
+**Concern for the next iteration.** Ellipses on lines with letter or word spacing, and on later
+lines under `line-clamp`.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
