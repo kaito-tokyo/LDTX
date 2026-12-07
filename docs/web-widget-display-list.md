@@ -3198,6 +3198,53 @@ the pill row above.
 **Concern for the next iteration.** Images under opacity, and a group's opacity over several
 items, are still approximated.
 
+### H55: images under opacity are layers too
+
+**Hypothesis.** H54's layer composite applies to images as it does to boxes: WebKit draws an
+image under opacity into a transparent layer, clipped by its path, and composites the layer at
+the opacity in 8-bit steps.
+
+**Measurement before.** Temporary yardstick rows put the opaque test image under opacity, as
+largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| image at 0.6 | 0, 0 | 0, 0 |
+| fractional image at 0.7 | 1, 9680 | 0, 0 |
+| rounded image at 0.5 over gray | 1, 50 | 0, 0 |
+
+**Formal check.**
+
+- **Composite.** The image's sampled color is filled into a transparent layer through its
+  clip coverage, as a fill, and the layer goes over the canvas with H53's layer composite at
+  `floor(opacity × 255 + 0.5)`. This is the arithmetic that matched Core Graphics in H54.
+- **Full opacity.** An image at full opacity keeps a floating-point source-over composite,
+  which the shader now does itself, since the image pipeline reads the canvas pixel under it,
+  as the box pipeline does.
+
+**Yardstick height.** The three rows made a second pill row, the translucent fractional pill,
+differ by one level at three edge pixels in WebKit's own drawing, as H54's rows did for the
+first pill. The differing pixels lie in both directions. H54 guessed that WebKit's tiles depend
+on the page's height. An offline check of a different idea, that Core Graphics' coverage depends
+on how far the path lies from the origin, found none: a pill filled at offsets up to 16384
+target pixels kept identical coverage. The cause stays unknown, and that row is baselined like
+the first.
+
+**Change.**
+
+- The image pipeline reads the canvas pixel under it, and its fragment paints an image under
+  opacity into an 8-bit layer and composites it.
+- The yardstick gains three image rows under opacity.
+- A module test draws a fractional square image and a rounded image under opacity. It expects
+  an exact match with Core Graphics filling them in transparency layers under `setAlpha`, and
+  fails with the floating-point composite.
+
+**Result.** Confirmed. Images under their own opacity match WebKit exactly.
+
+**Concern for the next iteration.** An ancestor's opacity over several overlapping items is
+still approximated item by item. The pill rows' sensitivity to the page's height is
+unexplained.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
