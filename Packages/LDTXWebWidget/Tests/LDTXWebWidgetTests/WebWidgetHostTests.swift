@@ -109,7 +109,7 @@ private let animatedPage = """
   #inner { transform: translateX(10%) scale(1.2); background: #36c; width: 50%; }
   #fade { position: absolute; left: 300px; top: 40px; width: 100px; height: 40px;
     background: #3c6; animation: fade 2s infinite alternate; }
-  #slide { position: absolute; left: 260px; top: 160px;
+  #slide { position: absolute; left: 260px; top: 160px; outline: 2px solid #c93;
     animation: slide 1.7s infinite alternate ease-in-out; }
   </style>
   <div id="spin">Spinning text that wraps <b>bold</b><div id="inner">inner</div></div>
@@ -316,6 +316,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       boxes.prefix(2).map { list.string($0.fill) } == ["rgb(220, 20, 60)", "rgba(0, 0, 0, 0.5)"])
     // A blurred shadow is not sent.
     #expect(!list.items.contains { list.string($0.fill) == "rgb(0, 128, 0)" })
+  }
+
+  @Test func outlinesFollowDescendantsInTheirLayer() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:30px;background:rgb(0,0,255);outline:2px solid rgb(220,20,60)">
+        <div style="width:30px;height:10px;background:rgb(0,160,0)"></div>
+        <div style="position:absolute;left:40px;top:0;width:30px;height:10px;background:rgb(0,0,0)"></div>
+      </div>
+      <div style="width:60px;height:30px;background:rgb(255,220,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The outline after the child in flow, before the positioned one and the next sibling.
+    let colors = list.items.filter { $0.kind == 0 }.map {
+      $0.borderWidth > 0 ? list.string($0.border) : list.string($0.fill)
+    }
+    #expect(
+      colors == [
+        "rgb(0, 0, 255)", "rgb(0, 160, 0)", "rgb(220, 20, 60)", "rgb(0, 0, 0)", "rgb(255, 220, 0)",
+      ])
   }
 
   @Test func emojiSequencesAreSingleGlyphs() async throws {
