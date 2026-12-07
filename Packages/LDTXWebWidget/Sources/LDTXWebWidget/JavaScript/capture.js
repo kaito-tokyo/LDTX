@@ -288,13 +288,18 @@ const horizontalInsets = cs =>
 const verticalInsets = cs =>
   truncate64(px(cs.paddingTop)) + truncate64(px(cs.paddingBottom)) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
 
-// An element's outer box shadows as [color, x, y, spread] when none is blurred or inset and its
-// background and borders are opaque, so that each is a box painted under it; empty otherwise
-// (H79).
+// An element's outer box shadows as [color, x, y, spread] when none is blurred or inset, and
+// either its background and borders are opaque, so that each is a box painted under it, or its
+// corners are square, so that each is the part of that box outside the border box (H79, H88);
+// empty otherwise.
 const hardShadows = cs => {
-  if (cs.boxShadow === 'none' || !/^rgb\(/.test(cs.backgroundColor)) return [];
+  if (cs.boxShadow === 'none') return [];
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  if (!sides.every(s => px(cs[`border${s}Width`]) === 0 || /^rgb\(/.test(cs[`border${s}Color`]))) return [];
+  const covers = /^rgb\(/.test(cs.backgroundColor)
+    && sides.every(s => px(cs[`border${s}Width`]) === 0 || /^rgb\(/.test(cs[`border${s}Color`]));
+  // Under a box that doesn't cover them, shadows are sent around a square box only (H88).
+  const square = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
+  if (!covers && !square) return [];
   const radius = px(cs.borderTopLeftRadius);
   const shadows = [];
   const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?(\s+inset)?/g;
@@ -307,6 +312,19 @@ const hardShadows = cs => {
     shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), spread]);
   }
   return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
+};
+
+// The parts of rect a outside rect b, as up to four rects: the bands above and below b, then
+// those left and right of it between them (H88).
+const rectMinus = ([ax, ay, aw, ah], [bx, by, bw, bh]) => {
+  const ar = ax + aw, ab = ay + ah, br = bx + bw, bb = by + bh;
+  if (br <= ax || bx >= ar || bb <= ay || by >= ab) return [[ax, ay, aw, ah]];
+  const parts = [], top = Math.max(ay, by), bottom = Math.min(ab, bb);
+  if (by > ay) parts.push([ax, ay, aw, by - ay]);
+  if (bb < ab) parts.push([ax, bb, aw, ab - bb]);
+  if (bx > ax) parts.push([ax, top, bx - ax, bottom - top]);
+  if (br < ar) parts.push([br, top, ar - br, bottom - top]);
+  return parts;
 };
 
 // An element's text shadows as [color, x, y] when none is blurred; empty otherwise (H86).
@@ -749,14 +767,20 @@ const extract = () => {
       const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
       if (!isRoot && w > 0 && h > 0) {
-        // Shadows without blur under an opaque background: each a box grown by its spread and
-        // moved by its offset, the last listed painted first (H79).
+        // Shadows without blur: each a box grown by its spread and moved by its offset, the last
+        // listed painted first (H79). WebKit paints none under the border box, so where the box
+        // doesn't cover it, the shadow is sent as the parts of that box around it (H88).
         const radius = px(cs.borderTopLeftRadius);
+        const covered = /^rgb\(/.test(cs.backgroundColor) && ['Top', 'Right', 'Bottom', 'Left'].every(s =>
+          px(cs[`border${s}Width`]) === 0 || /^rgb\(/.test(cs[`border${s}Color`]));
         for (const shadow of hardShadows(cs).reverse()) {
           const [color, dx, dy, spread] = shadow;
-          record.background.push({ ...base, kind: 0, x: x + dx - spread, y: y + dy - spread, w: w + 2 * spread,
-            h: h + 2 * spread, fill: color, radius: radius > 0 ? Math.max(0, radius + spread) : 0, borderWidth: 0,
-            border: color });
+          const box = [x + dx - spread, y + dy - spread, w + 2 * spread, h + 2 * spread];
+          const parts = covered ? [box] : rectMinus(box, [x, y, w, h]);
+          for (const [sx, sy, sw, sh] of parts) {
+            record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color,
+              radius: covered && radius > 0 ? Math.max(0, radius + spread) : 0, borderWidth: 0, border: color });
+          }
         }
         const sides = sideBorders(cs);
         if (sides) {

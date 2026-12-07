@@ -152,7 +152,8 @@ and script errors private.
   background and four filled side boxes, which WebKit paints the same way, and a solid outline
   as a transparent box with that border outside the element, its radius grown with it. Under an
   opaque background and borders, each outer shadow without blur is sent as a filled box under the
-  element, grown by its spread and moved by its offset. Each text shadow without blur is sent as
+  element, grown by its spread and moved by its offset; around a square box that doesn't cover
+  it, as the up to four parts of that box outside the border box. Each text shadow without blur is sent as
   a copy of the line in the shadow's color, moved by its offset, under the line. A double border
   is sent as two borders a third of its width each, the inner one inset by two thirds.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
@@ -162,13 +163,14 @@ and script errors private.
   Layers that aren't stacking contexts leave theirs to the context holding them. A layer's
   contents are painted in phases: block backgrounds, floats, then text, images, inline boxes and
   inline blocks in tree order, an element's text among its children as in the document, then
-  outlines. Floats, inline blocks, and flex and grid items are
-  painted whole in their phase, flex and grid items in the order their `order` sets.
+  outlines. Floats, inline blocks, and flex and grid items are painted whole in their phase,
+  flex and grid items in the order their `order` sets.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target
-  pixels as WebKit snaps them. Under a translation or scale without rotation, the box is snapped
-  the same way before the transform, which can leave its edges between pixels: a square-cornered
+  pixels as WebKit snaps them, a translucent one composited in Core Graphics' 8-bit steps.
+  Under a translation or scale without rotation, the box is snapped the same way before the
+  transform, which can leave its edges between pixels: a square-cornered
   box covers each pixel as Core Graphics covers an axis-aligned rectangle, an opaque border
   painted as four side rectangles that overlap at the corners as WebKit paints them and a
   translucent one as their union, and a rounded one

@@ -622,6 +622,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:6px double rgb(0,0,255);border-radius:10px",
         ""
       ),
+      (
+        "css-shadow-translucent",
+        "width:60px;height:30px;margin-top:13px;background:rgba(0,0,255,0.4);"
+          + "box-shadow:6px 4px 0 1px rgb(220,20,60),-3px -2px 0 rgba(0,160,0,0.5)",
+        ""
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

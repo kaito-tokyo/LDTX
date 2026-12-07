@@ -529,8 +529,11 @@ fragment float4 webWidgetBoxFragment(
     }
     // A box drawn from masks or, without a border, by its area, or under opacity, is composited
     // in Core Graphics' 8-bit steps (H51, H57). Under opacity, WebKit paints it into a transparent layer and composites the layer at
-    // the opacity (H54).
-    if (masked || aligned || rotated || coverage < 1) {
+    // the opacity (H54). So is a translucent square-cornered box without a transform, whose
+    // 8-bit alpha Core Graphics rounds half away from zero (H88).
+    bool translucentSquare = radius == 0 && input.snapped.x <= input.snapped.z
+        && (color.fill.a < 1 || color.border.a < 1);
+    if (masked || aligned || rotated || coverage < 1 || translucentSquare) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if ((masked && mask.inset.y != 0) || (rotatedRoundedBorder && translucentBorder)) {

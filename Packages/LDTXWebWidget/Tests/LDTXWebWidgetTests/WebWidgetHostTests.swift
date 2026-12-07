@@ -509,6 +509,29 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes.map { list.string($0.fill) } == ["rgb(255, 220, 0)", "rgba(0, 0, 0, 0)"])
   }
 
+  @Test func shadowsAroundTranslucentBoxesAreSentAsParts() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;background:rgba(0,0,255,0.4);
+        box-shadow:6px 4px 0 1px rgb(220,20,60)"></div>
+      <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;background:rgba(0,0,255,0.4);
+        border-radius:4px;box-shadow:6px 4px 0 rgb(0,160,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The shadow box (15, 23, 62, 32) outside the border box (10, 20, 60, 30).
+    let parts = list.items.filter { list.string($0.fill) == "rgb(220, 20, 60)" }
+    #expect(
+      parts.map { [$0.x, $0.y, $0.w, $0.h] } == [
+        [15, 50, 62, 5], [70, 23, 7, 27],
+      ])
+    // A rounded box that doesn't cover its shadow sends none.
+    #expect(!list.items.contains { list.string($0.fill) == "rgb(0, 160, 0)" })
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

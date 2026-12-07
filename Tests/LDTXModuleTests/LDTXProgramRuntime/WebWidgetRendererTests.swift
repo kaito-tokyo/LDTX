@@ -68,6 +68,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     "rgb(255, 0, 0)", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(255, 255, 255)", "Hello",
     "\"No Such Family\", Helvetica, sans-serif", "Chalkduster", "rgb(20, 40, 120)",
     "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)", "rgba(255, 220, 0, 0.7)",
+    "rgba(0, 160, 0, 0.5)",
   ]
   private static let red: UInt32 = 0
   private static let blue: UInt32 = 1
@@ -1304,6 +1305,40 @@ struct WebWidgetRendererIntegrationTestSuite {
     context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
     context.fill(CGRect(x: 14.25, y: 4.3, width: 50, height: 30))
     context.fill(CGRect(x: 1.3 * 10 + 50.1, y: 1.17 * 4 + 30.2, width: 1.3 * 40, height: 1.17 * 20))
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
+  @Test("LUB-1072: Web Widget fills translucent square boxes in Core Graphics' 8-bit steps")
+  func translucentSquareBoxesMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Core Graphics rounds alpha 0.5 to 128, where blending in floats leaves a half (H88).
+    let page = Self.box(0, 0, 64, 40, fill: Self.white)
+    let half = Self.box(4, 4, 30, 20, fill: 11)
+    let over = Self.box(20, 10, 30, 20, fill: 9)
+    let list = WebWidgetDisplayList(items: [page, half, over], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 64, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 128
+    let height = 80
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 0, green: 160 / 255, blue: 0, alpha: 0.5))
+    context.fill(CGRect(x: 4, y: 4, width: 30, height: 20))
+    context.setFillColor(CGColor(srgbRed: 220 / 255, green: 20 / 255, blue: 60 / 255, alpha: 0.6))
+    context.fill(CGRect(x: 20, y: 10, width: 30, height: 20))
     let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
     var largest = 0
     for index in 0..<width * height * 4 {
