@@ -175,10 +175,11 @@ and script errors private.
   segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
   angle or toward a side, with the default size, position, repeat and boxes and square corners,
   is sent as a gradient item: the padding box, the gradient line through its center, and the
-  stops with their locations along the line. An element whose outer shadows are all blurred, and
-  whose corners are square or circular and fit its box, sends each as a shadow item of its border
-  box, with the shadow's color, blur, offset and spread, the box's background color and its
-  corner radii, the last listed first. Each text shadow without blur is sent as a copy of the
+  stops with their locations along the line. An element whose corners are square or circular and
+  fit its box sends each blurred outer shadow as a shadow item of its border box, with the
+  shadow's color, blur, offset and spread, the box's background color and its corner radii.
+  Blurred shadows and those without blur are sent together in their order, the last listed
+  first, or none when one of them can't be. Each text shadow without blur is sent as a copy of the
   line in the shadow's color, moved by its offset, under the line. A double border
   is sent as two borders a third of its width each, the inner one inset by two thirds.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,

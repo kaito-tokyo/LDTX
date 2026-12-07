@@ -78,6 +78,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Rounded ones, whose template Core Graphics fills with their corners (H118).
     "shadow-round": (1, 184), "shadow-round-corners": (2, 204), "shadow-round-small": (1, 64),
     "shadow-round-hole": (1, 160),
+    // Blurred shadows mixed with ones without blur (H119).
+    "shadow-mixed": (1, 200), "shadow-round-mixed": (1, 184),
     // Decorations under a scale, whose lines match once their origins go into the map (H117),
     // leaving the scaled text's edges, and under a rotation, which differ at their edges and ends
     // once a line-through starts from the text box's unrounded top (H103, H116).
@@ -904,6 +906,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='margin:6px;width:50px;height:26px;border-radius:9px;background:rgba(0,0,255,0.3);"
           + "box-shadow:4px 4px 8px rgba(0,0,0,0.6)'></div>"
+      ),
+      // Blurred shadows mixed with ones without blur, in their order (H119).
+      (
+        "shadow-mixed",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:50px;height:24px;background:rgb(255,255,255);"
+          + "box-shadow:3px 3px 0 rgb(0,160,0),5px 5px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "shadow-round-mixed",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:50px;height:24px;border-radius:6px;background:rgb(0,0,255);"
+          + "box-shadow:0 0 0 3px rgb(255,220,0),4px 4px 8px rgba(0,0,0,0.6)'></div>"
       ),
       // Smooth linear gradients, drawn by Core Graphics (H113).
       (

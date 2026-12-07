@@ -964,6 +964,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect([values1.0, values1.1, values1.2, values1.3] == [6, 4, 4, 0])
   }
 
+  @Test func blurredShadowsMixWithHardOnesInTheirOrder() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:10px;width:60px;height:30px;background:rgb(255,255,255);
+      box-shadow:3px 3px 0 rgb(0,160,0),5px 5px 6px rgba(0,0,0,0.5),-2px 0 0 rgb(200,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The last listed first: the red box, the blurred shadow, then the green box (H119).
+    let red = try #require(list.items.firstIndex { list.string($0.fill) == "rgb(200, 0, 0)" })
+    let blurred = try #require(
+      list.items.firstIndex { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) })
+    let green = try #require(list.items.firstIndex { list.string($0.fill) == "rgb(0, 160, 0)" })
+    #expect(red < blurred && blurred < green)
+    #expect(list.items[red].kind == 0 && list.items[green].kind == 0)
+  }
+
   @Test func spanTextStartsWhereItsBoxDoes() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(
