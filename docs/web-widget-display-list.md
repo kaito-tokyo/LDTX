@@ -3030,6 +3030,55 @@ any color, and the yardstick keeps H48 to H51 measured.
 **Concern for the next iteration.** Rounded images still blend in floating point, and the
 fractional rounded rows keep up to 11 levels.
 
+### H52: WebKit scales radii with the snapped box
+
+**Hypothesis.** H49 and H50 left boxes and images at fractional positions up to 11 levels off,
+under every snapping rule and radius tried. The corner itself may differ: if snapping the box
+also scales its radii on each axis, the corners become slightly elliptical.
+
+**Offline fit.** For H50's image at 20.25, 10.75, sized 60.5×40.25 with a 12.5px radius,
+horizontal and vertical radii were searched independently in 1/64 steps. A horizontal radius of
+12.5 and a vertical one of 12.42 left one level on 12 values. The snapped box is 60.5 by 40 CSS
+pixels, and `12.5 × 40 / 40.25` is 12.42. For H49's box at 20.25, 10.75, sized 40.5×30.25 with
+8px, a vertical radius of `8 × 30 / 30.25` matched exactly where the circle left 10 levels. The
+radius quantized again to 1/64 was worse, so the scaled radius is not rounded.
+
+**Formal check.**
+
+- **Radii.** Each radius is the CSS radius, rounded down to 1/64 and shrunk to fit as before,
+  times the snapped box's target pixels per CSS pixel on that axis. A box whose snapped size
+  equals its size times the scale keeps a circle, so every whole-pixel result stands.
+- **Fitting.** Radii that don't fit shrink by one factor on both axes, as CSS shrinks them. A
+  per-axis clamp made a 2:1 pill's shrunk background elliptical and broke H50's match.
+- **Keys.** A mask's key holds both radii as floats in target pixels. Its size on each axis
+  follows that axis's radius.
+- **Test reference.** Filling every box in one Core Graphics path rasterized a pill a level
+  differently once an elliptical box joined it. WebKit fills each box on its own, and the test
+  now does too.
+
+**Measurement.** Yardstick rows against WebKit, as largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| round-frac | 10, 113 | 0, 0 |
+| round-img-frac | 11, 156 | 0, 0 |
+
+Every other row is unchanged.
+
+**Change.**
+
+- `WebWidgetCornerMasks` keys hold horizontal and vertical radii, scaled by the snapped box,
+  and fit them by one factor.
+- Both baselines go. Both module tests now expect the scaled radii from Core Graphics filling
+  each box on its own, and they fail with circular radii.
+
+**Result.** Confirmed. Rounded boxes, borders and images match WebKit exactly at fractional
+positions too. The only box row still baselined is the translucent rounded border.
+
+**Concern for the next iteration.** Translucent rounded borders differ by up to 55 levels.
+WebKit draws them by a separate path, so matching it would mean modeling that path's clips and
+layers.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
