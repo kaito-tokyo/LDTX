@@ -2593,6 +2593,43 @@ wide box costs a quarter as much to draw.
 still not drawn when it needs a texture, for example a long ticker scaled up or rotated. It
 could be split into several textures, or drawn at a lower raster scale.
 
+### H44: text too wide for a texture can be drawn at a lower raster scale
+
+**Hypothesis.** After H43, a line that needs a texture is still not drawn when its ink is wider
+than 4096 raster pixels. An example is a ticker of about 3600 CSS pixels rotated slightly at 2x.
+Halving the raster scale until the line fits would draw it slightly softer, sampled up, rather
+than not at all.
+
+**Formal check.**
+
+- **Unchanged lines.** Every line that fits at its own scale is drawn as before. Only a line
+  whose texture would exceed the limit is affected, and it drew nothing until now.
+- **Same placement.** A line texture's rectangle is in CSS pixels, so the renderer maps a
+  lower-scale texture onto the same place and samples it bilinearly, as for any transformed
+  line.
+- **Fallback scale.** A lowered line is no longer drawn pixel for pixel, so its key drops the
+  phase and the atlas flag.
+- **Cache.** The requested key maps to the lowered one in a bounded table, so later frames find
+  the lowered texture in the cache instead of failing at the requested scale again.
+
+**Measurement.** In the new module test, the rotated 310-character ticker at 2x took a 1x
+texture within the limit, and a second request returned the same texture from the cache. Before
+the change, no line was drawn. The pixel comparison matches WebKit on every row.
+
+**Change.**
+
+- `rasterize` reports when a texture would be too wide.
+- `line(for:)` halves the raster scale until the line fits, down to the smallest scale.
+- It remembers the lowered key for the requested one.
+- A new module test fails without the change.
+
+**Result.** Confirmed. Text is now drawn in every case the texture limit used to drop, softer
+only where a single line is wider than a texture at its scale.
+
+**Concern for the next iteration.** The lowered line is sampled up, so it is visibly softer
+than WebKit's. Splitting a wide line into several textures at its own scale would keep it
+sharp. Lines that wide are rare, so this matters less than the loop's earlier costs.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
