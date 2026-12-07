@@ -4905,6 +4905,46 @@ Every other row was unchanged.
 **Concern for the next iteration.** Clips that cut text, images, bordered or rounded boxes, or
 items under their own transforms, which need a clip in the display list.
 
+### H97: text-overflow ellipsis cut by the capture
+
+**Hypothesis.** H96 left text that a clip cuts sent whole. Under `text-overflow: ellipsis` WebKit
+does not cut such text at the clip but ends it at a cluster boundary with an ellipsis, so the
+capture can do the same to the text it sends, with no new data in the display list.
+
+**Measurement.** A row was added at the end of the list: a 110-pixel element with
+`overflow:hidden;text-overflow:ellipsis` holding a longer line. As largest difference and pixels
+that differ:
+
+| row | before | after |
+|---|---|---|
+| `text-overflow:ellipsis` | 255, 2444 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Cut point.** WebKit keeps the clusters that end at or before the content box's right edge
+  less the ellipsis's width in the element's font, and draws the ellipsis right after them. The
+  capture keeps the same clusters and measures the ellipsis with a canvas in the same font.
+- **Typeset lines.** A line set whole by CoreText carries its clusters at the line's start, so
+  their ends are measured as prefixes of the line in the canvas. Lines with letter or word
+  spacing, which the canvas would measure differently, are sent whole.
+- **Lines that fit.** Lines that end within the content box are sent unchanged, as are elements
+  without the ellipsis or with visible overflow.
+- **Not covered.** Only the element's own text nodes are cut; text in its inline descendants is
+  sent whole, as are right-to-left lines and `text-overflow` strings.
+
+**Change.**
+
+- The capture cuts overflowing lines under `text-overflow: ellipsis` and appends the ellipsis.
+- The yardstick gains the ellipsis row, which matches WebKit exactly.
+- A capture test checks a cut line and the same line without the ellipsis.
+
+**Result.** Confirmed. Ellipsized text matches WebKit exactly, down from 255 levels.
+
+**Concern for the next iteration.** Text and images that a clip cuts without an ellipsis still
+need a clip in the display list.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
