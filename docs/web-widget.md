@@ -228,7 +228,8 @@ and script errors private.
   boxes. A source not seen before is fetched in the background with an ephemeral `URLSession`
   that sends and keeps no cookies; frames drawn before it is ready skip it. Only `https`, `http`
   and `data:` sources are fetched. A download stops once it exceeds 16 MiB, and ImageIO reads the
-  pixel size before decoding, rejecting either side over 4096 pixels. Only the first frame of an
+  pixel size before decoding, rejecting either side over 16384 pixels or more than 4096² pixels
+  in all, so a decoded image takes at most 64 MiB. Only the first frame of an
   animated image is decoded. Decoded textures are kept up to 128 MiB, least recently used first
   out. A failed or rejected source is logged privately and not fetched again.
 - Output textures rotate through a pool of three. One is reused only once no store, snapshot or

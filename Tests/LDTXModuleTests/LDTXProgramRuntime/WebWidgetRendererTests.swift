@@ -951,6 +951,25 @@ struct WebWidgetRendererIntegrationTestSuite {
     for source in sources { #expect(cache.hasFailed(source)) }
     #expect(cache.texture(for: small) != nil)
 
+    // A side up to the limit is accepted while the image's pixels fit the pixel limit.
+    var area = WebWidgetImageCache.Limits()
+    area.maximumDimension = 16
+    area.maximumPixelCount = 64
+    let areaLimited = WebWidgetImageCache(device: device, limits: area)
+    func png(_ width: Int, _ height: Int) throws -> Data {
+      let url = try Self.pngDataURL(width: width, height: height, red: 1, green: 0, blue: 0)
+      return try #require(Data(base64Encoded: String(url.split(separator: ",")[1])))
+    }
+    guard case .success(let banner) = areaLimited.decode(try png(16, 4)) else {
+      Issue.record("Expected a 16 by 4 image to fit 64 pixels")
+      return
+    }
+    #expect(banner.width == 16 && banner.height == 4)
+    guard case .failure(.tooLarge) = areaLimited.decode(try png(16, 5)) else {
+      Issue.record("Expected a 16 by 5 image to exceed 64 pixels")
+      return
+    }
+
     var tight = WebWidgetImageCache.Limits()
     tight.maximumByteCount = 16
     let byteLimited = WebWidgetImageCache(device: device, limits: tight)

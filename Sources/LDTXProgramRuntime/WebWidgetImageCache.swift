@@ -22,8 +22,11 @@ final class WebWidgetImageCache: @unchecked Sendable {
   struct Limits: Sendable {
     /// The most bytes fetched for one image.
     var maximumByteCount = 16 << 20
-    /// The longest side of one image, in pixels.
-    var maximumDimension = 4_096
+    /// The longest side of one image, in pixels: the largest texture side Apple GPUs support.
+    var maximumDimension = 16_384
+    /// The most pixels of one image, which bounds its decoded bytes as a 4096-pixel square did,
+    /// while a wide banner still fits.
+    var maximumPixelCount = 4_096 * 4_096
     /// The most bytes of decoded textures kept.
     var maximumCacheByteCount = 128 << 20
     /// The most images fetched at once.
@@ -184,7 +187,9 @@ final class WebWidgetImageCache: @unchecked Sendable {
       let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
       width > 0, height > 0
     else { return .failure(.undecodable) }
-    guard width <= limits.maximumDimension, height <= limits.maximumDimension else {
+    guard width <= limits.maximumDimension, height <= limits.maximumDimension,
+      width * height <= limits.maximumPixelCount
+    else {
       return .failure(.tooLarge)
     }
     guard
