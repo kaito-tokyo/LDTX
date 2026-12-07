@@ -4771,6 +4771,47 @@ Every other row was unchanged.
 **Concern for the next iteration.** Rounded dashed and dotted borders, which WebKit draws along
 the curve.
 
+### H94: double, dashed and dotted outlines
+
+**Hypothesis.** The capture sends only solid outlines. WebKit paints outlines with the border
+painter, so the rules of H87, H92 and H93 applied to the outline box should draw the other styles
+with no new data in the display list.
+
+**Measurement.** Three rows were added at the end of the list. As largest difference and pixels
+that differ:
+
+| row | before | after |
+|---|---|---|
+| 2px dashed outline, offset by 2px | 255, 864 | 0, 0 |
+| 3px dotted outline | 255, 1224 | 0, 0 |
+| 6px double outline | 255, 3264 | 63, 32 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Geometry.** The outline box is the border box grown by the offset and the width, as in H78,
+  and each style's rule applies to it as to a border box: dashes and dots from its side lengths,
+  and the double outline's stripes in thirds.
+- **Seams.** The double outline keeps the antialiased seams on its square corners' diagonals, as
+  H87's double border does.
+- **Order.** An element's outline is now a list of items, painted where H80 and H81 paint the
+  outline.
+
+**Change.**
+
+- The capture sends double, dashed and dotted outlines with the rules for borders; dashed and
+  dotted ones around square corners, in an opaque color.
+- The yardstick gains the three rows, the double one with a baseline for its seams.
+- A capture test checks a double and a dotted outline.
+
+**Result.** Confirmed. Dashed and dotted outlines match WebKit exactly, and double ones apart
+from their corners' seams.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows, gradients, and H91's layer
+flag.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
