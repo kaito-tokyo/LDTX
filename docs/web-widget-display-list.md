@@ -3576,6 +3576,46 @@ convex, so a pixel can be clipped against it with its arcs flattened into segmen
 **Concern for the next iteration.** Rotated borders, which aren't convex, square borders under
 transforms, and the image edge rule.
 
+### H63: square borders under transforms as four sides
+
+**Hypothesis.** WebKit covers a square border's outer edge more than its area under a fractional
+translation (H57) because the border is painted twice there.
+
+**Measurement.** In the translated border row, at a left edge pixel half inside the box near the
+top, WebKit's color solves to the background at a coverage of 0.49 and the border at 0.755, about
+`1 − (1 − 0.5)²`. A top edge pixel 0.4 inside gives 0.39 and 0.644, about `1 − 0.6²`, and the
+corner pixel, 0.2 inside, gives a border coverage of 0.363, about `1 − 0.8²`. The inner edge pixel
+gives 0.5, painted once.
+
+| change | result |
+|---|---|
+| area, painted once, before | 34, 404 |
+| outer edge pixels painted twice | 34, 756 |
+| each side painted as its own rectangle | 0, 0 |
+
+**Formal check.** Painting every outer edge pixel twice made the left and right edges worse below
+row 19: there WebKit's edge pixels match a single coverage of 0.5. The doubling is confined to
+the rows and columns where the top or bottom side crosses the left or right side. Four side
+rectangles, the top and bottom across the whole width and the left and right down the whole
+height, overlap exactly there, and a pixel inside both is filled twice. A pixel fully inside both
+is unchanged by the second fill, so only the corners' edge pixels differ.
+
+**Change.**
+
+- Under a translation or scale, a square bordered box covers its background by the Core Graphics
+  rectangle coverage and fills its border color over it once for each side rectangle with that
+  side's coverage, in 8-bit steps.
+- The translated border row matches WebKit exactly and leaves the yardstick's baselines.
+- A module test fills translated and scaled square borders and expects Core Graphics filling
+  the background and four side rectangles, exactly. It fails with the border painted as one
+  ring.
+
+**Result.** Confirmed. The row is exact, down from 34 levels at 404 pixels.
+
+**Concern for the next iteration.** Whether untransformed square borders with fractional widths
+and translucent square borders follow the same four sides, rotated borders, and the image edge
+rule.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
