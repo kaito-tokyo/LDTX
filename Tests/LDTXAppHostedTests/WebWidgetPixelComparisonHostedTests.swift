@@ -741,6 +741,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 24px system-ui;color:rgb(0,0,120);text-decoration:underline overline line-through 3px",
         "All three 24"
       ),
+      (
+        "css-decorations-double",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline overline line-through double rgb(200,0,0)",
+        "Double 123"
+      ),
+      (
+        "css-decorations-double-thick",
+        "font:400 24px system-ui;color:rgb(0,0,120);text-decoration:underline line-through double rgb(200,0,0) 3px",
+        "Double 24"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

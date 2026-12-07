@@ -739,6 +739,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(lineThrough.y > list.items[line].y + 9 && lineThrough.y < list.items[line].y + 14)
   }
 
+  @Test func doubleDecorationsAreSentAsTwoBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:underline double rgb(200,0,0)">Double 123</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let kinds = list.items.map(\.kind)
+    let line = try #require(kinds.firstIndex(of: UInt8(LDTXWebWidgetItemKindText.rawValue)))
+    try #require(line >= 2)
+    // Two lines before the text, the second two thicknesses below the first.
+    let first = list.items[line - 2]
+    let second = list.items[line - 1]
+    #expect(kinds[line - 2] == 0 && kinds[line - 1] == 0)
+    #expect(first.h < 3 && second.h == first.h && second.y == first.y + 2 * first.h)
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

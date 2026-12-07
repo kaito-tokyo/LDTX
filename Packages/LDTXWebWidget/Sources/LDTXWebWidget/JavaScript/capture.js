@@ -354,14 +354,15 @@ const hardTextShadows = cs => {
   return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
-// The solid decorations an element's text draws, from it and the inline ancestors that
+// The solid and double decorations an element's text draws, from it and the inline ancestors that
 // propagate theirs to it, up to the nearest block, as { line, color, top, thickness } with `top`
 // below the text box's top less the ascent for an underline (H98), or below the box top for an
 // overline and a line-through (H100). Their geometry follows WebKit: an auto thickness is the
 // decorating box's font size / 16 and an auto underline offset max(1, ⌈font size / 32⌉); an
 // overline sits that auto thickness less its own below the top, and a line-through 2/3 of the
-// ascent below it, moved down by half the auto thickness less half its own. Other positions,
-// styles and thicknesses send none.
+// ascent below it, moved down by half the auto thickness less half its own. A double line has a
+// second one two thicknesses below the first (H101). Other positions, styles and thicknesses
+// send none.
 const decorationLines = (el, ascent) => {
   const found = [];
   for (let e = el; e; e = e.parentElement) {
@@ -369,7 +370,7 @@ const decorationLines = (el, ascent) => {
     const kinds = cs.textDecorationLine.split(' ').filter(k => k !== 'none');
     if (kinds.length) {
       const size = px(cs.fontSize), thickness = cs.textDecorationThickness, offset = cs.textUnderlineOffset;
-      if (cs.textDecorationStyle !== 'solid' || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))) return [];
+      if (!/^(solid|double)$/.test(cs.textDecorationStyle) || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))) return [];
       if (thickness !== 'auto' && !/px$/.test(thickness)) return [];
       const auto = size / 16, width = thickness === 'auto' ? auto : px(thickness);
       for (const line of kinds) {
@@ -379,7 +380,8 @@ const decorationLines = (el, ascent) => {
           top = ascent + (offset === 'auto' ? Math.max(1, Math.ceil(size / 32)) : px(offset));
         } else if (line === 'overline') top = auto - width;
         else top = 2 / 3 * ascent + auto / 2 - width / 2;
-        found.push({ line, color: cs.textDecorationColor, top, thickness: width });
+        found.push({ line, color: cs.textDecorationColor, top, thickness: width,
+          double: cs.textDecorationStyle === 'double' });
       }
     }
     if (cs.display !== 'inline') break;
@@ -1161,14 +1163,15 @@ const extract = () => {
         }
         const drawn = aligned ? decorations.filter(d => !d.skip
           || !(d.line === 'underline' ? descending : ascending).test(n.data)) : [];
-        const box = (line, d) => {
+        const boxes = (line, d) => {
           // WebKit rounds an underline's or overline's origin to a device pixel, and the graphics
           // context then rounds every line's down the page, which alone places a line-through.
           const snap = d.line === 'line-through' ? Math.ceil : Math.round;
           const top = snap((line.y + d.top) * devicePixelRatio) / devicePixelRatio;
           const height = Math.ceil(d.thickness * devicePixelRatio) / devicePixelRatio;
-          return { ...base, kind: 0, x: line.x, y: top, w: line.w, h: height, fill: d.color, radius: 0,
-            borderWidth: 0, border: d.color };
+          const item = y => ({ ...base, kind: 0, x: line.x, y, w: line.w, h: height, fill: d.color, radius: 0,
+            borderWidth: 0, border: d.color });
+          return d.double ? [item(top), item(top + 2 * height)] : [item(top)];
         };
         for (const line of lines) {
           // Each line's shadows without blur, the last listed first, as copies under it (H86).
@@ -1177,9 +1180,9 @@ const extract = () => {
           }
           // Underlines and overlines under the text and line-throughs over it, from the box top
           // with the thickness rounded up to a device pixel, as WebKit paints them (H98, H100).
-          for (const d of drawn) if (d.line !== 'line-through') list.push(box(line, d));
+          for (const d of drawn) if (d.line !== 'line-through') list.push(...boxes(line, d));
           list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
-          for (const d of drawn) if (d.line === 'line-through') list.push(box(line, d));
+          for (const d of drawn) if (d.line === 'line-through') list.push(...boxes(line, d));
         }
       }
     }
