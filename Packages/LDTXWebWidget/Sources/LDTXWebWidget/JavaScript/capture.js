@@ -321,6 +321,13 @@ const hardTextShadows = cs => {
   return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
+// Whether an element's borders are all double, of one width and one color (H87).
+const doubleBorder = cs => {
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  return sides.every(s => cs[`border${s}Style`] === 'double' && cs[`border${s}Width`] === cs.borderTopWidth
+    && cs[`border${s}Color`] === cs.borderTopColor) && px(cs.borderTopWidth) >= 3;
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -763,6 +770,15 @@ const extract = () => {
             if (sw > 0 && sh > 0) record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
               radius: 0, borderWidth: 0, border: cs.borderTopColor });
           }
+        } else if (doubleBorder(cs)) {
+          // A double border as two borders a third of its width each, the outer one on the
+          // background and the inner one inset by two thirds, its radius shrunk with it (H87).
+          const third = px(cs.borderTopWidth) / 3, radius = px(cs.borderTopLeftRadius);
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius, borderWidth: third,
+            border: cs.borderTopColor });
+          record.background.push({ ...base, kind: 0, x: x + 2 * third, y: y + 2 * third, w: w - 4 * third,
+            h: h - 4 * third, fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? Math.max(0, radius - 2 * third) : 0,
+            borderWidth: third, border: cs.borderTopColor });
         } else {
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });

@@ -63,6 +63,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-emoji-rotate": (37, 808),
     // Overflow clips, which the capture doesn't send: the child is drawn unclipped (H75).
     "xf-clip-rotate": (235, 3919), "clip-plain": (235, 3440),
+    // Double borders as two borders: square corners where WebKit miters each stripe's sides,
+    // leaving an antialiased seam on the diagonal (H87).
+    "css-double": (64, 36), "css-double-round": (1, 5),
     // CSS the capture doesn't send: underlines, shadows, gradients and per-corner radii (H77).
     "css-underline": (255, 729), "css-shadow": (118, 4490), "css-gradient": (255, 7200),
     "css-corners": (255, 245),
@@ -608,6 +611,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:160px;margin-top:13px;line-height:normal;font:400 18px system-ui;color:rgb(0,0,0);"
           + "text-shadow:2px 1px 0 rgb(220,20,60),-1px -2px 0 rgba(0,0,255,0.5)",
         "Shadow 123"
+      ),
+      (
+        "css-double",
+        "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:7px double rgb(0,0,255)",
+        ""
+      ),
+      (
+        "css-double-round",
+        "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:6px double rgb(0,0,255);border-radius:10px",
+        ""
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
