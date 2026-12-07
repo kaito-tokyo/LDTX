@@ -373,11 +373,13 @@ const clippedBackground = cs => {
   return square || insets.every(i => i === insets[0]) ? insets : null;
 };
 
-// Whether an element's borders are all dashed, of one width and one opaque color, with square
-// corners (H92).
+// Whether an element's borders are all dashed or all dotted, of one width and one opaque color,
+// with square corners (H92, H93).
 const dashedBorder = cs => {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  return sides.every(s => cs[`border${s}Style`] === 'dashed' && cs[`border${s}Width`] === cs.borderTopWidth
+  const style = cs.borderTopStyle;
+  return (style === 'dashed' || style === 'dotted') && sides.every(s => cs[`border${s}Style`] === style
+    && cs[`border${s}Width`] === cs.borderTopWidth
     && cs[`border${s}Color`] === cs.borderTopColor) && px(cs.borderTopWidth) > 0 && /^rgb\(/.test(cs.borderTopColor)
     && ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
 };
@@ -385,11 +387,11 @@ const dashedBorder = cs => {
 // The rectangles of a dashed border of width t around (x, y, w, h), as WebKit draws each side as a
 // line: a square of min(2t, max(t, length / 3)) at each end, then dashes and gaps of
 // min(3t, max(t, rest / 3)) over the rest, with the pattern's phase balancing it between the
-// ends (H92).
-const dashedSides = (x, y, w, h, t) => {
+// ends (H92). A dotted one has squares, dots and gaps of t (H93).
+const dashedSides = (x, y, w, h, t, dotted) => {
   const rects = [];
   const side = (length, at) => {
-    const corner = Math.min(2 * t, Math.max(t, length / 3));
+    const corner = dotted ? t : Math.min(2 * t, Math.max(t, length / 3));
     const rest = length - 2 * corner;
     if (rest <= 0) {
       at(0, length);
@@ -397,7 +399,7 @@ const dashedSides = (x, y, w, h, t) => {
     }
     at(0, corner);
     at(length - corner, corner);
-    const pattern = Math.min(3 * t, Math.max(t, rest / 3));
+    const pattern = dotted ? t : Math.min(3 * t, Math.max(t, rest / 3));
     const segments = Math.floor(rest / pattern), remainder = rest - segments * pattern;
     let offset = pattern;
     if (segments % 2 && remainder) offset -= remainder / 2;
@@ -856,11 +858,12 @@ const extract = () => {
         }
         const sides = sideBorders(cs);
         if (dashedBorder(cs)) {
-          // A square dashed border as WebKit draws it: the background, then each side's corner
-          // squares and dashes as rectangles (H92).
+          // A square dashed or dotted border as WebKit draws it: the background, then each side's
+          // corner squares and dashes as rectangles (H92, H93).
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
             border: cs.borderTopColor });
-          for (const [sx, sy, sw, sh] of dashedSides(x, y, w, h, px(cs.borderTopWidth))) {
+          const dotted = cs.borderTopStyle === 'dotted';
+          for (const [sx, sy, sw, sh] of dashedSides(x, y, w, h, px(cs.borderTopWidth), dotted)) {
             record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
               radius: 0, borderWidth: 0, border: cs.borderTopColor });
           }

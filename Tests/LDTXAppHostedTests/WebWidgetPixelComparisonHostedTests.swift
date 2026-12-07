@@ -658,6 +658,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:90px;height:24px;margin-top:13px;background:rgb(255,220,0);border:3px dashed rgb(0,0,255)",
         ""
       ),
+      (
+        "css-dotted",
+        "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:2px dotted rgb(0,0,255)",
+        ""
+      ),
+      (
+        "css-dotted-wide",
+        "width:90px;height:24px;margin-top:13px;background:rgb(255,220,0);border:4px dotted rgb(0,0,255)",
+        ""
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
