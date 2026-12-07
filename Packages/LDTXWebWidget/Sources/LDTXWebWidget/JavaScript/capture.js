@@ -1363,12 +1363,14 @@ const extract = () => {
             borderWidth: third, border: cs.borderTopColor, ...mitered });
         } else if (clippedBackground(cs)) {
           // A background clipped to the padding or content box: the background at that box, its
-          // radius shrunk by the inset, then the border on a transparent box (H90).
+          // radius shrunk by the inset, then the border on a transparent box (H90), painted in a
+          // layer as over the background WebKit paints it with (H121).
           const [il, it, ir, ib] = clippedBackground(cs), radius = px(cs.borderTopLeftRadius);
           record.background.push({ ...base, kind: 0, x: x + il, y: y + it, w: w - il - ir, h: h - it - ib,
             fill: cs.backgroundColor, radius: Math.max(0, radius - il), borderWidth: 0, border: cs.backgroundColor });
           record.background.push({ ...base, kind: 0, fill: 'rgba(0, 0, 0, 0)', radius,
-            borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
+            borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor,
+            ...(/^rgba\(0, 0, 0, 0\)$/.test(cs.backgroundColor) ? {} : { layered: true }) });
         } else {
           // A borderless box's corners of different radii travel each, with the largest as the
           // box's radius (H112). A bordered one keeps its top left radius.
@@ -1718,7 +1720,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 11, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 12, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1754,7 +1756,7 @@ const encode = list => {
     u8(it.kind);
     box(it);
     // An overflow clip in canvas pixels (H108).
-    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0));
+    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     // An item's own corners of different radii (H112).

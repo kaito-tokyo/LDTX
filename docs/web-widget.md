@@ -167,8 +167,8 @@ and script errors private.
   it, as the up to four parts of that box outside the border box. An inset shadow without blur in
   a square padding box is sent as the parts of the padding box outside the box moved by its
   offset and shrunk by its spread. A background clipped to the padding or content box is sent at
-  that box, its radius shrunk by the inset, under the border on a transparent box. A square
-  dashed or dotted border of one width and opaque color is sent as the background and the
+  that box, its radius shrunk by the inset, under the border on a transparent box marked
+  layered. A square dashed or dotted border of one width and opaque color is sent as the background and the
   rectangles WebKit draws: a square at each end of each side, and dashes or square dots balanced
   between them. Double, dashed and dotted outlines are sent the same way around the outline box.
   A linear gradient along an axis whose colors change only at hard stops is sent as its constant
@@ -226,8 +226,10 @@ and script errors private.
   is the even-odd fill of the outer and inner rounded rectangles, whose radii are the outer ones
   less the border, and the background under it is shrunk by a target pixel, as WebKit avoids
   bleeding. A translucent border over a background is painted with the background into a layer
-  clipped by the box's path; without a background, its ring is filled alone. Boxes read the canvas pixel under them and blend in the shader, so such a box's
-  background and border are composited in Core Graphics' 8-bit steps, as text is.
+  clipped by the box's path, and so is one marked layered, whose background is sent apart
+  clipped to the padding or content box; without a background, its ring is filled alone. Boxes
+  read the canvas pixel under them and blend in the shader, so such a box's background and
+  border are composited in Core Graphics' 8-bit steps, as text is.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. A texture
   spans only the columns its glyphs' ink can reach, up to 16384 pixels wide and 4096² pixels in

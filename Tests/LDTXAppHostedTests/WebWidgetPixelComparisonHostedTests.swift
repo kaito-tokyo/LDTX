@@ -64,8 +64,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Double borders as two borders (H87); square ones match once their seams are painted as
     // WebKit's mitered sides leave them (H120).
     "css-double-round": (1, 5),
-    // A translucent rounded border with no background under it, along its outer edge (H90).
-    "css-background-clip-content": (19, 128),
     // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
     "css-gradient-stops": (1, 697),
     // A smooth gradient inside a border, which WebKit dithers otherwise than Core Graphics does

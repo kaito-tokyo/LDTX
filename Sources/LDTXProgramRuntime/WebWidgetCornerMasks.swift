@@ -152,8 +152,9 @@ final class WebWidgetCornerMasks {
         layer: border > 0 && borderAlpha < 1 && fillAlpha > 0, scale: scale)
     }
     guard border == 0 else {
-      // Without a background there is nothing to bleed, and the ring is filled on its own.
-      let layer = borderAlpha < 1 && fillAlpha > 0
+      // Without a background there is nothing to bleed, and the ring is filled on its own. Over
+      // a background sent apart, WebKit's layer covers the outer edge pixels twice (H121).
+      let layer = borderAlpha < 1 && (fillAlpha > 0 || item.layered != 0)
       let inset: Float = layer ? 0 : 1
       guard borderAlpha > 0,
         let fill = key(

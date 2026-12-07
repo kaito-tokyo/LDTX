@@ -581,6 +581,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
         [17, 27, 60, 30, 3, 0], [10, 20, 74, 44, 10, 4],
       ])
     #expect(boxes.map { list.string($0.fill) } == ["rgb(255, 220, 0)", "rgba(0, 0, 0, 0)"])
+    // The border is painted in a layer, as over the background WebKit paints it with (H121).
+    #expect(boxes.map(\.layered) == [0, 1])
   }
 
   @Test func dashedBordersAreSentAsRectangles() async throws {

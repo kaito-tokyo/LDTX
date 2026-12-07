@@ -229,7 +229,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     // Unknown flags and a clip of negative size.
     // Radii without a clip, unknown flags, a clip of negative size and a negative radius.
     for (flags, clip) in [
-      (UInt8(2), [Float]()), (16, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+      (UInt8(2), [Float]()), (32, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
       (4, [0, -1, 0, 0]),
     ] {
       var bad = WireWriter()
@@ -273,13 +273,14 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect([box.radii.0, box.radii.1, box.radii.2, box.radii.3] == [0, 12, 4, 8])
   }
 
-  @Test func decodesMiteredBorders() throws {
+  @Test func decodesMiteredAndLayeredBorders() throws {
     var w = WireWriter()
-    w.header(items: 2, glyphs: 0, frames: 0)
-    for flags in [UInt8(8), 0] {
+    w.header(items: 3, glyphs: 0, frames: 0)
+    for flags in [UInt8(8), 16, 0] {
       w.u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
       w.geometry(x: 0, y: 0, w: 60, h: 40)
-      // Bit 3: a border painted as four mitered sides (H120).
+      // Bit 3: a border painted as four mitered sides (H120); bit 4: a translucent border
+      // painted in a layer over a background sent apart (H121).
       w.u8(flags)
       w.u32(0)
       w.f32(0)
@@ -287,7 +288,8 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       w.u32(0)
     }
     let capture = try decode(w, ["blue"])
-    #expect(capture.list.items.map(\.mitered) == [1, 0])
+    #expect(capture.list.items.map(\.mitered) == [1, 0, 0])
+    #expect(capture.list.items.map(\.layered) == [0, 1, 0])
   }
 
   @Test func decodesGroups() throws {
