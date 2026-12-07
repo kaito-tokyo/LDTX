@@ -2542,6 +2542,57 @@ scaled past 1 takes a 4x raster, 5120 pixels wide, and its text vanishes. The ra
 cover only the text's extent rather than the box, which would also stop drawing the blank part
 before cropping it.
 
+### H43: text in a box wider than a texture is not drawn
+
+**Hypothesis.** H42 found that a line is not drawn at all when its box, at its raster scale
+and with padding, is wider than 4096 pixels. Two cases are affected:
+
+- **Scaled boxes.** At 2x, a box of 1280px scaled past 1 takes a 4x raster.
+- **Wide boxes.** At 2x, a box of about 2000px or more is affected even pixel for pixel, though
+  such a line is drawn through the atlas and needs no texture. A ticker is an example.
+
+Checking the limit only for textures, and drawing a texture over the columns the glyphs' ink
+can reach rather than the whole box, would draw these lines. It would also stop drawing the
+blank part of short text in a wide box, with the same pixels.
+
+**Formal check.**
+
+- **Ink.** Each glyph's ink lies within its font bounding rectangle at its position. That
+  rectangle is moved by the run's first and last impression and sheared by its skew at the
+  rectangle's top and bottom. Four raster pixels on each side cover antialiasing and font
+  smoothing, as `ColorGlyphAtlas.rasterize` pads.
+- **Same glyphs.** The window starts a whole number of raster pixels into the box's texture.
+  Because the scale is a power of two, `shift - left / scale` moves every glyph position by
+  exactly that number of pixels, so Core Graphics picks the same bins and shifts.
+- **Atlas lines.** Placement through the atlas uses the texture's height and origin, never its
+  width, so it no longer depends on the limit.
+
+**Measurement.** New lines drawn into textures at 2x, median per line:
+
+| text | box | scale | before | after |
+|---|---|---|---|---|
+| "LIVE 12:" and a number, 24px | 1280px | 0.9 | 330 µs | 92 µs |
+| a 44-character sentence, 14px | 300px | 1.3 | 265 µs | 265 µs |
+
+A box of 1280px scaled by 1.3, and one of 2500px drawn pixel for pixel, were not drawn before.
+Both are now drawn. The pixel comparison matches WebKit on every row, and the
+atlas-against-textures test matches pixel for pixel.
+
+**Change.**
+
+- `inkExtent(of:)` bounds a line's glyphs horizontally.
+- `rasterize` draws a texture over those columns, plus four pixels on each side, within the box
+  and its padding.
+- The 4096-pixel limit applies only to that texture.
+- A new module test draws both wide cases. It fails without the change.
+
+**Result.** Confirmed. Text no longer vanishes in wide or scaled-up boxes, and short text in a
+wide box costs a quarter as much to draw.
+
+**Concern for the next iteration.** A single line of text wider than 4096 raster pixels is
+still not drawn when it needs a texture, for example a long ticker scaled up or rotated. It
+could be split into several textures, or drawn at a lower raster scale.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
