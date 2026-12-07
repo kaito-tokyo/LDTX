@@ -719,14 +719,12 @@ final class WebWidgetTextRasterizer {
     let padding = (item.fontSize * 0.5 * scale).rounded(.up)
     let phaseX = Float(key.phaseX) / 64
     let phaseY = Float(key.phaseY) / 64
-    let width = Int((item.w * scale + 2 * padding).rounded(.up)) + 1
+    var width = Int((item.w * scale + 2 * padding).rounded(.up)) + 1
     let height = Int((item.h * scale + 2 * padding).rounded(.up)) + 1
-    let rect = SIMD4<Float>(
+    var rect = SIMD4<Float>(
       -(padding + phaseX) / scale, -(padding + phaseY) / scale, Float(width) / scale,
       Float(height) / scale)
-    guard width > 0, height > 0, width <= Self.maximumDimension,
-      height <= Self.maximumDimension
-    else { return nil }
+    guard width > 0, height > 0 else { return nil }
 
     let layout = layout(key: key, item: item, glyphs: glyphs, color: color)
     let opaque = layout.fill
@@ -739,7 +737,7 @@ final class WebWidgetTextRasterizer {
       (padding + phaseY + (item.h - Float(layout.descent)) * scale).rounded()
     let baseline = CGFloat((Float(height) - baselineFromTop) / scale)
 
-    let shift = (padding + phaseX) / scale
+    var shift = (padding + phaseX) / scale
     // If the atlas is replaced while the line is placed, its first glyphs are in the old
     // texture, so the line is placed again into the new one.
     var placed: (glyphs: [GlyphQuad], colorGlyphs: [GlyphQuad])?
@@ -772,6 +770,19 @@ final class WebWidgetTextRasterizer {
       layout.placed = (key.phaseX, key.phaseY, line)
       return line
     }
+    // A texture covers the box's columns that the glyphs' ink can reach, so a wide box with
+    // short text, or one wider than a texture can be, is drawn (H43). The columns move by whole
+    // pixels, which moves every glyph by whole pixels and draws it the same.
+    guard let ink = Self.inkExtent(of: layout.clusters) else { return nil }
+    let left = max(Int(((ink.lowerBound + CGFloat(shift)) * CGFloat(scale)).rounded(.down)) - 4, 0)
+    let right = min(
+      Int(((ink.upperBound + CGFloat(shift)) * CGFloat(scale)).rounded(.up)) + 4, width - 1)
+    guard left <= right else { return nil }
+    width = right - left + 1
+    shift -= Float(left) / scale
+    rect.x += Float(left) / scale
+    rect.z = Float(width) / scale
+    guard width <= Self.maximumDimension, height <= Self.maximumDimension else { return nil }
     let layers = Layers(
       width: width, height: height, transform: transform, fill: opaque, rasters: glyphRasters)
     for cluster in layout.clusters {
@@ -852,6 +863,30 @@ final class WebWidgetTextRasterizer {
       line.byteCount += colorWidth * colorHeight * 4
     }
     return line.coverage == nil && line.color == nil ? nil : line
+  }
+
+  /// The horizontal extent of the ink of `clusters` in CSS pixels from the line's left edge:
+  /// every glyph's bounding box at its position, with its impressions and skew. Nil for no
+  /// glyphs.
+  static func inkExtent(of clusters: [Cluster]) -> ClosedRange<CGFloat>? {
+    var low = CGFloat.infinity
+    var high = -CGFloat.infinity
+    for cluster in clusters {
+      for run in cluster.runs where !run.glyphs.isEmpty {
+        var bounds = [CGRect](repeating: .zero, count: run.glyphs.count)
+        CTFontGetBoundingRectsForGlyphs(
+          run.font, .horizontal, run.glyphs, &bounds, run.glyphs.count)
+        let first = run.impressions.min() ?? 0
+        let last = run.impressions.max() ?? 0
+        for (position, box) in zip(run.positions, bounds) where !box.isNull {
+          let x = CGFloat(cluster.offset) + position.x
+          let skews = [run.skew * (box.minY + position.y), run.skew * (box.maxY + position.y)]
+          low = min(low, x + first + box.minX + skews.min()!)
+          high = max(high, x + last + box.maxX + skews.max()!)
+        }
+      }
+    }
+    return low <= high ? low...high : nil
   }
 
   /// The pixels of a bitmap of `width` × `height` pixels, `stride` bytes each and top row first,

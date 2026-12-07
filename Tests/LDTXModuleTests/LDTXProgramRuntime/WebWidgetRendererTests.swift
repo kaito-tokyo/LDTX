@@ -538,6 +538,46 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(line.byteCount < coverage.width * coverage.height * 2)
   }
 
+  @Test("LUB-1072: Web Widget draws text in boxes wider than a texture can be")
+  func wideBoxesAreDrawn() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let strings = ["rgb(0, 0, 0)", "system-ui", "LIVE 12:34 😀"]
+    // At 2x: a 2500px box drawn pixel for pixel through the atlas, and a 1280px box scaled by
+    // 1.3, which takes a 4x raster 5120 pixels wide, drawn into its own texture.
+    for (width, scale) in [(Float(2500), Float(1)), (1280, 1.3)] {
+      var item = LDTXWebWidgetItem()
+      item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      item.m = (scale, 0, 0, scale, 0, 0)
+      item.x = 600
+      item.w = width
+      item.h = 30
+      item.opacity = 1
+      item.fontSize = 24
+      item.fontWeight = 400
+      item.typeset = 1
+      item.fill = 0
+      item.fontFamily = 1
+      item.source = 2
+      item.border = LDTX_WEB_WIDGET_NO_STRING
+      item.glyphCount = UInt32(strings[2].utf16.count)
+      var glyph = LDTXWebWidgetGlyph()
+      glyph.length = 1
+      let list = WebWidgetDisplayList(
+        items: [], glyphs: Array(repeating: glyph, count: Int(item.glyphCount)),
+        strings: strings)
+      let text = WebWidgetTextRasterizer(device: device)
+      let line = try #require(text.line(for: item, in: list, targetScale: 2), "\(width)")
+      if scale == 1 {
+        #expect(!line.glyphs.isEmpty)
+      } else {
+        let coverage = try #require(line.coverage)
+        #expect(coverage.width < 1_024)
+        // The text starts at the box's left edge.
+        #expect(line.coverageRect.x >= item.x - 24 && line.coverageRect.x < item.x + 4)
+      }
+    }
+  }
+
   @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")
   func textCompositesAsCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
