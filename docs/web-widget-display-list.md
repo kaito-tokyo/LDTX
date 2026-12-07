@@ -3245,6 +3245,61 @@ the first.
 still approximated item by item. The pill rows' sensitivity to the page's height is
 unexplained.
 
+### H56: group opacity, and a yardstick that drifts on a tall page
+
+**Hypothesis.** Overlapping items under one ancestor's opacity are what is left of opacity,
+and the gap is large where they overlap. Separately, the pill rows that drifted by a level as
+rows were added in H54 and H55 point at a property of WebKit's drawing, not of ours.
+
+**Measurement.** Temporary rows put content under an ancestor's opacity, as largest difference
+and pixels that differ:
+
+| row | result |
+|---|---|
+| badge: background and bold text under 0.6 | 56, 3497 |
+| two overlapping boxes under 0.5 | 59, 3200 |
+| a box at 0.5 inside 0.5 | 0, 0 |
+
+Nested opacity over one item already matches. Only overlap differs: each item is composited in
+its own layer, so the background shows through the text and the lower box through the upper.
+
+**Formal check of the group.** WebKit paints the element's subtree into one transparent layer
+and composites it once. Modeling that needs the subtree's extent of items and its own opacity in
+the display list, which carries only each item's multiplied opacity. The draft's Effects table
+and BeginEffect and EndEffect runs carry exactly that. Within today's list it needs a wire
+change, a group table kept in step with partial frames' opacity updates, and offscreen passes,
+which must run before the canvas pass because the canvas is memoryless. That belongs with the
+Effects table rather than a stopgap in the old format. No change to rendering is made. The two
+rows stay in the yardstick with baselines that measure the gap.
+
+**The yardstick's drift.** With these rows, a third rounded row drifted. The differing pixels
+lay near 14000 target pixels down the page, inside 512-pixel tiles rather than at their edges,
+so tiling is not the cause. An offline check filled the same rounded rectangles at several
+depths of a 16400-pixel-tall bitmap. Core Graphics matched its fill at the top down to 4096
+pixels, and differed by a level at 1 to 4 pixels from 8192 pixels down. The yardstick's page
+was 8000 CSS pixels tall at 2x. Core Graphics' coverage drifts at large device coordinates, so
+the rows are now drawn on pages of 32 rows, 3584 target pixels each.
+
+On short pages, one row still differed: the translucent fractional pill, at the same three
+pixels. Its pixels from the renderer were the same with and without H55's image rows on its
+page; WebKit's changed by a level. Something about images under opacity on a page changes how
+WebKit draws a translucent layer elsewhere on it, which no display list can tell. Rows with
+images are now drawn on pages of their own.
+
+**Change.**
+
+- The yardstick draws its rows on pages of 32, with image rows on pages of their own.
+- Both pill baselines are gone, and every box and image row matches exactly.
+- The yardstick gains three rows under an ancestor's opacity. The two with overlap are
+  baselined at their measured gap.
+
+**Result.** Partly confirmed. The gap of group opacity is measured and left to the Effects
+table. The drift was the yardstick's: Core Graphics at large coordinates, and WebKit's drawing
+depending on images on the same page.
+
+**Concern for the next iteration.** Group opacity waits for the Effects table. The Chalkduster
+rows are the only other rows with baselines.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
