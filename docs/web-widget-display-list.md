@@ -4945,6 +4945,53 @@ Every other row was unchanged.
 **Concern for the next iteration.** Text and images that a clip cuts without an ellipsis still
 need a clip in the display list.
 
+### H98: underlines as boxes
+
+**Hypothesis.** H77 found underlines missing. A solid underline is a rectangle under each line, so
+the capture can send it as a square box before the line's text, with no new data in the display
+list, if it places the box as WebKit does.
+
+**Measurement.** Two rows were added at the end of the list: a larger underline in its own color,
+and an underlined span within plain text. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| `text-decoration:underline` | 255, 729 | 0, 0 |
+| 30px underline in its own color | — | 0, 0 |
+| underlined span | — | 204, 197 |
+
+The span row's difference is one glyph of the text and is the same without the underline, so it
+keeps a baseline. Every other row was unchanged.
+
+**Formal check.**
+
+- **Position.** WebKit (`InlineTextBoxStyle`, `TextDecorationPainter`) places an underline at the
+  text box's top plus the font's ascent, unrounded, plus the offset, where `auto` is
+  max(1, ⌈font size / 32⌉), and rounds that point to a device pixel. The first try took the
+  canvas's ascent, which the canvas rounds to a whole pixel (17 against 17.40 for 18px system-ui),
+  and drew the line a device pixel high. The ascent is now read at 1000 times the size.
+- **Thickness.** `auto` is the font size / 16, rounded up to a device pixel, as the 1.125px line
+  drawn 1.5px tall shows.
+- **Propagation.** Decorations propagate from an element to the text of its inline descendants,
+  up to the nearest block, and keep the decorating element's color and font size.
+- **Skipped ink.** WebKit splits underlines where glyphs cross them. Lines holding characters that
+  may reach below the baseline get no underline rather than a wrong one.
+- **Not covered.** Overlines, line-through, other styles and positions, `from-font` and
+  percentage values, propagation through blocks, and lines under a transform.
+
+**Change.**
+
+- The capture sends solid underlines as boxes before each line's text.
+- The yardstick's underline row matches WebKit exactly and leaves the baselines, and gains two
+  rows: one matches exactly and the span row keeps a baseline for its glyph.
+- A capture test checks the boxes under a block's and a span's text, and none under a line that
+  may descend.
+
+**Result.** Confirmed. Underlines match WebKit exactly, down from 255 levels.
+
+**Concern for the next iteration.** The glyph in the span row that differs from WebKit, and
+underlines that skip ink.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
