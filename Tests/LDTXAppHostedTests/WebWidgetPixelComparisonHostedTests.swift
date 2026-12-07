@@ -75,6 +75,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // drawing of it does at the joins of its pixels (H114).
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
     "shadow-hole": (1, 208), "shadow-translate": (1, 200), "shadow-multiple": (3, 929),
+    // Rounded ones, whose template Core Graphics fills with their corners (H118).
+    "shadow-round": (1, 184), "shadow-round-corners": (2, 204), "shadow-round-small": (1, 64),
+    "shadow-round-hole": (1, 160),
     // Decorations under a scale, whose lines match once their origins go into the map (H117),
     // leaving the scaled text's edges, and under a rotation, which differ at their edges and ends
     // once a line-through starts from the text box's unrounded top (H103, H116).
@@ -869,6 +872,38 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='margin:8px;width:50px;height:24px;background:rgb(255,255,255);"
           + "box-shadow:4px 4px 6px rgba(0,0,0,0.5),-2px -2px 3px rgb(0,160,0)'></div>"
+      ),
+      // Blurred shadows of rounded boxes, whose radii grow by the spread and widen the template
+      // (H118).
+      (
+        "shadow-round",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:6px;width:56px;height:28px;border-radius:8px;background:rgb(0,0,255);"
+          + "box-shadow:4px 4px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "shadow-round-spread",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:50px;height:24px;border-radius:5px;background:rgb(255,220,0);"
+          + "box-shadow:-3px 5px 4px 2px rgb(220,20,60)'></div>"
+      ),
+      (
+        "shadow-round-small",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:8px;width:20px;height:12px;border-radius:4px;background:rgb(0,0,255);"
+          + "box-shadow:3px 2px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "shadow-round-corners",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:6px;width:56px;height:28px;border-radius:12px 0 4px 8px;"
+          + "background:rgb(255,255,255);box-shadow:3px 3px 5px rgba(0,0,0,0.6)'></div>"
+      ),
+      (
+        "shadow-round-hole",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin:6px;width:50px;height:26px;border-radius:9px;background:rgba(0,0,255,0.3);"
+          + "box-shadow:4px 4px 8px rgba(0,0,0,0.6)'></div>"
       ),
       // Smooth linear gradients, drawn by Core Graphics (H113).
       (

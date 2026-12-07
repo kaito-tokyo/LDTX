@@ -1576,6 +1576,21 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(red(130, 110) == 255)
   }
 
+  @Test("LUB-1072: Web Widget grows a rounded shadow's corners and template by its radii")
+  func roundedShadowsGrowTheirCorners() {
+    var item = LDTXWebWidgetItem()
+    (item.x, item.y, item.w, item.h) = (0, 0, 50, 24)
+    item.radii = (5, 0, 3.5, 8)
+    // Rounded corners grow by the spread; a square one stays square (H118).
+    item.shadow = (4, 0, 0, 2)
+    #expect(WebWidgetShadows.shadowRadii(of: item) == SIMD4(7, 0, 5.5, 10))
+    item.shadow = (4, 0, 0, -4)
+    #expect(WebWidgetShadows.shadowRadii(of: item) == SIMD4(1, 0, 0, 4))
+    // A slice is twice the edge plus the larger radius on its side, in whole pixels.
+    let slices = WebWidgetShadows.slices(edge: 4, radii: SIMD4(7, 0, 5.5, 10))
+    #expect(slices == SIMD4(18, 13, 15, 18))
+  }
+
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
   func nestedGroupsFoldIntoTheirItems() {
     let items = [

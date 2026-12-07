@@ -929,7 +929,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(down.source) == "rgba(255, 0, 0, 0.5) 0.25;rgb(0, 0, 255) 1")
   }
 
-  @Test func blurredShadowsOfSquareBoxesAreSentAsShadowItems() async throws {
+  @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
       """
@@ -938,18 +938,24 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       box-shadow:4px 4px 6px rgba(0,0,0,0.5),-2px 1px 3px 2px rgb(0,160,0)"></div>
       <div style="margin:10px;width:60px;height:30px;background:rgb(255,0,0);border-radius:4px;
       box-shadow:4px 4px 6px rgba(0,0,0,0.5)"></div>
+      <div style="margin:10px;width:60px;height:30px;background:rgb(255,0,0);border-radius:8px / 4px;
+      box-shadow:4px 4px 6px rgba(0,0,0,0.5)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let shadows = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) }
-    // The square box's two, the last listed first, at its border box; the rounded box sends
-    // none.
-    try #require(shadows.count == 2)
+    // The square box's two, the last listed first, at its border box; the rounded box's one
+    // with its corner radii (H118); the elliptical box's none.
+    try #require(shadows.count == 3)
     #expect(
-      shadows.allSatisfy {
+      shadows[..<2].allSatisfy {
         [$0.x, $0.y, $0.w, $0.h] == [10, 10, 60, 30] && list.string($0.border) == "rgb(0, 0, 255)"
+          && [$0.radii.0, $0.radii.1, $0.radii.2, $0.radii.3] == [0, 0, 0, 0]
       })
+    let rounded = shadows[2]
+    #expect([rounded.x, rounded.y, rounded.w, rounded.h] == [10, 50, 60, 30])
+    #expect([rounded.radii.0, rounded.radii.1, rounded.radii.2, rounded.radii.3] == [4, 4, 4, 4])
     #expect(list.string(shadows[0].fill) == "rgb(0, 160, 0)")
     let values0 = shadows[0].shadow
     #expect([values0.0, values0.1, values0.2, values0.3] == [3, -2, 1, 2])

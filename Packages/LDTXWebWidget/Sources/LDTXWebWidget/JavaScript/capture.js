@@ -315,11 +315,15 @@ const hardShadows = cs => {
   return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
-// A square-cornered element's outer box shadows as [color, x, y, blur, spread] when each is
-// blurred, each sent as a shadow item that LDTX blurs as WebKit does (H114); empty otherwise.
-const blurredShadows = cs => {
+// An element's outer box shadows as [color, x, y, blur, spread] when each is blurred, each sent
+// as a shadow item that LDTX blurs as WebKit does (H114); empty otherwise. Its corners must be
+// circular and fit the box, w × h (H118).
+const blurredShadows = (cs, w, h) => {
   if (cs.boxShadow === 'none') return [];
-  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return [];
+  const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => cs[`border${c}Radius`]);
+  if (!corners.every(c => /^[\d.]+px$/.test(c))) return [];
+  const [tl, tr, br, bl] = corners.map(px);
+  if (tl + tr > w || bl + br > w || tl + bl > h || tr + br > h) return [];
   const shadows = [];
   const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?(\s+inset)?/g;
   let count = 0;
@@ -1292,10 +1296,12 @@ const extract = () => {
         const radius = px(cs.borderTopLeftRadius);
         const covered = /^rgb\(/.test(cs.backgroundColor) && ['Top', 'Right', 'Bottom', 'Left'].every(s =>
           px(cs[`border${s}Width`]) === 0 || /^rgb\(/.test(cs[`border${s}Color`]));
-        // Blurred outer shadows of a square-cornered box, the last listed painted first (H114).
-        for (const [color, dx, dy, blur, spread] of blurredShadows(cs).reverse()) {
+        // Blurred outer shadows, the last listed painted first (H114), with the box's corner
+        // radii where it is rounded (H118).
+        const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
+        for (const [color, dx, dy, blur, spread] of blurredShadows(cs, w, h).reverse()) {
           record.background.push({ ...base, kind: 5, fill: color, border: cs.backgroundColor,
-            shadow: [blur, dx, dy, spread] });
+            shadow: [blur, dx, dy, spread], ...(corners.some(r => r > 0) ? { radii: corners } : {}) });
         }
         for (const shadow of hardShadows(cs).reverse()) {
           const [color, dx, dy, spread] = shadow;

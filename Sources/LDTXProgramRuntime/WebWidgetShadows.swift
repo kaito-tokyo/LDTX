@@ -10,10 +10,10 @@ import Metal
 /// Blurred outer box shadows drawn as WebKit's `ShadowBlur` draws them in its unaccelerated
 /// contexts (H114), into textures of the target pixels they cover. The blur runs in CSS pixels,
 /// whatever the scale: three box blurs per axis approximating a Gaussian of half the blur
-/// radius, in 8-bit fixed point. A box at least four blur edges wide and high is drawn from a
-/// blurred template of its corners scaled by Core Graphics, the rest filled with the shadow's
-/// color; a smaller box blurs a layer of its own shadow, which masks the color. Textures are kept
-/// for the shadows drawn most recently.
+/// radius, in 8-bit fixed point. A box large enough is drawn from a blurred template of its
+/// corners scaled by Core Graphics, the rest filled with the shadow's color; a smaller box blurs a
+/// layer of its own shadow, which masks the color. Rounded corners grow by the spread and widen
+/// the template's slices (H118). Textures are kept for the shadows drawn most recently.
 final class WebWidgetShadows {
   /// The most shadow textures kept.
   static let capacity = 32
@@ -27,6 +27,11 @@ final class WebWidgetShadows {
     var shadow: SIMD4<Float>
     /// The box no shadow is drawn in, in CSS pixels from the texture's origin.
     var hole: SIMD4<Float>
+    /// The shadow's corner radii (top left, top right, bottom right, bottom left), the box's grown
+    /// by the spread, in CSS pixels.
+    var radii: SIMD4<Float>
+    /// The box's corner radii in CSS pixels.
+    var holeRadii: SIMD4<Float>
     /// Target pixels per CSS pixel along each axis.
     var scale: SIMD2<Float>
     /// Whether the hole is a layout unit inside the box, as WebKit cuts it under an opaque
@@ -68,10 +73,33 @@ final class WebWidgetShadows {
       ? SIMD2(max(spread, -item.w / 2), max(spread, -item.h / 2)) : SIMD2(spread, spread)
     let low = SIMD2(item.x, item.y) - grow
     let high = SIMD2(item.x + item.w, item.y + item.h) + grow
-    let snap = { (value: SIMD2<Float>) in (value * scale).rounded(.toNearestOrAwayFromZero) / scale }
+    let snap = { (value: SIMD2<Float>) in (value * scale).rounded(.toNearestOrAwayFromZero) / scale
+    }
     let size = snap(high) - snap(low)
     let origin = snap(low + SIMD2(item.shadow.1, item.shadow.2))
     return SIMD4(origin.x, origin.y, size.x, size.y)
+  }
+
+  /// The shadow's corner radii: each of the box's that is rounded grows by the spread, at least
+  /// to 0, as `LayoutRoundedRect::Radii::expand` grows it; nil where the spread is cut
+  /// differently on each axis.
+  static func shadowRadii(of item: LDTXWebWidgetItem) -> SIMD4<Float>? {
+    let radii = SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3)
+    guard radii != .zero else { return .zero }
+    let spread = item.shadow.3
+    let grow =
+      spread < 0 ? SIMD2(max(spread, -item.w / 2), max(spread, -item.h / 2)) : SIMD2(spread, spread)
+    guard grow.x == grow.y else { return nil }
+    return radii.replacing(with: pointwiseMax(radii + grow.x, .zero), where: radii .> 0)
+  }
+
+  /// WebKit's template slices for a blur edge and corner radii: twice the edge plus the larger
+  /// radius on each side, in whole pixels (left, right, top, bottom).
+  static func slices(edge: Int, radii: SIMD4<Float>) -> SIMD4<Int> {
+    let twice = Float(2 * edge)
+    return SIMD4(
+      Int(twice + max(radii.x, radii.w)), Int(twice + max(radii.y, radii.z)),
+      Int(twice + max(radii.x, radii.y)), Int(twice + max(radii.w, radii.z)))
   }
 
   /// The rectangle a shadow item can draw over, in its own CSS pixels.
@@ -91,7 +119,7 @@ final class WebWidgetShadows {
       item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0
     else { return nil }
     let rect = Self.shadowRect(of: item, scale: scale)
-    guard rect.z > 0, rect.w > 0 else { return nil }
+    guard rect.z > 0, rect.w > 0, let radii = Self.shadowRadii(of: item) else { return nil }
     let reach = Self.reach(of: item, scale: scale)
     let factor = SIMD2(item.m.0, item.m.3) * scale
     let translation = SIMD2(item.m.4, item.m.5) * scale
@@ -112,7 +140,8 @@ final class WebWidgetShadows {
     let key = Key(
       color: color, blur: min(item.shadow.0, 128),
       shadow: SIMD4(rect.x - base.x, rect.y - base.y, rect.z, rect.w),
-      hole: SIMD4(item.x - base.x, item.y - base.y, item.w, item.h), scale: factor,
+      hole: SIMD4(item.x - base.x, item.y - base.y, item.w, item.h), radii: radii,
+      holeRadii: SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3), scale: factor,
       inset: parse(list.string(item.border) ?? "").alpha >= 1 && factor != SIMD2(1, 1),
       width: Int(size.x), height: Int(size.y))
     let canvasRect = SIMD4(origin.x, origin.y, size.x, size.y) / scale
@@ -228,24 +257,38 @@ final class WebWidgetShadows {
         height: CGFloat(key.hole.w)
       ).insetBy(dx: inset, dy: inset)
       context.addRect(hole.insetBy(dx: -1e6, dy: -1e6))
-      context.addRect(hole)
-      context.setShouldAntialias(false)
+      // A rounded box is clipped out as a path, antialiased unless the hole is inset, where
+      // WebKit's clip measured as aliased as a square box's (H118).
+      let rounded = key.holeRadii != .zero
+      if rounded {
+        context.addPath(
+          Self.roundedPath(
+            hole,
+            radii: key.holeRadii.replacing(
+              with: pointwiseMax(key.holeRadii - Float(inset), .zero), where: key.holeRadii .> 0)))
+      } else {
+        context.addRect(hole)
+      }
+      context.setShouldAntialias(rounded && !key.inset)
       context.clip(using: .evenOdd)
       context.setShouldAntialias(true)
       let shadow = CGRect(
         x: CGFloat(key.shadow.x), y: CGFloat(key.shadow.y), width: CGFloat(key.shadow.z),
         height: CGFloat(key.shadow.w))
       let edge = CGFloat(Self.edge(blur: key.blur))
-      let side = 1 + 4 * Int(edge)
+      let slices = Self.slices(edge: Int(edge), radii: key.radii)
+      let size = SIMD2(1 + slices.x + slices.y, 1 + slices.z + slices.w)
       let bounds = shadow.insetBy(dx: -edge, dy: -edge)
-      if CGFloat(side) <= shadow.width, CGFloat(side) <= shadow.height,
-        CGFloat(side * side) <= bounds.width * bounds.height
+      if CGFloat(size.x) <= shadow.width, CGFloat(size.y) <= shadow.height,
+        CGFloat(size.x * size.y) <= bounds.width * bounds.height
       {
         return Self.drawTiled(
-          into: context, bounds: bounds, edge: edge, side: side, blur: key.blur, color: color)
+          into: context, bounds: bounds, edge: Int(edge), slices: slices, radii: key.radii,
+          blur: key.blur, color: color)
       }
       return Self.drawLayer(
-        into: context, shadow: shadow, bounds: bounds, edge: edge, blur: key.blur, color: color)
+        into: context, shadow: shadow, bounds: bounds, edge: edge, radii: key.radii,
+        blur: key.blur, color: color)
     }
     guard drawn else { return nil }
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -261,69 +304,107 @@ final class WebWidgetShadows {
     return texture
   }
 
-  /// `ShadowBlur::drawRectShadowWithTiling`: a template of a square `side` pixels wide, its
-  /// shadow blurred and colored, drawn as eight pieces around a center filled with the color.
-  private static func drawTiled(
-    into context: CGContext, bounds: CGRect, edge: CGFloat, side: Int, blur: Float,
-    color: CGColor
-  ) -> Bool {
-    let inset = Int(edge)
-    var alpha = [UInt8](repeating: 0, count: side * side)
-    for y in inset..<(side - inset) {
-      for x in inset..<(side - inset) { alpha[y * side + x] = 255 }
+  /// A rounded rectangle as WebKit's path adds it: Core Graphics' own when its radii are equal,
+  /// Bézier corners otherwise.
+  static func roundedPath(_ rect: CGRect, radii: SIMD4<Float>) -> CGPath {
+    if radii == SIMD4(repeating: radii.x) {
+      let radius = min(CGFloat(radii.x), rect.width / 2, rect.height / 2)
+      return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
-    Self.blur(&alpha, width: side, height: side, blur: blur)
-    var pixels = [UInt8](repeating: 0, count: side * side * 4)
+    return WebWidgetCornerMasks.roundedRect(rect, radii: radii)
+  }
+
+  /// `ShadowBlur::drawRectShadowWithTiling`: a template of the shadow's corners with sides
+  /// `slices` wide around a pixel, its shape filled, blurred and colored, drawn as eight pieces
+  /// around a center filled with the color.
+  private static func drawTiled(
+    into context: CGContext, bounds: CGRect, edge: Int, slices: SIMD4<Int>, radii: SIMD4<Float>,
+    blur: Float, color: CGColor
+  ) -> Bool {
+    let width = 1 + slices.x + slices.y
+    let height = 1 + slices.z + slices.w
+    var alpha = [UInt8](repeating: 0, count: width * height)
+    if radii == .zero {
+      for y in edge..<(height - edge) {
+        for x in edge..<(width - edge) { alpha[y * width + x] = 255 }
+      }
+    } else {
+      var pixels = [UInt8](repeating: 0, count: width * height * 4)
+      let filled = pixels.withUnsafeMutableBytes { buffer -> Bool in
+        guard let template = Self.context(buffer.baseAddress, width: width, height: height) else {
+          return false
+        }
+        template.translateBy(x: 0, y: CGFloat(height))
+        template.scaleBy(x: 1, y: -1)
+        template.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        template.addPath(
+          roundedPath(
+            CGRect(
+              x: edge, y: edge, width: width - 2 * edge, height: height - 2 * edge), radii: radii))
+        template.fillPath()
+        return true
+      }
+      guard filled else { return false }
+      alpha = (0..<(width * height)).map { pixels[$0 * 4 + 3] }
+    }
+    Self.blur(&alpha, width: width, height: height, blur: blur)
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
     for i in 0..<alpha.count { pixels[i * 4 + 3] = alpha[i] }
     let template = pixels.withUnsafeMutableBytes { buffer -> CGImage? in
-      guard let template = Self.context(buffer.baseAddress, width: side, height: side) else {
+      guard let template = Self.context(buffer.baseAddress, width: width, height: height) else {
         return nil
       }
       template.setBlendMode(.sourceIn)
       template.setFillColor(color)
-      template.fill(CGRect(x: 0, y: 0, width: side, height: side))
+      template.fill(CGRect(x: 0, y: 0, width: width, height: height))
       return template.makeImage()
     }
     guard let template else { return false }
-    let slice = 2 * edge
-    let size = CGFloat(side)
-    let center = bounds.insetBy(dx: slice, dy: slice)
+    let (left, right, top, bottom) = (
+      CGFloat(slices.x), CGFloat(slices.y), CGFloat(slices.z), CGFloat(slices.w)
+    )
+    let (w, h) = (CGFloat(width), CGFloat(height))
+    // WebKit's center spans whole pixels: the bounds less the slices, truncated.
+    let center = CGRect(
+      x: bounds.minX + left, y: bounds.minY + top,
+      width: CGFloat(Int(bounds.width - left - right)),
+      height: CGFloat(Int(bounds.height - top - bottom)))
     if center.width > 0, center.height > 0 {
       context.setFillColor(color)
       context.fill(center)
     }
     let pieces: [(CGRect, CGRect)] = [
       (
-        CGRect(x: slice, y: 0, width: 1, height: slice),
-        CGRect(x: center.minX, y: center.minY - slice, width: center.width, height: slice)
+        CGRect(x: left, y: 0, width: 1, height: top),
+        CGRect(x: center.minX, y: center.minY - top, width: center.width, height: top)
       ),
       (
-        CGRect(x: slice, y: size - slice, width: 1, height: slice),
-        CGRect(x: center.minX, y: center.maxY, width: center.width, height: slice)
+        CGRect(x: left, y: h - bottom, width: 1, height: bottom),
+        CGRect(x: center.minX, y: center.maxY, width: center.width, height: bottom)
       ),
       (
-        CGRect(x: 0, y: slice, width: slice, height: 1),
-        CGRect(x: center.minX - slice, y: center.minY, width: slice, height: center.height)
+        CGRect(x: 0, y: top, width: left, height: 1),
+        CGRect(x: center.minX - left, y: center.minY, width: left, height: center.height)
       ),
       (
-        CGRect(x: size - slice, y: slice, width: slice, height: 1),
-        CGRect(x: center.maxX, y: center.minY, width: slice, height: center.height)
+        CGRect(x: w - right, y: top, width: right, height: 1),
+        CGRect(x: center.maxX, y: center.minY, width: right, height: center.height)
       ),
       (
-        CGRect(x: 0, y: 0, width: slice, height: slice),
-        CGRect(x: center.minX - slice, y: center.minY - slice, width: slice, height: slice)
+        CGRect(x: 0, y: 0, width: left, height: top),
+        CGRect(x: center.minX - left, y: center.minY - top, width: left, height: top)
       ),
       (
-        CGRect(x: size - slice, y: 0, width: slice, height: slice),
-        CGRect(x: center.maxX, y: center.minY - slice, width: slice, height: slice)
+        CGRect(x: w - right, y: 0, width: right, height: top),
+        CGRect(x: center.maxX, y: center.minY - top, width: right, height: top)
       ),
       (
-        CGRect(x: size - slice, y: size - slice, width: slice, height: slice),
-        CGRect(x: center.maxX, y: center.maxY, width: slice, height: slice)
+        CGRect(x: w - right, y: h - bottom, width: right, height: bottom),
+        CGRect(x: center.maxX, y: center.maxY, width: right, height: bottom)
       ),
       (
-        CGRect(x: 0, y: size - slice, width: slice, height: slice),
-        CGRect(x: center.minX - slice, y: center.maxY, width: slice, height: slice)
+        CGRect(x: 0, y: h - bottom, width: left, height: bottom),
+        CGRect(x: center.minX - left, y: center.maxY, width: left, height: bottom)
       ),
     ]
     for (source, destination) in pieces {
@@ -338,8 +419,8 @@ final class WebWidgetShadows {
   /// `ShadowBlur::drawRectShadowWithoutTiling`: a layer of the shadow's bounds in CSS pixels,
   /// the rectangle filled black and blurred, masking the color.
   private static func drawLayer(
-    into context: CGContext, shadow: CGRect, bounds: CGRect, edge: CGFloat, blur: Float,
-    color: CGColor
+    into context: CGContext, shadow: CGRect, bounds: CGRect, edge: CGFloat, radii: SIMD4<Float>,
+    blur: Float, color: CGColor
   ) -> Bool {
     let width = Int(bounds.width.rounded(.up))
     let height = Int(bounds.height.rounded(.up))
@@ -352,7 +433,13 @@ final class WebWidgetShadows {
       layer.translateBy(x: 0, y: CGFloat(height))
       layer.scaleBy(x: 1, y: -1)
       layer.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
-      layer.fill(CGRect(x: edge, y: edge, width: shadow.width, height: shadow.height))
+      let rect = CGRect(x: edge, y: edge, width: shadow.width, height: shadow.height)
+      if radii == .zero {
+        layer.fill(rect)
+      } else {
+        layer.addPath(roundedPath(rect, radii: radii))
+        layer.fillPath()
+      }
       return true
     }
     guard filled else { return false }

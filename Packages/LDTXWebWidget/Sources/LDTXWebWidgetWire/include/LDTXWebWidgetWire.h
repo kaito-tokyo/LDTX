@@ -28,9 +28,10 @@
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line
 //     shadow u32 color, u32 background, f32 blur, dx, dy, spread: an outer box shadow of the
-//            item's box, a square-cornered border box whose background color is `background`,
-//            blurred by `blur` CSS pixels as WebKit blurs it, moved by (dx, dy) and grown by
-//            `spread`; none of it is painted inside the box
+//            item's box, a border box whose background color is `background` and whose
+//            circular corner radii are the item's corner radii, if sent, blurred by `blur` CSS
+//            pixels as WebKit blurs it, moved by (dx, dy) and grown by `spread`, its rounded
+//            corners with it; none of it is painted inside the box
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.

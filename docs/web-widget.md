@@ -175,10 +175,11 @@ and script errors private.
   segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
   angle or toward a side, with the default size, position, repeat and boxes and square corners,
   is sent as a gradient item: the padding box, the gradient line through its center, and the
-  stops with their locations along the line. A square-cornered element whose outer shadows are all
-  blurred sends each as a shadow item of its border box, with the shadow's color, blur, offset
-  and spread and the box's background color, the last listed first. Each text shadow without blur is sent as
-  a copy of the line in the shadow's color, moved by its offset, under the line. A double border
+  stops with their locations along the line. An element whose outer shadows are all blurred, and
+  whose corners are square or circular and fit its box, sends each as a shadow item of its border
+  box, with the shadow's color, blur, offset and spread, the box's background color and its
+  corner radii, the last listed first. Each text shadow without blur is sent as a copy of the
+  line in the shadow's color, moved by its offset, under the line. A double border
   is sent as two borders a third of its width each, the inner one inset by two thirds.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
   or a stacking context: a transformed, translucent, isolated, fixed or sticky element, or a
@@ -328,11 +329,14 @@ and script errors private.
 - Shadow items are drawn from textures that `WebWidgetShadows` fills as WebKit's
   `ShadowBlur` fills them in an unaccelerated context, keeping the 32 drawn most recently. The
   blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point. A box
-  at least four blur edges plus one pixel wide and high is drawn from a blurred, colored
-  template of its corners, whose eight pieces Core Graphics scales around a center filled with
-  the color. A smaller one blurs a layer of its own shadow that masks the color. Neither paints
-  inside the box, which is clipped out without antialiasing, a layout unit inside it under an
-  opaque background where target and CSS pixels differ. Only shadows under a translation and
+  at least as wide and high as its template, four blur edges plus the larger corner radius on
+  each side plus one pixel, is drawn from that template blurred and colored, whose eight pieces
+  Core Graphics scales around a center filled with the color. A smaller one blurs a layer of its
+  own shadow that masks the color. Rounded corners grow by the spread and are filled as WebKit's
+  path fills them. Neither paints inside the box. A square box is clipped out without
+  antialiasing, a layout unit inside it under an opaque background where target and CSS pixels
+  differ; a rounded one is clipped out the same way under such a background, and antialiased
+  otherwise. Only shadows under a translation and
   scale are drawn, on the target pixels they cover. They match WebKit within 3 levels, where
   Core Graphics scales the template's pixels a level or so otherwise at their joins.
 - Output textures rotate through a pool of three. One is reused only once no store, snapshot or
