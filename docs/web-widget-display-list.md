@@ -4992,6 +4992,30 @@ keeps a baseline. Every other row was unchanged.
 **Concern for the next iteration.** The glyph in the span row that differs from WebKit, and
 underlines that skip ink.
 
+### H99: span text started at its unsnapped position
+
+**Hypothesis.** H98 left one glyph of an underlined span's text, the "k" of "marked" after
+"Plain ", drawn a device pixel left of WebKit's, with or without the underline. The capture
+starts a typeset line at its first cluster's rect, 51.0 here, while the span's box starts at
+51.0248. CoreText's advances put the "k" at 163.95 device pixels from the former and 164.00 from
+the latter, either side of a subpixel quantization step, so starting the line at the row's own
+rect would move the glyph to WebKit's.
+
+**Measurement.** With lines started at the row's rect when it lies within a pixel of the first
+cluster's, the span row stayed at 204 levels and 197 pixels, and every other row was unchanged.
+
+**Formal check.** The glyph did not move, so the 0.05 device pixel was not what placed it: the
+rasterizer keeps a line's phase in 1/64 pixels and the "k" fell in the same step either way. The
+change also broke the hosted capture test that rebuilds layout positions under transforms, which
+expects the cluster's whole-pixel start (207.0 against 206.9961).
+
+**Change.** None; the capture was restored.
+
+**Result.** Refuted. The span's glyph is not placed by the line's start.
+
+**Concern for the next iteration.** Whether WebKit shapes an inline box's text with the
+paragraph around it, so that its advances differ from those of the span's text alone.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
