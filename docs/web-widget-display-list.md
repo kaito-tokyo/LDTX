@@ -2202,6 +2202,38 @@ of the gathering.
 
 **Result.** Confirmed. A new typeset line drawn through the atlas costs 40% less.
 
+### H36: a new line's bookkeeping around CoreText is dictionaries and string decoding
+
+**Hypothesis.** Of a new typeset line's 46 µs after H35, CoreText's own layout is 12.8 µs. Most
+of the rest is bookkeeping, and two parts of it are slow for what they do:
+
+- `clusterOffsets` keeps each UTF-16 index's leftmost glyph origin in a dictionary.
+- `layout` decodes every cluster into a String only to ask whether it is white space.
+
+An array indexed by UTF-16 offset, and a check on the UTF-16 units, do the same work.
+
+**Formal check.**
+
+- **Origins.** The dictionary's keys are string indices below the text's UTF-16 length, so an
+  array of that length holds them. Infinity stands for an index with no glyph, which no glyph
+  position reaches.
+- **White space.** For ASCII units, `Character.isWhitespace` holds for exactly the space and
+  U+0009 through U+000D. Other clusters still go through `Character`. A module test checks
+  every ASCII character and several non-ASCII clusters against `Character`.
+- **Smaller change.** The list of space characters, an array literal tested per glyph, became a
+  comparison.
+
+**Measurement.** H33's setup, median per new line with the glyph atlas: 46 µs went to 30 µs. A
+page of 300 new lines now takes about 9 ms, against 62 ms before H33. Without the atlas the
+cost stayed at about 165 µs, dominated by drawing each line into its own texture. The pixel
+comparison is unchanged on every row.
+
+**Change.** `clusterLayout` keeps origins in an array, and `isWhitespace(_:)` checks clusters by
+their UTF-16 units.
+
+**Result.** Confirmed. A new typeset line costs the rasterizer 30 µs through the atlas. That is
+2.3 times CoreText's own layout of it, against 16 times at the start of H33.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
