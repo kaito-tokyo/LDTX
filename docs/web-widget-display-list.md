@@ -2234,6 +2234,51 @@ their UTF-16 units.
 **Result.** Confirmed. A new typeset line costs the rasterizer 30 µs through the atlas. That is
 2.3 times CoreText's own layout of it, against 16 times at the start of H33.
 
+### H37: a line drawn into its own texture composites coverage through nested arrays
+
+**Hypothesis.** Lines the atlas cannot hold are drawn into their own texture each time they are
+placed. That covers lines with a color glyph, such as an emoji, and lines not drawn pixel for
+pixel. Placed again at another phase they cost far more than a line in the atlas. The largest
+part is compositing glyph coverage into slices, and it writes every pixel through nested
+`[[UInt8]]` subscripts. One flat buffer written through unsafe pointers would make it several
+times cheaper, with the same bytes out.
+
+**Formal check.**
+
+- **Same writes.** The new loop visits the same rows and columns in the same order, writes the
+  same values to the same slice and pixel, and blends into the last slice past
+  `maximumSlices`, as before.
+- **Same slices.** A glyph deepens each pixel by at most one slice, so allocating one slice past
+  those used before each glyph is enough. Only the slices written are returned, so the line's
+  texture has the slices it had before.
+
+**Measurement.** H33's setup with " 😀" appended to every line, median per line:
+
+| | new line | placed again at another phase |
+|---|---|---|
+| without an emoji, through the atlas | 30 µs | 3.5 µs |
+| with an emoji, before | 192 µs | 144 µs |
+| with an emoji, after | 168 µs | 118 µs |
+
+A re-placed emoji line, timed with temporary timers, spent:
+
+- **Before:** 58 µs compositing coverage, 31 µs creating and filling its textures, 17 µs drawing
+  glyph runs into the layers, and the rest around them.
+- **After:** compositing fell to about 40 µs. Of that, 20 µs is the pixel loop, about 0.8 ns a
+  pixel, and 6 µs is raster lookups.
+
+The pixel comparison, whose emoji row takes this path, is unchanged.
+
+**Change.** `Layers.coverage()` keeps its slices in one buffer and composites each glyph through
+unsafe buffer pointers.
+
+**Result.** Confirmed in part. Compositing costs a third less, and a re-placed emoji line costs
+18% less. Most of its cost is still drawing a whole line's texture per phase.
+
+**Concern for the next iteration.** An emoji line moving at fractional positions still pays
+about 120 µs every frame, against 3.5 µs for a line in the atlas. Holding color glyphs in the
+atlas, in an RGBA page of their own, would let such lines be placed like any other.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
