@@ -56,6 +56,10 @@ struct WebWidgetVertexOutput {
     // target pixels as WebKit snaps them (left, top, right, bottom); otherwise left > right.
     float4 snapped [[flat]];
     float4 snappedInner [[flat]];
+    // For an item under a transform without rotation or skew, its box and the box inside its
+    // border in target pixels, unsnapped; otherwise left > right.
+    float4 aligned [[flat]];
+    float4 alignedInner [[flat]];
 };
 
 constant float2 webWidgetCorners[6] = {
@@ -85,6 +89,13 @@ static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float
     float border = round(max(item.borderWidth, 0.0) * uniforms.scale);
     output.snapped = untransformed ? float4(low, high) : float4(1, 0, 0, 0);
     output.snappedInner = float4(low + border, high - border);
+    bool axisAligned = item.m[1] == 0 && item.m[2] == 0 && item.m[0] != 0 && item.m[3] != 0;
+    float2 a = webWidgetTransform(item, float2(item.x, item.y)) * uniforms.scale;
+    float2 b = webWidgetTransform(item, float2(item.x + item.w, item.y + item.h)) * uniforms.scale;
+    float2 inset = abs(float2(item.m[0], item.m[3])) * max(item.borderWidth, 0.0) * uniforms.scale;
+    float4 box = float4(min(a, b), max(a, b));
+    output.aligned = axisAligned && !untransformed ? box : float4(1, 0, 0, 0);
+    output.alignedInner = float4(box.xy + inset, box.zw - inset);
     return output;
 }
 
@@ -115,6 +126,24 @@ vertex WebWidgetVertexOutput webWidgetQuadVertex(
 // 1 where the target pixel centered at `position` lies in `rect` (left, top, right, bottom).
 static float webWidgetInside(float2 position, float4 rect) {
     return all(position > rect.xy) && all(position < rect.zw) ? 1.0 : 0.0;
+}
+
+// The area of the target pixel centered at `position` that `rect` (left, top, right, bottom)
+// covers.
+static float webWidgetOverlap(float2 position, float4 rect) {
+    float2 overlap = saturate(min(position + 0.5, rect.zw) - max(position - 0.5, rect.xy));
+    return overlap.x * overlap.y;
+}
+
+// The coverage Core Graphics gives the target pixel centered at `position` under an axis-aligned
+// rectangle (left, top, right, bottom), in 1/255 steps (H57). It rounds the edges to 1/256 of a
+// pixel, takes each axis's overlap as floor(overlap × 255), and multiplies the two as
+// floor(x × y / 255). A sweep of 7225 overlaps against Core Graphics matched all of them.
+static float webWidgetArea(float2 position, float4 rect) {
+    float4 edges = rint(rect * 256) / 256;
+    float2 overlap = saturate(min(position + 0.5, edges.zw) - max(position - 0.5, edges.xy));
+    float2 axes = floor(overlap * 255);
+    return floor(axes.x * axes.y / 255) / 255;
 }
 
 // Mirrors WebWidgetCornerMasks.Slots: atlas texels (x, y, width, height) of an item's fill and
@@ -244,6 +273,20 @@ fragment float4 webWidgetBoxFragment(
             ? webWidgetInside(input.position.xy, input.snappedInner) * outerCoverage
             : outerCoverage;
     }
+    // One under a transform without rotation or skew is covered as Core Graphics covers an
+    // axis-aligned rectangle, which the distance field misjudges at the corners (H57).
+    bool aligned = radius == 0 && input.aligned.x <= input.aligned.z;
+    if (aligned && borderWidth == 0) {
+        outerCoverage = webWidgetArea(input.position.xy, input.aligned);
+        innerCoverage = outerCoverage;
+    } else if (aligned) {
+        // WebKit covers a border's edges there by more than their area; the area is closer than
+        // the distance field.
+        outerCoverage = webWidgetOverlap(input.position.xy, input.aligned);
+        innerCoverage = all(input.alignedInner.xy < input.alignedInner.zw)
+            ? webWidgetOverlap(input.position.xy, input.alignedInner)
+            : 0;
+    }
     float ring = outerCoverage - innerCoverage;
     // A rounded box without a transform has the coverage Core Graphics fills its snapped path
     // and border ring with, its background shrunk under an opaque border, as in WebKit (H49,
@@ -262,10 +305,10 @@ fragment float4 webWidgetBoxFragment(
     if (coverage <= 0) {
         return destination;
     }
-    // A box drawn from masks, or under opacity, is composited in Core Graphics' 8-bit steps
-    // (H51). Under opacity, WebKit paints it into a transparent layer and composites the layer at
+    // A box drawn from masks or, without a border, by its area, or under opacity, is composited
+    // in Core Graphics' 8-bit steps (H51, H57). Under opacity, WebKit paints it into a transparent layer and composites the layer at
     // the opacity (H54).
-    if (masked || coverage < 1) {
+    if (masked || (aligned && borderWidth == 0) || coverage < 1) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if (masked && mask.inset.y != 0) {

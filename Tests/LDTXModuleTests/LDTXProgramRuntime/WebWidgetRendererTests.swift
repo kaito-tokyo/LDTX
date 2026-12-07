@@ -1203,6 +1203,40 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget covers boxes under axis-aligned transforms by their area")
+  func axisAlignedBoxesMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Core Graphics covers each target pixel of an axis-aligned rectangle by its area, corners
+    // included, where a distance field misjudges them.
+    let page = Self.box(0, 0, 128, 80, fill: Self.white)
+    let moved = Self.box(4, 4, 50, 30, fill: 7, m: (1, 0, 0, 1, 10.25, 0.3))
+    let scaled = Self.box(10, 4, 40, 20, fill: 7, m: (1.3, 0, 0, 1.17, 50.1, 30.2))
+    let list = WebWidgetDisplayList(items: [page, moved, scaled], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+    context.fill(CGRect(x: 14.25, y: 4.3, width: 50, height: 30))
+    context.fill(CGRect(x: 1.3 * 10 + 50.1, y: 1.17 * 4 + 30.2, width: 1.3 * 40, height: 1.17 * 20))
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
   @Test("LUB-1072: Web Widget composites images under opacity as Core Graphics layers")
   func imagesUnderOpacityMatchCoreGraphics() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

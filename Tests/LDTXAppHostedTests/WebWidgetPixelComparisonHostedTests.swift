@@ -30,8 +30,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
   nonisolated static let width = 640
   nonisolated static let rowHeight = 56
   nonisolated static let scale = 2
-  /// Rows drawn on one page: 32 rows of 112 target pixels stay under 4096.
-  nonisolated static let rowsPerPage = 32
+  /// Rows drawn on one page: 8 rows of 112 target pixels, 896 in all (H57).
+  nonisolated static let rowsPerPage = 8
 
   /// Rows that don't match WebKit yet: the largest channel difference and the pixels that differ.
   static let baseline: [String: (maximum: Int, pixels: Int)] = [
@@ -42,6 +42,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Group opacity, which is approximated item by item: the text, or the inner box, is
     // composited over the background in its own layer instead of in one layer with it (H56).
     "group-badge": (56, 3497), "group-overlap": (59, 3200),
+    // Transformed rows, drawn with the distance field: a border under a fractional translation,
+    // whose edges WebKit covers more than their area, rounded boxes, and rotations (H57).
+    "xf-translate-border": (34, 404), "xf-translate-round": (29, 128), "xf-scale-round": (31, 84),
+    "xf-rotate-box": (34, 411), "xf-rotate-round": (34, 386),
   ]
 
   struct Row {
@@ -273,6 +277,43 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         text:
           "<img src='\(image)' style='display:block;width:60px;height:40px;margin-top:8px;"
           + "border-radius:8px;opacity:0.5'>"))
+    // Under transforms (H57).
+    for (name, style) in [
+      (
+        "xf-translate-box",
+        "width:60px;height:40px;margin-top:8px;background:rgb(220,20,60);transform:translate(10.25px,0.5px)"
+      ),
+      (
+        "xf-translate-round",
+        "width:60px;height:40px;margin-top:8px;border-radius:8px;background:rgb(20,40,120);transform:translate(10.25px,0.5px)"
+      ),
+      (
+        "xf-scale-box",
+        "width:60px;height:20px;margin-top:18px;background:rgb(220,20,60);transform:scale(1.5)"
+      ),
+      (
+        "xf-scale-round",
+        "width:60px;height:20px;margin-top:18px;border-radius:6px;background:rgb(20,40,120);transform:scale(1.5)"
+      ),
+      (
+        "xf-scale-frac-box",
+        "width:60px;height:20px;margin-top:18px;background:rgb(220,20,60);transform:scale(1.3,1.17)"
+      ),
+      (
+        "xf-translate-border",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;background:rgb(0,0,255);border:1.5px solid rgb(20,40,120);transform:translate(10.25px,0.3px)"
+      ),
+      (
+        "xf-rotate-box",
+        "width:60px;height:30px;margin-top:13px;background:rgb(220,20,60);transform:rotate(10deg)"
+      ),
+      (
+        "xf-rotate-round",
+        "width:60px;height:30px;margin-top:13px;border-radius:8px;background:rgb(20,40,120);transform:rotate(10deg)"
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
+    }
     // Under an ancestor's opacity, which WebKit composites as one layer (H56).
     rows.append(
       Row(
@@ -316,17 +357,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
   func testCanvasMatchesWebKit() async throws {
     guard ProcessInfo.processInfo.environment["LDTX_WEB_WIDGET_PIXEL_COMPARISON"] != nil
     else { throw XCTSkip("Set LDTX_WEB_WIDGET_PIXEL_COMPARISON to compare with WebKit.") }
-    // Core Graphics fills the same path with coverage a level apart at a few edge pixels once it
-    // lies more than about 8192 target pixels down a tall bitmap, so the rows are drawn on pages
-    // short enough to keep every row above that. Images go on pages of their own: with images
-    // under opacity on its page, WebKit drew a translucent pill a level apart at three pixels
-    // (H56).
-    let image = { (row: Row) in row.text.contains("<img") }
-    var pages: [[Row]] = []
-    for rows in [Self.rows.filter { !image($0) }, Self.rows.filter(image)] {
-      for start in stride(from: 0, to: rows.count, by: Self.rowsPerPage) {
-        pages.append(Array(rows[start..<min(start + Self.rowsPerPage, rows.count)]))
-      }
+    // Core Graphics covers the same path a level apart at a few edge pixels in a tall bitmap:
+    // from about 8192 target pixels for a fill, and from under 1792 for a clipped layer. The rows
+    // are drawn on pages short enough to stay below both (H56, H57).
+    let rows = Self.rows
+    let pages = stride(from: 0, to: rows.count, by: Self.rowsPerPage).map {
+      Array(rows[$0..<min($0 + Self.rowsPerPage, rows.count)])
     }
     var comparison = Comparison(
       rows: [], report: "row\tmaximum\tpixels\n", diffs: "row\tx\ty\twebkit\tldtx\n", rgb: [:])
