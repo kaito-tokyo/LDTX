@@ -5063,6 +5063,41 @@ Every other row was unchanged.
 **Concern for the next iteration.** Wavy, dotted, dashed and double decorations, and lines whose
 ink an underline or overline skips.
 
+### H101: double decorations as two boxes
+
+**Hypothesis.** H100 sent solid decorations as boxes. A double decoration is two parallel lines,
+so it can be sent as two boxes once the gap between them is known.
+
+**Measurement.** Two rows were added at the end of the list: all three lines double on 18px text,
+and double underline and line-through 3px thick on 24px text. As largest difference and pixels
+that differ:
+
+| row | before | after |
+|---|---|---|
+| double, 18px | 255, 3276 | 0, 0 |
+| double, 3px on 24px | 255, 5160 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Gap.** In WebKit's pixels each double line's first line sits where the solid one does, and
+  the second starts two thicknesses below it: 3 device pixels apart at a 1.5px thickness and 6
+  at 3px, for underlines, overlines and line-throughs alike. The thickness is the one already
+  rounded up to a device pixel, so both lines keep whole device pixels.
+- **Not covered.** Dotted, dashed and wavy decorations, which WebKit draws with dash patterns and
+  curves.
+
+**Change.**
+
+- The capture sends a double decoration as two boxes two thicknesses apart.
+- The yardstick gains the two rows, which match WebKit exactly.
+- A capture test checks the two boxes of a double underline.
+
+**Result.** Confirmed. Double decorations match WebKit exactly.
+
+**Concern for the next iteration.** Dotted, dashed and wavy decorations.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
