@@ -37,9 +37,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
-    // A few edge pixels of the pill, which move by a level in WebKit's own drawing whenever the
-    // page's height changes, as its tiles do; it matched exactly on a shorter page (H54).
-    "round-pill": (1, 3),
+    // A few edge pixels of the pills, which move by a level in WebKit's own drawing as rows are
+    // added below them; both matched exactly on a shorter page (H54, H55).
+    "round-pill": (1, 3), "round-pill-translucent-frac": (1, 3),
   ]
 
   struct Row {
@@ -250,6 +250,27 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         text:
           "<img src='\(image)' style='display:block;width:60.5px;height:40.25px;"
           + "margin:7.75px 0 0 0.25px;border-radius:12.5px'>"))
+    rows.append(
+      Row(
+        name: "opacity-img", style: "",
+        background: (255, 255, 255),
+        text:
+          "<img src='\(image)' style='display:block;width:60px;height:40px;margin-top:8px;"
+          + "opacity:0.6'>"))
+    rows.append(
+      Row(
+        name: "opacity-img-frac", style: "",
+        background: (255, 255, 255),
+        text:
+          "<img src='\(image)' style='display:block;width:60.5px;height:40.25px;"
+          + "margin:7.75px 0 0 0.25px;opacity:0.7'>"))
+    rows.append(
+      Row(
+        name: "opacity-round-img", style: "",
+        background: (100, 100, 100),
+        text:
+          "<img src='\(image)' style='display:block;width:60px;height:40px;margin-top:8px;"
+          + "border-radius:8px;opacity:0.5'>"))
     return rows
   }
 

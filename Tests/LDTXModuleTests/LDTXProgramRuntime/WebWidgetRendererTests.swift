@@ -1203,6 +1203,61 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget composites images under opacity as Core Graphics layers")
+  func imagesUnderOpacityMatchCoreGraphics() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    let source = try Self.pngDataURL(
+      width: 4, height: 4, red: 40 / 255, green: 120 / 255, blue: 200 / 255)
+    try await waitForImage(renderer, source)
+    let index = UInt32(Self.strings.count)
+    // WebKit draws an image under opacity into a transparent layer, clipped by its path, and
+    // composites the layer at that opacity, rounding in 8-bit steps.
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(0, 0, 128, 80, fill: Self.white),
+        Self.image(4.25, 4.75, 50.5, 30.25, source: index, opacity: 0.7),
+        Self.image(60, 4, 60, 30, source: index, radius: 8, opacity: 0.45),
+      ], strings: Self.strings + [source])
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    let color = CGColor(srgbRed: 40 / 255, green: 120 / 255, blue: 200 / 255, alpha: 1)
+    func layer(opacity: CGFloat, _ path: CGPath) {
+      context.saveGState()
+      context.setAlpha(opacity)
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      context.addPath(path)
+      context.setFillColor(color)
+      context.fillPath()
+      context.endTransparencyLayer()
+      context.restoreGState()
+    }
+    // The square image snaps to 9, 10 through 110, 70 in target pixels.
+    layer(opacity: 0.7, CGPath(rect: CGRect(x: 4.5, y: 5, width: 50.5, height: 30), transform: nil))
+    layer(
+      opacity: 0.45,
+      CGPath(
+        roundedRect: CGRect(x: 60, y: 4, width: 60, height: 30), cornerWidth: 8, cornerHeight: 8,
+        transform: nil))
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
   @Test("LUB-1072: Web Widget resamples upright images to their device pixels as WebKit does")
   func uprightImagesAreResampled() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

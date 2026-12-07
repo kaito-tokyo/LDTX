@@ -442,6 +442,7 @@ fragment float4 webWidgetColorGlyphFragment(
 // An image stretched over the item's box, masked by its rounded corners.
 fragment float4 webWidgetImageFragment(
     WebWidgetVertexOutput input [[stage_in]],
+    float4 destination [[color(0)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemMasks* masks [[buffer(3)]],
     texture2d<float> texture [[texture(0)]],
@@ -464,7 +465,20 @@ fragment float4 webWidgetImageFragment(
     }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);
-    return color * mask * webWidgetCoverage(item, input.canvas);
+    float coverage = webWidgetCoverage(item, input.canvas);
+    if (coverage <= 0) {
+        return destination;
+    }
+    // Under opacity, WebKit draws the image into a transparent layer, clipped by its path, and
+    // composites the layer at the opacity in Core Graphics' 8-bit steps (H54, H55).
+    if (coverage < 1) {
+        float4 layer = webWidgetCompositeFill(float4(0), color, rint(mask * 255));
+        float4 d = rint(destination * 255);
+        return webWidgetCompositeLayer(d, layer, floor(coverage * 255 + 0.5)) / 255;
+    }
+    // Blending is the shader's: source over.
+    float4 result = color * mask;
+    return result + destination * (1 - result.a);
 }
 
 struct WebWidgetFullScreenOutput {

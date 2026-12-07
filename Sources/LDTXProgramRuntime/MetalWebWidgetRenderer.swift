@@ -165,8 +165,6 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
     texturePipeline = try canvasPipeline(
       vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
-    imagePipeline = try canvasPipeline(
-      vertex: "webWidgetBoxVertex", fragment: "webWidgetImageFragment")
     colorGlyphPipeline = try canvasPipeline(
       vertex: "webWidgetGlyphVertex", fragment: "webWidgetColorGlyphFragment")
     // Text reads the canvas pixel under it and blends in the shader, so blending is off.
@@ -180,6 +178,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text.vertexFunction = try function("webWidgetBoxVertex")
     text.fragmentFunction = try function("webWidgetBoxFragment")
     boxPipeline = try device.makeRenderPipelineState(descriptor: text)
+    // Images too, to composite them under opacity as layers.
+    text.fragmentFunction = try function("webWidgetImageFragment")
+    imagePipeline = try device.makeRenderPipelineState(descriptor: text)
     text.vertexFunction = try function("webWidgetGlyphVertex")
     text.fragmentFunction = try function("webWidgetGlyphFragment")
     glyphPipeline = try device.makeRenderPipelineState(descriptor: text)
