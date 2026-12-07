@@ -13,6 +13,7 @@ struct WebWidgetItem {
     float radius;
     float borderWidth;
     float fontSize;
+    float letterSpacing;
     float clip[4];
     uint fill;
     uint border;

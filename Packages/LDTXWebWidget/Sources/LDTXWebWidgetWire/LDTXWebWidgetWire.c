@@ -194,6 +194,7 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
         return -1;
       it->italic = style & 1;
       it->typeset = (style >> 1) & 1;
+      it->letterSpacing = f32(&r);
       it->fill = string(&r, stringCount);
       it->source = string(&r, stringCount);
       uint32_t n = u32(&r);

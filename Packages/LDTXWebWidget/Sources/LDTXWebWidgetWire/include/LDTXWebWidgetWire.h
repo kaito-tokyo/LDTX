@@ -14,8 +14,8 @@
 //   items    itemCount × { u8 kind, f32 m[6], f32 x, y, w, h, opacity, kind-specific fields }
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
-//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, u32 fill, u32 source,
-//            u32 glyphCount, glyphCount × { f32 x, u8 length }
+//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing, u32 fill,
+//            u32 source, u32 glyphCount, glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
 //            the line out itself), other bits zero
 //
@@ -41,7 +41,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 2u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 3u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -60,6 +60,8 @@ typedef struct {
   float radius;
   float borderWidth;
   float fontSize;
+  /// Text: CSS letter-spacing in the frame's untransformed CSS pixels.
+  float letterSpacing;
   /// Clip rectangle in canvas pixels (x, y, w, h), valid when `hasClip` is nonzero.
   float clip[4];
   /// Box: background color. Text: text color.

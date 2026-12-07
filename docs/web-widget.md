@@ -55,11 +55,12 @@ would start CSS transitions, and transitions win over `!important` in the cascad
 
 A text node's lines are read from one rect list of the whole node, and the cluster each line
 starts at is found by binary search over single-cluster rects. Such a line is marked typeset and
-carries no glyph positions: LDTX lays it out with CoreText. Text that WebKit spaces in ways
-CoreText is not told about (letter-spacing, word-spacing, justification, font features and
-variants, `text-transform`, preserved white space, right-to-left text, vertical writing modes,
-and CJK where `text-autospace` is set) is still read a cluster at a time with each cluster's
-position.
+carries no glyph positions: LDTX lays it out with CoreText. Letter-spacing in pixels travels
+with the line and is given to CoreText as kern, with only essential ligatures, as WebKit forms
+no others in spaced text. Text that WebKit spaces in ways CoreText is not told about
+(word-spacing, justification, font features and variants, `text-transform`, preserved white
+space, right-to-left text, vertical writing modes, and CJK where `text-autospace` is set) is
+still read a cluster at a time with each cluster's position.
 
 A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
 lines are kept from one capture to the next and reused while its text, the style properties that

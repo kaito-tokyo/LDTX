@@ -56,6 +56,8 @@ final class WebWidgetTextRasterizer {
     var fontSizeBits: UInt32
     var fontWeight: UInt16
     var italic: Bool
+    /// CSS letter-spacing, which a typeset line is laid out with.
+    var letterSpacingBits: UInt32
     /// The text color: Core Graphics' font smoothing thickens glyphs by their color.
     var color: String
     /// The raster scale as a power of two exponent.
@@ -208,7 +210,8 @@ final class WebWidgetTextRasterizer {
     let key = Key(
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
-      italic: item.italic != 0, color: colorString, scaleExponent: exponent,
+      italic: item.italic != 0, letterSpacingBits: item.letterSpacing.bitPattern,
+      color: colorString, scaleExponent: exponent,
       offsets: item.typeset != 0
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
@@ -270,15 +273,21 @@ final class WebWidgetTextRasterizer {
     let opaque = CGColor(
       srgbRed: CGFloat(color.red / color.alpha), green: CGFloat(color.green / color.alpha),
       blue: CGFloat(color.blue / color.alpha), alpha: 1)
-    let attributes: [NSAttributedString.Key: Any] = [
+    var attributes: [NSAttributedString.Key: Any] = [
       NSAttributedString.Key(kCTFontAttributeName as String): font,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): opaque,
     ]
+    let letterSpacing = CGFloat(Float(bitPattern: key.letterSpacingBits))
+    if letterSpacing != 0 {
+      // WebKit forms no optional ligatures in spaced text; 0 keeps only essential ones.
+      attributes[NSAttributedString.Key(kCTLigatureAttributeName as String)] = 0
+    }
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
     let offsets = Self.clusterOffsets(
-      text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
+      text: key.text, attributes: attributes, letterSpacing: letterSpacing,
+      lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
     var clusters: [Cluster] = []
     var offset = 0
@@ -402,10 +411,17 @@ final class WebWidgetTextRasterizer {
   /// every cluster is drawn at CoreText's offset. WebKit gives a space the font's own space
   /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
   /// applies between a space and the next glyph, so the line here is laid out the same way.
+  /// WebKit adds `letterSpacing` after every cluster, spaces included; CoreText's kern places
+  /// clusters in the same pixels when it is kept on spaces (docs/web-widget-display-list.md,
+  /// H29).
   static func clusterOffsets(
-    text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float]?,
-    synthesis: Synthesis
+    text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
+    lengths: [Int], captured: [Float]?, synthesis: Synthesis
   ) -> [Float] {
+    var attributes = attributes
+    if letterSpacing != 0 {
+      attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = letterSpacing
+    }
     let line = CTLineCreateWithAttributedString(
       NSAttributedString(string: text, attributes: attributes))
     // The leftmost glyph origin of each UTF-16 index.
@@ -435,7 +451,7 @@ final class WebWidgetTextRasterizer {
         if [0x20, 0x09, 0x0A, 0xA0].contains(unit), let font {
           var nominal = CGSize.zero
           CTFontGetAdvancesForGlyphs(font as! CTFont, .horizontal, &glyphs[index], &nominal, 1)
-          extra += nominal.width - advances[index].width
+          extra += nominal.width + letterSpacing - advances[index].width
         }
       }
     }

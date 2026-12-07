@@ -47,7 +47,8 @@ private struct WireWriter {
   }
 
   mutating func text(
-    family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0
+    family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
+    letterSpacing: Float = 0
   ) {
     u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
     geometry(x: 1, y: 2, w: 30, h: 16)
@@ -55,6 +56,7 @@ private struct WireWriter {
     f32(16)
     u16(700)
     u8(style)
+    f32(letterSpacing)
     u32(fill)
     u32(line)
     u32(UInt32(glyphs.count))
@@ -234,10 +236,11 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     w.header(items: 3, glyphs: 0, frames: 0)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 1)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 2)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3, letterSpacing: -1.5)
     let items = try decode(w, ["x"]).list.items
     #expect(items.map(\.italic) == [1, 0, 1])
     #expect(items.map(\.typeset) == [0, 1, 1])
+    #expect(items.map(\.letterSpacing) == [0, 0, -1.5])
 
     var unknown = WireWriter()
     unknown.header(items: 1, glyphs: 0, frames: 0)

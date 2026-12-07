@@ -107,6 +107,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       Row(
         name: "tifinagh-gray", style: "font: 700 24px system-ui;color:rgba(10,200,90,0.7)",
         background: (100, 100, 100), text: "Ab ⵜⵉⴼⵉⵏⴰⵖ"))
+    // Letter-spaced text, laid out with CoreText's kern (docs/web-widget-display-list.md, H29).
+    for (name, style, sample) in [
+      ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),
+      ("spaced13-helv16", "400 16px Helvetica;letter-spacing:1.3px", "Wave fluffy fi ffl 123"),
+      ("spacedneg-times24", "400 24px Times;letter-spacing:-0.7px", "Illuminate 123 AVA To"),
+      ("spaced4-hirag14b", "700 14px \"Hiragino Sans\";letter-spacing:4px", "文字漢字 あいう ABC"),
+      ("spacedem-chalk20bi", "italic 700 20px Chalkduster;letter-spacing:0.15em", "Spaced 3 AVA"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
+          text: sample))
+    }
     return rows
   }
 
