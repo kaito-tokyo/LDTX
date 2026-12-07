@@ -125,8 +125,8 @@ extension WebWidgetCaptureHostedTests {
   /// Text is read a line at a time and laid out by LDTX, except where WebKit spaces glyphs in
   /// ways CoreText is not told about, such as text-autospace next to CJK. Letter- and
   /// word-spacing are sent with the line.
-  /// White space collapses as in CSS, including at the wrap before "epsilon". An element's own
-  /// text comes before its children's.
+  /// White space collapses as in CSS, including at the wrap before "epsilon". An element's text
+  /// is interleaved with its inline children's in document order (H85).
   func testCaptureReadsTextByLine() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
     host.loadHTMLString(Self.wrappedPage, baseURL: URL(string: "https://widget.invalid/"))
@@ -138,7 +138,7 @@ extension WebWidgetCaptureHostedTests {
     XCTAssertEqual(
       lines.compactMap { list.string($0.source) },
       [
-        "alpha beta", "gamma", "epsilon", "delta", "spaced", "two words", "東京大", "阪京都", "名古屋",
+        "alpha beta", "gamma", "delta", "epsilon", "spaced", "two words", "東京大", "阪京都", "名古屋",
         "a漢",
       ])
     XCTAssertEqual(lines.map(\.typeset), [1, 1, 1, 1, 1, 1, 1, 1, 1, 0])

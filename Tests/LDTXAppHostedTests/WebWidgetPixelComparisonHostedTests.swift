@@ -598,6 +598,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='order:2;margin-left:-20px;width:40px;height:30px;background:rgb(220,20,60)'></div>"
           + "<div style='width:40px;height:20px;background:rgb(0,0,255)'></div>"
       ),
+      (
+        "phase-inline-order",
+        "width:120px;margin-top:13px;line-height:normal;font:400 18px system-ui;color:rgb(0,0,0)",
+        "<span style='background:rgb(0,160,0);padding-right:12px;margin-right:-12px'>Ab</span>cd ef"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

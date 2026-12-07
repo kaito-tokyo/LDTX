@@ -564,16 +564,23 @@ const paintOrder = (root, items) => {
       else floats(c);
     }
   };
+  // An element's text is interleaved with its children as in the document (H85).
   const foreground = r => {
+    emit(r, r.foreground);
+    const text = k => {
+      const list = r.text?.get(k);
+      if (list) emit(r, list);
+    };
+    text(null);
     for (const c of r.children) {
-      if (c.layer || c.float) continue;
-      if (c.atomic) {
-        whole(c);
-        continue;
+      if (!c.layer && !c.float) {
+        if (c.atomic) whole(c);
+        else {
+          if (c.inline) emit(c, c.background);
+          foreground(c);
+        }
       }
-      if (c.inline) emit(c, c.background);
-      emit(c, c.foreground);
-      foreground(c);
+      text(c.el);
     }
   };
   const outlines = r => {
@@ -586,7 +593,6 @@ const paintOrder = (root, items) => {
   const contents = r => {
     blocks(r);
     floats(r);
-    emit(r, r.foreground);
     foreground(r);
     outlines(r);
   };
@@ -780,8 +786,14 @@ const extract = () => {
         // What capitalize continues depends on text outside the node, so it is part of the key.
         const context = mapping?.kind === 'capitalize' ? capitalizeContext(n) : null;
         const nodeMapping = context === null ? mapping : { ...mapping, context };
+        // Keyed by the element before the text that has a record, for paintOrder.
+        let after = n.previousElementSibling;
+        while (after && !before.get(after)) after = after.previousElementSibling;
+        record.text ??= new Map();
+        if (!record.text.has(after)) record.text.set(after, []);
+        const list = record.text.get(after);
         for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
-          record.foreground.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
+          list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }
       }
     }

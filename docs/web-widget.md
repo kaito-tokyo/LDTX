@@ -159,7 +159,8 @@ and script errors private.
   negative z-indices, its contents outside other layers, and then its other layers by z-index.
   Layers that aren't stacking contexts leave theirs to the context holding them. A layer's
   contents are painted in phases: block backgrounds, floats, then text, images, inline boxes and
-  inline blocks in tree order, then outlines. Floats, inline blocks, and flex and grid items are
+  inline blocks in tree order, an element's text among its children as in the document, then
+  outlines. Floats, inline blocks, and flex and grid items are
   painted whole in their phase, flex and grid items in the order their `order` sets.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box

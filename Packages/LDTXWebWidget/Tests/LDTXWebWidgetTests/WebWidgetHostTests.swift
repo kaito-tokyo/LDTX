@@ -448,6 +448,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func textIsInterleavedWithInlineChildren() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:16px Helvetica">
+      <div>a<span style="background:rgb(1,0,0)">b</span>c<span style="display:none">x</span>d<span
+        style="display:inline-block;background:rgb(2,0,0)">e</span>f</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let order = list.items.map { item in
+      item.kind == 0 ? list.string(item.fill) ?? "" : list.string(item.source) ?? ""
+    }.filter { $0 != "rgba(0, 0, 0, 0)" }
+    #expect(order == ["a", "rgb(1, 0, 0)", "b", "c", "d", "rgb(2, 0, 0)", "e", "f"])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
