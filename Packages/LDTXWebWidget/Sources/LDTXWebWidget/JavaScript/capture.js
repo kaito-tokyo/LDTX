@@ -698,7 +698,7 @@ const paintOrder = (root, items) => {
     for (const c of r.children) {
       if (c.layer || c.atomic) continue;
       outlines(c);
-      if (c.outline) emit(c, [c.outline]);
+      emit(c, c.outline);
     }
   };
   const contents = r => {
@@ -710,7 +710,7 @@ const paintOrder = (root, items) => {
   const whole = r => {
     emit(r, r.background);
     contents(r);
-    if (r.outline) emit(r, [r.outline]);
+    emit(r, r.outline);
   };
   const paint = layer => {
     const negative = [], others = [];
@@ -719,7 +719,7 @@ const paintOrder = (root, items) => {
     emit(layer, layer.background);
     for (const l of negative.sort(byZ)) paint(l);
     contents(layer);
-    if (layer.outline) emit(layer, [layer.outline]);
+    emit(layer, layer.outline);
     for (const l of others.sort(byZ)) paint(l);
   };
   if (root) paint(root);
@@ -810,7 +810,7 @@ const extract = () => {
       [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
-        m, opacity, indices: [], frame: -1, children: [], background: [], foreground: [], outline: null };
+        m, opacity, indices: [], frame: -1, children: [], background: [], foreground: [], outline: [] };
       const positioned = cs.position !== 'static';
       // Flex and grid items paint as inline blocks, and a z-index makes them stacking contexts
       // without a position (H83).
@@ -916,14 +916,26 @@ const extract = () => {
           }
         }
       }
-      if (!isRoot && w > 0 && h > 0 && cs.outlineStyle === 'solid' && px(cs.outlineWidth) > 0) {
-        // A solid outline as a transparent box whose border lies outside the border box by the
-        // outline offset (H78), painted after its layer's contents (H80, H81).
+      if (!isRoot && w > 0 && h > 0 && px(cs.outlineWidth) > 0) {
+        // An outline drawn as a border outside the border box by the outline offset (H78), painted
+        // after its layer's contents (H80, H81): solid as a transparent box, double as two
+        // (H87), dashed and dotted as rectangles around a square one (H92, H93, H94).
         const width = px(cs.outlineWidth), out = px(cs.outlineOffset) + width;
         const radius = px(cs.borderTopLeftRadius);
-        record.outline = { ...base, kind: 0, x: x - out, y: y - out, w: w + 2 * out, h: h + 2 * out,
-          fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? radius + out : 0, borderWidth: width,
-          border: cs.outlineColor };
+        const [ox, oy, ow, oh] = [x - out, y - out, w + 2 * out, h + 2 * out];
+        const outer = radius > 0 ? radius + out : 0, color = cs.outlineColor;
+        const ring = (inset, borderWidth) => ({ ...base, kind: 0, x: ox + inset, y: oy + inset, w: ow - 2 * inset,
+          h: oh - 2 * inset, fill: 'rgba(0, 0, 0, 0)', radius: outer > 0 ? Math.max(0, outer - inset) : 0, borderWidth,
+          border: color });
+        const style = cs.outlineStyle;
+        if (style === 'solid') record.outline.push(ring(0, width));
+        else if (style === 'double' && width >= 3) record.outline.push(ring(0, width / 3), ring(2 * width / 3, width / 3));
+        else if ((style === 'dashed' || style === 'dotted') && outer === 0 && /^rgb\(/.test(color)) {
+          for (const [sx, sy, sw, sh] of dashedSides(ox, oy, ow, oh, width, style === 'dotted')) {
+            record.outline.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0, borderWidth: 0,
+              border: color });
+          }
+        }
       }
       if (el.localName === 'img' && el.complete) {
         record.foreground.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,

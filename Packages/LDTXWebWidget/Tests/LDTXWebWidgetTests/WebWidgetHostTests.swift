@@ -610,6 +610,33 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Array(left.prefix(3)) == [[20, 2], [52, 2], [24, 2]])
   }
 
+  @Test func styledOutlinesAreSentAsBorders() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;outline:6px double rgb(1,0,0)"></div>
+      <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;outline:2px dotted rgb(2,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A double outline as two borders a third of its width, the inner one inset by two thirds.
+    let double = list.items.filter {
+      list.string($0.border) == "rgb(1, 0, 0)" && $0.borderWidth > 0
+    }
+    #expect(
+      double.map { [$0.x, $0.y, $0.w, $0.h, $0.borderWidth] } == [
+        [4, 14, 72, 42, 2], [8, 18, 64, 34, 2],
+      ])
+    // A dotted outline as the dotted border's squares around the outline box.
+    let dots = list.items.filter { list.string($0.fill) == "rgb(2, 0, 0)" }
+    #expect(
+      dots.prefix(3).map { [$0.x, $0.y, $0.w, $0.h] } == [
+        [98, 18, 2, 2], [160, 18, 2, 2], [101, 18, 2, 2],
+      ])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
