@@ -3532,6 +3532,50 @@ rounded box keeps the distance field.
 **Concern for the next iteration.** Rotated rounded boxes and borders, square borders under
 transforms, and the image edge rule.
 
+### H62: rotated rounded boxes by their flattened area
+
+**Hypothesis.** H61's exact area extends to rounded boxes: a rotated rounded rectangle is
+convex, so a pixel can be clipped against it with its arcs flattened into segments.
+
+**Measurement.** As largest difference and pixels that differ, for the rotated rounded box row:
+
+| change | result |
+|---|---|
+| distance field, before | 34, 386 |
+| arcs flattened into 8 segments | 18, 217 |
+| 32 segments | 3, 201 |
+| 32 segments, clipped relative to the pixel | 3, 198 |
+
+**Formal check.**
+
+- **Flattening.** With 8 segments a quarter arc deviates from the circle by up to about
+  `r × (1 − cos(π/16))`, 0.4 pixel for an 18-pixel radius, which is the 18 levels seen. With 32
+  segments it is under 0.03 pixel.
+- **Precision.** The area is summed in single precision. Clipping at canvas coordinates near
+  100 pixels left 4-level errors on straight edges. Clipping relative to the pixel's corner
+  removed three pixels from the row.
+- **Cost.** 132 edges per pixel is too much for a whole box, so only pixels within a pixel and
+  a half of the edge, by the distance field, are clipped. The others are covered or empty. The
+  result was unchanged.
+
+**Change.**
+
+- The vertex shader passes the snapped local box, its radii and the translation of a rotated
+  item.
+- The box fragment covers a borderless rotated rounded box near its edge by the area of the
+  pixel inside it, its arcs flattened into 32 segments, as `floor(area × 256)`, and composites
+  it in 8-bit steps.
+- Polygon areas are now clipped relative to the pixel, for rotated square boxes too.
+- The yardstick's rotated rounded baseline tightens to 3 levels at 198 pixels.
+- A module test fills a rotated rounded box and expects Core Graphics within four levels: seven
+  channel values in 160 × 256 pixels reach four. It fails with the distance field.
+
+**Result.** Partly confirmed. Rotated rounded boxes are within three levels of WebKit, down from
+34.
+
+**Concern for the next iteration.** Rotated borders, which aren't convex, square borders under
+transforms, and the image edge rule.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
