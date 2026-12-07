@@ -1591,6 +1591,27 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(slices == SIMD4(18, 13, 15, 18))
   }
 
+  @Test("LUB-1072: Web Widget paints a mitered border's corners as two half sides")
+  func miteredBordersLeaveSeamsOnTheirDiagonals() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // A yellow box with a 3px blue border, its sides meeting on its corners' diagonals (H120).
+    var mitered = Self.box(4, 4, 40, 30, fill: 8, border: Self.blue, borderWidth: 3)
+    mitered.mitered = 1
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 48, 40, fill: Self.white), mitered], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func red(_ x: Int, _ y: Int) -> UInt8 { canvas[(y * 96 + x) * 4] }
+    // On a diagonal, two sides cover the pixel by half each over the background, leaving a
+    // quarter of the yellow; beside it, solid blue.
+    for k in 0..<6 {
+      #expect(red(8 + k, 8 + k) == 63)
+      #expect(red(87 - k, 8 + k) == 63)
+    }
+    #expect(red(9, 8) == 0 && red(8, 9) == 0)
+  }
+
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
   func nestedGroupsFoldIntoTheirItems() {
     let items = [

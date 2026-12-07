@@ -1353,12 +1353,14 @@ const extract = () => {
         } else if (doubleBorder(cs)) {
           // A double border as two borders a third of its width each, the outer one on the
           // background and the inner one inset by two thirds, its radius shrunk with it (H87).
+          // WebKit paints a square one as four sides meeting on their corners' diagonals (H120).
           const third = px(cs.borderTopWidth) / 3, radius = px(cs.borderTopLeftRadius);
+          const mitered = radius === 0 && /^rgb\(/.test(cs.borderTopColor) ? { mitered: true } : {};
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius, borderWidth: third,
-            border: cs.borderTopColor });
+            border: cs.borderTopColor, ...mitered });
           record.background.push({ ...base, kind: 0, x: x + 2 * third, y: y + 2 * third, w: w - 4 * third,
             h: h - 4 * third, fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? Math.max(0, radius - 2 * third) : 0,
-            borderWidth: third, border: cs.borderTopColor });
+            borderWidth: third, border: cs.borderTopColor, ...mitered });
         } else if (clippedBackground(cs)) {
           // A background clipped to the padding or content box: the background at that box, its
           // radius shrunk by the inset, then the border on a transparent box (H90).
@@ -1418,7 +1420,11 @@ const extract = () => {
           border: color });
         const style = cs.outlineStyle;
         if (style === 'solid') record.outline.push(ring(0, width));
-        else if (style === 'double' && width >= 3) record.outline.push(ring(0, width / 3), ring(2 * width / 3, width / 3));
+        else if (style === 'double' && width >= 3) {
+          // Square ones painted as four mitered sides (H120).
+          const mitered = outer === 0 && /^rgb\(/.test(color);
+          record.outline.push(...[ring(0, width / 3), ring(2 * width / 3, width / 3)].map(r => mitered ? { ...r, mitered } : r));
+        }
         else if ((style === 'dashed' || style === 'dotted') && outer === 0 && /^rgb\(/.test(color)) {
           for (const [sx, sy, sw, sh] of dashedSides(ox, oy, ow, oh, width, style === 'dotted')) {
             record.outline.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0, borderWidth: 0,
@@ -1712,7 +1718,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 10, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 11, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1748,7 +1754,7 @@ const encode = list => {
     u8(it.kind);
     box(it);
     // An overflow clip in canvas pixels (H108).
-    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0));
+    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     // An item's own corners of different radii (H112).

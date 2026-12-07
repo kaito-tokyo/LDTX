@@ -502,6 +502,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       <body style="margin:0">
       <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;background:rgb(255,220,0);
         border:6px double rgb(0,0,255);border-radius:10px"></div>
+      <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;background:rgb(255,220,0);
+        border:6px double rgb(0,0,255)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
@@ -509,9 +511,15 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let boxes = list.items.filter { $0.kind == 0 && $0.borderWidth > 0 }
     #expect(
       boxes.map { [$0.x, $0.y, $0.w, $0.h, $0.radius, $0.borderWidth] } == [
-        [10, 20, 72, 42, 10, 2], [14, 24, 64, 34, 6, 2],
+        [10, 20, 72, 42, 10, 2], [14, 24, 64, 34, 6, 2], [100, 20, 72, 42, 0, 2],
+        [104, 24, 64, 34, 0, 2],
       ])
-    #expect(boxes.map { list.string($0.fill) } == ["rgb(255, 220, 0)", "rgba(0, 0, 0, 0)"])
+    #expect(
+      boxes.map { list.string($0.fill) } == [
+        "rgb(255, 220, 0)", "rgba(0, 0, 0, 0)", "rgb(255, 220, 0)", "rgba(0, 0, 0, 0)",
+      ])
+    // The square one's sides meet on their corners' diagonals (H120).
+    #expect(boxes.map(\.mitered) == [0, 0, 1, 1])
   }
 
   @Test func shadowsAroundTranslucentBoxesAreSentAsParts() async throws {
@@ -634,6 +642,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       double.map { [$0.x, $0.y, $0.w, $0.h, $0.borderWidth] } == [
         [4, 14, 72, 42, 2], [8, 18, 64, 34, 2],
       ])
+    #expect(double.map(\.mitered) == [1, 1])
     // A dotted outline as the dotted border's squares around the outline box.
     let dots = list.items.filter { list.string($0.fill) == "rgb(2, 0, 0)" }
     #expect(

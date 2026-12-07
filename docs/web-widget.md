@@ -180,8 +180,11 @@ and script errors private.
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
   Blurred shadows and those without blur are sent together in their order, the last listed
   first, or none when one of them can't be. Each text shadow without blur is sent as a copy of the
-  line in the shadow's color, moved by its offset, under the line. A double border
-  is sent as two borders a third of its width each, the inner one inset by two thirds.
+  line in the shadow's color, moved by its offset, under the line. A double border or outline is
+  sent as two borders a third of its width each, the inner one inset by two thirds. A square,
+  opaque one is marked mitered: WebKit paints it as four sides, each antialiased along its
+  corners' diagonals, so the renderer covers the pixels those diagonals bisect with the border
+  twice at half coverage, as the two sides leave them.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
   or a stacking context: a transformed, translucent, isolated, fixed or sticky element, or a
   flex or grid item with a z-index) paints its background, its stacking contexts with

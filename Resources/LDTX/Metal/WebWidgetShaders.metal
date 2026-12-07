@@ -30,7 +30,9 @@ struct WebWidgetItem {
     uchar kind;
     uchar italic;
     uchar hasClip;
-    uchar reserved[3];
+    uchar typeset;
+    uchar mitered;
+    uchar reserved[1];
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the
@@ -608,7 +610,21 @@ fragment WebWidgetTarget webWidgetBoxFragment(
     // 8-bit alpha Core Graphics rounds half away from zero (H88).
     bool translucentSquare = radius == 0 && input.snapped.x <= input.snapped.z
         && (color.fill.a < 1 || color.border.a < 1);
-    if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255) {
+    // A mitered border without a transform is painted as four sides, each antialiased along its
+    // corners' diagonals, which bisect the pixels whose centers lie on them; two sides cover
+    // each of those pixels by half (H120).
+    bool seam = false;
+    if (item.mitered != 0 && radius == 0 && input.snapped.x <= input.snapped.z && ring > 0) {
+        float2 q = input.position.xy;
+        float4 o = input.snapped;
+        float4 i = input.snappedInner;
+        float2 near = q - o.xy;
+        float2 far = o.zw - q;
+        bool left = q.x < i.x, right = q.x > i.z, top = q.y < i.y, bottom = q.y > i.w;
+        seam = (left && top && near.x == near.y) || (right && top && far.x == near.y)
+            || (right && bottom && far.x == far.y) || (left && bottom && near.x == far.y);
+    }
+    if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255 || seam) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if ((masked && mask.inset.y != 0) || (rotatedRoundedBorder && translucentBorder)) {
@@ -643,6 +659,10 @@ fragment WebWidgetTarget webWidgetBoxFragment(
                                                      input.shiftRadius.xy)
                         : webWidgetArea(input.position.xy, sides[side]);
                     target = webWidgetCompositeFill(target, color.border, webWidgetClipped(rint(area * 255), clip));
+                }
+            } else if (seam) {
+                for (int side = 0; side < 2; side++) {
+                    target = webWidgetCompositeFill(target, color.border, webWidgetClipped(128, clip));
                 }
             } else {
                 target = webWidgetCompositeFill(target, color.border, webWidgetClipped(rint(ring * 255), clip));

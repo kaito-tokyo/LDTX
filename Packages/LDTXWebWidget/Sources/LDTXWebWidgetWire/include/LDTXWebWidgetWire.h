@@ -17,7 +17,8 @@
 //            kind-specific fields }
 //            flags: bit 0 clip (the clip follows), bit 1 rounded clip (radii follow the clip; only
 //            with bit 0), bit 2 corner radii (the item's own corners differ; `radius` is the
-//            largest), other bits zero
+//            largest), bit 3 mitered (a box's border is painted as four sides meeting on their
+//            corners' diagonals, as WebKit paints a double border), other bits zero
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
@@ -58,7 +59,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 10u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 11u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -113,7 +114,10 @@ typedef struct {
   uint8_t hasClip;
   /// Text: nonzero when the glyphs' x are not WebKit's positions, so LDTX lays the line out.
   uint8_t typeset;
-  uint8_t reserved[2];
+  /// Box: nonzero when its border is painted as four sides meeting on their corners'
+  /// diagonals, as WebKit paints a double border.
+  uint8_t mitered;
+  uint8_t reserved[1];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

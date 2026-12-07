@@ -61,9 +61,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // An overflow clip under a rotation, cut in the item's own coordinates, at the rotated box's
     // edges (H96).
     "xf-clip-rotate": (5, 185),
-    // Double borders as two borders: square corners where WebKit miters each stripe's sides,
-    // leaving an antialiased seam on the diagonal (H87).
-    "css-double": (64, 36), "css-double-round": (1, 5), "css-outline-double": (63, 32),
+    // Double borders as two borders (H87); square ones match once their seams are painted as
+    // WebKit's mitered sides leave them (H120).
+    "css-double-round": (1, 5),
     // A translucent rounded border with no background under it, along its outer edge (H90).
     "css-background-clip-content": (19, 128),
     // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).

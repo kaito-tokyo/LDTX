@@ -229,7 +229,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     // Unknown flags and a clip of negative size.
     // Radii without a clip, unknown flags, a clip of negative size and a negative radius.
     for (flags, clip) in [
-      (UInt8(2), [Float]()), (8, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+      (UInt8(2), [Float]()), (16, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
       (4, [0, -1, 0, 0]),
     ] {
       var bad = WireWriter()
@@ -266,9 +266,28 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       image.hasClip == 1
         && [image.clip.0, image.clip.1, image.clip.2, image.clip.3] == [8, 4.5, 40, 24])
     #expect(
-      [image.clipRadii.0, image.clipRadii.1, image.clipRadii.2, image.clipRadii.3] == [6, 0, 2.5, 0])
+      [image.clipRadii.0, image.clipRadii.1, image.clipRadii.2, image.clipRadii.3] == [
+        6, 0, 2.5, 0,
+      ])
     #expect(box.hasClip == 0)
     #expect([box.radii.0, box.radii.1, box.radii.2, box.radii.3] == [0, 12, 4, 8])
+  }
+
+  @Test func decodesMiteredBorders() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 0, frames: 0)
+    for flags in [UInt8(8), 0] {
+      w.u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
+      w.geometry(x: 0, y: 0, w: 60, h: 40)
+      // Bit 3: a border painted as four mitered sides (H120).
+      w.u8(flags)
+      w.u32(0)
+      w.f32(0)
+      w.f32(2)
+      w.u32(0)
+    }
+    let capture = try decode(w, ["blue"])
+    #expect(capture.list.items.map(\.mitered) == [1, 0])
   }
 
   @Test func decodesGroups() throws {
@@ -293,7 +312,8 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     let item = capture.list.items[0]
     #expect(item.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue))
     #expect(capture.list.string(item.source) == "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1")
-    #expect([item.gradient.0, item.gradient.1, item.gradient.2, item.gradient.3] == [40, 10, 0, 10.5])
+    #expect(
+      [item.gradient.0, item.gradient.1, item.gradient.2, item.gradient.3] == [40, 10, 0, 10.5])
   }
 
   @Test func rejectsGradientsWithoutStopsOrALine() throws {
