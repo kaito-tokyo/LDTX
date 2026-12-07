@@ -3696,6 +3696,50 @@ orientation, which would cover the whole pixel.
 **Concern for the next iteration.** Rotated rounded borders, square borders with different
 colors per side, and the image edge rule.
 
+### H66: rotated rounded borders by their areas
+
+**Hypothesis.** A rounded border under a rotation is painted as without one (H50, H53): under an
+opaque border, the background shrunk by a target pixel and the even-odd ring over it; a
+translucent border with its unclipped background in a layer clipped to the rounded box. H62's
+flattened area applies to each rounded shape.
+
+**Measurement.** Two yardstick rows were added at the end of the list: a 2-pixel opaque and a
+translucent border with a 9-pixel radius on a blue box under `rotate(10deg)`.
+
+| change | opaque | translucent |
+|---|---|---|
+| distance field, before | 86, 754 | 80, 755 |
+| areas | 4, 343 | 4, 352 |
+| areas, background not shrunk | 67, 533 | 4, 352 |
+
+**Formal check.**
+
+- **Shrink.** Without it, the background's edge shows through the opaque border's antialiased
+  outer edge, 67 levels, as without a rotation (H50). The shrink keeps the radius, as the masks
+  do.
+- **Cost.** Each flattened shape clips the pixel against 132 edges. Only pixels within a pixel
+  and a half of the outer or inner edge by the distance field are clipped, and for the shrunk
+  background within the band from 2.5 pixels inside the outer edge to 0.5 outside it. The others
+  are covered or empty.
+- **Layer.** The translucent border's background is the box's rectangle by its exact area,
+  unclipped, as in H53, and the layer is composited by the rounded box's area.
+
+**Change.**
+
+- A bordered rounded box under a rotation or skew covers its ring by the outer area minus the
+  inner one, each with arcs flattened, as `floor(area × 256)`, in 8-bit steps.
+- Under an opaque border, its background covers the area of the box shrunk by a target pixel.
+  A translucent border is painted with the background into a layer composited through the
+  rounded box's area.
+- The yardstick gains the two rows at baselines of 4 levels at 343 and 352 pixels.
+- A module test fills both and expects Core Graphics within five levels: three channel values,
+  along both boxes' edges, reach five. It fails with the distance field.
+
+**Result.** Confirmed. Rotated rounded borders are within four levels of WebKit, down from 86.
+
+**Concern for the next iteration.** Square borders with different colors per side, the image
+edge rule, and rotated images.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
