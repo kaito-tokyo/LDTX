@@ -1063,7 +1063,9 @@ final class WebWidgetTextRasterizer {
     /// Draws the glyphs added so far and returns the coverage slices, top row first; empty when
     /// no glyph was added.
     func coverage() -> [[UInt8]] {
-      var slices: [[UInt8]] = []
+      // The slices one after another, `slices.count` of them allocated and `slices.used`
+      // written, so each glyph is composited through one buffer (H37).
+      var slices = Slices()
       var depth = [UInt8](repeating: 0, count: width * height)
       var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
       // WebKit draws a run of glyphs in one font one impression after another, so draws are
@@ -1076,7 +1078,15 @@ final class WebWidgetTextRasterizer {
             into: &slices, depth: &depth)
         }
       }
-      return slices
+      let plane = width * height
+      return (0..<slices.used).map { Array(slices.storage[$0 * plane..<($0 + 1) * plane]) }
+    }
+
+    /// Coverage slices stored one after another: `count` allocated, `used` written to.
+    struct Slices {
+      var storage: [UInt8] = []
+      var count = 0
+      var used = 0
     }
 
     /// `draws` in the order WebKit draws them: a run of draws in one font one impression after
@@ -1100,7 +1110,7 @@ final class WebWidgetTextRasterizer {
 
     private func draw(
       _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
-      style: GlyphRasters.Style?, into slices: inout [[UInt8]], depth: inout [UInt8]
+      style: GlyphRasters.Style?, into slices: inout Slices, depth: inout [UInt8]
     ) {
       let origin = position.applying(textMatrix).applying(transform)
       let raster: GlyphRasters.Raster?
@@ -1126,27 +1136,47 @@ final class WebWidgetTextRasterizer {
       guard let raster else { return }
       let x0 = raster.x + shiftX
       let y0 = raster.y + shiftY
-      let x1 = x0 + raster.width
-      let y1 = y0 + raster.height
-      let top = height - y1
-      for row in max(0, -top)..<raster.height where top + row < height {
-        for column in max(0, -x0)..<raster.width where x0 + column < width {
-          let value = raster.bytes[row * raster.width + column]
-          guard value > 0 else { continue }
-          let pixel = (top + row) * width + x0 + column
-          let slice = Int(depth[pixel])
-          if slice < Self.maximumSlices {
-            if slice == slices.count {
-              slices.append([UInt8](repeating: 0, count: width * height))
+      let top = height - (y0 + raster.height)
+      let rows = max(0, -top)..<max(max(0, -top), min(raster.height, height - top))
+      let columns = max(0, -x0)..<max(max(0, -x0), min(raster.width, width - x0))
+      guard !rows.isEmpty, !columns.isEmpty else { return }
+      // A glyph deepens each pixel by at most one slice, so the slice after the last one used
+      // is the last it can need.
+      let plane = width * height
+      let needed = min(slices.used + 1, Self.maximumSlices)
+      if slices.count < needed {
+        slices.storage.append(contentsOf: repeatElement(0, count: (needed - slices.count) * plane))
+        slices.count = needed
+      }
+      var used = slices.used
+      let rasterWidth = raster.width
+      let width = self.width
+      raster.bytes.withUnsafeBufferPointer { source in
+        depth.withUnsafeMutableBufferPointer { depth in
+          slices.storage.withUnsafeMutableBufferPointer { storage in
+            for row in rows {
+              let sourceRow = row * rasterWidth
+              let pixelRow = (top + row) * width + x0
+              for column in columns {
+                let value = source[sourceRow + column]
+                guard value > 0 else { continue }
+                let pixel = pixelRow + column
+                let slice = Int(depth[pixel])
+                if slice < Self.maximumSlices {
+                  storage[slice * plane + pixel] = value
+                  depth[pixel] += 1
+                  used = max(used, slice + 1)
+                } else {
+                  let index = (slice - 1) * plane + pixel
+                  let last = Int(storage[index])
+                  storage[index] = UInt8(last + (Int(value) * (255 - last) + 127) / 255)
+                }
+              }
             }
-            slices[slice][pixel] = value
-            depth[pixel] += 1
-          } else {
-            let last = Int(slices[slice - 1][pixel])
-            slices[slice - 1][pixel] = UInt8(last + (Int(value) * (255 - last) + 127) / 255)
           }
         }
       }
+      slices.used = used
     }
 
     /// The interned style of `draw`'s glyphs. Consecutive runs mostly share a font and text
