@@ -4248,6 +4248,61 @@ levels.
 **Concern for the next iteration.** Paint order by layers in general, which DOM order only
 approximates.
 
+### H81: items in stacking order
+
+**Hypothesis.** The capture sends items in document order, but WebKit paints positioned elements
+and stacking contexts after the content in flow around them, and by z-index. Ordering the items
+by WebKit's layers fixes overlaps that document order gets wrong, with no new data in the
+display list.
+
+**Measurement.** H80's row with a positioned child used `position:relative`, which replaces the
+row's own `position:absolute` and puts the row in flow. It landed in place only because it was
+the first such row, so the rows now rely on the row's own positioning. Four rows were added at
+the end of the list. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| positioned child under a sibling in flow | 220, 1200 | 0, 0 |
+| z-indices against document order | 220, 1200 | 0, 0 |
+| negative z-index under a child in flow | 200, 600 | 0, 0 |
+| outline under the next sibling's background | — | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Layers.** WebKit gives a layer to the root, positioned elements and stacking contexts. A
+  layer paints its background, its negative z-index layers, its foreground, the content in flow
+  outside other layers, and their outlines, children's before their parent's. It then paints
+  its other layers by z-index, in tree order where they tie. A positioned element with
+  `z-index:auto` isn't a stacking context, so the layers inside it are painted by the context
+  that holds it.
+- **Outlines.** WebKit paints a layer's outlines after all of its content in flow, so H80's
+  outline also goes over a later sibling, which the new row confirms.
+- **Partial frames.** An element's items are no longer one range, so each record keeps the
+  indices of its items.
+- **Approximations.** Within a layer, the capture keeps each element's background, then its
+  text, then its children. WebKit paints all block backgrounds first, then floats, then inline
+  content. The capture also ignores other stacking contexts: `isolation`, filters, and z-indices
+  on flex and grid items.
+
+**Change.**
+
+- The capture keeps each element's background, foreground and outline items apart and places
+  them in stacking order once the walk ends.
+- Records keep their items' indices for partial frames.
+- The yardstick's rows no longer override the row's positioning, and four rows were added that
+  match WebKit exactly.
+- A capture test checks the order of a stacking context's layers, H80's test now expects the
+  outline after the next sibling, and the capitalization test makes each case a stacking
+  context, so that its text stays in document order.
+
+**Result.** Confirmed. Overlapping positioned elements and z-indices match WebKit exactly, down
+from 220 levels.
+
+**Concern for the next iteration.** Phases within a layer: floats, and text under the
+backgrounds of later blocks.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
