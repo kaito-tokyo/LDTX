@@ -1528,6 +1528,71 @@ longest common prefix and suffix, would keep a new message at the bottom of a ch
 rectangle, but a scroll still moves everything. Whether a chat's update is usually an append, a
 scroll, or both, needs a look at real pages before it is worth building.
 
+### H22: a chat's updates fit partial frames once they need no copy
+
+**Hypothesis.** H21 left chats that append or scroll drawn in full. Matching items by content
+would help only if those updates are a real share of a chat's frames, so the first question is
+what a chat's list does when a message arrives. Measured on captured lists, it turned into a
+second question: whether H21's partial frames help a chat at all, since a chat's list is light
+and every partial frame copies the whole output first.
+
+**Formal check.** Four chat pages in common layouts, captured by `WebWidgetHost` at 60 fps for
+200 frames, with a new message every second and a clock beside the chat: a list anchored to the
+bottom (`position: absolute; bottom`), the same with a 0.3 s slide-in animation on each message,
+a fixed box with `display: flex; justify-content: flex-end`, and a list anchored to the top. The
+frames' lists were compared with the previous frame's, and items were matched by content in
+order.
+
+| Page | frames unchanged | frames changed, same count | frames that add a message |
+|---|---|---|---|
+| bottom | 197 | 0 | 3 |
+| bottom, animated | 125 | 72 | 3 |
+| flex | 197 | 0 | 3 |
+| top | 197 | 0 | 3 |
+
+A new message moved every older item of the bottom and flex chats by one offset, a whole number
+of CSS pixels (30 and 48 px, 34 and 52 px), and moved none of the top chat's. The animation
+changed only the new message's items. So the frames H21 draws in full are the three arrivals,
+1.5% of frames, and matching by content could save under a millisecond on each: not worth
+building. The frames that matter are the animation's, which H21 already draws in part.
+
+**Measurement.** The captured lists replayed through the renderer at 1280 × 720 and a target
+scale of 2, paced at 60 fps, with the last output held as the compositor holds it. Runs of the
+same renderer varied by up to 70%, so each run alternated blocks of 200 frames between a
+renderer drawing in full and one drawing in part, four blocks each, and summed all but each
+renderer's first. In two runs of the animated chat, H21's partial frames, which copy the last
+output, took 359 and 476 ms against 341 and 433 ms drawn in full: 5 and 10% slower. The copy
+and the load of the output cost more than drawing 50 items.
+
+So the copy was removed. Each pooled output now remembers the frame it holds, and a frame
+compares its list with the frame held by the output it reuses, an older one than the last
+frame, then draws only the changed rectangle over the pixels the output keeps. No copy is made;
+the pass loads the output instead of discarding it. The same two-run comparison then gave 297
+and 342 ms against 368 and 428 ms in full: 19 and 20% faster. The other chats drew no partial
+frames and stayed within noise. H21's ticking clock, with the output held, took 1.16 to 1.47 ms
+at 60 fps at every line count up to 1600, against 1.43 to 9.9 ms in full and 2.1 to 3.1 ms with
+the copy.
+
+**Formal check of the change.** An output that a store, snapshot or compositor command still
+references is never reused, so the pixels of a reused output are those of the frame it records.
+The record is cleared when the output is taken and set only after its render completes with
+every image drawn, so a failed render, or one that skipped an image, leaves none. Outputs of
+another size are dropped from the pool with their records. The comparison is the one of H21,
+against the held frame instead of the last. The renderer test now also holds the last two
+outputs, so each frame reuses the output three frames back and draws the union of three frames'
+changes, and still matches drawing in full byte for byte. The renderer tests and the hosted
+pixel comparison with WebKit pass.
+
+**Result.** Holds, after the change. Chats change little: whole frames are unchanged most of the
+time, and animations change a few items, which now cost less in part than in full even for a
+light list. Arrivals that move the whole chat are rare enough to draw in full.
+
+**Concern for the next iteration.** Each partial frame still loads and stores the whole output,
+about 11 MB at 2560 × 1440, and the clock-only frame's 1.2 ms is mostly the paced submission.
+Whether the GPU skips tiles that no draw touches, or whether a smaller pass over just the
+rectangle would cost less, is unknown. Every other part of a still frame is now gone, so the
+remaining cost of a frame is the round trip to the GPU itself.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
