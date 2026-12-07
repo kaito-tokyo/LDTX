@@ -527,15 +527,16 @@ const textLines = (n, g, aligned, typeset, style, mapping) => {
   return lines;
 };
 
-// Items in WebKit's paint order (H81, H82). A layer is the root, a positioned element or a
-// stacking context: a transformed or translucent element, or a positioned one with a z-index. A
-// layer paints its background, the stacking contexts with negative z-indices it holds, its
-// contents, its own outline, and the remaining layers it holds by z-index, in tree order where
-// they tie. A layer that isn't a stacking context leaves the layers in it to the context holding
-// it. Contents outside other layers are painted in phases: the backgrounds of blocks, floats,
-// then the foreground (text, images, inline boxes and inline blocks) in tree order, then
-// outlines, children's before their parent's. A float or an inline block is painted whole, in
-// its phase, as a layer's contents are.
+// Items in WebKit's paint order (H81 to H83). A layer is the root, a positioned element or a
+// stacking context: a transformed, translucent, isolated, fixed or sticky element, or a
+// positioned element or a flex or grid item with a z-index. A layer paints its background, the
+// stacking contexts with negative z-indices it holds, its contents, its own outline, and the
+// remaining layers it holds by z-index, in tree order where they tie. A layer that isn't a
+// stacking context leaves the layers in it to the context holding it. Contents outside other
+// layers are painted in phases: the backgrounds of blocks, floats, then the foreground (text,
+// images, inline boxes and inline blocks) in tree order, then outlines, children's before their
+// parent's. A float, an inline block or a flex or grid item is painted whole, in its phase, as a
+// layer's contents are.
 const paintOrder = (root, items) => {
   const emit = (record, list) => {
     for (const item of list) {
@@ -694,11 +695,16 @@ const extract = () => {
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
         m, opacity, indices: [], frame: -1, children: [], background: [], foreground: [], outline: null };
       const positioned = cs.position !== 'static';
-      record.context = !parent || b.transformed || b.opacity < 1 || (positioned && cs.zIndex !== 'auto');
+      // Flex and grid items paint as inline blocks, and a z-index makes them stacking contexts
+      // without a position (H83).
+      const item = parent && /(^|-)(flex|grid)$/.test(parent.record.display);
+      record.display = cs.display;
+      record.context = !parent || b.transformed || b.opacity < 1 || cs.isolation === 'isolate'
+        || cs.position === 'fixed' || cs.position === 'sticky' || ((positioned || item) && cs.zIndex !== 'auto');
       record.layer = record.context || positioned;
       record.z = record.context ? parseInt(cs.zIndex) || 0 : 0;
       record.float = cs.float !== 'none';
-      record.atomic = record.float || cs.display.startsWith('inline-');
+      record.atomic = record.float || item || cs.display.startsWith('inline-');
       record.inline = cs.display === 'inline';
       if (parent) parent.record.children.push(record);
       records.push(record);

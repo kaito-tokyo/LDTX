@@ -397,6 +397,36 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func moreElementsAreStackingContexts() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="isolation:isolate;height:10px;background:rgb(1,0,0)">
+        <div style="position:absolute;z-index:-1;width:10px;height:10px;background:rgb(2,0,0)"></div>
+      </div>
+      <div style="display:flex;height:10px;background:rgb(3,0,0)">
+        <div style="z-index:1;width:10px;background:rgb(4,0,0)"></div>
+        <div style="width:10px;background:rgb(5,0,0)"><div style="height:5px;background:rgb(6,0,0)"></div></div>
+        <div style="width:10px;background:rgb(7,0,0)"></div>
+      </div>
+      <div style="position:fixed;top:50px;width:10px;height:10px;background:rgb(8,0,0)">
+        <div style="position:absolute;z-index:-1;width:10px;height:10px;background:rgb(9,0,0)"></div>
+      </div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The isolated block and the fixed element hold their negative layers above their own
+    // backgrounds, flex items are painted whole after block backgrounds, and the one with a
+    // z-index after the layers with none.
+    #expect(
+      list.items.filter { $0.kind == 0 }.map { list.string($0.fill) } == [
+        "rgb(3, 0, 0)", "rgb(5, 0, 0)", "rgb(6, 0, 0)", "rgb(7, 0, 0)", "rgb(1, 0, 0)",
+        "rgb(2, 0, 0)", "rgb(8, 0, 0)", "rgb(9, 0, 0)", "rgb(4, 0, 0)",
+      ])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

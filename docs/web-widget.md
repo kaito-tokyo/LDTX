@@ -154,12 +154,13 @@ and script errors private.
   opaque background and borders, each outer shadow without blur is sent as a filled box under the
   element, grown by its spread and moved by its offset.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
-  or a transformed or translucent one) paints its background, its stacking contexts with
+  or a stacking context: a transformed, translucent, isolated, fixed or sticky element, or a
+  flex or grid item with a z-index) paints its background, its stacking contexts with
   negative z-indices, its contents outside other layers, and then its other layers by z-index.
   Layers that aren't stacking contexts leave theirs to the context holding them. A layer's
   contents are painted in phases: block backgrounds, floats, then text, images, inline boxes and
-  inline blocks in tree order, then outlines. Floats and inline blocks are painted whole in their
-  phase.
+  inline blocks in tree order, then outlines. Floats, inline blocks, and flex and grid items are
+  painted whole in their phase.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target

@@ -574,6 +574,24 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='float:left;width:30px;height:24px;background:rgb(220,20,60)'></div>"
           + "<div style='height:12px;background:rgb(0,0,255)'></div>"
       ),
+      (
+        "stack-isolation",
+        "width:80px;margin-top:13px;line-height:normal",
+        "<div style='isolation:isolate;width:60px;height:30px;background:rgb(0,0,255)'>"
+          + "<div style='position:absolute;z-index:-1;left:20px;top:5px;width:50px;height:20px;background:rgb(220,20,60)'></div></div>"
+      ),
+      (
+        "stack-flex-z-index",
+        "display:flex;width:80px;margin-top:13px;line-height:normal",
+        "<div style='z-index:1;width:40px;height:30px;background:rgb(220,20,60)'></div>"
+          + "<div style='margin-left:-20px;width:40px;height:20px;background:rgb(0,0,255)'></div>"
+      ),
+      (
+        "phase-flex-items",
+        "display:flex;width:90px;margin-top:13px;line-height:normal;font:400 18px system-ui;color:rgb(0,0,0)",
+        "<div style='width:40px;height:30px'>Abcdef</div>"
+          + "<div style='margin-left:-14px;width:40px;height:20px;background:rgb(0,160,0)'></div>"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
