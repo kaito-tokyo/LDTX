@@ -4205,6 +4205,49 @@ that differ:
 **Concern for the next iteration.** Blurred shadows, which need a falloff in the shader and data
 for it.
 
+### H80: outlines after descendants in their layer
+
+**Hypothesis.** H78 sends an outline right after its element's background, but WebKit paints it
+after the element's descendants. Descendants painted in layers of their own are painted after
+the outline instead, so only those in the element's own layer should go under it.
+
+**Measurement.** Two rows were added at the end of the list, each a box with a 3px outline and a
+child reaching over its top edge: one positioned absolutely, one in flow with a negative
+margin. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| positioned child over the outline | 0, 0 | 0, 0 |
+| child in flow over the outline | 220, 348 | 0, 0 |
+
+**Formal check.**
+
+- **Order.** WebKit paints a layer's outlines after its contents, each block's own after its
+  children's. Positioned, transformed and translucent elements have layers of their own, painted
+  after. The capture holds an outline until the walk leaves the element or reaches such an
+  element, and sends the innermost first.
+- **Partial frames.** An element's items were one range, which an outline sent later no longer
+  joins. Its index is kept in the element's record as an extra item, which partial frames move
+  and fade with the rest.
+- **Approximation.** The capture paints in DOM order without layers, so a child in flow after a
+  positioned sibling still goes over the outline, which WebKit paints first. Neither row has
+  one.
+
+**Change.**
+
+- The capture sends an outline after its element's descendants in the same layer.
+- Records keep the indices of outlines sent apart from their range, for partial frames.
+- The yardstick gains the two rows, which match WebKit exactly and need no baseline.
+- A capture test checks the order of an outline among its children and the next sibling, and
+  the animated page gains an outline around children, so that partial frames are checked
+  against whole captures with an extra item.
+
+**Result.** Confirmed. Outlines over children in flow match WebKit exactly, down from 220
+levels.
+
+**Concern for the next iteration.** Paint order by layers in general, which DOM order only
+approximates.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
