@@ -2377,6 +2377,58 @@ for a whole texture. That position is resampled, not shifted. Keying color raste
 bin as well, as outline glyphs are, could cover it, if a few bins reproduce what Core Graphics
 draws.
 
+### H40: a few vertical bins would let color glyphs follow any vertical phase
+
+**Hypothesis.** H39 places a line's color glyphs from the atlas only when its baseline falls on
+a whole device pixel. If Core Graphics draws a color glyph at a vertical fraction from a few
+distinct rasters, keying rasters by that bin would extend the atlas to every vertical phase.
+
+**Measurement.** 😀, 👍 and ❤️ in Apple Color Emoji at 14, 18 and 24pt were drawn at 2x, as
+the color layer draws them, at 64 vertical fractions a sixty-fourth of a device pixel apart.
+
+| | 14pt | 18pt | 24pt |
+|---|---|---|---|
+| 😀 | 12 | 15 | 15 |
+| 👍 | 60 | 64 | 64 |
+| ❤️ | 64 | 38 | 7 |
+
+The table gives the number of distinct bitmaps. Most glyphs are resampled at nearly every
+fraction, so a few bins cannot reproduce them.
+
+**Formal check.** Line phases fall on the same 1/64 grid, so keying rasters by the exact
+fraction would still be exact. Tracing where a phase goes showed that no such keying is
+needed:
+
+- `rasterize(key:)` rounds the baseline to a whole device pixel, as WebKit does.
+- A line's vertical phase moves only its rectangle, whose quads land on whole pixels.
+- A color glyph therefore sits off the pixel grid only if its run positions it there, which
+  Apple Color Emoji does not do.
+- H39's guard tests the glyph's own device position. It almost never fails, so H39's result
+  understated its reach.
+
+With the keying reverted, H37's setup moved every emoji line to one of 64 vertical phases.
+Every line drew its emoji from the color atlas:
+
+| | median per line |
+|---|---|
+| through the atlas | 4.0 µs |
+| through line textures | 112 µs |
+
+Lines meeting a phase for the first time cost no more than the rest.
+
+**Change.** No rasterizer change. The atlas-against-textures module test no longer searches
+for a whole-pixel baseline. Its emoji lines move through varied vertical phases, as the other
+lines do, and the test checks that the color atlas was used. The web widget document states
+that a line's vertical phase never moves a color glyph within a pixel.
+
+**Result.** Refuted as stated: color glyphs are resampled at nearly every vertical fraction,
+not binned. The case it meant to cover does not arise, because baselines are already whole
+device pixels. Emoji lines at any phase already cost about what other lines do since H39.
+
+**Concern for the next iteration.** Text drawn under transforms other than a pixel-for-pixel
+translation still samples a whole line texture. That covers scaled, rotated and
+non-integer-scale items, which animations produce.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
