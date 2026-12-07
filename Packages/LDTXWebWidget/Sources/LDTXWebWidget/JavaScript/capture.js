@@ -361,6 +361,18 @@ const doubleBorder = cs => {
     && cs[`border${s}Color`] === cs.borderTopColor) && px(cs.borderTopWidth) >= 3;
 };
 
+// The insets (left, top, right, bottom) of an element's background clipped to its padding or
+// content box, when its corners are square or the insets are all equal; null otherwise (H90).
+const clippedBackground = cs => {
+  const clip = cs.backgroundClip;
+  if (clip !== 'padding-box' && clip !== 'content-box') return null;
+  const sides = ['Left', 'Top', 'Right', 'Bottom'];
+  const insets = sides.map(s => (cs[`border${s}Style`] === 'none' ? 0 : px(cs[`border${s}Width`]))
+    + (clip === 'content-box' ? px(cs[`padding${s}`]) : 0));
+  const square = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
+  return square || insets.every(i => i === insets[0]) ? insets : null;
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -818,6 +830,14 @@ const extract = () => {
           record.background.push({ ...base, kind: 0, x: x + 2 * third, y: y + 2 * third, w: w - 4 * third,
             h: h - 4 * third, fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? Math.max(0, radius - 2 * third) : 0,
             borderWidth: third, border: cs.borderTopColor });
+        } else if (clippedBackground(cs)) {
+          // A background clipped to the padding or content box: the background at that box, its
+          // radius shrunk by the inset, then the border on a transparent box (H90).
+          const [il, it, ir, ib] = clippedBackground(cs), radius = px(cs.borderTopLeftRadius);
+          record.background.push({ ...base, kind: 0, x: x + il, y: y + it, w: w - il - ir, h: h - it - ib,
+            fill: cs.backgroundColor, radius: Math.max(0, radius - il), borderWidth: 0, border: cs.backgroundColor });
+          record.background.push({ ...base, kind: 0, fill: 'rgba(0, 0, 0, 0)', radius,
+            borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         } else {
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });

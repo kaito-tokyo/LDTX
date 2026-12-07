@@ -66,6 +66,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Double borders as two borders: square corners where WebKit miters each stripe's sides,
     // leaving an antialiased seam on the diagonal (H87).
     "css-double": (64, 36), "css-double-round": (1, 5),
+    // A translucent rounded border with no background under it, along its outer edge (H90).
+    "css-background-clip-content": (19, 128),
     // CSS the capture doesn't send: underlines, shadows, gradients and per-corner radii (H77).
     "css-underline": (255, 729), "css-shadow": (118, 4490), "css-gradient": (255, 7200),
     "css-corners": (255, 245),
@@ -632,6 +634,18 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "css-shadow-inset",
         "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:2px solid rgb(0,0,255);"
           + "box-shadow:inset 5px 3px 0 1px rgba(0,0,0,0.5),inset -2px -4px 0 rgb(220,20,60)",
+        ""
+      ),
+      (
+        "css-background-clip",
+        "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:6px solid rgba(0,0,255,0.3);"
+          + "background-clip:padding-box",
+        ""
+      ),
+      (
+        "css-background-clip-content",
+        "width:60px;height:30px;margin-top:13px;padding:3px;background:rgb(255,220,0);"
+          + "border:4px solid rgba(0,0,255,0.3);border-radius:10px;background-clip:content-box",
         ""
       ),
     ] {

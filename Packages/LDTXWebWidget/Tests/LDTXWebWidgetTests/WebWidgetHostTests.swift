@@ -550,6 +550,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.items.first.map { list.string($0.fill) } == "rgb(2, 0, 0)")
   }
 
+  @Test func clippedBackgroundsAreSentAtTheirBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;padding:3px;background:rgb(255,220,0);
+        border:4px solid rgba(0,0,255,0.3);border-radius:10px;background-clip:content-box"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter { $0.kind == 0 }
+    // The background inset by the border and padding, its radius shrunk by as much, then the border.
+    #expect(
+      boxes.map { [$0.x, $0.y, $0.w, $0.h, $0.radius, $0.borderWidth] } == [
+        [17, 27, 60, 30, 3, 0], [10, 20, 74, 44, 10, 4],
+      ])
+    #expect(boxes.map { list.string($0.fill) } == ["rgb(255, 220, 0)", "rgba(0, 0, 0, 0)"])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
