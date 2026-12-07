@@ -56,8 +56,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-rotate-round-border": (4, 343), "xf-rotate-round-border-translucent": (4, 352),
     // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
     "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
-    // Text under a scale or rotation, rasterized under its transform (H71).
+    // Text under a scale or rotation, rasterized under its transform (H71, H72, H73).
     "xf-text-scale": (12, 16), "xf-text-rotate": (4, 1410),
+    "xf-text-skew": (3, 870), "xf-text-rotate-opacity": (3, 1259),
   ]
 
   struct Row {
@@ -447,6 +448,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       rows.append(
         Row(
           name: name, style: "font: 400 18px system-ui;color:rgb(0,0,0);transform:\(transform)",
+          background: (255, 255, 255), text: text))
+    }
+    // Text under a skew, and under a rotation and opacity (H73).
+    for (name, style) in [
+      ("xf-text-skew", "transform:skewX(-12deg)"),
+      ("xf-text-rotate-opacity", "opacity:0.6;transform:rotate(3deg)"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: 400 18px system-ui;color:rgb(0,0,0);\(style)",
           background: (255, 255, 255), text: text))
     }
     return rows
