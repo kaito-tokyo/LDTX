@@ -2049,6 +2049,44 @@ does would draw it right and let it be typeset.
 
 **Result.** Confirmed. Transformed text is drawn in the case WebKit draws it.
 
+### H32: word-spaced text can be typeset by widening its spaces
+
+**Hypothesis.** Word-spacing is the other spacing property that still sent text a cluster at a
+time, with the cost H29 measured: time quadratic in the line's length. WebKit adds the
+word-spacing to the advance of each word separator. `clusterOffsets` already sets each space's
+advance itself (H29), so adding the word-spacing there should place every cluster as WebKit
+does.
+
+**Formal check.**
+
+- **Which characters.** The word separators that occur in collapsed text are the space and the
+  no-break space. Tab and line feed are treated as spaces but are not separators, and collapsed
+  text has neither.
+- **What changes.** No ligature or kerning changes come with word-spacing, so the CoreText
+  attributes stay as they are.
+- **Units.** Computed word-spacing is in pixels, em values included.
+
+**Measurement.** Four pixel rows were added, and all four match WebKit exactly:
+
+- 6px on system-ui with CJK.
+- 1.3px on Helvetica with a no-break space and ligatures.
+- −2px on Times.
+- 0.5em together with 1px letter-spacing, over collapsed double spaces.
+
+The capture test requires word-spaced text to be typeset and to carry its spacing. The pixel
+state of these rows before the change was not measured: read a cluster at a time, they were
+placed by WebKit's own positions.
+
+**Change.**
+
+- **Wire.** Text items carry an f32 word-spacing (wire version 4), and `LDTXWebWidgetItem` and
+  its Metal mirror gain `wordSpacing`.
+- **Capture.** It sends the spacing and treats any pixel value as typesettable.
+- **Rasterizer.** It keys lines by the spacing and adds it to spaces and no-break spaces in
+  `clusterOffsets`.
+
+**Result.** Confirmed. Word-spaced text is typeset and draws as WebKit does.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
