@@ -4164,6 +4164,47 @@ differ:
 **Concern for the next iteration.** Outlines under descendants that overflow, and the CSS that
 needs display list changes.
 
+### H79: shadows without blur as boxes
+
+**Hypothesis.** An outer box shadow without blur is the border box grown by its spread and moved
+by its offset, painted in its color under the element. Under an opaque background and opaque
+borders, the part that the element covers never shows, so the capture can send each such shadow
+as a filled box item before the element's own, with no new data in the display list.
+
+**Measurement.** A row was added at the end of the list: a rounded box with two shadows, one
+translucent with a spread of 2px and one opaque with none. As largest difference and pixels
+that differ:
+
+| row | before | after |
+|---|---|---|
+| two shadows without blur | — | 0, 0 |
+| blurred shadow | 118, 4490 | 118, 4490 |
+
+**Formal check.**
+
+- **Order.** CSS paints the first listed shadow on top, so the capture sends them in reverse,
+  all before the element's background.
+- **Radius.** A rounded shadow's radius grows by the spread. When the radius is smaller than the
+  spread, CSS Backgrounds 3 grows it by less, and the capture sends no shadow; a square box keeps
+  square corners.
+- **Covered part.** WebKit doesn't paint a shadow under its box. Sending a whole box under it is
+  the same only where the background and borders are opaque, so other elements send none.
+- **Blur and inset.** A blurred shadow needs a Gaussian falloff, and an inset one a clip inside
+  the padding box. Both need data the box items don't have, and the capture sends neither.
+
+**Change.**
+
+- The capture sends each outer shadow without blur as a filled box item under an element with an
+  opaque background and borders.
+- The yardstick gains the row, which matches WebKit exactly and needs no baseline.
+- A capture test checks the shadow boxes' order, rectangles, radii and colors, and that a blurred
+  shadow is not sent.
+
+**Result.** Confirmed. Shadows without blur match WebKit exactly.
+
+**Concern for the next iteration.** Blurred shadows, which need a falloff in the shader and data
+for it.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
