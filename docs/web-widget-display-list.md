@@ -5462,6 +5462,62 @@ Every other row was unchanged.
 **Concern for the next iteration.** Rounded clips and clips under rotations. Blurred shadows,
 smooth gradients and per-corner radii remain the largest differences.
 
+### H110: rounded overflow clips
+
+**Hypothesis.** An overflow clip with rounded corners was sent as its rectangle (H108), so
+content showed in the corners WebKit cuts away. WebKit clips to the padding box's rounded path
+with Core Graphics. Sending the clip's corner radii, and covering the corners as Core Graphics
+covers that path, would match WebKit.
+
+**Measurement.** Four rows were added: a child, an image with a radius per corner, a child
+inside a border and a line of text, each in a rounded clipping element. As largest difference
+and pixels that differ:
+
+| row | before | distance field | 16 × 16 samples | Core Graphics masks |
+|---|---|---|---|---|
+| child | 255, 298 | 14, 88 | 7, 92 | 1, 52 |
+| image, radius per corner | 215, 381 | 14, 98 | 8, 106 | 0, 0 |
+| child inside a border | 235, 172 | 9, 62 | 4, 62 | 1, 62 |
+| text | 255, 119 | 13, 43 | 7, 52 | 1, 11 |
+
+"Before" sends no radii. Every other row was unchanged.
+
+**Formal check.**
+
+- **Wire.** Version 7 adds flag bit 1, valid only with a clip: four radii in canvas pixels follow
+  the clip. The decoder rejects negative radii. An embedded frame scales them by its transform.
+- **Capture.** A clip's radii are the border radii less the borders beside them, scaled to
+  canvas pixels and swapped under flipped maps. Where clips intersect, a corner keeps the radius
+  of a rounded clip whose corner it is. An item inside the clip's box that reaches into a
+  rounded corner's square carries the clip too.
+- **Coverage.** A distance field ramped over a pixel covered more than WebKit on every arc
+  pixel. Exact areas did too: Core Graphics' antialiasing is not an exact area (a pixel whose
+  area inside is 0.995 comes out at 250). Core Graphics covers a clip as it fills the same path,
+  so the clip now reads a mask filled by Core Graphics, packed in the corner mask atlas. A clip
+  with a radius per corner is filled with WebKit's Bézier corners (control points at 0.447715
+  of the radius from the ends). Every fragment shader reads the atlas at one texture index.
+- **Remaining.** One level on some edge pixels. The clip's coverage is composited as a layer's
+  opacity, while Core Graphics applies it as the coverage of a clipped fill. Matching that would
+  separate clip from opacity in every fragment shader.
+- **Not covered.** Clips under rotations and skews, and intersections of rounded clips beyond
+  the corners they share.
+
+**Change.**
+
+- The wire format carries clip radii, and the capture sets them.
+- The renderer fills a mask for each rounded clip with Core Graphics and the shaders read it.
+  The 16 × 16 sampling stays for a clip whose mask doesn't fit.
+- Wire tests decode radii and reject bad ones. A capture test checks the padding box radii and
+  which boxes carry the clip. A renderer test matches both kinds of clip against Core Graphics
+  within a level.
+- The yardstick gains the four rows. Three are listed at one level.
+
+**Result.** Confirmed. Rounded overflow clips match WebKit within a level, and exactly for the
+image row.
+
+**Concern for the next iteration.** Separating clip coverage from opacity would remove the last
+level. Clips under rotation, blurred shadows and smooth gradients remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
