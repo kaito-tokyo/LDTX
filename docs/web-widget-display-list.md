@@ -5016,6 +5016,53 @@ expects the cluster's whole-pixel start (207.0 against 206.9961).
 **Concern for the next iteration.** Whether WebKit shapes an inline box's text with the
 paragraph around it, so that its advances differ from those of the span's text alone.
 
+### H100: overlines and line-throughs as boxes
+
+**Hypothesis.** H98 sent underlines as boxes. Overlines and line-throughs are rectangles too, at
+positions WebKit derives from the same metrics, so the capture can send them the same way: an
+overline before the text and a line-through after it.
+
+**Measurement.** Three rows were added at the end of the list: an overline, a line-through in its
+own color, and all three lines 3px thick on 24px text. As largest difference and pixels that
+differ:
+
+| row | first try | after |
+|---|---|---|
+| overline | 0, 0 | 0, 0 |
+| line-through | 255, 614 | 0, 0 |
+| all three, 3px | 255, 330 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Positions.** WebKit (`TextBoxPainter`) places an overline at the box top, moved down by the
+  auto thickness less its own, and a line-through's top 2/3 of the font's unrounded ascent below
+  the box top, plus half the auto thickness, less half its own.
+- **Rounding.** The first try rounded every line's top to the nearest device pixel and drew the
+  line-throughs a device pixel high. `TextDecorationPainter` rounds an underline's or overline's
+  origin to a device pixel, and the graphics context then rounds every line's origin down the
+  page (`computeLineBoundsAndAntialiasingModeForText`), which alone places a line-through.
+  Rounding all three down the page instead moved the 24px underline a device pixel low, from
+  24.08 to 24.5, so each line keeps its own rounding.
+- **Thickness.** Both thicknesses are rounded up to a device pixel (`ceilToDevicePixel`).
+- **Skipped ink.** Line-throughs never skip ink. Overlines do, so lines with characters outside
+  printable ASCII, which may reach the ascent, get none.
+- **Not covered.** Other styles, `from-font` and percentage thicknesses, propagation through
+  blocks, and lines under a transform.
+
+**Change.**
+
+- The capture sends overlines and line-throughs as boxes, before and after each line's text.
+- The yardstick gains the three rows, which match WebKit exactly.
+- A capture test checks an overline at the box top before the text and a line-through across it
+  after.
+
+**Result.** Confirmed. Overlines and line-throughs match WebKit exactly.
+
+**Concern for the next iteration.** Wavy, dotted, dashed and double decorations, and lines whose
+ink an underline or overline skips.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
