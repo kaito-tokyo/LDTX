@@ -2169,6 +2169,39 @@ between steps. A typeset line splits its runs into clusters (16 µs) only for th
 them back in paint order (22 µs). A plan built from the whole line's runs, with each glyph's
 cluster offset taken from its string index, could remove a large part of both.
 
+### H35: a typeset line is planned straight from its whole layout
+
+**Hypothesis.** H34 found that a new typeset line splits its runs into clusters (16 µs), only
+for the plan to gather them back in paint order (22 µs). Building the plan straight from the
+whole line's runs, finding each glyph's cluster by its string index, removes the split and most
+of the gathering.
+
+**Formal check.**
+
+- **Same order.** In a left-to-right typeset line, the whole line's runs list glyphs in cluster
+  order, so they come in the order of the clusters' runs. The plan groups consecutive runs of
+  one font and lays down each impression over the group's glyphs before the next. Doing that
+  over the line's own runs gives the same sequence.
+- **Same glyphs.** Positions are taken from each cluster's first glyph and offsets from
+  `clusterOffsets`, as in H33.
+- **Same fallback.** A color glyph still empties the plan, so the line is drawn into its own
+  texture, and only that path needs clusters. They are now built when first drawn.
+
+**Measurement.** The setup was H33's, 280 new lines at 2x, median per new line:
+
+- With the glyph atlas, 76 µs went to 46 µs. A page of 300 new lines now takes about 14 ms.
+- Without the atlas, the cost was unchanged (about 170 µs), as that path still builds clusters.
+- Placing a line again at another phase was unchanged at 3.5 µs.
+- The pixel comparison, which draws through the atlas, is unchanged on every row.
+
+**Change.**
+
+- **Layout.** `Layout` keeps a typeset line's whole layout with its cluster ranges and offsets,
+  and builds `clusters` lazily.
+- **Plan.** `plan(whole:rasters:transform:fill:)` plans from that layout directly.
+
+**Result.** Confirmed. A new typeset line drawn through the atlas costs 40% less.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
