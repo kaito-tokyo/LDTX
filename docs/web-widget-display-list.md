@@ -4125,6 +4125,45 @@ that differ:
 
 **Concern for the next iteration.** Underlines as boxes, then outlines.
 
+### H78: solid outlines as boxes
+
+**Hypothesis.** A solid outline is a border drawn outside the border box by the outline's
+offset, so the capture can send it as a transparent box item with that border, its radius grown
+by the distance it lies outside, with no new data in the display list.
+
+**Measurement.** A rounded outline row was added after the square one: `border-radius:8px`
+with `outline:2px solid` and `outline-offset:1px`. As largest difference and pixels that
+differ:
+
+| row | before | after |
+|---|---|---|
+| square outline | 235, 1504 | 0, 0 |
+| rounded outline, offset by 1px | — | 0, 0 |
+
+**Formal check.**
+
+- **Geometry.** The box is the border box grown by the offset plus the width on every side, its
+  border the outline's width and color. WebKit rounds an outline along the element's radius
+  grown by the same distance, which the rounded row confirms exactly.
+- **Order.** WebKit paints an outline after the element's descendants. The capture keeps an
+  element's items contiguous for partial frames, so the outline is sent right after the
+  element's background, before its descendants. A descendant reaching over the outline, outside
+  its border box, covers it where WebKit wouldn't. Neither row has one.
+- **Underlines.** Their position and thickness come from the font's metrics, which the capture's
+  script can't read, so they need data the text items don't have.
+
+**Change.**
+
+- The capture sends a solid outline as a transparent box item outside the element.
+- The yardstick gains the rounded outline row; both outline rows match WebKit exactly and leave
+  the baselines.
+- A capture test checks the outline box's rectangle, radius and fill.
+
+**Result.** Confirmed. Solid outlines match WebKit exactly, down from 235 levels.
+
+**Concern for the next iteration.** Outlines under descendants that overflow, and the CSS that
+needs display list changes.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
