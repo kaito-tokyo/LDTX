@@ -2975,6 +2975,61 @@ WebKit's pixels at whole-pixel positions, within a level where blending rounds.
 **Concern for the next iteration.** Translucent rounded borders still differ by up to 55 levels,
 and fractional rounded boxes and images by up to 13. Both are rarer than the cases fixed here.
 
+### H51: the yardstick covers boxes, composited in 8-bit steps
+
+**Hypothesis.** H48 to H50 were measured with temporary probes, which nothing keeps. Box and
+image rows in `WebWidgetPixelComparisonHostedTests` would hold those results against WebKit. The
+remaining one-level differences on colored rounded edges are rounding: Core Graphics composites
+a fill's coverage in 8-bit steps, as it composites text.
+
+**Formal check.**
+
+- **Rows.** Each row's own div becomes the box: a fractional square box with and without a
+  border, an 8px rounded box, a pill, a rounded box with a border over a background, a border
+  wider than its radius, a fractional rounded box, a translucent rounded border, and a rounded
+  image at whole and fractional positions. The image decodes after the first frame asks for it,
+  so the test draws a second frame half a second later.
+- **Composite.** Offline, Core Graphics filled a color through an 8-bit clip mask over a
+  destination, for sweeps of color components, color alpha, coverage, and opaque, translucent
+  and transparent destinations. The text composite's terms reproduced all but one of 191250
+  results: an opaque color divides `s a` and `d (255 - a)` by 255 apart, as `n + n / 256 + 1` in
+  1/256 steps; a translucent color rounds its premultiplied color, effective coverage and terms.
+  Unlike text, opaque black takes the same terms.
+- **Blending.** Fixed-function blending can't round this way, so the box pipeline reads the
+  canvas pixel under it, as the text pipeline does, and blends in the shader. A box drawn from
+  masks, with no opacity or clip, composites its background and then its border as two fills.
+  Every other box blends source-over as before.
+- **Order.** Overlapping boxes in one instanced draw read the canvas in draw order on Apple
+  GPUs, as overlapping glyph quads already do.
+
+**Measurement.** The new rows against WebKit, as largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| box-frac, box-frac-border, round8, round-border, round-img | 0, 0 | 0, 0 |
+| round-pill | 1, 182 | 0, 0 |
+| round-thick | 1, 44 | 0, 0 |
+| round-frac | 10, 113 | 10, 113 |
+| round-img-frac | 11, 156 | 11, 156 |
+| round-border-translucent | 55, 1560 | 55, 1560 |
+
+Every text row is unchanged.
+
+**Change.**
+
+- The yardstick gains the box and image rows. The last three are baselined, with H49 and H50
+  named as their causes.
+- `webWidgetCompositeFill` composites a fill in 8-bit steps. The box fragment reads the canvas
+  pixel and uses it for boxes drawn from masks, and blends every other box itself.
+- The rounded border module test puts a mid-tone background on a white page and now expects an
+  exact match. It fails without the 8-bit composite.
+
+**Result.** Confirmed. Opaque rounded boxes match WebKit exactly at whole-pixel positions in
+any color, and the yardstick keeps H48 to H51 measured.
+
+**Concern for the next iteration.** Rounded images still blend in floating point, and the
+fractional rounded rows keep up to 11 levels.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
