@@ -33,6 +33,8 @@ final class WebWidgetTextRasterizer {
     /// a transparent pixel around them, so sampling it between pixels blends as the whole layer
     /// would (H41).
     var colorRect = SIMD4<Float>(0, 0, 0, 0)
+    /// The rectangle `coverage` covers, cropped as `color` is (H42).
+    var coverageRect = SIMD4<Float>(0, 0, 0, 0)
     var byteCount: Int
     /// The line as glyph rasters in `atlas`, drawn in order, instead of `coverage`.
     var glyphs: [GlyphQuad] = []
@@ -267,6 +269,8 @@ final class WebWidgetTextRasterizer {
     line.rect.y += item.y
     line.colorRect.x += item.x
     line.colorRect.y += item.y
+    line.coverageRect.x += item.x
+    line.coverageRect.y += item.y
     for index in line.glyphs.indices {
       line.glyphs[index].rect.x += item.x
       line.glyphs[index].rect.y += item.y
@@ -777,32 +781,64 @@ final class WebWidgetTextRasterizer {
     let slices = layers.coverage()
 
     var line = Line(rect: rect, byteCount: 0)
-    if !slices.isEmpty {
+    // Each layer is cropped to its nonzero pixels and a zero pixel around them, which the
+    // shaders' clamp-to-zero sampling needs to blend between pixels as over the whole layer
+    // (H41, H42). Text usually covers a small part of its item.
+    func crop(_ bounds: (x0: Int, y0: Int, x1: Int, y1: Int)) -> (
+      x: Int, y: Int, width: Int, height: Int, rect: SIMD4<Float>
+    ) {
+      let x0 = max(bounds.x0 - 1, 0)
+      let y0 = max(bounds.y0 - 1, 0)
+      let x1 = min(bounds.x1 + 1, width - 1)
+      let y1 = min(bounds.y1 + 1, height - 1)
+      return (
+        x0, y0, x1 - x0 + 1, y1 - y0 + 1,
+        SIMD4(
+          rect.x + Float(x0) / scale, rect.y + Float(y0) / scale, Float(x1 - x0 + 1) / scale,
+          Float(y1 - y0 + 1) / scale)
+      )
+    }
+    let inked = slices.reduce(nil as (x0: Int, y0: Int, x1: Int, y1: Int)?) { union, slice in
+      guard
+        let bounds = slice.withUnsafeBufferPointer({
+          Self.nonzeroBounds(of: $0.baseAddress!, width: width, height: height, stride: 1)
+        })
+      else { return union }
+      guard let union else { return bounds }
+      return (
+        min(union.x0, bounds.x0), min(union.y0, bounds.y0), max(union.x1, bounds.x1),
+        max(union.y1, bounds.y1)
+      )
+    }
+    if let inked {
+      let area = crop(inked)
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-        pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
+        pixelFormat: .r8Unorm, width: area.width, height: area.height, mipmapped: false)
       descriptor.textureType = .type2DArray
       descriptor.arrayLength = slices.count
       descriptor.usage = .shaderRead
       descriptor.storageMode = .shared
       guard let coverage = device.makeTexture(descriptor: descriptor) else { return nil }
       for (index, slice) in slices.enumerated() {
-        coverage.replace(
-          region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: index,
-          withBytes: slice, bytesPerRow: width, bytesPerImage: width * height)
+        slice.withUnsafeBufferPointer {
+          coverage.replace(
+            region: MTLRegionMake2D(0, 0, area.width, area.height), mipmapLevel: 0, slice: index,
+            withBytes: $0.baseAddress! + area.y * width + area.x, bytesPerRow: width,
+            bytesPerImage: width * area.height)
+        }
       }
       line.coverage = coverage
-      line.byteCount += width * height * slices.count
+      line.coverageRect = area.rect
+      line.byteCount += area.width * area.height * slices.count
     }
     if let data = layers.color?.data?.assumingMemoryBound(to: UInt8.self),
-      let bounds = Self.opaqueBounds(of: data, width: width, height: height)
+      let bounds = Self.nonzeroBounds(of: data + 3, width: width, height: height, stride: 4)
     {
-      // Color glyphs usually cover a small part of the line, so the layer is cropped to them.
-      let x0 = max(bounds.x0 - 1, 0)
-      let y0 = max(bounds.y0 - 1, 0)
-      let x1 = min(bounds.x1 + 1, width - 1)
-      let y1 = min(bounds.y1 + 1, height - 1)
-      let colorWidth = x1 - x0 + 1
-      let colorHeight = y1 - y0 + 1
+      let area = crop(bounds)
+      let x0 = area.x
+      let y0 = area.y
+      let colorWidth = area.width
+      let colorHeight = area.height
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: .rgba8Unorm, width: colorWidth, height: colorHeight, mipmapped: false)
       descriptor.usage = .shaderRead
@@ -812,33 +848,32 @@ final class WebWidgetTextRasterizer {
         region: MTLRegionMake2D(0, 0, colorWidth, colorHeight), mipmapLevel: 0,
         withBytes: data + (y0 * width + x0) * 4, bytesPerRow: width * 4)
       line.color = color
-      line.colorRect = SIMD4(
-        rect.x + Float(x0) / scale, rect.y + Float(y0) / scale, Float(colorWidth) / scale,
-        Float(colorHeight) / scale)
+      line.colorRect = area.rect
       line.byteCount += colorWidth * colorHeight * 4
     }
     return line.coverage == nil && line.color == nil ? nil : line
   }
 
-  /// The pixels of a premultiplied RGBA bitmap, top row first, with nonzero alpha: the first and
-  /// last column and row, inclusive. Nil when every pixel is transparent.
-  static func opaqueBounds(of data: UnsafePointer<UInt8>, width: Int, height: Int) -> (
-    x0: Int, y0: Int, x1: Int, y1: Int
-  )? {
+  /// The pixels of a bitmap of `width` × `height` pixels, `stride` bytes each and top row first,
+  /// whose byte at `data` within the pixel is nonzero: the first and last column and row,
+  /// inclusive. Nil when there are none.
+  static func nonzeroBounds(of data: UnsafePointer<UInt8>, width: Int, height: Int, stride: Int)
+    -> (x0: Int, y0: Int, x1: Int, y1: Int)?
+  {
     var x0 = width
     var y0 = height
     var x1 = -1
     var y1 = -1
     for row in 0..<height {
-      let pixels = data + row * width * 4
+      let pixels = data + row * width * stride
       var first = -1
-      for column in 0..<width where pixels[column * 4 + 3] != 0 {
+      for column in 0..<width where pixels[column * stride] != 0 {
         first = column
         break
       }
       guard first >= 0 else { continue }
       var last = width - 1
-      while pixels[last * 4 + 3] == 0 { last -= 1 }
+      while pixels[last * stride] == 0 { last -= 1 }
       x0 = min(x0, first)
       x1 = max(x1, last)
       y0 = min(y0, row)

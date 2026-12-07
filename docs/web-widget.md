@@ -151,10 +151,10 @@ and script errors private.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
-  color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB: an 8-bit
+  color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB, each cropped
+  to its drawn pixels and a blank pixel around them: an 8-bit
   coverage texture array, whose slice k holds at each pixel the k-th glyph drawn over it, and a
-  premultiplied RGBA texture for color glyphs such as emoji, cropped to those glyphs and a
-  transparent pixel around them. The CSS family
+  premultiplied RGBA texture for color glyphs such as emoji. The CSS family
   list is resolved in order, generic families map to system fonts, and CoreText falls back per
   character. The capture splits text into extended grapheme clusters (`Intl.Segmenter`), so an
   emoji sequence with a skin tone modifier, a variation selector, a flag or a ZWJ stays one

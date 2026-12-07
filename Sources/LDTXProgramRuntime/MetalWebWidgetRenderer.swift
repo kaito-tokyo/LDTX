@@ -544,7 +544,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           continue
         }
         for (texture, rect, pipeline) in [
-          (line.color, line.colorRect, texturePipeline), (line.coverage, line.rect, textPipeline),
+          (line.color, line.colorRect, texturePipeline),
+          (line.coverage, line.coverageRect, textPipeline),
         ] {
           guard let texture else { continue }
           var quad = Quad(rect: rect, item: UInt32(index))

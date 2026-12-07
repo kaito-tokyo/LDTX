@@ -452,8 +452,12 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("LUB-1072: Web Widget text cache evicts the least recently used line")
   func textCacheEvictsLeastRecentlyUsed() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    let strings = ["rgb(255, 255, 255)", "Helvetica", "A", "B", "C", "D"]
-    func line(_ source: UInt32) -> LDTXWebWidgetItem {
+    // One letter in four colors, which rasterize to the same size.
+    let strings = [
+      "A", "Helvetica", "rgb(255, 255, 255)", "rgb(254, 255, 255)", "rgb(253, 255, 255)",
+      "rgb(252, 255, 255)",
+    ]
+    func line(_ fill: UInt32) -> LDTXWebWidgetItem {
       var item = LDTXWebWidgetItem()
       item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
       item.m = Self.identity
@@ -463,9 +467,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       item.fontSize = 16
       item.fontWeight = 400
       item.typeset = 1
-      item.fill = 0
+      item.fill = fill
       item.fontFamily = 1
-      item.source = source
+      item.source = 0
       item.border = LDTX_WEB_WIDGET_NO_STRING
       item.glyphCount = 1
       return item
@@ -478,10 +482,10 @@ struct WebWidgetRendererIntegrationTestSuite {
     _ = probe.line(for: line(2), in: list, targetScale: 1)
     let lineBytes = probe.cachedByteCount
     #expect(lineBytes > 0)
-    // Room for three of the four lines, which rasterize to the same size.
+    // Room for three of the four lines.
     let text = WebWidgetTextRasterizer(device: device, byteLimit: lineBytes * 3, usesAtlas: false)
-    func texture(_ source: UInt32) throws -> MTLTexture {
-      let line = try #require(text.line(for: line(source), in: list, targetScale: 1))
+    func texture(_ fill: UInt32) throws -> MTLTexture {
+      let line = try #require(text.line(for: line(fill), in: list, targetScale: 1))
       return try #require(line.coverage)
     }
     let a = try texture(2)
@@ -527,7 +531,6 @@ struct WebWidgetRendererIntegrationTestSuite {
     let color = try #require(line.color)
     // The emoji and a transparent pixel around it, within the line's rectangle.
     #expect(color.width < coverage.width / 4)
-    #expect(color.height <= coverage.height)
     let rect = line.rect
     let colorRect = line.colorRect
     #expect(colorRect.x > rect.x + 40 && colorRect.x + colorRect.z <= rect.x + rect.z)
@@ -589,8 +592,8 @@ struct WebWidgetRendererIntegrationTestSuite {
       }
       let alpha = Int((color.alpha * 255).rounded(.toNearestOrAwayFromZero))
       if fill == 10 { #expect(alpha == 179) }
-      let originX = Int((line.rect.x * 2).rounded())
-      let originY = Int((line.rect.y * 2).rounded())
+      let originX = Int((line.coverageRect.x * 2).rounded())
+      let originY = Int((line.coverageRect.y * 2).rounded())
       var expected = [UInt8](repeating: 0, count: 128 * 80 * 4)
       var drawn = 0
       for y in 0..<80 {
