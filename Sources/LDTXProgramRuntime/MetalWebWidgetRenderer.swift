@@ -70,6 +70,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   let text: WebWidgetTextRasterizer
   let images: WebWidgetImageCache
   private let resampler: WebWidgetImageResampler
+  let cornerMasks: WebWidgetCornerMasks
   /// Whether the canvas is stored after each frame, for tests that read it back.
   private let keepsCanvas: Bool
   /// The premultiplied RGBA8 canvas of the last frame, kept only when `keepsCanvas` is set;
@@ -138,6 +139,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text = WebWidgetTextRasterizer(device: device, usesAtlas: usesGlyphAtlas)
     images = WebWidgetImageCache(device: device, limits: imageLimits)
     resampler = WebWidgetImageResampler(device: device)
+    cornerMasks = WebWidgetCornerMasks(device: device)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String) throws -> MTLFunction {
       guard let function = library.makeFunction(name: name) else {
@@ -475,11 +477,20 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha),
         border: SIMD4(border.red, border.green, border.blue, border.alpha))
     }
+    // Rounded boxes that are drawn read their corners from Core Graphics masks (H49).
+    let masks = cornerMasks.slots(
+      for: items.indices.map { index in
+        if let included, !included[index] { return nil }
+        return WebWidgetCornerMasks.key(of: items[index], scale: scale)
+      })
     guard
       let itemBuffer = items.withUnsafeBytes({
         device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
       }),
       let colorBuffer = colors.withUnsafeBytes({
+        device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+      }),
+      let maskBuffer = masks.withUnsafeBytes({
         device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
       })
     else { throw MetalWebWidgetRendererError.bufferCreationFailed }
@@ -489,6 +500,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
     encoder.setFragmentBuffer(itemBuffer, offset: 0, index: 0)
     encoder.setFragmentBuffer(colorBuffer, offset: 0, index: 1)
+    encoder.setFragmentBuffer(maskBuffer, offset: 0, index: 3)
 
     // Consecutive boxes are one instanced draw; each text line is its own draw. Paint order is
     // kept because draws in one pass blend in submission order.
@@ -496,6 +508,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     func flushBoxes(upTo end: Int) {
       guard let start = boxStart else { return }
       encoder.setRenderPipelineState(boxPipeline)
+      encoder.setFragmentTexture(cornerMasks.texture, index: 0)
       encoder.drawPrimitives(
         type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: end - start,
         baseInstance: start)

@@ -151,7 +151,10 @@ and script errors private.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target
-  pixels as WebKit snaps them.
+  pixels as WebKit snaps them. A borderless rounded box without a transform takes its coverage
+  from a mask that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
+  its radius at most two radii and two pixels wide, whose corners and middle row and column
+  stretch over the box, packed into a 1024² R8 atlas that is replaced when full.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. A texture
   spans only the columns its glyphs' ink can reach, up to 16384 pixels wide and 4096² pixels in

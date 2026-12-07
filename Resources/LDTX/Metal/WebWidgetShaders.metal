@@ -117,6 +117,31 @@ static float webWidgetInside(float2 position, float4 rect) {
     return all(position > rect.xy) && all(position < rect.zw) ? 1.0 : 0.0;
 }
 
+// The mask texel along one axis for the target pixel p of a snapped box `extent` pixels long:
+// the mask's own pixels at either end, and its middle pixel along the straight edge between.
+static int webWidgetMaskIndex(int p, int extent, int size) {
+    int middle = size / 2;
+    if (p < middle) {
+        return p;
+    }
+    if (p >= extent - (size - middle)) {
+        return p - (extent - size);
+    }
+    return middle;
+}
+
+// Core Graphics coverage of a snapped rounded box at the target pixel centered at `position`,
+// from its mask (x, y, width, height) in the atlas (H49).
+static float webWidgetCornerMask(float2 position, float4 snapped, int4 mask, texture2d<float> masks) {
+    int2 p = int2(floor(position - snapped.xy));
+    int2 extent = int2(snapped.zw - snapped.xy);
+    if (any(p < 0) || any(p >= extent)) {
+        return 0;
+    }
+    int2 m = int2(webWidgetMaskIndex(p.x, extent.x, mask.z), webWidgetMaskIndex(p.y, extent.y, mask.w));
+    return masks.read(uint2(mask.xy + m)).r;
+}
+
 // Signed distance from p to a rounded rectangle centered at the origin.
 static float webWidgetRoundedRect(float2 p, float2 halfSize, float radius) {
     float2 q = abs(p) - halfSize + radius;
@@ -139,7 +164,9 @@ static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas) {
 fragment float4 webWidgetBoxFragment(
     WebWidgetVertexOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
-    constant WebWidgetItemColors* colors [[buffer(1)]]
+    constant WebWidgetItemColors* colors [[buffer(1)]],
+    constant int4* masks [[buffer(3)]],
+    texture2d<float> maskAtlas [[texture(0)]]
 ) {
     constant WebWidgetItem& item = items[input.item];
     float2 halfSize = float2(item.w, item.h) * 0.5;
@@ -166,6 +193,13 @@ fragment float4 webWidgetBoxFragment(
         innerCoverage = borderWidth > 0
             ? webWidgetInside(input.position.xy, input.snappedInner) * outerCoverage
             : outerCoverage;
+    }
+    // A borderless rounded box without a transform has the coverage Core Graphics fills its
+    // snapped path with, as in WebKit (H49).
+    int4 mask = masks[input.item];
+    if (radius > 0 && borderWidth == 0 && mask.z > 0 && input.snapped.x <= input.snapped.z) {
+        outerCoverage = webWidgetCornerMask(input.position.xy, input.snapped, mask, maskAtlas);
+        innerCoverage = outerCoverage;
     }
     float ring = outerCoverage - innerCoverage;
     WebWidgetItemColors color = colors[input.item];

@@ -929,6 +929,52 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(edge[3] > 64 && edge[3] < 192)
   }
 
+  @Test("LUB-1072: Web Widget fills rounded boxes with Core Graphics coverage as WebKit does")
+  func roundedBoxesMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Two boxes share a radius and a mask; a pill clamps its radius to half its height; a box
+    // on half pixels snaps to whole ones first. Each is filled as WebKit fills it: Core Graphics
+    // fills the snapped rounded rectangle in a context scaled to target pixels.
+    let boxes: [(Float, Float, Float, Float, Float)] = [
+      (4, 4, 40, 30, 8), (50, 4, 70, 40, 8), (4, 50, 80, 16, 999), (90.25, 50.75, 30.5, 25.25, 6.5),
+    ]
+    let list = WebWidgetDisplayList(
+      items: boxes.map { Self.box($0.0, $0.1, $0.2, $0.3, fill: Self.red, radius: $0.4) },
+      strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    #expect(renderer.cornerMasks.count == 3)
+    let width = 256
+    let height = 160
+    var expected = [UInt8](repeating: 0, count: width * height)
+    expected.withUnsafeMutableBytes { buffer in
+      let context = CGContext(
+        data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+        bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)!
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: 2, y: -2)
+      for (x, y, w, h, radius) in boxes {
+        let left = (CGFloat(x) * 2).rounded() / 2
+        let top = (CGFloat(y) * 2).rounded() / 2
+        let rect = CGRect(
+          x: left, y: top, width: (CGFloat(x + w) * 2).rounded() / 2 - left,
+          height: (CGFloat(y + h) * 2).rounded() / 2 - top)
+        let corner = min(CGFloat(radius), rect.width / 2, rect.height / 2)
+        context.addPath(
+          CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))
+      }
+      context.fillPath()
+    }
+    var mismatches = 0
+    for index in 0..<width * height where canvas[index * 4 + 3] != expected[index] {
+      mismatches += 1
+    }
+    #expect(mismatches == 0)
+    #expect(canvas[(30 * width + 40) * 4 + 3] == 255)
+  }
+
   @Test("LUB-1072: Web Widget resamples upright images to their device pixels as WebKit does")
   func uprightImagesAreResampled() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
