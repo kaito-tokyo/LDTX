@@ -50,7 +50,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // that differs between left and bottom edges and isn't modeled yet (H60).
     "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 150),
     "xf-img-round-scale": (1, 152),
-    "xf-translate-border": (34, 404), "xf-rotate-box": (34, 411), "xf-rotate-round": (34, 386),
+    "xf-translate-border": (34, 404), "xf-rotate-box": (2, 188), "xf-rotate-round": (34, 386),
   ]
 
   struct Row {

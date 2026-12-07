@@ -156,7 +156,9 @@ and script errors private.
   box covers each pixel as Core Graphics covers an axis-aligned rectangle, and a rounded one
   reads masks of its fill and border ring filled at its offset within its edge pixels and its
   scale. An image there covers its edge pixels by the same rectangle coverage, times the mask
-  of its rounded clip, within a level of WebKit. A rounded box or image without a transform takes its coverage
+  of its rounded clip, within a level of WebKit. A borderless square-cornered box under a
+  rotation covers each pixel by about its exact area, clipped from the rotated box, within two
+  levels of WebKit. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
   its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
   two pixels wide, whose corners and middle row and column
