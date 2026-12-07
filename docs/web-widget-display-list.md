@@ -5676,6 +5676,80 @@ Every other row was unchanged. Along the way:
 **Concern for the next iteration.** Blurred shadows (118 levels) are now the largest difference
 among the CSS rows.
 
+### H114: blurred box shadows
+
+**Hypothesis.** Blurred box shadows weren't sent, which left the largest difference among the
+CSS rows. Core Graphics' own shadow, at its best blur parameter, came within 4 levels of WebKit
+but no closer. WebKit's source shows why: in an unaccelerated context, it draws a blurred rect
+shadow with its `ShadowBlur`. Doing the same would match WebKit:
+- the blur radius stays in CSS pixels, unscaled by the context;
+- the blur is three box blurs per axis, of a diameter `floor(σ·¾√(2π)·0.88 + 0.5)` with σ half
+  the radius, in 17.15 fixed point;
+- a box large enough is drawn from a template of its corners at 1x, blurred, masked with the
+  color and scaled by Core Graphics as eight pieces around a filled center.
+
+**Measurement.** The yardstick's shadow rows, as largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| css-shadow (4px 4px 6px) | 118, 4490 | 2, 771 |
+| shadow-small (a layer, no template) | new | 1, 80 |
+| shadow-spread (negative offset, spread 2) | new | 3, 1601 |
+| shadow-hole (translucent background) | new | 1, 208 |
+| shadow-translate (3.5px, 1.25px) | new | 1, 200 |
+| shadow-multiple (two shadows) | new | 3, 929 |
+
+Every other row was unchanged. Along the way:
+
+- An offline copy of the template pipeline came within 2 levels of css-shadow. The residual lies
+  at the joins of the template's pixels. It held under every interpolation quality and under
+  every rounding of the color mask. Drawing the whole template under a clip in place of cropped
+  pieces made it worse.
+- The translated row first differed by 30 levels along the box's bottom edge, which fell
+  between pixels. There, WebKit's clip of the box keeps the full shadow, since it doesn't
+  antialias. It cuts a layout unit inside the box under an opaque background, where the
+  context's scale isn't 1. Clipping that way gave 1 level.
+- Applying that inset over a translucent background put shadow under the box's edge pixels, 95
+  levels off. WebKit applies it only over an opaque background, so the capture now sends the
+  box's background color.
+
+**Formal check.**
+
+- **Wire.** Version 10 adds item kind 5, a shadow. It carries:
+  - the shadow's color and the box's background color, as strings;
+  - its blur, x and y offsets and spread, as floats, in the frame's untransformed CSS pixels.
+
+  The item's box is the border box. The decoder requires both strings and a blur of at least 0.
+- **Capture.** A square-cornered element whose outer shadows all have a blur sends each, the
+  last listed first. Inset shadows are left to the existing path. A clip tests a shadow by its
+  reach: the box grown by its spread, moved by its offset and grown by its blur edge.
+- **Renderer.** `WebWidgetShadows` draws a texture of the target pixels a shadow covers and
+  keeps 32. The shadow's rectangle is the box grown by the spread, snapped to target pixels and
+  moved by the offset. The tiling condition, template size and slices follow `ShadowBlur`: an
+  edge of the radius rounded up, at least 2, and a template of `1 + 4 × edge`. Below the
+  condition, a layer of the shadow's bounds is blurred and masks the color, as
+  `drawRectShadowWithoutTiling` does. The damage extent covers the shadow's reach.
+- **Not covered.**
+  - Rounded corners.
+  - Shadows mixed with unblurred ones.
+  - Shadows under rotation or skew, which the renderer skips.
+  - Inset blurred shadows.
+  - Text shadows with blur.
+
+**Change.**
+
+- The wire format, capture and renderer carry and draw blurred outer shadows.
+- Wire tests decode a shadow and reject a missing color or a negative blur. A capture test checks
+  the items sent for a square box's two shadows, and none for a rounded box.
+- Renderer tests check the lobes and a blurred edge against values from WebKit's algorithm, and
+  that a shadow stays out of its box and within its reach.
+- css-shadow's baseline drops from (118, 4490) to (2, 771), and the five new rows enter it.
+
+**Result.** Confirmed within 3 levels. The rest is Core Graphics' scaling of the template.
+
+**Concern for the next iteration.** css-underline-span (204 levels) is now the largest
+difference among the CSS rows. Rounded corners are the most common shadow case left unsent.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
