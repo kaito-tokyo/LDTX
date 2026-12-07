@@ -33,16 +33,18 @@ final class WebWidgetCornerMasks {
     var scale: Float
   }
 
-  /// The masks one item reads: its fill, its border ring, and how far the fill is inset from the
-  /// snapped box, in target pixels.
+  /// The masks one item reads: its fill, its border ring, how far the fill is inset from the
+  /// snapped box, in target pixels, and whether the box is drawn as a layer clipped by the fill.
   struct Request: Hashable {
     var fill: Key
     var ring: Key?
     var inset: Int32
+    var layer = false
   }
 
   /// Mirrors WebWidgetItemMasks in the shaders: atlas texels (x, y, width, height) of the fill
-  /// and ring masks, zero when absent, and the fill's inset in `inset.x`.
+  /// and ring masks, zero when absent, the fill's inset in `inset.x`, and 1 in `inset.y` for a
+  /// box drawn as a layer.
   struct Slots {
     var fill: SIMD4<Int32> = .zero
     var ring: SIMD4<Int32> = .zero
@@ -64,13 +66,14 @@ final class WebWidgetCornerMasks {
   var count: Int { slots.count }
 
   /// The masks for a rounded box or image without a transform, snapped as the shaders snap it;
-  /// nil for any other item, which keeps the distance field. A border must be opaque: WebKit
-  /// draws a translucent one otherwise. Under an opaque border, WebKit shrinks the background by
-  /// a target pixel so that its edge doesn't bleed through.
+  /// nil for any other item, which keeps the distance field. Under an opaque border, WebKit
+  /// shrinks the background by a target pixel so that its edge doesn't bleed through. Under a
+  /// translucent one over a background, it paints both into a layer clipped by the box's path,
+  /// which the shader models from the unshrunk fill mask (H53).
   ///
   /// WebKit scales a box's radii on each axis by how much snapping resized the box (H52).
   static func request(
-    of item: LDTXWebWidgetItem, borderAlpha: Float, scale: Float
+    of item: LDTXWebWidgetItem, fillAlpha: Float = 0, borderAlpha: Float, scale: Float
   ) -> Request? {
     let box = item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
     guard box || item.kind == UInt8(LDTXWebWidgetItemKindImage.rawValue), item.radius > 0,
@@ -92,10 +95,15 @@ final class WebWidgetCornerMasks {
     // A border thinner than half a target pixel is not modeled.
     if borderWidth > 0, border == 0 { return nil }
     guard border == 0 else {
-      guard borderAlpha == 1,
-        let fill = key(radius: radius, width: width - 2, height: height - 2, scale: scale)
+      // Without a background there is nothing to bleed, and the ring is filled on its own.
+      let layer = borderAlpha < 1 && fillAlpha > 0
+      let inset: Float = layer ? 0 : 1
+      guard borderAlpha > 0,
+        let fill = key(
+          radius: radius, width: width - 2 * inset, height: height - 2 * inset, scale: scale)
       else { return nil }
-      let inner = max(css - borderWidth, 0) * stretch
+      // The inner radii are the scaled outer radii less the border width (H53).
+      let inner = simd_max(radius - border, .zero)
       let innerWidth = width - 2 * border
       let innerHeight = height - 2 * border
       let innerRadius =
@@ -105,7 +113,7 @@ final class WebWidgetCornerMasks {
           radius: radius, width: width, height: height, border: border,
           innerRadius: innerRadius, scale: scale)
       else { return nil }
-      return Request(fill: fill, ring: ring, inset: 1)
+      return Request(fill: fill, ring: ring, inset: Int32(inset), layer: layer)
     }
     guard let fill = key(radius: radius, width: width, height: height, scale: scale) else {
       return nil
@@ -149,11 +157,10 @@ final class WebWidgetCornerMasks {
         guard let request,
           let fill = slot(for: request.fill, replacing: attempt == 0)
         else { return Slots() }
-        guard let key = request.ring else {
-          return Slots(fill: fill, inset: SIMD4(request.inset, 0, 0, 0))
-        }
+        let inset = SIMD4(request.inset, request.layer ? 1 : 0, 0, 0)
+        guard let key = request.ring else { return Slots(fill: fill, inset: inset) }
         guard let ring = slot(for: key, replacing: attempt == 0) else { return Slots() }
-        return Slots(fill: fill, ring: ring, inset: SIMD4(request.inset, 0, 0, 0))
+        return Slots(fill: fill, ring: ring, inset: inset)
       }
       // A mask that replaced the atlas leaves the earlier slots in the old one: place them again.
       if generation == start { break }

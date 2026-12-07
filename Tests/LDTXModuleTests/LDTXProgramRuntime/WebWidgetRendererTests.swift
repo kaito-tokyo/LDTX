@@ -1040,9 +1040,13 @@ struct WebWidgetRendererIntegrationTestSuite {
         context.fillPath()
       }
       let inset = (CGFloat(border) * 2).rounded() / 2
-      context.addPath(roundedRect(rect, stretch(radius)))
+      let outer = stretch(min(radius, w / 2, h / 2))
+      context.addPath(roundedRect(rect, outer))
+      // The inner radii are the outer radii less the border (H53).
       context.addPath(
-        roundedRect(rect.insetBy(dx: inset, dy: inset), stretch(max(radius - border, 0))))
+        roundedRect(
+          rect.insetBy(dx: inset, dy: inset),
+          CGSize(width: max(outer.width - inset, 0), height: max(outer.height - inset, 0))))
       context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
       context.fillPath(using: .evenOdd)
     }
@@ -1054,6 +1058,87 @@ struct WebWidgetRendererIntegrationTestSuite {
     // Each fill is composited in Core Graphics' 8-bit steps (H51).
     #expect(largest == 0)
     #expect(renderer.cornerMasks.count == 6)
+  }
+
+  @Test("LUB-1072: Web Widget paints translucent rounded borders in a clipped layer as WebKit does")
+  func translucentRoundedBordersMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Over a background, WebKit paints the background and a translucent border into a
+    // transparency layer clipped by the box's path; without one, it fills the ring alone.
+    let boxes: [(Float, Float, Float, Float, Float, Float, UInt32)] = [
+      (4, 4, 60, 30, 10, 2, 7), (70, 4, 50, 30, 10, 2, LDTX_WEB_WIDGET_NO_STRING),
+      (4.25, 40.75, 100.5, 30.25, 999, 1.5, 10),
+    ]
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 128, 80, fill: Self.white)]
+        + boxes.map {
+          Self.box(
+            $0.0, $0.1, $0.2, $0.3, fill: $0.6, border: 9, radius: $0.4, borderWidth: $0.5)
+        }, strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    let colors: [UInt32: CGColor] = [
+      7: CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1),
+      9: CGColor(srgbRed: 220 / 255, green: 20 / 255, blue: 60 / 255, alpha: 0.6),
+      10: CGColor(srgbRed: 1, green: 220 / 255, blue: 0, alpha: 0.7),
+    ]
+    for (x, y, w, h, radius, border, fill) in boxes {
+      let left = (CGFloat(x) * 2).rounded() / 2
+      let top = (CGFloat(y) * 2).rounded() / 2
+      let rect = CGRect(
+        x: left, y: top, width: (CGFloat(x + w) * 2).rounded() / 2 - left,
+        height: (CGFloat(y + h) * 2).rounded() / 2 - top)
+      // Radii scaled by the snapped box (H52), and inner radii less the border (H53).
+      let corner = CGFloat(min(radius, w / 2, h / 2))
+      let outer = CGSize(
+        width: corner * rect.width / CGFloat(w), height: corner * rect.height / CGFloat(h))
+      let inset = (CGFloat(border) * 2).rounded() / 2
+      let inner = CGSize(
+        width: max(outer.width - inset, 0), height: max(outer.height - inset, 0))
+      let outerPath = CGPath(
+        roundedRect: rect, cornerWidth: outer.width, cornerHeight: outer.height, transform: nil)
+      let ring = CGMutablePath()
+      ring.addPath(outerPath)
+      ring.addPath(
+        CGPath(
+          roundedRect: rect.insetBy(dx: inset, dy: inset), cornerWidth: inner.width,
+          cornerHeight: inner.height, transform: nil))
+      if let background = colors[fill] {
+        context.saveGState()
+        context.addPath(outerPath)
+        context.clip()
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.setFillColor(background)
+        context.fill(rect)
+        context.addPath(ring)
+        context.setFillColor(colors[9]!)
+        context.fillPath(using: .evenOdd)
+        context.endTransparencyLayer()
+        context.restoreGState()
+      } else {
+        context.addPath(ring)
+        context.setFillColor(colors[9]!)
+        context.fillPath(using: .evenOdd)
+      }
+    }
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
   }
 
   @Test("LUB-1072: Web Widget resamples upright images to their device pixels as WebKit does")

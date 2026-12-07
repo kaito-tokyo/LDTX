@@ -118,7 +118,8 @@ static float webWidgetInside(float2 position, float4 rect) {
 }
 
 // Mirrors WebWidgetCornerMasks.Slots: atlas texels (x, y, width, height) of an item's fill and
-// border ring masks, zero when absent, and the fill's inset from the snapped box in inset.x.
+// border ring masks, zero when absent, the fill's inset from the snapped box in inset.x, and 1 in
+// inset.y for a box drawn as a layer clipped by its fill.
 struct WebWidgetItemMasks {
     int4 fill;
     int4 ring;
@@ -197,6 +198,18 @@ static float4 webWidgetCompositeFill(float4 d, float4 color, float a) {
     return result;
 }
 
+// Composites a premultiplied layer (0 to 255) through coverage a over the premultiplied
+// destination d, in 8-bit steps as Core Graphics ends a transparency layer under a clip (H53).
+static float4 webWidgetCompositeLayer(float4 d, float4 layer, float a) {
+    if (a <= 0) {
+        return d;
+    }
+    float e = rint(a * layer.a / 255);
+    float4 result = rint(layer * a / 255) + rint(d * (255 - e) / 255);
+    result.a = e + rint(d.a * (255 - e) / 255);
+    return result;
+}
+
 fragment float4 webWidgetBoxFragment(
     WebWidgetVertexOutput input [[stage_in]],
     float4 destination [[color(0)]],
@@ -248,6 +261,14 @@ fragment float4 webWidgetBoxFragment(
     float coverage = webWidgetCoverage(item, input.canvas);
     // Such a box's background and border are composited as Core Graphics fills each, in 8-bit
     // steps (H51).
+    if (masked && coverage == 1 && mask.inset.y != 0) {
+        // A translucent border: the background, unclipped, and the border ring are painted into a
+        // layer, which is composited through the box's path, as WebKit paints it (H53).
+        float4 layer = webWidgetCompositeFill(float4(0), color.fill, outerCoverage > 0 ? 255 : 0);
+        layer = webWidgetCompositeFill(layer, color.border, rint(ring * 255));
+        float4 d = webWidgetCompositeLayer(rint(destination * 255), layer, rint(outerCoverage * 255));
+        return d / 255;
+    }
     if (masked && coverage == 1) {
         float4 d = rint(destination * 255);
         d = webWidgetCompositeFill(d, color.fill, rint(outerCoverage * 255));

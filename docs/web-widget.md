@@ -156,9 +156,10 @@ and script errors private.
   its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
   two pixels wide, whose corners and middle row and column
   stretch over the box, packed into a 1024² R8 atlas that is replaced when full. An opaque border
-  is the even-odd fill of the outer and inner rounded rectangles, and the background under it is
-  shrunk by a target pixel, as WebKit avoids bleeding; a translucent border keeps the distance
-  field. Boxes read the canvas pixel under them and blend in the shader, so such a box's
+  is the even-odd fill of the outer and inner rounded rectangles, whose radii are the outer ones
+  less the border, and the background under it is shrunk by a target pixel, as WebKit avoids
+  bleeding. A translucent border over a background is painted with the background into a layer
+  clipped by the box's path; without a background, its ring is filled alone. Boxes read the canvas pixel under them and blend in the shader, so such a box's
   background and border are composited in Core Graphics' 8-bit steps, as text is.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. A texture

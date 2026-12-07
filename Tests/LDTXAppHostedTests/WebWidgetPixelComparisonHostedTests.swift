@@ -37,8 +37,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
-    // A translucent rounded border, which WebKit draws another way (H50).
-    "round-border-translucent": (55, 1560),
   ]
 
   struct Row {
@@ -197,6 +195,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "round-border-translucent",
         "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:10px;"
           + "border:2px solid rgba(0,0,0,0.5);background:rgb(0,0,255)"
+      ),
+      (
+        "round-border-translucent-alone",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:10px;"
+          + "border:2px solid rgba(0,0,0,0.5)"
+      ),
+      (
+        "round-pill-translucent-frac",
+        "box-sizing:border-box;width:120.5px;height:30.25px;margin:12.75px 0 0 0.25px;"
+          + "border-radius:999px;border:1.5px solid rgba(0,128,0,0.7);"
+          + "background:rgba(255,220,0,0.5)"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
