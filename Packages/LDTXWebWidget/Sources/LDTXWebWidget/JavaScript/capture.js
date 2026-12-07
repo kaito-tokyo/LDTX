@@ -527,12 +527,15 @@ const textLines = (n, g, aligned, typeset, style, mapping) => {
   return lines;
 };
 
-// Items in WebKit's paint order (H81). A layer is the root, a positioned element or a stacking
-// context: a transformed or translucent element, or a positioned one with a z-index. A layer
-// paints its background, the stacking contexts with negative z-indices it holds, its foreground,
-// then its descendants outside other layers in tree order, their outlines innermost first, its
-// own outline, and the remaining layers it holds by z-index, in tree order where they tie. A
-// layer that isn't a stacking context leaves the layers in it to the context holding it.
+// Items in WebKit's paint order (H81, H82). A layer is the root, a positioned element or a
+// stacking context: a transformed or translucent element, or a positioned one with a z-index. A
+// layer paints its background, the stacking contexts with negative z-indices it holds, its
+// contents, its own outline, and the remaining layers it holds by z-index, in tree order where
+// they tie. A layer that isn't a stacking context leaves the layers in it to the context holding
+// it. Contents outside other layers are painted in phases: the backgrounds of blocks, floats,
+// then the foreground (text, images, inline boxes and inline blocks) in tree order, then
+// outlines, children's before their parent's. A float or an inline block is painted whole, in
+// its phase, as a layer's contents are.
 const paintOrder = (root, items) => {
   const emit = (record, list) => {
     for (const item of list) {
@@ -546,20 +549,50 @@ const paintOrder = (root, items) => {
       if (!c.context) held(c, negative, others);
     }
   };
-  const flow = r => {
+  const blocks = r => {
     for (const c of r.children) {
-      if (c.layer) continue;
-      emit(c, c.background);
+      if (c.layer || c.atomic) continue;
+      if (!c.inline) emit(c, c.background);
+      blocks(c);
+    }
+  };
+  const floats = r => {
+    for (const c of r.children) {
+      if (c.layer || (c.atomic && !c.float)) continue;
+      if (c.float) whole(c);
+      else floats(c);
+    }
+  };
+  const foreground = r => {
+    for (const c of r.children) {
+      if (c.layer || c.float) continue;
+      if (c.atomic) {
+        whole(c);
+        continue;
+      }
+      if (c.inline) emit(c, c.background);
       emit(c, c.foreground);
-      flow(c);
+      foreground(c);
     }
   };
   const outlines = r => {
     for (const c of r.children) {
-      if (c.layer) continue;
+      if (c.layer || c.atomic) continue;
       outlines(c);
       if (c.outline) emit(c, [c.outline]);
     }
+  };
+  const contents = r => {
+    blocks(r);
+    floats(r);
+    emit(r, r.foreground);
+    foreground(r);
+    outlines(r);
+  };
+  const whole = r => {
+    emit(r, r.background);
+    contents(r);
+    if (r.outline) emit(r, [r.outline]);
   };
   const paint = layer => {
     const negative = [], others = [];
@@ -567,9 +600,7 @@ const paintOrder = (root, items) => {
     const byZ = (a, b) => a.z - b.z;
     emit(layer, layer.background);
     for (const l of negative.sort(byZ)) paint(l);
-    emit(layer, layer.foreground);
-    flow(layer);
-    outlines(layer);
+    contents(layer);
     if (layer.outline) emit(layer, [layer.outline]);
     for (const l of others.sort(byZ)) paint(l);
   };
@@ -666,6 +697,9 @@ const extract = () => {
       record.context = !parent || b.transformed || b.opacity < 1 || (positioned && cs.zIndex !== 'auto');
       record.layer = record.context || positioned;
       record.z = record.context ? parseInt(cs.zIndex) || 0 : 0;
+      record.float = cs.float !== 'none';
+      record.atomic = record.float || cs.display.startsWith('inline-');
+      record.inline = cs.display === 'inline';
       if (parent) parent.record.children.push(record);
       records.push(record);
       state.set(el, { m, g, opacity, record });

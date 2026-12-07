@@ -370,6 +370,33 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func layerContentsArePaintedInPhases() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:16px Helvetica">
+      <div style="background:rgb(1,0,0)">a<span style="background:rgb(2,0,0)">b</span>
+        <span style="display:inline-block;background:rgb(3,0,0)">c<div style="float:left;background:rgb(4,0,0)">d</div></span>
+      </div>
+      <div style="float:left;width:20px;background:rgb(5,0,0)"><div style="background:rgb(6,0,0)">e</div></div>
+      <div style="background:rgb(7,0,0)">f</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // Block backgrounds, the float whole, then text and inline boxes in tree order, the inline
+    // block whole with its own float.
+    let order = list.items.map { item in
+      item.kind == 0 ? list.string(item.fill) ?? "" : list.string(item.source) ?? ""
+    }
+    #expect(
+      order == [
+        "rgb(1, 0, 0)", "rgb(7, 0, 0)", "rgb(5, 0, 0)", "rgb(6, 0, 0)", "e", "a", "rgb(2, 0, 0)",
+        "b",
+        "rgb(3, 0, 0)", "rgb(4, 0, 0)", "d", "c", "f",
+      ])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

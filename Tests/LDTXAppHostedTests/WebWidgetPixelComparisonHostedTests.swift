@@ -563,6 +563,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='height:20px;background:rgb(0,0,255);outline:3px solid rgb(220,20,60)'></div>"
           + "<div style='margin:-4px 0 0 20px;width:40px;height:12px;background:rgb(0,160,0)'></div>"
       ),
+      (
+        "phase-text-under-block",
+        "width:80px;margin-top:13px;line-height:normal;font:400 18px system-ui;color:rgb(0,0,0)",
+        "<div>Abc 123</div><div style='margin:-14px 0 0 10px;width:40px;height:10px;background:rgb(0,160,0)'></div>"
+      ),
+      (
+        "phase-float",
+        "width:80px;margin-top:13px;line-height:normal",
+        "<div style='float:left;width:30px;height:24px;background:rgb(220,20,60)'></div>"
+          + "<div style='height:12px;background:rgb(0,0,255)'></div>"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
