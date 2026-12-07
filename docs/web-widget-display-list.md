@@ -5908,6 +5908,75 @@ xf-text-scale. The lines match exactly.
 **Concern for the next iteration.** Rounded corners are the most common shadow case left unsent.
 xf-emoji-rotate (38 levels) and xf-decorations-rotate (36) remain among the transformed rows.
 
+### H118: blurred shadows of rounded boxes
+
+**Hypothesis.** H114 sent blurred shadows of square-cornered boxes only, so rounded boxes, the
+most common case, drew none. WebKit's `ShadowBlur` handles rounded rects with the same
+machinery:
+- the shadowed rect's radii are the box's, each rounded one grown by the spread
+  (`LayoutRoundedRect::Radii::expand`);
+- each template slice is twice the blur edge plus the larger radius on its side, truncated to
+  whole pixels;
+- the template and the untiled layer are filled with the rounded path;
+- the box's rounded shape is clipped out.
+
+Carrying the box's radii with the shadow item and following those steps would draw them as
+WebKit does.
+
+**Measurement.** Five rows were added after the shadow rows: a rounded box (8px), one with a
+spread (5px, spread 2), a small one drawn as a layer (4px), corners of different radii
+(12px 0 4px 8px) and a translucent background (9px). As largest difference and pixels that
+differ:
+
+| row | hole antialiased | hole aliased | aliased only when inset |
+|---|---|---|---|
+| shadow-round | 29, 281 | 1, 184 | 1, 184 |
+| shadow-round-spread | 53, 53 | 0, 0 | 0, 0 |
+| shadow-round-small | 25, 111 | 1, 64 | 1, 64 |
+| shadow-round-corners | 33, 267 | 2, 204 | 2, 204 |
+| shadow-round-hole | 1, 160 | 97, 292 | 1, 160 |
+
+Every other row was unchanged, the square shadow rows included.
+
+**Formal check.**
+
+- **Wire.** No format change. A shadow item carries the box's radii in the item's corner radii
+  (flag bit 2), as a box with corners of different radii does (H112).
+- **Capture.** Blurred shadows are sent for boxes whose corners are square or circular, each a
+  single pixel length, and whose radii fit the box. Elliptical and percentage radii send none,
+  as before.
+- **Radii.** A rounded corner grows by the spread, clamped at 0, and a square one stays
+  square. A negative spread larger than half a side cuts the axes differently, and such a
+  shadow isn't drawn. Grown radii always fit the grown rect, because the box's radii fit the
+  box.
+- **Template.** Each slice is twice the edge plus the larger radius on its side, truncated, and
+  the template is one pixel more than its slices. The template's shadow rect is filled with
+  Core Graphics' rounded rect for equal radii and WebKit's Bézier corners otherwise. Then it is
+  blurred and colored as before. The tiling condition, pieces and center follow
+  `drawLayerPiecesAndFillCenter`, with the center truncated to whole pixels. The square rows
+  were unchanged by that.
+- **Hole.** Over the translucent background, the rounded hole matched only when clipped out
+  with antialiasing. Over opaque ones, where WebKit insets the clip by a layout unit, it matched
+  only when clipped out aliased, as the square hole is. The source doesn't say why the inset
+  case differs; the rule is measured.
+- **Not covered.** Elliptical and percentage radii, shadows mixed with unblurred ones, and
+  shadows under rotation or skew.
+
+**Change.**
+
+- The capture sends blurred shadows of boxes with circular corners, with the box's radii.
+- `WebWidgetShadows` grows the radii by the spread, sizes the template's slices by them, fills
+  the template and layer with the rounded path, and clips out the rounded box.
+- A renderer test checks the grown radii and the slices. The capture test checks a rounded box's
+  shadow and its radii, and none for an elliptical one.
+- The five rows enter the baselines.
+
+**Result.** Confirmed within 2 levels. The remainder is the template scaling of H114.
+
+**Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
+are the largest differences among the transformed rows. Elliptical radii and blurred shadows
+mixed with hard ones remain unsent.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
