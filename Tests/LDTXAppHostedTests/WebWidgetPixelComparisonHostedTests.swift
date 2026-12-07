@@ -30,6 +30,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
   nonisolated static let width = 640
   nonisolated static let rowHeight = 56
   nonisolated static let scale = 2
+  /// Rows drawn on one page: 32 rows of 112 target pixels stay under 4096.
+  nonisolated static let rowsPerPage = 32
 
   /// Rows that don't match WebKit yet: the largest channel difference and the pixels that differ.
   static let baseline: [String: (maximum: Int, pixels: Int)] = [
@@ -37,9 +39,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
-    // A few edge pixels of the pills, which move by a level in WebKit's own drawing as rows are
-    // added below them; both matched exactly on a shorter page (H54, H55).
-    "round-pill": (1, 3), "round-pill-translucent-frac": (1, 3),
+    // Group opacity, which is approximated item by item: the text, or the inner box, is
+    // composited over the background in its own layer instead of in one layer with it (H56).
+    "group-badge": (56, 3497), "group-overlap": (59, 3200),
   ]
 
   struct Row {
@@ -271,6 +273,28 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         text:
           "<img src='\(image)' style='display:block;width:60px;height:40px;margin-top:8px;"
           + "border-radius:8px;opacity:0.5'>"))
+    // Under an ancestor's opacity, which WebKit composites as one layer (H56).
+    rows.append(
+      Row(
+        name: "group-badge",
+        style: "opacity:0.6;background:rgb(20,40,120);padding:0 8px;line-height:40px;"
+          + "font: 700 20px system-ui;color:rgb(255,220,0)",
+        background: (255, 255, 255), text: "Badge 123"))
+    rows.append(
+      Row(
+        name: "group-nested", style: "opacity:0.5",
+        background: (255, 255, 255),
+        text:
+          "<div style='width:60px;height:40px;margin-top:8px;background:rgb(220,20,60);"
+          + "opacity:0.5'></div>"))
+    rows.append(
+      Row(
+        name: "group-overlap", style: "opacity:0.5",
+        background: (255, 255, 255),
+        text:
+          "<div style='position:relative;width:60px;height:40px;margin-top:8px;"
+          + "background:rgb(220,20,60)'><div style='position:absolute;left:20px;top:10px;"
+          + "width:60px;height:20px;background:rgb(0,0,255)'></div></div>"))
     return rows
   }
 
@@ -292,7 +316,53 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
   func testCanvasMatchesWebKit() async throws {
     guard ProcessInfo.processInfo.environment["LDTX_WEB_WIDGET_PIXEL_COMPARISON"] != nil
     else { throw XCTSkip("Set LDTX_WEB_WIDGET_PIXEL_COMPARISON to compare with WebKit.") }
-    let rows = Self.rows
+    // Core Graphics fills the same path with coverage a level apart at a few edge pixels once it
+    // lies more than about 8192 target pixels down a tall bitmap, so the rows are drawn on pages
+    // short enough to keep every row above that. Images go on pages of their own: with images
+    // under opacity on its page, WebKit drew a translucent pill a level apart at three pixels
+    // (H56).
+    let image = { (row: Row) in row.text.contains("<img") }
+    var pages: [[Row]] = []
+    for rows in [Self.rows.filter { !image($0) }, Self.rows.filter(image)] {
+      for start in stride(from: 0, to: rows.count, by: Self.rowsPerPage) {
+        pages.append(Array(rows[start..<min(start + Self.rowsPerPage, rows.count)]))
+      }
+    }
+    var comparison = Comparison(
+      rows: [], report: "row\tmaximum\tpixels\n", diffs: "row\tx\ty\twebkit\tldtx\n", rgb: [:])
+    for rows in pages {
+      let page = try await comparePage(rows)
+      comparison.rows += page.rows
+      comparison.report += page.report.drop(while: { $0 != "\n" }).dropFirst()
+      comparison.diffs += page.diffs.drop(while: { $0 != "\n" }).dropFirst()
+      comparison.rgb.merge(page.rgb) { first, _ in first }
+    }
+    func attach(_ data: Data, named name: String) {
+      let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
+      attachment.name = name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    attach(Data(comparison.report.utf8), named: "report.tsv")
+    attach(Data(comparison.diffs.utf8), named: "diffs.tsv")
+    for (name, (ours, theirs)) in comparison.rgb.sorted(by: { $0.key < $1.key }) {
+      attach(Data(theirs), named: "\(name).webkit.rgb")
+      attach(Data(ours), named: "\(name).ldtx.rgb")
+    }
+    for row in comparison.rows {
+      let allowed = Self.baseline[row.name] ?? (0, 0)
+      XCTAssertLessThanOrEqual(row.maximum, allowed.maximum, "\(row.name): largest difference")
+      XCTAssertLessThanOrEqual(row.pixels, allowed.pixels, "\(row.name): pixels that differ")
+      if row.maximum < allowed.maximum || row.pixels < allowed.pixels {
+        XCTFail(
+          "\(row.name) improved to (\(row.maximum), \(row.pixels)); tighten its baseline")
+      }
+    }
+    XCTAssertEqual(Set(Self.baseline.keys).subtracting(comparison.rows.map(\.name)), [])
+  }
+
+  /// Draws `rows` on one page in WebKit and in the renderer, and compares them.
+  func comparePage(_ rows: [Row]) async throws -> Comparison {
     let height = Self.rowHeight * rows.count
     var html = "<!doctype html><html><body style='margin:0'>"
     for (index, row) in rows.enumerated() {
@@ -335,30 +405,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     _ = try XCTUnwrap(
       try renderer.render(list, width: Self.width, height: height, scale: Float(Self.scale)))
     let canvas = try Self.readBack(try XCTUnwrap(renderer.canvas), device: device)
-
-    let comparison = Self.compare(webKit, canvas, rows: rows)
-    func attach(_ data: Data, named name: String) {
-      let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
-      attachment.name = name
-      attachment.lifetime = .keepAlways
-      add(attachment)
-    }
-    attach(Data(comparison.report.utf8), named: "report.tsv")
-    attach(Data(comparison.diffs.utf8), named: "diffs.tsv")
-    for (name, (ours, theirs)) in comparison.rgb.sorted(by: { $0.key < $1.key }) {
-      attach(Data(theirs), named: "\(name).webkit.rgb")
-      attach(Data(ours), named: "\(name).ldtx.rgb")
-    }
-    for row in comparison.rows {
-      let allowed = Self.baseline[row.name] ?? (0, 0)
-      XCTAssertLessThanOrEqual(row.maximum, allowed.maximum, "\(row.name): largest difference")
-      XCTAssertLessThanOrEqual(row.pixels, allowed.pixels, "\(row.name): pixels that differ")
-      if row.maximum < allowed.maximum || row.pixels < allowed.pixels {
-        XCTFail(
-          "\(row.name) improved to (\(row.maximum), \(row.pixels)); tighten its baseline")
-      }
-    }
-    XCTAssertEqual(Set(Self.baseline.keys).subtracting(comparison.rows.map(\.name)), [])
+    window.contentView = nil
+    return Self.compare(webKit, canvas, rows: rows)
   }
 
   struct Comparison {

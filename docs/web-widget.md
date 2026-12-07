@@ -273,7 +273,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 
 - Group opacity is approximated item by item: each box, image and text line under opacity is painted
   into a transparent layer of its own and composited at the opacity, as WebKit composites one
-  element's layer, but overlapping items under one ancestor's opacity are not grouped.
+  element's layer, but overlapping items under one ancestor's opacity are not grouped. Text over
+  its own background under opacity differs from WebKit by up to 56 levels where they overlap.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
