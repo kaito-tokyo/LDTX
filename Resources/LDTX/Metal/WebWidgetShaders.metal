@@ -283,6 +283,18 @@ fragment float4 webWidgetGlyphFragment(
     return webWidgetCompositeText(d, source, alpha, a) / 255;
 }
 
+// A color glyph raster of a line drawn from the color atlas: premultiplied color, blended over
+// the canvas as a line's color layer is.
+fragment float4 webWidgetColorGlyphFragment(
+    WebWidgetGlyphOutput input [[stage_in]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    texture2d<float> atlas [[texture(0)]]
+) {
+    float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
+    uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
+    return atlas.read(texel) * webWidgetCoverage(items[input.item], input.canvas);
+}
+
 // An image stretched over the item's box, masked by its rounded corners.
 fragment float4 webWidgetImageFragment(
     WebWidgetVertexOutput input [[stage_in]],

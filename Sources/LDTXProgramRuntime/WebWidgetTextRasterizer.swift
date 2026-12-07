@@ -33,6 +33,10 @@ final class WebWidgetTextRasterizer {
     /// The line as glyph rasters in `atlas`, drawn in order, instead of `coverage`.
     var glyphs: [GlyphQuad] = []
     var atlas: MTLTexture?
+    /// The line's color glyphs as rasters in `colorAtlas`, drawn before `glyphs` as the color
+    /// layer is drawn before the coverage (H39).
+    var colorGlyphs: [GlyphQuad] = []
+    var colorAtlas: MTLTexture?
   }
 
   /// A glyph raster drawn at `rect`, in the item's untransformed CSS pixels, from the atlas
@@ -154,6 +158,8 @@ final class WebWidgetTextRasterizer {
   struct PlannedGlyph {
     var font: CTFont
     var style: GlyphRasters.Style
+    /// A color glyph, placed from the color atlas.
+    var color = false
     var glyph: CGGlyph
     var position: CGPoint
     var clusterOffset: Float
@@ -180,6 +186,8 @@ final class WebWidgetTextRasterizer {
   /// Where glyph rasters of aligned lines are kept for the GPU; nil draws every line into its
   /// own texture.
   let atlas: GlyphAtlas?
+  /// Where color glyph rasters of aligned lines are kept; nil with `atlas`.
+  let colorAtlas: ColorGlyphAtlas?
 
   init(
     device: MTLDevice, byteLimit: Int = 64 << 20, cachesGlyphs: Bool = true,
@@ -189,6 +197,7 @@ final class WebWidgetTextRasterizer {
     self.byteLimit = byteLimit
     glyphRasters = cachesGlyphs ? GlyphRasters() : nil
     atlas = cachesGlyphs && usesAtlas ? GlyphAtlas(device: device) : nil
+    colorAtlas = cachesGlyphs && usesAtlas ? ColorGlyphAtlas(device: device) : nil
   }
 
   var cachedByteCount: Int { byteCount }
@@ -234,7 +243,8 @@ final class WebWidgetTextRasterizer {
     // A line whose atlas was replaced is drawn again into the current one.
     if key.aligned, let texture = atlas?.texture,
       let placed = layouts[key.phaseless]?.placed, placed.phaseX == key.phaseX,
-      placed.phaseY == key.phaseY, placed.line.atlas === texture
+      placed.phaseY == key.phaseY, placed.line.atlas === texture,
+      placed.line.colorGlyphs.isEmpty || placed.line.colorAtlas === colorAtlas?.texture
     {
       line = placed.line
     } else if let cached = lines[key]?.line,
@@ -254,6 +264,10 @@ final class WebWidgetTextRasterizer {
     for index in line.glyphs.indices {
       line.glyphs[index].rect.x += item.x
       line.glyphs[index].rect.y += item.y
+    }
+    for index in line.colorGlyphs.indices {
+      line.colorGlyphs[index].rect.x += item.x
+      line.colorGlyphs[index].rect.y += item.y
     }
     return line
   }
@@ -372,7 +386,8 @@ final class WebWidgetTextRasterizer {
     var hasColor = false
     for (index, cluster) in layout.clusters.enumerated() {
       for run in cluster.runs {
-        hasColor = hasColor || run.colorGlyphs
+        // Color glyphs go to the color atlas only as drawn once, unskewed (H39).
+        hasColor = hasColor || run.colorGlyphs && (run.skew != 0 || run.impressions.count != 1)
         for impression in run.impressions.indices {
           draws.append(Draw(cluster: index, run: run, impression: impression))
         }
@@ -388,8 +403,8 @@ final class WebWidgetTextRasterizer {
         for (glyph, position) in zip(run.glyphs, run.positions) {
           plan.append(
             PlannedGlyph(
-              font: run.font, style: style, glyph: glyph, position: position,
-              clusterOffset: layout.clusters[draw.cluster].offset,
+              font: run.font, style: style, color: run.colorGlyphs, glyph: glyph,
+              position: position, clusterOffset: layout.clusters[draw.cluster].offset,
               offset: run.impressions[draw.impression], skew: run.skew))
         }
       }
@@ -416,7 +431,6 @@ final class WebWidgetTextRasterizer {
       let attributes = CTRunGetAttributes(run) as NSDictionary
       guard let value = attributes[kCTFontAttributeName as String] else { continue }
       let font = value as! CTFont
-      if CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) { return [] }
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
       var glyphs = [CGGlyph](repeating: 0, count: count)
@@ -449,6 +463,9 @@ final class WebWidgetTextRasterizer {
       let impressions =
         whole.synthesis.bold(group.font)
         ? syntheticBoldImpressions.map { $0 * CTFontGetSize(group.font) / 36 } : [0]
+      let color = CTFontGetSymbolicTraits(group.font).contains(.traitColorGlyphs)
+      // Color glyphs go to the color atlas only as drawn once, unskewed (H39).
+      if color, skew != 0 || impressions.count != 1 { return [] }
       let style = rasters.style(
         font: group.font, transform: transform,
         textMatrix: CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: 0), fill: fill)
@@ -456,7 +473,7 @@ final class WebWidgetTextRasterizer {
         for (glyph, position, owner) in group.glyphs {
           plan.append(
             PlannedGlyph(
-              font: group.font, style: style, glyph: glyph, position: position,
+              font: group.font, style: style, color: color, glyph: glyph, position: position,
               clusterOffset: whole.offsets[owner], offset: impression, skew: skew))
         }
       }
@@ -469,11 +486,12 @@ final class WebWidgetTextRasterizer {
   /// `scale` raster pixels per CSS pixel, whose rectangle is `origin`. Each glyph is drawn as
   /// `Layers` would draw it at that phase. Nil when a glyph's raster has no room in the atlas.
   private func place(
-    _ plan: [PlannedGlyph], in atlas: GlyphAtlas, rasters: GlyphRasters,
-    transform: CGAffineTransform, fill: CGColor, shift: Float, baseline: CGFloat, height: Int,
-    scale: Float, origin: SIMD4<Float>
-  ) -> [GlyphQuad]? {
+    _ plan: [PlannedGlyph], in atlas: GlyphAtlas, colorAtlas: ColorGlyphAtlas,
+    rasters: GlyphRasters, transform: CGAffineTransform, fill: CGColor, shift: Float,
+    baseline: CGFloat, height: Int, scale: Float, origin: SIMD4<Float>
+  ) -> (glyphs: [GlyphQuad], colorGlyphs: [GlyphQuad])? {
     var quads: [GlyphQuad] = []
+    var colorQuads: [GlyphQuad] = []
     quads.reserveCapacity(plan.count)
     for planned in plan {
       // The same arithmetic as `draw(_:in:at:)` and `Layers.coverage()`, so each glyph lands in
@@ -481,9 +499,32 @@ final class WebWidgetTextRasterizer {
       let x = CGFloat(planned.clusterOffset + shift)
       let position = CGPoint(x: planned.position.x + x + planned.offset, y: planned.position.y)
       let matrix = CGAffineTransform(a: 1, b: 0, c: planned.skew, d: 1, tx: 0, ty: baseline)
-      let key = GlyphRasters.Key(
-        style: planned.style, glyph: planned.glyph,
-        origin: position.applying(matrix).applying(transform))
+      let device = position.applying(matrix).applying(transform)
+      if planned.color {
+        // Drawn where Core Graphics would snap it (H38), or the line is drawn as a whole.
+        guard
+          let slot = colorAtlas.slot(
+            style: planned.style.id, glyph: planned.glyph,
+            make: {
+              ColorGlyphAtlas.rasterize(
+                planned.font, glyph: planned.glyph, transform: transform, fill: fill)
+            })
+        else { return nil }
+        // A baseline on a whole device pixel; elsewhere the glyph would be resampled.
+        let row = device.y.rounded()
+        guard abs(device.y - row) < 1e-3 else { return nil }
+        let x0 = slot.x + ColorGlyphAtlas.shift(device.x, jump: slot.jumpX)
+        let y0 = slot.y + Int(row)
+        let top = height - (y0 + Int(slot.texels.w))
+        colorQuads.append(
+          GlyphQuad(
+            rect: SIMD4(
+              origin.x + Float(x0) / scale, origin.y + Float(top) / scale, slot.texels.z / scale,
+              slot.texels.w / scale),
+            texels: slot.texels))
+        continue
+      }
+      let key = GlyphRasters.Key(style: planned.style, glyph: planned.glyph, origin: device)
       let slot: GlyphAtlas.Slot
       if let cached = atlas.cachedSlot(for: key) {
         slot = cached
@@ -509,7 +550,7 @@ final class WebWidgetTextRasterizer {
             slot.texels.w / scale),
           texels: slot.texels))
     }
-    return quads
+    return (quads, colorQuads)
   }
 
   /// Each cluster's offset from the line's left edge in CSS pixels. WebKit reports a cluster's
@@ -691,24 +732,33 @@ final class WebWidgetTextRasterizer {
     let shift = (padding + phaseX) / scale
     // If the atlas is replaced while the line is placed, its first glyphs are in the old
     // texture, so the line is placed again into the new one.
-    var placed: [GlyphQuad]?
-    if key.aligned, let atlas, let glyphRasters {
+    var placed: (glyphs: [GlyphQuad], colorGlyphs: [GlyphQuad])?
+    if key.aligned, let atlas, let colorAtlas, let glyphRasters {
       let plan = plan(layout, transform: transform, fill: opaque)
       for _ in 0..<2 where !plan.isEmpty {
         let texture = atlas.texture
+        let colorTexture = colorAtlas.texture
         placed = place(
-          plan, in: atlas, rasters: glyphRasters, transform: transform, fill: opaque,
-          shift: shift, baseline: baseline, height: height, scale: scale, origin: rect)
-        if texture == nil || atlas.texture === texture { break }
+          plan, in: atlas, colorAtlas: colorAtlas, rasters: glyphRasters, transform: transform,
+          fill: opaque, shift: shift, baseline: baseline, height: height, scale: scale,
+          origin: rect)
+        if (texture == nil || atlas.texture === texture)
+          && (colorTexture == nil || colorAtlas.texture === colorTexture)
+        {
+          break
+        }
         placed = nil
       }
     }
-    if let atlas, let glyphs = placed {
+    if let atlas, let placed {
       var line = Line(rect: rect, byteCount: 0)
-      line.glyphs = glyphs
+      line.glyphs = placed.glyphs
       line.atlas = atlas.texture
-      line.byteCount = glyphs.count * MemoryLayout<GlyphQuad>.stride
-      guard !glyphs.isEmpty else { return nil }
+      line.colorGlyphs = placed.colorGlyphs
+      line.colorAtlas = colorAtlas?.texture
+      line.byteCount =
+        (placed.glyphs.count + placed.colorGlyphs.count) * MemoryLayout<GlyphQuad>.stride
+      guard !placed.glyphs.isEmpty || !placed.colorGlyphs.isEmpty else { return nil }
       layout.placed = (key.phaseX, key.phaseY, line)
       return line
     }
@@ -1603,6 +1653,186 @@ final class GlyphRasters {
 /// One R8 texture holding glyph rasters for the GPU, packed in shelves. When it is full, a new
 /// texture replaces it and lines drawn from the old one are drawn again; the old texture lives
 /// on while anything still draws from it. Confined to the renderer queue.
+/// Color glyph rasters for lines drawn from the atlas, in an RGBA texture of premultiplied
+/// color. Core Graphics draws a color bitmap glyph at any fractional horizontal position as one
+/// bitmap shifted by whole device pixels (docs/web-widget-display-list.md, H38 and H39), so a
+/// glyph is drawn once at a whole-pixel origin and keeps the fraction of a pixel past which
+/// Core Graphics moves it one pixel further. Vertically it is resampled, but a line's baseline
+/// falls on a whole device pixel. A glyph whose bitmap changes with its horizontal position,
+/// such as an outline color glyph, gets no slot, and its line is drawn whole.
+final class ColorGlyphAtlas {
+  static let size = 1_024
+  private let device: MTLDevice
+  private(set) var texture: MTLTexture?
+
+  struct Slot {
+    var texels: SIMD4<Float>
+    /// The raster's bottom-left pixel relative to the glyph's whole-pixel origin.
+    var x: Int
+    var y: Int
+    /// The fraction of a device pixel at and past which the glyph lands one pixel to the right.
+    var jumpX: CGFloat
+  }
+
+  /// A glyph drawn at a whole-pixel origin, and where it jumps; nil when it is not snapped.
+  struct Raster {
+    var x: Int
+    var y: Int
+    var width: Int
+    var height: Int
+    /// Premultiplied RGBA, top row first.
+    var bytes: [UInt8]
+    var jumpX: CGFloat
+  }
+
+  private struct Key: Hashable {
+    var style: Int
+    var glyph: CGGlyph
+  }
+
+  private var slots: [Key: Slot?] = [:]
+  private var x = 0
+  private var y = 0
+  private var shelfHeight = 0
+
+  init(device: MTLDevice) {
+    self.device = device
+  }
+
+  /// The whole-pixel shift of a glyph whose origin falls at device coordinate `value`.
+  static func shift(_ value: CGFloat, jump: CGFloat) -> Int {
+    let whole = value.rounded(.down)
+    return Int(whole) + (value - whole >= jump ? 1 : 0)
+  }
+
+  /// The slot of the glyph `glyph` in style `style`, drawn by `make` the first time; nil for a
+  /// glyph that is not snapped or does not fit.
+  func slot(style: Int, glyph: CGGlyph, make: () -> Raster?) -> Slot? {
+    let key = Key(style: style, glyph: glyph)
+    if let slot = slots[key] { return slot }
+    guard let raster = make(), raster.width <= Self.size, raster.height <= Self.size else {
+      slots[key] = .some(nil)
+      return nil
+    }
+    if x + raster.width > Self.size {
+      x = 0
+      y += shelfHeight
+      shelfHeight = 0
+    }
+    if texture == nil || y + raster.height > Self.size {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .rgba8Unorm, width: Self.size, height: Self.size, mipmapped: false)
+      descriptor.usage = .shaderRead
+      descriptor.storageMode = .shared
+      guard let fresh = device.makeTexture(descriptor: descriptor) else { return nil }
+      texture = fresh
+      slots.removeAll()
+      x = 0
+      y = 0
+      shelfHeight = 0
+    }
+    guard let texture else { return nil }
+    if raster.width > 0, raster.height > 0 {
+      raster.bytes.withUnsafeBytes {
+        texture.replace(
+          region: MTLRegionMake2D(x, y, raster.width, raster.height), mipmapLevel: 0,
+          withBytes: $0.baseAddress!, bytesPerRow: raster.width * 4)
+      }
+    }
+    let slot = Slot(
+      texels: SIMD4(Float(x), Float(y), Float(raster.width), Float(raster.height)),
+      x: raster.x, y: raster.y, jumpX: raster.jumpX)
+    slots[key] = slot
+    x += raster.width
+    shelfHeight = max(shelfHeight, raster.height)
+    return slot
+  }
+
+  /// `glyph` drawn as the color layer draws it under `transform`, at a whole-pixel origin, with
+  /// the fraction past which it jumps right found by bisection; nil if a fractional horizontal
+  /// origin changes its bitmap beyond a whole-pixel shift.
+  static func rasterize(
+    _ font: CTFont, glyph: CGGlyph, transform: CGAffineTransform, fill: CGColor
+  ) -> Raster? {
+    var bounds = CGRect.zero
+    var glyph = glyph
+    CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, &bounds, 1)
+    let device = bounds.applying(transform)
+    let padding = 4
+    let width = Int(device.width.rounded(.up)) + 2 * padding + 2
+    let height = Int(device.height.rounded(.up)) + 2 * padding + 2
+    guard width > 0, height > 0, width <= 4_096, height <= 4_096 else { return nil }
+    // The device origin inside the bitmap, a whole pixel left of and below the glyph's bounds.
+    let originX = padding - Int(device.minX.rounded(.down))
+    let originY = padding - Int(device.minY.rounded(.down))
+    let inverse = transform.inverted()
+    // The glyph's bitmap and its bottom-left pixel relative to the origin, drawn at a
+    // fractional offset from it.
+    func draw(_ fx: CGFloat, _ fy: CGFloat) -> (x: Int, y: Int, w: Int, h: Int, bytes: [UInt8])? {
+      guard
+        let context = CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue)
+      else { return nil }
+      context.setShouldAntialias(true)
+      context.setShouldSubpixelPositionFonts(true)
+      context.setAllowsFontSubpixelPositioning(true)
+      context.concatenate(transform)
+      context.setFillColor(fill)
+      // As the color layer draws: the baseline in the text matrix, the rest in the position.
+      let target = CGPoint(x: CGFloat(originX) + fx, y: CGFloat(originY) + fy).applying(inverse)
+      context.textMatrix = CGAffineTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: target.y)
+      var position = CGPoint(x: target.x, y: 0)
+      CTFontDrawGlyphs(font, &glyph, &position, 1, context)
+      guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+      var minX = width
+      var maxX = -1
+      var minRow = height
+      var maxRow = -1
+      for row in 0..<height {
+        for column in 0..<width where data[(row * width + column) * 4 + 3] > 0 {
+          minX = min(minX, column)
+          maxX = max(maxX, column)
+          minRow = min(minRow, row)
+          maxRow = max(maxRow, row)
+        }
+      }
+      guard maxX >= 0 else { return (0, 0, 0, 0, []) }
+      var bytes: [UInt8] = []
+      bytes.reserveCapacity((maxX - minX + 1) * (maxRow - minRow + 1) * 4)
+      for row in minRow...maxRow {
+        let start = (row * width + minX) * 4
+        bytes += UnsafeBufferPointer(start: data + start, count: (maxX - minX + 1) * 4)
+      }
+      // Rows are top first; y counts from the bottom.
+      return (
+        minX - originX, height - 1 - maxRow - originY, maxX - minX + 1, maxRow - minRow + 1, bytes
+      )
+    }
+    guard let reference = draw(0, 0) else { return nil }
+    // The fraction at and past which the glyph lands one pixel to the right, if every position
+    // in between gives the reference bitmap shifted by 0 or 1 pixel.
+    var low: CGFloat = 0
+    var high: CGFloat = 1
+    for _ in 0..<16 {
+      let middle = (low + high) / 2
+      guard let drawn = draw(middle, 0), drawn.bytes == reference.bytes,
+        drawn.w == reference.w, drawn.h == reference.h, drawn.y == reference.y
+      else { return nil }
+      switch drawn.x - reference.x {
+      case 0: low = middle
+      case 1: high = middle
+      default: return nil
+      }
+    }
+    return Raster(
+      x: reference.x, y: reference.y, width: reference.w, height: reference.h,
+      bytes: reference.bytes, jumpX: high)
+  }
+}
+
 final class GlyphAtlas {
   static let size = 2_048
   private let device: MTLDevice

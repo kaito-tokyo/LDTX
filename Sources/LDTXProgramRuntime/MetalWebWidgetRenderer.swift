@@ -64,6 +64,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let texturePipeline: MTLRenderPipelineState
   private let textPipeline: MTLRenderPipelineState
   private let glyphPipeline: MTLRenderPipelineState
+  private let colorGlyphPipeline: MTLRenderPipelineState
   private let imagePipeline: MTLRenderPipelineState
   private let splitPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
@@ -163,6 +164,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
     imagePipeline = try canvasPipeline(
       vertex: "webWidgetBoxVertex", fragment: "webWidgetImageFragment")
+    colorGlyphPipeline = try canvasPipeline(
+      vertex: "webWidgetGlyphVertex", fragment: "webWidgetColorGlyphFragment")
     // Text reads the canvas pixel under it and blends in the shader, so blending is off.
     let text = MTLRenderPipelineDescriptor()
     text.vertexFunction = try function("webWidgetQuadVertex")
@@ -410,7 +413,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     // The glyphs' bounds in the item's own pixels, transformed once.
     var low = SIMD2(line.rect.x, line.rect.y)
     var high = low + SIMD2(line.rect.z, line.rect.w)
-    for glyph in line.glyphs {
+    for glyph in line.glyphs + line.colorGlyphs {
       let origin = SIMD2(glyph.rect.x, glyph.rect.y)
       low = pointwiseMin(low, origin)
       high = pointwiseMax(high, origin + SIMD2(glyph.rect.z, glyph.rect.w))
@@ -511,28 +514,33 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         flushBoxes(upTo: index)
         guard let line = text.line(for: item, in: list, targetScale: scale) else { continue }
         if included == nil { extents[index] = Self.lineExtent(of: line, item: item, scale: scale) }
-        if let atlas = line.atlas, !line.glyphs.isEmpty {
-          let glyphs = line.glyphs.map {
-            Glyph(rect: $0.rect, texels: $0.texels, item: UInt32(index))
-          }
-          let length = glyphs.count * MemoryLayout<Glyph>.stride
-          if length <= 4_096 {
-            glyphs.withUnsafeBytes {
-              encoder.setVertexBytes($0.baseAddress!, length: length, index: 2)
+        if line.atlas != nil, !line.glyphs.isEmpty || !line.colorGlyphs.isEmpty {
+          // Color glyphs first, as a line's color layer is drawn before its coverage.
+          for (quads, atlas, pipeline) in [
+            (line.colorGlyphs, line.colorAtlas, colorGlyphPipeline),
+            (line.glyphs, line.atlas, glyphPipeline),
+          ] {
+            guard let atlas, !quads.isEmpty else { continue }
+            let glyphs = quads.map { Glyph(rect: $0.rect, texels: $0.texels, item: UInt32(index)) }
+            let length = glyphs.count * MemoryLayout<Glyph>.stride
+            if length <= 4_096 {
+              glyphs.withUnsafeBytes {
+                encoder.setVertexBytes($0.baseAddress!, length: length, index: 2)
+              }
+            } else {
+              guard
+                let buffer = glyphs.withUnsafeBytes({
+                  device.makeBuffer(
+                    bytes: $0.baseAddress!, length: length, options: .storageModeShared)
+                })
+              else { throw MetalWebWidgetRendererError.bufferCreationFailed }
+              encoder.setVertexBuffer(buffer, offset: 0, index: 2)
             }
-          } else {
-            guard
-              let buffer = glyphs.withUnsafeBytes({
-                device.makeBuffer(
-                  bytes: $0.baseAddress!, length: length, options: .storageModeShared)
-              })
-            else { throw MetalWebWidgetRendererError.bufferCreationFailed }
-            encoder.setVertexBuffer(buffer, offset: 0, index: 2)
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentTexture(atlas, index: 0)
+            encoder.drawPrimitives(
+              type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: glyphs.count)
           }
-          encoder.setRenderPipelineState(glyphPipeline)
-          encoder.setFragmentTexture(atlas, index: 0)
-          encoder.drawPrimitives(
-            type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: glyphs.count)
           continue
         }
         var quad = Quad(rect: line.rect, item: UInt32(index))

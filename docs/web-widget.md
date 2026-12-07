@@ -185,11 +185,15 @@ and script errors private.
   assembled from those rasters, so a line drawn again at another phase, as moving text is,
   draws no glyph anew. A line's clusters, with their glyph runs, and the order and styles its
   glyphs are placed in the atlas with, are laid out once for all of its phases.
-- A line drawn pixel for pixel without color glyphs is not drawn into a texture: its glyph
-  rasters are kept in one R8 atlas, and the line is one instanced draw of its glyphs in the order
-  the coverage slices keep, each composited as one slice. Its glyphs land on whole target
-  pixels at any phase, and glyphs past the line's box are drawn rather than clipped to its
-  texture. Such a line is kept with its layout at the last phase it was placed at, not in the
+- A line drawn pixel for pixel is not drawn into a texture: its glyph rasters are kept in one
+  R8 atlas, and the line is one instanced draw of its glyphs in the order the coverage slices
+  keep, each composited as one slice. Its glyphs land on whole target pixels at any phase, and
+  glyphs past the line's box are drawn rather than clipped to its texture. Color glyphs, which
+  Core Graphics moves by whole pixels horizontally but resamples vertically, are kept once per
+  glyph in an RGBA atlas with the fraction of a pixel at which each one jumps right, and drawn
+  before the line's outline glyphs. A line with a color glyph is drawn this way only when its
+  baseline falls on a whole device pixel; otherwise it keeps its texture
+  (docs/web-widget-display-list.md, H39). Such a line is kept with its layout at the last phase it was placed at, not in the
   line cache, so a moving line does not fill the cache with phases.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
