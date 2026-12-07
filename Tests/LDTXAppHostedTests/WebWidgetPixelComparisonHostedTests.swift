@@ -129,6 +129,21 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           style: "font: 400 18px system-ui;color:rgb(0,0,0);text-transform:\(transform)",
           background: (255, 255, 255), text: sample))
     }
+    // Word-spaced text, whose spaces LDTX widens (H32).
+    for (name, style, sample) in [
+      ("words6-sys18", "400 18px system-ui;word-spacing:6px", "Illuminate 123 office AVA 文字"),
+      ("words13-helv16", "400 16px Helvetica;word-spacing:1.3px", "Wave fluffy\u{a0}fi ffl 123"),
+      ("wordsneg-times24", "400 24px Times;word-spacing:-2px", "Illuminate 123 AVA To"),
+      (
+        "wordsboth-sys18", "400 18px system-ui;word-spacing:0.5em;letter-spacing:1px",
+        "a b  c office"
+      ),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
+          text: sample))
+    }
     // Letter-spaced text, laid out with CoreText's kern (docs/web-widget-display-list.md, H29).
     for (name, style, sample) in [
       ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),

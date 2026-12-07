@@ -303,11 +303,12 @@ const borderBoxSize = cs => {
 // Text is read a line at a time where LDTX lays out each line as WebKit does, so the capture
 // sends where lines are and leaves glyph positions to CoreText (see
 // docs/web-widget-display-list.md, H6). That holds for left-to-right text with collapsed white
-// space and without spacing, justification or font features that CoreText is not given.
+// space and without justification or font features that CoreText is not given. Letter spacing
+// in pixels is given to CoreText as kern (H29), and word spacing is added to spaces (H32).
 // 0: never; 1: any text; 2: text without CJK, where text-autospace adds space between CJK and
 // other scripts. WebKit's initial value is no-autospace, and it trims no CJK punctuation (H6b).
 const typesetStyle = cs =>
-  !((cs.letterSpacing === 'normal' || cs.letterSpacing.endsWith('px')) && cs.wordSpacing === '0px'
+  !((cs.letterSpacing === 'normal' || cs.letterSpacing.endsWith('px')) && cs.wordSpacing.endsWith('px')
   && !cs.textAlign.startsWith('justify') && cs.textAlignLast !== 'justify'
   && cs.fontFeatureSettings === 'normal' && cs.fontVariationSettings === 'normal'
   && cs.fontVariantLigatures === 'normal' && cs.fontVariantNumeric === 'normal'
@@ -600,7 +601,8 @@ const extract = () => {
           source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
-        italic: cs.fontStyle !== 'normal', letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing) };
+        italic: cs.fontStyle !== 'normal', letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing),
+        wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
       let typesettable, style, mapping;
@@ -753,7 +755,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 3, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 4, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -772,7 +774,7 @@ const encode = list => {
   };
   let glyphCount = 0, capacity = 24 + list.frames.length * 45;
   for (const it of list.items) {
-    capacity += 76;
+    capacity += 80;
     if (it.glyphs) { glyphCount += it.glyphs.length; capacity += it.glyphs.length * 5; }
   }
   const buffer = new ArrayBuffer(capacity + (capacity & 1)), view = new DataView(buffer);
@@ -792,7 +794,7 @@ const encode = list => {
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0);
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
       u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;

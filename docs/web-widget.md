@@ -58,8 +58,8 @@ starts at is found by binary search over single-cluster rects. Such a line is ma
 carries no glyph positions: LDTX lays it out with CoreText, drawing each cluster on its own
 except one that a ligature joins to the cluster before, which is drawn with it. Letter-spacing in pixels travels
 with the line and is given to CoreText as kern, with only essential ligatures, as WebKit forms
-no others in spaced text. Text that WebKit spaces in ways CoreText is not told about
-(word-spacing, justification, font features and variants, full-width and full-size-kana
+no others in spaced text; word-spacing travels with it too and widens its spaces. Text that
+WebKit spaces in ways CoreText is not told about (justification, font features and variants, full-width and full-size-kana
 transforms, preserved white space, right-to-left text, vertical writing modes, and CJK where `text-autospace` is set) is
 still read a cluster at a time with each cluster's position. Under `text-transform`, the capture
 sends the text with the case WebKit draws, including where capitalize continues a word from

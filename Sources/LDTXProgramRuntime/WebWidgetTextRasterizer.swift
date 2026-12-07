@@ -58,6 +58,8 @@ final class WebWidgetTextRasterizer {
     var italic: Bool
     /// CSS letter-spacing, which a typeset line is laid out with.
     var letterSpacingBits: UInt32
+    /// CSS word-spacing, which a typeset line adds to its spaces.
+    var wordSpacingBits: UInt32
     /// The text color: Core Graphics' font smoothing thickens glyphs by their color.
     var color: String
     /// The raster scale as a power of two exponent.
@@ -211,7 +213,7 @@ final class WebWidgetTextRasterizer {
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
       italic: item.italic != 0, letterSpacingBits: item.letterSpacing.bitPattern,
-      color: colorString, scaleExponent: exponent,
+      wordSpacingBits: item.wordSpacing.bitPattern, color: colorString, scaleExponent: exponent,
       offsets: item.typeset != 0
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
@@ -287,6 +289,7 @@ final class WebWidgetTextRasterizer {
     let units = Array(key.text.utf16)
     let (offsets, ligated) = Self.clusterLayout(
       text: key.text, attributes: attributes, letterSpacing: letterSpacing,
+      wordSpacing: CGFloat(Float(bitPattern: key.wordSpacingBits)),
       lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
     // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
@@ -421,16 +424,17 @@ final class WebWidgetTextRasterizer {
   /// every cluster is drawn at CoreText's offset. WebKit gives a space the font's own space
   /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
   /// applies between a space and the next glyph, so the line here is laid out the same way.
+  /// WebKit adds `wordSpacing` to every space and no-break space (H32).
   /// WebKit adds `letterSpacing` after every cluster, spaces included; CoreText's kern places
   /// clusters in the same pixels when it is kept on spaces (docs/web-widget-display-list.md,
   /// H29).
   static func clusterOffsets(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
-    lengths: [Int], captured: [Float]?, synthesis: Synthesis
+    wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
   ) -> [Float] {
     clusterLayout(
-      text: text, attributes: attributes, letterSpacing: letterSpacing, lengths: lengths,
-      captured: captured, synthesis: synthesis
+      text: text, attributes: attributes, letterSpacing: letterSpacing, wordSpacing: wordSpacing,
+      lengths: lengths, captured: captured, synthesis: synthesis
     ).offsets
   }
 
@@ -439,7 +443,7 @@ final class WebWidgetTextRasterizer {
   /// (docs/web-widget-display-list.md, H30).
   static func clusterLayout(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
-    lengths: [Int], captured: [Float]?, synthesis: Synthesis
+    wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
   ) -> (offsets: [Float], ligated: [Bool]) {
     var attributes = attributes
     if letterSpacing != 0 {
@@ -475,6 +479,8 @@ final class WebWidgetTextRasterizer {
           var nominal = CGSize.zero
           CTFontGetAdvancesForGlyphs(font as! CTFont, .horizontal, &glyphs[index], &nominal, 1)
           extra += nominal.width + letterSpacing - advances[index].width
+          // WebKit's word separators among them: space and no-break space.
+          if unit == 0x20 || unit == 0xA0 { extra += wordSpacing }
         }
       }
     }
