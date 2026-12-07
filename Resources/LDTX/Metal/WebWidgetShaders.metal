@@ -455,7 +455,43 @@ fragment float4 webWidgetBoxFragment(
                                                    input.shiftRadius.xy);
         rotated = true;
     }
-    float ring = max(outerCoverage - innerCoverage, 0.0);
+    // A bordered rounded one there covers its background, its ring and, translucent, the box its
+    // layer is clipped to by their areas, its arcs flattened (H66). Under an opaque border, the
+    // background is shrunk by a target pixel, as without a rotation (H50).
+    bool rotatedRoundedBorder = radius > 0 && borderWidth > 0 && input.rotated != 0;
+    bool translucentBorder = colors[input.item].border.a < 1;
+    float ringCoverage = -1;
+    float layerBackground = 0;
+    if (rotatedRoundedBorder) {
+        float width = borderWidth * input.rotated;
+        float4 box = input.localBox;
+        float2 radii = input.shiftRadius.zw;
+        float2 shift = input.shiftRadius.xy;
+        float2 innerHalf = halfSize - borderWidth;
+        float4 innerBox = box + float4(1, 1, -1, -1) * width;
+        float o = outer / aa;
+        float i = all(innerHalf > 0)
+            ? webWidgetRoundedRect(p, innerHalf, max(radius - borderWidth, 0.0)) / aa
+            : 2;
+        // Only pixels near an edge, by the distance field, are clipped.
+        float outerArea = o < -1.5 ? 1 : (o > 1.5 ? 0
+            : webWidgetRoundedQuadArea(input.position.xy, box, radii, linear, shift));
+        float innerArea = i < -1.5 ? 1 : (i > 1.5 ? 0
+            : webWidgetRoundedQuadArea(input.position.xy, innerBox, max(radii - width, 0.0),
+                                       linear, shift));
+        ringCoverage = min(floor(max(outerArea - innerArea, 0.0) * 256), 255.0) / 255;
+        if (translucentBorder) {
+            outerCoverage = min(floor(outerArea * 256), 255.0) / 255;
+            layerBackground = webWidgetLocalRectCoverage(input.position.xy, box, linear, shift);
+        } else {
+            float shrunk = o < -2.5 ? 1 : (o > 0.5 ? 0
+                : webWidgetRoundedQuadArea(input.position.xy, box + float4(1, 1, -1, -1), radii,
+                                           linear, shift));
+            outerCoverage = min(floor(shrunk * 256), 255.0) / 255;
+        }
+        rotated = true;
+    }
+    float ring = ringCoverage >= 0 ? ringCoverage : max(outerCoverage - innerCoverage, 0.0);
     // A rounded box without a transform has the coverage Core Graphics fills its snapped path
     // and border ring with, its background shrunk under an opaque border, as in WebKit (H49,
     // H50).
@@ -484,12 +520,13 @@ fragment float4 webWidgetBoxFragment(
     if (masked || aligned || rotated || coverage < 1) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
-        if (masked && mask.inset.y != 0) {
+        if ((masked && mask.inset.y != 0) || (rotatedRoundedBorder && translucentBorder)) {
             // A translucent border: the background, unclipped, and the border ring are painted
             // into a layer, which is composited through the box's path, as WebKit paints it (H53).
             // Between pixels, the background rectangle covers its edge pixels as Core Graphics
             // covers it (H59).
-            float background = input.snapped.x <= input.snapped.z
+            float background = rotatedRoundedBorder ? layerBackground
+                : input.snapped.x <= input.snapped.z
                 ? (outerCoverage > 0 ? 1 : 0)
                 : webWidgetArea(input.position.xy, input.aligned);
             float4 layer = webWidgetCompositeFill(float4(0), color.fill, rint(background * 255));
