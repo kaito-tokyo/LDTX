@@ -549,28 +549,33 @@ const clipRecord = r => {
 };
 
 // Lines that overflow `limit` cut, as WebKit cuts them under text-overflow: ellipsis, to the
-// clusters that end before the ellipsis would, followed by it (H97).
+// clusters that end before the ellipsis would, followed by it in the font of `block`, the style
+// of the block that truncates them (H97, H104).
 let ellipsisContext, ascentContext;
-const ellipsized = (lines, cs, limit) => lines.map(line => {
+const ellipsized = (lines, cs, block, limit, start) => lines.map(line => {
   if (line.x + line.w <= limit + 0.01 || !line.glyphs.length) return line;
   ellipsisContext ??= new OffscreenCanvas(1, 1).getContext('2d');
-  ellipsisContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  ellipsisContext.font = `${block.fontStyle} ${block.fontWeight} ${block.fontSize} ${block.fontFamily}`;
   const width = ellipsisContext.measureText('\u2026').width;
+  ellipsisContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   // A typeset line's glyphs all sit at its start, so their ends are measured as prefixes.
   const measured = line.glyphs.length > 1 && line.glyphs.every(g => g.x === line.x);
   if (measured && (px(cs.letterSpacing) || px(cs.wordSpacing))) return line;
+  // A typeset line starts at its first cluster's rect, which WebKit snaps; an inline box's first
+  // text starts where the box does.
+  const origin = measured && start !== undefined ? Math.max(line.x, start) : line.x;
   const glyphs = [];
-  let right = line.x, prefix = '';
+  let right = origin, prefix = '';
   for (let i = 0; i < line.glyphs.length; i++) {
     prefix += line.glyphs[i].c;
-    const end = measured ? line.x + ellipsisContext.measureText(prefix).width
+    const end = measured ? origin + ellipsisContext.measureText(prefix).width
       : i + 1 < line.glyphs.length ? line.glyphs[i + 1].x : line.x + line.w;
     if (end > limit - width) break;
     glyphs.push(line.glyphs[i]);
     right = end;
   }
-  glyphs.push({ c: '\u2026', x: measured ? line.x : right });
-  return { ...line, w: right + width - line.x, glyphs };
+  // The ellipsis is drawn on its own, in the block's font and color.
+  return { ...line, w: right - line.x, glyphs, ellipsis: { x: right, w: width } };
 });
 
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
@@ -913,6 +918,8 @@ const extract = () => {
   // record, its own transform placed at its position (null without one), its geometry, its own
   // opacity, and the indices of its items, which paintOrder places.
   const items = [], frames = [], state = new Map(), records = [];
+  // The text items of each block that truncates its line with an ellipsis (H104).
+  const truncated = new Map();
   let depth = false;
   try {
     for (const [el, b] of before) {
@@ -1158,8 +1165,17 @@ const extract = () => {
         if (!record.text.has(after)) record.text.set(after, []);
         const list = record.text.get(after);
         let lines = textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping);
-        if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && cs.direction !== 'rtl') {
-          lines = ellipsized(lines, cs, x + w - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight)));
+        // The block that truncates the text: the element, or the one its inline ancestors lie in.
+        let block = el, bs = cs;
+        while (bs.display === 'inline' && block.parentElement) bs = getComputedStyle(block = block.parentElement);
+        let ellipses = null;
+        if (bs.textOverflow === 'ellipsis' && bs.overflowX !== 'visible' && bs.direction !== 'rtl'
+          && cs.direction !== 'rtl' && (block === el || aligned)) {
+          const right = block === el ? x + w : (q => q.x + q.w)(invertRect(g, block.getBoundingClientRect()));
+          lines = ellipsized(lines, cs, bs, right - px(bs.borderRightWidth) - truncate64(px(bs.paddingRight)),
+            block !== el && n === el.firstChild ? x : undefined);
+          if (!truncated.has(block)) truncated.set(block, []);
+          ellipses = truncated.get(block);
         }
         const drawn = decorations.filter(d => !d.skip
           || !(d.line === 'underline' ? descending : ascending).test(n.data));
@@ -1197,14 +1213,22 @@ const extract = () => {
         };
         for (const line of lines) {
           // Each line's shadows without blur, the last listed first, as copies under it (H86).
+          const start = list.length;
           for (const [color, dx, dy] of shadows) {
             list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset });
           }
           // Underlines and overlines under the text and line-throughs over it, from the box top
           // with the thickness rounded up to a device pixel, as WebKit paints them (H98, H100).
           for (const d of drawn) if (d.line !== 'line-through') list.push(...boxes(line, d));
-          list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
+          if (line.glyphs.length) list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
           for (const d of drawn) if (d.line === 'line-through') list.push(...boxes(line, d));
+          if (line.ellipsis) {
+            const { x: ex, w: ew } = line.ellipsis;
+            list.push({ ...base, kind: 2, x: ex, y: line.y, w: ew, h: line.h, glyphs: [{ c: '\u2026', x: ex }],
+              font: { ...font, family: bs.fontFamily, size: px(bs.fontSize), weight: parseInt(bs.fontWeight) || 400,
+                italic: bs.fontStyle !== 'normal', letterSpacing: 0, wordSpacing: 0 }, fill: bs.color, typeset });
+          }
+          ellipses?.push({ list, items: list.slice(start), x: line.x, cut: !!line.ellipsis });
         }
       }
     }
@@ -1214,6 +1238,14 @@ const extract = () => {
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
   const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
+  // A block's line ends at its first cut: text after it, in other nodes, is not drawn (H104).
+  for (const lines of truncated.values()) {
+    const cut = Math.min(...lines.filter(l => l.cut).map(l => l.x));
+    for (const l of lines) {
+      if (l.x <= cut) continue;
+      for (const item of l.items) l.list.splice(l.list.indexOf(item), 1);
+    }
+  }
   for (const r of records) if (r.clips.length) clipRecord(r);
   // Flex and grid items paint in the order their `order` sets, document order among equals (H84).
   for (const r of records) if (r.children.some(c => c.order)) r.children.sort((a, b) => a.order - b.order);

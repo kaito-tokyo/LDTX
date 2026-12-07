@@ -779,6 +779,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline line-through rgb(200,0,0);transform:rotate(3deg)",
         "Rotated 123"
       ),
+      (
+        "clip-ellipsis-inline",
+        "width:130px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0)",
+        "Cut <b>across bold</b> and <i>more words</i>"
+      ),
+      (
+        "clip-ellipsis-inline-start",
+        "width:130px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0)",
+        "Plain words <span style='color:rgb(0,0,200)'>then blue</span>"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

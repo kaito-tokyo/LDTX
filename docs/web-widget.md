@@ -327,9 +327,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Clips are axis-aligned bounding boxes. `overflow` clipping is applied by the capture in each
   item's own coordinates: square boxes without a border are cut to it and items wholly outside it
   are dropped, but other items it cuts, and items under a transform of their own inside it, are
-  sent whole. Under `text-overflow: ellipsis` the capture cuts an element's own overflowing lines
-  at the clusters that end before the ellipsis and appends it, but not lines with letter or word
-  spacing or text in its inline descendants.
+  sent whole. Under `text-overflow: ellipsis` the capture cuts a block's overflowing line, in its
+  own text and its inline descendants', at the clusters that end before the ellipsis, sends the
+  ellipsis in the block's font and color, and drops the text after it. Lines with letter or word
+  spacing are sent whole, and only a block's first line is cut.
 - Solid, double, dotted and dashed underlines, overlines and line-throughs are sent as boxes
   with each line, at WebKit's positions with automatic or pixel offsets and thicknesses. Under a
   scale or rotation they are snapped in their own coordinates, where WebKit snaps them in device

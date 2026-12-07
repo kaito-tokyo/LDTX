@@ -814,8 +814,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let list = try await host.renderFrame(at: 0)
     let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
       .compactMap { list.string($0.source) }
-    // WebKit shows "Ellipsis cuts…"; without text-overflow the line is sent whole.
-    #expect(text == ["Ellipsis cuts\u{2026}", "Ellipsis cuts this long line"])
+    // WebKit shows "Ellipsis cuts…", the ellipsis drawn on its own; without text-overflow the
+    // line is sent whole.
+    #expect(text == ["Ellipsis cuts", "\u{2026}", "Ellipsis cuts this long line"])
+  }
+
+  @Test func ellipsesCutAcrossInlineChildren() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Plain words <b style="color:rgb(0,0,200)">then bold</b> and more</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // The bold text is cut, the ellipsis follows it in the block's regular black font, and the
+    // text after the bold element, which WebKit hides, is not sent.
+    #expect(text.map { list.string($0.source) } == ["Plain words", "th", "\u{2026}"])
+    let ellipsis = try #require(text.last)
+    #expect(ellipsis.fontWeight == 400 && list.string(ellipsis.fill) == "rgb(0, 0, 0)")
   }
 
   @Test func emojiSequencesAreSingleGlyphs() async throws {
