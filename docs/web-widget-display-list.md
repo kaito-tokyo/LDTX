@@ -1751,6 +1751,78 @@ of 10 to 11 ms. Both are in the Debug build, where the Swift side of the capture
 optimized, so the next iteration should split a full capture into its script and Swift parts in
 an optimized build before choosing what to cut.
 
+### H26: a full capture is the script's text measurement, which can be kept between captures
+
+**Hypothesis.** A full capture's cost is in the script that extracts the list, not in the
+transfer or the Swift decode, once Swift is optimized.
+
+**Formal check.** A full capture is one `callAsyncJavaScript` call that ticks the page, extracts
+the list, encodes and packs it, and returns it, then a decode in Swift. The parts can be timed
+in the capture world's script and around the call. The probe ran under `swift test` in release
+with testing enabled, on pages without iframes, which `swift test` can capture here. The capture
+world's `performance.now()` counts whole milliseconds, so script parts were timed as averages
+over repeated calls.
+
+**Measurement.** Full captures at 1280 × 720, medians of 120 frames in release:
+
+| Page | items | whole | extract | encode | transfer | decode (Debug) |
+|---|---|---|---|---|---|---|
+| chat | 64 | 1.17 ms | 1 ms | under 1 ms | 0.14 ms | 0.005 ms (0.05 ms) |
+| counter over 100 lines | 203 | 4.29 ms | 3 ms | under 1 ms | 0.44 ms | 0.04 ms (0.35 ms) |
+| 400 one-line paragraphs | 803 | 15.6 ms | 14 ms | 1 ms | 0.97 ms | 0.09 ms (1.48 ms) |
+
+The extraction is the capture. Running it 40 times in one call with parts switched off, on the
+400 paragraphs: 13.3 ms whole, 1.9 ms after each text node's own rect list, 1.25 ms with no text
+read at all, and 1.2 ms of grapheme segmentation. A one-line node runs no binary search, so the
+rest, 8.6 ms, was one read: the rect of its first cluster, which gives the line's top, height
+and start. A rect of part of a node cost 19 µs on these 60-character lines whether the part was
+1 or 10 characters, 6 to 8 µs on the chat's shorter lines, and the node's own rect list 0.6 µs:
+WebKit measures the whole run for any part of it.
+
+The row's rect from the node's list cannot stand in for the cluster's. Over 789 lines in 16
+fonts, with fallback, emoji, CJK, mixed sizes and wrapping, 150 lines without a leading space
+started about 1 px away from the row's rect, and most differed in top or height by up to 0.014
+px.
+
+But the full captures that matter repeat that read for text that has not changed: a counter's
+page captures in full every frame, and each capture reads every static line again. So a text
+node's lines are now kept and reused while its text, the style properties that place text
+(`font` and the font, spacing, alignment, transform, direction and white-space properties), its
+map, and every rect of its node's list are unchanged; only that list is read again. A font load
+drops them all. The same holds for text read a cluster at a time.
+
+| Page | before | after |
+|---|---|---|
+| chat, message every 0.5 s, p90 | 2.14 ms | 1.12 to 1.36 ms |
+| counter over 100 lines | 4.20 ms | 1.60 ms |
+| counter over 100 lines, whole frames | 4.19 ms | 1.60 ms |
+| 400 one-line paragraphs, whole frames | 15.6 ms | 5.29 ms |
+| 16-font corpus with a mutating line, p90 | 19.1 ms | 6.8 to 7.0 ms |
+
+Medians of two runs each, alternated.
+
+**Formal check of the change.** Within a node's line boxes, a cluster's rect follows from the
+node's text, the font it is shaped with and the properties that space it; the line boxes' rects
+fix where the runs start, and the map is applied after. A line box that moves, wraps or changes
+width changes the node's list, so its lines are read again. Fonts that load under the same
+family name are the one change to shaping that none of the keys sees, and they drop the cache.
+Every frame of the five pages above, 121 per page, was byte for byte the same list with and
+without the change. A new test, `reusedTextLinesMatchAFreshCapture`, changes text, color, letter
+spacing, position, font, width and rotation one at a time and requires each capture to match a
+fresh host's exactly; with the rects left out of the key it fails. The package tests, except
+the two iframe tests that fail under `swift test` here before and after (H25), and the hosted
+tests with the pixel comparison pass.
+
+**Result.** Holds: a full capture is the script, and in it the measure of text. Swift's decode
+is under 0.1 ms in release. Keeping text lines between captures cuts full captures of mostly
+unchanged text by 60 to 66%.
+
+**Concern for the next iteration.** A chat's full capture in release is about 1.2 ms, so the 10
+to 11 ms frames H25 saw when a message arrived are not the extraction of 66 items: whether they
+are WebKit's own style and layout after the insertion, which the first read pays, or the Debug
+build, is unknown. The 400 paragraphs still cost 5.3 ms in full, now spread over computed style,
+boxes, encoding and transfer.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
