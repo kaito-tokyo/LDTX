@@ -2298,7 +2298,8 @@ apart, horizontally and vertically.
 - **Same bitmap.** Up to a shift by whole device pixels, every position gave the same bitmap at
   both sizes.
 - **Vertical jump.** The bitmap moved down a row once the vertical position passed half a
-  device pixel.
+  device pixel. H39 found that this is a resampling, not a shift: in between, the raster's
+  size changes.
 - **Horizontal jump.** At 14pt the bitmap moved right one column between device x 20.625 and
   20.75. At 24pt it did not move within the pixel at all. Where it jumps depends on the glyph
   and size, not just on rounding the position.
@@ -2312,6 +2313,69 @@ bisection. Nothing was changed.
 style and glyph, find each glyph's jump points once, and draw a line's color glyphs from it
 before its outline glyphs, the order the line's texture composites them in now. A moving
 emoji line would then cost what other lines do.
+
+### H39: color glyphs fit an RGBA atlas once each glyph's jump is known
+
+**Hypothesis.** Following H38, a line with a color glyph can be placed through the atlas like
+any other line:
+
+- each color glyph is drawn once, at a whole-pixel origin, into an RGBA atlas page keyed by
+  style and glyph;
+- the fraction of a device pixel past which it lands one pixel to the right is found once by
+  bisection;
+- a line's color glyphs are drawn from that page before its outline glyphs.
+
+A moving emoji line would then cost about what other lines do, with the same pixels.
+
+**Formal check.**
+
+- **Same raster.** H38 found that a horizontal fraction only shifts a color glyph by whole
+  pixels. The bisection checks this for each glyph: every fraction it draws must give the
+  reference bitmap at the same height, shifted by 0 or 1 pixel, or the glyph is marked as not
+  snapped and its lines keep their textures. It samples 16 fractions, not all of them, so a
+  glyph that jumps twice within a pixel could be missed. The pixel comparison covers the emoji
+  used here.
+- **Vertical positions.** H38 is corrected here. Measured per glyph, a vertical fraction does
+  not just shift the bitmap: a half-pixel offset gave 😀 a 35×36 raster instead of 35×35, so it
+  is resampled. Color glyphs are therefore taken from the atlas only when the line's baseline
+  falls within 1e-3 of a whole device pixel. Other lines with a color glyph keep their texture.
+- **Same order.** The line's texture composites its color layer first and its coverage over
+  it. The renderer draws a line's color quads, then its outline glyphs, in that order.
+- **Same blending.** The color quads blend premultiplied color over the canvas, as the line's
+  texture does, scaled by the item's coverage (opacity and clip).
+- **Fallbacks.** A color run with a synthetic oblique or more than one impression falls back to
+  the line's texture. When the color atlas page fills, it is replaced, and lines placed in the
+  old page are placed again.
+
+**Measurement.** H37's setup, median per line with " 😀" appended:
+
+| | new line | placed again at another phase |
+|---|---|---|
+| with an emoji, before | 166 µs | 117 µs |
+| with an emoji, after | 44 µs | 4.0 µs |
+
+A line placed again costs about what a line without an emoji does (3.5 µs in H37). The first
+run of the pixel comparison drew the emoji at the canvas origin, because the item's offset was
+added to outline quads only. With that fixed, every row matches WebKit, the emoji row
+included.
+
+**Change.**
+
+- `ColorGlyphAtlas` holds color glyph rasters in a 1024² rgba8 page, with each glyph's raster
+  offset and jump fraction.
+- A line placed through the atlas carries `colorGlyphs` and `colorAtlas`.
+- The renderer draws them with `webWidgetColorGlyphFragment` before the line's outline glyphs.
+- The atlas-against-textures module test gains an emoji line at a vertical phase that puts its
+  baseline on a whole device pixel. Without the offset fix it fails.
+
+**Result.** Confirmed for lines whose baseline lands on a whole device pixel. Such an emoji line
+placed again costs 4 µs instead of 117 µs, and a new one 44 µs instead of 166 µs. Lines at a
+fractional vertical position still draw their own texture.
+
+**Concern for the next iteration.** An emoji line at a fractional vertical position still pays
+for a whole texture. That position is resampled, not shifted. Keying color rasters by a vertical
+bin as well, as outline glyphs are, could cover it, if a few bins reproduce what Core Graphics
+draws.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
