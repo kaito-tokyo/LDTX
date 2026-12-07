@@ -52,6 +52,10 @@ struct WebWidgetVertexOutput {
     float2 local;
     float2 canvas;
     uint item [[flat]];
+    // For an item without a transform, its box and the box inside its border, snapped to whole
+    // target pixels as WebKit snaps them (left, top, right, bottom); otherwise left > right.
+    float4 snapped [[flat]];
+    float4 snappedInner [[flat]];
 };
 
 constant float2 webWidgetCorners[6] = {
@@ -74,6 +78,13 @@ static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float
     output.local = local;
     output.canvas = canvas;
     output.item = index;
+    bool untransformed = item.m[0] == 1 && item.m[1] == 0 && item.m[2] == 0 && item.m[3] == 1
+        && item.m[4] == 0 && item.m[5] == 0;
+    float2 low = round(float2(item.x, item.y) * uniforms.scale);
+    float2 high = round(float2(item.x + item.w, item.y + item.h) * uniforms.scale);
+    float border = round(max(item.borderWidth, 0.0) * uniforms.scale);
+    output.snapped = untransformed ? float4(low, high) : float4(1, 0, 0, 0);
+    output.snappedInner = float4(low + border, high - border);
     return output;
 }
 
@@ -99,6 +110,11 @@ vertex WebWidgetVertexOutput webWidgetQuadVertex(
     constant WebWidgetQuad& quad [[buffer(2)]]
 ) {
     return webWidgetVertex(items[quad.item], quad.rect, webWidgetCorners[vertexID], quad.item, uniforms);
+}
+
+// 1 where the target pixel centered at `position` lies in `rect` (left, top, right, bottom).
+static float webWidgetInside(float2 position, float4 rect) {
+    return all(position > rect.xy) && all(position < rect.zw) ? 1.0 : 0.0;
 }
 
 // Signed distance from p to a rounded rectangle centered at the origin.
@@ -142,6 +158,14 @@ fragment float4 webWidgetBoxFragment(
         } else {
             innerCoverage = 0;
         }
+    }
+    // A square-cornered box without a transform has hard edges on whole pixels, as in WebKit
+    // (H48).
+    if (radius == 0 && input.snapped.x <= input.snapped.z) {
+        outerCoverage = webWidgetInside(input.position.xy, input.snapped);
+        innerCoverage = borderWidth > 0
+            ? webWidgetInside(input.position.xy, input.snappedInner) * outerCoverage
+            : outerCoverage;
     }
     float ring = outerCoverage - innerCoverage;
     WebWidgetItemColors color = colors[input.item];
@@ -308,6 +332,9 @@ fragment float4 webWidgetImageFragment(
     float radius = clamp(item.radius, 0.0, min(halfSize.x, halfSize.y));
     float distance = webWidgetRoundedRect(p, halfSize, radius);
     float mask = saturate(0.5 - distance / max(fwidth(distance), 1e-4));
+    if (radius == 0 && input.snapped.x <= input.snapped.z) {
+        mask = webWidgetInside(input.position.xy, input.snapped);
+    }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);
     return color * mask * webWidgetCoverage(item, input.canvas);

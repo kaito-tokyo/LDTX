@@ -890,6 +890,45 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(renderer.images.texture(for: source) != nil)
   }
 
+  @Test("LUB-1072: Web Widget snaps square boxes without a transform to whole pixels")
+  func squareBoxesSnapToPixels() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // At 2x the box spans 40.5 to 121.5 and 21.5 to 82, and its border 3 pixels; WebKit
+    // rounds each edge to 41, 122, 22 and 82. A translated copy below keeps antialiased edges.
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(20.25, 10.75, 40.5, 30.25, fill: Self.red, border: Self.blue, borderWidth: 1.5),
+        Self.box(20.25, 10.75, 40.5, 30.25, fill: Self.red, m: (1, 0, 0, 1, 0, 40)),
+      ], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 80, height: 100, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+      Array(canvas[(y * 160 + x) * 4..<(y * 160 + x) * 4 + 4])
+    }
+    let red: [UInt8] = [255, 0, 0, 255]
+    let blue: [UInt8] = [0, 0, 255, 255]
+    let clear: [UInt8] = [0, 0, 0, 0]
+    // Outside every edge and diagonally outside every corner.
+    for (x, y) in [
+      (40, 50), (122, 50), (80, 21), (80, 82), (40, 21), (122, 21), (40, 82), (122, 82),
+    ] {
+      #expect(pixel(x, y) == clear, "(\(x), \(y))")
+    }
+    // The border's first and last pixels, and the fill inside it.
+    for (x, y) in [
+      (41, 50), (43, 50), (121, 50), (119, 50), (80, 22), (80, 81), (41, 22), (121, 81),
+    ] {
+      #expect(pixel(x, y) == blue, "(\(x), \(y))")
+    }
+    for (x, y) in [(44, 50), (118, 50), (80, 25), (80, 78), (44, 25)] {
+      #expect(pixel(x, y) == red, "(\(x), \(y))")
+    }
+    // The translated box's left edge falls halfway into pixel 40, which it covers half.
+    let edge = pixel(40, 130)
+    #expect(edge[3] > 64 && edge[3] < 192)
+  }
+
   @Test("LUB-1072: Web Widget resamples upright images to their device pixels as WebKit does")
   func uprightImagesAreResampled() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

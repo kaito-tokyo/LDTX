@@ -149,7 +149,9 @@ and script errors private.
   same pass, so the canvas stays in tile memory and is not stored. The item array is copied into
   an `MTLBuffer` as is.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
-  applied in the vertex shader, and opacity and clip in the fragment shader.
+  applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
+  or image without a transform has hard edges, its box and border edges rounded to whole target
+  pixels as WebKit snaps them.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. A texture
   spans only the columns its glyphs' ink can reach, up to 16384 pixels wide and 4096² pixels in
