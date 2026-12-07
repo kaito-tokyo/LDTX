@@ -288,6 +288,27 @@ const horizontalInsets = cs =>
 const verticalInsets = cs =>
   truncate64(px(cs.paddingTop)) + truncate64(px(cs.paddingBottom)) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
 
+// An element's outer box shadows as [color, x, y, spread] when none is blurred or inset and its
+// background and borders are opaque, so that each is a box painted under it; empty otherwise
+// (H79).
+const hardShadows = cs => {
+  if (cs.boxShadow === 'none' || !/^rgb\(/.test(cs.backgroundColor)) return [];
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  if (!sides.every(s => px(cs[`border${s}Width`]) === 0 || /^rgb\(/.test(cs[`border${s}Color`]))) return [];
+  const radius = px(cs.borderTopLeftRadius);
+  const shadows = [];
+  const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?(\s+inset)?/g;
+  let count = 0;
+  for (const match of cs.boxShadow.matchAll(pattern)) {
+    count++;
+    const spread = parseFloat(match[5] || '0');
+    // A radius smaller than the spread grows by less than the spread (CSS Backgrounds 3).
+    if (match[6] || parseFloat(match[4]) !== 0 || (radius > 0 && radius < spread)) return [];
+    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), spread]);
+  }
+  return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -608,6 +629,15 @@ const extract = () => {
       const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
       if (!isRoot && w > 0 && h > 0) {
+        // Shadows without blur under an opaque background: each a box grown by its spread and
+        // moved by its offset, the last listed painted first (H79).
+        const radius = px(cs.borderTopLeftRadius);
+        for (const shadow of hardShadows(cs).reverse()) {
+          const [color, dx, dy, spread] = shadow;
+          items.push({ ...base, kind: 0, x: x + dx - spread, y: y + dy - spread, w: w + 2 * spread,
+            h: h + 2 * spread, fill: color, radius: radius > 0 ? Math.max(0, radius + spread) : 0, borderWidth: 0,
+            border: color });
+        }
         const sides = sideBorders(cs);
         if (sides) {
           // Square-cornered borders of one opaque color but different widths: the background,

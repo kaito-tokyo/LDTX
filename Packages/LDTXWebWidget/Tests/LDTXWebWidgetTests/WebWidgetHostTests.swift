@@ -293,6 +293,31 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(outline.fill) == "rgba(0, 0, 0, 0)")
   }
 
+  @Test func hardShadowsAreSentAsBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;background:rgb(0,0,255);
+        border-radius:6px;box-shadow:4px 3px 0 2px rgba(0,0,0,0.5),-3px -2px 0 rgb(220,20,60)"></div>
+      <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;background:rgb(0,0,255);
+        box-shadow:4px 3px 2px rgb(0,128,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter { $0.kind == 0 }
+    // The last shadow first, then the first grown by its spread, then the element.
+    #expect(
+      boxes.prefix(3).map { [$0.x, $0.y, $0.w, $0.h, $0.radius] } == [
+        [7, 18, 60, 30, 6], [12, 21, 64, 34, 8], [10, 20, 60, 30, 6],
+      ])
+    #expect(
+      boxes.prefix(2).map { list.string($0.fill) } == ["rgb(220, 20, 60)", "rgba(0, 0, 0, 0.5)"])
+    // A blurred shadow is not sent.
+    #expect(!list.items.contains { list.string($0.fill) == "rgb(0, 128, 0)" })
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

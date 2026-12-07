@@ -150,7 +150,9 @@ and script errors private.
   an `MTLBuffer` as is.
 - The capture sends square-cornered borders of one opaque color but different widths as the
   background and four filled side boxes, which WebKit paints the same way, and a solid outline
-  as a transparent box with that border outside the element, its radius grown with it.
+  as a transparent box with that border outside the element, its radius grown with it. Under an
+  opaque background and borders, each outer shadow without blur is sent as a filled box under the
+  element, grown by its spread and moved by its offset.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target
