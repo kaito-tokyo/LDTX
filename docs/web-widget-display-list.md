@@ -5518,6 +5518,49 @@ image row.
 **Concern for the next iteration.** Separating clip coverage from opacity would remove the last
 level. Clips under rotation, blurred shadows and smooth gradients remain.
 
+### H111: clip coverage as fill coverage
+
+**Hypothesis.** The rounded clips of H110 were a level off on some edge pixels. The shaders
+folded the clip's coverage into opacity, so it was composited as a transparency layer. Core
+Graphics instead multiplies a clip's coverage into each fill's coverage. Applying the clip
+there would remove the last level.
+
+**Measurement.** These are the rounded clip rows, as largest difference and pixels that differ:
+
+| row | before | rounded product | Core Graphics division |
+|---|---|---|---|
+| child | 1, 52 | 0, 0 | 0, 0 |
+| child inside a border | 1, 62 | 0, 0 | 0, 0 |
+| text | 1, 11 | 1, 8 | 0, 0 |
+
+The image row stayed at 0, 0, and every other row was unchanged.
+
+**Formal check.**
+
+- **Split.** The shaders' coverage is the opacity and the clip's box. A separate function gives
+  the rounded clip's coverage c, from 0 to 255, from its Core Graphics mask or its samples.
+- **Fills.** A box composites its background, border ring and border sides with their coverage
+  times c. A translucent border's layer is composited through its path's coverage times c, and an
+  image through its mask's. A pixel on a clip's edge takes the 8-bit path even where a box or
+  image would otherwise blend in the shader.
+- **Text.** Each impression's glyph coverage is multiplied by c. A line's color layer and color
+  glyphs, which blend in fixed function, are scaled by c.
+- **Rounding.** Rounding the product a × c / 255 left text a level off on 8 pixels. Dividing by
+  255 as Core Graphics divides each term of a composite, (n + n / 256 + 1) / 256 floored, matched.
+  Where a is 255 both give c, so boxes didn't change between the two.
+- **Not covered.** Clips under rotations and skews.
+
+**Change.**
+
+- The shaders apply a rounded clip as fill coverage.
+- The three rounded clip rows leave the baseline list, and the renderer test of rounded clips
+  now expects an exact match with Core Graphics.
+
+**Result.** Confirmed. Rounded overflow clips match WebKit exactly.
+
+**Concern for the next iteration.** Clips under rotation, blurred shadows, smooth gradients and
+per-corner radii of boxes remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
