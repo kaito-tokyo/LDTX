@@ -61,7 +61,7 @@ struct WebWidgetVertexOutput {
     float4 aligned [[flat]];
     float4 alignedInner [[flat]];
     // For an item under a rotation or skew, the corners of its snapped local box in target
-    // pixels, two to a vector; otherwise rotated is 0.
+    // pixels, two to a vector, and the target scale in rotated; otherwise rotated is 0.
     float4 cornersA [[flat]];
     float4 cornersB [[flat]];
     float rotated [[flat]];
@@ -110,7 +110,7 @@ static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float
     float2x2 linear = float2x2(float2(item.m[0], item.m[1]), float2(item.m[2], item.m[3]));
     output.cornersA = float4(linear * low + shift, linear * float2(high.x, low.y) + shift);
     output.cornersB = float4(linear * high + shift, linear * float2(low.x, high.y) + shift);
-    output.rotated = axisAligned ? 0 : 1;
+    output.rotated = axisAligned ? 0 : uniforms.scale;
     output.localBox = float4(low, high);
     // WebKit keeps a radius in 1/64 CSS pixels, shrinks one that doesn't fit, and scales it with
     // the snapped box on each axis (H49, H52).
@@ -260,6 +260,17 @@ static float webWidgetQuadArea(float2 position, float4 cornersA, float4 cornersB
         twice += p.x * q.y - q.x * p.y;
     }
     return abs(twice) / 2;
+}
+
+// Core Graphics coverage, floor(area × 256), of the target pixel centered at `position` by a local
+// rectangle (left, top, right, bottom) in target pixels under `linear` and `shift` (H65).
+static float webWidgetLocalRectCoverage(float2 position, float4 rect, float2x2 linear, float2 shift) {
+    if (rect.x >= rect.z || rect.y >= rect.w) {
+        return 0;
+    }
+    float4 a = float4(linear * rect.xy + shift, linear * float2(rect.z, rect.y) + shift);
+    float4 b = float4(linear * rect.zw + shift, linear * float2(rect.x, rect.w) + shift);
+    return min(floor(webWidgetQuadArea(position, a, b) * 256), 255.0) / 255;
 }
 
 // The coverage Core Graphics gives the target pixel centered at `position` under an axis-aligned
@@ -414,6 +425,7 @@ fragment float4 webWidgetBoxFragment(
     }
     // A borderless square-cornered one under a rotation or skew covers about its exact area, as
     // Core Graphics covers a polygon: floor(area × 256), within a level (H61).
+    float2x2 linear = float2x2(float2(item.m[0], item.m[1]), float2(item.m[2], item.m[3]));
     bool rotated = radius == 0 && borderWidth == 0 && input.rotated != 0;
     if (rotated) {
         float area = webWidgetQuadArea(input.position.xy, input.cornersA, input.cornersB);
@@ -426,7 +438,6 @@ fragment float4 webWidgetBoxFragment(
         // Only pixels near the edge, by the distance field, are clipped.
         float area = outer / aa < -1.5 ? 1 : 0;
         if (abs(outer / aa) <= 1.5) {
-            float2x2 linear = float2x2(float2(item.m[0], item.m[1]), float2(item.m[2], item.m[3]));
             area = webWidgetRoundedQuadArea(input.position.xy, input.localBox, input.shiftRadius.zw,
                                             linear, input.shiftRadius.xy);
         }
@@ -434,7 +445,17 @@ fragment float4 webWidgetBoxFragment(
         innerCoverage = outerCoverage;
         rotated = true;
     }
-    float ring = outerCoverage - innerCoverage;
+    // A bordered square-cornered one there covers its outer and inner boxes the same way (H65).
+    bool rotatedBorder = radius == 0 && borderWidth > 0 && input.rotated != 0;
+    float4 localInner = input.localBox + float4(1, 1, -1, -1) * borderWidth * input.rotated;
+    if (rotatedBorder) {
+        outerCoverage = webWidgetLocalRectCoverage(input.position.xy, input.localBox, linear,
+                                                   input.shiftRadius.xy);
+        innerCoverage = webWidgetLocalRectCoverage(input.position.xy, localInner, linear,
+                                                   input.shiftRadius.xy);
+        rotated = true;
+    }
+    float ring = max(outerCoverage - innerCoverage, 0.0);
     // A rounded box without a transform has the coverage Core Graphics fills its snapped path
     // and border ring with, its background shrunk under an opaque border, as in WebKit (H49,
     // H50).
@@ -477,20 +498,22 @@ fragment float4 webWidgetBoxFragment(
         } else {
             // The background extends under the border, which is painted over it.
             target = webWidgetCompositeFill(target, color.fill, rint(outerCoverage * 255));
-            if (aligned && !masked && borderWidth > 0 && color.border.a >= 1) {
-                // WebKit paints an opaque square border there as four side rectangles, each by
-                // its area, so the corners are painted twice (H63). A translucent one is painted
-                // once, as their union (H64).
-                float4 o = input.aligned;
-                float4 i = all(input.alignedInner.xy < input.alignedInner.zw)
-                    ? input.alignedInner
-                    : float4(o.zw, o.xy);
+            if ((aligned || rotatedBorder) && !masked && borderWidth > 0 && color.border.a >= 1) {
+                // WebKit paints an opaque square border under a transform as four side
+                // rectangles, each by its area, so the corners are painted twice (H63, H65). A
+                // translucent one is painted once, as their union (H64).
+                float4 o = rotatedBorder ? input.localBox : input.aligned;
+                float4 i = rotatedBorder ? localInner : input.alignedInner;
+                i = all(i.xy < i.zw) ? i : float4(o.zw, o.xy);
                 float4 sides[4] = {
                     float4(o.x, o.y, o.z, i.y), float4(o.x, i.w, o.z, o.w),
                     float4(o.x, o.y, i.x, o.w), float4(i.z, o.y, o.z, o.w),
                 };
                 for (int side = 0; side < 4; side++) {
-                    float area = webWidgetArea(input.position.xy, sides[side]);
+                    float area = rotatedBorder
+                        ? webWidgetLocalRectCoverage(input.position.xy, sides[side], linear,
+                                                     input.shiftRadius.xy)
+                        : webWidgetArea(input.position.xy, sides[side]);
                     target = webWidgetCompositeFill(target, color.border, rint(area * 255));
                 }
             } else {

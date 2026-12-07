@@ -1563,6 +1563,65 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 2)
   }
 
+  @Test("LUB-1072: Web Widget covers rotated square borders within four levels of Core Graphics")
+  func rotatedSquareBordersMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // An opaque border is filled as four side rectangles that overlap at the corners and a
+    // translucent one as the even-odd ring, each covering about its exact area.
+    let angle: Float = 10 * .pi / 180
+    let (c, s) = (cos(angle), sin(angle))
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(0, 0, 128, 80, fill: Self.white),
+        Self.box(
+          10, 4, 50, 24, fill: 7, border: Self.blue, borderWidth: 2, m: (c, s, -s, c, 5.3, -1.1)),
+        Self.box(10, 40, 50, 24, fill: 7, border: 9, borderWidth: 2, m: (c, s, -s, c, 55.3, -1.1)),
+      ], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    let rotation = CGAffineTransform(
+      a: CGFloat(c), b: CGFloat(s), c: CGFloat(-s), d: CGFloat(c), tx: 0, ty: 0)
+    context.saveGState()
+    context.concatenate(rotation.concatenating(CGAffineTransform(translationX: 5.3, y: -1.1)))
+    let opaque = CGRect(x: 10, y: 4, width: 50, height: 24)
+    context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+    context.fill(opaque)
+    context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+    context.fill(CGRect(x: opaque.minX, y: opaque.minY, width: opaque.width, height: 2))
+    context.fill(CGRect(x: opaque.minX, y: opaque.maxY - 2, width: opaque.width, height: 2))
+    context.fill(CGRect(x: opaque.minX, y: opaque.minY, width: 2, height: opaque.height))
+    context.fill(CGRect(x: opaque.maxX - 2, y: opaque.minY, width: 2, height: opaque.height))
+    context.restoreGState()
+    context.concatenate(rotation.concatenating(CGAffineTransform(translationX: 55.3, y: -1.1)))
+    let translucent = CGRect(x: 10, y: 40, width: 50, height: 24)
+    context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+    context.fill(translucent)
+    context.addRect(translucent)
+    context.addRect(translucent.insetBy(dx: 2, dy: 2))
+    context.setFillColor(CGColor(srgbRed: 220 / 255, green: 20 / 255, blue: 60 / 255, alpha: 0.6))
+    context.fillPath(using: .evenOdd)
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    // One channel value in 256 × 160 pixels reaches four levels, at a corner of the translucent
+    // box.
+    #expect(largest <= 4)
+  }
+
   @Test("LUB-1072: Web Widget covers rotated rounded boxes within four levels of Core Graphics")
   func rotatedRoundedBoxesMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

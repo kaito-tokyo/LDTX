@@ -161,7 +161,9 @@ and script errors private.
   of its rounded clip, within a level of WebKit. A borderless square-cornered box under a
   rotation covers each pixel by about its exact area, clipped from the rotated box, within two
   levels of WebKit, and a borderless rounded one by its area inside the box with its arcs
-  flattened into 32 segments, within three. A rounded box or image without a transform takes its coverage
+  flattened into 32 segments, within three. A bordered square-cornered one there covers its
+  background by the same area and its border by the areas of its four sides, opaque, or of the
+  ring between them, translucent, within four. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
   its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
   two pixels wide, whose corners and middle row and column

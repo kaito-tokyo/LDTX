@@ -42,7 +42,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Group opacity, which is approximated item by item: the text, or the inner box, is
     // composited over the background in its own layer instead of in one layer with it (H56).
     "group-badge": (56, 3497), "group-overlap": (59, 3200),
-    // Rotations, covered by about their exact area (H61, H62).
+    // Rotations, covered by about their exact area (H61, H62, H65).
     // Three pixels where a translucent border's corner under a translation meets its edges (H59).
     "xf-round-border-translucent": (1, 3),
     // Four corner pixels of a translucent square border under a translation (H64).
@@ -52,6 +52,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 149),
     "xf-img-round-scale": (1, 152),
     "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 199),
+    "xf-rotate-border": (4, 339), "xf-rotate-border-translucent": (3, 321),
   ]
 
   struct Row {
@@ -395,6 +396,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           "<div style='position:relative;width:60px;height:40px;margin-top:8px;"
           + "background:rgb(220,20,60)'><div style='position:absolute;left:20px;top:10px;"
           + "width:60px;height:20px;background:rgb(0,0,255)'></div></div>"))
+    // Square borders under a rotation (H65).
+    for (name, color) in [
+      ("xf-rotate-border", "rgb(20,40,120)"),
+      ("xf-rotate-border-translucent", "rgba(220,40,20,0.5)"),
+    ] {
+      rows.append(
+        Row(
+          name: name,
+          style:
+            "box-sizing:border-box;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);"
+            + "border:2px solid \(color);transform:rotate(10deg)",
+          background: (255, 255, 255), text: ""))
+    }
     return rows
   }
 
