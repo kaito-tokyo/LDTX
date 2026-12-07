@@ -163,7 +163,6 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
       return try device.makeRenderPipelineState(descriptor: descriptor)
     }
-    boxPipeline = try canvasPipeline(vertex: "webWidgetBoxVertex", fragment: "webWidgetBoxFragment")
     texturePipeline = try canvasPipeline(
       vertex: "webWidgetQuadVertex", fragment: "webWidgetTextureFragment")
     imagePipeline = try canvasPipeline(
@@ -177,6 +176,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text.colorAttachments[0].pixelFormat = .rgba8Unorm
     Self.addOutputAttachments(to: text)
     textPipeline = try device.makeRenderPipelineState(descriptor: text)
+    // Boxes read the canvas pixel under them too, to composite rounded boxes in 8-bit steps.
+    text.vertexFunction = try function("webWidgetBoxVertex")
+    text.fragmentFunction = try function("webWidgetBoxFragment")
+    boxPipeline = try device.makeRenderPipelineState(descriptor: text)
     text.vertexFunction = try function("webWidgetGlyphVertex")
     text.fragmentFunction = try function("webWidgetGlyphFragment")
     glyphPipeline = try device.makeRenderPipelineState(descriptor: text)

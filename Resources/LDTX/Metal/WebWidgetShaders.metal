@@ -169,8 +169,37 @@ static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas) {
     return coverage;
 }
 
+// n / 255 as Core Graphics approximates it for each term of a composite, times 256.
+static float4 webWidgetDivide255(float4 n) {
+    return n + floor(n / 256) + 1;
+}
+
+// Fills a premultiplied color with coverage a (0 to 255) over the premultiplied destination d, in
+// 8-bit steps as Core Graphics fills a path (H51). An opaque color divides s a and d (255 - a) by
+// 255 on their own as n + n / 256 + 1 in 1 / 256 steps and floors their sum. A translucent color
+// rounds its premultiplied color, its effective coverage e and each term on its own. Sweeps of
+// color components, color alpha, coverage and destinations against Core Graphics matched these
+// in all but one of 191250 cases.
+static float4 webWidgetCompositeFill(float4 d, float4 color, float a) {
+    if (a <= 0 || color.a <= 0) {
+        return d;
+    }
+    // Core Graphics rounds 8-bit color halves away from zero (0.7 is 179, not 178).
+    float alpha = floor(color.a * 255 + 0.5);
+    float4 source = float4(floor(saturate(color.rgb / color.a) * 255 + 0.5), 255);
+    if (alpha >= 255) {
+        return floor((webWidgetDivide255(source * a) + webWidgetDivide255(d * (255 - a))) / 256);
+    }
+    float4 premultiplied = rint(source * alpha / 255);
+    float e = rint(a * alpha / 255);
+    float4 result = rint(premultiplied * a / 255) + rint(d * (255 - e) / 255);
+    result.a = e + rint(d.a * (255 - e) / 255);
+    return result;
+}
+
 fragment float4 webWidgetBoxFragment(
     WebWidgetVertexOutput input [[stage_in]],
+    float4 destination [[color(0)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     constant WebWidgetItemMasks* masks [[buffer(3)]],
@@ -207,7 +236,8 @@ fragment float4 webWidgetBoxFragment(
     // and border ring with, its background shrunk under an opaque border, as in WebKit (H49,
     // H50).
     WebWidgetItemMasks mask = masks[input.item];
-    if (mask.fill.z > 0 && input.snapped.x <= input.snapped.z) {
+    bool masked = mask.fill.z > 0 && input.snapped.x <= input.snapped.z;
+    if (masked) {
         float4 inset = float4(float2(mask.inset.x), float2(-mask.inset.x));
         outerCoverage = webWidgetCornerMask(input.position.xy, input.snapped + inset, mask.fill, maskAtlas);
         ring = mask.ring.z > 0
@@ -215,10 +245,21 @@ fragment float4 webWidgetBoxFragment(
             : 0;
     }
     WebWidgetItemColors color = colors[input.item];
+    float coverage = webWidgetCoverage(item, input.canvas);
+    // Such a box's background and border are composited as Core Graphics fills each, in 8-bit
+    // steps (H51).
+    if (masked && coverage == 1) {
+        float4 d = rint(destination * 255);
+        d = webWidgetCompositeFill(d, color.fill, rint(outerCoverage * 255));
+        d = webWidgetCompositeFill(d, color.border, rint(ring * 255));
+        return d / 255;
+    }
     // The background extends under the border, which is painted over it.
     float4 result = color.fill * outerCoverage;
     result = color.border * ring + result * (1 - color.border.a * ring);
-    return result * webWidgetCoverage(item, input.canvas);
+    result *= coverage;
+    // Blending is the shader's: source over.
+    return result + destination * (1 - result.a);
 }
 
 fragment float4 webWidgetTextureFragment(
@@ -231,11 +272,6 @@ fragment float4 webWidgetTextureFragment(
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
     float4 color = texture.sample(linearClamp, uv);
     return color * webWidgetCoverage(items[input.item], input.canvas);
-}
-
-// n / 255 as Core Graphics approximates it for each term of a text composite, times 256.
-static float4 webWidgetDivide255(float4 n) {
-    return n + floor(n / 256) + 1;
 }
 
 // Composites one impression of text with coverage a (0 to 255) of a color whose straight

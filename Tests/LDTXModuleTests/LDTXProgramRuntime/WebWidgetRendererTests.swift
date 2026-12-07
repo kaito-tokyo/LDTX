@@ -981,17 +981,20 @@ struct WebWidgetRendererIntegrationTestSuite {
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
     let none = LDTX_WEB_WIDGET_NO_STRING
     // A border wider than its radius, a thin one on a fractional box, and one over a background,
-    // which WebKit shrinks by a target pixel under an opaque border.
+    // which WebKit shrinks by a target pixel under an opaque border. They lie on a white page, and
+    // the background's color has no component at either end, so that an edge composited in
+    // anything but Core Graphics' 8-bit steps would round differently.
     let boxes: [(Float, Float, Float, Float, Float, Float, UInt32)] = [
       (4, 4, 40, 30, 4, 6, none), (50.25, 4.75, 60.5, 30.25, 12.5, 1.5, none),
-      (4, 40, 70, 30, 16, 2, Self.red),
+      (4, 40, 70, 30, 16, 2, 7),
     ]
     let list = WebWidgetDisplayList(
-      items: boxes.map {
-        Self.box(
-          $0.0, $0.1, $0.2, $0.3, fill: $0.6, border: Self.blue, radius: $0.4,
-          borderWidth: $0.5)
-      }, strings: Self.strings)
+      items: [Self.box(0, 0, 128, 80, fill: Self.white)]
+        + boxes.map {
+          Self.box(
+            $0.0, $0.1, $0.2, $0.3, fill: $0.6, border: Self.blue, radius: $0.4,
+            borderWidth: $0.5)
+        }, strings: Self.strings)
     _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
     let canvas = try readCanvas(try #require(renderer.canvas), device: device)
     let width = 256
@@ -1001,6 +1004,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     context.translateBy(x: 0, y: CGFloat(height))
     context.scaleBy(x: 2, y: -2)
     func roundedRect(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
@@ -1013,8 +1018,8 @@ struct WebWidgetRendererIntegrationTestSuite {
       let rect = CGRect(
         x: left, y: top, width: (CGFloat(x + w) * 2).rounded() / 2 - left,
         height: (CGFloat(y + h) * 2).rounded() / 2 - top)
-      if fill == Self.red {
-        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+      if fill == 7 {
+        context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
         context.addPath(roundedRect(rect.insetBy(dx: 0.5, dy: 0.5), CGFloat(radius)))
         context.fillPath()
       }
@@ -1029,8 +1034,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    // Blending a color over another may round a level differently from Core Graphics.
-    #expect(largest <= 1)
+    // Each fill is composited in Core Graphics' 8-bit steps (H51).
+    #expect(largest == 0)
     #expect(renderer.cornerMasks.count == 6)
   }
 

@@ -5,6 +5,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 @testable import LDTXProgramRuntime
 import LDTXWebWidget
 import Metal
@@ -13,7 +14,8 @@ import XCTest
 
 /// Compares the Web Widget canvas with WebKit's own pixels at 2x, row by row, over a corpus of
 /// text: fonts, sizes, synthetic bold and oblique, fallbacks, emoji, and opaque and translucent
-/// colors over light, dark and colored pages. It is the yardstick for drawing text as WebKit
+/// colors over light, dark and colored pages; and of boxes and images, square and rounded, with
+/// and without borders. It is the yardstick for drawing text as WebKit
 /// does (docs/web-widget.md, Verification).
 ///
 /// It runs only when `LDTX_WEB_WIDGET_PIXEL_COMPARISON` is set, through xcodebuild as
@@ -35,6 +37,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
+    // Rounded corners of a box or image at fractional positions, which WebKit fills slightly
+    // differently from its snapped rectangle (H49, H50).
+    "round-frac": (10, 113), "round-img-frac": (11, 156),
+    // A translucent rounded border, which WebKit draws another way (H50).
+    "round-border-translucent": (55, 1560),
   ]
 
   struct Row {
@@ -157,7 +164,76 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
           text: sample))
     }
+    // Boxes, snapped to whole pixels (H48) and with rounded corners and borders filled as Core
+    // Graphics fills them (H49, H50). The row's own div is the box.
+    for (name, style) in [
+      (
+        "box-frac",
+        "width:40.5px;height:30.25px;margin:10.75px 0 0 12.25px;background:rgb(220,20,60)"
+      ),
+      (
+        "box-frac-border",
+        "width:40.5px;height:30.25px;margin:10.75px 0 0 12.25px;background:rgb(220,20,60);"
+          + "border:1.5px solid rgb(20,40,120)"
+      ),
+      ("round8", "width:60px;height:40px;margin-top:8px;border-radius:8px;background:rgb(0,0,0)"),
+      (
+        "round-pill",
+        "width:120px;height:30px;margin-top:13px;border-radius:999px;background:rgb(20,40,120)"
+      ),
+      (
+        "round-border",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:8px;"
+          + "border:3px solid rgb(0,0,0);background:rgb(0,0,255)"
+      ),
+      (
+        "round-thick",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:4px;"
+          + "border:6px solid rgb(220,20,60)"
+      ),
+      (
+        "round-frac",
+        "width:40.5px;height:30.25px;margin:10.75px 0 0 12.25px;border-radius:8px;"
+          + "background:rgb(0,0,0)"
+      ),
+      (
+        "round-border-translucent",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:10px;"
+          + "border:2px solid rgba(0,0,0,0.5);background:rgb(0,0,255)"
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
+    }
+    rows.append(
+      Row(
+        name: "round-img", style: "",
+        background: (255, 255, 255),
+        text:
+          "<img src='\(image)' style='display:block;width:60px;height:40px;margin-top:8px;"
+          + "border-radius:8px'>"))
+    rows.append(
+      Row(
+        name: "round-img-frac", style: "",
+        background: (255, 255, 255),
+        text:
+          "<img src='\(image)' style='display:block;width:60.5px;height:40.25px;"
+          + "margin:7.75px 0 0 0.25px;border-radius:12.5px'>"))
     return rows
+  }
+
+  /// A 4×4 opaque blue PNG as a data URL.
+  static var image: String {
+    let context = CGContext(
+      data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(srgbRed: 40 / 255, green: 120 / 255, blue: 200 / 255, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+    let data = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    CGImageDestinationFinalize(destination)
+    return "data:image/png;base64," + (data as Data).base64EncodedString()
   }
 
   func testCanvasMatchesWebKit() async throws {
@@ -198,6 +274,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
 
     let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    _ = try XCTUnwrap(
+      try renderer.render(list, width: Self.width, height: height, scale: Float(Self.scale)))
+    // Images decode in the background after the first frame asks for them; draw again once they
+    // have.
+    try await Task.sleep(for: .milliseconds(500))
     _ = try XCTUnwrap(
       try renderer.render(list, width: Self.width, height: height, scale: Float(Self.scale)))
     let canvas = try Self.readBack(try XCTUnwrap(renderer.canvas), device: device)

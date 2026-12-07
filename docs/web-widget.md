@@ -157,7 +157,8 @@ and script errors private.
   stretch over the box, packed into a 1024² R8 atlas that is replaced when full. An opaque border
   is the even-odd fill of the outer and inner rounded rectangles, and the background under it is
   shrunk by a target pixel, as WebKit avoids bleeding; a translucent border keeps the distance
-  field.
+  field. Boxes read the canvas pixel under them and blend in the shader, so such a box's
+  background and border are composited in Core Graphics' 8-bit steps, as text is.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB. A texture
   spans only the columns its glyphs' ink can reach, up to 16384 pixels wide and 4096² pixels in
@@ -292,9 +293,10 @@ producer in the app host. `WebWidgetRendererIntegrationTestSuite` and
 `WebWidgetRuntimeIntegrationTestSuite` in `LDTXModuleTests` draw fixed display lists and drive
 runtimes with a stand-in page session, without WebKit.
 
-`WebWidgetPixelComparisonHostedTests` is the yardstick for drawing text as WebKit does. It lays
-out a corpus of text lines in WebKit, draws the captured display list on the canvas at 2x and
-compares the RGB of every line with WebKit's snapshot. WebKit's pixels depend on the macOS
+`WebWidgetPixelComparisonHostedTests` is the yardstick for drawing text, boxes and images as
+WebKit does. It lays out a corpus of text lines, and of square and rounded boxes and images, in
+WebKit, draws the captured display list on the canvas at 2x and compares the RGB of every line
+with WebKit's snapshot. WebKit's pixels depend on the macOS
 release and its fonts, so it runs only when asked:
 
 ```sh
