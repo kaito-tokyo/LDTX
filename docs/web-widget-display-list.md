@@ -3142,6 +3142,62 @@ still baselined are the synthetic bold oblique Chalkduster text.
 radii, still use the distance field. The display list carries one radius, so per-corner radii
 would need the capture to send four.
 
+### H54: WebKit composites opacity as an 8-bit layer
+
+**Hypothesis.** An element under CSS opacity is painted into a transparent layer, which WebKit
+composites at the opacity in Core Graphics' 8-bit steps. The shaders multiplied opacity into
+each item's coverage in floating point, which rounds differently.
+
+**Measurement before.** Temporary yardstick rows put boxes and text under opacity, as largest
+difference and pixels that differ:
+
+| row | before |
+|---|---|
+| square box at 0.5 | 0, 0 |
+| fractional square box at 0.7 | 1, 9680 |
+| rounded box at 0.5 | 1, 58 |
+| rounded box with a border at 0.6 | 0, 0 |
+| square box with a border at 0.6 | 0, 0 |
+| black text at 0.5 over white | 0, 0 |
+| yellow bold text at 0.7 over gray | 2, 7224 |
+
+**Formal check.**
+
+- **Composite.** Offline, Core Graphics filled a color inside a transparency layer under
+  `setAlpha`. H53's layer composite, with the coverage `floor(alpha × 255 + 0.5)`, reproduced all
+  2268 results.
+- **Boxes.** A box under opacity is painted in 8-bit steps into a transparent layer: its fill
+  and ring, or H53's clipped layer. That layer is composited over the canvas at the opacity. A
+  box at full opacity is drawn as before. The float path no longer multiplies by opacity, since
+  only full opacity reaches it.
+- **Text.** A line texture under opacity composites its slices into a transparent layer, then
+  composites the layer. The glyph atlas composites glyph by glyph, which can't be one layer
+  where synthetic bold impressions overlap, so a line under opacity is no longer aligned for the
+  atlas and is drawn from a texture.
+- **Groups.** Each item is its own layer. An ancestor's opacity over several overlapping items
+  is still not grouped.
+- **Yardstick height.** Adding rows changed WebKit's own pixels at three edge pixels of a pill
+  row far above them, by one level. The pill matched exactly on the shorter page, so WebKit's
+  tiles evidently depend on the page's height. That row is baselined at its new value.
+
+**Measurement after.** Every new row matches exactly, and so does every existing row, except
+the pill row above.
+
+**Change.**
+
+- The box fragment paints boxes under opacity into an 8-bit layer and composites it, and so
+  does the text fragment for line textures.
+- `WebWidgetTextRasterizer` doesn't align lines under opacity for the atlas.
+- The yardstick gains four box rows and one text row under opacity.
+- A module test draws a fractional translucent box and a bordered rounded box under opacity.
+  It expects an exact match with Core Graphics drawing each into a transparency layer under
+  `setAlpha`, and fails with a floating-point composite.
+
+**Result.** Confirmed. Boxes and text under their own opacity match WebKit exactly.
+
+**Concern for the next iteration.** Images under opacity, and a group's opacity over several
+items, are still approximated.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
