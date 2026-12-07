@@ -26,8 +26,9 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 /// mask. A line drawn pixel for pixel is drawn glyph by glyph from the glyph atlas, one instanced
 /// draw per line; other lines, and lines with color glyphs, are cached CoreText line textures.
 /// An image that has not loaded yet is skipped; its fetch never holds up the frame. A list equal
-/// to the last frame's returns the last output; a list whose changed items cover at most half the
-/// target draws only the rectangle they covered or cover, over a copy of the last output. The
+/// to the last frame's returns the last output. Each output remembers the frame it holds, and a
+/// list whose items differ from that frame's in places covering at most half the target draws
+/// only the rectangle they covered or cover, over what the output holds. The
 /// last draw of the same pass splits the canvas into straight RGB565 color and R8 alpha, so the
 /// canvas stays in tile memory and is stored only for a renderer that keeps it. Output textures
 /// rotate through a pool of three, and one is reused only once nothing else references it.
@@ -72,14 +73,18 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// The premultiplied RGBA8 canvas of the last frame, kept only when `keepsCanvas` is set;
   /// otherwise a memoryless render target.
   private(set) var canvas: MTLTexture?
-  private var outputs: [ClockOverlayTexture] = []
-  /// A frame drawn and what it was drawn from, with each item's extent in target pixels.
+  /// An output texture and the frame it holds, if it holds a whole frame.
+  private struct Slot {
+    var output: ClockOverlayTexture
+    var frame: Frame?
+  }
+  private var outputs: [Slot] = []
+  /// What a frame was drawn from, with each item's extent in target pixels.
   private struct Frame {
     var list: WebWidgetDisplayList
     var width: Int
     var height: Int
     var scale: Float
-    var output: ClockOverlayTexture
     var extents: [Extent]
   }
 
@@ -107,11 +112,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
   }
 
-  /// Whether a frame that changes only part of the last one draws only that part, over a copy of
-  /// the last output.
+  /// Whether a frame that changes only part of the frame its output holds draws only that part.
   private let rendersDamage: Bool
-  /// The last frame drawn, kept while every image it draws was loaded.
-  private var last: Frame?
+  /// The last frame drawn and its output, kept while every image it draws was loaded.
+  private var last: (frame: Frame, output: ClockOverlayTexture)?
   /// The part of the target that the last render drew, or nil if it drew all of it, for tests.
   private(set) var lastDamage: MTLScissorRect?
   private var colorCache: [String: WebWidgetColor] = [:]
@@ -217,34 +221,33 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     // A frame drawn from the same list at the same size, with every image already drawn, has
     // the same pixels, so the last output is returned again. Kept outputs are never reused for
     // another frame while they are kept.
-    let previous = last.flatMap {
-      $0.width == width && $0.height == height && $0.scale == scale ? $0 : nil
+    if let last, last.frame.width == width, last.frame.height == height,
+      last.frame.scale == scale, Self.isEqual(last.frame.list, list)
+    {
+      return last.output
     }
     last = nil
     lastDamage = nil
-    if let previous, Self.isEqual(previous.list, list) {
-      last = previous
-      return previous.output
-    }
     let targetWidth = max(Int((Float(width) * scale).rounded()), 1)
     let targetHeight = max(Int((Float(height) * scale).rounded()), 1)
-    guard let output = try reusableOutput(width: targetWidth, height: targetHeight) else {
+    guard let (output, held) = try reusableOutput(width: targetWidth, height: targetHeight) else {
       return nil
     }
 
-    // A frame whose items differ from the last frame's in a few places draws only the part of
-    // the target that those items covered or cover now, over a copy of the last output.
+    // The output reused holds an older frame. If the list differs from that frame's in a few
+    // places, only the part of the target that those items covered or cover now is drawn, over
+    // what the output holds.
     var damage: MTLScissorRect?
     var extents: [Extent] = []
-    if rendersDamage, let previous, previous.list.canvasColor == list.canvasColor,
-      previous.list.items.count == list.items.count
+    if rendersDamage, let held, held.width == width, held.height == height, held.scale == scale,
+      held.list.canvasColor == list.canvasColor, held.list.items.count == list.items.count
     {
-      extents = previous.extents
+      extents = held.extents
       var changed = Extent.empty
       let limit = Float(targetWidth * targetHeight) / 2
       var small = true
       // Once the changes cover more than half the target, the frame is drawn in full.
-      for index in list.items.indices where !Self.isSameItem(at: index, previous.list, list) {
+      for index in list.items.indices where !Self.isSameItem(at: index, held.list, list) {
         changed = changed.union(extents[index])
         extents[index] = extent(of: list.items[index], in: list, scale: scale)
         changed = changed.union(extents[index])
@@ -261,10 +264,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       let maxY = min(Int(changed.maxY.rounded(.up)), targetHeight)
       if small, changed.isEmpty || minX >= maxX || minY >= maxY {
         // Only bytes that draw nothing differ, such as a box's padding.
-        last = Frame(
-          list: list, width: width, height: height, scale: scale, output: previous.output,
-          extents: extents)
-        return previous.output
+        let frame = Frame(
+          list: list, width: width, height: height, scale: scale, extents: extents)
+        hold(frame, in: output)
+        last = (frame, output)
+        return output
       }
       if small, (maxX - minX) * (maxY - minY) * 2 <= targetWidth * targetHeight {
         damage = MTLScissorRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
@@ -274,16 +278,6 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     let canvas = try canvasTexture(width: targetWidth, height: targetHeight)
     guard let commandBuffer = commandQueue.makeCommandBuffer() else {
       throw MetalWebWidgetRendererError.commandEncodingFailed
-    }
-    if damage != nil, let previous {
-      guard let blit = commandBuffer.makeBlitCommandEncoder() else {
-        throw MetalWebWidgetRendererError.commandEncodingFailed
-      }
-      blit.copy(from: previous.output.colorTexture, to: output.colorTexture)
-      if let from = previous.output.alphaTexture, let to = output.alphaTexture {
-        blit.copy(from: from, to: to)
-      }
-      blit.endEncoding()
     }
 
     let background = color(list.canvasColor)
@@ -330,12 +324,20 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
     lastDamage = damage
     // An image that was still loading would draw differently from the same list, and the next
-    // render is what asks for it again. Outside the damage, every image was drawn last frame.
+    // render is what asks for it again. Outside the damage, every image was drawn before.
     if drewEveryImage {
-      last = Frame(
-        list: list, width: width, height: height, scale: scale, output: output, extents: extents)
+      let frame = Frame(list: list, width: width, height: height, scale: scale, extents: extents)
+      hold(frame, in: output)
+      last = (frame, output)
     }
     return output
+  }
+
+  /// Records that `output` holds `frame`.
+  private func hold(_ frame: Frame, in output: ClockOverlayTexture) {
+    if let index = outputs.firstIndex(where: { $0.output === output }) {
+      outputs[index].frame = frame
+    }
   }
 
   /// Whether item `index` draws the same in `a` as in `b`: the same bytes apart from its string
@@ -575,13 +577,19 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     return texture
   }
 
-  /// An output texture of the given size that nothing outside this renderer references.
-  private func reusableOutput(width: Int, height: Int) throws -> ClockOverlayTexture? {
-    outputs.removeAll { $0.colorTexture.width != width || $0.colorTexture.height != height }
-    for index in outputs.indices where isKnownUniquelyReferenced(&outputs[index]) {
-      let output = outputs.remove(at: index)
-      outputs.append(output)
-      return output
+  /// An output texture of the given size that nothing outside this renderer references, and the
+  /// frame it holds. The texture is marked as holding none until a render records one, so a
+  /// failed render leaves no frame recorded for pixels it may have changed.
+  private func reusableOutput(width: Int, height: Int) throws -> (ClockOverlayTexture, Frame?)? {
+    outputs.removeAll {
+      $0.output.colorTexture.width != width || $0.output.colorTexture.height != height
+    }
+    for index in outputs.indices where isKnownUniquelyReferenced(&outputs[index].output) {
+      var slot = outputs.remove(at: index)
+      let frame = slot.frame
+      slot.frame = nil
+      outputs.append(slot)
+      return (slot.output, frame)
     }
     guard outputs.count < Self.outputPoolSize else { return nil }
     func texture(_ format: MTLPixelFormat) throws -> MTLTexture {
@@ -596,8 +604,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
     let output = try ClockOverlayTexture(
       colorTexture: texture(.b5g6r5Unorm), alphaTexture: texture(.r8Unorm))
-    outputs.append(output)
-    return output
+    outputs.append(Slot(output: output))
+    return (output, nil)
   }
 
   private static func makeShaderLibrary(device: MTLDevice) throws -> MTLLibrary {

@@ -685,19 +685,27 @@ struct WebWidgetRendererIntegrationTestSuite {
       items.append(Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: 3, radius: 6))
       return WebWidgetDisplayList(items: items, glyphs: glyphs, strings: strings)
     }
-    for scale in [1, 2] as [Float] {
+    // Each frame reuses an output that holds an older frame: the last one, or the one three
+    // frames before while the caller holds the last two outputs, as a compositor and a snapshot
+    // may. The part drawn spans every change since.
+    for (scale, holds) in [(1, 0), (2, 0), (1, 2)] as [(Float, Int)] {
       let damaged = try MetalWebWidgetRenderer(device: device)
       let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
-      for frame in 0..<6 {
+      var held: [ClockOverlayTexture] = []
+      for frame in 0..<8 {
         let next = list(frame, extraLine: frame == 5)
-        let drawn = try read(
-          try #require(try damaged.render(next, width: 320, height: 240, scale: scale)),
-          device: device)
+        let output = try #require(try damaged.render(next, width: 320, height: 240, scale: scale))
+        let drawn = try read(output, device: device)
+        held.append(output)
+        if held.count > holds { held.removeFirst() }
         let expected = try read(
           try #require(try full.render(next, width: 320, height: 240, scale: scale)),
           device: device)
-        // The first frame and the one that adds a line are drawn in full.
-        #expect((damaged.lastDamage == nil) == (frame == 0 || frame == 5), "frame \(frame)")
+        // Frames whose output holds no frame yet, or a frame with another line count, are drawn
+        // in full.
+        let whole = holds == 0 ? [0, 5, 6] : [0, 1, 2, 5]
+        #expect(
+          (damaged.lastDamage == nil) == whole.contains(frame), "holds \(holds) frame \(frame)")
         #expect(drawn.color == expected.color, "scale \(scale) frame \(frame) color")
         #expect(drawn.alpha == expected.alpha, "scale \(scale) frame \(frame) alpha")
       }
