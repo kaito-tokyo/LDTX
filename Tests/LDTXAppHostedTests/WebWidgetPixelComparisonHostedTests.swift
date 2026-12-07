@@ -68,8 +68,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-background-clip-content": (19, 128),
     // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
     "css-gradient-stops": (1, 697),
-    // CSS the capture doesn't send: blurred shadows and gradients (H77).
-    "css-shadow": (118, 4490), "css-gradient": (255, 7200),
+    // A smooth gradient inside a border, which WebKit dithers otherwise than Core Graphics does
+    // over the padding box alone (H113).
+    "gradient-border": (3, 6497),
+    // CSS the capture doesn't send: blurred shadows (H77).
+    "css-shadow": (118, 4490),
     // One glyph of text inside a span, which differs with or without its underline (H98).
     "css-underline-span": (204, 197),
     // Decorations under a scale or rotation, which the renderer snaps in their own coordinates
@@ -834,6 +837,35 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='overflow:hidden;width:40px;height:24px;background:rgb(255,220,0)'>"
           + "<div style='transform:translate(5.5px,3.25px);width:60px;height:34px;background:rgb(0,0,255)'></div></div>"
+      ),
+      // Smooth linear gradients, drawn by Core Graphics (H113).
+      (
+        "gradient-angle",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:linear-gradient(30deg,rgb(255,220,0),rgb(20,40,120))'></div>"
+      ),
+      (
+        "gradient-stops",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:linear-gradient(to bottom,rgb(0,160,0) 4px,"
+          + "rgb(255,255,255) 40%,rgb(220,20,60))'></div>"
+      ),
+      (
+        "gradient-border",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:64px;height:28px;border:3px solid rgb(0,0,0);"
+          + "background:linear-gradient(to left,rgb(0,0,255),rgb(255,220,0))'></div>"
+      ),
+      (
+        "gradient-translucent",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:linear-gradient(rgba(220,20,60,0.8),rgba(0,0,255,0.2))'></div>"
+      ),
+      (
+        "gradient-translate",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;transform:translate(3.5px,1.25px);"
+          + "background:linear-gradient(90deg,rgb(220,20,60),rgb(0,0,255))'></div>"
       ),
       // Rounded overflow clips (H110).
       (

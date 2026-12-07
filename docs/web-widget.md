@@ -172,7 +172,10 @@ and script errors private.
   rectangles WebKit draws: a square at each end of each side, and dashes or square dots balanced
   between them. Double, dashed and dotted outlines are sent the same way around the outline box.
   A linear gradient along an axis whose colors change only at hard stops is sent as its constant
-  segments over the padding box. Each text shadow without blur is sent as
+  segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
+  angle or toward a side, with the default size, position, repeat and boxes and square corners,
+  is sent as a gradient item: the padding box, the gradient line through its center, and the
+  stops with their locations along the line. Each text shadow without blur is sent as
   a copy of the line in the shadow's color, moved by its offset, under the line. A double border
   is sent as two borders a third of its width each, the inner one inset by two thirds.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
@@ -308,6 +311,14 @@ and script errors private.
   in all, so a decoded image takes at most 64 MiB. Only the first frame of an
   animated image is decoded. Decoded textures are kept up to 128 MiB, least recently used first
   out. A failed or rejected source is logged privately and not fetched again.
+- Gradient items are drawn from textures that `WebWidgetGradients` fills with Core Graphics, as
+  WebKit fills them, keeping the 32 drawn most recently. Opaque stops are a Core Graphics
+  gradient. Translucent stops are a shading whose function interpolates them premultiplied, as
+  WebKit does. Under a translation and scale, the texture covers the target pixels the box
+  touches, with the box clipped at its place among them, and it is drawn on them without the
+  item's transform. Under other transforms it is the box at its scale. Core Graphics dithers a
+  gradient the same wherever the box lies, so these match WebKit exactly, except inside a
+  border, where WebKit's dither differs by up to 3 levels.
 - Output textures rotate through a pool of three. One is reused only once no store, snapshot or
   compositor command references it.
 - A frame whose list, size and scale equal the last frame's returns the last output without

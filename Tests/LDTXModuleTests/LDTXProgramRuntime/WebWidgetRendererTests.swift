@@ -68,7 +68,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     "rgb(255, 0, 0)", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(255, 255, 255)", "Hello",
     "\"No Such Family\", Helvetica, sans-serif", "Chalkduster", "rgb(20, 40, 120)",
     "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)", "rgba(255, 220, 0, 0.7)",
-    "rgba(0, 160, 0, 0.5)",
+    "rgba(0, 160, 0, 0.5)", "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1",
+    "rgba(220, 20, 60, 0.8) 0;rgba(0, 0, 255, 0.2) 1",
   ]
   private static let red: UInt32 = 0
   private static let blue: UInt32 = 1
@@ -1453,6 +1454,88 @@ struct WebWidgetRendererIntegrationTestSuite {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
     #expect(largest == 0)
+  }
+
+  @Test("LUB-1072: Web Widget draws linear gradients as Core Graphics does")
+  func gradientsMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Opaque stops are a Core Graphics gradient; translucent ones interpolate premultiplied, as
+    // WebKit's do (H113).
+    func gradient(_ y: Float, stops: UInt32) -> LDTXWebWidgetItem {
+      var item = LDTXWebWidgetItem()
+      item.kind = UInt8(LDTXWebWidgetItemKindGradient.rawValue)
+      item.m = Self.identity
+      item.x = 4
+      item.y = y
+      item.w = 64
+      item.h = 16
+      item.opacity = 1
+      item.source = stops
+      item.gradient = (68, y, 4, y + 16)
+      return item
+    }
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 48, fill: Self.white), gradient(4, stops: 12), gradient(26, stops: 13)],
+      strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 48, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 144
+    let height = 96
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 72, height: 48))
+    let opaque = try #require(
+      CGGradient(
+        colorsSpace: space,
+        colors: [
+          CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+          CGColor(srgbRed: 1, green: 220 / 255, blue: 0, alpha: 1),
+        ] as CFArray, locations: [0, 1]))
+    context.saveGState()
+    context.clip(to: CGRect(x: 4, y: 4, width: 64, height: 16))
+    context.drawLinearGradient(
+      opaque, start: CGPoint(x: 68, y: 4), end: CGPoint(x: 4, y: 20),
+      options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    context.restoreGState()
+    var callbacks = CGFunctionCallbacks(
+      version: 0,
+      evaluate: { _, input, output in
+        let t = Float(input[0])
+        let from = SIMD4<Float>(220 / 255 * 0.8, 20 / 255 * 0.8, 60 / 255 * 0.8, 0.8)
+        let to = SIMD4<Float>(0, 0, 0.2, 0.2)
+        let color = from + (to - from) * t
+        for k in 0..<3 { output[k] = CGFloat(color[k] / color.w) }
+        output[3] = CGFloat(color.w)
+      }, releaseInfo: nil)
+    let function = try #require(
+      CGFunction(
+        info: nil, domainDimension: 1, domain: [0, 1], rangeDimension: 4,
+        range: [0, 1, 0, 1, 0, 1, 0, 1], callbacks: &callbacks))
+    context.clip(to: CGRect(x: 4, y: 26, width: 64, height: 16))
+    context.drawShading(
+      try #require(
+        CGShading(
+          axialSpace: space, start: CGPoint(x: 68, y: 26), end: CGPoint(x: 4, y: 42),
+          function: function, extendStart: true, extendEnd: true)))
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = (opaque: 0, translucent: 0)
+    for index in 0..<width * height * 4 {
+      let difference = abs(Int(canvas[index]) - Int(expected[index]))
+      if index / 4 / width < 48 {
+        largest.opaque = max(largest.opaque, difference)
+      } else {
+        largest.translucent = max(largest.translucent, difference)
+      }
+    }
+    #expect(largest.opaque == 0)
+    #expect(largest.translucent == 0)
   }
 
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")

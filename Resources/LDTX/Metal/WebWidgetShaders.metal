@@ -18,6 +18,7 @@ struct WebWidgetItem {
     float clip[4];
     float clipRadii[4];
     float radii[4];
+    float gradient[4];
     uint fill;
     uint border;
     uint source;

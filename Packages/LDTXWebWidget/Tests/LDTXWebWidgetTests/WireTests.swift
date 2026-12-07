@@ -66,6 +66,13 @@ private struct WireWriter {
     u32(count)
   }
 
+  mutating func gradient(stops: UInt32, line: [Float] = [0, 10, 40, 10]) {
+    u8(UInt8(LDTXWebWidgetItemKindGradient.rawValue))
+    itemGeometry(x: 0, y: 0, w: 40, h: 20)
+    u32(stops)
+    for v in line { f32(v) }
+  }
+
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
     letterSpacing: Float = 0, wordSpacing: Float = 0
@@ -268,6 +275,32 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(items.map(\.kind) == [3, 0, 3, 0, 0])
     #expect(items[0].glyphCount == 4 && items[0].opacity == 0.6)
     #expect(items[2].glyphCount == 2 && items[2].opacity == 0.5)
+  }
+
+  @Test func decodesGradients() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.gradient(stops: 0, line: [40, 10, 0, 10.5])
+    let capture = try decode(w, ["rgb(0, 0, 255) 0;rgb(255, 220, 0) 1"])
+    let item = capture.list.items[0]
+    #expect(item.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue))
+    #expect(capture.list.string(item.source) == "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1")
+    #expect([item.gradient.0, item.gradient.1, item.gradient.2, item.gradient.3] == [40, 10, 0, 10.5])
+  }
+
+  @Test func rejectsGradientsWithoutStopsOrALine() throws {
+    var missing = WireWriter()
+    missing.header(items: 1, glyphs: 0, frames: 0)
+    missing.gradient(stops: LDTX_WEB_WIDGET_NO_STRING)
+    #expect(throws: WebWidgetWireError.self) { try decode(missing, ["red 0;blue 1"]) }
+    var infinite = WireWriter()
+    infinite.header(items: 1, glyphs: 0, frames: 0)
+    infinite.gradient(stops: 0, line: [0, 0, .infinity, 0])
+    #expect(throws: WebWidgetWireError.self) { try decode(infinite, ["red 0;blue 1"]) }
+    var short = WireWriter()
+    short.header(items: 1, glyphs: 0, frames: 0)
+    short.gradient(stops: 0, line: [0, 0, 1])
+    #expect(throws: WebWidgetWireError.self) { try decode(short, ["red 0;blue 1"]) }
   }
 
   @Test func rejectsGroupsPastTheListOrTheirGroup() throws {

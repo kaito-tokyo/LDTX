@@ -24,6 +24,9 @@
 //            f32 wordSpacing, u32 fill, u32 source, u32 glyphCount, glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
 //            the line out itself), other bits zero
+//     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
+//            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
+//            "color location" pairs joined by ";", locations from 0 to 1 along the line
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -50,7 +53,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 8u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 9u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -59,6 +62,7 @@ typedef enum {
   LDTXWebWidgetItemKindImage = 1,
   LDTXWebWidgetItemKindText = 2,
   LDTXWebWidgetItemKindGroup = 3,
+  LDTXWebWidgetItemKindGradient = 4,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
@@ -83,11 +87,13 @@ typedef struct {
   /// Box: the radius of each corner in the frame's untransformed CSS pixels (top left, top
   /// right, bottom right, bottom left) when they differ; zero otherwise.
   float radii[4];
+  /// Gradient: the gradient line's start and end in the frame's untransformed CSS pixels.
+  float gradient[4];
   /// Box: background color. Text: text color.
   uint32_t fill;
   /// Box: border color.
   uint32_t border;
-  /// Image: source URL. Text: the line's text.
+  /// Image: source URL. Text: the line's text. Gradient: its stops.
   uint32_t source;
   uint32_t fontFamily;
   uint32_t glyphStart;

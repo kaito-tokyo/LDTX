@@ -514,6 +514,63 @@ const hardGradient = (cs, x, y, w, h) => {
   return rects;
 };
 
+// An element's background image as a gradient item's fields, when it is one linear gradient at an
+// angle or toward a side, under the conditions hardGradient sets, with stops of opaque or
+// translucent colors at positions, or none: {x, y, w, h} its padding box, `line` the gradient
+// line's start and end in the same pixels, and `stops` "color location" pairs along it, joined by
+// ";", the locations from 0 to 1 (H113). Null otherwise.
+const smoothGradient = (cs, x, y, w, h) => {
+  const image = cs.backgroundImage;
+  if (!image.startsWith('linear-gradient(') || !image.endsWith(')')) return null;
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
+  if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
+    || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
+    || cs.backgroundOrigin !== 'padding-box') return null;
+  const sides = ['Left', 'Top', 'Right', 'Bottom'];
+  const widths = sides.map(s => (cs[`border${s}Style`] === 'none' ? 0 : px(cs[`border${s}Width`])));
+  if (widths.some((v, i) => v > 0 && !/^rgb\(/.test(cs[`border${sides[i]}Color`]))) return null;
+  const args = image.slice('linear-gradient('.length, -1).split(/,(?![^(]*\))/).map(a => a.trim());
+  const sideAngles = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270 };
+  let angle = 180;
+  if (!/^(rgb|color\()/.test(args[0])) {
+    const first = args.shift();
+    const unit = /^(-?[\d.]+)(deg|turn|rad|grad)$/.exec(first);
+    if (first in sideAngles) angle = sideAngles[first];
+    else if (unit) angle = parseFloat(unit[1]) * { deg: 1, turn: 360, rad: 180 / Math.PI, grad: 0.9 }[unit[2]];
+    else return null;
+  }
+  const [px0, py0] = [x + widths[0], y + widths[1]];
+  const [pw, ph] = [w - widths[0] - widths[2], h - widths[1] - widths[3]];
+  if (!(pw > 0 && ph > 0)) return null;
+  // The gradient line passes through the box's center, as long as the box's corners need.
+  const radians = angle * Math.PI / 180, dx = Math.sin(radians), dy = -Math.cos(radians);
+  const length = Math.abs(pw * dx) + Math.abs(ph * dy);
+  const [cx, cy] = [px0 + pw / 2, py0 + ph / 2];
+  const line = [cx - dx * length / 2, cy - dy * length / 2, cx + dx * length / 2, cy + dy * length / 2];
+  // Stops without positions are spread evenly between those with them, the first at 0 and the
+  // last at the line's end, and no stop comes before the one ahead of it.
+  const stops = [];
+  for (const arg of args) {
+    const match = /^(rgba?\([^)]*\))(?:\s+(-?[\d.]+)(px|%))?$/.exec(arg);
+    if (!match) return null;
+    stops.push([match[1], match[2] === undefined ? null
+      : match[3] === '%' ? parseFloat(match[2]) / 100 : parseFloat(match[2]) / length]);
+  }
+  if (stops.length < 2 || !(length > 0)) return null;
+  if (stops[0][1] === null) stops[0][1] = 0;
+  if (stops[stops.length - 1][1] === null) stops[stops.length - 1][1] = 1;
+  for (let i = 1; i < stops.length; i++) {
+    if (stops[i][1] !== null) stops[i][1] = Math.max(stops[i][1], stops[i - 1][1]);
+    else {
+      let j = i;
+      while (stops[j][1] === null) j++;
+      const [from, to] = [stops[i - 1][1], Math.max(stops[j][1], stops[i - 1][1])];
+      for (let k = i; k < j; k++) stops[k][1] = from + (to - from) * (k - i + 1) / (j - i + 1);
+    }
+  }
+  return { x: px0, y: py0, w: pw, h: ph, line, stops: stops.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
+};
+
 // Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
 // its own map is dropped, and a square box without a border is cut to the clips. Other items
 // that a clip cuts, and items under another map, are sent whole.
@@ -1265,10 +1322,15 @@ const extract = () => {
         }
         // A linear gradient whose colors change only at hard stops, along an axis: its constant
         // segments as rectangles over the padding box (H95).
-        for (const [sx, sy, sw, sh, color] of hardGradient(cs, x, y, w, h)) {
+        const hard = hardGradient(cs, x, y, w, h);
+        for (const [sx, sy, sw, sh, color] of hard) {
           record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0, borderWidth: 0,
             border: color });
         }
+        // Any other linear gradient over the padding box, which LDTX draws with Core Graphics
+        // as WebKit does (H113).
+        const smooth = hard.length ? null : smoothGradient(cs, x, y, w, h);
+        if (smooth) record.background.push({ ...base, kind: 4, ...smooth });
         // Inset shadows without blur in a square padding box: the parts of it outside the box
         // moved by the offset and shrunk by the spread, the last listed painted first (H89).
         const insets = insetShadows(cs);
@@ -1581,7 +1643,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 8, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 9, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1625,6 +1687,7 @@ const encode = list => {
     if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);
+    else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);

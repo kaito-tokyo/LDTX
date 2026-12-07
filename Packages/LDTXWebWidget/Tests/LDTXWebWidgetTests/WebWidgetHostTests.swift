@@ -846,6 +846,37 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(red.radius == 3 && red.radii.1 == 0)
   }
 
+  @Test func smoothGradientsAreSentWithTheirLineAndStops() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:80px;height:40px;border:2px solid rgb(0,0,0);
+      background:linear-gradient(90deg,rgb(255,0,0),rgb(0,255,0),rgb(0,0,255) 60px)"></div>
+      <div style="width:40px;height:40px;background:linear-gradient(0.5turn,rgba(255,0,0,0.5) 25%,rgb(0,0,255))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    try #require(gradients.count == 2)
+    // The padding box, a line across it through its center, and the middle stop spread halfway
+    // between its neighbors, the last in pixels a fraction of the line.
+    let across = gradients[0]
+    #expect([across.x, across.y, across.w, across.h] == [2, 2, 80, 40])
+    #expect(
+      [across.gradient.0, across.gradient.1, across.gradient.2, across.gradient.3]
+        == [2, 22, 82, 22])
+    #expect(
+      list.string(across.source)
+        == "rgb(255, 0, 0) 0;rgb(0, 255, 0) 0.375;rgb(0, 0, 255) 0.75")
+    // A half turn runs down.
+    let down = gradients[1]
+    #expect(
+      [down.gradient.0, down.gradient.1, down.gradient.2, down.gradient.3] == [20, 44, 20, 84])
+    #expect(list.string(down.source) == "rgba(255, 0, 0, 0.5) 0.25;rgb(0, 0, 255) 1")
+  }
+
   @Test func roundedClipsCarryTheirPaddingBoxRadii() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

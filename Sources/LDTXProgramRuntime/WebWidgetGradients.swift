@@ -1,0 +1,260 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import CoreGraphics
+import LDTXWebWidget
+import LDTXWebWidgetWire
+import Metal
+
+/// Linear gradients drawn by Core Graphics, as WebKit draws them, into textures of the target
+/// pixels their boxes cover (H113). Core Graphics dithers a gradient by its position in the box
+/// alone, so a box drawn on its own has the pixels WebKit gives it. Textures are kept for the
+/// gradients drawn most recently.
+final class WebWidgetGradients {
+  /// The most gradient textures kept.
+  static let capacity = 32
+  /// The largest side of a gradient texture.
+  static let maximumSide = 4_096
+
+  struct Key: Hashable {
+    var stops: String
+    var width: Int
+    var height: Int
+    /// The gradient line in texture pixels.
+    var line: SIMD4<Float>
+    /// The item's box in texture pixels: left, top, right, bottom.
+    var box: SIMD4<Float>
+  }
+
+  /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
+  /// drawn without the item's transform.
+  struct Drawing {
+    var texture: MTLTexture
+    var rect: SIMD4<Float>?
+  }
+
+  private let device: MTLDevice
+  private var textures: [Key: MTLTexture] = [:]
+  private var order: [Key] = []
+
+  init(device: MTLDevice) {
+    self.device = device
+  }
+
+  var count: Int { textures.count }
+
+  /// The texture of a gradient item. Under a translation and scale, it covers the target pixels
+  /// the box touches, the box drawn at its place among them, as WebKit draws it in device
+  /// pixels. Otherwise it is the box at its scale. Nil for stops that don't parse.
+  func drawing(
+    for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float,
+    color: (String) -> WebWidgetColor
+  ) -> Drawing? {
+    guard let stops = list.string(item.source), item.w > 0, item.h > 0 else { return nil }
+    let key: Key
+    var rect: SIMD4<Float>?
+    if item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0 {
+      let sx = item.m.0 * scale
+      let sy = item.m.3 * scale
+      let left = item.x * sx + item.m.4 * scale
+      let top = item.y * sy + item.m.5 * scale
+      let right = left + item.w * sx
+      let bottom = top + item.h * sy
+      guard [left, top, right, bottom].allSatisfy(\.isFinite) else { return nil }
+      // Edges within a thousandth of a pixel of whole ones are taken as on them.
+      let x0 = (left + 1e-3).rounded(.down)
+      let y0 = (top + 1e-3).rounded(.down)
+      let x1 = (right - 1e-3).rounded(.up)
+      let y1 = (bottom - 1e-3).rounded(.up)
+      guard x1 - x0 <= Float(Self.maximumSide), y1 - y0 <= Float(Self.maximumSide) else {
+        return nil
+      }
+      let snap = { (value: Float) in abs(value - value.rounded()) < 1e-3 ? value.rounded() : value }
+      let box = SIMD4(snap(left) - x0, snap(top) - y0, snap(right) - x0, snap(bottom) - y0)
+      key = Key(
+        stops: stops, width: max(Int(x1 - x0), 1), height: max(Int(y1 - y0), 1),
+        line: SIMD4(
+          item.gradient.0 * sx + item.m.4 * scale - x0, item.gradient.1 * sy + item.m.5 * scale - y0,
+          item.gradient.2 * sx + item.m.4 * scale - x0, item.gradient.3 * sy + item.m.5 * scale - y0),
+        box: box)
+      rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
+    } else {
+      let sx = (item.m.0 * item.m.0 + item.m.1 * item.m.1).squareRoot() * item.w * scale
+      let sy = (item.m.2 * item.m.2 + item.m.3 * item.m.3).squareRoot() * item.h * scale
+      guard sx.isFinite, sy.isFinite else { return nil }
+      let width = min(max(Int(sx.rounded(.up)), 1), Self.maximumSide)
+      let height = min(max(Int(sy.rounded(.up)), 1), Self.maximumSide)
+      let tx = Float(width) / item.w
+      let ty = Float(height) / item.h
+      key = Key(
+        stops: stops, width: width, height: height,
+        line: SIMD4(
+          (item.gradient.0 - item.x) * tx, (item.gradient.1 - item.y) * ty,
+          (item.gradient.2 - item.x) * tx, (item.gradient.3 - item.y) * ty),
+        box: SIMD4(0, 0, Float(width), Float(height)))
+    }
+    if let texture = textures[key] {
+      order.removeAll { $0 == key }
+      order.append(key)
+      return Drawing(texture: texture, rect: rect)
+    }
+    guard let parsed = Self.stops(stops, color: color),
+      let texture = draw(key, stops: parsed)
+    else { return nil }
+    textures[key] = texture
+    order.append(key)
+    while order.count > Self.capacity { textures[order.removeFirst()] = nil }
+    return Drawing(texture: texture, rect: rect)
+  }
+
+  /// Straight sRGB colors and their locations, or nil if a stop doesn't parse.
+  static func stops(_ string: String, color: (String) -> WebWidgetColor)
+    -> [(color: SIMD4<Float>, location: Float)]?
+  {
+    var result: [(color: SIMD4<Float>, location: Float)] = []
+    for part in string.split(separator: ";") {
+      guard let space = part.lastIndex(of: " "),
+        let location = Float(part[part.index(after: space)...]), location.isFinite
+      else { return nil }
+      let premultiplied = color(String(part[..<space]))
+      let alpha = premultiplied.alpha
+      let straight =
+        alpha > 0
+        ? SIMD4(premultiplied.red / alpha, premultiplied.green / alpha, premultiplied.blue / alpha, alpha)
+        : .zero
+      result.append((straight, location))
+    }
+    return result.count >= 2 ? result : nil
+  }
+
+  private func draw(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> MTLTexture? {
+    let width = key.width
+    let height = key.height
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+          bytesPerRow: width * 4, space: space,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue)
+      else { return false }
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: 1, y: -1)
+      let box = key.box
+      if box != SIMD4(0, 0, Float(width), Float(height)) {
+        context.clip(
+          to: CGRect(
+            x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
+            height: CGFloat(box.w - box.y)))
+      }
+      // Core Graphics takes locations from 0 to 1, so a line whose stops lie beyond its ends
+      // is lengthened to them.
+      let low = min(stops.first!.location, 0)
+      let high = max(stops.last!.location, 1)
+      let span = high - low
+      guard span > 0 else { return false }
+      let head = SIMD2(key.line.x, key.line.y)
+      let tail = SIMD2(key.line.z, key.line.w)
+      let from = head + (tail - head) * low
+      let to = head + (tail - head) * high
+      let start = CGPoint(x: CGFloat(from.x), y: CGFloat(from.y))
+      let end = CGPoint(x: CGFloat(to.x), y: CGFloat(to.y))
+      let locations = stops.map { ($0.location - low) / span }
+      if stops.allSatisfy({ $0.color.w >= 1 }) {
+        let colors = stops.map {
+          CGColor(
+            srgbRed: CGFloat($0.color.x), green: CGFloat($0.color.y), blue: CGFloat($0.color.z),
+            alpha: CGFloat($0.color.w))
+        }
+        guard
+          let gradient = CGGradient(
+            colorsSpace: space, colors: colors as CFArray,
+            locations: locations.map { CGFloat($0) })
+        else { return false }
+        context.drawLinearGradient(
+          gradient, start: start, end: end,
+          options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+      } else {
+        // WebKit interpolates translucent stops premultiplied; a Core Graphics gradient
+        // interpolates them straight. A shading whose function interpolates premultiplied and
+        // returns straight colors gives WebKit's pixels.
+        let ramp = Ramp(
+          colors: stops.map {
+            let color = $0.color
+            return SIMD4(color.x * color.w, color.y * color.w, color.z * color.w, color.w)
+          },
+          locations: locations)
+        guard let shading = ramp.shading(space: space, start: start, end: end) else {
+          return false
+        }
+        context.drawShading(shading)
+      }
+      return true
+    }
+    guard drawn else { return nil }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+    pixels.withUnsafeBytes {
+      texture.replace(
+        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+        withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+    }
+    return texture
+  }
+}
+
+/// Premultiplied stops evaluated by a Core Graphics shading function.
+private final class Ramp {
+  let colors: [SIMD4<Float>]
+  let locations: [Float]
+
+  init(colors: [SIMD4<Float>], locations: [Float]) {
+    self.colors = colors
+    self.locations = locations
+  }
+
+  /// The straight color at a location from 0 to 1.
+  func color(at t: Float) -> SIMD4<Float> {
+    var premultiplied = colors[colors.count - 1]
+    if t <= locations[0] {
+      premultiplied = colors[0]
+    } else if let index = locations.firstIndex(where: { $0 >= t }), index > 0 {
+      let low = locations[index - 1]
+      let high = locations[index]
+      let u = high > low ? (t - low) / (high - low) : 1
+      premultiplied = colors[index - 1] + (colors[index] - colors[index - 1]) * u
+    }
+    let alpha = premultiplied.w
+    guard alpha > 0 else { return .zero }
+    return SIMD4(premultiplied.x / alpha, premultiplied.y / alpha, premultiplied.z / alpha, alpha)
+  }
+
+  func shading(space: CGColorSpace, start: CGPoint, end: CGPoint) -> CGShading? {
+    var callbacks = CGFunctionCallbacks(
+      version: 0,
+      evaluate: { info, input, output in
+        let ramp = Unmanaged<Ramp>.fromOpaque(info!).takeUnretainedValue()
+        let color = ramp.color(at: Float(input[0]))
+        for k in 0..<4 { output[k] = CGFloat(color[k]) }
+      },
+      releaseInfo: { info in Unmanaged<Ramp>.fromOpaque(info!).release() })
+    let info = Unmanaged.passRetained(self).toOpaque()
+    guard
+      let function = CGFunction(
+        info: info, domainDimension: 1, domain: [0, 1], rangeDimension: 4,
+        range: [0, 1, 0, 1, 0, 1, 0, 1], callbacks: &callbacks)
+    else {
+      Unmanaged<Ramp>.fromOpaque(info).release()
+      return nil
+    }
+    return CGShading(
+      axialSpace: space, start: start, end: end, function: function, extendStart: true,
+      extendEnd: true)
+  }
+}

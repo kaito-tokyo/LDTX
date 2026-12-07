@@ -239,6 +239,13 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       }
       break;
     }
+    case LDTXWebWidgetItemKindGradient:
+      it->source = string(&r, stringCount);
+      if (it->source == LDTX_WEB_WIDGET_NO_STRING)
+        return -1;
+      for (int k = 0; k < 4; k++)
+        it->gradient[k] = f32(&r);
+      break;
     case LDTXWebWidgetItemKindGroup: {
       uint32_t n = u32(&r);
       uint64_t end = (uint64_t)i + 1 + n;
