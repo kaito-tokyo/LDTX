@@ -1522,15 +1522,17 @@ const extract = () => {
           // so under a translation alone the line is sent where it lands, untransformed, and keeps
           // its own coordinates for a partial frame that moves it with its element (H103).
           const moved = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && (m[4] || m[5]);
-          // The renderer also snaps a scaled box in its own coordinates, so under a scale the line's
-          // origin goes into the map's translation, on the device pixel WebKit snaps it to (H117).
-          const scaled = axisAligned(m) && (m[0] !== 1 || m[3] !== 1);
+          // The renderer also snaps a box in its own coordinates before any other map, so under a
+          // scale or a rotation the line's origin goes into the map's translation, on the device
+          // pixel WebKit snaps it to (H117, H122).
+          const scaled = !moved && (m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1);
           const item = (y, x = left, w = line.w) => {
             const box = { ...base, kind: 0, x, y, w, h: height, fill: d.color, radius: 0, borderWidth: 0,
               border: d.color };
             if (moved) return { ...box, m: identity, x: x + m[4], y: y + m[5], local: { x, y } };
             if (scaled) {
-              const at = [m[0], 0, 0, m[3], X + m[0] * (x - left), Y + m[3] * (y - top)];
+              const at = [m[0], m[1], m[2], m[3], X + m[0] * (x - left) + m[2] * (y - top),
+                Y + m[1] * (x - left) + m[3] * (y - top)];
               return { ...box, m: at, x: 0, y: 0, local: { x, y } };
             }
             return box;

@@ -391,9 +391,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   with each line, at WebKit's positions with automatic or pixel offsets and thicknesses. A
   line-through is placed from the text box's unrounded top, which WebKit lays out in floats and a
   client rect rounds to a LayoutUnit. Under a transform a line's origin is snapped through its
-  map in device pixels, as WebKit's graphics context snaps it; under a scale it goes into the
-  map's translation, where the renderer doesn't snap it again. Rotated lines differ at their
-  edges. Lines whose characters may reach an underline or overline, where WebKit skips ink, get
+  map in device pixels, as WebKit's graphics context snaps it; under a scale or a rotation it
+  goes into the map's translation, where the renderer doesn't snap it again. Rotated lines differ
+  slightly at their edges. Lines whose characters may reach an underline or overline, where WebKit skips ink, get
   none, as do wavy decorations.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.

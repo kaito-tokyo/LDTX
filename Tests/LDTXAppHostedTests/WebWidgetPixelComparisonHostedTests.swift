@@ -78,10 +78,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "shadow-round-hole": (1, 160),
     // Blurred shadows mixed with ones without blur (H119).
     "shadow-mixed": (1, 200), "shadow-round-mixed": (1, 184),
-    // Decorations under a scale, whose lines match once their origins go into the map (H117),
-    // leaving the scaled text's edges, and under a rotation, which differ at their edges and ends
-    // once a line-through starts from the text box's unrounded top (H103, H116).
-    "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (36, 754),
+    // Decorations under a scale or a rotation, whose lines match once their origins go into the
+    // map (H117, H122), leaving the scaled text's edges and the rotated lines' edges.
+    "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
   ]
 
   struct Row {

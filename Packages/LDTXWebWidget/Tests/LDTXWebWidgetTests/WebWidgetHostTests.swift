@@ -862,6 +862,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     }
   }
 
+  @Test func rotatedDecorationsStartOnDevicePixels() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:underline line-through rgb(200,0,0);transform:rotate(3deg)">\
+      Rotated 123</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let lines = boxes(list, fill: "rgb(200, 0, 0)")
+    let text = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    #expect(lines.count == 2)
+    // The renderer snaps a box in its own coordinates before its rotation, which would undo the
+    // device pixel WebKit snaps the line's origin to, so the origin travels in the translation.
+    for line in lines {
+      #expect(line.x == 0 && line.y == 0)
+      #expect(line.m.0 == text.m.0 && line.m.1 == text.m.1 && line.m.2 == text.m.2)
+      #expect((line.m.4 * 2).rounded() == line.m.4 * 2 && (line.m.5 * 2).rounded() == line.m.5 * 2)
+    }
+  }
+
   @Test func clippedItemsCarryTheirClip() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
