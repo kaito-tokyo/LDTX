@@ -4857,6 +4857,54 @@ dithered level where translucent, down from 255 levels.
 group opacity, per-side colors and per-corner radii, blurred shadows, smooth gradients, and H91's
 layer flag.
 
+### H96: overflow clips applied by the capture
+
+**Hypothesis.** H75 found overflow clips missing from the display list. Where a clipped item
+shares the clipping element's coordinates, which holds unless a transform lies between them, the
+clip is a rectangle in the item's own coordinates. The capture can cut square boxes without a
+border to it and drop items wholly outside it, with no new data in the display list.
+
+**Measurement.** Two rows were added at the end of the list: an absolutely positioned child of a
+clipping element whose containing block lies outside it, and a clip on one axis. As largest
+difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| plain clip | 235, 3440 | 0, 0 |
+| clip under a rotation | 235, 3919 | 5, 185 |
+| positioned child escaping a clip | — | 0, 0 |
+| `overflow-x:clip` | — | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Coordinates.** Each clip is the clipping element's padding box, kept with the map it was
+  made under. An item is cut only by clips made under its own map, the same array when no
+  transform lies between them, so the cut is exact under any transform of the clipping element.
+  The rotated row's remaining differences lie at the rotated box's edges, as on the unclipped
+  rotated box (2, 188).
+- **Escapes.** CSS clips an absolutely positioned element only by the clips of its containing
+  block and the block's ancestors, and a fixed one by none. Each clip keeps its element's depth,
+  so a positioned element keeps those no deeper than its containing block.
+- **Axes.** A clip on one axis is unbounded on the other.
+- **Not covered.** Boxes with borders or radii, images and text that a clip cuts are sent whole,
+  rounded clips only drop items wholly outside their rectangles, and items under a transform of
+  their own inside a clip are not cut. Partial frames move cut items with their maps, which stay
+  exact while the clip and the item share them.
+
+**Change.**
+
+- The capture applies overflow clips to items in their own coordinates.
+- The yardstick's plain clip row matches WebKit exactly and leaves the baselines, the rotated one
+  keeps a baseline at its edges, and the two new rows match exactly.
+- A capture test checks a cut box, a dropped box, a positioned escape and a one-axis clip.
+
+**Result.** Confirmed. Overflow clips of square boxes match WebKit exactly, down from 235 levels.
+
+**Concern for the next iteration.** Clips that cut text, images, bordered or rounded boxes, or
+items under their own transforms, which need a clip in the display list.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
