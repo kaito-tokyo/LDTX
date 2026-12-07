@@ -1823,6 +1823,61 @@ are WebKit's own style and layout after the insertion, which the first read pays
 build, is unknown. The 400 paragraphs still cost 5.3 ms in full, now spread over computed style,
 boxes, encoding and transfer.
 
+### H27: a chat's arrival frame is text read again because every line moved
+
+**Hypothesis.** A chat's slow frame when a message arrives is WebKit's style and layout after
+the insertion, which the capture's first read pays, not the capture's own work.
+
+**Formal check.** The arrival runs in the tick, as the page's timer, and the capture follows.
+Forcing layout between them, with `document.body.offsetHeight` in a separate call, puts WebKit's
+layout outside the capture, so the capture's time on an arrival frame is then its own. The probe
+ran in release under `swift test`, paced by 16 ms sleeps, on H25's chat with a message every
+second.
+
+**Measurement.** On six arrivals per chat, with and without the slide-in, the tick took 0.7 to
+3.6 ms, the forced layout 0.3 to 2.0 ms, and the capture after it 3.9 to 8.4 ms, against a
+median of 0.8 ms on other frames. Counters in the script showed every text node missing H26's
+line cache on an arrival (17 to 29 nodes) and the misses alone taking 2 to 4 ms, far more per
+character than the 0.3 µs of H26: the first rect of part of a node read after layout changed
+costs much more than later ones. They missed because the new message moved every older line up
+by the same offset, which changes every rect of their line boxes.
+
+**Result.** Refuted: layout is the smaller part, and the capture pays for reading again lines
+that only moved.
+
+**Change.** When a node's rects all moved by the same offset, unchanged in size, and its map is
+the identity or a translation by whole layout units (1/64 px), its lines are reused moved by that
+offset. Under such a map a line's coordinates are its rects' coordinates less a whole number of
+layout units, and rects are in layout units, so the moved lines are exactly the ones a fresh read
+gives; under other maps the lines are read again, as before.
+
+Arrival frames on a chat with CJK, emoji and letter-spaced messages, paced, six arrivals each,
+two runs alternated (medians):
+
+| Chat | before | after |
+|---|---|---|
+| plain | 14.2 to 14.3 ms | 8.1 to 8.4 ms |
+| with slide-in | 14.3 to 14.4 ms | 11.2 ms |
+| in a box at a fractional position | 14.2 ms | 8.2 to 8.7 ms |
+| translated 10.5 px | 14.9 to 15.4 ms | 8.9 to 9.7 ms |
+| translated 10.3 px, not reused | 14.6 to 15.2 ms | 14.2 to 15.4 ms |
+
+Other frames stayed at 1.05 to 1.12 ms, and every one of the 361 lists per chat was byte for
+byte the same with and without the change. One arrival per run took 25 to 36 ms in both.
+
+**Formal check of the change.** `reusedTextLinesMatchAFreshCapture` now also moves the text at a
+fractional percentage, under a translation of 10.5 px and of 10.3 px, and under a rotation, and
+still requires each capture to match a fresh host's exactly. Lines shifted by a wrong offset fail
+it. With the restriction to whole layout units removed it still passed, so the test cannot show
+the restriction is needed; it stays because without it the sums are not exact in general. The
+package tests, except the two iframe tests that fail under `swift test` here (H25), and the
+hosted tests with the pixel comparison pass.
+
+**Concern for the next iteration.** An arrival still costs about 8 ms, of which the new message's
+own text is two nodes. Where the rest goes is unmeasured; computed style and boxes read again for
+every element after the insertion are the likely part. And one arrival in each run takes 25 to 36 ms whichever version
+runs, which the medians hide.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
