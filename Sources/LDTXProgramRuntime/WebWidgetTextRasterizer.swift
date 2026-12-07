@@ -122,18 +122,29 @@ final class WebWidgetTextRasterizer {
     let font: ResolvedFont
     let fill: CGColor
     let descent: CGFloat
-    let clusters: [Cluster]
+    /// Built when first drawn into a texture: a typeset line placed in the atlas never needs
+    /// them (H35).
+    lazy var clusters: [Cluster] = makeClusters()
+    private let makeClusters: () -> [Cluster]
+    /// A typeset line without letter-spacing as CoreText laid it out whole, with its clusters'
+    /// UTF-16 ranges and offsets, from which it is planned directly.
+    let whole: (line: CTLine, ranges: [Range<Int>], offsets: [Float], synthesis: Synthesis)?
     /// Nil until planned; then empty when the line has color glyphs or no glyph rasters.
     var plan: [PlannedGlyph]?
     /// The line last placed in the atlas and its phase. A still line is drawn from it on every
     /// frame, and a moving line replaces it, so phases do not fill the line cache.
     var placed: (phaseX: Int, phaseY: Int, line: Line)?
 
-    init(font: ResolvedFont, fill: CGColor, descent: CGFloat, clusters: [Cluster]) {
+    init(
+      font: ResolvedFont, fill: CGColor, descent: CGFloat,
+      whole: (line: CTLine, ranges: [Range<Int>], offsets: [Float], synthesis: Synthesis)? = nil,
+      clusters: @escaping () -> [Cluster]
+    ) {
       self.font = font
       self.fill = fill
       self.descent = descent
-      self.clusters = clusters
+      self.whole = whole
+      self.makeClusters = clusters
     }
   }
 
@@ -308,14 +319,20 @@ final class WebWidgetTextRasterizer {
       guard !cluster.allSatisfy(\.isWhitespace) else { continue }
       pieces.append((offsets[index], offset..<offset + length))
     }
-    let clusters: [Cluster]
+    let layout: Layout
     if key.offsets == nil, letterSpacing == 0 {
       // A typeset line takes its clusters' glyphs from the line's own layout, which places
       // them as a layout of each cluster alone would (H33).
-      let runs = Self.clusterRuns(of: whole, ranges: pieces.map(\.range), synthesis: synthesis)
-      clusters = zip(pieces, runs).map { Cluster(offset: $0.offset, runs: $1) }
+      let ranges = pieces.map(\.range)
+      layout = Layout(
+        font: resolved, fill: opaque, descent: Self.descent(of: font),
+        whole: (whole, ranges, pieces.map(\.offset), synthesis)
+      ) {
+        let runs = Self.clusterRuns(of: whole, ranges: ranges, synthesis: synthesis)
+        return zip(pieces, runs).map { Cluster(offset: $0.offset, runs: $1) }
+      }
     } else {
-      clusters = pieces.map { piece in
+      let clusters = pieces.map { piece in
         Cluster(
           offset: piece.offset,
           runs: Self.runs(
@@ -325,10 +342,9 @@ final class WebWidgetTextRasterizer {
                 attributes: attributes)),
             synthesis: synthesis))
       }
+      layout = Layout(font: resolved, fill: opaque, descent: Self.descent(of: font)) { clusters }
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
-    let layout = Layout(
-      font: resolved, fill: opaque, descent: Self.descent(of: font), clusters: clusters)
     layouts[layoutKey] = layout
     return layout
   }
@@ -340,6 +356,14 @@ final class WebWidgetTextRasterizer {
     _ layout: Layout, transform: CGAffineTransform, fill: CGColor
   ) -> [PlannedGlyph] {
     if let plan = layout.plan { return plan }
+    if let whole = layout.whole {
+      let plan =
+        glyphRasters.map {
+          Self.plan(whole: whole, rasters: $0, transform: transform, fill: fill)
+        } ?? []
+      layout.plan = plan
+      return plan
+    }
     struct Draw {
       var cluster: Int
       var run: Run
@@ -372,6 +396,72 @@ final class WebWidgetTextRasterizer {
       }
     }
     layout.plan = plan
+    return plan
+  }
+
+  /// The plan of a typeset line straight from its whole layout, in the order `plan(_:)` would
+  /// give for its clusters' runs: runs of one font together, each impression over all of their
+  /// glyphs before the next. Empty when the line has a color glyph.
+  private static func plan(
+    whole: (line: CTLine, ranges: [Range<Int>], offsets: [Float], synthesis: Synthesis),
+    rasters: GlyphRasters, transform: CGAffineTransform, fill: CGColor
+  ) -> [PlannedGlyph] {
+    var cluster = [Int](repeating: -1, count: whole.ranges.last?.upperBound ?? 0)
+    for (index, range) in whole.ranges.enumerated() {
+      for unit in range { cluster[unit] = index }
+    }
+    var origins = [CGFloat?](repeating: nil, count: whole.ranges.count)
+    // Consecutive runs of one font, each glyph with its cluster and position in it.
+    var groups: [(font: CTFont, glyphs: [(CGGlyph, CGPoint, Int)])] = []
+    for run in CTLineGetGlyphRuns(whole.line) as? [CTRun] ?? [] {
+      let attributes = CTRunGetAttributes(run) as NSDictionary
+      guard let value = attributes[kCTFontAttributeName as String] else { continue }
+      let font = value as! CTFont
+      if CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) { return [] }
+      let count = CTRunGetGlyphCount(run)
+      guard count > 0 else { continue }
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var positions = [CGPoint](repeating: .zero, count: count)
+      var indices = [CFIndex](repeating: 0, count: count)
+      CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+      CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+      var entries: [(CGGlyph, CGPoint, Int)] = []
+      entries.reserveCapacity(count)
+      for index in 0..<count {
+        let unit = indices[index]
+        guard unit >= 0, unit < cluster.count, cluster[unit] >= 0 else { continue }
+        let owner = cluster[unit]
+        let origin = origins[owner] ?? positions[index].x
+        origins[owner] = origin
+        entries.append(
+          (glyphs[index], CGPoint(x: positions[index].x - origin, y: positions[index].y), owner))
+      }
+      guard !entries.isEmpty else { continue }
+      if let last = groups.last, CFEqual(last.font, font) {
+        groups[groups.count - 1].glyphs += entries
+      } else {
+        groups.append((font, entries))
+      }
+    }
+    var plan: [PlannedGlyph] = []
+    for group in groups {
+      let skew = whole.synthesis.oblique(group.font) ? syntheticObliqueSkew : 0
+      let impressions =
+        whole.synthesis.bold(group.font)
+        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(group.font) / 36 } : [0]
+      let style = rasters.style(
+        font: group.font, transform: transform,
+        textMatrix: CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: 0), fill: fill)
+      for impression in impressions {
+        for (glyph, position, owner) in group.glyphs {
+          plan.append(
+            PlannedGlyph(
+              font: group.font, style: style, glyph: glyph, position: position,
+              clusterOffset: whole.offsets[owner], offset: impression, skew: skew))
+        }
+      }
+    }
     return plan
   }
 
