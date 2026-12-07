@@ -2778,6 +2778,59 @@ in every downscaled row, at both `.high` and `.default` interpolation quality.
 corner of a square box: 6% to 10% of an image's color, which WebKit does not draw. Boxes share
 the mask, so the same likely holds for their backgrounds where no neighbor covers it.
 
+### H48: WebKit snaps square boxes to whole pixels
+
+**Hypothesis.** H47 found that the box mask tints the pixel diagonally outside each corner of a
+square box. The distance field's antialiasing is wrong there, and it may be wrong along
+fractional edges too, if WebKit draws untransformed boxes with hard edges on whole device
+pixels.
+
+**Measurement.** A temporary hosted probe drew boxes over a white page at 2x and compared
+WebKit's pixels with the canvas, as largest difference and pixels that differ:
+
+| box | before | after |
+|---|---|---|
+| 40×30 at 20, 10 | 21, 4 | 0, 0 |
+| at 20.5, 10.5 | 56, 12 | 0, 0 |
+| 40.5×30.25 at 20.25, 10.75 | 113, 202 | 0, 0 |
+| with a 3px border | 40, 8 | 0, 0 |
+| at 20.5 with a 1.5px border | 36, 4 | 0, 0 |
+| translucent fill | 11, 4 | 0, 0 |
+| 8px radius | 31, 132 | 31, 132 |
+
+Two findings:
+
+- **Corners.** Before, every square box tinted the four pixels diagonally outside its corners.
+- **Fractional edges.** Where an edge fell halfway into a pixel, LDTX covered the pixel half
+  and WebKit not at all, or fully. WebKit rounds each edge, and each border width, to whole
+  pixels.
+
+**Formal check.**
+
+- **Which boxes.** Snapping applies only to a box or image with radius 0 whose transform is the
+  identity, as layout places boxes.
+- **Moving boxes.** A box under a transform keeps antialiased edges, so a moving box does not
+  jump by whole pixels.
+- **Geometry.** The vertex shader rounds the box's edges and its border width to target pixels
+  and passes both rectangles flat. A fragment is inside when its pixel center is.
+- **Quad.** The quad already grows by 1.5 pixels, so it covers every snapped pixel.
+- **Rounded boxes.** They keep the distance field. Their remaining difference is in the
+  corner's antialiasing, which this does not address.
+
+**Change.**
+
+- `webWidgetVertex` outputs the snapped box and inner border box for untransformed items.
+- The box fragment and the image fragment use hard coverage for them when the radius is 0.
+- A module test checks the snapped edges, corners and border of a fractional box, and that a
+  translated copy keeps an antialiased edge. It fails without the change.
+
+**Result.** Confirmed. Untransformed square boxes, with or without borders, and at any
+fraction, now match WebKit's pixels.
+
+**Concern for the next iteration.** Rounded corners differ by up to 31 levels over 132 pixels
+per box. WebKit's corner coverage is not the distance field's linear ramp, so fitting its curve
+would be next.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
