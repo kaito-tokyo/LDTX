@@ -147,7 +147,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       of: snapshot, width: Self.width * Self.scale, height: height * Self.scale)
 
     let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalWebWidgetRenderer(device: device)
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
     _ = try XCTUnwrap(
       try renderer.render(list, width: Self.width, height: height, scale: Float(Self.scale)))
     let canvas = try Self.readBack(try XCTUnwrap(renderer.canvas), device: device)

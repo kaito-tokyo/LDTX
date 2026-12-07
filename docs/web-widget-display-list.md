@@ -1224,6 +1224,533 @@ what is left. Each line still gets its own draw, its glyph quads are copied to m
 item's offset, and its key is rebuilt every frame, including when it stands still. Timing the
 renderer's encoding apart from the rasterizer would show which of these to remove first.
 
+### H16: what is left of a frame is the text lines' bookkeeping, not their draws
+
+**Hypothesis.** H15 guessed that the renderer's work per line, one draw and a copy of its glyph
+quads, is most of what is left. Clocks in a frame of 400 lines drawn from the atlas said
+otherwise. Encoding the lines' draws took 0.2 ms; getting the lines took 2.8 ms moving and
+0.9 ms still; committing and waiting for the GPU took 1.3 to 1.7 ms, of which 0.9 ms is spent
+without any items, about half of it running the clear and the split into color and alpha. Per
+line, reading its strings and parsing its CSS color took 1.5 to 1.7 µs, moving or still, which
+is two thirds of a still line. The renderer keeps parsed colors, but the rasterizer parsed a
+line's color again every frame. Keeping them should take about 0.6 ms off 400 lines.
+
+**Formal check.** `WebWidgetColor(css:)` depends only on its string, so a parsed color, or nil
+for unsupported syntax, can be kept by string and used again. The table is cleared past 4096
+colors, as the renderer's is.
+
+**Measurement.** The renderer, text, font and overlay suites of the module tests passed, the
+atlas comparison of H12 stayed byte for byte equal at target scales 1 and 2, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Whole frames, measured as in H12:
+
+| Lines | moving, textures (ms) | moving, atlas (ms) | still, textures (ms) | still, atlas (ms) |
+|---|---|---|---|---|
+| 100 | 17.5 | 1.09 | 1.68 | 0.65 |
+| 400 | 68.0 | 3.5 | 67.7 | 1.43 |
+| 1600 | 257.3 | 12.0 | 257.0 | 4.4 |
+
+**Result.** Holds. 400 still lines cost 1.4 ms instead of 2.3, and moving ones 3.5 ms instead of
+4.0. Line textures did not gain, within run-to-run noise, as their frames are spent drawing
+coverage.
+
+**Concern for the next iteration.** A moving line still costs about 5 µs: about 1.7 µs to look
+it up, insert it into the line cache and evict another, although a phase rarely comes back;
+about 1 µs to prepare it, which resolves its font, makes a CGColor, and copies the font's
+MATH table to find its descent; and about 2.2 µs to place its glyphs. The font, color and
+descent do not depend on the phase, so the layout could keep them too. Of a still frame, about
+0.9 ms does not depend on the items at all.
+
+### H17: a line's layout can keep its preparation and its last placement
+
+**Hypothesis.** H16 left a moving line with about 1.7 µs of line cache bookkeeping and about
+1 µs of preparation. Every phase of a line placed in the atlas was looked up in the line cache,
+missed, was inserted, and could evict another line, although a moving line's phase rarely comes
+back. Its preparation resolved the font, made a CGColor and copied the font's MATH table to
+find its descent, though none of these depends on the phase. If the layout keeps the font,
+the opaque fill and the descent, and the line last placed in the atlas with its phase, a still
+line is found with one lookup and a moving one skips the line cache.
+
+**Formal check.** The layout key is the line key without its phase. The font is resolved from
+the family, size, weight and style, the fill from the color, and the descent from the font, all
+of which the layout key fixes, so they are the values the preparation computed. A kept
+placement is used only at the phase it was placed at and only while its atlas texture is the
+current one, which is the check the line cache made for lines in the atlas. A line placed in
+the atlas is no longer inserted into the line cache, so the cache holds only line textures.
+Its bytes now bound only those, and placements are bounded by the layout table's 4096 entries.
+
+**Measurement.** The renderer, text, font and overlay suites of the module tests passed, the
+atlas comparison of H12 stayed byte for byte equal at target scales 1 and 2, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Whole frames swing by about 0.15 ms between runs, as most of a still frame is the fixed GPU work
+that H16 found, so the lines alone were also timed: every item's `line(for:)` over the same
+frames, median of 30 frames, H16 and H17 built and run back to back.
+
+| Lines | moving, H16 (ms) | moving, H17 (ms) | still, H16 (ms) | still, H17 (ms) |
+|---|---|---|---|---|
+| 100 | 0.46 | 0.29 | 0.06 | 0.04 |
+| 400 | 1.69 | 1.04 | 0.24 | 0.15 |
+| 1600 | 7.00 | 4.31 | 0.96 | 0.59 |
+
+Whole frames from the atlas, measured as in H12, H16 and H17 run back to back, three or four runs
+each:
+
+| Lines | moving, H16 (ms) | moving, H17 (ms) | still, H16 (ms) | still, H17 (ms) |
+|---|---|---|---|---|
+| 100 | 1.05 to 1.61 | 1.20 to 1.39 | 0.64 to 1.22 | 0.62 to 1.17 |
+| 400 | 3.2 to 3.7 | 2.5 to 2.7 | 1.32 to 1.67 | 1.17 to 1.56 |
+| 1600 | 10.9 to 11.4 | 7.6 to 9.9 | 4.3 | 3.9 |
+
+**Result.** Holds. Getting a moving line costs about 2.6 µs instead of 4.2, and a still one
+0.4 µs instead of 0.6. With 100 lines the whole frame is mostly fixed GPU work and the gain is
+within its noise.
+
+**Concern for the next iteration.** A still frame of 400 lines spends 0.15 ms on its lines and
+over 1 ms waiting for the GPU, about 0.9 ms of which is spent without any items: a clear of
+the canvas, the split into color and alpha, and a commit followed by a wait. Whether the split
+can be folded into the canvas pass, and how much of the wait is scheduling rather than work,
+is to be measured with GPU timestamps.
+
+### H18: the split into color and alpha can be the last draw of the canvas pass
+
+**Hypothesis.** H17 left about 0.9 ms of every frame that does not depend on the items. With
+no items at 1280 × 720 and a target scale of 2, committing an empty command buffer and waiting
+for it took 0.02 ms, so submission alone is cheap. A frame took 0.7 ms: about 0.13 ms from
+commit to the GPU starting, 0.32 ms on the GPU, and 0.24 ms from the GPU finishing to the
+waiting thread waking. Without the pass that splits the canvas into RGB565 color and R8 alpha,
+the GPU took 0.03 ms, so the split was nearly all of the GPU's fixed work: it stored the RGBA8
+canvas, read it back, and wrote the outputs. Drawn as the last draw of the canvas pass, reading
+each pixel from the tile as text already does, the split would leave the canvas memoryless and
+take most of the 0.3 ms away.
+
+**Formal check.** Each draw in a pass that reads its color attachment sees every earlier draw
+over the pixel, so the last draw reads the finished canvas. It reads the RGBA8 attachment as the
+old pass read the stored texture, as unorm values converted to float, and computes the outputs
+with the same operations. Every pipeline of the pass declares the two output attachments with
+nothing written to them, and the split writes nothing to the canvas. The outputs are written
+whole, so they need no load. A renderer that tests read the canvas from keeps it stored.
+
+**Measurement.** The old split pass, run over the kept canvas, and the new last draw gave byte
+for byte equal outputs at target scales 1 and 2, over an opaque, a translucent and a
+transparent page with all 256 alpha values. The renderer, text, font and overlay suites of the
+module tests passed, the atlas comparison of H12 stayed byte for byte equal, and the WebKit pixel
+comparison passed with its baseline unchanged.
+
+Empty frames, median of 60, each probe run on its own (Swift Testing runs tests in parallel, and
+two probes sharing the GPU inflate each other's GPU time):
+
+| Size | wall, before (ms) | wall, H18 (ms) | GPU, before (ms) | GPU, H18 (ms) |
+|---|---|---|---|---|
+| 1280 × 720 at 1 | 0.45 | 0.35 to 0.44 | 0.10 | 0.04 to 0.09 |
+| 1280 × 720 at 2 | 0.68 to 0.69 | 0.46 to 0.67 | 0.32 | 0.14 to 0.30 |
+| 1920 × 1080 at 2 | 1.08 to 1.09 | 0.66 to 1.04 | 0.68 | 0.30 to 0.64 |
+
+Whole frames of the lines from the atlas, measured as in H12 without a stored canvas, two runs
+each, before and after run back to back:
+
+| Lines | moving, before (ms) | moving, H18 (ms) | still, before (ms) | still, H18 (ms) | GPU still, before (ms) | GPU still, H18 (ms) |
+|---|---|---|---|---|---|---|
+| 100 | 1.41 to 1.42 | 0.92 to 1.27 | 1.18 to 1.19 | 0.68 to 1.04 | 0.71 | 0.28 to 0.59 |
+| 400 | 2.57 to 3.34 | 2.48 to 2.56 | 1.19 | 1.11 to 1.13 | 0.57 to 0.58 | 0.53 |
+| 1600 | 7.76 to 7.95 | 7.52 to 7.80 | 3.92 | 3.83 to 3.84 | 2.01 | 1.96 |
+
+**Result.** Holds for the work: the GPU does less in every run, and the canvas, 14.7 MB at
+2560 × 1440, is neither written nor read back on any frame. How much less time that takes is
+not predictable. The same frame's GPU time differed by a factor of two between runs, and 100
+lines took more GPU time than 400, which fits the GPU clocking down under light work. Runs
+with the canvas stored gave 100 still lines 0.76 ms before the change and 1.1 ms after, though
+the GPU did less. So a light frame's time follows the GPU's clock more than its work.
+
+**Concern for the next iteration.** The frame still waits for the GPU synchronously, and about
+0.37 ms of an empty frame is the commit reaching the GPU and the waiting thread waking. Handing
+the output on before the GPU finishes, ordered for the compositor by a shared event, would take
+that off the render queue, but it changes when a texture may be reused and read. Whether the
+GPU's clock state can be held steady enough to measure light frames needs settling first.
+
+### H19: under the app's pacing, the wait for the GPU does not bound the frame rate
+
+**Hypothesis.** H18 left the renderer waiting for the GPU on every frame, about 0.37 ms of an
+empty frame, and found that back-to-back frames run at clocks that follow their own load. The
+app does not render back to back: a Web Widget renders one frame at a time, at its frame rate,
+and the render queue is idle between frames. Under that pacing the wait should cost the same
+fraction of a frame, and handing the output on before the GPU finishes should be worth doing
+only if a frame's capture and render come close to its interval.
+
+**Formal check.** `WebWidgetOverlayRuntime.runFrames` starts a frame at the pacer's deadline,
+captures it on the main actor, awaits the render on the worker's serial queue, publishes the
+texture, and only then waits for the next deadline. One frame is in flight, so the render's
+wait delays the publication of its own frame and never the start of the next, as long as
+capture and render fit in the interval. Not waiting would take that delay off each frame's
+latency but would not raise the frame rate. Nothing here can change a pixel, so there is
+nothing to check for exactness.
+
+**Measurement.** The 1280 × 720 frames of H12 at a target scale of 2, rendered on a
+user-initiated thread as the worker's queue is, back to back or each at the next deadline of a
+30 or 60 fps clock; medians of 30 frames. The phases are from the command buffer's GPU start
+and end times around its commit and wait.
+
+| Lines | still, back to back (ms) | still, 30 fps (ms) | still, 60 fps (ms) | moving, 60 fps (ms) |
+|---|---|---|---|---|
+| 0 | 0.64 | 1.35 | 1.24 | 1.25 |
+| 100 | 1.35 | 2.09 | 2.07 | 3.47 |
+| 400 | 1.29 | 4.66 | 4.65 | 5.19 |
+| 1600 | 3.86 | 10.0 | 10.5 | 7.7 |
+
+Still frames at 60 fps, split by phase:
+
+| Lines | commit to GPU start (ms) | GPU (ms) | GPU end to wake (ms) | the rest, on the CPU (ms) |
+|---|---|---|---|---|
+| 0 | 0.59 | 0.30 | 0.27 | 0.08 |
+| 100 | 0.60 | 0.59 | 0.27 | 0.61 |
+| 400 | 0.64 | 1.65 | 0.28 | 2.09 |
+| 1600 | 0.71 | 6.12 | 0.30 | 3.31 |
+
+Back to back, 400 still lines spent 0.13 ms reaching the GPU, 0.60 ms on it, and 0.35 ms on the
+CPU. A thread at the test's default priority gave paced still frames within 0.4 ms of these. The
+renderer before H18, run under the same pacing right before H18's, took 1.35 to 1.39 ms for an
+empty frame against 1.23 to 1.34 ms, 2.25 to 2.33 ms for 100 still lines against 2.15 to 2.23
+ms, and was within run-to-run noise of it at 400 and 1600 lines.
+
+**Result.** Holds. Under the app's pacing, waiting costs about 0.9 ms of each frame, 0.6 ms to
+reach the GPU and 0.3 ms to wake, and delays only that frame's publication: 400 lines take
+4.7 ms of a 16.7 ms interval at 60 fps. The pacing matters more than the wait. Paced frames cost
+two to three times the back-to-back ones, on the CPU as much as on the GPU, which fits both
+clocking down between frames, and the GPU's time varied from 1.96 to 6.1 ms for the same 1600
+lines. So back-to-back measurements, used since H9, rank changes correctly but understate what
+a frame costs in the app, and H18's gain is about 0.1 ms per frame there.
+
+**Concern for the next iteration.** Since every paced frame pays clock ramp-up on both
+processors, the cheapest frame is one not rendered. A still overlay, such as a chat that has not
+moved, sends the same list frame after frame, and comparing a list's items, glyphs and strings
+with the last one costs microseconds where rendering costs milliseconds. An equal list could
+publish the last texture again, as long as nothing else that the frame draws has changed: an
+image that has loaded since the last frame draws differently from the same list.
+
+### H20: an unchanged list can publish the last frame again
+
+**Hypothesis.** A frame's output depends only on its list, its size and scale, and the images
+the list names. If the list, size and scale equal the last frame's, and the last frame drew every
+image, the renderer can return the last output texture without encoding anything, and still
+frames under the app's pacing then cost microseconds instead of milliseconds.
+
+**Formal check.** The renderer reads nothing else that changes between frames: fonts, glyph
+rasters and the atlas are caches whose contents do not change what is drawn, and the canvas is
+cleared to the list's color every frame. Images are the exception, because a source not yet
+loaded is skipped and drawn once it arrives, so a frame that skipped one is never kept. Lists
+are compared by the bytes of their items and glyphs and by their strings and canvas color.
+Padding bytes or a negative zero that differ only make an equal list render again; they never
+make different lists compare equal. The kept output holds a reference, so the output pool cannot
+hand it to a later frame and overwrite it while it may still be returned. A list that changes
+pays one comparison, which stops at the first differing byte or at a different item count.
+
+**Measurement.** The paced frames of H19 at 60 fps and back to back, renderers before and after,
+each run alone; medians of 30 frames.
+
+| Lines | still, back to back, before (ms) | after (ms) | still, 60 fps, before (ms) | after (ms) | moving, 60 fps, before (ms) | after (ms) |
+|---|---|---|---|---|---|---|
+| 0 | 0.85 | 0.000 | 1.25 | 0.007 | 1.08 | 0.01 |
+| 100 | 1.10 | 0.003 | 2.11 | 0.018 | 2.71 | 2.36 |
+| 400 | 1.39 | 0.010 | 4.33 | 0.051 | 4.67 | 4.69 |
+| 1600 | 3.88 | 0.030 | 10.1 | 0.131 | 7.90 | 7.99 |
+
+The slowest still frame at 60 fps after the change took 0.21 ms at 1600 lines. Moving frames
+stayed within run-to-run noise. The renderer tests and the hosted pixel comparison with WebKit
+pass, and a new test checks that an equal list returns the same texture, that a different list
+or scale does not, and that a list whose image is still loading renders again.
+
+**Result.** Holds. A still overlay now costs 0.1 ms or less per frame at up to 1600 lines,
+instead of 1.2 to 10 ms, and frees the GPU of the canvas pass entirely. Moving lists pay nothing
+measurable for the comparison.
+
+**Concern for the next iteration.** The gain needs the whole list to be equal. A chat that
+receives one message, or a clock whose seconds tick, changes the list in a few items while most
+of the canvas stays as it was, and such a frame still renders every line and pays H19's paced
+cost in full. Whether the unchanged part of a canvas can be kept between frames, and whether
+drawing only what changed costs less than drawing everything once the clocks have ramped down,
+needs measuring: the pass's fixed costs may dominate a frame that changes a little.
+
+### H21: a frame that changes a few items can draw only where they are
+
+**Hypothesis.** When a list differs from the last frame's in a few items, such as a clock's
+text, the frame's pixels differ only where those items were drawn or are drawn now. Copying the
+last output and drawing only the items that touch that rectangle gives the same pixels as drawing
+everything, and under the app's pacing it costs much less than a full frame.
+
+**Formal check.** Every draw composites into the canvas pixel by pixel, in paint order, from the
+pixel below it and the item's own data, and the split converts each pixel by itself. So a pixel
+outside every changed item's old and new extent is drawn by the same unchanged items in the same
+order as last frame, and the copy of the last output is already its value. Inside the rectangle,
+every item that can touch it is drawn, in order, from a canvas cleared to the same color, which
+is what a full frame does there. An item's extent is conservative: a box or image is the quad its
+shader draws, grown by the same margin; a text line is its texture's rectangle joined with its
+glyph quads; either is transformed by the item's matrix, scaled, and grown by a pixel more. A
+non-finite transform gives an unbounded extent and a full frame. Items are matched by index, so
+the comparison ignores string and glyph indices, which shift as other items change, and compares
+the strings and glyphs they name instead. Lists with different item counts, canvas colors, sizes
+or scales are drawn in full, as are frames after one that skipped an image still loading. The
+scissor applies to the split too, so the output outside the rectangle keeps the copied pixels.
+
+**Measurement.** The paced probe of H19 at 1280 × 720 and a target scale of 2, with one change:
+a 20 px clock text in the top right corner. In frames 1 to 30 every line moves by 0.37 CSS px
+and the clock ticks. In frames 33 to 61 only the clock ticks. Medians of each range, two runs,
+partial frames off and on.
+
+| Lines | ticking, 60 fps, full (ms) | ticking, 60 fps, partial (ms) | ticking, back to back, full (ms) | partial (ms) |
+|---|---|---|---|---|
+| 0 | 1.98, 2.20 | 2.08, 2.06 | 0.59, 0.81 | 0.69, 0.88 |
+| 100 | 2.76, 2.62 | 2.10, 2.10 | 1.53, 1.37 | 0.68, 0.68 |
+| 400 | 4.72, 4.84 | 2.50, 2.79 | 1.80, 2.08 | 0.59, 0.59 |
+| 1600 | 7.62, 11.2 | 3.11, 2.34 | 4.15, 4.24 | 1.16, 1.16 |
+
+The rectangle around the clock was 22,074 target pixels, 0.6% of the target. Moving frames were
+drawn in full and took 7.91 and 8.04 ms without partial frames and 7.88 and 8.33 ms with them
+at 1600 lines back to back, and 7.89 and 8.25 ms against 7.89 and 8.21 ms at 60 fps. Fewer lines
+differed by up to 1.4 ms in either direction, more than the comparison could cost or save, so
+run order rather than the change. A first version took the extent of every glyph quad separately
+and cost moving frames 1.4 ms at 1600 lines; taking the glyphs' bounds first and transforming
+them once, and stopping the comparison once the changes cover half the target, removed that.
+A new renderer test draws a ticking clock, a moving box and still lines at scales 1 and 2 with
+and without partial frames and finds the outputs byte for byte equal, and the frame that adds a
+line drawn in full. The renderer tests and the hosted pixel comparison with WebKit pass.
+
+**Result.** Holds. A frame in which a clock ticks over 400 still lines now takes about 2.5 ms at
+60 fps instead of 4.8, and over 1600 lines about 2.3 to 3.1 ms instead of 7.6 to 11. With no
+lines, the copy of the output costs about 0.1 ms. What remains, about 2 ms at 60 fps, is what
+the clock alone costs drawn in full, 2.0 to 2.2 ms: submitting and waiting for the GPU at lowered
+clocks. Back to back, 1600 lines add about 0.5 ms over none, most of it the comparison.
+
+**Concern for the next iteration.** Items are matched by index, so a chat that appends a message
+changes the item count and is drawn in full, and one that scrolls moves every line. Both are
+common in overlays. Matching items by content where the counts differ, for example by the
+longest common prefix and suffix, would keep a new message at the bottom of a chat to its own
+rectangle, but a scroll still moves everything. Whether a chat's update is usually an append, a
+scroll, or both, needs a look at real pages before it is worth building.
+
+### H22: a chat's updates fit partial frames once they need no copy
+
+**Hypothesis.** H21 left chats that append or scroll drawn in full. Matching items by content
+would help only if those updates are a real share of a chat's frames, so the first question is
+what a chat's list does when a message arrives. Measured on captured lists, it turned into a
+second question: whether H21's partial frames help a chat at all, since a chat's list is light
+and every partial frame copies the whole output first.
+
+**Formal check.** Four chat pages in common layouts, captured by `WebWidgetHost` at 60 fps for
+200 frames, with a new message every second and a clock beside the chat: a list anchored to the
+bottom (`position: absolute; bottom`), the same with a 0.3 s slide-in animation on each message,
+a fixed box with `display: flex; justify-content: flex-end`, and a list anchored to the top. The
+frames' lists were compared with the previous frame's, and items were matched by content in
+order.
+
+| Page | frames unchanged | frames changed, same count | frames that add a message |
+|---|---|---|---|
+| bottom | 197 | 0 | 3 |
+| bottom, animated | 125 | 72 | 3 |
+| flex | 197 | 0 | 3 |
+| top | 197 | 0 | 3 |
+
+A new message moved every older item of the bottom and flex chats by one offset, a whole number
+of CSS pixels (30 and 48 px, 34 and 52 px), and moved none of the top chat's. The animation
+changed only the new message's items. So the frames H21 draws in full are the three arrivals,
+1.5% of frames, and matching by content could save under a millisecond on each: not worth
+building. The frames that matter are the animation's, which H21 already draws in part.
+
+**Measurement.** The captured lists replayed through the renderer at 1280 × 720 and a target
+scale of 2, paced at 60 fps, with the last output held as the compositor holds it. Runs of the
+same renderer varied by up to 70%, so each run alternated blocks of 200 frames between a
+renderer drawing in full and one drawing in part, four blocks each, and summed all but each
+renderer's first. In two runs of the animated chat, H21's partial frames, which copy the last
+output, took 359 and 476 ms against 341 and 433 ms drawn in full: 5 and 10% slower. The copy
+and the load of the output cost more than drawing 50 items.
+
+So the copy was removed. Each pooled output now remembers the frame it holds, and a frame
+compares its list with the frame held by the output it reuses, an older one than the last
+frame, then draws only the changed rectangle over the pixels the output keeps. No copy is made;
+the pass loads the output instead of discarding it. The same two-run comparison then gave 297
+and 342 ms against 368 and 428 ms in full: 19 and 20% faster. The other chats drew no partial
+frames and stayed within noise. H21's ticking clock, with the output held, took 1.16 to 1.47 ms
+at 60 fps at every line count up to 1600, against 1.43 to 9.9 ms in full and 2.1 to 3.1 ms with
+the copy.
+
+**Formal check of the change.** An output that a store, snapshot or compositor command still
+references is never reused, so the pixels of a reused output are those of the frame it records.
+The record is cleared when the output is taken and set only after its render completes with
+every image drawn, so a failed render, or one that skipped an image, leaves none. Outputs of
+another size are dropped from the pool with their records. The comparison is the one of H21,
+against the held frame instead of the last. The renderer test now also holds the last two
+outputs, so each frame reuses the output three frames back and draws the union of three frames'
+changes, and still matches drawing in full byte for byte. The renderer tests and the hosted
+pixel comparison with WebKit pass.
+
+**Result.** Holds, after the change. Chats change little: whole frames are unchanged most of the
+time, and animations change a few items, which now cost less in part than in full even for a
+light list. Arrivals that move the whole chat are rare enough to draw in full.
+
+**Concern for the next iteration.** Each partial frame still loads and stores the whole output,
+about 11 MB at 2560 × 1440, and the clock-only frame's 1.2 ms is mostly the paced submission.
+Whether the GPU skips tiles that no draw touches, or whether a smaller pass over just the
+rectangle would cost less, is unknown. Every other part of a still frame is now gone, so the
+remaining cost of a frame is the round trip to the GPU itself.
+
+### H23: a partial frame does not pay for the whole output
+
+**Hypothesis.** H22's partial frames load and store the whole output, because Metal's load and
+store actions apply to a whole attachment and a scissor limits only what draws touch. If the GPU
+moves every tile, a partial frame costs the output's size in memory traffic, 11 MB at 2560 ×
+1440 and 25 MB at 3840 × 2160, and a pass the size of the damage, copied into the output by a
+blit, would cost less.
+
+**Formal check.** Metal documents load and store actions per attachment and promises nothing
+about tiles that no draw reaches, so the code cannot settle it; only a measurement can. Nothing
+in the renderer contradicts the hypothesis: the output attachments load and store, and the
+split's full-screen triangle is clipped by the scissor like every item.
+
+**Measurement.** A probe of Metal alone, with the renderer's three attachments (a memoryless
+`rgba8Unorm` canvas cleared and discarded, a `b5g6r5Unorm` color and an `r8Unorm` alpha output
+that store), drew one full-screen triangle paced at 60 fps. It compared four passes: a full frame
+that does not load, a partial frame that loads under a 280 × 80 px scissor (a clock's damage at
+scale 2), the same under a 1 px scissor, and a 280 × 80 px pass followed by a blit of both
+outputs into place. Eight blocks of 60 frames per pass were interleaved and the first block
+dropped. The median GPU times (`gpuEndTime − gpuStartTime`) of two runs agreed within 0.003 ms:
+
+| Output | full | partial, 280 × 80 | partial, 1 px | small pass and blit |
+|---|---|---|---|---|
+| 1280 × 720 | 0.091 ms | 0.030 ms | 0.026 ms | 0.044 ms |
+| 2560 × 1440 | 0.295 ms | 0.033 ms | 0.033 ms | 0.042 ms |
+| 3840 × 2160 | 0.643 ms | 0.056 ms | 0.055 ms | 0.045 ms |
+
+The full frame grows with the area, as storing every tile must. The partial frame does not: at
+2560 × 1440 it is a ninth of the full frame and no slower than a 1 px scissor, so the GPU skips
+the load and store of tiles that no fragment reaches. What remains grows by 0.02 ms from 1280 ×
+720 to 3840 × 2160, a per-tile walk rather than memory traffic. The small pass with a blit saves
+0.01 ms of GPU time at 3840 × 2160 and loses it at smaller sizes, and with its second encoder it
+took 0.1 ms longer from encoding to completion at every size. The wall time from encoding to completion was 1.07 to 1.11
+ms for every partial pass, against 0.03 to 0.06 ms of it on the GPU.
+
+**Result.** Refuted. A partial frame pays for the tiles it touches, not for the whole output, so
+the renderer stays as it is.
+
+**Concern for the next iteration.** About 1 ms of a still frame's 1.1 ms is neither the CPU's
+encoding nor the GPU's work: it is the time between committing a command buffer and
+`waitUntilCompleted` returning on the calling thread. Whether the renderer needs to block on that
+at all, or could hand the compositor an output whose work is still in flight and let the GPU
+order it, is the next question.
+
+### H24: the wait for the GPU is not worth removing
+
+**Hypothesis.** The renderer commits each frame and blocks in `waitUntilCompleted`, and on a
+still frame that wait is about 1 ms of the frame's 1.1 ms. Returning the output while its work
+is in flight would cut that from every frame.
+
+**Formal check.** The wait buys three things. The compositor samples the published output from
+its own command queue, and nothing orders that queue after the renderer's, so an output returned
+early would need an `MTLSharedEvent` that the renderer signals and the compositor encodes a wait
+for. The renderer reads the command buffer's status to drop a failed frame and to record the
+frame an output holds (H22), so both would move into a completion handler, after the output is
+already published. And the pool reuses an output once nothing references it, which would no
+longer mean its last render has finished. The wait does not cost a frame: `runFrames` is one
+frame at a time, a capture with deltas is about 0.3 ms (H7c), and with the render about 1.3 ms
+of a 16.7 ms period. It blocks the render queue's thread without using the CPU. So removing it
+can only make a frame's output appear sooner, and it is worth the changes above only if most of
+the wait is something the compositor would not pay anyway.
+
+**Measurement.** A probe of Metal alone ran H23's partial pass at 2560 × 1440 and took the
+command buffer's host-time stamps against the time of `commit` and the time the wait returned,
+at 60 fps and back to back, waiting with `waitUntilCompleted` or with a completed handler and a
+semaphore. A second command queue optionally stood in for the compositor, drawing five 3840 ×
+2160 passes every 16.7 ms (6 to 9 ms of GPU time). Medians of 240 frames:
+
+| Pacing | other queue | commit to GPU start | GPU | GPU end to return | total |
+|---|---|---|---|---|---|
+| back to back | idle | 0.11 ms | 0.03 ms | 0.21 to 0.24 ms | 0.35 to 0.38 ms |
+| 60 fps | idle | 0.56 to 0.64 ms | 0.04 ms | 0.28 to 0.31 ms | 0.88 to 0.96 ms |
+| 60 fps | busy | 0.29 to 0.62 ms | 0.03 to 1.18 ms | 0.29 to 0.34 ms | 0.79 to 1.95 ms |
+
+At 60 fps, two thirds of the wait is before the GPU starts, as the GPU wakes from idle between
+frames, and a third is the notice of completion reaching the thread; the GPU's work is 0.04 ms.
+A completed handler is notified no sooner than `waitUntilCompleted`. A busy GPU removes neither:
+the start is still 0.3 to 0.6 ms away, and a pass that lands behind the other queue's waits for
+it.
+
+**Result.** Refuted. The wait is the GPU's latency, which the compositor's own sampling would
+then wait for in turn, plus a 0.3 ms notice. Returning early could publish an output up to 1 ms
+sooner, which at 60 fps shows it a compositor frame earlier about one time in 17, and needs a
+cross-queue event, failures handled after publication, and a pool that tracks completion. The
+renderer keeps waiting.
+
+**Concern for the next iteration.** Each part of the renderer has now been measured on its own
+with synthetic or replayed lists. What a real page costs from tick to published output, with the
+capture, the render worker hop and the publication together, is unmeasured, so the next
+iteration should time the whole frame loop on real pages and find its largest part.
+
+### H25: the page tick, not the renderer, breaks the frame budget of animated pages
+
+**Hypothesis.** On real pages every frame of the loop fits its 16.7 ms period at 60 fps, and its
+largest part is the capture, not the render.
+
+**Formal check.** `runFrames` does one frame at a time: it sleeps to the frame's deadline,
+awaits `renderFrame` (the tick and the capture), hops to the render worker, and publishes. Each
+part can be timed from the main actor in the same order, with the production
+`WebWidgetHost`, `WebWidgetRenderWorker` and `WebWidgetPublicationBoard`. WebKit runs only in
+the app host, so the probe ran as a hosted test, in the Debug build that the hosted tests use.
+
+**Measurement.** Four pages at 1280 × 720 and scale 2, paced at 60 fps for 6 s, the first
+second dropped: H22's bottom-anchored chat with and without its slide-in, 300 boxes each
+rotating by a CSS animation, and a 32 px counter rewritten by requestAnimationFrame over 100
+static lines. Medians, with frames whose late start plus work exceeded 16.7 ms out of 300:
+
+| Page | items | capture | render | publish | whole | over budget |
+|---|---|---|---|---|---|---|
+| chat | 66 | 1.69 ms | 0.11 ms | 0.02 ms | 1.83 ms | 1 |
+| chat, animated | 66 | 1.80 ms | 0.13 ms | 0.02 ms | 2.11 ms | 3 |
+| 300 boxes | 300 | 100.9 ms | 2.64 ms | 0.00 ms | 103.6 ms | 300 |
+| counter | 203 | 5.89 ms | 2.59 ms | 0.00 ms | 8.47 ms | 0 |
+
+The boxes broke the budget on every frame, and `advance(to:)` alone, which ticks without
+capturing, took as long as `renderFrame`: 4.0, 13.3, 46.0 and 177 ms for 50, 100, 200 and 400
+boxes. The tick was quadratic in the number of animations. `clock.js` set each animation's start
+time and then read its play state and computed timing before moving to the next, so every read
+after a write updated every animation again.
+
+So the tick now reads every animation's play state, then writes every start time, then reads the
+results and sends events, rechecking the play state in case an earlier event's handler cancelled
+the animation. It is also what the HTML rendering update does: it updates every animation, then
+dispatches their events, so a handler now sees all animations at the new time instead of the
+ones before its own. `advance(to:)` then took 0.49, 0.84, 1.46 and 3.10 ms for 50 to 400 boxes,
+linear, and the frame loop again:
+
+| Page | capture | render | whole | over budget |
+|---|---|---|---|---|
+| chat | 1.46 ms | 0.11 ms | 1.58 ms | 3 |
+| chat, animated | 1.51 ms | 0.13 ms | 1.71 ms | 1 |
+| 300 boxes | 5.01 ms | 3.06 ms | 8.07 ms | 2 |
+| counter | 5.78 ms | 2.64 ms | 8.44 ms | 0 |
+
+The few frames still over budget start about 2 ms late, as every frame does from the sleep, and
+then pay a full capture of 10 to 11 ms where a chat message arrives, or a late start of up to 20
+ms.
+
+**Formal check of the change.** No script runs between the first two passes, so the play states
+read first are those the old loop read before each write, and writes go only to animations that
+were not idle or paused. Events are sent in the same order, and an animation cancelled by an
+earlier handler is dropped as before. `WebWidgetHostTests.pageTimeAdvancesOnlyThroughTheHost`,
+whose sandboxed iframe chains a timer, a transition's end, an animation and its end, fails under
+`swift test` in this environment with WKErrorDomain 5 before and after the change; ported to the
+app host it passed with the change. The other package tests and the hosted tests, with the pixel
+comparison, pass.
+
+**Result.** Partly refuted. On chats the hypothesis holds: the capture is the largest part, at
+about 1.5 ms, and the render a tenth of it. On animated pages the largest part was the tick,
+quadratic in the number of animations, until the change made it linear. The renderer is the
+second part on every page.
+
+**Concern for the next iteration.** The counter page captures 5.8 ms on every frame, because
+text that changes every frame defeats partial captures, and a chat's arrival pays a full capture
+of 10 to 11 ms. Both are in the Debug build, where the Swift side of the capture is not
+optimized, so the next iteration should split a full capture into its script and Swift parts in
+an optimized build before choosing what to cut.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

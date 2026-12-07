@@ -20,7 +20,9 @@ world of every frame at document start and replaces:
 - `document.visibilityState` and `document.hidden`, which always report a visible page;
 - CSS animations, CSS transitions and script animations, whose start times are rewritten on
   every tick. Their `animation*`, `transition*` and `finish` events are dispatched by the clock,
-  and WebKit's own trusted copies are swallowed.
+  and WebKit's own trusted copies are swallowed. Every start time is written before any
+  animation's state is read again, so a tick costs time linear in the number of animations, and
+  its events see every animation at the new time.
 
 `WebWidgetHost.renderFrame(at:)` advances every frame to the given time in milliseconds. A tick
 runs due timers in time order, then animation updates and events, then rAF callbacks, following
@@ -132,8 +134,9 @@ and script errors private.
 - WebKit calls stay on the main actor. `MetalWebWidgetRenderer` runs on a dedicated serial queue:
   it draws items in paint order into a premultiplied RGBA8 canvas of the viewport size times the
   raster scale (2 when a canvas magnifies the widget and the canvas stays within 8,388,608 pixels,
-  otherwise 1), then splits it into straight RGB565 color and R8 alpha. The item array is copied
-  into an `MTLBuffer` as is.
+  otherwise 1), then splits it into straight RGB565 color and R8 alpha as the last draw of the
+  same pass, so the canvas stays in tile memory and is not stored. The item array is copied into
+  an `MTLBuffer` as is.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
@@ -175,7 +178,8 @@ and script errors private.
   rasters are kept in one R8 atlas, and the line is one instanced draw of its glyphs in the order
   the coverage slices keep, each composited as one slice. Its glyphs land on whole target
   pixels at any phase, and glyphs past the line's box are drawn rather than clipped to its
-  texture.
+  texture. Such a line is kept with its layout at the last phase it was placed at, not in the
+  line cache, so a moving line does not fill the cache with phases.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
@@ -210,6 +214,16 @@ and script errors private.
   out. A failed or rejected source is logged privately and not fetched again.
 - Output textures rotate through a pool of three. One is reused only once no store, snapshot or
   compositor command references it.
+- A frame whose list, size and scale equal the last frame's returns the last output without
+  rendering, provided the last frame drew every image it named. The kept output holds a
+  reference, so the pool does not reuse it meanwhile.
+- Each pooled output remembers the frame it holds once a render has drawn every image of it. A
+  frame drawn into an output that holds one with the same item count, size, scale and canvas
+  color compares the lists item by item: item bytes apart from string and glyph indices, the
+  strings those indices name, and the glyphs. Changed items' extents, old and new, are joined
+  into one rectangle of target pixels. If it covers at most half the target, the output keeps
+  its pixels and only the items that touch the rectangle are drawn, scissored to it. A renderer
+  that keeps its canvas for tests always draws in full.
 - Each runtime reports a `WebWidgetRuntimeStatus` (loading, running, or retrying after a number
   of consecutive failures). `WebWidgetSessionPool` is observable, so the Inspector reads the
   status through `WorkspaceRuntimeActions.webWidgetStatus(internalID:)` and updates as it changes.

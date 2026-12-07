@@ -377,8 +377,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       (5, 32, 700, 1, 2, 9, 0.5), (6, 12, 400, 0, 1, 10, 1),
     ]
     for scale in [1, 2] as [Float] {
-      let atlas = try MetalWebWidgetRenderer(device: device)
-      let textures = try MetalWebWidgetRenderer(device: device, usesGlyphAtlas: false)
+      let atlas = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+      let textures = try MetalWebWidgetRenderer(
+        device: device, usesGlyphAtlas: false, keepsCanvas: true)
       for frame in 0..<4 {
         var glyphs: [LDTXWebWidgetGlyph] = []
         var items = [Self.box(0, 0, 320, 240, fill: 11)]
@@ -491,7 +492,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     for (family, weight, fill) in [(6, 700, 8), (5, 400, 9), (6, 700, 10)]
       as [(UInt32, UInt16, UInt32)]
     {
-      let renderer = try MetalWebWidgetRenderer(device: device, usesGlyphAtlas: false)
+      let renderer = try MetalWebWidgetRenderer(
+        device: device, usesGlyphAtlas: false, keepsCanvas: true)
       var text = LDTXWebWidgetItem()
       text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
       text.m = Self.identity
@@ -590,17 +592,124 @@ struct WebWidgetRendererIntegrationTestSuite {
   func outputTexturesAreReusedOnlyWhenUnreferenced() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
-    let list = WebWidgetDisplayList(
-      items: [Self.box(0, 0, 4, 4, fill: Self.red)], strings: Self.strings)
+    // Each frame draws another list, as an unchanged one returns the last output.
+    func list(_ frame: Int) -> WebWidgetDisplayList {
+      WebWidgetDisplayList(
+        items: [Self.box(Float(frame), 0, 4, 4, fill: Self.red)], strings: Self.strings)
+    }
     var held: [ClockOverlayTexture] = []
-    for _ in 0..<MetalWebWidgetRenderer.outputPoolSize {
-      held.append(try #require(try renderer.render(list, width: 8, height: 8, scale: 1)))
+    for frame in 0..<MetalWebWidgetRenderer.outputPoolSize {
+      held.append(try #require(try renderer.render(list(frame), width: 8, height: 8, scale: 1)))
     }
     #expect(Set(held.map { ObjectIdentifier($0) }).count == MetalWebWidgetRenderer.outputPoolSize)
-    #expect(try renderer.render(list, width: 8, height: 8, scale: 1) == nil)
+    #expect(try renderer.render(list(3), width: 8, height: 8, scale: 1) == nil)
     let released = ObjectIdentifier(held.removeFirst())
-    let reused = try #require(try renderer.render(list, width: 8, height: 8, scale: 1))
+    let reused = try #require(try renderer.render(list(4), width: 8, height: 8, scale: 1))
     #expect(ObjectIdentifier(reused) == released)
+  }
+
+  @Test("LUB-1072: Web Widget returns the last output for an unchanged list")
+  func unchangedListsReturnTheLastOutput() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device)
+    func list(_ x: Float) -> WebWidgetDisplayList {
+      WebWidgetDisplayList(items: [Self.box(x, 0, 4, 4, fill: Self.red)], strings: Self.strings)
+    }
+    let first = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
+    let same = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
+    #expect(same === first)
+    let resized = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 2))
+    #expect(resized !== first)
+    let moved = try #require(try renderer.render(list(1), width: 8, height: 8, scale: 2))
+    #expect(moved !== resized)
+    #expect(try read(moved, device: device).pixel(0, 0).alpha == 0)
+
+    // A frame with an image still loading is drawn again, as the image may have loaded since.
+    var noFetches = WebWidgetImageCache.Limits()
+    noFetches.maximumConcurrentFetches = 0
+    let unloaded = try MetalWebWidgetRenderer(device: device, imageLimits: noFetches)
+    let source = "data:image/png;base64,"
+    let image = WebWidgetDisplayList(
+      items: [Self.image(0, 0, 4, 4, source: UInt32(Self.strings.count))],
+      strings: Self.strings + [source])
+    let pending = try #require(try unloaded.render(image, width: 8, height: 8, scale: 1))
+    let again = try #require(try unloaded.render(image, width: 8, height: 8, scale: 1))
+    #expect(again !== pending)
+  }
+
+  @Test("LUB-1072: Web Widget draws only what changed and matches drawing everything")
+  func damagedFramesMatchFullFrames() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    func text(_ source: UInt32, _ strings: [String], x: Float, y: Float, size: Float)
+      -> (LDTXWebWidgetItem, Int)
+    {
+      var item = LDTXWebWidgetItem()
+      item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      item.m = (1, 0, 0, 1, 0.25, 0)
+      item.x = x
+      item.y = y
+      item.w = 200
+      item.h = size * 1.3
+      item.opacity = 1
+      item.fontSize = size
+      item.fontWeight = 400
+      item.typeset = 1
+      item.fill = 0
+      item.fontFamily = 1
+      item.source = source
+      item.border = LDTX_WEB_WIDGET_NO_STRING
+      return (item, strings[Int(source)].utf16.count)
+    }
+    // A clock that ticks, a box that moves, and lines that stay, some under the moving box.
+    func list(_ frame: Int, extraLine: Bool = false) -> WebWidgetDisplayList {
+      var strings = ["rgb(0, 0, 0)", "system-ui", "rgb(250, 250, 250)", "rgba(40, 90, 200, 0.5)"]
+      strings.append("12:00:0\(frame % 10)")
+      for index in 0..<8 { strings.append("Chat line \(index): the quick brown fox") }
+      var items = [Self.box(0, 0, 320, 240, fill: 2)]
+      var glyphs: [LDTXWebWidgetGlyph] = []
+      func append(_ entry: (LDTXWebWidgetItem, Int)) {
+        var item = entry.0
+        item.glyphStart = UInt32(glyphs.count)
+        item.glyphCount = UInt32(entry.1)
+        for _ in 0..<entry.1 {
+          var glyph = LDTXWebWidgetGlyph()
+          glyph.length = 1
+          glyphs.append(glyph)
+        }
+        items.append(item)
+      }
+      append(text(4, strings, x: 240, y: 4, size: 14))
+      for index in 0..<(extraLine ? 8 : 7) {
+        append(text(UInt32(5 + index), strings, x: 4, y: 40 + Float(index) * 22, size: 16))
+      }
+      items.append(Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: 3, radius: 6))
+      return WebWidgetDisplayList(items: items, glyphs: glyphs, strings: strings)
+    }
+    // Each frame reuses an output that holds an older frame: the last one, or the one three
+    // frames before while the caller holds the last two outputs, as a compositor and a snapshot
+    // may. The part drawn spans every change since.
+    for (scale, holds) in [(1, 0), (2, 0), (1, 2)] as [(Float, Int)] {
+      let damaged = try MetalWebWidgetRenderer(device: device)
+      let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
+      var held: [ClockOverlayTexture] = []
+      for frame in 0..<8 {
+        let next = list(frame, extraLine: frame == 5)
+        let output = try #require(try damaged.render(next, width: 320, height: 240, scale: scale))
+        let drawn = try read(output, device: device)
+        held.append(output)
+        if held.count > holds { held.removeFirst() }
+        let expected = try read(
+          try #require(try full.render(next, width: 320, height: 240, scale: scale)),
+          device: device)
+        // Frames whose output holds no frame yet, or a frame with another line count, are drawn
+        // in full.
+        let whole = holds == 0 ? [0, 5, 6] : [0, 1, 2, 5]
+        #expect(
+          (damaged.lastDamage == nil) == whole.contains(frame), "holds \(holds) frame \(frame)")
+        #expect(drawn.color == expected.color, "scale \(scale) frame \(frame) color")
+        #expect(drawn.alpha == expected.alpha, "scale \(scale) frame \(frame) alpha")
+      }
+    }
   }
 
   /// A `data:` URL of a PNG filled with one opaque sRGB color.

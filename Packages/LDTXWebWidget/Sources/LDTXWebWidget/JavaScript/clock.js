@@ -69,12 +69,22 @@
       tracked.set(a, { start: now, phase: 'new', iteration: 0, finished: false });
       if (isTransition(a)) fire(a, 'run', 0);
     }
+    // Every animation's state is read before any start time is written, and every start time is
+    // written before events are sent: a read after a write updates all animations, so
+    // interleaving them costs time quadratic in the number of animations. Events then see every
+    // animation at the new time, as in a rendering update.
+    const running = [];
     for (const [a, s] of tracked) {
+      const state = a.playState;
+      if (state === 'idle') { tracked.delete(a); continue; }
+      if (state !== 'paused') running.push([a, (now - s.start) * a.playbackRate]);
+    }
+    for (const [a, elapsed] of running) {
+      if (timeline != null) a.startTime = timeline - elapsed; else a.currentTime = elapsed;
+    }
+    for (const [a, s] of tracked) {
+      // A handler of an earlier event may have cancelled this animation.
       if (a.playState === 'idle') { tracked.delete(a); continue; }
-      if (a.playState !== 'paused') {
-        const elapsed = (now - s.start) * a.playbackRate;
-        if (timeline != null) a.startTime = timeline - elapsed; else a.currentTime = elapsed;
-      }
       const finished = a.playState === 'finished';
       if (sendEvents && finished && !s.finished) {
         a.dispatchEvent(new AnimationPlaybackEvent('finish',
