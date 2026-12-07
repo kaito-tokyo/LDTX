@@ -2131,6 +2131,44 @@ flags, CJK fallback, synthetic bold and oblique, and ligatures.
 
 **Result.** Confirmed. A new typeset line costs the rasterizer about a third of what it did.
 
+### H34: what a new typeset line still costs the rasterizer is spread over its steps
+
+**Hypothesis.** After H33 a new line still costs the rasterizer 76 µs. One step, looking up the
+glyph style for each of its runs (`GlyphRasters.style` hashes a CTFont and allocates the fill's
+components each time), is most of that.
+
+**Formal check.**
+
+- **Splitting the cost.** The same line placed again at another phase reuses its layout and
+  plan, and pays only placement.
+- **The memo test.** Within a line, a run's style depends only on its font and skew, so it can
+  be looked up once per font. If the lookup is the cost, a per-line memo removes it.
+
+**Measurement.** The setup was H33's: 280 new 40-character lines in 14px system-ui at 2x.
+
+- **Placement.** With the glyph atlas, a line placed at a new phase cost 3.4 µs and one from
+  the cache 0.4 µs. A new line's cost is its layout and plan.
+- **Memo.** The memo changed nothing (76.5 µs), so the hypothesis is refuted.
+- **Steps.** Timed with temporary timers, a new line spent:
+
+| Step | per line |
+|---|---|
+| the whole line's layout and cluster offsets (`clusterLayout`) | 25 µs |
+| of which CoreText's layout of the line | 12.5 µs |
+| splitting runs into clusters (`clusterRuns`) | 16 µs |
+| the rest of `layout`: cluster ranges, strings, attributes | 13 µs |
+| the plan: paint order and planned glyphs | 22 µs |
+| placement in the atlas | 3 µs |
+| font descent | 0.2 µs |
+
+**Result.** Refuted. No step dominates, and nothing was changed. The floor is CoreText's own
+layout at 12.5 µs.
+
+**Concern for the next iteration.** Most of the rest is building intermediate structures
+between steps. A typeset line splits its runs into clusters (16 µs) only for the plan to put
+them back in paint order (22 µs). A plan built from the whole line's runs, with each glyph's
+cluster offset taken from its string index, could remove a large part of both.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
