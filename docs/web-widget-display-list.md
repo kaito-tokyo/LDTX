@@ -5313,6 +5313,44 @@ Every other row was unchanged.
 
 **Concern for the next iteration.** Ellipses on later lines under `line-clamp`.
 
+### H107: line clamps end with an ellipsis
+
+**Hypothesis.** Under `-webkit-line-clamp` WebKit ends the last line the clamp keeps with an
+ellipsis, cutting that line where the ellipsis would overflow it. Finding that line among the
+block's line rects and cutting it with H97's rule, or appending the ellipsis where it fits, would
+match.
+
+**Measurement.** A row was added at the end of the list: a 150px block of 16px text clamped to two
+lines. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| line clamp | 255, 387 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **The line.** The block's line rects, grouped by top, give its rows; when there are more rows
+  than the clamp keeps, the last kept row is the one to end. Only the text that ends where that
+  row does gets the ellipsis, so a row of several text nodes gets one.
+- **The cut.** The line is cut at the clusters that end before the ellipsis, as under
+  `text-overflow: ellipsis`, and the ellipsis is drawn in the block's font and color. A line with
+  room keeps all its clusters and the ellipsis follows them.
+- **Rows after.** WebKit drew the third row in this row too, so later rows are left as they are.
+- **Not covered.** Clamps under a transform, and right-to-left text.
+
+**Change.**
+
+- The capture ends the last line a line clamp keeps with an ellipsis.
+- The yardstick gains the row, which matches WebKit exactly.
+- A capture test checks one ellipsis after the second line within the block.
+
+**Result.** Confirmed. Line clamps match WebKit exactly.
+
+**Concern for the next iteration.** Remaining capture-only differences are mostly at transformed
+edges; the larger gaps need new data in the display list.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
