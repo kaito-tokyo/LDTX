@@ -5800,6 +5800,64 @@ glyph was held back by the 1/64 phase along with the floored start.
 (136) are now the largest differences among the transformed rows. Rounded corners are the most
 common shadow case left unsent.
 
+### H116: line-throughs from the unrounded box top
+
+**Hypothesis.** xf-decorations-rotate was the largest difference among the transformed rows, at
+253 levels. Its line-through lay a whole device pixel below WebKit's along its length, with the
+same coverage in each column, so a rounding step landed on the other side of an integer. WebKit
+places a line-through from its text box's top without rounding it first, then rounds its origin
+up in device pixels. The capture takes that top from a client rect, which rounds it to a
+LayoutUnit: -0.09375 here. WebKit lays the box out in floats, half its leading above it:
+(21 − (17.40234375 + 3.796875)) / 2 = −0.099609375. That's 0.006 CSS pixels higher, which takes
+the origin from 18.010 to 17.999 device pixels, below the integer. Taking the top from the
+rect's center less half the font's height would give WebKit's value.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | ascent floored to a LayoutUnit | top from the center |
+|---|---|---|---|
+| xf-decorations-rotate | 253, 1191 | 36, 754 | 36, 754 |
+| css-line-through | 0, 0 | 255, 614 | 0, 0 |
+| css-decorations-double | 0, 0 | 255, 728 | 0, 0 |
+| css-decorations-dotted | 0, 0 | 255, 180 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Position.** `TextBoxPainter` adds the line-through's center offset, two thirds of the
+  primary font's float ascent, to the text box's location. The graphics context then rounds x
+  to the nearest device pixel and y up (`computeLineBoundsAndAntialiasingModeForText`), as the
+  capture already did.
+- **Ruling out the matrix.** WebKit's bounding client rect of the rotated box matches the
+  capture's matrix to float precision, so the matrix wasn't the cause. The text range's rect
+  puts the box's top at −0.0996, which matches the float half-leading.
+- **Ruling out the ascent.** CoreText's ascent of the system font is 17.40234375 at every size,
+  and the canvas reading is within 0.0004 of it. Flooring the ascent to a LayoutUnit fixed the
+  rotated row, but it put the axis-aligned lines exactly on a device pixel boundary, where the
+  rounding up leaves them a pixel high.
+- **The top.** The rect's center is exact, since its edges round symmetrically about it. So the
+  box's unrounded top is the center less half of the font's float ascent and descent. Both are
+  read from the canvas at 1000 times the size. Underlines and overlines are rounded in the
+  element's coordinates first, which absorbs the difference, so they keep the rect's top.
+- **Remainder.** The remaining 36 levels lie at the lines' ends and in the coverage of their
+  rotated edges, which varies by a fraction of a pixel along the line. That is the renderer's
+  edge antialiasing, as in the rotated image rows (H67).
+
+**Change.**
+
+- The capture places a line-through from the text box's unrounded top.
+- A capture test checks that the rotated line-through's origin lands on device row 18. The test
+  fails without the change.
+- xf-decorations-rotate's baseline drops from (253, 1191) to (36, 754).
+
+**Result.** Confirmed. The rotated line-through lands on WebKit's device rows, and the
+axis-aligned lines are unchanged.
+
+**Concern for the next iteration.** xf-decorations-scale (136 levels) is now the largest
+difference among the transformed rows. Rounded corners are the most common shadow case left
+unsent.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
