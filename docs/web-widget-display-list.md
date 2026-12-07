@@ -5750,6 +5750,56 @@ Every other row was unchanged. Along the way:
 **Concern for the next iteration.** css-underline-span (204 levels) is now the largest
 difference among the CSS rows. Rounded corners are the most common shadow case left unsent.
 
+### H115: span text at its row, in a finer phase
+
+**Hypothesis.** H99 started an underlined span's line at its row, 51.0248, in place of its
+first cluster's floored rect, 51.0. The glyph didn't move, since the rasterizer kept a line's
+phase in 1/64 pixels and both starts fell in the same step. The step itself may be the cause:
+the "k" lies 163.95 device pixels from one start and 164.00 from the other, a twentieth of a
+pixel apart. So a phase in 1/1024 pixels, with the line started at the row, would put the glyph
+where WebKit does. The same step would explain the skewed and rotated text rows, whose glyph
+origins aren't quantized to subpixel positions, as in WebKit.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| css-underline-span | 204, 197 | 0, 0 |
+| xf-text-skew | 3, 870 | 0, 0 |
+| xf-text-rotate | 4, 1410 | 2, 148 |
+| xf-text-rotate-opacity | 3, 1259 | 2, 134 |
+| xf-emoji-rotate | 37, 808 | 38, 174 |
+| xf-decorations-rotate | 253, 2070 | 253, 1191 |
+
+Every other row was unchanged, xf-text-scale included.
+
+**Formal check.**
+
+- **Capture.** A typeset line starts at its row when the row lies strictly within the pixel
+  after its first cluster's rect, which is how the client rect floors a cluster. A row that
+  lies before the cluster's rect, as with the 206.9961 against 207.0 that broke a capture test
+  in H99, still starts at the cluster, so that test holds.
+- **Rasterizer.** `phaseSteps` sets the phase to 1/1024 target pixels, both for translated lines
+  and for lines rasterized under their transform.
+- **Underlines.** A span's text now starts within a pixel after its underline's box, and both
+  keep the same width.
+
+**Change.**
+
+- The capture starts a span's typeset line at its row. The rasterizer keeps phases in 1/1024
+  target pixels.
+- A capture test checks that the span's text starts within the pixel after its box, and the
+  underline test allows that offset. The font matching test's phases are expressed in the finer
+  steps.
+- The baselines drop as in the table, and css-underline-span and xf-text-skew leave them.
+
+**Result.** Confirmed. H99's concern was the wrong lead: the span's advances matched, and the
+glyph was held back by the 1/64 phase along with the floored start.
+
+**Concern for the next iteration.** xf-decorations-rotate (253 levels) and xf-decorations-scale
+(136) are now the largest differences among the transformed rows. Rounded corners are the most
+common shadow case left unsent.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
