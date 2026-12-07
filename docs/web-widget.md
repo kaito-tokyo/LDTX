@@ -55,11 +55,22 @@ would start CSS transitions, and transitions win over `!important` in the cascad
 
 A text node's lines are read from one rect list of the whole node, and the cluster each line
 starts at is found by binary search over single-cluster rects. Such a line is marked typeset and
-carries no glyph positions: LDTX lays it out with CoreText. Text that WebKit spaces in ways
-CoreText is not told about (letter-spacing, word-spacing, justification, font features and
-variants, `text-transform`, preserved white space, right-to-left text, vertical writing modes,
-and CJK where `text-autospace` is set) is still read a cluster at a time with each cluster's
-position.
+carries no glyph positions: LDTX lays it out with CoreText, drawing each cluster on its own
+except one that a ligature joins to the cluster before, which is drawn with it. Letter-spacing in pixels travels
+with the line and is given to CoreText as kern, with only essential ligatures, as WebKit forms
+no others in spaced text; word-spacing travels with it too and widens its spaces. Text that
+WebKit spaces in ways CoreText is not told about (justification, font features and variants, full-width and full-size-kana
+transforms, preserved white space, right-to-left text, vertical writing modes, and CJK where `text-autospace` is set) is
+still read a cluster at a time with each cluster's position. Under `text-transform`, the capture
+sends the text with the case WebKit draws, including where capitalize continues a word from
+text before the node.
+
+A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
+lines are kept from one capture to the next and reused while its text, the style properties that
+place text, its map and every rect of its line boxes are unchanged. Only the node's own rect
+list is read again. When every rect moved by the same offset and the map at most translates by
+whole layout units, the lines are reused moved by that offset, which gives exactly what reading
+them again would. A font load drops every node's lines.
 
 Iframes, including sandboxed blob iframes, are resolved to their frames through JS handles
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's
@@ -241,7 +252,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Group opacity is approximated by multiplying opacity into each item.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
-  pages with such text.
+  pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.

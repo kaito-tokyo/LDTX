@@ -107,6 +107,56 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       Row(
         name: "tifinagh-gray", style: "font: 700 24px system-ui;color:rgba(10,200,90,0.7)",
         background: (100, 100, 100), text: "Ab ⵜⵉⴼⵉⵏⴰⵖ"))
+    // Ligatures, which a typeset line draws as WebKit does (H30).
+    for (name, family) in [
+      ("liga-helv16", "16px Helvetica"), ("liga-times22", "22px Times"),
+      ("liga-sys18", "18px system-ui"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: 400 \(family);color:rgb(0,0,0)", background: (255, 255, 255),
+          text: "fluffy fi ffl office waffle"))
+    }
+    // Text transforms, which the capture applies to the text it sends (H31).
+    for (name, transform, sample) in [
+      ("upper-sys18", "uppercase", "Breaking news: straße 123 ﬁ"),
+      ("lower-sys18", "lowercase", "HELLO WORLD ΟΔΥΣΣΕΥΣ"),
+      ("capital-sys18", "capitalize", "hello wide-world o'neil 3rd"),
+    ] {
+      rows.append(
+        Row(
+          name: name,
+          style: "font: 400 18px system-ui;color:rgb(0,0,0);text-transform:\(transform)",
+          background: (255, 255, 255), text: sample))
+    }
+    // Word-spaced text, whose spaces LDTX widens (H32).
+    for (name, style, sample) in [
+      ("words6-sys18", "400 18px system-ui;word-spacing:6px", "Illuminate 123 office AVA 文字"),
+      ("words13-helv16", "400 16px Helvetica;word-spacing:1.3px", "Wave fluffy\u{a0}fi ffl 123"),
+      ("wordsneg-times24", "400 24px Times;word-spacing:-2px", "Illuminate 123 AVA To"),
+      (
+        "wordsboth-sys18", "400 18px system-ui;word-spacing:0.5em;letter-spacing:1px",
+        "a b  c office"
+      ),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
+          text: sample))
+    }
+    // Letter-spaced text, laid out with CoreText's kern (docs/web-widget-display-list.md, H29).
+    for (name, style, sample) in [
+      ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),
+      ("spaced13-helv16", "400 16px Helvetica;letter-spacing:1.3px", "Wave fluffy fi ffl 123"),
+      ("spacedneg-times24", "400 24px Times;letter-spacing:-0.7px", "Illuminate 123 AVA To"),
+      ("spaced4-hirag14b", "700 14px \"Hiragino Sans\";letter-spacing:4px", "文字漢字 あいう ABC"),
+      ("spacedem-chalk20bi", "italic 700 20px Chalkduster;letter-spacing:0.15em", "Spaced 3 AVA"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
+          text: sample))
+    }
     return rows
   }
 

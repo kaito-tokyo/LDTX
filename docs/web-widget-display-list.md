@@ -1751,6 +1751,568 @@ of 10 to 11 ms. Both are in the Debug build, where the Swift side of the capture
 optimized, so the next iteration should split a full capture into its script and Swift parts in
 an optimized build before choosing what to cut.
 
+### H26: a full capture is the script's text measurement, which can be kept between captures
+
+**Hypothesis.** A full capture's cost is in the script that extracts the list, not in the
+transfer or the Swift decode, once Swift is optimized.
+
+**Formal check.** A full capture is one `callAsyncJavaScript` call that ticks the page, extracts
+the list, encodes and packs it, and returns it, then a decode in Swift. The parts can be timed
+in the capture world's script and around the call. The probe ran under `swift test` in release
+with testing enabled, on pages without iframes, which `swift test` can capture here. The capture
+world's `performance.now()` counts whole milliseconds, so script parts were timed as averages
+over repeated calls.
+
+**Measurement.** Full captures at 1280 × 720, medians of 120 frames in release:
+
+| Page | items | whole | extract | encode | transfer | decode (Debug) |
+|---|---|---|---|---|---|---|
+| chat | 64 | 1.17 ms | 1 ms | under 1 ms | 0.14 ms | 0.005 ms (0.05 ms) |
+| counter over 100 lines | 203 | 4.29 ms | 3 ms | under 1 ms | 0.44 ms | 0.04 ms (0.35 ms) |
+| 400 one-line paragraphs | 803 | 15.6 ms | 14 ms | 1 ms | 0.97 ms | 0.09 ms (1.48 ms) |
+
+The extraction is the capture. Running it 40 times in one call with parts switched off, on the
+400 paragraphs: 13.3 ms whole, 1.9 ms after each text node's own rect list, 1.25 ms with no text
+read at all, and 1.2 ms of grapheme segmentation. A one-line node runs no binary search, so the
+rest, 8.6 ms, was one read: the rect of its first cluster, which gives the line's top, height
+and start. A rect of part of a node cost 19 µs on these 60-character lines whether the part was
+1 or 10 characters, 6 to 8 µs on the chat's shorter lines, and the node's own rect list 0.6 µs:
+WebKit measures the whole run for any part of it.
+
+The row's rect from the node's list cannot stand in for the cluster's. Over 789 lines in 16
+fonts, with fallback, emoji, CJK, mixed sizes and wrapping, 150 lines without a leading space
+started about 1 px away from the row's rect, and most differed in top or height by up to 0.014
+px.
+
+But the full captures that matter repeat that read for text that has not changed: a counter's
+page captures in full every frame, and each capture reads every static line again. So a text
+node's lines are now kept and reused while its text, the style properties that place text
+(`font` and the font, spacing, alignment, transform, direction and white-space properties), its
+map, and every rect of its node's list are unchanged; only that list is read again. A font load
+drops them all. The same holds for text read a cluster at a time.
+
+| Page | before | after |
+|---|---|---|
+| chat, message every 0.5 s, p90 | 2.14 ms | 1.12 to 1.36 ms |
+| counter over 100 lines | 4.20 ms | 1.60 ms |
+| counter over 100 lines, whole frames | 4.19 ms | 1.60 ms |
+| 400 one-line paragraphs, whole frames | 15.6 ms | 5.29 ms |
+| 16-font corpus with a mutating line, p90 | 19.1 ms | 6.8 to 7.0 ms |
+
+Medians of two runs each, alternated.
+
+**Formal check of the change.** Within a node's line boxes, a cluster's rect follows from the
+node's text, the font it is shaped with and the properties that space it; the line boxes' rects
+fix where the runs start, and the map is applied after. A line box that moves, wraps or changes
+width changes the node's list, so its lines are read again. Fonts that load under the same
+family name are the one change to shaping that none of the keys sees, and they drop the cache.
+Every frame of the five pages above, 121 per page, was byte for byte the same list with and
+without the change. A new test, `reusedTextLinesMatchAFreshCapture`, changes text, color, letter
+spacing, position, font, width and rotation one at a time and requires each capture to match a
+fresh host's exactly; with the rects left out of the key it fails. The package tests, except
+the two iframe tests that fail under `swift test` here before and after (H25), and the hosted
+tests with the pixel comparison pass.
+
+**Result.** Holds: a full capture is the script, and in it the measure of text. Swift's decode
+is under 0.1 ms in release. Keeping text lines between captures cuts full captures of mostly
+unchanged text by 60 to 66%.
+
+**Concern for the next iteration.** A chat's full capture in release is about 1.2 ms, so the 10
+to 11 ms frames H25 saw when a message arrived are not the extraction of 66 items: whether they
+are WebKit's own style and layout after the insertion, which the first read pays, or the Debug
+build, is unknown. The 400 paragraphs still cost 5.3 ms in full, now spread over computed style,
+boxes, encoding and transfer.
+
+### H27: a chat's arrival frame is text read again because every line moved
+
+**Hypothesis.** A chat's slow frame when a message arrives is WebKit's style and layout after
+the insertion, which the capture's first read pays, not the capture's own work.
+
+**Formal check.** The arrival runs in the tick, as the page's timer, and the capture follows.
+Forcing layout between them, with `document.body.offsetHeight` in a separate call, puts WebKit's
+layout outside the capture, so the capture's time on an arrival frame is then its own. The probe
+ran in release under `swift test`, paced by 16 ms sleeps, on H25's chat with a message every
+second.
+
+**Measurement.** On six arrivals per chat, with and without the slide-in, the tick took 0.7 to
+3.6 ms, the forced layout 0.3 to 2.0 ms, and the capture after it 3.9 to 8.4 ms, against a
+median of 0.8 ms on other frames. Counters in the script showed every text node missing H26's
+line cache on an arrival (17 to 29 nodes) and the misses alone taking 2 to 4 ms, far more per
+character than the 0.3 µs of H26: the first rect of part of a node read after layout changed
+costs much more than later ones. They missed because the new message moved every older line up
+by the same offset, which changes every rect of their line boxes.
+
+**Result.** Refuted: layout is the smaller part, and the capture pays for reading again lines
+that only moved.
+
+**Change.** When a node's rects all moved by the same offset, unchanged in size, and its map is
+the identity or a translation by whole layout units (1/64 px), its lines are reused moved by that
+offset. Under such a map a line's coordinates are its rects' coordinates less a whole number of
+layout units, and rects are in layout units, so the moved lines are exactly the ones a fresh read
+gives; under other maps the lines are read again, as before.
+
+Arrival frames on a chat with CJK, emoji and letter-spaced messages, paced, six arrivals each,
+two runs alternated (medians):
+
+| Chat | before | after |
+|---|---|---|
+| plain | 14.2 to 14.3 ms | 8.1 to 8.4 ms |
+| with slide-in | 14.3 to 14.4 ms | 11.2 ms |
+| in a box at a fractional position | 14.2 ms | 8.2 to 8.7 ms |
+| translated 10.5 px | 14.9 to 15.4 ms | 8.9 to 9.7 ms |
+| translated 10.3 px, not reused | 14.6 to 15.2 ms | 14.2 to 15.4 ms |
+
+Other frames stayed at 1.05 to 1.12 ms, and every one of the 361 lists per chat was byte for
+byte the same with and without the change. One arrival per run took 25 to 36 ms in both.
+
+**Formal check of the change.** `reusedTextLinesMatchAFreshCapture` now also moves the text at a
+fractional percentage, under a translation of 10.5 px and of 10.3 px, and under a rotation, and
+still requires each capture to match a fresh host's exactly. Lines shifted by a wrong offset fail
+it. With the restriction to whole layout units removed it still passed, so the test cannot show
+the restriction is needed; it stays because without it the sums are not exact in general. The
+package tests, except the two iframe tests that fail under `swift test` here (H25), and the
+hosted tests with the pixel comparison pass.
+
+**Concern for the next iteration.** An arrival still costs about 8 ms, of which the new message's
+own text is two nodes. Where the rest goes is unmeasured; computed style and boxes read again for
+every element after the insertion are the likely part. And one arrival in each run takes 25 to
+36 ms whichever version runs, which the medians hide.
+
+### H28: what an arrival still costs is idleness, not the capture's work
+
+**Hypothesis.** An arrival's remaining 8 ms is the capture reading computed style and boxes
+again for every element after the insertion invalidated them.
+
+**Formal check.** A second `extract()` right after the capture's own, in the same call, pays no
+invalidation, so the difference between the two is what the first reads pay. Splitting a frame
+from Swift into the tick, a forced layout, a forced style read of every element and the capture
+separates WebKit's work from the capture's.
+
+**Measurement.** In release, H27's chat paced by 16 ms sleeps, arrivals in order over 10 s, two
+runs. The capture's own extraction took 2 to 5 ms of a 7 ms arrival and the second one under 1
+ms, with three text nodes read (the name, the message and the clock). Two kinds stood apart:
+
+- The arrival at 2 s took 25 to 32 ms in both runs, nearly all in extraction. It was the first
+  message with both 文字 and 😀. Variants with only one of them did not have it, and in a page
+  that showed 文字, 😀 and 文字😀 from the start the same message arrived in 7 to 9 ms like any
+  other: it is WebKit's first use of that fallback, paid once per page by whichever read comes
+  first.
+- Letter-spaced messages, read a cluster at a time, took 2 to 3 ms more.
+
+On a page of three short lines, any change made a frame slow: an inserted line 5.3 ms, new text
+4.2 ms, a color 3.1 ms, and a data attribute, which changes neither style nor layout, 2.6 ms,
+against 1.1 ms for frames without a change. With the tick, layout and style forced first (1.0
+to 1.5, about 0.5 and about 0.5 ms), the capture still took 1.8 to 3.2 ms. But the cost depended
+on how often changes came, not on what they were. For the data attribute, median of frames that
+changed:
+
+| Change | paced by 16 ms sleeps | back to back |
+|---|---|---|
+| every frame | 1.76 ms | 0.23 ms |
+| every 15th frame | 2.30 ms (others 1.08 ms) | 0.27 ms (others 0.16 ms) |
+| every 60th frame | 3.19 ms (others 1.07 ms) | — |
+
+Back to back, a full capture of the page costs 0.23 ms and a frame without a change 0.16 ms.
+Paced, every frame pays about 0.9 ms more, and a full capture more the rarer it is: the
+processes and caches waking from idle, as the GPU does in H24, not the script's work.
+
+**Result.** Refuted. Of an arrival's cost in these paced probes, the capture's own work is a
+small part, and the rest is waking from idle, plus a once-per-page cost of WebKit's font
+fallback. Nothing was changed. Paced probe timings on an otherwise idle machine overstate what
+the capture costs in the app, where compositing keeps the machine busy, and the 1.1 ms of a
+frame without a change in H25 and later is mostly that wake.
+
+**Concern for the next iteration.** Text read a cluster at a time is the one cost found here
+that is work: each cluster's rect costs a measure of its whole run, so a line costs time
+quadratic in its length. Letter-spaced or justified text of any length pays it whenever its
+line boxes change.
+
+### H29: letter-spaced text can be typeset with CoreText's kern
+
+**Hypothesis.** Text read a cluster at a time costs time quadratic in its line's length (H28's
+concern). Letter-spacing is its most common cause, and CoreText's kern attribute set to the
+letter-spacing places every cluster where WebKit does. Typeset like other text, a letter-spaced
+line then costs what an unspaced one does.
+
+**Formal check.** WebKit adds the letter-spacing to every cluster's advance, spaces included,
+and gives a space the font's own width (`ComplexTextController::adjustGlyphsAndAdvances`).
+CoreText's kern adds the same amount after every glyph. `clusterOffsets` already resets a
+space's advance to the font's width, so it has to keep the kern on that space. WebKit also
+forms no optional ligatures in spaced text. Ligatures need `kCTLigatureAttributeName` 0, which
+keeps only essential ones. The value 1 means standard ligatures, CoreText's default.
+
+**Measurement.**
+
+- **Quadratic cost.** A nowrap line read a cluster at a time took 99 ms at 640 characters and
+  1509 ms at 2560, past the 500 ms frame timeout. Wrapped text grew linearly with its lines.
+- **Placement probe.** The probe used twelve fonts, six spacings (1px, 2.5px, −0.5px, 0.1em,
+  0.33px and 3px) and Latin, CJK and emoji text. It compared 216 lines of 4264 clusters. Laid
+  out with kern, and with the kern kept on spaces, every cluster fell in the pixel WebKit
+  reported, under the criterion `clusterOffsets` uses. Without kern only 300 did.
+- **Ligatures.** In the pixel comparison, Helvetica "fluffy fi ffl" with spacing first lost its
+  "l" and "i". CoreText had joined them to the "f" with ligature value 1. Drawn per cluster,
+  they had no origin of their own and landed on the f. With value 0 the row matches.
+- **Capture time.** In release, a 14px system-ui line with 1px spacing took 4.6 ms for the first
+  capture at 2560 characters nowrap and 13.3 ms wrapped to 69 lines. Unspaced text took 4.2 and
+  12.1 ms. A later capture after a color change took about 0.5 ms either way.
+
+**Change.**
+
+- **Wire.** Text items carry an f32 letter-spacing (wire version 3), and `LDTXWebWidgetItem`
+  and its Metal mirror gain `letterSpacing`.
+- **Capture.** It treats spacing in pixels as typesettable. Any other computed value is still
+  read a cluster at a time.
+- **Rasterizer.** It keys lines by the spacing. It lays them out with kern and essential
+  ligatures only, keeps the kern on spaces, and draws each cluster without kern.
+- **Tests.** Five pixel comparison rows match WebKit exactly: 2px system-ui with CJK, 1.3px
+  Helvetica with fi and ffl, −0.7px Times, 4px bold Hiragino Sans and 0.15em bold oblique
+  Chalkduster.
+
+**Result.** Confirmed. Letter-spaced text no longer pays a cost quadratic in its length, and it
+draws as WebKit does.
+
+**Concern for the next iteration.** Without spacing, Helvetica's "fi" and "fl" differ from
+WebKit (460 pixels on "fluffy fi ffl" at 16px). WebKit draws the ligature. LDTX draws each
+cluster alone at an origin found by string index, and an index inside a ligature has none, so
+the "i" or "l" falls on the "f". The fault is in typeset text, independent of spacing.
+
+### H30: a typeset line draws a ligature with the clusters it joins
+
+**Hypothesis.** H29 left a concern: in typeset text without spacing, Helvetica's "fi" and "fl"
+differ from WebKit. Each cluster is drawn on its own at an origin that CoreText's layout of the
+whole line gives by string index. An index inside a ligature has no glyph, so the cluster falls
+back to the previous origin, and the "i" or "l" is drawn on the "f" instead of the ligature.
+Drawing such a cluster together with the cluster before it lets CoreText form the same
+ligature, at the first cluster's origin.
+
+**Formal check.**
+
+- **When a cluster has no glyph.** In a left-to-right typeset line, a cluster has no glyph
+  origin of its own only when a glyph before it covers its indices, that is, a ligature.
+- **What the joined clusters draw.** CoreText lays out the joined string alone with the line's
+  attributes. It forms the ligature the whole line formed, since the shaping is the same within
+  the word.
+- **Lines left alone.** Lines with WebKit's reported positions, and spaced lines, which allow
+  only essential ligatures (H29), keep drawing one cluster at a time.
+
+**Measurement.** "fluffy fi ffl office waffle" was compared at 16px Helvetica, 22px Times and
+18px system-ui. Before the change, Helvetica differed from WebKit in 788 pixels and Times in
+1506, with 255 the largest difference. After it, all three rows match WebKit exactly.
+
+**Change.** `clusterLayout` returns the offsets of `clusterOffsets` and, for a typeset line,
+which clusters a ligature joins to the one before. `layout` draws each run of joined clusters
+as one string at the first cluster's offset. Three ligature rows join the pixel comparison.
+
+**Result.** Confirmed. Typeset text draws ligatures as WebKit does.
+
+### H31: the capture sends text in the case WebKit draws it
+
+**Hypothesis.** `text-transform` text is read a cluster at a time, and its glyphs carry the
+node's own characters, so LDTX draws them untransformed. Mapping case in the capture as WebKit
+does would draw it right and let it be typeset.
+
+**Formal check.**
+
+- **Upper- and lowercase.** WebKit maps the whole text by the element's language. Mapping the
+  whole node keeps context such as a final sigma. Where that changes the length (ß becomes SS,
+  ﬁ becomes FI), each cluster is mapped on its own instead, and its glyph's length follows its
+  new text.
+- **Capitalize.** Capitalize uppercases the first cluster of each word, and the word can carry
+  on from text before the node. Which text WebKit takes was not known, so it was probed through
+  `innerText`, which WebKit builds from the text it draws, over 23 arrangements:
+  - **New word:** WebKit starts a new word at an in-flow block, an inline-block, a blockified
+    flex item and an image.
+  - **Carried on:** it carries on the previous text's last character through inline elements,
+    out-of-flow boxes and collapsed white space. Out-of-flow boxes are absolute, fixed and
+    floating elements, even empty ones.
+  - **The quirk:** an absolutely positioned "hello" after a block ending in "waffle" stays
+    lowercase. The pixel comparison's rows are laid out this way.
+
+**Measurement.**
+
+- **Before.** Pixel rows of 18px system-ui text differed from WebKit in 7807 pixels uppercase
+  ("Breaking news: straße 123 ﬁ"), 5518 lowercase ("HELLO WORLD ΟΔΥΣΣΕΥΣ") and 2663 capitalized
+  ("hello wide-world o'neil 3rd").
+- **Word starts only.** With word starts alone, the capitalized row got worse (7848), as
+  "hello" was capitalized where WebKit continued "waffle" from the row above.
+- **After.** With the context rule, all three rows match exactly.
+
+**Change.**
+
+- **Case mapping.** `caseMapping` reads the transform and the element's language.
+  `textClusters` gives each cluster the text WebKit shows. `capitalizeContext` walks back from
+  the node by the rule above. The context is part of the line cache's key.
+- **Typesetting.** Upper-, lower- and capitalized text is typeset. Full-width and
+  full-size-kana are still read a cluster at a time and sent untransformed.
+- **Tests.** A package test requires the captured text to equal `innerText` in 16 of the
+  probed arrangements, and three rows join the pixel comparison.
+
+**Result.** Confirmed. Transformed text is drawn in the case WebKit draws it.
+
+### H32: word-spaced text can be typeset by widening its spaces
+
+**Hypothesis.** Word-spacing is the other spacing property that still sent text a cluster at a
+time, with the cost H29 measured: time quadratic in the line's length. WebKit adds the
+word-spacing to the advance of each word separator. `clusterOffsets` already sets each space's
+advance itself (H29), so adding the word-spacing there should place every cluster as WebKit
+does.
+
+**Formal check.**
+
+- **Which characters.** The word separators that occur in collapsed text are the space and the
+  no-break space. Tab and line feed are treated as spaces but are not separators, and collapsed
+  text has neither.
+- **What changes.** No ligature or kerning changes come with word-spacing, so the CoreText
+  attributes stay as they are.
+- **Units.** Computed word-spacing is in pixels, em values included.
+
+**Measurement.** Four pixel rows were added, and all four match WebKit exactly:
+
+- 6px on system-ui with CJK.
+- 1.3px on Helvetica with a no-break space and ligatures.
+- −2px on Times.
+- 0.5em together with 1px letter-spacing, over collapsed double spaces.
+
+The capture test requires word-spaced text to be typeset and to carry its spacing. The pixel
+state of these rows before the change was not measured: read a cluster at a time, they were
+placed by WebKit's own positions.
+
+**Change.**
+
+- **Wire.** Text items carry an f32 word-spacing (wire version 4), and `LDTXWebWidgetItem` and
+  its Metal mirror gain `wordSpacing`.
+- **Capture.** It sends the spacing and treats any pixel value as typesettable.
+- **Rasterizer.** It keys lines by the spacing and adds it to spaces and no-break spaces in
+  `clusterOffsets`.
+
+**Result.** Confirmed. Word-spaced text is typeset and draws as WebKit does.
+
+### H33: a new typeset line costs the rasterizer a CTLine per cluster
+
+**Hypothesis.** With the capture's costs cut, a new line's cost on the host is the rasterizer's
+layout. `layout` lays out the whole line to place its clusters, then builds a CTLine of each
+cluster alone to get the cluster's glyphs. That second step is most of a new line's cost, and
+the whole line's layout already holds the same glyphs.
+
+**Formal check.**
+
+- **Same glyphs.** A typeset line's clusters fall where the whole line's layout puts them, and
+  within a cluster that layout positions its glyphs as a layout of the cluster alone does.
+  Kerning and shaping act across clusters only through where each cluster starts. Ligatures that
+  join clusters are drawn joined since H30.
+- **Exception.** Under letter-spacing the line's layout carries kern after every glyph, inside
+  clusters too, while clusters are drawn without it (H29), so spaced lines keep a CTLine per
+  cluster.
+- **Unchanged lines.** Lines with WebKit's positions keep them too, so this change does not
+  touch them.
+
+**Measurement.** In the module tests, built with -O at 2x, there were 280 new lines of about 40
+characters in 14px system-ui after a warm-up:
+
+| | median per line | p90 |
+|---|---|---|
+| before, with the glyph atlas | 208 µs | 250 µs |
+| before, without it | 300 µs | 324 µs |
+| after, with the glyph atlas | 76 µs | 87 µs |
+| after, without it | 164 µs | 177 µs |
+
+The whole line's layout cost 20 µs per line and the per-cluster CTLines 102 µs. A page of 300
+new lines took about 62 ms in one frame, and now takes about 23 ms. The pixel comparison is
+unchanged: every row still matches exactly or within its baseline, including emoji sequences,
+flags, CJK fallback, synthetic bold and oblique, and ligatures.
+
+**Change.**
+
+- **Rasterizer.** `clusterLayout` also returns the line it laid out. For a typeset line
+  without letter-spacing, `clusterRuns` splits that line's runs into each cluster's glyphs,
+  positioned from the cluster's first glyph.
+- **Tests.** A module test requires those runs to equal a layout of each cluster alone, for
+  emoji, combining marks, CJK and Hangul.
+
+**Result.** Confirmed. A new typeset line costs the rasterizer about a third of what it did.
+
+### H34: what a new typeset line still costs the rasterizer is spread over its steps
+
+**Hypothesis.** After H33 a new line still costs the rasterizer 76 µs. One step, looking up the
+glyph style for each of its runs (`GlyphRasters.style` hashes a CTFont and allocates the fill's
+components each time), is most of that.
+
+**Formal check.**
+
+- **Splitting the cost.** The same line placed again at another phase reuses its layout and
+  plan, and pays only placement.
+- **The memo test.** Within a line, a run's style depends only on its font and skew, so it can
+  be looked up once per font. If the lookup is the cost, a per-line memo removes it.
+
+**Measurement.** The setup was H33's: 280 new 40-character lines in 14px system-ui at 2x.
+
+- **Placement.** With the glyph atlas, a line placed at a new phase cost 3.4 µs and one from
+  the cache 0.4 µs. A new line's cost is its layout and plan.
+- **Memo.** The memo changed nothing (76.5 µs), so the hypothesis is refuted.
+- **Steps.** Timed with temporary timers, a new line spent:
+
+| Step | per line |
+|---|---|
+| the whole line's layout and cluster offsets (`clusterLayout`) | 25 µs |
+| of which CoreText's layout of the line | 12.5 µs |
+| splitting runs into clusters (`clusterRuns`) | 16 µs |
+| the rest of `layout`: cluster ranges, strings, attributes | 13 µs |
+| the plan: paint order and planned glyphs | 22 µs |
+| placement in the atlas | 3 µs |
+| font descent | 0.2 µs |
+
+**Result.** Refuted. No step dominates, and nothing was changed. The floor is CoreText's own
+layout at 12.5 µs.
+
+**Concern for the next iteration.** Most of the rest is building intermediate structures
+between steps. A typeset line splits its runs into clusters (16 µs) only for the plan to put
+them back in paint order (22 µs). A plan built from the whole line's runs, with each glyph's
+cluster offset taken from its string index, could remove a large part of both.
+
+### H35: a typeset line is planned straight from its whole layout
+
+**Hypothesis.** H34 found that a new typeset line splits its runs into clusters (16 µs), only
+for the plan to gather them back in paint order (22 µs). Building the plan straight from the
+whole line's runs, finding each glyph's cluster by its string index, removes the split and most
+of the gathering.
+
+**Formal check.**
+
+- **Same order.** In a left-to-right typeset line, the whole line's runs list glyphs in cluster
+  order, so they come in the order of the clusters' runs. The plan groups consecutive runs of
+  one font and lays down each impression over the group's glyphs before the next. Doing that
+  over the line's own runs gives the same sequence.
+- **Same glyphs.** Positions are taken from each cluster's first glyph and offsets from
+  `clusterOffsets`, as in H33.
+- **Same fallback.** A color glyph still empties the plan, so the line is drawn into its own
+  texture, and only that path needs clusters. They are now built when first drawn.
+
+**Measurement.** The setup was H33's, 280 new lines at 2x, median per new line:
+
+- With the glyph atlas, 76 µs went to 46 µs. A page of 300 new lines now takes about 14 ms.
+- Without the atlas, the cost was unchanged (about 170 µs), as that path still builds clusters.
+- Placing a line again at another phase was unchanged at 3.5 µs.
+- The pixel comparison, which draws through the atlas, is unchanged on every row.
+
+**Change.**
+
+- **Layout.** `Layout` keeps a typeset line's whole layout with its cluster ranges and offsets,
+  and builds `clusters` lazily.
+- **Plan.** `plan(whole:rasters:transform:fill:)` plans from that layout directly.
+
+**Result.** Confirmed. A new typeset line drawn through the atlas costs 40% less.
+
+### H36: a new line's bookkeeping around CoreText is dictionaries and string decoding
+
+**Hypothesis.** Of a new typeset line's 46 µs after H35, CoreText's own layout is 12.8 µs. Most
+of the rest is bookkeeping, and two parts of it are slow for what they do:
+
+- `clusterOffsets` keeps each UTF-16 index's leftmost glyph origin in a dictionary.
+- `layout` decodes every cluster into a String only to ask whether it is white space.
+
+An array indexed by UTF-16 offset, and a check on the UTF-16 units, do the same work.
+
+**Formal check.**
+
+- **Origins.** The dictionary's keys are string indices below the text's UTF-16 length, so an
+  array of that length holds them. Infinity stands for an index with no glyph, which no glyph
+  position reaches.
+- **White space.** For ASCII units, `Character.isWhitespace` holds for exactly the space and
+  U+0009 through U+000D. Other clusters still go through `Character`. A module test checks
+  every ASCII character and several non-ASCII clusters against `Character`.
+- **Smaller change.** The list of space characters, an array literal tested per glyph, became a
+  comparison.
+
+**Measurement.** H33's setup, median per new line with the glyph atlas: 46 µs went to 30 µs. A
+page of 300 new lines now takes about 9 ms, against 62 ms before H33. Without the atlas the
+cost stayed at about 165 µs, dominated by drawing each line into its own texture. The pixel
+comparison is unchanged on every row.
+
+**Change.** `clusterLayout` keeps origins in an array, and `isWhitespace(_:)` checks clusters by
+their UTF-16 units.
+
+**Result.** Confirmed. A new typeset line costs the rasterizer 30 µs through the atlas. That is
+2.3 times CoreText's own layout of it, against 16 times at the start of H33.
+
+### H37: a line drawn into its own texture composites coverage through nested arrays
+
+**Hypothesis.** Lines the atlas cannot hold are drawn into their own texture each time they are
+placed. That covers lines with a color glyph, such as an emoji, and lines not drawn pixel for
+pixel. Placed again at another phase they cost far more than a line in the atlas. The largest
+part is compositing glyph coverage into slices, and it writes every pixel through nested
+`[[UInt8]]` subscripts. One flat buffer written through unsafe pointers would make it several
+times cheaper, with the same bytes out.
+
+**Formal check.**
+
+- **Same writes.** The new loop visits the same rows and columns in the same order, writes the
+  same values to the same slice and pixel, and blends into the last slice past
+  `maximumSlices`, as before.
+- **Same slices.** A glyph deepens each pixel by at most one slice, so allocating one slice past
+  those used before each glyph is enough. Only the slices written are returned, so the line's
+  texture has the slices it had before.
+
+**Measurement.** H33's setup with " 😀" appended to every line, median per line:
+
+| | new line | placed again at another phase |
+|---|---|---|
+| without an emoji, through the atlas | 30 µs | 3.5 µs |
+| with an emoji, before | 192 µs | 144 µs |
+| with an emoji, after | 168 µs | 118 µs |
+
+A re-placed emoji line, timed with temporary timers, spent:
+
+- **Before:** 58 µs compositing coverage, 31 µs creating and filling its textures, 17 µs drawing
+  glyph runs into the layers, and the rest around them.
+- **After:** compositing fell to about 40 µs. Of that, 20 µs is the pixel loop, about 0.8 ns a
+  pixel, and 6 µs is raster lookups.
+
+The pixel comparison, whose emoji row takes this path, is unchanged.
+
+**Change.** `Layers.coverage()` keeps its slices in one buffer and composites each glyph through
+unsafe buffer pointers.
+
+**Result.** Confirmed in part. Compositing costs a third less, and a re-placed emoji line costs
+18% less. Most of its cost is still drawing a whole line's texture per phase.
+
+**Concern for the next iteration.** An emoji line moving at fractional positions still pays
+about 120 µs every frame, against 3.5 µs for a line in the atlas. Holding color glyphs in the
+atlas, in an RGBA page of their own, would let such lines be placed like any other.
+
+### H38: Core Graphics moves a color glyph by whole pixels, not resampling it
+
+**Hypothesis.** Color glyphs can go into an atlas as outline glyphs do: a raster drawn once and
+reused wherever the glyph lands. That holds if Core Graphics draws a color bitmap glyph at a
+fractional position by resampling it to a few distinct rasters, as it bins outline glyphs.
+
+**Formal check.** The answer decides how such an atlas is keyed:
+
+- **Resampled.** Rasters would be keyed by a position bin, as for outline glyphs.
+- **Snapped.** One raster per glyph would do, at a whole-pixel shift that depends on where the
+  glyph lands.
+
+**Measurement.** 😀 in Apple Color Emoji at 14 and 24pt was drawn into an RGBA context set up
+as the color layer is, at 2x. It was placed at 32 positions a sixty-fourth of a CSS pixel
+apart, horizontally and vertically.
+
+- **Same bitmap.** Up to a shift by whole device pixels, every position gave the same bitmap at
+  both sizes.
+- **Vertical jump.** The bitmap moved down a row once the vertical position passed half a
+  device pixel.
+- **Horizontal jump.** At 14pt the bitmap moved right one column between device x 20.625 and
+  20.75. At 24pt it did not move within the pixel at all. Where it jumps depends on the glyph
+  and size, not just on rounding the position.
+
+**Result.** Confirmed, though not as hypothesized: color glyphs are not resampled but snapped,
+so an atlas needs one raster per glyph and style, not per position bin. Placing that raster
+exactly needs each glyph's jump points, which a few draws of the glyph alone can find once by
+bisection. Nothing was changed.
+
+**Concern for the next iteration.** Hold color glyph rasters in an RGBA atlas page keyed by
+style and glyph, find each glyph's jump points once, and draw a line's color glyphs from it
+before its outline glyphs, the order the line's texture composites them in now. A moving
+emoji line would then cost what other lines do.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

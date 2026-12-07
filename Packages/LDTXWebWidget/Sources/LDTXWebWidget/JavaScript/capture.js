@@ -21,6 +21,69 @@ const clusters = text => {
   }
   return out;
 };
+// How `text-transform` changes case for an element, or null where it leaves the text as is.
+// WebKit maps case by the element's language. Other transforms (full-width, full-size-kana) are
+// not applied and their text is still read a cluster at a time.
+const caseMapping = (cs, el) => {
+  const kind = cs.textTransform;
+  if (kind !== 'uppercase' && kind !== 'lowercase' && kind !== 'capitalize') return null;
+  let lang = el.closest('[lang]')?.lang || undefined;
+  try { 'a'.toLocaleUpperCase(lang); } catch { lang = undefined; }
+  return { kind, lang, key: `${kind}|${lang ?? ''}` };
+};
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+// The character capitalize continues a word from at the start of text node `n`, as WebKit picks
+// it (docs/web-widget-display-list.md, H31): the last character of the text before it, passing
+// back through inline elements, out-of-flow boxes and collapsed white space, or a space where
+// an in-flow block, an atomic inline or a replaced element comes first.
+const replaced = new Set(['img', 'video', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea',
+  'select', 'button', 'svg', 'audio', 'br']);
+const capitalizeContext = n => {
+  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    node => node.nodeType === 1 && getComputedStyle(node).display === 'none'
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+  walker.currentNode = n;
+  for (let p = walker.previousNode(); p; p = walker.previousNode()) {
+    if (p.nodeType === 3) {
+      if (!p.data) continue;
+      if (!p.data.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        if (!range.getClientRects().length) continue;
+      }
+      return [...p.data.slice(-2)].at(-1);
+    }
+    const cs = getComputedStyle(p);
+    if (cs.position === 'absolute' || cs.position === 'fixed' || cs.float !== 'none') continue;
+    if ((cs.display === 'inline' || cs.display === 'contents') && !replaced.has(p.localName)) continue;
+    return ' ';
+  }
+  return ' ';
+};
+// The clusters of `text` with their offsets and the text WebKit shows for each. Upper- and
+// lowercase map the whole text where that keeps its length, so context such as a final sigma
+// is kept, and each cluster on its own otherwise (ß becomes SS). Capitalize uppercases the
+// first cluster of each word.
+const textClusters = (text, mapping) => {
+  const parts = [];
+  let offset = 0;
+  for (const c of clusters(text)) { parts.push({ c, offset, shown: c }); offset += c.length; }
+  if (!mapping) return parts;
+  const upper = c => c.toLocaleUpperCase(mapping.lang);
+  if (mapping.kind === 'capitalize') {
+    const context = mapping.context ?? ' ', starts = new Set();
+    for (const w of words.segment(context + text)) if (w.isWordLike) starts.add(w.index - context.length);
+    for (const p of parts) if (starts.has(p.offset)) p.shown = upper(p.c);
+  } else {
+    const map = mapping.kind === 'uppercase' ? upper : c => c.toLocaleLowerCase(mapping.lang);
+    const whole = map(text);
+    for (const p of parts) {
+      p.shown = whole.length === text.length ? whole.slice(p.offset, p.offset + p.c.length) : map(p.c);
+    }
+  }
+  for (const p of parts) if (p.shown.length > 255) p.shown = p.c;
+  return parts;
+};
 const multiply = (p, q) => [
   p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1],
   p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3],
@@ -240,17 +303,19 @@ const borderBoxSize = cs => {
 // Text is read a line at a time where LDTX lays out each line as WebKit does, so the capture
 // sends where lines are and leaves glyph positions to CoreText (see
 // docs/web-widget-display-list.md, H6). That holds for left-to-right text with collapsed white
-// space and without spacing, justification or font features that CoreText is not given.
+// space and without justification or font features that CoreText is not given. Letter spacing
+// in pixels is given to CoreText as kern (H29), and word spacing is added to spaces (H32).
 // 0: never; 1: any text; 2: text without CJK, where text-autospace adds space between CJK and
 // other scripts. WebKit's initial value is no-autospace, and it trims no CJK punctuation (H6b).
 const typesetStyle = cs =>
-  !((cs.letterSpacing === 'normal' || cs.letterSpacing === '0px') && cs.wordSpacing === '0px'
+  !((cs.letterSpacing === 'normal' || cs.letterSpacing.endsWith('px')) && cs.wordSpacing.endsWith('px')
   && !cs.textAlign.startsWith('justify') && cs.textAlignLast !== 'justify'
   && cs.fontFeatureSettings === 'normal' && cs.fontVariationSettings === 'normal'
   && cs.fontVariantLigatures === 'normal' && cs.fontVariantNumeric === 'normal'
   && cs.fontVariantCaps === 'normal' && cs.fontVariantEastAsian === 'normal'
   && cs.fontKerning !== 'none' && cs.textRendering !== 'optimizespeed'
-  && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb' && cs.textTransform === 'none'
+  && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb'
+  && /^(none|uppercase|lowercase|capitalize)$/.test(cs.textTransform)
   && (cs.whiteSpaceCollapse ? cs.whiteSpaceCollapse === 'collapse' : /^(normal|nowrap)$/.test(cs.whiteSpace)))
     ? 0 : (cs.textAutospace ?? 'no-autospace') === 'no-autospace' ? 1 : 2;
 // Right-to-left scripts never; CJK only where text-autospace adds no space.
@@ -263,11 +328,9 @@ const typesetText = (text, style) => style !== 0
 // its top and height from that cluster's rect.
 // White space is collapsed as CSS does for `white-space: normal`: runs become one space, none
 // at a line's start or end, and a node's leading space only if WebKit gave it a rect.
-const typesetLines = (n, g, height) => {
-  const range = document.createRange();
-  range.selectNodeContents(n);
+const typesetLines = (n, g, height, range, fragments, mapping) => {
   const rows = [];
-  for (const fragment of range.getClientRects()) {
+  for (const fragment of fragments) {
     const q = invertRect(g, fragment, height);
     const row = rows.find(r => Math.abs(r.y - q.y) <= 0.5);
     if (row) {
@@ -279,12 +342,10 @@ const typesetLines = (n, g, height) => {
   if (!rows.length) return [];
   rows.sort((a, b) => a.y - b.y);
   const parts = [], starts = [];
-  let offset = 0;
-  for (const c of clusters(n.data)) {
-    const space = /^\s+$/.test(c);
-    if (!space) starts.push(parts.length);
-    parts.push({ c, offset, space });
-    offset += c.length;
+  for (const part of textClusters(n.data, mapping)) {
+    part.space = /^\s+$/.test(part.c);
+    if (!part.space) starts.push(parts.length);
+    parts.push(part);
   }
   // The rect of the k-th non-space cluster, read once.
   const read = new Map();
@@ -325,7 +386,7 @@ const typesetLines = (n, g, height) => {
     }
     for (let k = from; k < to; k++) {
       const part = parts[k];
-      if (!part.space) glyphs.push({ c: part.c, x: rows[row].x });
+      if (!part.space) glyphs.push({ c: part.shown, x: rows[row].x });
       else if (k + 1 < to && !parts[k + 1].space) glyphs.push({ c: ' ', x: rows[row].x });
     }
     // The row's rect spans every font of its runs; the line's top and height are those of its
@@ -336,6 +397,97 @@ const typesetLines = (n, g, height) => {
     for (const glyph of glyphs) glyph.x = x;
     lines.push({ x, y: first.y, w: rows[row].x + rows[row].w - x, h: first.h, glyphs });
   }
+  return lines;
+};
+
+// The lines of text node `n` that is not typeset: each cluster's rect read on its own.
+const clusterLines = (n, g, height, mapping) => {
+  const range = document.createRange();
+  const lines = [];
+  let line = null;
+  for (const { c: ch, offset, shown } of textClusters(n.data, mapping)) {
+    range.setStart(n, offset);
+    range.setEnd(n, offset + ch.length);
+    // White space that survives collapsing is kept as a space, so the rasterizer lays out the
+    // line with its advance; collapsed white space has no rect. A line never starts with white
+    // space, and white space does not widen it.
+    const space = /^\s+$/.test(ch);
+    if (space && !line) continue;
+    const rects = range.getClientRects();
+    if (!rects.length) continue;
+    const rc = invertRect(g, rects[rects.length - 1], height);
+    if (space) {
+      if (rc.w > 0.01 && Math.abs(rc.y - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.x });
+      continue;
+    }
+    if (!line || Math.abs(rc.y - line.y) > 0.5) {
+      line = { x: rc.x, y: rc.y, w: 0, h: rc.h, glyphs: [] };
+      lines.push(line);
+    }
+    line.glyphs.push({ c: shown, x: rc.x });
+    line.w = rc.x + rc.w - line.x;
+  }
+  return lines;
+};
+
+// The properties of an element's style that place its text within its line boxes, besides the
+// line boxes themselves.
+const textStyleKey = cs => [
+  cs.font, cs.fontFamily, cs.fontStretch, cs.fontSizeAdjust, cs.fontSynthesis, cs.fontOpticalSizing,
+  cs.fontFeatureSettings, cs.fontVariationSettings, cs.fontVariantLigatures, cs.fontVariantNumeric,
+  cs.fontVariantCaps, cs.fontVariantEastAsian, cs.fontVariantPosition, cs.fontKerning,
+  cs.letterSpacing, cs.wordSpacing, cs.textAlign, cs.textAlignLast, cs.textJustify, cs.textRendering,
+  cs.textTransform, cs.textAutospace, cs.direction, cs.unicodeBidi, cs.writingMode,
+  cs.textOrientation, cs.whiteSpace, cs.whiteSpaceCollapse, cs.textWrap, cs.tabSize, cs.hyphens,
+].join('|');
+
+// The lines of each text node as last read, reused while the node's text, its style, its map
+// and the size of every rect of its line boxes are unchanged: a cluster's place within its line
+// follows from those. Reading a cluster's rect costs WebKit a measure of its whole run, about
+// 0.3 µs per character and far more right after layout changed, while the node's own rects cost
+// under 1 µs. A font load can change glyph advances, so it drops every node's lines.
+let lineCache = new WeakMap();
+document.fonts.addEventListener('loadingdone', () => { lineCache = new WeakMap(); });
+// How far every rect moved from `values`, or null if they differ otherwise.
+const rectShift = (values, rects) => {
+  if (values.length !== rects.length * 4 || !rects.length) return null;
+  const dx = rects[0].x - values[0], dy = rects[0].y - values[1];
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (r.x - values[4 * i] !== dx || r.y - values[4 * i + 1] !== dy
+      || values[4 * i + 2] !== r.width || values[4 * i + 3] !== r.height) return null;
+  }
+  return [dx, dy];
+};
+// Line boxes that moved as a whole move their lines by as much, and when the map only translates
+// by whole layout units (1/64 px) the moved lines are exactly what reading them again gives: a
+// rect's coordinates are layout units, so every sum stays exact. A chat moves every older line
+// when a message arrives.
+const shiftsExactly = g => g[0] === 1 && g[1] === 0 && g[2] === 0 && g[3] === 1
+  && Number.isInteger(g[4] * 64) && Number.isInteger(g[5] * 64);
+const shiftLines = (lines, dx, dy) => lines.map(l => ({
+  x: l.x + dx, y: l.y + dy, w: l.w, h: l.h, glyphs: l.glyphs.map(c => ({ c: c.c, x: c.x + dx })),
+}));
+const textLines = (n, g, aligned, typeset, style, mapping) => {
+  const range = document.createRange();
+  range.selectNodeContents(n);
+  const fragments = range.getClientRects();
+  const cached = lineCache.get(n);
+  const shift = cached && cached.data === n.data && cached.typeset === typeset
+    && cached.style === style && cached.g.every((v, i) => v === g[i])
+    ? rectShift(cached.rects, fragments) : null;
+  if (shift && shift[0] === 0 && shift[1] === 0) return cached.lines;
+  const rects = [];
+  for (const r of fragments) rects.push(r.x, r.y, r.width, r.height);
+  if (shift && shiftsExactly(g)) {
+    const lines = shiftLines(cached.lines, shift[0], shift[1]);
+    lineCache.set(n, { ...cached, rects, lines });
+    return lines;
+  }
+  const height = aligned ? undefined : caretHeight(n, g);
+  const lines = typeset ? typesetLines(n, g, height, range, fragments, mapping)
+    : clusterLines(n, g, height, mapping);
+  lineCache.set(n, { data: n.data, typeset, style, g: g.slice(), rects, lines });
   return lines;
 };
 
@@ -449,44 +601,24 @@ const extract = () => {
           source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
-        italic: cs.fontStyle !== 'normal' };
+        italic: cs.fontStyle !== 'normal', letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing),
+        wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable;
+      let typesettable, style, mapping;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
-        const height = aligned ? undefined : caretHeight(n, g);
-        typesettable ??= typesetStyle(cs);
-        if (typesetText(n.data, typesettable)) {
-          for (const line of typesetLines(n, g, height)) {
-            items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset: true });
-          }
-          continue;
+        if (style === undefined) {
+          typesettable = typesetStyle(cs);
+          mapping = caseMapping(cs, el);
+          style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
         }
-        const range = document.createRange();
-        let line = null, i = 0;
-        for (const ch of clusters(n.data)) {
-          range.setStart(n, i);
-          range.setEnd(n, i + ch.length);
-          i += ch.length;
-          // White space that survives collapsing is kept as a space, so the rasterizer lays out
-          // the line with its advance; collapsed white space has no rect. A line never starts
-          // with white space, and white space does not widen it.
-          const space = /^\s+$/.test(ch);
-          if (space && !line) continue;
-          const rects = range.getClientRects();
-          if (!rects.length) continue;
-          const rc = invertRect(g, rects[rects.length - 1], height);
-          if (space) {
-            if (rc.w > 0.01 && Math.abs(rc.y - line.y) <= 0.5) line.glyphs.push({ c: ' ', x: rc.x });
-            continue;
-          }
-          if (!line || Math.abs(rc.y - line.y) > 0.5) {
-            line = { ...base, kind: 2, x: rc.x, y: rc.y, w: 0, h: rc.h, font, fill: cs.color, glyphs: [] };
-            items.push(line);
-          }
-          line.glyphs.push({ c: ch, x: rc.x });
-          line.w = rc.x + rc.w - line.x;
+        const typeset = typesetText(n.data, typesettable);
+        // What capitalize continues depends on text outside the node, so it is part of the key.
+        const context = mapping?.kind === 'capitalize' ? capitalizeContext(n) : null;
+        const nodeMapping = context === null ? mapping : { ...mapping, context };
+        for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
+          items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }
       }
     }
@@ -623,7 +755,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 2, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 4, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -642,7 +774,7 @@ const encode = list => {
   };
   let glyphCount = 0, capacity = 24 + list.frames.length * 45;
   for (const it of list.items) {
-    capacity += 72;
+    capacity += 80;
     if (it.glyphs) { glyphCount += it.glyphs.length; capacity += it.glyphs.length * 5; }
   }
   const buffer = new ArrayBuffer(capacity + (capacity & 1)), view = new DataView(buffer);
@@ -662,7 +794,8 @@ const encode = list => {
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); u32(string(it.fill));
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
+      u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;
       u32(string(text)); u32(it.glyphs.length);

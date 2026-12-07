@@ -56,6 +56,10 @@ final class WebWidgetTextRasterizer {
     var fontSizeBits: UInt32
     var fontWeight: UInt16
     var italic: Bool
+    /// CSS letter-spacing, which a typeset line is laid out with.
+    var letterSpacingBits: UInt32
+    /// CSS word-spacing, which a typeset line adds to its spaces.
+    var wordSpacingBits: UInt32
     /// The text color: Core Graphics' font smoothing thickens glyphs by their color.
     var color: String
     /// The raster scale as a power of two exponent.
@@ -118,18 +122,29 @@ final class WebWidgetTextRasterizer {
     let font: ResolvedFont
     let fill: CGColor
     let descent: CGFloat
-    let clusters: [Cluster]
+    /// Built when first drawn into a texture: a typeset line placed in the atlas never needs
+    /// them (H35).
+    lazy var clusters: [Cluster] = makeClusters()
+    private let makeClusters: () -> [Cluster]
+    /// A typeset line without letter-spacing as CoreText laid it out whole, with its clusters'
+    /// UTF-16 ranges and offsets, from which it is planned directly.
+    let whole: (line: CTLine, ranges: [Range<Int>], offsets: [Float], synthesis: Synthesis)?
     /// Nil until planned; then empty when the line has color glyphs or no glyph rasters.
     var plan: [PlannedGlyph]?
     /// The line last placed in the atlas and its phase. A still line is drawn from it on every
     /// frame, and a moving line replaces it, so phases do not fill the line cache.
     var placed: (phaseX: Int, phaseY: Int, line: Line)?
 
-    init(font: ResolvedFont, fill: CGColor, descent: CGFloat, clusters: [Cluster]) {
+    init(
+      font: ResolvedFont, fill: CGColor, descent: CGFloat,
+      whole: (line: CTLine, ranges: [Range<Int>], offsets: [Float], synthesis: Synthesis)? = nil,
+      clusters: @escaping () -> [Cluster]
+    ) {
       self.font = font
       self.fill = fill
       self.descent = descent
-      self.clusters = clusters
+      self.whole = whole
+      self.makeClusters = clusters
     }
   }
 
@@ -208,7 +223,8 @@ final class WebWidgetTextRasterizer {
     let key = Key(
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
-      italic: item.italic != 0, color: colorString, scaleExponent: exponent,
+      italic: item.italic != 0, letterSpacingBits: item.letterSpacing.bitPattern,
+      wordSpacingBits: item.wordSpacing.bitPattern, color: colorString, scaleExponent: exponent,
       offsets: item.typeset != 0
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
@@ -270,35 +286,64 @@ final class WebWidgetTextRasterizer {
     let opaque = CGColor(
       srgbRed: CGFloat(color.red / color.alpha), green: CGFloat(color.green / color.alpha),
       blue: CGFloat(color.blue / color.alpha), alpha: 1)
-    let attributes: [NSAttributedString.Key: Any] = [
+    var attributes: [NSAttributedString.Key: Any] = [
       NSAttributedString.Key(kCTFontAttributeName as String): font,
       NSAttributedString.Key(kCTForegroundColorAttributeName as String): opaque,
     ]
+    let letterSpacing = CGFloat(Float(bitPattern: key.letterSpacingBits))
+    if letterSpacing != 0 {
+      // WebKit forms no optional ligatures in spaced text; 0 keeps only essential ones.
+      attributes[NSAttributedString.Key(kCTLigatureAttributeName as String)] = 0
+    }
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
-    let offsets = Self.clusterOffsets(
-      text: key.text, attributes: attributes, lengths: glyphs.map { Int($0.length) },
+    let (offsets, ligated, whole) = Self.clusterLayout(
+      text: key.text, attributes: attributes, letterSpacing: letterSpacing,
+      wordSpacing: CGFloat(Float(bitPattern: key.wordSpacingBits)),
+      lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
-    var clusters: [Cluster] = []
+    // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
+    // before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
+    var pieces: [(offset: Float, range: Range<Int>)] = []
     var offset = 0
     for (index, glyph) in glyphs.enumerated() {
       let length = Int(glyph.length)
       defer { offset += length }
       guard length > 0, offset + length <= units.count else { continue }
-      let cluster = String(decoding: units[offset..<offset + length], as: UTF16.self)
-      guard !cluster.allSatisfy(\.isWhitespace) else { continue }
-      clusters.append(
+      if ligated[index], let last = pieces.last, last.range.upperBound == offset {
+        pieces[pieces.count - 1].range = last.range.lowerBound..<offset + length
+        continue
+      }
+      guard !Self.isWhitespace(units[offset..<offset + length]) else { continue }
+      pieces.append((offsets[index], offset..<offset + length))
+    }
+    let layout: Layout
+    if key.offsets == nil, letterSpacing == 0 {
+      // A typeset line takes its clusters' glyphs from the line's own layout, which places
+      // them as a layout of each cluster alone would (H33).
+      let ranges = pieces.map(\.range)
+      layout = Layout(
+        font: resolved, fill: opaque, descent: Self.descent(of: font),
+        whole: (whole, ranges, pieces.map(\.offset), synthesis)
+      ) {
+        let runs = Self.clusterRuns(of: whole, ranges: ranges, synthesis: synthesis)
+        return zip(pieces, runs).map { Cluster(offset: $0.offset, runs: $1) }
+      }
+    } else {
+      let clusters = pieces.map { piece in
         Cluster(
-          offset: offsets[index],
+          offset: piece.offset,
           runs: Self.runs(
             of: CTLineCreateWithAttributedString(
-              NSAttributedString(string: cluster, attributes: attributes)),
-            synthesis: synthesis)))
+              NSAttributedString(
+                string: String(decoding: units[piece.range], as: UTF16.self),
+                attributes: attributes)),
+            synthesis: synthesis))
+      }
+      layout = Layout(font: resolved, fill: opaque, descent: Self.descent(of: font)) { clusters }
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
-    let layout = Layout(
-      font: resolved, fill: opaque, descent: Self.descent(of: font), clusters: clusters)
     layouts[layoutKey] = layout
     return layout
   }
@@ -310,6 +355,14 @@ final class WebWidgetTextRasterizer {
     _ layout: Layout, transform: CGAffineTransform, fill: CGColor
   ) -> [PlannedGlyph] {
     if let plan = layout.plan { return plan }
+    if let whole = layout.whole {
+      let plan =
+        glyphRasters.map {
+          Self.plan(whole: whole, rasters: $0, transform: transform, fill: fill)
+        } ?? []
+      layout.plan = plan
+      return plan
+    }
     struct Draw {
       var cluster: Int
       var run: Run
@@ -342,6 +395,72 @@ final class WebWidgetTextRasterizer {
       }
     }
     layout.plan = plan
+    return plan
+  }
+
+  /// The plan of a typeset line straight from its whole layout, in the order `plan(_:)` would
+  /// give for its clusters' runs: runs of one font together, each impression over all of their
+  /// glyphs before the next. Empty when the line has a color glyph.
+  private static func plan(
+    whole: (line: CTLine, ranges: [Range<Int>], offsets: [Float], synthesis: Synthesis),
+    rasters: GlyphRasters, transform: CGAffineTransform, fill: CGColor
+  ) -> [PlannedGlyph] {
+    var cluster = [Int](repeating: -1, count: whole.ranges.last?.upperBound ?? 0)
+    for (index, range) in whole.ranges.enumerated() {
+      for unit in range { cluster[unit] = index }
+    }
+    var origins = [CGFloat?](repeating: nil, count: whole.ranges.count)
+    // Consecutive runs of one font, each glyph with its cluster and position in it.
+    var groups: [(font: CTFont, glyphs: [(CGGlyph, CGPoint, Int)])] = []
+    for run in CTLineGetGlyphRuns(whole.line) as? [CTRun] ?? [] {
+      let attributes = CTRunGetAttributes(run) as NSDictionary
+      guard let value = attributes[kCTFontAttributeName as String] else { continue }
+      let font = value as! CTFont
+      if CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs) { return [] }
+      let count = CTRunGetGlyphCount(run)
+      guard count > 0 else { continue }
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var positions = [CGPoint](repeating: .zero, count: count)
+      var indices = [CFIndex](repeating: 0, count: count)
+      CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+      CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &indices)
+      var entries: [(CGGlyph, CGPoint, Int)] = []
+      entries.reserveCapacity(count)
+      for index in 0..<count {
+        let unit = indices[index]
+        guard unit >= 0, unit < cluster.count, cluster[unit] >= 0 else { continue }
+        let owner = cluster[unit]
+        let origin = origins[owner] ?? positions[index].x
+        origins[owner] = origin
+        entries.append(
+          (glyphs[index], CGPoint(x: positions[index].x - origin, y: positions[index].y), owner))
+      }
+      guard !entries.isEmpty else { continue }
+      if let last = groups.last, CFEqual(last.font, font) {
+        groups[groups.count - 1].glyphs += entries
+      } else {
+        groups.append((font, entries))
+      }
+    }
+    var plan: [PlannedGlyph] = []
+    for group in groups {
+      let skew = whole.synthesis.oblique(group.font) ? syntheticObliqueSkew : 0
+      let impressions =
+        whole.synthesis.bold(group.font)
+        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(group.font) / 36 } : [0]
+      let style = rasters.style(
+        font: group.font, transform: transform,
+        textMatrix: CGAffineTransform(a: 1, b: 0, c: skew, d: 1, tx: 0, ty: 0), fill: fill)
+      for impression in impressions {
+        for (glyph, position, owner) in group.glyphs {
+          plan.append(
+            PlannedGlyph(
+              font: group.font, style: style, glyph: glyph, position: position,
+              clusterOffset: whole.offsets[owner], offset: impression, skew: skew))
+        }
+      }
+    }
     return plan
   }
 
@@ -402,16 +521,37 @@ final class WebWidgetTextRasterizer {
   /// every cluster is drawn at CoreText's offset. WebKit gives a space the font's own space
   /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
   /// applies between a space and the next glyph, so the line here is laid out the same way.
+  /// WebKit adds `wordSpacing` to every space and no-break space (H32).
+  /// WebKit adds `letterSpacing` after every cluster, spaces included; CoreText's kern places
+  /// clusters in the same pixels when it is kept on spaces (docs/web-widget-display-list.md,
+  /// H29).
   static func clusterOffsets(
-    text: String, attributes: [NSAttributedString.Key: Any], lengths: [Int], captured: [Float]?,
-    synthesis: Synthesis
+    text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
+    wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
   ) -> [Float] {
+    clusterLayout(
+      text: text, attributes: attributes, letterSpacing: letterSpacing, wordSpacing: wordSpacing,
+      lengths: lengths, captured: captured, synthesis: synthesis
+    ).offsets
+  }
+
+  /// `clusterOffsets`, and for a typeset line whether each cluster has no glyph of its own in
+  /// CoreText's layout because a ligature joins it to the cluster before
+  /// (docs/web-widget-display-list.md, H30).
+  static func clusterLayout(
+    text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
+    wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
+  ) -> (offsets: [Float], ligated: [Bool], line: CTLine) {
+    var attributes = attributes
+    if letterSpacing != 0 {
+      attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = letterSpacing
+    }
     let line = CTLineCreateWithAttributedString(
       NSAttributedString(string: text, attributes: attributes))
-    // The leftmost glyph origin of each UTF-16 index.
-    var origins: [Int: CGFloat] = [:]
-    var extra: CGFloat = 0
     let units = Array(text.utf16)
+    // The leftmost glyph origin of each UTF-16 index, infinity for none.
+    var origins = [CGFloat](repeating: .infinity, count: units.count)
+    var extra: CGFloat = 0
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
@@ -427,23 +567,31 @@ final class WebWidgetTextRasterizer {
       CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
       CTRunGetAdvances(run, CFRange(location: 0, length: 0), &advances)
       for index in 0..<count {
-        let unit = indices[index] < units.count ? units[indices[index]] : 0
-        origins[indices[index]] = min(
-          origins[indices[index]] ?? .infinity, positions[index].x + extra)
+        let at = indices[index]
+        let unit = at >= 0 && at < units.count ? units[at] : 0
+        if at >= 0, at < units.count { origins[at] = min(origins[at], positions[index].x + extra) }
         extra += advance
         // WebKit's `FontCascade::treatAsSpace`: space, tab, line feed and no-break space.
-        if [0x20, 0x09, 0x0A, 0xA0].contains(unit), let font {
+        if unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0xA0, let font {
           var nominal = CGSize.zero
           CTFontGetAdvancesForGlyphs(font as! CTFont, .horizontal, &glyphs[index], &nominal, 1)
-          extra += nominal.width - advances[index].width
+          extra += nominal.width + letterSpacing - advances[index].width
+          // WebKit's word separators among them: space and no-break space.
+          if unit == 0x20 || unit == 0xA0 { extra += wordSpacing }
         }
       }
     }
     var offsets: [Float] = []
+    var ligated: [Bool] = []
     var start = 0
     for (index, length) in lengths.enumerated() {
       defer { start += max(length, 0) }
-      let laidOut = (start..<start + max(length, 0)).compactMap { origins[$0] }.min()
+      var leftmost = CGFloat.infinity
+      for unit in start..<min(start + max(length, 0), units.count) {
+        leftmost = min(leftmost, origins[unit])
+      }
+      let laidOut: CGFloat? = leftmost.isFinite ? leftmost : nil
+      ligated.append(captured == nil && laidOut == nil && index > 0)
       guard let captured else {
         offsets.append(laidOut.map { Float($0) } ?? offsets.last ?? 0)
         continue
@@ -457,7 +605,7 @@ final class WebWidgetTextRasterizer {
         offsets.append(reported)
       }
     }
-    return offsets
+    return (offsets, ligated, line)
   }
 
   /// Where the item's origin falls within a target pixel, in 1/64 pixels, when its transform
@@ -732,7 +880,6 @@ final class WebWidgetTextRasterizer {
     for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
       let attributes = CTRunGetAttributes(run) as NSDictionary
       guard let value = attributes[kCTFontAttributeName as String] else { continue }
-      let font = value as! CTFont
       let count = CTRunGetGlyphCount(run)
       guard count > 0 else { continue }
       var glyphs = [CGGlyph](repeating: 0, count: count)
@@ -740,15 +887,79 @@ final class WebWidgetTextRasterizer {
       CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
       CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
       runs.append(
-        Run(
-          font: font, glyphs: glyphs, positions: positions,
-          color: attributes[kCTForegroundColorAttributeName as String].map { $0 as! CGColor },
-          skew: synthesis.oblique(font) ? syntheticObliqueSkew : 0,
-          impressions: synthesis.bold(font)
-            ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0],
-          colorGlyphs: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs)))
+        makeRun(
+          font: value as! CTFont, attributes: attributes, glyphs: glyphs, positions: positions,
+          synthesis: synthesis))
     }
     return runs
+  }
+
+  /// Whether a cluster's UTF-16 units are all white space, without decoding ASCII (H36).
+  static func isWhitespace(_ units: ArraySlice<UInt16>) -> Bool {
+    if units.allSatisfy({ $0 < 0x80 }) {
+      return units.allSatisfy { $0 == 0x20 || (0x09...0x0D).contains($0) }
+    }
+    return String(decoding: units, as: UTF16.self).allSatisfy(\.isWhitespace)
+  }
+
+  /// The runs of each cluster in `ranges` (UTF-16 ranges of the line's text, in order) taken
+  /// from `line`, with positions from the cluster's first glyph, as a line of the cluster alone
+  /// would place them. Glyphs of text outside every range are left out.
+  static func clusterRuns(of line: CTLine, ranges: [Range<Int>], synthesis: Synthesis) -> [[Run]] {
+    // The cluster of each UTF-16 index, or -1.
+    var cluster = [Int](repeating: -1, count: ranges.last?.upperBound ?? 0)
+    for (index, range) in ranges.enumerated() {
+      for unit in range { cluster[unit] = index }
+    }
+    let piece = { (unit: CFIndex) -> Int? in
+      unit >= 0 && unit < cluster.count && cluster[unit] >= 0 ? cluster[unit] : nil
+    }
+    var runs = [[Run]](repeating: [], count: ranges.count)
+    var origins = [CGFloat?](repeating: nil, count: ranges.count)
+    for ctRun in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+      let attributes = CTRunGetAttributes(ctRun) as NSDictionary
+      guard let value = attributes[kCTFontAttributeName as String] else { continue }
+      let font = value as! CTFont
+      let count = CTRunGetGlyphCount(ctRun)
+      guard count > 0 else { continue }
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var positions = [CGPoint](repeating: .zero, count: count)
+      var indices = [CFIndex](repeating: 0, count: count)
+      CTRunGetGlyphs(ctRun, CFRange(location: 0, length: 0), &glyphs)
+      CTRunGetPositions(ctRun, CFRange(location: 0, length: 0), &positions)
+      CTRunGetStringIndices(ctRun, CFRange(location: 0, length: 0), &indices)
+      var start = 0
+      while start < count {
+        guard let index = piece(indices[start]) else {
+          start += 1
+          continue
+        }
+        var end = start + 1
+        while end < count, piece(indices[end]) == index { end += 1 }
+        let origin = origins[index] ?? positions[start].x
+        origins[index] = origin
+        runs[index].append(
+          makeRun(
+            font: font, attributes: attributes, glyphs: Array(glyphs[start..<end]),
+            positions: positions[start..<end].map { CGPoint(x: $0.x - origin, y: $0.y) },
+            synthesis: synthesis))
+        start = end
+      }
+    }
+    return runs
+  }
+
+  private static func makeRun(
+    font: CTFont, attributes: NSDictionary, glyphs: [CGGlyph], positions: [CGPoint],
+    synthesis: Synthesis
+  ) -> Run {
+    Run(
+      font: font, glyphs: glyphs, positions: positions,
+      color: attributes[kCTForegroundColorAttributeName as String].map { $0 as! CGColor },
+      skew: synthesis.oblique(font) ? syntheticObliqueSkew : 0,
+      impressions: synthesis.bold(font)
+        ? syntheticBoldImpressions.map { $0 * CTFontGetSize(font) / 36 } : [0],
+      colorGlyphs: CTFontGetSymbolicTraits(font).contains(.traitColorGlyphs))
   }
 
   /// Draws each glyph run of a line with its baseline origin at `origin`, synthesizing bold and
@@ -852,7 +1063,9 @@ final class WebWidgetTextRasterizer {
     /// Draws the glyphs added so far and returns the coverage slices, top row first; empty when
     /// no glyph was added.
     func coverage() -> [[UInt8]] {
-      var slices: [[UInt8]] = []
+      // The slices one after another, `slices.count` of them allocated and `slices.used`
+      // written, so each glyph is composited through one buffer (H37).
+      var slices = Slices()
       var depth = [UInt8](repeating: 0, count: width * height)
       var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
       // WebKit draws a run of glyphs in one font one impression after another, so draws are
@@ -865,7 +1078,15 @@ final class WebWidgetTextRasterizer {
             into: &slices, depth: &depth)
         }
       }
-      return slices
+      let plane = width * height
+      return (0..<slices.used).map { Array(slices.storage[$0 * plane..<($0 + 1) * plane]) }
+    }
+
+    /// Coverage slices stored one after another: `count` allocated, `used` written to.
+    struct Slices {
+      var storage: [UInt8] = []
+      var count = 0
+      var used = 0
     }
 
     /// `draws` in the order WebKit draws them: a run of draws in one font one impression after
@@ -889,7 +1110,7 @@ final class WebWidgetTextRasterizer {
 
     private func draw(
       _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
-      style: GlyphRasters.Style?, into slices: inout [[UInt8]], depth: inout [UInt8]
+      style: GlyphRasters.Style?, into slices: inout Slices, depth: inout [UInt8]
     ) {
       let origin = position.applying(textMatrix).applying(transform)
       let raster: GlyphRasters.Raster?
@@ -915,27 +1136,47 @@ final class WebWidgetTextRasterizer {
       guard let raster else { return }
       let x0 = raster.x + shiftX
       let y0 = raster.y + shiftY
-      let x1 = x0 + raster.width
-      let y1 = y0 + raster.height
-      let top = height - y1
-      for row in max(0, -top)..<raster.height where top + row < height {
-        for column in max(0, -x0)..<raster.width where x0 + column < width {
-          let value = raster.bytes[row * raster.width + column]
-          guard value > 0 else { continue }
-          let pixel = (top + row) * width + x0 + column
-          let slice = Int(depth[pixel])
-          if slice < Self.maximumSlices {
-            if slice == slices.count {
-              slices.append([UInt8](repeating: 0, count: width * height))
+      let top = height - (y0 + raster.height)
+      let rows = max(0, -top)..<max(max(0, -top), min(raster.height, height - top))
+      let columns = max(0, -x0)..<max(max(0, -x0), min(raster.width, width - x0))
+      guard !rows.isEmpty, !columns.isEmpty else { return }
+      // A glyph deepens each pixel by at most one slice, so the slice after the last one used
+      // is the last it can need.
+      let plane = width * height
+      let needed = min(slices.used + 1, Self.maximumSlices)
+      if slices.count < needed {
+        slices.storage.append(contentsOf: repeatElement(0, count: (needed - slices.count) * plane))
+        slices.count = needed
+      }
+      var used = slices.used
+      let rasterWidth = raster.width
+      let width = self.width
+      raster.bytes.withUnsafeBufferPointer { source in
+        depth.withUnsafeMutableBufferPointer { depth in
+          slices.storage.withUnsafeMutableBufferPointer { storage in
+            for row in rows {
+              let sourceRow = row * rasterWidth
+              let pixelRow = (top + row) * width + x0
+              for column in columns {
+                let value = source[sourceRow + column]
+                guard value > 0 else { continue }
+                let pixel = pixelRow + column
+                let slice = Int(depth[pixel])
+                if slice < Self.maximumSlices {
+                  storage[slice * plane + pixel] = value
+                  depth[pixel] += 1
+                  used = max(used, slice + 1)
+                } else {
+                  let index = (slice - 1) * plane + pixel
+                  let last = Int(storage[index])
+                  storage[index] = UInt8(last + (Int(value) * (255 - last) + 127) / 255)
+                }
+              }
             }
-            slices[slice][pixel] = value
-            depth[pixel] += 1
-          } else {
-            let last = Int(slices[slice - 1][pixel])
-            slices[slice - 1][pixel] = UInt8(last + (Int(value) * (255 - last) + 127) / 255)
           }
         }
       }
+      slices.used = used
     }
 
     /// The interned style of `draw`'s glyphs. Consecutive runs mostly share a font and text

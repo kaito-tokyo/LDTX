@@ -589,4 +589,49 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     item.m = (1, 0, 0, 1, 0, 0)
     #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 1.5) == (0, 0))
   }
+
+  @Test("LUB-1072: Web Widget takes typeset clusters' glyphs from the whole line's layout")
+  func clusterRunsMatchClustersLaidOutAlone() {
+    let font = CTFontCreateUIFontForLanguage(.system, 18, nil)!
+    let attributes: [NSAttributedString.Key: Any] = [
+      NSAttributedString.Key(kCTFontAttributeName as String): font
+    ]
+    let synthesis = Rasterizer.Synthesis(weight: 400, italic: false)
+    for text in ["Hi 😀👍🏽❤️🇯🇵 ok", "e\u{301}cole AVA To", "文字 abc 한국어"] {
+      var ranges: [Range<Int>] = []
+      var start = 0
+      for cluster in text {
+        let length = String(cluster).utf16.count
+        if !cluster.isWhitespace { ranges.append(start..<start + length) }
+        start += length
+      }
+      let whole = CTLineCreateWithAttributedString(
+        NSAttributedString(string: text, attributes: attributes))
+      let taken = Rasterizer.clusterRuns(of: whole, ranges: ranges, synthesis: synthesis)
+      let units = Array(text.utf16)
+      for (range, runs) in zip(ranges, taken) {
+        let alone = Rasterizer.runs(
+          of: CTLineCreateWithAttributedString(
+            NSAttributedString(
+              string: String(decoding: units[range], as: UTF16.self), attributes: attributes)),
+          synthesis: synthesis)
+        #expect(runs.map(\.glyphs) == alone.map(\.glyphs))
+        #expect(
+          zip(runs.flatMap(\.positions), alone.flatMap(\.positions)).allSatisfy {
+            abs($0.x - $1.x) < 1e-3 && abs($0.y - $1.y) < 1e-3
+          })
+      }
+    }
+  }
+
+  @Test("LUB-1072: Web Widget tells white space clusters as Character does")
+  func whitespaceClustersMatchCharacter() {
+    var clusters = (0..<0x80).map { String(UnicodeScalar(UInt8($0))) }
+    clusters += [" \t", "\u{a0}", "\u{3000}", "\u{2003}", "\u{85}", "a b", "文", "😀", "e\u{301}"]
+    for cluster in clusters {
+      #expect(
+        Rasterizer.isWhitespace(ArraySlice(cluster.utf16)) == cluster.allSatisfy(\.isWhitespace),
+        "\(cluster.unicodeScalars.map { $0.value })")
+    }
+  }
 }
