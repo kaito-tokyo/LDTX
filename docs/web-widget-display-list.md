@@ -1593,6 +1593,50 @@ Whether the GPU skips tiles that no draw touches, or whether a smaller pass over
 rectangle would cost less, is unknown. Every other part of a still frame is now gone, so the
 remaining cost of a frame is the round trip to the GPU itself.
 
+### H23: a partial frame does not pay for the whole output
+
+**Hypothesis.** H22's partial frames load and store the whole output, because Metal's load and
+store actions apply to a whole attachment and a scissor limits only what draws touch. If the GPU
+moves every tile, a partial frame costs the output's size in memory traffic, 11 MB at 2560 ×
+1440 and 25 MB at 3840 × 2160, and a pass the size of the damage, copied into the output by a
+blit, would cost less.
+
+**Formal check.** Metal documents load and store actions per attachment and promises nothing
+about tiles that no draw reaches, so the code cannot settle it; only a measurement can. Nothing
+in the renderer contradicts the hypothesis: the output attachments load and store, and the
+split's full-screen triangle is clipped by the scissor like every item.
+
+**Measurement.** A probe of Metal alone, with the renderer's three attachments (a memoryless
+`rgba8Unorm` canvas cleared and discarded, a `b5g6r5Unorm` color and an `r8Unorm` alpha output
+that store), drew one full-screen triangle paced at 60 fps. It compared four passes: a full frame
+that does not load, a partial frame that loads under a 280 × 80 px scissor (a clock's damage at
+scale 2), the same under a 1 px scissor, and a 280 × 80 px pass followed by a blit of both
+outputs into place. Eight blocks of 60 frames per pass were interleaved and the first block
+dropped. The median GPU times (`gpuEndTime − gpuStartTime`) of two runs agreed within 0.003 ms:
+
+| Output | full | partial, 280 × 80 | partial, 1 px | small pass and blit |
+|---|---|---|---|---|
+| 1280 × 720 | 0.091 ms | 0.030 ms | 0.026 ms | 0.044 ms |
+| 2560 × 1440 | 0.295 ms | 0.033 ms | 0.033 ms | 0.042 ms |
+| 3840 × 2160 | 0.643 ms | 0.056 ms | 0.055 ms | 0.045 ms |
+
+The full frame grows with the area, as storing every tile must. The partial frame does not: at
+2560 × 1440 it is a ninth of the full frame and no slower than a 1 px scissor, so the GPU skips
+the load and store of tiles that no fragment reaches. What remains grows by 0.02 ms from 1280 ×
+720 to 3840 × 2160, a per-tile walk rather than memory traffic. The small pass with a blit saves
+0.01 ms of GPU time at 3840 × 2160 and loses it at smaller sizes, and with its second encoder it
+took 0.1 ms longer from encoding to completion at every size. The wall time from encoding to completion was 1.07 to 1.11
+ms for every partial pass, against 0.03 to 0.06 ms of it on the GPU.
+
+**Result.** Refuted. A partial frame pays for the tiles it touches, not for the whole output, so
+the renderer stays as it is.
+
+**Concern for the next iteration.** About 1 ms of a still frame's 1.1 ms is neither the CPU's
+encoding nor the GPU's work: it is the time between committing a command buffer and
+`waitUntilCompleted` returning on the calling thread. Whether the renderer needs to block on that
+at all, or could hand the compositor an output whose work is still in flight and let the GPU
+order it, is the next question.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
