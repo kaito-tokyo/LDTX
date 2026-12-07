@@ -1001,8 +1001,10 @@ final class WebWidgetTextRasterizer {
       origin.x / targetScale, origin.y / targetScale, Float(width) / targetScale,
       Float(height) / targetScale)
     // Glyphs are laid out with x to the right and y up from the baseline, which WebKit lands on
-    // whole device pixels in layout, before the transform.
-    let baseline = ((item.h - Float(layout.descent)) * targetScale).rounded() / targetScale
+    // whole device pixels in layout, before the transform, by its position in the page rather
+    // than in the item (H72).
+    let baseline =
+      ((item.y + item.h - Float(layout.descent)) * targetScale).rounded() / targetScale - item.y
     let offset = phase - floorLow
     let transform = CGAffineTransform(
       a: CGFloat(linear.a), b: CGFloat(-linear.b), c: CGFloat(-linear.c), d: CGFloat(linear.d),

@@ -212,8 +212,8 @@ and script errors private.
   as emoji. Under a translation, WebKit keeps the horizontal fraction as that phase but lands
   the baseline on whole device pixels, so the vertical translation is rounded first. Under a
   scale, rotation or skew, the line is rasterized under its transform into a texture of target
-  pixels over the columns its ink reaches, with its baseline on whole device pixels in layout,
-  and drawn without the transform. Glyph origins are quantized to subpixel positions under a
+  pixels over the columns its ink reaches, with its baseline on whole device pixels of the page
+  in layout, and drawn without the transform. Glyph origins are quantized to subpixel positions under a
   scale, but not under a rotation or skew, as in WebKit. A line too wide for a texture there is
   drawn from a lower raster scale under the transform instead.
 - Core Graphics draws a glyph from one of n bitmaps per device pixel, n = min(5, ⌈(100/3) / s⌉)
