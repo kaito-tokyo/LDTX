@@ -5858,6 +5858,56 @@ axis-aligned lines are unchanged.
 difference among the transformed rows. Rounded corners are the most common shadow case left
 unsent.
 
+### H117: scaled decorations with their origin in the map
+
+**Hypothesis.** xf-decorations-scale was the largest difference among the transformed rows, at
+136 levels. Under its scale of (1.13, 0.87), WebKit starts both lines on whole device rows: the
+underline at 40 and the line-through at 28. Each has a fractional bottom edge, since a 1.5px
+line scales to 2.61 device pixels. Ours started at 39.47 and 28.16. H103 found that snapping
+through the scale measured worse than rounding in the element's coordinates. The renderer snaps
+an axis-aligned transformed box in its own coordinates before its map, which moves an origin
+snapped through the map off the device grid again. If the line's origin goes into the map's
+translation, its local box starts at 0, which the renderer's snapping leaves in place. The line
+would then start where WebKit's graphics context snaps it.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| xf-decorations-scale | 136, 818 | 11, 12 |
+
+Every other row was unchanged. The 12 pixels left are glyph edges of the scaled text, as in
+xf-text-scale. The lines match exactly.
+
+**Formal check.**
+
+- **Snapping.** Under a scale, the capture now snaps every line's origin through the map, x to
+  the nearest device pixel and y up the page, as under a rotation. That is
+  `computeLineBoundsAndAntialiasingModeForText` with the context's full transform.
+- **Map.** A scaled line is sent at (0, 0) with its element's scale and the snapped origin as
+  the translation. A double line's second box and a dotted or dashed line's parts are offset by
+  their scaled distance from the first.
+- **Size.** The renderer still rounds the local box's far edges to device pixels before the
+  scale: 3 for the 1.5px thickness, which scales to 2.61 as in WebKit. The width rounds within
+  half a pixel of the line's.
+- **Partial frames.** The line keeps its own coordinates in `local`, as a translated one does.
+  A partial frame that moves its element sends it back under the element's map, where the
+  renderer snaps it in its own coordinates again, within a device pixel, until the next full
+  capture.
+
+**Change.**
+
+- The capture snaps scaled decorations through their map and sends each with its origin in the
+  map's translation.
+- A capture test checks that both lines of scaled text start at (0, 0) under the text's scale,
+  with a translation on whole device pixels. The test fails without the change.
+- xf-decorations-scale's baseline drops from (136, 818) to (11, 12).
+
+**Result.** Confirmed. Scaled decorations match WebKit exactly.
+
+**Concern for the next iteration.** Rounded corners are the most common shadow case left unsent.
+xf-emoji-rotate (38 levels) and xf-decorations-rotate (36) remain among the transformed rows.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
