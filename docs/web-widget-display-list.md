@@ -3887,6 +3887,52 @@ levels.
 **Concern for the next iteration.** Text under a scale or rotation, which needs rasters made
 under the item's linear transform.
 
+### H71: scaled and rotated text rasterized under its transform
+
+**Hypothesis.** Text under a scale or rotation is drawn from a raster made without it and
+sampled through the transform (H70: 228 and 225 levels). WebKit draws it with Core Graphics
+under the transform, so rasterizing it the same way should match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| change | scale | rotation |
+|---|---|---|
+| sampled raster, before | 228, 2367 | 225, 3528 |
+| rasterized under the transform | 12, 16 | 244, 2372 |
+| the same, glyph origins never quantized | 241, 2509 | 52, 1801 |
+| quantized under a scale only | 12, 16 | 52, 1801 |
+| the same, baseline not rounded in layout | 12, 16 | 108, 2038 |
+
+**Formal check.**
+
+- **Quantization.** Rasterized under the rotation, every stem was off by about a fifth of a
+  pixel. Core Graphics had quantized each glyph's origin to a subpixel position, which WebKit
+  doesn't under a rotation. Without quantization, the scaled row broke instead, so WebKit keeps
+  it under a scale: it stays on for axis-aligned transforms and off for the others.
+- **Baseline.** Rounding the baseline to device pixels in layout, before the transform, as
+  without one (H70), halves the rotated row's error. The remaining differences under the
+  rotation have the ink about 0.15 pixel higher at glyph tops and bottoms, which isn't modeled.
+- **Texture.** The texture covers the columns the ink reaches, as without a transform (H43), so
+  long lines fit. A line still too wide falls back to a lower raster scale sampled through the
+  transform. Its rectangle is in canvas pixels on whole target pixels, the line's phase is that
+  of the item's origin under the transform, and its quad is drawn without the transform.
+
+**Change.**
+
+- A text line under a scale, rotation or skew is rasterized under the item's transform at the
+  target scale, cached by that transform and its phase, and drawn as a quad in canvas pixels.
+- Glyph origins are quantized under axis-aligned transforms only.
+- The yardstick's scaled and rotated text rows get baselines of 12 levels at 16 pixels and 52
+  at 1801.
+- A module test checks that a scaled and a rotated line are rasterized in canvas pixels around
+  the transformed box and a translated one isn't. The wide-box test now expects its scaled line
+  in canvas pixels. Both fail with the sampled raster.
+
+**Result.** Confirmed for scales, partly for rotations: scaled text is within 12 levels of
+WebKit at 16 pixels, rotated text within 52, both down from over 220.
+
+**Concern for the next iteration.** The rotated text's remaining vertical offset.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
