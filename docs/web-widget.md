@@ -20,7 +20,9 @@ world of every frame at document start and replaces:
 - `document.visibilityState` and `document.hidden`, which always report a visible page;
 - CSS animations, CSS transitions and script animations, whose start times are rewritten on
   every tick. Their `animation*`, `transition*` and `finish` events are dispatched by the clock,
-  and WebKit's own trusted copies are swallowed.
+  and WebKit's own trusted copies are swallowed. Every start time is written before any
+  animation's state is read again, so a tick costs time linear in the number of animations, and
+  its events see every animation at the new time.
 
 `WebWidgetHost.renderFrame(at:)` advances every frame to the given time in milliseconds. A tick
 runs due timers in time order, then animation updates and events, then rAF callbacks, following
