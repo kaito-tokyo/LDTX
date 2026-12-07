@@ -6119,6 +6119,50 @@ matches WebKit exactly.
 **Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
 remain the largest differences, then xf-text-scale (12).
 
+### H122: rotated decorations keep their snapped origins
+
+**Hypothesis.** xf-decorations-rotate differs by 36 levels on 754 pixels, at the lines' ends
+and along their edges. Fitting each line's ends in both images, WebKit's line-through lies
+about 0.14 device pixels further along the line than the renderer's and its underline about
+0.13 pixels back. The capture snaps each line's origin through the element's map in device
+pixels and sends its inverse as the box's own coordinates, but the renderer snaps a box's own
+coordinates before its map, which moves the origin back by as much as the snap moved it. For
+the underline the unsnapped origin is at device x 17.13, which the capture snaps to 17, and
+the renderer drew it near 17.13 again; WebKit drew it at 17. Sending the snapped origin in
+the map's translation, as under a scale (H117), would keep it.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| xf-decorations-rotate | 36, 754 | 8, 730 |
+
+Every other row was unchanged. The rest differs by up to 8 levels across the lines' edges, in
+both directions. The renderer's lines sit about 0.02 pixels above WebKit's at their left ends
+and on them at their right ends, which would be a slope that differs by about 0.0001 radians.
+
+**Formal check.**
+
+- **Capture.** Under any map other than the identity or a translation, a line's box is sent at
+  0, 0 in its own coordinates, with the element's map and a translation at the device-snapped
+  origin. A dotted or dashed part at an offset along the line has that offset mapped into the
+  translation. The renderer's snap of 0, 0 changes nothing.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Skewed lines, which no row draws, and the remaining edge differences.
+
+**Change.**
+
+- The capture sends the snapped origin of a line under a rotation in the map's translation.
+- A capture test checks that rotated lines travel at 0, 0 with a translation on device pixels.
+- xf-decorations-rotate's baseline drops to (8, 730).
+
+**Result.** Confirmed. Rotated decorations start where WebKit starts them; their edges still
+differ slightly.
+
+**Concern for the next iteration.** xf-emoji-rotate (38 levels) is now the largest difference,
+then xf-text-scale (12) and xf-decorations-scale (11), which share stray pixels on the scaled
+glyphs' bottom edges.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
