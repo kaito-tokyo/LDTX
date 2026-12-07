@@ -2671,6 +2671,53 @@ H44's fallback is left for longer text.
 `WebWidgetImageCache`, and that guard was never reconsidered. A widget image larger than that,
 such as a wide banner at 2x, may not be drawn.
 
+### H46: a wide image is rejected by a side limit meant to bound its memory
+
+**Hypothesis.** `WebWidgetImageCache` rejects an image with either side over 4096 pixels
+before decoding it, so a wide banner such as 5000×300 is never drawn, though WebKit draws it.
+The check bounds the memory an untrusted page can make LDTX decode. Two ways to accept such
+images while keeping that bound:
+
+- decoding them through ImageIO's thumbnail API, capped at 4096 pixels;
+- bounding the pixel count rather than each side, as H45 did for text.
+
+**Measurement.** ImageIO thumbnails capped at 4096 pixels, from noisy images, peak resident
+memory of the process:
+
+| image | file | full decode | peak while thumbnailing |
+|---|---|---|---|
+| PNG 16000×1000 | 329 KB | 61 MB | 58 MB |
+| JPEG 16000×1000 | 1.5 MB | 61 MB | 49 MB |
+| PNG 12000×12000 | 2.5 MB | 549 MB | 297 MB |
+| JPEG 12000×12000 | 5.2 MB | 549 MB | 357 MB |
+
+Thumbnailing does not bound memory: a 2.5 MB file reached 297 MB. The side check must stay
+ahead of decoding.
+
+**Formal check.** Bounding the pixel count to 4096², with sides up to 16384, the largest Apple
+GPU texture:
+
+- **Memory.** Every image the old limit accepted is at most 4096² pixels, so it is still
+  accepted. Every image accepted now decodes to at most 4096² × 4 bytes, 64 MiB, the old
+  maximum.
+- **Check order.** Both the pixel count and the sides are checked from ImageIO's properties
+  before decoding, as the sides were.
+- **Overflow.** Each side is checked against 16384, so their product cannot overflow.
+
+**Change.**
+
+- `Limits.maximumDimension` is 16384, and a new `maximumPixelCount` of 4096² bounds the pixels.
+- The limits test checks that an image at the side limit is accepted within the pixel count
+  and rejected one pixel row past it.
+
+**Result.** Thumbnailing refuted; the pixel bound confirmed. Wide banners up to 16384 pixels
+are drawn, and an image still decodes to at most 64 MiB, as before.
+
+**Concern for the next iteration.** Images are stretched over their box by bilinear sampling
+without mipmaps. A large image drawn much smaller, such as a 4096-pixel photo in a 200-pixel
+box, aliases where WebKit filters it down. Mipmapped textures or a downsampled copy could
+match it.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
