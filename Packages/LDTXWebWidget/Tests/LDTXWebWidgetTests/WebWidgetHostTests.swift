@@ -846,7 +846,9 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let green = try #require(boxes(list, fill: "rgb(0, 160, 0)").first)
     let red = try #require(boxes(list, fill: "rgb(255, 0, 0)").first)
     // The largest radius is the box's; equal corners, and a bordered box's, send none.
-    #expect(blue.radius == 12 && [blue.radii.0, blue.radii.1, blue.radii.2, blue.radii.3] == [0, 12, 4, 8])
+    #expect(
+      blue.radius == 12
+        && [blue.radii.0, blue.radii.1, blue.radii.2, blue.radii.3] == [0, 12, 4, 8])
     #expect(green.radius == 6 && green.radii.0 == 0 && green.radii.1 == 0)
     #expect(red.radius == 3 && red.radii.1 == 0)
   }
@@ -904,9 +906,11 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
         [$0.x, $0.y, $0.w, $0.h] == [10, 10, 60, 30] && list.string($0.border) == "rgb(0, 0, 255)"
       })
     #expect(list.string(shadows[0].fill) == "rgb(0, 160, 0)")
-    #expect([shadows[0].shadow.0, shadows[0].shadow.1, shadows[0].shadow.2, shadows[0].shadow.3] == [3, -2, 1, 2])
+    let values0 = shadows[0].shadow
+    #expect([values0.0, values0.1, values0.2, values0.3] == [3, -2, 1, 2])
     #expect(list.string(shadows[1].fill) == "rgba(0, 0, 0, 0.5)")
-    #expect([shadows[1].shadow.0, shadows[1].shadow.1, shadows[1].shadow.2, shadows[1].shadow.3] == [6, 4, 4, 0])
+    let values1 = shadows[1].shadow
+    #expect([values1.0, values1.1, values1.2, values1.3] == [6, 4, 4, 0])
   }
 
   @Test func roundedClipsCarryTheirPaddingBoxRadii() async throws {
@@ -925,7 +929,9 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let list = try await host.renderFrame(at: 0)
     let blue = try #require(boxes(list, fill: "rgb(0, 0, 255)").first)
     // The padding box's radii: each border radius less the 2px borders beside it, none below 0.
-    #expect(blue.hasClip == 1 && [blue.clip.0, blue.clip.1, blue.clip.2, blue.clip.3] == [10, 10, 60, 40])
+    #expect(
+      blue.hasClip == 1
+        && [blue.clip.0, blue.clip.1, blue.clip.2, blue.clip.3] == [10, 10, 60, 40])
     #expect(
       [blue.clipRadii.0, blue.clipRadii.1, blue.clipRadii.2, blue.clipRadii.3] == [10, 0, 4, 0])
     // A box inside the clip and clear of its corners carries none; one in a corner does.
