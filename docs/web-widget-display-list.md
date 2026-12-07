@@ -4737,6 +4737,40 @@ Every other row was unchanged.
 **Concern for the next iteration.** Dotted borders, whose dots are round, and rounded dashed
 borders.
 
+### H93: dotted borders as squares
+
+**Hypothesis.** H92 left dotted borders, expected to have round dots. If WebKit draws them with
+the same line rule, with squares, dots and gaps of the border's width, H92's rectangles cover
+them with no new data in the display list.
+
+**Measurement.** Two rows were added at the end of the list: a 2px dotted border around a 64 by
+34 border box and a 4px one around 98 by 32. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| 2px dotted | 255, 736 | 0, 0 |
+| 4px dotted | 255, 1856 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Shape.** WebKit's pixels show square dots with hard edges at both widths, not round ones.
+- **Rule.** The end squares, dots and gaps are all t long, and the phase follows H92's balance: the
+  64px side starts with a 1px gap, the 34px one with a whole gap, and the 98px 4px side with a
+  3px gap. All four sides of both rows match.
+
+**Change.**
+
+- The capture sends square dotted borders of one width and opaque color with H92's rectangles.
+- The yardstick gains the two rows, which match WebKit exactly.
+- A capture test checks a side with a phase and one starting with a whole gap.
+
+**Result.** Confirmed. Square dotted borders match WebKit exactly, down from 255 levels.
+
+**Concern for the next iteration.** Rounded dashed and dotted borders, which WebKit draws along
+the curve.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
