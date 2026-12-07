@@ -473,6 +473,40 @@ const hardGradient = (cs, x, y, w, h) => {
   return rects;
 };
 
+// Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
+// its own map is dropped, and a square box without a border is cut to the clips. Other items
+// that a clip cuts, and items under another map, are sent whole.
+const clipRecord = r => {
+  let [l, t, rr, b] = [-Infinity, -Infinity, Infinity, Infinity];
+  let exact = true;
+  for (const c of r.clips) {
+    if (c.m !== r.m) continue;
+    l = Math.max(l, c.rect[0]);
+    t = Math.max(t, c.rect[1]);
+    rr = Math.min(rr, c.rect[2]);
+    b = Math.min(b, c.rect[3]);
+    if (c.rounded) exact = false;
+  }
+  if (l === -Infinity && t === -Infinity && rr === Infinity && b === Infinity) return;
+  const clip = list => {
+    const out = [];
+    for (const item of list) {
+      const [x0, y0, x1, y1] = [item.x, item.y, item.x + item.w, item.y + item.h];
+      if (x1 <= l || x0 >= rr || y1 <= t || y0 >= b) continue;
+      if (exact && item.kind === 0 && !(item.radius > 0) && !(item.borderWidth > 0)) {
+        const [cx0, cy0, cx1, cy1] = [Math.max(x0, l), Math.max(y0, t), Math.min(x1, rr), Math.min(y1, b)];
+        out.push(cx0 === x0 && cy0 === y0 && cx1 === x1 && cy1 === y1 ? item
+          : { ...item, x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0 });
+      } else out.push(item);
+    }
+    return out;
+  };
+  r.background = clip(r.background);
+  r.foreground = clip(r.foreground);
+  r.outline = clip(r.outline);
+  if (r.text) for (const [k, list] of r.text) r.text.set(k, clip(list));
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -865,6 +899,19 @@ const extract = () => {
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
         m, opacity, indices: [], frame: -1, children: [], background: [], foreground: [], outline: [] };
       const positioned = cs.position !== 'static';
+      // The overflow clips of the ancestors this element is clipped by, each in the coordinates
+      // of the map it was made under (H96). An absolutely positioned element escapes those
+      // between it and its containing block, and a fixed one all of them.
+      record.depth = parent ? parent.record.depth + 1 : 0;
+      let clips = parent ? parent.record.childClips : [];
+      if (cs.position === 'fixed') clips = [];
+      else if (cs.position === 'absolute') {
+        let block = parent ? parent.record : null;
+        while (block && !block.containing) block = block.parent;
+        clips = clips.filter(c => block && c.depth <= block.depth);
+      }
+      record.clips = clips;
+      record.containing = positioned || b.transformed;
       // Flex and grid items paint as inline blocks, and a z-index makes them stacking contexts
       // without a position (H83).
       const item = parent && /(^|-)(flex|grid)$/.test(parent.record.display);
@@ -885,6 +932,16 @@ const extract = () => {
       const insetTop = px(cs.borderTopWidth) + paddingTop;
       const contentWidth = w - insetLeft - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight));
       const contentHeight = h - insetTop - px(cs.borderBottomWidth) - truncate64(px(cs.paddingBottom));
+      record.childClips = clips;
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const right = px(cs.borderRightWidth), bottom = px(cs.borderBottomWidth);
+        const left = px(cs.borderLeftWidth), top = px(cs.borderTopWidth);
+        const clipX = cs.overflowX !== 'visible', clipY = cs.overflowY !== 'visible';
+        const rect = [clipX ? x + left : -Infinity, clipY ? y + top : -Infinity,
+          clipX ? x + w - right : Infinity, clipY ? y + h - bottom : Infinity];
+        const rounded = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].some(c => px(cs[`border${c}Radius`]) > 0);
+        record.childClips = [...clips, { rect, m, depth: record.depth, rounded }];
+      }
       if (el.localName === 'iframe') {
         record.frame = frames.length;
         frames.push({ m, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight, opacity,
@@ -1039,6 +1096,7 @@ const extract = () => {
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
   const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
+  for (const r of records) if (r.clips.length) clipRecord(r);
   // Flex and grid items paint in the order their `order` sets, document order among equals (H84).
   for (const r of records) if (r.children.some(c => c.order)) r.children.sort((a, b) => a.order - b.order);
   paintOrder(records[0], items);

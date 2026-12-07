@@ -61,8 +61,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-text-skew": (3, 870), "xf-text-rotate-opacity": (3, 1259),
     // Color glyphs under a rotation, whose bitmaps Core Graphics resamples differently (H75).
     "xf-emoji-rotate": (37, 808),
-    // Overflow clips, which the capture doesn't send: the child is drawn unclipped (H75).
-    "xf-clip-rotate": (235, 3919), "clip-plain": (235, 3440),
+    // An overflow clip under a rotation, cut in the item's own coordinates, at the rotated box's
+    // edges (H96).
+    "xf-clip-rotate": (5, 185),
     // Double borders as two borders: square corners where WebKit miters each stripe's sides,
     // leaving an antialiased seam on the diagonal (H87).
     "css-double": (64, 36), "css-double-round": (1, 5), "css-outline-double": (63, 32),
@@ -696,6 +697,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:60px;height:31px;margin-top:13px;background:linear-gradient(to bottom, "
           + "rgb(220,20,60) 10px, rgb(0,0,255) 10px, rgb(0,0,255) 20.5px, rgb(0,160,0) 20.5px)",
         ""
+      ),
+      (
+        "clip-escape",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:40px;height:20px;background:rgb(255,220,0)'>"
+          + "<div style='width:60px;height:10px;background:rgb(0,0,255)'></div>"
+          + "<div style='position:absolute;left:30px;top:10px;width:30px;height:20px;background:rgb(220,20,60)'></div></div>"
+      ),
+      (
+        "clip-x",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow-x:clip;width:40px;height:20px;background:rgb(255,220,0)'>"
+          + "<div style='margin:-4px 0 0 -6px;width:60px;height:34px;background:rgb(0,0,255)'></div></div>"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))

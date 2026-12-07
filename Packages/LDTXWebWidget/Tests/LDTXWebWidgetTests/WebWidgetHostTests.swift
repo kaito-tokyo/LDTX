@@ -659,6 +659,37 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(!list.items.contains { list.string($0.fill) == "rgb(4, 0, 0)" })
   }
 
+  @Test func overflowClipsCutSquareBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px">
+        <div style="overflow:hidden;width:40px;height:20px;border:1px solid rgb(0,0,0)">
+          <div style="margin:-4px 0 0 -6px;width:60px;height:34px;background:rgb(1,0,0)"></div>
+          <div style="margin-top:20px;height:10px;background:rgb(2,0,0)"></div>
+          <div style="position:absolute;left:30px;top:10px;width:30px;height:20px;background:rgb(3,0,0)"></div>
+        </div>
+        <div style="overflow-x:clip;width:40px;height:20px">
+          <div style="margin-left:-6px;width:60px;height:34px;background:rgb(4,0,0)"></div>
+        </div>
+      </div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let rect = { (fill: String) in
+      list.items.filter { list.string($0.fill) == fill }.map { [$0.x, $0.y, $0.w, $0.h] }
+    }
+    // Cut to the padding box (11, 21, 40, 20); a box wholly outside it is dropped.
+    #expect(rect("rgb(1, 0, 0)") == [[11, 21, 40, 20]])
+    #expect(rect("rgb(2, 0, 0)").isEmpty)
+    // The positioned child's containing block is outside the clip, so it escapes it.
+    #expect(rect("rgb(3, 0, 0)") == [[40, 30, 30, 20]])
+    // Clipped on one axis only.
+    #expect(rect("rgb(4, 0, 0)") == [[10, 42, 40, 34]])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

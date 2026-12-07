@@ -324,7 +324,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   into a transparent layer of its own and composited at the opacity, as WebKit composites one
   element's layer, but overlapping items under one ancestor's opacity are not grouped. Text over
   its own background under opacity differs from WebKit by up to 56 levels where they overlap.
-- Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
+- Clips are axis-aligned bounding boxes. `overflow` clipping is applied by the capture in each
+  item's own coordinates: square boxes without a border are cut to it and items wholly outside it
+  are dropped, but other items it cuts, and items under a transform of their own inside it, are
+  sent whole.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
