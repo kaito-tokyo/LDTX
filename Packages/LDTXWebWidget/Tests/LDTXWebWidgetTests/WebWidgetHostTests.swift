@@ -690,6 +690,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(rect("rgb(4, 0, 0)") == [[10, 42, 40, 34]])
   }
 
+  @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui">
+      <div style="width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ellipsis cuts this long line</div>
+      <div style="width:110px;white-space:nowrap;overflow:hidden">Ellipsis cuts this long line</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+      .compactMap { list.string($0.source) }
+    // WebKit shows "Ellipsis cuts…"; without text-overflow the line is sent whole.
+    #expect(text == ["Ellipsis cuts\u{2026}", "Ellipsis cuts this long line"])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

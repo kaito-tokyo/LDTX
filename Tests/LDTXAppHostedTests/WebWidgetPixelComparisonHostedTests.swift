@@ -711,6 +711,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='overflow-x:clip;width:40px;height:20px;background:rgb(255,220,0)'>"
           + "<div style='margin:-4px 0 0 -6px;width:60px;height:34px;background:rgb(0,0,255)'></div></div>"
       ),
+      (
+        "clip-ellipsis",
+        "width:110px;overflow:hidden;text-overflow:ellipsis;font:400 18px system-ui;color:rgb(0,0,0)",
+        "Ellipsis cuts this long line"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

@@ -327,7 +327,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Clips are axis-aligned bounding boxes. `overflow` clipping is applied by the capture in each
   item's own coordinates: square boxes without a border are cut to it and items wholly outside it
   are dropped, but other items it cuts, and items under a transform of their own inside it, are
-  sent whole.
+  sent whole. Under `text-overflow: ellipsis` the capture cuts an element's own overflowing lines
+  at the clusters that end before the ellipsis and appends it, but not lines with letter or word
+  spacing or text in its inline descendants.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)

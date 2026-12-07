@@ -507,6 +507,31 @@ const clipRecord = r => {
   if (r.text) for (const [k, list] of r.text) r.text.set(k, clip(list));
 };
 
+// Lines that overflow `limit` cut, as WebKit cuts them under text-overflow: ellipsis, to the
+// clusters that end before the ellipsis would, followed by it (H97).
+let ellipsisContext;
+const ellipsized = (lines, cs, limit) => lines.map(line => {
+  if (line.x + line.w <= limit + 0.01 || !line.glyphs.length) return line;
+  ellipsisContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  ellipsisContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const width = ellipsisContext.measureText('\u2026').width;
+  // A typeset line's glyphs all sit at its start, so their ends are measured as prefixes.
+  const measured = line.glyphs.length > 1 && line.glyphs.every(g => g.x === line.x);
+  if (measured && (px(cs.letterSpacing) || px(cs.wordSpacing))) return line;
+  const glyphs = [];
+  let right = line.x, prefix = '';
+  for (let i = 0; i < line.glyphs.length; i++) {
+    prefix += line.glyphs[i].c;
+    const end = measured ? line.x + ellipsisContext.measureText(prefix).width
+      : i + 1 < line.glyphs.length ? line.glyphs[i + 1].x : line.x + line.w;
+    if (end > limit - width) break;
+    glyphs.push(line.glyphs[i]);
+    right = end;
+  }
+  glyphs.push({ c: '\u2026', x: measured ? line.x : right });
+  return { ...line, w: right + width - line.x, glyphs };
+});
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -1081,7 +1106,11 @@ const extract = () => {
         record.text ??= new Map();
         if (!record.text.has(after)) record.text.set(after, []);
         const list = record.text.get(after);
-        for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
+        let lines = textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping);
+        if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && cs.direction !== 'rtl') {
+          lines = ellipsized(lines, cs, x + w - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight)));
+        }
+        for (const line of lines) {
           // Each line's shadows without blur, the last listed first, as copies under it (H86).
           for (const [color, dx, dy] of shadows) {
             list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset });
