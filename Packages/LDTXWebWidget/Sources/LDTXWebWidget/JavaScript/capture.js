@@ -1481,11 +1481,9 @@ const extract = () => {
           const boxTop = d.line === 'line-through' ? line.y + line.h / 2 - (ascent + descent) / 2 : line.y;
           let ox = line.x, oy = boxTop + d.top;
           if (d.line !== 'line-through') [ox, oy] = [Math.round(ox * r) / r, Math.round(oy * r) / r];
-          // Under a scale the lines are rounded in their own coordinates, which measured closer.
-          const scaled = axisAligned(m) && (m[0] !== 1 || m[3] !== 1);
-          const [dx, dy] = apply(scaled ? identity : m, ox, oy);
-          const X = Math.round(dx * r) / r, Y = (!scaled && m[3] < 0 ? Math.floor : Math.ceil)(dy * r) / r;
-          const n = scaled ? identity : m, det = n[0] * n[3] - n[1] * n[2];
+          const [dx, dy] = apply(m, ox, oy);
+          const X = Math.round(dx * r) / r, Y = (m[3] < 0 ? Math.floor : Math.ceil)(dy * r) / r;
+          const n = m, det = n[0] * n[3] - n[1] * n[2];
           const left = (n[3] * (X - n[4]) - n[2] * (Y - n[5])) / det;
           const top = (-n[1] * (X - n[4]) + n[0] * (Y - n[5])) / det;
           const height = Math.ceil(d.thickness * r) / r;
@@ -1494,10 +1492,18 @@ const extract = () => {
           // so under a translation alone the line is sent where it lands, untransformed, and keeps
           // its own coordinates for a partial frame that moves it with its element (H103).
           const moved = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && (m[4] || m[5]);
+          // The renderer also snaps a scaled box in its own coordinates, so under a scale the line's
+          // origin goes into the map's translation, on the device pixel WebKit snaps it to (H117).
+          const scaled = axisAligned(m) && (m[0] !== 1 || m[3] !== 1);
           const item = (y, x = left, w = line.w) => {
             const box = { ...base, kind: 0, x, y, w, h: height, fill: d.color, radius: 0, borderWidth: 0,
               border: d.color };
-            return moved ? { ...box, m: identity, x: x + m[4], y: y + m[5], local: { x, y } } : box;
+            if (moved) return { ...box, m: identity, x: x + m[4], y: y + m[5], local: { x, y } };
+            if (scaled) {
+              const at = [m[0], 0, 0, m[3], X + m[0] * (x - left), Y + m[3] * (y - top)];
+              return { ...box, m: at, x: 0, y: 0, local: { x, y } };
+            }
+            return box;
           };
           if (d.style === 'double') return [item(top), item(top + 2 * height)];
           if (d.style === 'solid') return [item(top)];

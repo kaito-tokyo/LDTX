@@ -827,6 +827,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(line.x == text.x + 10.5 && (line.y * 2).rounded() == line.y * 2)
   }
 
+  @Test func scaledDecorationsStartOnDevicePixels() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:underline line-through rgb(200,0,0);transform:scale(1.13,0.87)">\
+      Scaled 123</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let lines = boxes(list, fill: "rgb(200, 0, 0)")
+    let text = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    #expect(lines.count == 2)
+    // Each line keeps its element's scale, with its origin in the map's translation on the device
+    // pixel WebKit's graphics context snaps it to, where the renderer won't snap it again.
+    for line in lines {
+      #expect(line.x == 0 && line.y == 0)
+      #expect(line.m.0 == text.m.0 && line.m.3 == text.m.3)
+      #expect((line.m.4 * 2).rounded() == line.m.4 * 2 && (line.m.5 * 2).rounded() == line.m.5 * 2)
+    }
+  }
+
   @Test func clippedItemsCarryTheirClip() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
