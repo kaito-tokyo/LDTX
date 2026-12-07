@@ -5561,6 +5561,49 @@ The image row stayed at 0, 0, and every other row was unchanged.
 **Concern for the next iteration.** Clips under rotation, blurred shadows, smooth gradients and
 per-corner radii of boxes remain.
 
+### H112: corners of different radii
+
+**Hypothesis.** A box was sent with its top left radius only, so a box whose corners differ was
+drawn with four equal ones. H110 already fills a clip with a radius per corner, using WebKit's
+Bézier corners. Sending a box's four radii and filling its mask the same way would match WebKit.
+
+**Measurement.** The yardstick's per-corner row, a borderless box with radii 0, 12, 4 and 8, as
+largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| corners of different radii | 255, 245 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Wire.** Version 8 adds flag bit 2: four corner radii in CSS pixels follow the clip, when an
+  item's own corners differ. The item's radius is then the largest, and the decoder rejects
+  negative radii.
+- **Capture.** A borderless box sends its four radii when they differ. A bordered one keeps its
+  top left radius, since its ring has a single inner radius.
+- **Mask.** Each radius is kept in layout units of 1/64 CSS pixel, as WebKit keeps it, and all
+  four shrink by one factor where adjacent ones overlap a side, as CSS shrinks them. The mask is
+  filled with WebKit's Bézier corners, now one helper shared with clips. Its middle row and
+  column stretch along the straight edges as for one radius, since the mask is at least twice
+  the largest radius wide.
+- **Not covered.** Corners that differ under a transform, which keep the distance field of the
+  largest radius; bordered boxes and images whose corners differ; elliptical radii.
+
+**Change.**
+
+- The wire format carries per-corner radii, the capture sends them for borderless boxes, and the
+  corner masks fill them.
+- A wire test decodes them and rejects negative ones. A capture test checks which boxes send
+  them. A renderer test matches such a box against Core Graphics exactly.
+- The per-corner row leaves the baseline list.
+
+**Result.** Confirmed. A borderless box whose corners differ matches WebKit exactly.
+
+**Concern for the next iteration.** Blurred shadows (118 levels) and smooth gradients (255
+levels) are the largest differences left among the CSS rows.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
