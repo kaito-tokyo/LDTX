@@ -3657,6 +3657,45 @@ change to their drawing, as H57 found for positions on the page.
 **Concern for the next iteration.** Square borders with different colors per side, rotated
 borders, and the image edge rule.
 
+### H65: rotated square borders by their sides' areas
+
+**Hypothesis.** A square border under a rotation is painted as under a translation (H63, H64):
+an opaque one as four side rectangles and a translucent one as their union. Each side is a
+convex quadrilateral after the rotation, so H61's exact area applies to it.
+
+**Measurement.** Two yardstick rows were added at the end of the list, so no other row moved: a
+2-pixel `rgb(20,40,120)` and a `rgba(220,40,20,0.5)` border on a blue box under `rotate(10deg)`.
+
+| row | distance field, before | sides' areas |
+|---|---|---|
+| opaque | 36, 777 | 4, 339 |
+| translucent | 23, 777 | 3, 321 |
+
+Of the opaque row's 339 differing pixels, 272 differ by 1 level, 57 by 2, 9 by 3 and 1 by 4,
+along the outer edge as for borderless rotated boxes (H61).
+
+**Formal check.** The sides are taken from the snapped local box and its inset by the border
+width, under the item's linear transform and translation, as the rotated box's corners are. A
+side with no area, from a border wider than half the box, is empty rather than clipped with no
+orientation, which would cover the whole pixel.
+
+**Change.**
+
+- The vertex shader passes the target scale for an item under a rotation or skew in place of 1,
+  so the fragment shader can inset the local box by the border width.
+- A bordered square-cornered box there covers its background by the area of its box. An opaque
+  border is filled once for each side by that side's area and a translucent one once by the
+  outer area minus the inner, each as `floor(area × 256)`, in 8-bit steps.
+- The yardstick gains the two rows, at baselines of 4 levels at 339 pixels and 3 at 321.
+- A module test fills an opaque and a translucent rotated square border and expects Core
+  Graphics within four levels: one channel value at a corner of the translucent box reaches
+  four. It fails with the distance field.
+
+**Result.** Confirmed. Rotated square borders are within four levels of WebKit, down from 36.
+
+**Concern for the next iteration.** Rotated rounded borders, square borders with different
+colors per side, and the image edge rule.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
