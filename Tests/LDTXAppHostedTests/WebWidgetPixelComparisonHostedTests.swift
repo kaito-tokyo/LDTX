@@ -117,6 +117,18 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           name: name, style: "font: 400 \(family);color:rgb(0,0,0)", background: (255, 255, 255),
           text: "fluffy fi ffl office waffle"))
     }
+    // Text transforms, which the capture applies to the text it sends (H31).
+    for (name, transform, sample) in [
+      ("upper-sys18", "uppercase", "Breaking news: straße 123 ﬁ"),
+      ("lower-sys18", "lowercase", "HELLO WORLD ΟΔΥΣΣΕΥΣ"),
+      ("capital-sys18", "capitalize", "hello wide-world o'neil 3rd"),
+    ] {
+      rows.append(
+        Row(
+          name: name,
+          style: "font: 400 18px system-ui;color:rgb(0,0,0);text-transform:\(transform)",
+          background: (255, 255, 255), text: sample))
+    }
     // Letter-spaced text, laid out with CoreText's kern (docs/web-widget-display-list.md, H29).
     for (name, style, sample) in [
       ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),

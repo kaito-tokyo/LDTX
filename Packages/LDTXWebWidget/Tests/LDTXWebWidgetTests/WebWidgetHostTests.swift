@@ -265,6 +265,45 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text.typeset != 0 || zip(glyphs, glyphs.dropFirst()).allSatisfy { $0.x < $1.x })
   }
 
+  /// Capitalize continues a word from text before the node in ways WebKit picks
+  /// (docs/web-widget-display-list.md, H31); its own innerText says what it drew.
+  @Test func capitalizedTextMatchesWebKit() async throws {
+    let cases = [
+      "<div>waffle</div><div class=c>hello world</div>",
+      "<div>waffle</div>\n<div class=c>hello world</div>",
+      "<span>waffle</span><span class=c>hello world</span>",
+      "<span>waffle</span> <span class=c>hello world</span>",
+      "<div style=display:none>waffle</div><div class=c>hello world</div>",
+      "<div>x</div><div><img><span class=c>hello world</span></div>",
+      "<div>waffle</div><div style=position:absolute class=c>hello world</div>",
+      "<div>waffle</div><div style=position:absolute><span class=c>hello world</span></div>",
+      "<div>waffle</div>\n<div style=position:absolute class=c>hello world</div>",
+      "<div>waffle</div><div style=float:left class=c>hello world</div>",
+      "<div>waffle</div><div style=display:inline-block class=c>hello world</div>",
+      "<div>waffle</div><div style=position:relative class=c>hello world</div>",
+      "<div>waffle</div><div style=position:absolute></div>"
+        + "<div style=position:absolute class=c>hello world</div>",
+      "<div style=display:flex><span>waffle</span><span class=c>hello world</span></div>",
+      "<div>waffle</div><div style=position:absolute><div class=c>hello world</div></div>",
+      "<div>waffle</div><div style=position:absolute> <span class=c>hello world</span></div>",
+    ]
+    let page =
+      "<!doctype html><meta charset=utf-8><style>.c{text-transform:capitalize}</style><body>"
+      + cases.map { "<section>\($0)</section>" }.joined()
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 800, height: 600))
+    host.loadHTMLString(page, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let shown = try #require(
+      try await host.webView.callAsyncJavaScript(
+        "return [...document.querySelectorAll('.c')].map(e => e.innerText)", arguments: [:],
+        in: nil, contentWorld: .defaultClient) as? [String])
+    let list = try await host.renderFrame(at: 0)
+    let captured = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+      .compactMap { list.string($0.source) }.filter { $0.lowercased() == "hello world" }
+    #expect(Set(shown) == ["Hello World", "hello World"])
+    #expect(captured == shown)
+  }
+
   @Test func animatedFramesArriveAsDeltasAndMatchWholeCaptures() async throws {
     let partial = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
     let whole = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))

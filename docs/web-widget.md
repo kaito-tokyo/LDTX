@@ -59,9 +59,11 @@ carries no glyph positions: LDTX lays it out with CoreText, drawing each cluster
 except one that a ligature joins to the cluster before, which is drawn with it. Letter-spacing in pixels travels
 with the line and is given to CoreText as kern, with only essential ligatures, as WebKit forms
 no others in spaced text. Text that WebKit spaces in ways CoreText is not told about
-(word-spacing, justification, font features and variants, `text-transform`, preserved white
-space, right-to-left text, vertical writing modes, and CJK where `text-autospace` is set) is
-still read a cluster at a time with each cluster's position.
+(word-spacing, justification, font features and variants, full-width and full-size-kana
+transforms, preserved white space, right-to-left text, vertical writing modes, and CJK where `text-autospace` is set) is
+still read a cluster at a time with each cluster's position. Under `text-transform`, the capture
+sends the text with the case WebKit draws, including where capitalize continues a word from
+text before the node.
 
 A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
 lines are kept from one capture to the next and reused while its text, the style properties that

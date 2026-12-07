@@ -21,6 +21,69 @@ const clusters = text => {
   }
   return out;
 };
+// How `text-transform` changes case for an element, or null where it leaves the text as is.
+// WebKit maps case by the element's language. Other transforms (full-width, full-size-kana) are
+// not applied and their text is still read a cluster at a time.
+const caseMapping = (cs, el) => {
+  const kind = cs.textTransform;
+  if (kind !== 'uppercase' && kind !== 'lowercase' && kind !== 'capitalize') return null;
+  let lang = el.closest('[lang]')?.lang || undefined;
+  try { 'a'.toLocaleUpperCase(lang); } catch { lang = undefined; }
+  return { kind, lang, key: `${kind}|${lang ?? ''}` };
+};
+const words = new Intl.Segmenter(undefined, { granularity: 'word' });
+// The character capitalize continues a word from at the start of text node `n`, as WebKit picks
+// it (docs/web-widget-display-list.md, H31): the last character of the text before it, passing
+// back through inline elements, out-of-flow boxes and collapsed white space, or a space where
+// an in-flow block, an atomic inline or a replaced element comes first.
+const replaced = new Set(['img', 'video', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea',
+  'select', 'button', 'svg', 'audio', 'br']);
+const capitalizeContext = n => {
+  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    node => node.nodeType === 1 && getComputedStyle(node).display === 'none'
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+  walker.currentNode = n;
+  for (let p = walker.previousNode(); p; p = walker.previousNode()) {
+    if (p.nodeType === 3) {
+      if (!p.data) continue;
+      if (!p.data.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        if (!range.getClientRects().length) continue;
+      }
+      return [...p.data.slice(-2)].at(-1);
+    }
+    const cs = getComputedStyle(p);
+    if (cs.position === 'absolute' || cs.position === 'fixed' || cs.float !== 'none') continue;
+    if ((cs.display === 'inline' || cs.display === 'contents') && !replaced.has(p.localName)) continue;
+    return ' ';
+  }
+  return ' ';
+};
+// The clusters of `text` with their offsets and the text WebKit shows for each. Upper- and
+// lowercase map the whole text where that keeps its length, so context such as a final sigma
+// is kept, and each cluster on its own otherwise (ß becomes SS). Capitalize uppercases the
+// first cluster of each word.
+const textClusters = (text, mapping) => {
+  const parts = [];
+  let offset = 0;
+  for (const c of clusters(text)) { parts.push({ c, offset, shown: c }); offset += c.length; }
+  if (!mapping) return parts;
+  const upper = c => c.toLocaleUpperCase(mapping.lang);
+  if (mapping.kind === 'capitalize') {
+    const context = mapping.context ?? ' ', starts = new Set();
+    for (const w of words.segment(context + text)) if (w.isWordLike) starts.add(w.index - context.length);
+    for (const p of parts) if (starts.has(p.offset)) p.shown = upper(p.c);
+  } else {
+    const map = mapping.kind === 'uppercase' ? upper : c => c.toLocaleLowerCase(mapping.lang);
+    const whole = map(text);
+    for (const p of parts) {
+      p.shown = whole.length === text.length ? whole.slice(p.offset, p.offset + p.c.length) : map(p.c);
+    }
+  }
+  for (const p of parts) if (p.shown.length > 255) p.shown = p.c;
+  return parts;
+};
 const multiply = (p, q) => [
   p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1],
   p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3],
@@ -250,7 +313,8 @@ const typesetStyle = cs =>
   && cs.fontVariantLigatures === 'normal' && cs.fontVariantNumeric === 'normal'
   && cs.fontVariantCaps === 'normal' && cs.fontVariantEastAsian === 'normal'
   && cs.fontKerning !== 'none' && cs.textRendering !== 'optimizespeed'
-  && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb' && cs.textTransform === 'none'
+  && cs.direction === 'ltr' && cs.writingMode === 'horizontal-tb'
+  && /^(none|uppercase|lowercase|capitalize)$/.test(cs.textTransform)
   && (cs.whiteSpaceCollapse ? cs.whiteSpaceCollapse === 'collapse' : /^(normal|nowrap)$/.test(cs.whiteSpace)))
     ? 0 : (cs.textAutospace ?? 'no-autospace') === 'no-autospace' ? 1 : 2;
 // Right-to-left scripts never; CJK only where text-autospace adds no space.
@@ -263,7 +327,7 @@ const typesetText = (text, style) => style !== 0
 // its top and height from that cluster's rect.
 // White space is collapsed as CSS does for `white-space: normal`: runs become one space, none
 // at a line's start or end, and a node's leading space only if WebKit gave it a rect.
-const typesetLines = (n, g, height, range, fragments) => {
+const typesetLines = (n, g, height, range, fragments, mapping) => {
   const rows = [];
   for (const fragment of fragments) {
     const q = invertRect(g, fragment, height);
@@ -277,12 +341,10 @@ const typesetLines = (n, g, height, range, fragments) => {
   if (!rows.length) return [];
   rows.sort((a, b) => a.y - b.y);
   const parts = [], starts = [];
-  let offset = 0;
-  for (const c of clusters(n.data)) {
-    const space = /^\s+$/.test(c);
-    if (!space) starts.push(parts.length);
-    parts.push({ c, offset, space });
-    offset += c.length;
+  for (const part of textClusters(n.data, mapping)) {
+    part.space = /^\s+$/.test(part.c);
+    if (!part.space) starts.push(parts.length);
+    parts.push(part);
   }
   // The rect of the k-th non-space cluster, read once.
   const read = new Map();
@@ -323,7 +385,7 @@ const typesetLines = (n, g, height, range, fragments) => {
     }
     for (let k = from; k < to; k++) {
       const part = parts[k];
-      if (!part.space) glyphs.push({ c: part.c, x: rows[row].x });
+      if (!part.space) glyphs.push({ c: part.shown, x: rows[row].x });
       else if (k + 1 < to && !parts[k + 1].space) glyphs.push({ c: ' ', x: rows[row].x });
     }
     // The row's rect spans every font of its runs; the line's top and height are those of its
@@ -338,14 +400,13 @@ const typesetLines = (n, g, height, range, fragments) => {
 };
 
 // The lines of text node `n` that is not typeset: each cluster's rect read on its own.
-const clusterLines = (n, g, height) => {
+const clusterLines = (n, g, height, mapping) => {
   const range = document.createRange();
   const lines = [];
-  let line = null, i = 0;
-  for (const ch of clusters(n.data)) {
-    range.setStart(n, i);
-    range.setEnd(n, i + ch.length);
-    i += ch.length;
+  let line = null;
+  for (const { c: ch, offset, shown } of textClusters(n.data, mapping)) {
+    range.setStart(n, offset);
+    range.setEnd(n, offset + ch.length);
     // White space that survives collapsing is kept as a space, so the rasterizer lays out the
     // line with its advance; collapsed white space has no rect. A line never starts with white
     // space, and white space does not widen it.
@@ -362,7 +423,7 @@ const clusterLines = (n, g, height) => {
       line = { x: rc.x, y: rc.y, w: 0, h: rc.h, glyphs: [] };
       lines.push(line);
     }
-    line.glyphs.push({ c: ch, x: rc.x });
+    line.glyphs.push({ c: shown, x: rc.x });
     line.w = rc.x + rc.w - line.x;
   }
   return lines;
@@ -406,7 +467,7 @@ const shiftsExactly = g => g[0] === 1 && g[1] === 0 && g[2] === 0 && g[3] === 1
 const shiftLines = (lines, dx, dy) => lines.map(l => ({
   x: l.x + dx, y: l.y + dy, w: l.w, h: l.h, glyphs: l.glyphs.map(c => ({ c: c.c, x: c.x + dx })),
 }));
-const textLines = (n, g, aligned, typeset, style) => {
+const textLines = (n, g, aligned, typeset, style, mapping) => {
   const range = document.createRange();
   range.selectNodeContents(n);
   const fragments = range.getClientRects();
@@ -423,7 +484,8 @@ const textLines = (n, g, aligned, typeset, style) => {
     return lines;
   }
   const height = aligned ? undefined : caretHeight(n, g);
-  const lines = typeset ? typesetLines(n, g, height, range, fragments) : clusterLines(n, g, height);
+  const lines = typeset ? typesetLines(n, g, height, range, fragments, mapping)
+    : clusterLines(n, g, height, mapping);
   lineCache.set(n, { data: n.data, typeset, style, g: g.slice(), rects, lines });
   return lines;
 };
@@ -541,13 +603,19 @@ const extract = () => {
         italic: cs.fontStyle !== 'normal', letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable, style;
+      let typesettable, style, mapping;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
-        typesettable ??= typesetStyle(cs);
-        style ??= textStyleKey(cs);
+        if (style === undefined) {
+          typesettable = typesetStyle(cs);
+          mapping = caseMapping(cs, el);
+          style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
+        }
         const typeset = typesetText(n.data, typesettable);
-        for (const line of textLines(n, g, aligned, typeset, style)) {
+        // What capitalize continues depends on text outside the node, so it is part of the key.
+        const context = mapping?.kind === 'capitalize' ? capitalizeContext(n) : null;
+        const nodeMapping = context === null ? mapping : { ...mapping, context };
+        for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
           items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
         }
       }
