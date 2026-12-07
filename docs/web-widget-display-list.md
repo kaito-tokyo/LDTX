@@ -3840,6 +3840,53 @@ ways by a few pixels.
 deferred to the Effects table, and per-side border colors, which the capture doesn't send; both
 change the display list.
 
+### H70: translated text lands its baseline on whole pixels
+
+**Hypothesis.** The yardstick had no text under transforms. Text under a fractional
+translation is drawn at its subpixel phase, which may not be where WebKit draws it.
+
+**Measurement.** Three rows were added at the end of the list: `400 18px system-ui` black text
+under `translate(10.25px,0.3px)`, `scale(1.13,0.87)` and `rotate(3deg)`. As largest difference
+and pixels that differ for the translated row:
+
+| change | result |
+|---|---|
+| phase of the whole translation, before | 255, 2109 |
+| translation rounded to whole target pixels, half up | 253, 1852 |
+| the same, half to even | 248, 691 |
+| only the vertical translation rounded | 0, 0 |
+
+The scaled row differed at 228 levels in 2367 pixels and the rotated one at 225 in 3528, with
+no change in this iteration.
+
+**Formal check.**
+
+- **Vertical.** A column through a glyph showed WebKit's ink exactly one target pixel lower than
+  LDTX's with the same values. The 0.6-pixel vertical translation had been folded into the
+  line's phase and the baseline rounded once. WebKit rounds the baseline in layout and again
+  after the translation, so the translation moves it by a whole pixel.
+- **Horizontal.** Rounding the 20.5-pixel horizontal translation moved every glyph by a whole
+  pixel. With half to even, the glyphs that still differed were one pixel off with the same
+  shapes, which only drawing each glyph at its own subpixel position from the unrounded origin
+  explains. WebKit keeps the horizontal fraction, as the phase already models.
+- **Scope.** Only text items whose transform is a pure translation are snapped. Under a scale
+  or rotation, the line is drawn from a raster made without it, which is the next gap.
+
+**Change.**
+
+- The renderer rounds the vertical translation of a text item under a pure translation to whole
+  target pixels before drawing it, and keeps its horizontal translation.
+- The yardstick gains the three rows. The translated row matches WebKit exactly; the scaled
+  and rotated rows get baselines of 228 levels at 2367 pixels and 225 at 3528.
+- A module test checks that only a purely translated text item's vertical translation is
+  rounded.
+
+**Result.** Confirmed for translations. Translated text matches WebKit exactly, down from 255
+levels.
+
+**Concern for the next iteration.** Text under a scale or rotation, which needs rasters made
+under the item's linear transform.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
