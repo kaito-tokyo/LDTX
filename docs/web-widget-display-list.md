@@ -1637,6 +1637,53 @@ encoding nor the GPU's work: it is the time between committing a command buffer 
 at all, or could hand the compositor an output whose work is still in flight and let the GPU
 order it, is the next question.
 
+### H24: the wait for the GPU is not worth removing
+
+**Hypothesis.** The renderer commits each frame and blocks in `waitUntilCompleted`, and on a
+still frame that wait is about 1 ms of the frame's 1.1 ms. Returning the output while its work
+is in flight would cut that from every frame.
+
+**Formal check.** The wait buys three things. The compositor samples the published output from
+its own command queue, and nothing orders that queue after the renderer's, so an output returned
+early would need an `MTLSharedEvent` that the renderer signals and the compositor encodes a wait
+for. The renderer reads the command buffer's status to drop a failed frame and to record the
+frame an output holds (H22), so both would move into a completion handler, after the output is
+already published. And the pool reuses an output once nothing references it, which would no
+longer mean its last render has finished. The wait does not cost a frame: `runFrames` is one
+frame at a time, a capture with deltas is about 0.3 ms (H7c), and with the render about 1.3 ms
+of a 16.7 ms period. It blocks the render queue's thread without using the CPU. So removing it
+can only make a frame's output appear sooner, and it is worth the changes above only if most of
+the wait is something the compositor would not pay anyway.
+
+**Measurement.** A probe of Metal alone ran H23's partial pass at 2560 × 1440 and took the
+command buffer's host-time stamps against the time of `commit` and the time the wait returned,
+at 60 fps and back to back, waiting with `waitUntilCompleted` or with a completed handler and a
+semaphore. A second command queue optionally stood in for the compositor, drawing five 3840 ×
+2160 passes every 16.7 ms (6 to 9 ms of GPU time). Medians of 240 frames:
+
+| Pacing | other queue | commit to GPU start | GPU | GPU end to return | total |
+|---|---|---|---|---|---|
+| back to back | idle | 0.11 ms | 0.03 ms | 0.21 to 0.24 ms | 0.35 to 0.38 ms |
+| 60 fps | idle | 0.56 to 0.64 ms | 0.04 ms | 0.28 to 0.31 ms | 0.88 to 0.96 ms |
+| 60 fps | busy | 0.29 to 0.62 ms | 0.03 to 1.18 ms | 0.29 to 0.34 ms | 0.79 to 1.95 ms |
+
+At 60 fps, two thirds of the wait is before the GPU starts, as the GPU wakes from idle between
+frames, and a third is the notice of completion reaching the thread; the GPU's work is 0.04 ms.
+A completed handler is notified no sooner than `waitUntilCompleted`. A busy GPU removes neither:
+the start is still 0.3 to 0.6 ms away, and a pass that lands behind the other queue's waits for
+it.
+
+**Result.** Refuted. The wait is the GPU's latency, which the compositor's own sampling would
+then wait for in turn, plus a 0.3 ms notice. Returning early could publish an output up to 1 ms
+sooner, which at 60 fps shows it a compositor frame earlier about one time in 17, and needs a
+cross-queue event, failures handled after publication, and a pool that tracks completion. The
+renderer keeps waiting.
+
+**Concern for the next iteration.** Each part of the renderer has now been measured on its own
+with synthetic or replayed lists. What a real page costs from tick to published output, with the
+capture, the render worker hop and the publication together, is unmeasured, so the next
+iteration should time the whole frame loop on real pages and find its largest part.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
