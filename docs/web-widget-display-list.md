@@ -4628,6 +4628,45 @@ Every other row was unchanged.
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
 
+### H90: backgrounds clipped to the padding or content box
+
+**Hypothesis.** `background-clip` stops the background at the padding or content box, but a box
+item paints its fill under its border. Sending the background as its own box at the clip box,
+then the border on a transparent box, draws it with no new data in the display list.
+
+**Measurement.** Two rows were added at the end of the list: a square box clipped to its padding
+box under a translucent border, and a rounded one clipped to its content box. As largest
+difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| square, `padding-box` | 178, 4896 | 0, 0 |
+| rounded, `content-box` | 255, 5356 | 19, 128 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Geometry.** The clip box is the border box inset by the borders, and by the padding for
+  `content-box`. CSS Backgrounds 3 shrinks its corner radii by the same insets, so the capture
+  sends rounded ones only where the four insets are equal, and square ones always.
+- **Remaining edge.** The rounded row's differences lie on the outer antialiased edge of the
+  translucent border, where no background lies under it now. H53 modeled a translucent rounded
+  border with its background in one layer, and the border alone may be painted differently.
+
+**Change.**
+
+- The capture sends a clipped background as a box at its clip box, then the border on a
+  transparent box.
+- The yardstick gains the two rows, the rounded one with a baseline for its outer edge.
+- A capture test checks both boxes' rectangles, radii and fills.
+
+**Result.** Confirmed for square boxes, which match WebKit exactly. The rounded one is down from
+255 to 19 levels.
+
+**Concern for the next iteration.** A translucent rounded border with no background under it,
+along its outer edge.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
