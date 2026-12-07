@@ -64,7 +64,9 @@ position.
 A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
 lines are kept from one capture to the next and reused while its text, the style properties that
 place text, its map and every rect of its line boxes are unchanged. Only the node's own rect
-list is read again. A font load drops every node's lines.
+list is read again. When every rect moved by the same offset and the map at most translates by
+whole layout units, the lines are reused moved by that offset, which gives exactly what reading
+them again would. A font load drops every node's lines.
 
 Iframes, including sandboxed blob iframes, are resolved to their frames through JS handles
 (`WKJSHandle.windowProxyFrame`) and captured recursively. Their items move into the parent's

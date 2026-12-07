@@ -380,32 +380,50 @@ const textStyleKey = cs => [
 ].join('|');
 
 // The lines of each text node as last read, reused while the node's text, its style, its map
-// and every rect of its line boxes are unchanged: a cluster's place within its line follows from
-// those. Reading a cluster's rect costs WebKit a measure of its whole run, about 0.3 µs per
-// character, while the node's own rects cost under 1 µs. A font load can change glyph advances,
-// so it drops every node's lines.
+// and the size of every rect of its line boxes are unchanged: a cluster's place within its line
+// follows from those. Reading a cluster's rect costs WebKit a measure of its whole run, about
+// 0.3 µs per character and far more right after layout changed, while the node's own rects cost
+// under 1 µs. A font load can change glyph advances, so it drops every node's lines.
 let lineCache = new WeakMap();
 document.fonts.addEventListener('loadingdone', () => { lineCache = new WeakMap(); });
-const sameRects = (values, rects) => {
-  if (values.length !== rects.length * 4) return false;
+// How far every rect moved from `values`, or null if they differ otherwise.
+const rectShift = (values, rects) => {
+  if (values.length !== rects.length * 4 || !rects.length) return null;
+  const dx = rects[0].x - values[0], dy = rects[0].y - values[1];
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i];
-    if (values[4 * i] !== r.x || values[4 * i + 1] !== r.y || values[4 * i + 2] !== r.width
-      || values[4 * i + 3] !== r.height) return false;
+    if (r.x - values[4 * i] !== dx || r.y - values[4 * i + 1] !== dy
+      || values[4 * i + 2] !== r.width || values[4 * i + 3] !== r.height) return null;
   }
-  return true;
+  return [dx, dy];
 };
+// Line boxes that moved as a whole move their lines by as much, and when the map only translates
+// by whole layout units (1/64 px) the moved lines are exactly what reading them again gives: a
+// rect's coordinates are layout units, so every sum stays exact. A chat moves every older line
+// when a message arrives.
+const shiftsExactly = g => g[0] === 1 && g[1] === 0 && g[2] === 0 && g[3] === 1
+  && Number.isInteger(g[4] * 64) && Number.isInteger(g[5] * 64);
+const shiftLines = (lines, dx, dy) => lines.map(l => ({
+  x: l.x + dx, y: l.y + dy, w: l.w, h: l.h, glyphs: l.glyphs.map(c => ({ c: c.c, x: c.x + dx })),
+}));
 const textLines = (n, g, aligned, typeset, style) => {
   const range = document.createRange();
   range.selectNodeContents(n);
   const fragments = range.getClientRects();
   const cached = lineCache.get(n);
-  if (cached && cached.data === n.data && cached.typeset === typeset && cached.style === style
-    && cached.g.every((v, i) => v === g[i]) && sameRects(cached.rects, fragments)) return cached.lines;
-  const height = aligned ? undefined : caretHeight(n, g);
-  const lines = typeset ? typesetLines(n, g, height, range, fragments) : clusterLines(n, g, height);
+  const shift = cached && cached.data === n.data && cached.typeset === typeset
+    && cached.style === style && cached.g.every((v, i) => v === g[i])
+    ? rectShift(cached.rects, fragments) : null;
+  if (shift && shift[0] === 0 && shift[1] === 0) return cached.lines;
   const rects = [];
   for (const r of fragments) rects.push(r.x, r.y, r.width, r.height);
+  if (shift && shiftsExactly(g)) {
+    const lines = shiftLines(cached.lines, shift[0], shift[1]);
+    lineCache.set(n, { ...cached, rects, lines });
+    return lines;
+  }
+  const height = aligned ? undefined : caretHeight(n, g);
+  const lines = typeset ? typesetLines(n, g, height, range, fragments) : clusterLines(n, g, height);
   lineCache.set(n, { data: n.data, typeset, style, g: g.slice(), rects, lines });
   return lines;
 };

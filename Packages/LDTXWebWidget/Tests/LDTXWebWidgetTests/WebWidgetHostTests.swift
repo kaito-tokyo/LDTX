@@ -300,15 +300,22 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func reusedTextLinesMatchAFreshCapture() async throws {
-    // Each change applies on top of the ones before it.
+    // Each change applies on top of the ones before it. Moves reuse lines shifted, under no map,
+    // a translation by whole layout units, one by less, and a rotation.
     let changes = [
       "", "document.getElementById('a').textContent = 'Line tWo'",
       "document.getElementById('b').style.color = 'red'",
       "document.getElementById('d').style.letterSpacing = '2px'",
       "document.getElementById('c').style.left = '17px'",
+      "document.getElementById('c').style.top = '23.37%'",
       "document.getElementById('e').style.fontFamily = 'Times'",
       "document.getElementById('f').style.width = '120px'",
+      "document.getElementById('c').style.transform = 'translateX(10.5px)'",
+      "document.getElementById('c').style.left = '29px'",
+      "document.getElementById('c').style.transform = 'translateX(10.3px)'",
+      "document.getElementById('c').style.left = '41.7px'",
       "document.getElementById('c').style.transform = 'rotate(10deg)'",
+      "document.getElementById('c').style.left = '13px'",
     ]
     let warm = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
     warm.loadHTMLString(linesPage, baseURL: URL(string: "https://widget.invalid/"))
