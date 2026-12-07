@@ -2087,6 +2087,50 @@ placed by WebKit's own positions.
 
 **Result.** Confirmed. Word-spaced text is typeset and draws as WebKit does.
 
+### H33: a new typeset line costs the rasterizer a CTLine per cluster
+
+**Hypothesis.** With the capture's costs cut, a new line's cost on the host is the rasterizer's
+layout. `layout` lays out the whole line to place its clusters, then builds a CTLine of each
+cluster alone to get the cluster's glyphs. That second step is most of a new line's cost, and
+the whole line's layout already holds the same glyphs.
+
+**Formal check.**
+
+- **Same glyphs.** A typeset line's clusters fall where the whole line's layout puts them, and
+  within a cluster that layout positions its glyphs as a layout of the cluster alone does.
+  Kerning and shaping act across clusters only through where each cluster starts. Ligatures that
+  join clusters are drawn joined since H30.
+- **Exception.** Under letter-spacing the line's layout carries kern after every glyph, inside
+  clusters too, while clusters are drawn without it (H29), so spaced lines keep a CTLine per
+  cluster.
+- **Unchanged lines.** Lines with WebKit's positions keep them too, so this change does not
+  touch them.
+
+**Measurement.** In the module tests, built with -O at 2x, there were 280 new lines of about 40
+characters in 14px system-ui after a warm-up:
+
+| | median per line | p90 |
+|---|---|---|
+| before, with the glyph atlas | 208 µs | 250 µs |
+| before, without it | 300 µs | 324 µs |
+| after, with the glyph atlas | 76 µs | 87 µs |
+| after, without it | 164 µs | 177 µs |
+
+The whole line's layout cost 20 µs per line and the per-cluster CTLines 102 µs. A page of 300
+new lines took about 62 ms in one frame, and now takes about 23 ms. The pixel comparison is
+unchanged: every row still matches exactly or within its baseline, including emoji sequences,
+flags, CJK fallback, synthetic bold and oblique, and ligatures.
+
+**Change.**
+
+- **Rasterizer.** `clusterLayout` also returns the line it laid out. For a typeset line
+  without letter-spacing, `clusterRuns` splits that line's runs into each cluster's glyphs,
+  positioned from the cluster's first glyph.
+- **Tests.** A module test requires those runs to equal a layout of each cluster alone, for
+  emoji, combining marks, CJK and Hangul.
+
+**Result.** Confirmed. A new typeset line costs the rasterizer about a third of what it did.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
