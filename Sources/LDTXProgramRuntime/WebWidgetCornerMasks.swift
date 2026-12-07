@@ -31,6 +31,11 @@ final class WebWidgetCornerMasks {
     var innerRadius: SIMD2<Float> = .zero
     /// The target pixels per canvas pixel, whose transform Core Graphics fills the path under.
     var scale: Float
+    /// Under a translation or scale (H58): the item's scale on each axis, and where the box lies
+    /// in the mask, in target pixels; the box fills the mask otherwise.
+    var stretch = SIMD2<Float>(1, 1)
+    var origin = SIMD2<Float>.zero
+    var size = SIMD2<Float>.zero
   }
 
   /// The masks one item reads: its fill, its border ring, how far the fill is inset from the
@@ -77,9 +82,9 @@ final class WebWidgetCornerMasks {
   ) -> Request? {
     let box = item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
     guard box || item.kind == UInt8(LDTXWebWidgetItemKindImage.rawValue), item.radius > 0,
-      item.m.0 == 1, item.m.1 == 0, item.m.2 == 0, item.m.3 == 1, item.m.4 == 0, item.m.5 == 0,
-      scale > 0
+      item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0, scale > 0
     else { return nil }
+    let identity = item.m.0 == 1 && item.m.3 == 1 && item.m.4 == 0 && item.m.5 == 0
     let left = (item.x * scale).rounded()
     let top = (item.y * scale).rounded()
     let width = ((item.x + item.w) * scale).rounded() - left
@@ -90,6 +95,12 @@ final class WebWidgetCornerMasks {
     // Target pixels per CSS pixel of the box on each axis, once snapped.
     let stretch = SIMD2(width / item.w, height / item.h)
     let radius = css * stretch
+    guard identity else {
+      return box && item.borderWidth <= 0
+        ? aligned(
+          item, left: left, top: top, width: width, height: height, radius: radius, scale: scale)
+        : nil
+    }
     let borderWidth = box ? max(item.borderWidth, 0) : 0
     let border = (borderWidth * scale).rounded()
     // A border thinner than half a target pixel is not modeled.
@@ -119,6 +130,33 @@ final class WebWidgetCornerMasks {
       return nil
     }
     return Request(fill: fill, ring: nil, inset: 0)
+  }
+
+  /// The mask of a borderless box under a translation or scale without rotation, whose snapped
+  /// local box is `left`, `top`, `width` × `height` target pixels. WebKit fills its rounded path
+  /// under the item's transform, so its edges and corners lie between pixels. The mask holds the
+  /// box at its offset within its first pixel, shortened by whole pixels in the middle, so that
+  /// its far edges lie at the same offsets within their pixels as the box's (H58).
+  private static func aligned(
+    _ item: LDTXWebWidgetItem, left: Float, top: Float, width: Float, height: Float,
+    radius: SIMD2<Float>, scale: Float
+  ) -> Request? {
+    let stretch = SIMD2(item.m.0, item.m.3)
+    let low = SIMD2(left, top) * stretch + SIMD2(item.m.4, item.m.5) * scale
+    let size = SIMD2(width, height) * stretch
+    guard size.min() >= 1, low.x.isFinite, low.y.isFinite else { return nil }
+    let radius = fit(radius * stretch, size.x, size.y)
+    guard radius.min() >= 1.0 / 64 else { return nil }
+    let origin = low - low.rounded(.down)
+    let side = 2 * radius.rounded(.up) + 3
+    let cut = simd_max(size - side, .zero).rounded(.down)
+    let drawn = size - cut
+    let pixels = (origin + drawn).rounded(.up)
+    guard pixels.max() <= Float(Self.maximumSide) else { return nil }
+    let key = Key(
+      radius: radius, width: Int32(pixels.x), height: Int32(pixels.y), scale: scale,
+      stretch: stretch, origin: origin, size: drawn)
+    return Request(fill: key, ring: nil, inset: 0)
   }
 
   /// The mask of a box `width` × `height` target pixels: as large as the box, or past its corners
@@ -218,17 +256,21 @@ final class WebWidgetCornerMasks {
           bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
           bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
       else { return false }
+      // The path is in the item's local canvas pixels, under its scale, as WebKit fills it.
       let scale = CGFloat(key.scale)
-      context.translateBy(x: 0, y: CGFloat(height))
-      context.scaleBy(x: scale, y: -scale)
+      let sx = scale * CGFloat(key.stretch.x)
+      let sy = scale * CGFloat(key.stretch.y)
+      context.translateBy(x: CGFloat(key.origin.x), y: CGFloat(height) - CGFloat(key.origin.y))
+      context.scaleBy(x: sx, y: -sy)
       // Radii already fit their rectangle; the clamp only guards Core Graphics' precondition.
       func addRoundedRect(_ rect: CGRect, radius: SIMD2<Float>) {
-        let width = min(max(CGFloat(radius.x) / scale, 0), rect.width / 2)
-        let height = min(max(CGFloat(radius.y) / scale, 0), rect.height / 2)
+        let width = min(max(CGFloat(radius.x) / sx, 0), rect.width / 2)
+        let height = min(max(CGFloat(radius.y) / sy, 0), rect.height / 2)
         context.addPath(
           CGPath(roundedRect: rect, cornerWidth: width, cornerHeight: height, transform: nil))
       }
-      let rect = CGRect(x: 0, y: 0, width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+      let drawn = key.size == .zero ? SIMD2(Float(width), Float(height)) : key.size
+      let rect = CGRect(x: 0, y: 0, width: CGFloat(drawn.x) / sx, height: CGFloat(drawn.y) / sy)
       addRoundedRect(rect, radius: key.radius)
       let inset = CGFloat(key.border) / scale
       if key.border > 0, rect.width > 2 * inset, rect.height > 2 * inset {

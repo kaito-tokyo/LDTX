@@ -90,8 +90,11 @@ static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float
     output.snapped = untransformed ? float4(low, high) : float4(1, 0, 0, 0);
     output.snappedInner = float4(low + border, high - border);
     bool axisAligned = item.m[1] == 0 && item.m[2] == 0 && item.m[0] != 0 && item.m[3] != 0;
-    float2 a = webWidgetTransform(item, float2(item.x, item.y)) * uniforms.scale;
-    float2 b = webWidgetTransform(item, float2(item.x + item.w, item.y + item.h)) * uniforms.scale;
+    // The local box, snapped to target pixels as without a transform, under the transform.
+    float2 stretch = float2(item.m[0], item.m[3]);
+    float2 shift = float2(item.m[4], item.m[5]) * uniforms.scale;
+    float2 a = low * stretch + shift;
+    float2 b = high * stretch + shift;
     float2 inset = abs(float2(item.m[0], item.m[3])) * max(item.borderWidth, 0.0) * uniforms.scale;
     float4 box = float4(min(a, b), max(a, b));
     output.aligned = axisAligned && !untransformed ? box : float4(1, 0, 0, 0);
@@ -292,10 +295,16 @@ fragment float4 webWidgetBoxFragment(
     // and border ring with, its background shrunk under an opaque border, as in WebKit (H49,
     // H50).
     WebWidgetItemMasks mask = masks[input.item];
-    bool masked = mask.fill.z > 0 && input.snapped.x <= input.snapped.z;
+    bool masked = mask.fill.z > 0
+        && (input.snapped.x <= input.snapped.z || input.aligned.x <= input.aligned.z);
     if (masked) {
         float4 inset = float4(float2(mask.inset.x), float2(-mask.inset.x));
-        outerCoverage = webWidgetCornerMask(input.position.xy, input.snapped + inset, mask.fill, maskAtlas);
+        // Under a translation or scale, the mask holds the box's offsets within its edge pixels
+        // (H58).
+        float4 box = input.snapped.x <= input.snapped.z
+            ? input.snapped + inset
+            : float4(floor(input.aligned.xy), ceil(input.aligned.zw));
+        outerCoverage = webWidgetCornerMask(input.position.xy, box, mask.fill, maskAtlas);
         ring = mask.ring.z > 0
             ? webWidgetCornerMask(input.position.xy, input.snapped, mask.ring, maskAtlas)
             : 0;

@@ -151,9 +151,10 @@ and script errors private.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target
-  pixels as WebKit snaps them. Under a translation or scale without rotation, a square-cornered
-  box keeps its fractional edges, each pixel covered as Core Graphics covers an axis-aligned
-  rectangle. A rounded box or image without a transform takes its coverage
+  pixels as WebKit snaps them. Under a translation or scale without rotation, the box is snapped
+  the same way before the transform, which can leave its edges between pixels: a square-cornered
+  box covers each pixel as Core Graphics covers an axis-aligned rectangle, and a borderless
+  rounded one reads a mask filled at its offset within its edge pixels and its scale. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
   its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
   two pixels wide, whose corners and middle row and column

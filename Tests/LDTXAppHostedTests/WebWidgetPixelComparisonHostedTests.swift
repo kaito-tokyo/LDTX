@@ -42,10 +42,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Group opacity, which is approximated item by item: the text, or the inner box, is
     // composited over the background in its own layer instead of in one layer with it (H56).
     "group-badge": (56, 3497), "group-overlap": (59, 3200),
-    // Transformed rows, drawn with the distance field: a border under a fractional translation,
-    // whose edges WebKit covers more than their area, rounded boxes, and rotations (H57).
-    "xf-translate-border": (34, 404), "xf-translate-round": (29, 128), "xf-scale-round": (31, 84),
-    "xf-rotate-box": (34, 411), "xf-rotate-round": (34, 386),
+    // Transformed rows: a border under a fractional translation, whose edges WebKit covers more
+    // than their area, and rotations, drawn with the distance field (H57).
+    "xf-translate-border": (34, 404), "xf-rotate-box": (34, 411), "xf-rotate-round": (34, 386),
   ]
 
   struct Row {
@@ -298,6 +297,21 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       (
         "xf-scale-frac-box",
         "width:60px;height:20px;margin-top:18px;background:rgb(220,20,60);transform:scale(1.3,1.17)"
+      ),
+      (
+        "xf-local-frac-box",
+        "width:40.5px;height:30.25px;margin:10.75px 0 0 12.25px;background:rgb(220,20,60);"
+          + "transform:translate(0px,3px)"
+      ),
+      (
+        "xf-local-frac-round",
+        "width:40.5px;height:30.25px;margin:10.75px 0 0 12.25px;border-radius:8px;"
+          + "background:rgb(20,40,120);transform:translate(0.3px,3px)"
+      ),
+      (
+        "xf-frac-round",
+        "width:60px;height:24px;margin-top:14px;border-radius:9px;background:rgb(20,40,120);"
+          + "transform:translate(3.3px,0.7px) scale(1.3,1.17)"
       ),
       (
         "xf-translate-border",

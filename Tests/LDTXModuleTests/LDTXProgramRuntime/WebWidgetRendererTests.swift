@@ -895,7 +895,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
     // At 2x the box spans 40.5 to 121.5 and 21.5 to 82, and its border 3 pixels; WebKit
-    // rounds each edge to 41, 122, 22 and 82. A translated copy below keeps antialiased edges.
+    // rounds each edge to 41, 122, 22 and 82. A translated copy below is rounded the same way
+    // before its translation (H58).
     let list = WebWidgetDisplayList(
       items: [
         Self.box(20.25, 10.75, 40.5, 30.25, fill: Self.red, border: Self.blue, borderWidth: 1.5),
@@ -924,9 +925,9 @@ struct WebWidgetRendererIntegrationTestSuite {
     for (x, y) in [(44, 50), (118, 50), (80, 25), (80, 78), (44, 25)] {
       #expect(pixel(x, y) == red, "(\(x), \(y))")
     }
-    // The translated box's left edge falls halfway into pixel 40, which it covers half.
-    let edge = pixel(40, 130)
-    #expect(edge[3] > 64 && edge[3] < 192)
+    // The translated box's left edge lies between pixels 40 and 41, as the box's does.
+    #expect(pixel(40, 130) == clear)
+    #expect(pixel(41, 130) == red)
   }
 
   @Test("LUB-1072: Web Widget fills rounded boxes with Core Graphics coverage as WebKit does")
@@ -1229,6 +1230,55 @@ struct WebWidgetRendererIntegrationTestSuite {
     context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
     context.fill(CGRect(x: 14.25, y: 4.3, width: 50, height: 30))
     context.fill(CGRect(x: 1.3 * 10 + 50.1, y: 1.17 * 4 + 30.2, width: 1.3 * 40, height: 1.17 * 20))
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
+  @Test("LUB-1072: Web Widget fills rounded boxes under axis-aligned transforms as WebKit does")
+  func transformedRoundedBoxesMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // WebKit fills the rounded path of the snapped local box under the item's transform, so its
+    // edges and corners fall between target pixels.
+    let page = Self.box(0, 0, 128, 80, fill: Self.white)
+    let moved = Self.box(4, 4, 40, 20, fill: 7, radius: 7, m: (1, 0, 0, 1, 10.3, 0.35))
+    let scaled = Self.box(4, 30, 40, 20, fill: 7, radius: 9, m: (1.3, 0, 0, 1.17, 50.15, 2.2))
+    let list = WebWidgetDisplayList(items: [page, moved, scaled], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+    for (rect, radius, transform) in [
+      (
+        CGRect(x: 4, y: 4, width: 40, height: 20), 7.0,
+        CGAffineTransform(translationX: 10.3, y: 0.35)
+      ),
+      (
+        CGRect(x: 4, y: 30, width: 40, height: 20), 9.0,
+        CGAffineTransform(a: 1.3, b: 0, c: 0, d: 1.17, tx: 50.15, ty: 2.2)
+      ),
+    ] {
+      context.saveGState()
+      context.concatenate(transform)
+      context.addPath(
+        CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+      context.fillPath()
+      context.restoreGState()
+    }
     let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
     var largest = 0
     for index in 0..<width * height * 4 {
