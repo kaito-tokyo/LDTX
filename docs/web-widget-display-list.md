@@ -3933,6 +3933,36 @@ WebKit at 16 pixels, rotated text within 52, both down from over 220.
 
 **Concern for the next iteration.** The rotated text's remaining vertical offset.
 
+### H72: the transformed baseline rounded in the page
+
+**Hypothesis.** H71 rounds a transformed line's baseline to device pixels relative to the
+item's top. WebKit rounds it in layout by its position in the page, which differs when the
+item's top isn't on a device pixel, and would explain the rotated row's ink sitting about 0.15
+pixel too high.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| baseline | scale | rotation |
+|---|---|---|
+| rounded from the item's top (H71) | 12, 16 | 52, 1801 |
+| rounded in the page | 12, 16 | 4, 1410 |
+
+**Formal check.** Rounding `item.y + item.h − descent` and subtracting `item.y` puts the
+baseline on the device pixel WebKit's layout puts it on before the transform moves it. The
+scaled row is unchanged: its item's top is on a device pixel. Without the transform, the line
+is rasterized relative to its origin at its phase, which already rounds the baseline in the
+page (H70). Restoring H71's rounding brings the rotated row back to 52 levels, which its
+yardstick baseline rejects.
+
+**Change.**
+
+- A line rasterized under its transform rounds its baseline by its position in the page.
+- The yardstick's rotated text baseline tightens to 4 levels at 1410 pixels.
+
+**Result.** Confirmed. Rotated text is within four levels of WebKit, down from 52.
+
+**Concern for the next iteration.** Text under opacity and a transform, and skews.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
