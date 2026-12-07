@@ -371,8 +371,7 @@ struct WebWidgetRendererIntegrationTestSuite {
       return pixels
     }
     // Family, size, weight, italic, fill, text, opacity. Synthetic bold overlaps four
-    // impressions of every glyph. The first emoji line keeps its texture, as its baseline never
-    // lands on a whole device pixel; the last one's does, so its emoji comes from the color atlas.
+    // impressions of every glyph. The emoji lines draw their emoji from the color atlas.
     let lines: [(UInt32, Float, UInt16, UInt8, UInt32, UInt32, Float)] = [
       (3, 18, 400, 0, 0, 7, 1), (4, 24, 400, 1, 2, 8, 1), (5, 18, 700, 0, 1, 9, 1),
       (5, 32, 700, 1, 2, 9, 0.5), (6, 12, 400, 0, 1, 10, 1), (3, 14, 400, 0, 0, 10, 1),
@@ -403,21 +402,6 @@ struct WebWidgetRendererIntegrationTestSuite {
       let atlas = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
       let textures = try MetalWebWidgetRenderer(
         device: device, usesGlyphAtlas: false, keepsCanvas: true)
-      // The vertical offset on the 1/64 grid that puts the last line's baseline on a whole
-      // device pixel.
-      let last = lines.count - 1
-      let wholeBaseline = try #require(
-        (0..<64).map { Float($0) / 64 / scale }.first { offset in
-          var probe = item(lines[last], index: last)
-          probe.m = (1, 0, 0, 1, 0, offset)
-          var glyph = LDTXWebWidgetGlyph()
-          glyph.length = 1
-          let list = WebWidgetDisplayList(
-            items: [probe], glyphs: Array(repeating: glyph, count: Int(probe.glyphCount)),
-            strings: strings)
-          return atlas.text.line(for: probe, in: list, targetScale: scale)?.colorGlyphs.isEmpty
-            == false
-        })
       for frame in 0..<4 {
         var glyphs: [LDTXWebWidgetGlyph] = []
         var items = [Self.box(0, 0, 320, 240, fill: 11)]
@@ -427,7 +411,7 @@ struct WebWidgetRendererIntegrationTestSuite {
           // Offsets on the 1/64 target pixel grid, where a line texture lands on whole pixels.
           item.m = (
             1, 0, 0, 1, Float((frame * 23 + index * 7) % 64) / 64 / scale + Float(frame),
-            index == last ? wholeBaseline : Float((frame * 11 + index * 5) % 64) / 64 / scale
+            Float((frame * 11 + index * 5) % 64) / 64 / scale
           )
           if index == 0 {
             item.hasClip = 1
@@ -461,6 +445,7 @@ struct WebWidgetRendererIntegrationTestSuite {
         )
       }
       #expect(try #require(atlas.text.atlas).count > 0)
+      #expect(atlas.text.colorAtlas?.texture != nil)
     }
   }
 

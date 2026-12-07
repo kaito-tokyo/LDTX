@@ -191,9 +191,10 @@ and script errors private.
   glyphs past the line's box are drawn rather than clipped to its texture. Color glyphs, which
   Core Graphics moves by whole pixels horizontally but resamples vertically, are kept once per
   glyph in an RGBA atlas with the fraction of a pixel at which each one jumps right, and drawn
-  before the line's outline glyphs. A line with a color glyph is drawn this way only when its
-  baseline falls on a whole device pixel; otherwise it keeps its texture
-  (docs/web-widget-display-list.md, H39). Such a line is kept with its layout at the last phase it was placed at, not in the
+  before the line's outline glyphs. The baseline is rounded to a whole device pixel, so a
+  line's vertical phase never moves a color glyph within a pixel; a glyph placed off the pixel
+  grid within its run makes the line keep its texture (docs/web-widget-display-list.md, H39,
+  H40). Such a line is kept with its layout at the last phase it was placed at, not in the
   line cache, so a moving line does not fill the cache with phases.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
