@@ -560,7 +560,8 @@ const ellipsized = (lines, cs, block, limit, start) => lines.map(line => {
   ellipsisContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   // A typeset line's glyphs all sit at its start, so their ends are measured as prefixes.
   const measured = line.glyphs.length > 1 && line.glyphs.every(g => g.x === line.x);
-  if (measured && (px(cs.letterSpacing) || px(cs.wordSpacing))) return line;
+  // CSS adds letter spacing after every cluster and word spacing to every space (H105).
+  const letter = px(cs.letterSpacing), word = px(cs.wordSpacing);
   // A typeset line starts at its first cluster's rect, which WebKit snaps; an inline box's first
   // text starts where the box does.
   const origin = measured && start !== undefined ? Math.max(line.x, start) : line.x;
@@ -568,7 +569,8 @@ const ellipsized = (lines, cs, block, limit, start) => lines.map(line => {
   let right = origin, prefix = '';
   for (let i = 0; i < line.glyphs.length; i++) {
     prefix += line.glyphs[i].c;
-    const end = measured ? origin + ellipsisContext.measureText(prefix).width
+    const end = measured ? origin + ellipsisContext.measureText(prefix).width + letter * (i + 1)
+      + word * (prefix.match(/ /g)?.length ?? 0)
       : i + 1 < line.glyphs.length ? line.glyphs[i + 1].x : line.x + line.w;
     if (end > limit - width) break;
     glyphs.push(line.glyphs[i]);

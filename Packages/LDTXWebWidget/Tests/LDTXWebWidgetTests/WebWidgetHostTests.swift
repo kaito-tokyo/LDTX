@@ -819,6 +819,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text == ["Ellipsis cuts", "\u{2026}", "Ellipsis cuts this long line"])
   }
 
+  @Test func spacedLinesAreCutWithAnEllipsis() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:1.5px">Spaced out words here</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // The spacing counts toward each prefix, so the line is cut and not sent whole.
+    try #require(text.count == 2)
+    #expect(list.string(text[1].source) == "\u{2026}")
+    #expect(text[1].x <= 8 + 130)
+  }
+
   @Test func ellipsesCutAcrossInlineChildren() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(
