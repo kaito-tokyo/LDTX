@@ -2005,6 +2005,50 @@ as one string at the first cluster's offset. Three ligature rows join the pixel 
 
 **Result.** Confirmed. Typeset text draws ligatures as WebKit does.
 
+### H31: the capture sends text in the case WebKit draws it
+
+**Hypothesis.** `text-transform` text is read a cluster at a time, and its glyphs carry the
+node's own characters, so LDTX draws them untransformed. Mapping case in the capture as WebKit
+does would draw it right and let it be typeset.
+
+**Formal check.**
+
+- **Upper- and lowercase.** WebKit maps the whole text by the element's language. Mapping the
+  whole node keeps context such as a final sigma. Where that changes the length (ß becomes SS,
+  ﬁ becomes FI), each cluster is mapped on its own instead, and its glyph's length follows its
+  new text.
+- **Capitalize.** Capitalize uppercases the first cluster of each word, and the word can carry
+  on from text before the node. Which text WebKit takes was not known, so it was probed through
+  `innerText`, which WebKit builds from the text it draws, over 23 arrangements:
+  - **New word:** WebKit starts a new word at an in-flow block, an inline-block, a blockified
+    flex item and an image.
+  - **Carried on:** it carries on the previous text's last character through inline elements,
+    out-of-flow boxes and collapsed white space. Out-of-flow boxes are absolute, fixed and
+    floating elements, even empty ones.
+  - **The quirk:** an absolutely positioned "hello" after a block ending in "waffle" stays
+    lowercase. The pixel comparison's rows are laid out this way.
+
+**Measurement.**
+
+- **Before.** Pixel rows of 18px system-ui text differed from WebKit in 7807 pixels uppercase
+  ("Breaking news: straße 123 ﬁ"), 5518 lowercase ("HELLO WORLD ΟΔΥΣΣΕΥΣ") and 2663 capitalized
+  ("hello wide-world o'neil 3rd").
+- **Word starts only.** With word starts alone, the capitalized row got worse (7848), as
+  "hello" was capitalized where WebKit continued "waffle" from the row above.
+- **After.** With the context rule, all three rows match exactly.
+
+**Change.**
+
+- **Case mapping.** `caseMapping` reads the transform and the element's language.
+  `textClusters` gives each cluster the text WebKit shows. `capitalizeContext` walks back from
+  the node by the rule above. The context is part of the line cache's key.
+- **Typesetting.** Upper-, lower- and capitalized text is typeset. Full-width and
+  full-size-kana are still read a cluster at a time and sent untransformed.
+- **Tests.** A package test requires the captured text to equal `innerText` in 16 of the
+  probed arrangements, and three rows join the pixel comparison.
+
+**Result.** Confirmed. Transformed text is drawn in the case WebKit draws it.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
