@@ -624,6 +624,16 @@ const extract = () => {
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         }
       }
+      if (!isRoot && w > 0 && h > 0 && cs.outlineStyle === 'solid' && px(cs.outlineWidth) > 0) {
+        // A solid outline as a transparent box whose border lies outside the border box by the
+        // outline offset (H78). WebKit paints it after the element's descendants; it is sent
+        // after the element's own background, so a descendant reaching over the outline covers it.
+        const width = px(cs.outlineWidth), out = px(cs.outlineOffset) + width;
+        const radius = px(cs.borderTopLeftRadius);
+        items.push({ ...base, kind: 0, x: x - out, y: y - out, w: w + 2 * out, h: h + 2 * out,
+          fill: 'rgba(0, 0, 0, 0)', radius: radius > 0 ? radius + out : 0, borderWidth: width,
+          border: cs.outlineColor });
+      }
       if (el.localName === 'img' && el.complete) {
         items.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,
           source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });

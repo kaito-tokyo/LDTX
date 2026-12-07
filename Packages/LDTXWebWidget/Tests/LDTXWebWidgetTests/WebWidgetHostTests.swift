@@ -274,6 +274,25 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(backgrounds.map(\.borderWidth) == [0, 2])
   }
 
+  @Test func solidOutlinesAreSentAsBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;background:rgb(0,0,255);
+        border-radius:8px;outline:2px solid rgb(220,20,60);outline-offset:1px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A transparent box whose 2px border lies 1px outside the element, its radius grown by 3px.
+    let outline = try #require(
+      list.items.first { list.string($0.border) == "rgb(220, 20, 60)" && $0.borderWidth == 2 })
+    #expect([outline.x, outline.y, outline.w, outline.h] == [7, 17, 66, 36])
+    #expect(outline.radius == 11)
+    #expect(list.string(outline.fill) == "rgba(0, 0, 0, 0)")
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

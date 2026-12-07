@@ -63,10 +63,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-emoji-rotate": (37, 808),
     // Overflow clips, which the capture doesn't send: the child is drawn unclipped (H75).
     "xf-clip-rotate": (235, 3919), "clip-plain": (235, 3440),
-    // CSS the capture doesn't send: underlines, shadows, gradients, per-corner radii and
-    // outlines (H77).
+    // CSS the capture doesn't send: underlines, shadows, gradients and per-corner radii (H77).
     "css-underline": (255, 729), "css-shadow": (118, 4490), "css-gradient": (255, 7200),
-    "css-corners": (255, 245), "css-outline": (235, 1504),
+    "css-corners": (255, 245),
   ]
 
   struct Row {
@@ -518,6 +517,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       (
         "css-outline",
         "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);outline:2px solid rgb(220,20,60)",
+        ""
+      ),
+      (
+        "css-outline-round",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);border-radius:8px;outline:2px solid rgb(220,20,60);outline-offset:1px",
         ""
       ),
     ] {
