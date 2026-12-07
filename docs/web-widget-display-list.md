@@ -3783,6 +3783,33 @@ by ramps rather than by area.
 edges, which would explain H60's unmodeled edge rule, square borders with different colors per
 side, and group opacity.
 
+### H68: translated image edges as ramps
+
+**Hypothesis.** H67 found that Core Graphics ramps a rotated image's edges. If images under a
+translation or scale ramp theirs too, that would explain H60's unmodeled edge rule.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| image row | Core Graphics rectangle coverage (H60) | ramps of the unsnapped box | overlap of the snapped box, unrounded |
+|---|---|---|---|
+| translate | 1, 121 | 1, 120 | 1, 118 |
+| scale | 1, 227 | 1, 156 | 1, 155 |
+| rounded, translate | 1, 149 | 2, 240 | 2, 240 |
+| rounded, scale | 1, 152 | 1, 188 | 1, 183 |
+
+**Formal check.** On an axis-aligned pixel, a linear ramp a pixel wide across one edge is that
+edge's overlap with the pixel, so ramps and area differ only in which box they take and in
+rounding. Neither variant improved every row: the square rows lost pixels, the rounded ones
+gained them and reached 2 levels. The 1-level differences come from how Core Graphics rounds
+an image's coverage against its clip, not from the edges' geometry.
+
+**Change.** None. The shader keeps H60's rectangle coverage.
+
+**Result.** Refuted. Translated and scaled image edges aren't explained by ramps.
+
+**Concern for the next iteration.** Square borders with different colors per side, and group
+opacity in the Effects table.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
