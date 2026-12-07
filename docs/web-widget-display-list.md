@@ -2489,6 +2489,59 @@ where the text is shorter, and the cache counts bytes, not lines. Far more lines
 scales, would again thrash in a cyclic order. Eviction that keeps a stable subset might be
 better for that order.
 
+### H42: a line's coverage spans its item's box, not its text
+
+**Hypothesis.** H41 cropped a line texture's color layer. Its coverage slices still span the
+item's whole box and padding, while text usually covers part of it, as a short title in a
+full-width block does. Cropping the coverage the same way would shrink cached lines by the
+ratio of box to text, with the same pixels.
+
+**Formal check.**
+
+- **Sampling.** The text fragment samples coverage with `clamp_to_zero`, as the color layer is
+  sampled, so H41's argument holds: one zero pixel kept around the union of every slice's
+  nonzero pixels covers every fragment whose bilinear footprint reached ink.
+- **Zero coverage.** Outside the crop, the whole-box quad composited coverage 0, which leaves
+  the destination as it was. For opaque black that is ⌊d · 255 / 255⌋ = d. For other opaque
+  colors, d · 255 + ⌊d · 255 / 256⌋ + 1 = 256d for every d from 0 to 255, so the floored
+  division by 256 gives d. Dropping those fragments draws the same canvas.
+- **Same texels.** The crop starts on a whole pixel, and every slice is cropped to the same
+  rectangle.
+
+**Measurement.** One line drawn into a texture at 2x, with the bytes of its whole-box coverage
+against the cropped coverage:
+
+| text | size | box | scale | whole box | cropped |
+|---|---|---|---|---|---|
+| a 52-character sentence | 14px | 300px | 1.3 | 160 KB | 69 KB |
+| a 52-character sentence | 14px | 300px | 0.7 | 40 KB | 18 KB |
+| "LIVE 12:34" | 24px | 1280px | 0.9 | 284 KB | 8.4 KB |
+| "LIVE 12:34" | 24px | 640px | 1.3 | 577 KB | 33 KB |
+| "Breaking news: markets rally" | 32px | 1280px | 0.95 | 381 KB | 46 KB |
+
+The pixel comparison matches WebKit on every row, and the module tests pass:
+
+- The compositing test now reads the coverage's own rectangle.
+- The cache eviction test uses one letter in four colors, since different letters now crop
+  to different sizes.
+
+**Change.**
+
+- Coverage slices are cropped to the union of their nonzero pixels, plus a zero pixel around
+  them.
+- `Line.coverageRect` gives the rectangle they cover, and the renderer draws coverage there.
+- A line without ink gets no coverage texture.
+- The color layer's crop shares the same code.
+
+**Result.** Confirmed. Cached line textures shrink by 2 to 34 times, most for short text in
+wide boxes, so far more lines fit the 64 MiB cache.
+
+**Concern for the next iteration.** The measurement showed that a line whose box is wider than
+the 4096-pixel texture limit at its raster scale is not drawn at all. At 2x, a box of 1280px
+scaled past 1 takes a 4x raster, 5120 pixels wide, and its text vanishes. The raster could
+cover only the text's extent rather than the box, which would also stop drawing the blank part
+before cropping it.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
