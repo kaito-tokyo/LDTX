@@ -63,6 +63,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-emoji-rotate": (37, 808),
     // Overflow clips, which the capture doesn't send: the child is drawn unclipped (H75).
     "xf-clip-rotate": (235, 3919), "clip-plain": (235, 3440),
+    // CSS the capture doesn't send: underlines, shadows, gradients, per-corner radii and
+    // outlines (H77).
+    "css-underline": (255, 729), "css-shadow": (118, 4490), "css-gradient": (255, 7200),
+    "css-corners": (255, 245), "css-outline": (235, 1504),
   ]
 
   struct Row {
@@ -485,6 +489,40 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         text:
           "<div style='width:90px;height:20px;margin:-5px 0 0 -10px;"
           + "background:rgb(220,20,60)'></div>"))
+    // CSS features the capture may not send yet (H77).
+    for (name, style, text) in [
+      (
+        "css-underline", "font: 400 18px system-ui;color:rgb(0,0,0);text-decoration:underline",
+        "Underlined 123"
+      ),
+      (
+        "css-shadow",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);box-shadow:4px 4px 6px rgba(0,0,0,0.5)",
+        ""
+      ),
+      (
+        "css-gradient",
+        "width:60px;height:30px;margin-top:13px;background:linear-gradient(90deg,rgb(220,20,60),rgb(0,0,255))",
+        ""
+      ),
+      (
+        "css-corners",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);border-radius:0 12px 4px 8px",
+        ""
+      ),
+      (
+        "css-sides",
+        "box-sizing:border-box;width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);border-style:solid;border-width:1px 3px 5px 2px;border-color:rgb(20,40,120)",
+        ""
+      ),
+      (
+        "css-outline",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);outline:2px solid rgb(220,20,60)",
+        ""
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
+    }
     return rows
   }
 

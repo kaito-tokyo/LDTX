@@ -148,6 +148,8 @@ and script errors private.
   otherwise 1), then splits it into straight RGB565 color and R8 alpha as the last draw of the
   same pass, so the canvas stays in tile memory and is not stored. The item array is copied into
   an `MTLBuffer` as is.
+- The capture sends square-cornered borders of one opaque color but different widths as the
+  background and four filled side boxes, which WebKit paints the same way.
 - Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
   applied in the vertex shader, and opacity and clip in the fragment shader. A square-cornered box
   or image without a transform has hard edges, its box and border edges rounded to whole target

@@ -288,6 +288,21 @@ const horizontalInsets = cs =>
 const verticalInsets = cs =>
   truncate64(px(cs.paddingTop)) + truncate64(px(cs.paddingBottom)) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
 
+// The widths of an element's borders (top, right, bottom, left) when they differ but are all
+// solid, of one opaque color, with square corners, so that each side can be sent as a filled
+// box; null otherwise, including for uniform borders, which a box item draws itself (H77).
+const sideBorders = cs => {
+  const widths = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].map(px);
+  if (widths.every(v => v === widths[0])) return null;
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    if (cs['border' + side + 'Style'] !== 'solid' || cs['border' + side + 'Color'] !== cs.borderTopColor) return null;
+  }
+  for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
+    if (cs['border' + corner + 'Radius'] !== '0px') return null;
+  }
+  return /^rgb\(/.test(cs.borderTopColor) ? widths : null;
+};
+
 // The size of an element's border box from its computed style, or null for boxes without one
 // there (non-replaced inline boxes, SVG shapes).
 const borderBoxSize = cs => {
@@ -593,8 +608,21 @@ const extract = () => {
       const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
       if (!isRoot && w > 0 && h > 0) {
-        items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
-          borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
+        const sides = sideBorders(cs);
+        if (sides) {
+          // Square-cornered borders of one opaque color but different widths: the background,
+          // then each side as its own rectangle, as WebKit paints them (H63, H77).
+          items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0, border: cs.borderTopColor });
+          const [top, right, bottom, left] = sides;
+          for (const [sx, sy, sw, sh] of [[x, y, w, top], [x, y + h - bottom, w, bottom], [x, y, left, h],
+            [x + w - right, y, right, h]]) {
+            if (sw > 0 && sh > 0) items.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
+              radius: 0, borderWidth: 0, border: cs.borderTopColor });
+          }
+        } else {
+          items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
+            borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
+        }
       }
       if (el.localName === 'img' && el.complete) {
         items.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,

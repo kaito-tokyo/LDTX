@@ -252,6 +252,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     await #expect(throws: WebWidgetError.captureTooLarge) { try await host.renderFrame(at: 16) }
   }
 
+  @Test func bordersOfDifferentWidthsAreSentAsSides() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;box-sizing:border-box;
+        background:rgb(0,0,255);border-style:solid;border-width:1px 3px 5px 2px;
+        border-color:rgb(20,40,120)"></div>
+      <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;
+        background:rgb(0,0,255);border:2px solid rgb(20,40,120)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The first box's background and its four sides (top, bottom, left, right); the second's
+    // uniform border stays on its box.
+    let sides = boxes(list, fill: "rgb(20, 40, 120)").map { [$0.x, $0.y, $0.w, $0.h] }
+    #expect(sides == [[10, 20, 60, 1], [10, 45, 60, 5], [10, 20, 2, 30], [67, 20, 3, 30]])
+    let backgrounds = boxes(list, fill: "rgb(0, 0, 255)")
+    #expect(backgrounds.map(\.borderWidth) == [0, 2])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
