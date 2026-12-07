@@ -4011,6 +4011,51 @@ rasterized at that scale.
 remaining gaps are group opacity and per-side border colors, which change the display list,
 and these 16 scaled glyph edge pixels.
 
+### H75: emoji and overflow clips under a rotation
+
+**Hypothesis.** H71's transformed rasterization covers color glyphs too, and a container's
+`overflow:hidden` clips its children under a rotation as without one.
+
+**Measurement.** Three rows were added at the end of the list: `Go 😀🎉 123` under
+`rotate(3deg)`, a 60 × 30 `overflow:hidden` container under `rotate(10deg)` holding a wider red
+child, and the same container without the rotation. As largest difference and pixels that
+differ:
+
+| row | result |
+|---|---|
+| emoji, rotated | 37, 808 |
+| clip, rotated | 235, 3919 |
+| clip, not rotated | 235, 3440 |
+
+For the emoji row, the color layer's interpolation quality was swept:
+
+| interpolation | result |
+|---|---|
+| default | 37, 808 |
+| high | 37, 808 |
+| medium | 41, 3038 |
+| low | 100, 3050 |
+| none | 134, 3103 |
+
+**Formal check.**
+
+- **Emoji.** In the emoji row, 85 pixels inside the emoji differ by more than 4 levels, against
+  30 in its text. The default interpolation is already the closest, so the gap is in how Core
+  Graphics picks or resamples the emoji's bitmap under a rotation, not in its filter.
+- **Clips.** In the clip rows, 3481 of the rotated row's pixels are red only in LDTX: the child
+  is drawn whole. The capture encodes no clip for an item; clips are only added when a child
+  frame is embedded, as axis-aligned canvas rectangles. Clipping to an `overflow` box, even an
+  untransformed one, needs the capture to send clips, which changes the wire format.
+
+**Change.** The yardstick gains the three rows at baselines of 37 levels at 808 pixels, 235 at
+3919 and 235 at 3440. No other code changed.
+
+**Result.** Refuted for both. Rotated emoji are within 37 levels; overflow clips aren't
+captured.
+
+**Concern for the next iteration.** Overflow clips, group opacity and per-side border colors all
+change the display list, and the rotated emoji's bitmap.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
