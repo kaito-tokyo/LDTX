@@ -3616,6 +3616,47 @@ is unchanged by the second fill, so only the corners' edge pixels differ.
 and translucent square borders follow the same four sides, rotated borders, and the image edge
 rule.
 
+### H64: translucent square borders under transforms as one ring
+
+**Hypothesis.** H63's four side rectangles fill a translucent border's corners twice, which
+changes even pixels inside both sides. WebKit may paint a translucent border once instead.
+
+**Measurement.** Two yardstick rows were added: a 1.5-pixel `rgba(220,40,20,0.5)` border under
+`translate(10.25px,0.3px)` and a 2-pixel opaque border under `scale(1.13,0.87)`.
+
+| row, change | result |
+|---|---|
+| opaque border, scale, with H63 | 0, 0 |
+| translucent border, four sides | 59, 64 |
+| translucent border, one ring | 1, 4 |
+
+With four sides only the corner rows differed. WebKit's pixels inside both sides there are the
+border at half alpha over the background, painted once, and its edge pixels match the side
+painted alone.
+
+**Formal check.** The union of the four sides is the ring between the outer and inner
+rectangles, so a translucent border is covered by the outer rectangle's coverage minus the
+inner one's. The remaining differences are 1 level at two corner pixels and two inner corner
+pixels, where the ring's coverage is a difference of two rounded coverages rather than Core
+Graphics' coverage of the even-odd path.
+
+The two new rows moved the rows after them on their pages. The rotated rounded row now differs
+at 199 pixels and the rounded image under a translation at 149, by one pixel each, with no
+change to their drawing, as H57 found for positions on the page.
+
+**Change.**
+
+- Under a translation or scale, only an opaque square border is filled as four side rectangles.
+  A translucent one is filled once with the ring's coverage, in 8-bit steps.
+- The yardstick gains the two rows, the translucent one at a baseline of 1 level at 4 pixels.
+- A module test fills translucent square borders under a translation and a scale and expects
+  Core Graphics' even-odd ring within a level. It fails with four sides.
+
+**Result.** Confirmed. The translucent row is within a level of WebKit, down from 59.
+
+**Concern for the next iteration.** Square borders with different colors per side, rotated
+borders, and the image edge rule.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
