@@ -55,7 +55,8 @@ would start CSS transitions, and transitions win over `!important` in the cascad
 
 A text node's lines are read from one rect list of the whole node, and the cluster each line
 starts at is found by binary search over single-cluster rects. Such a line is marked typeset and
-carries no glyph positions: LDTX lays it out with CoreText. Letter-spacing in pixels travels
+carries no glyph positions: LDTX lays it out with CoreText, drawing each cluster on its own
+except one that a ligature joins to the cluster before, which is drawn with it. Letter-spacing in pixels travels
 with the line and is given to CoreText as kern, with only essential ligatures, as WebKit forms
 no others in spaced text. Text that WebKit spaces in ways CoreText is not told about
 (word-spacing, justification, font features and variants, `text-transform`, preserved white

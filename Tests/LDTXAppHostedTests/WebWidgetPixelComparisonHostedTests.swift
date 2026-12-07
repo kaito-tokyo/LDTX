@@ -107,6 +107,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       Row(
         name: "tifinagh-gray", style: "font: 700 24px system-ui;color:rgba(10,200,90,0.7)",
         background: (100, 100, 100), text: "Ab ⵜⵉⴼⵉⵏⴰⵖ"))
+    // Ligatures, which a typeset line draws as WebKit does (H30).
+    for (name, family) in [
+      ("liga-helv16", "16px Helvetica"), ("liga-times22", "22px Times"),
+      ("liga-sys18", "18px system-ui"),
+    ] {
+      rows.append(
+        Row(
+          name: name, style: "font: 400 \(family);color:rgb(0,0,0)", background: (255, 255, 255),
+          text: "fluffy fi ffl office waffle"))
+    }
     // Letter-spaced text, laid out with CoreText's kern (docs/web-widget-display-list.md, H29).
     for (name, style, sample) in [
       ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),

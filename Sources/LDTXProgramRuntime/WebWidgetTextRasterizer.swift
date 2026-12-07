@@ -285,25 +285,35 @@ final class WebWidgetTextRasterizer {
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
-    let offsets = Self.clusterOffsets(
+    let (offsets, ligated) = Self.clusterLayout(
       text: key.text, attributes: attributes, letterSpacing: letterSpacing,
       lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
-    var clusters: [Cluster] = []
+    // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
+    // before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
+    var pieces: [(offset: Float, range: Range<Int>)] = []
     var offset = 0
     for (index, glyph) in glyphs.enumerated() {
       let length = Int(glyph.length)
       defer { offset += length }
       guard length > 0, offset + length <= units.count else { continue }
+      if ligated[index], let last = pieces.last, last.range.upperBound == offset {
+        pieces[pieces.count - 1].range = last.range.lowerBound..<offset + length
+        continue
+      }
       let cluster = String(decoding: units[offset..<offset + length], as: UTF16.self)
       guard !cluster.allSatisfy(\.isWhitespace) else { continue }
-      clusters.append(
-        Cluster(
-          offset: offsets[index],
-          runs: Self.runs(
-            of: CTLineCreateWithAttributedString(
-              NSAttributedString(string: cluster, attributes: attributes)),
-            synthesis: synthesis)))
+      pieces.append((offsets[index], offset..<offset + length))
+    }
+    let clusters = pieces.map { piece in
+      Cluster(
+        offset: piece.offset,
+        runs: Self.runs(
+          of: CTLineCreateWithAttributedString(
+            NSAttributedString(
+              string: String(decoding: units[piece.range], as: UTF16.self),
+              attributes: attributes)),
+          synthesis: synthesis))
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
     let layout = Layout(
@@ -418,6 +428,19 @@ final class WebWidgetTextRasterizer {
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
     lengths: [Int], captured: [Float]?, synthesis: Synthesis
   ) -> [Float] {
+    clusterLayout(
+      text: text, attributes: attributes, letterSpacing: letterSpacing, lengths: lengths,
+      captured: captured, synthesis: synthesis
+    ).offsets
+  }
+
+  /// `clusterOffsets`, and for a typeset line whether each cluster has no glyph of its own in
+  /// CoreText's layout because a ligature joins it to the cluster before
+  /// (docs/web-widget-display-list.md, H30).
+  static func clusterLayout(
+    text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
+    lengths: [Int], captured: [Float]?, synthesis: Synthesis
+  ) -> (offsets: [Float], ligated: [Bool]) {
     var attributes = attributes
     if letterSpacing != 0 {
       attributes[NSAttributedString.Key(kCTKernAttributeName as String)] = letterSpacing
@@ -456,10 +479,12 @@ final class WebWidgetTextRasterizer {
       }
     }
     var offsets: [Float] = []
+    var ligated: [Bool] = []
     var start = 0
     for (index, length) in lengths.enumerated() {
       defer { start += max(length, 0) }
       let laidOut = (start..<start + max(length, 0)).compactMap { origins[$0] }.min()
+      ligated.append(captured == nil && laidOut == nil && index > 0)
       guard let captured else {
         offsets.append(laidOut.map { Float($0) } ?? offsets.last ?? 0)
         continue
@@ -473,7 +498,7 @@ final class WebWidgetTextRasterizer {
         offsets.append(reported)
       }
     }
-    return offsets
+    return (offsets, ligated)
   }
 
   /// Where the item's origin falls within a target pixel, in 1/64 pixels, when its transform
