@@ -81,8 +81,8 @@ final class WebWidgetTextRasterizer {
     /// which CoreText lays out on its own.
     var offsets: [Int32]?
     var heightBits: UInt32
-    /// Where the item's origin falls within a target pixel, in 1/64 pixels, when the line is
-    /// drawn pixel for pixel; zero otherwise.
+    /// Where the item's origin falls within a target pixel, in `phaseSteps` steps, when the
+    /// line is drawn pixel for pixel; zero otherwise.
     var phaseX: Int
     var phaseY: Int
     /// Whether the line is drawn pixel for pixel, so its glyphs can come from the atlas.
@@ -712,7 +712,11 @@ final class WebWidgetTextRasterizer {
     return (offsets, ligated, line)
   }
 
-  /// Where the item's origin falls within a target pixel, in 1/64 pixels, when its transform
+  /// Steps per target pixel of a line's phase. 1/64 pixel put glyphs that WebKit lands just past
+  /// a pixel edge a pixel short of it (H115).
+  static let phaseSteps: Float = 1_024
+
+  /// Where the item's origin falls within a target pixel, in `phaseSteps` steps, when its transform
   /// maps raster pixels one to one onto target pixels; (0, 0) otherwise. A line drawn with this
   /// phase and placed on whole target pixels lands its glyphs where WebKit draws them, so Core
   /// Graphics quantizes each glyph and synthetic bold impression to the same device pixels.
@@ -730,12 +734,13 @@ final class WebWidgetTextRasterizer {
       item.m.1 * item.x + item.m.3 * item.y + item.m.5) * targetScale
   }
 
-  /// Where the item's origin falls within a target pixel under its transform, in 1/64 pixels.
+  /// Where the item's origin falls within a target pixel under its transform, in `phaseSteps`
+  /// steps.
   static func devicePhase(item: LDTXWebWidgetItem, targetScale: Float) -> (x: Int, y: Int) {
     let origin = deviceOrigin(item: item, targetScale: targetScale)
     func phase(_ value: Float) -> Int {
       guard value.isFinite else { return 0 }
-      return Int(((value - value.rounded(.down)) * 64).rounded(.down))
+      return Int(((value - value.rounded(.down)) * phaseSteps).rounded(.down))
     }
     return (phase(origin.x), phase(origin.y))
   }
@@ -748,7 +753,7 @@ final class WebWidgetTextRasterizer {
     else { return (0, 0) }
     func phase(_ value: Float) -> Int {
       guard value.isFinite else { return 0 }
-      return Int(((value - value.rounded(.down)) * 64).rounded(.down))
+      return Int(((value - value.rounded(.down)) * phaseSteps).rounded(.down))
     }
     return (
       phase(item.x * scale + item.m.4 * targetScale),
@@ -794,8 +799,8 @@ final class WebWidgetTextRasterizer {
     // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
     // raster pixels. The item's origin sits `phase` into the first pixel after the padding.
     let padding = (item.fontSize * 0.5 * scale).rounded(.up)
-    let phaseX = Float(key.phaseX) / 64
-    let phaseY = Float(key.phaseY) / 64
+    let phaseX = Float(key.phaseX) / Self.phaseSteps
+    let phaseY = Float(key.phaseY) / Self.phaseSteps
     var width = Int((item.w * scale + 2 * padding).rounded(.up)) + 1
     let height = Int((item.h * scale + 2 * padding).rounded(.up)) + 1
     var rect = SIMD4<Float>(
@@ -981,7 +986,7 @@ final class WebWidgetTextRasterizer {
       map(left, -padding), map(right, -padding), map(left, item.h + padding),
       map(right, item.h + padding),
     ]
-    let phase = SIMD2(Float(key.phaseX), Float(key.phaseY)) / 64
+    let phase = SIMD2(Float(key.phaseX), Float(key.phaseY)) / Self.phaseSteps
     let low = corners.reduce(SIMD2(repeating: Float.infinity)) { pointwiseMin($0, $1) } + phase
     let high = corners.reduce(SIMD2(repeating: -Float.infinity)) { pointwiseMax($0, $1) } + phase
     guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite else { return nil }

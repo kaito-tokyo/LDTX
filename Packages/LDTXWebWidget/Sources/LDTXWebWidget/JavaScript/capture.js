@@ -877,9 +877,11 @@ const typesetLines = (n, g, height, range, fragments, mapping) => {
     }
     // The row's rect spans every font of its runs; the line's top and height are those of its
     // first cluster, as WebKit places the baseline by the first run's font. The line starts at
-    // that cluster too unless it keeps a leading space.
+    // that cluster too unless it keeps a leading space, or the row starts within the pixel
+    // after it: WebKit snaps the cluster's rect down, and its glyphs start at the row (H115).
     const first = cluster(firsts[row]) ?? rows[row];
-    const x = glyphs[0]?.c === ' ' ? rows[row].x : first.x;
+    const unsnapped = rows[row].x > first.x && rows[row].x < first.x + 1;
+    const x = glyphs[0]?.c === ' ' || unsnapped ? rows[row].x : first.x;
     for (const glyph of glyphs) glyph.x = x;
     lines.push({ x, y: first.y, w: rows[row].x + rows[row].w - x, h: first.h, glyphs });
   }

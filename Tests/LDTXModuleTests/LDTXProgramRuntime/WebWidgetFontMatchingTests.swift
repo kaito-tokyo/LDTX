@@ -579,10 +579,10 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     item.x = 8.296875
     item.y = 1.5
     // At 2x, the line starts 0.59375 into a target pixel and on a pixel edge vertically.
-    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (38, 0))
+    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (608, 0))
     // The item's translation counts too.
     item.m = (1, 0, 0, 1, 0.25, 0)
-    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (6, 0))
+    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (96, 0))
     // Rotated or resampled lines are not aligned.
     item.m = (0, 1, -1, 0, 0, 0)
     #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (0, 0))

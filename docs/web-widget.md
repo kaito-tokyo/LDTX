@@ -243,6 +243,9 @@ and script errors private.
   WebKit draws it; otherwise at `glyph.x`. That layout gives a space, tab, line feed or no-break
   space the font's own advance, as WebKit does, so kerning between a space and the next glyph,
   as in Chalkduster's " A", is not applied.
+- A typeset line starts at its first cluster's rect, unless it keeps a leading space or its row
+  starts within the pixel after that rect. A span's text there starts at the row, since the
+  client rect floors the cluster to a whole CSS pixel and WebKit draws its glyphs from the row.
 - The font is made at the CSS size and drawn on a scaled context, so variable fonts such as the
   system font pick the optical size and tracking WebKit uses. The baseline is the line box's
   bottom minus WebKit's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
@@ -250,8 +253,9 @@ and script errors private.
   fonts with a MATH table, and at least 3 pixels for Hiragino fonts with a line gap of 3 or
   more, which moves small Hiragino text up to 1.5 CSS pixels higher.
 - When an item's transform maps raster pixels one to one onto target pixels, its texture is
-  placed on whole target pixels and the item's subpixel phase is drawn inside it, so Core
-  Graphics quantizes each glyph and synthetic bold impression to the device pixels WebKit uses.
+  placed on whole target pixels and the item's subpixel phase, kept in 1/1024 target pixels, is
+  drawn inside it, so Core Graphics quantizes each glyph and synthetic bold impression to the
+  device pixels WebKit uses.
   Glyphs are drawn with `CTFontDrawGlyphs` and the line's x origin goes into the glyph positions,
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
   as emoji. Under a translation, WebKit keeps the horizontal fraction as that phase but lands

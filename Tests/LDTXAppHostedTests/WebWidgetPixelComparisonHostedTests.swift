@@ -54,10 +54,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
     "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
     // Text under a scale or rotation, rasterized under its transform (H71, H72, H73).
-    "xf-text-scale": (12, 16), "xf-text-rotate": (4, 1410),
-    "xf-text-skew": (3, 870), "xf-text-rotate-opacity": (3, 1259),
+    // Their phase in 1/1024 target pixels lands a skewed line exactly (H115).
+    "xf-text-scale": (12, 16), "xf-text-rotate": (2, 148), "xf-text-rotate-opacity": (2, 134),
     // Color glyphs under a rotation, whose bitmaps Core Graphics resamples differently (H75).
-    "xf-emoji-rotate": (37, 808),
+    "xf-emoji-rotate": (38, 174),
     // An overflow clip under a rotation, cut in the item's own coordinates, at the rotated box's
     // edges (H96).
     "xf-clip-rotate": (5, 185),
@@ -75,11 +75,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // drawing of it does at the joins of its pixels (H114).
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
     "shadow-hole": (1, 208), "shadow-translate": (1, 200), "shadow-multiple": (3, 929),
-    // One glyph of text inside a span, which differs with or without its underline (H98).
-    "css-underline-span": (204, 197),
     // Decorations under a scale or rotation, which the renderer snaps in their own coordinates
     // where WebKit snaps them in device pixels (H103).
-    "xf-decorations-scale": (136, 818), "xf-decorations-rotate": (253, 2070),
+    "xf-decorations-scale": (136, 818), "xf-decorations-rotate": (253, 1191),
   ]
 
   struct Row {

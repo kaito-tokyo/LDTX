@@ -716,7 +716,9 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       // Each is painted just before its line, below the baseline by the auto offset of 1px.
       #expect(kinds[index + 1] == UInt8(LDTXWebWidgetItemKindText.rawValue))
       let text = list.items[index + 1]
-      #expect(box.x == text.x && box.w == text.w)
+      // Under the line's box, which a span's text starts within a pixel after (H115).
+      #expect(text.x - box.x >= 0 && text.x - box.x < 1)
+      #expect(box.w == text.w)
       #expect(box.y > text.y + 17 && box.y < text.y + text.h)
     }
   }
@@ -911,6 +913,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(shadows[1].fill) == "rgba(0, 0, 0, 0.5)")
     let values1 = shadows[1].shadow
     #expect([values1.0, values1.1, values1.2, values1.3] == [6, 4, 4, 0])
+  }
+
+  @Test func spanTextStartsWhereItsBoxDoes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0"><p style="margin:0;font:400 18px system-ui">Plain <span>marked</span> text</p></body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let marked = try #require(
+      list.items.first {
+        $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) && list.string($0.source) == "marked"
+      })
+    // WebKit snaps the first cluster's rect down to 43; the span's text starts at its box,
+    // "Plain " later (H115).
+    #expect(marked.x > 43 && marked.x < 43.1)
   }
 
   @Test func roundedClipsCarryTheirPaddingBoxRadii() async throws {
