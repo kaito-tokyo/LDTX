@@ -11,7 +11,9 @@
 //   header   u32 magic, u32 version, u32 itemCount, u32 glyphCount, u32 frameCount,
 //            u32 canvasColor (string index)
 //   frames   frameCount × { f32 m[6], f32 x, y, w, h, opacity, u8 visible }
-//   items    itemCount × { u8 kind, f32 m[6], f32 x, y, w, h, opacity, kind-specific fields }
+//   items    itemCount × { u8 kind, f32 m[6], f32 x, y, w, h, opacity, u8 flags,
+//            [f32 clip x, y, w, h], kind-specific fields }
+//            flags: bit 0 clip (the clip follows), other bits zero
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
@@ -41,7 +43,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 4u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 5u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -64,7 +66,8 @@ typedef struct {
   float letterSpacing;
   /// Text: CSS word-spacing in the frame's untransformed CSS pixels.
   float wordSpacing;
-  /// Clip rectangle in canvas pixels (x, y, w, h), valid when `hasClip` is nonzero.
+  /// Clip rectangle in canvas pixels (x, y, w, h), valid when `hasClip` is nonzero: an overflow
+  /// clip sent with the item, or a child frame's box, intersected when frames are embedded.
   float clip[4];
   /// Box: background color. Text: text color.
   uint32_t fill;

@@ -517,10 +517,11 @@ const hardGradient = (cs, x, y, w, h) => {
 // Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
 // its own map is dropped, and a square box without a border is cut to the clips. Other items
 // that a clip cuts, and items under another map, are sent whole.
-const clipRecord = r => {
+// The clips' cuts of one list of `r`'s items (H96, H108).
+const clipList = (r, clips) => {
   let [l, t, rr, b] = [-Infinity, -Infinity, Infinity, Infinity];
   let exact = true;
-  for (const c of r.clips) {
+  for (const c of clips) {
     if (c.m !== r.m) continue;
     l = Math.max(l, c.rect[0]);
     t = Math.max(t, c.rect[1]);
@@ -528,24 +529,62 @@ const clipRecord = r => {
     b = Math.min(b, c.rect[3]);
     if (c.rounded) exact = false;
   }
-  if (l === -Infinity && t === -Infinity && rr === Infinity && b === Infinity) return;
+  // The clips made under maps without rotation or skew, in canvas pixels snapped to device
+  // pixels, sent with the items they cut (H108).
+  const r_ = devicePixelRatio, snapEdge = v => (Number.isFinite(v) ? Math.round(v * r_) / r_ : v);
+  let canvas = null;
+  for (const c of clips) {
+    if (!axisAligned(c.m)) continue;
+    const xs = [c.m[0] * c.rect[0] + c.m[4], c.m[0] * c.rect[2] + c.m[4]];
+    const ys = [c.m[3] * c.rect[1] + c.m[5], c.m[3] * c.rect[3] + c.m[5]];
+    const q = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(snapEdge);
+    canvas = canvas ? [Math.max(canvas[0], q[0]), Math.max(canvas[1], q[1]), Math.min(canvas[2], q[2]),
+      Math.min(canvas[3], q[3])] : q;
+  }
+  const limit = v => Math.max(-1e7, Math.min(1e7, v));
+  const cut = canvas && [limit(canvas[0]), limit(canvas[1]), Math.max(0, limit(canvas[2]) - limit(canvas[0])),
+    Math.max(0, limit(canvas[3]) - limit(canvas[1]))];
+  const inside = item => {
+    const xs = [], ys = [];
+    for (const [px_, py_] of [[item.x, item.y], [item.x + item.w, item.y], [item.x, item.y + item.h],
+      [item.x + item.w, item.y + item.h]]) {
+      const [cx, cy] = apply(item.m, px_, py_);
+      xs.push(cx); ys.push(cy);
+    }
+    return Math.min(...xs) >= canvas[0] && Math.min(...ys) >= canvas[1] && Math.max(...xs) <= canvas[2]
+      && Math.max(...ys) <= canvas[3];
+  };
   const clip = list => {
     const out = [];
     for (const item of list) {
       const [x0, y0, x1, y1] = [item.x, item.y, item.x + item.w, item.y + item.h];
       if (x1 <= l || x0 >= rr || y1 <= t || y0 >= b) continue;
+      let kept = item;
       if (exact && item.kind === 0 && !(item.radius > 0) && !(item.borderWidth > 0)) {
         const [cx0, cy0, cx1, cy1] = [Math.max(x0, l), Math.max(y0, t), Math.min(x1, rr), Math.min(y1, b)];
-        out.push(cx0 === x0 && cy0 === y0 && cx1 === x1 && cy1 === y1 ? item
-          : { ...item, x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0 });
-      } else out.push(item);
+        kept = cx0 === x0 && cy0 === y0 && cx1 === x1 && cy1 === y1 ? item
+          : { ...item, x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0 };
+      }
+      // Text, images, bordered or rounded boxes and items under maps of their own, which the
+      // capture can't cut, carry the clip.
+      out.push(cut && !inside(kept) ? { ...kept, clip: cut } : kept);
     }
     return out;
   };
-  r.background = clip(r.background);
-  r.foreground = clip(r.foreground);
-  r.outline = clip(r.outline);
-  if (r.text) for (const [k, list] of r.text) r.text.set(k, clip(list));
+  return clip;
+};
+
+// An element's box is cut by the clips around it, and its own text, inside its own overflow, by
+// those and its own (H108).
+const clipRecord = r => {
+  const outer = clipList(r, r.clips);
+  r.background = outer(r.background);
+  r.foreground = outer(r.foreground);
+  r.outline = outer(r.outline);
+  if (r.text) {
+    const inner = clipList(r, r.childClips);
+    for (const [k, list] of r.text) r.text.set(k, inner(list));
+  }
 };
 
 // Lines that overflow `limit` cut, as WebKit cuts them under text-overflow: ellipsis, to the
@@ -1281,7 +1320,7 @@ const extract = () => {
       for (const item of l.items) l.list.splice(l.list.indexOf(item), 1);
     }
   }
-  for (const r of records) if (r.clips.length) clipRecord(r);
+  for (const r of records) if (r.clips.length || (r.text && r.childClips.length)) clipRecord(r);
   // Flex and grid items paint in the order their `order` sets, document order among equals (H84).
   for (const r of records) if (r.children.some(c => c.order)) r.children.sort((a, b) => a.order - b.order);
   paintOrder(records[0], items);
@@ -1378,6 +1417,9 @@ const partialFrame = targets => {
     const p = r.parent;
     if (!dirty.has(r) && !(p && dirty.has(p))) continue;
     dirty.add(r);
+    // A clip travels in canvas pixels and a delta can't move it, so a moved clipped item takes
+    // a full capture (H108).
+    if (r.indices.some(i => items[i].clip)) return null;
     r.m = r.local ? multiply(p ? p.m : identity, r.local) : p ? p.m : identity;
     r.opacity = (p ? p.opacity : 1) * r.ownOpacity;
     const update = i => {
@@ -1414,7 +1456,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 4, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 5, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1433,7 +1475,7 @@ const encode = list => {
   };
   let glyphCount = 0, capacity = 24 + list.frames.length * 45;
   for (const it of list.items) {
-    capacity += 80;
+    capacity += 96;
     if (it.glyphs) { glyphCount += it.glyphs.length; capacity += it.glyphs.length * 5; }
   }
   const buffer = new ArrayBuffer(capacity + (capacity & 1)), view = new DataView(buffer);
@@ -1449,6 +1491,9 @@ const encode = list => {
   for (const it of list.items) {
     u8(it.kind);
     box(it);
+    // An overflow clip in canvas pixels (H108).
+    u8(it.clip ? 1 : 0);
+    if (it.clip) for (const v of it.clip) f32(v);
     if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else {

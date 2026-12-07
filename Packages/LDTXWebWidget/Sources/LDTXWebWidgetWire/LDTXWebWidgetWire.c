@@ -10,7 +10,7 @@
 enum {
   kHeaderSize = 24,
   kFrameSize = 45,
-  kItemMinimumSize = 45,
+  kItemMinimumSize = 46,
   kGlyphSize = 5,
   kDeltaHeaderSize = 24,
   kDeltaEntrySize = 32,
@@ -174,6 +174,16 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     it->w = f32(&r);
     it->h = f32(&r);
     it->opacity = f32(&r);
+    uint8_t flags = u8(&r);
+    if (flags > 1)
+      return -1;
+    if (flags & 1) {
+      for (int k = 0; k < 4; k++)
+        it->clip[k] = f32(&r);
+      if (!(it->clip[2] >= 0 && it->clip[3] >= 0))
+        return -1;
+      it->hasClip = 1;
+    }
     switch (it->kind) {
     case LDTXWebWidgetItemKindBox:
       it->fill = string(&r, stringCount);

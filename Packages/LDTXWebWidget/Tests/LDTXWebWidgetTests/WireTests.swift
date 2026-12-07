@@ -26,6 +26,15 @@ private struct WireWriter {
     f32(opacity)
   }
 
+  /// An item's geometry followed by its flags and, when given, its clip.
+  mutating func itemGeometry(
+    m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, clip: [Float]? = nil
+  ) {
+    geometry(m: m, x: x, y: y, w: w, h: h)
+    u8(clip == nil ? 0 : 1)
+    for v in clip ?? [] { f32(v) }
+  }
+
   mutating func header(
     items: UInt32, glyphs: UInt32, frames: UInt32, canvasColor: UInt32 = LDTX_WEB_WIDGET_NO_STRING
   ) {
@@ -39,7 +48,7 @@ private struct WireWriter {
 
   mutating func box(x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING) {
     u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
-    geometry(x: x, y: y, w: 10, h: 20)
+    itemGeometry(x: x, y: y, w: 10, h: 20)
     u32(fill)
     f32(4)
     f32(1)
@@ -51,7 +60,7 @@ private struct WireWriter {
     letterSpacing: Float = 0, wordSpacing: Float = 0
   ) {
     u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
-    geometry(x: 1, y: 2, w: 30, h: 16)
+    itemGeometry(x: 1, y: 2, w: 30, h: 16)
     u32(family)
     f32(16)
     u16(700)
@@ -174,7 +183,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     var nan = WireWriter()
     nan.header(items: 1, glyphs: 0, frames: 0)
     nan.u8(0)
-    nan.geometry(x: .nan, y: 0, w: 1, h: 1)
+    nan.itemGeometry(x: .nan, y: 0, w: 1, h: 1)
     nan.u32(0)
     nan.f32(0)
     nan.f32(0)
@@ -184,12 +193,44 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     var kind = WireWriter()
     kind.header(items: 1, glyphs: 0, frames: 0)
     kind.u8(9)
-    kind.geometry(x: 0, y: 0, w: 1, h: 1)
+    kind.itemGeometry(x: 0, y: 0, w: 1, h: 1)
     kind.u32(0)
     kind.f32(0)
     kind.f32(0)
     kind.u32(0)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
+
+    // Unknown flags and a clip of negative size.
+    for (flags, clip) in [(UInt8(2), [Float]()), (1, [0, 0, -1, 1])] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
+      bad.geometry(x: 0, y: 0, w: 1, h: 1)
+      bad.u8(flags)
+      for v in clip { bad.f32(v) }
+      bad.u32(0)
+      bad.f32(0)
+      bad.f32(0)
+      bad.u32(0)
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["red"]) }
+    }
+  }
+
+  @Test func decodesItemClips() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 0, frames: 0)
+    w.u8(UInt8(LDTXWebWidgetItemKindImage.rawValue))
+    w.itemGeometry(x: 0, y: 0, w: 60, h: 40, clip: [8, 4.5, 40, 24])
+    w.u32(0)
+    w.f32(0)
+    w.box(x: 3, y: 4, fill: 1)
+    let capture = try decode(w, ["https://widget.invalid/a.png", "red"])
+    let image = capture.list.items[0]
+    let box = capture.list.items[1]
+    #expect(
+      image.hasClip == 1
+        && [image.clip.0, image.clip.1, image.clip.2, image.clip.3] == [8, 4.5, 40, 24])
+    #expect(box.hasClip == 0)
   }
 
   @Test func appliesDeltasToMapsAndOpacity() throws {
@@ -262,7 +303,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     // before decoding can report captureTooLarge instead of malformedPayload.
     var items = WireWriter()
     items.header(items: 3, glyphs: 0, frames: 0)
-    for _ in 0..<3 { items.bytes += [UInt8](repeating: 0xff, count: 45) }
+    for _ in 0..<3 { items.bytes += [UInt8](repeating: 0xff, count: 46) }
     var limits = WebWidgetCaptureLimits(maximumItemCount: 2)
     #expect(throws: WebWidgetError.captureTooLarge) {
       try WebWidgetFrameCapture(bytes: items.bytes[...], strings: [], limits: limits)

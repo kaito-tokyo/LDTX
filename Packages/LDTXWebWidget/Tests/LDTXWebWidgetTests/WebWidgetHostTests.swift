@@ -801,6 +801,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(line.x == text.x + 10.5 && (line.y * 2).rounded() == line.y * 2)
   }
 
+  @Test func clippedItemsCarryTheirClip() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="margin:8px;overflow:hidden;width:70px;height:13px;white-space:nowrap">Clipped text runs on</div>
+      <div style="margin:8px;overflow:hidden;width:40px;height:24px">
+      <div style="width:10px;height:10px;background:rgb(0,160,0)"></div>
+      <div style="margin:-4px 0 0 -6px;width:60px;height:34px;border:3px solid rgb(0,0,255)"></div></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    let bordered = try #require(list.items.first { $0.borderWidth == 3 })
+    // The text is cut by its own element's overflow, the bordered box by its parent's, both in
+    // canvas pixels; the box inside the clip carries none.
+    #expect(
+      text.hasClip == 1 && [text.clip.0, text.clip.1, text.clip.2, text.clip.3] == [8, 8, 70, 13])
+    #expect(bordered.hasClip == 1 && [bordered.clip.0, bordered.clip.1] == [8, 29])
+    #expect(boxes(list, fill: "rgb(0, 160, 0)").first?.hasClip == 0)
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

@@ -814,6 +814,31 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:150px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;line-height:normal;font:400 16px system-ui;color:rgb(0,0,0)",
         "Clamped text runs on over several lines until it is cut"
       ),
+      (
+        "clip-text",
+        "width:120px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:70px;height:13px;font:400 18px system-ui;line-height:normal;"
+          + "white-space:nowrap;color:rgb(0,0,0);background:rgb(255,220,0)'>Clipped text runs on</div>"
+      ),
+      (
+        "clip-image",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:40px;height:24px;background:rgb(255,220,0)'>"
+          + "<img src='\(image)' style='display:block;margin:-4px 0 0 -6px;width:60px;height:40px'></div>"
+      ),
+      (
+        "clip-border",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:40px;height:24px;background:rgb(255,220,0)'>"
+          + "<div style='margin:-4px 0 0 -6px;width:60px;height:34px;box-sizing:border-box;"
+          + "border:3px solid rgb(0,0,255);background:rgb(220,20,60)'></div></div>"
+      ),
+      (
+        "clip-child-translate",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:40px;height:24px;background:rgb(255,220,0)'>"
+          + "<div style='transform:translate(5.5px,3.25px);width:60px;height:34px;background:rgb(0,0,255)'></div></div>"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
