@@ -112,6 +112,9 @@ final class WebWidgetTextRasterizer {
   private var fonts: [FontKey: ResolvedFont] = [:]
   /// Parsed text colors: a line's color is read every frame.
   private var colors: [String: WebWidgetColor?] = [:]
+  /// The raster scale each line too wide for a texture at its own was drawn at (H44).
+  private var lowered: [Key: Key] = [:]
+  static let loweredLimit = 1_024
   static let colorLimit = 4_096
 
   /// A line's clusters laid out without its phase: a moving line is laid out once.
@@ -235,7 +238,7 @@ final class WebWidgetTextRasterizer {
       m: (item.m.0, item.m.1, item.m.2, item.m.3), targetScale: targetScale)
     let phase = Self.pixelPhase(
       item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
-    let key = Key(
+    let requested = Key(
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
       italic: item.italic != 0, letterSpacingBits: item.letterSpacing.bitPattern,
@@ -245,6 +248,8 @@ final class WebWidgetTextRasterizer {
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
       aligned: Self.isPixelAligned(
         item: item, scale: pow(2, Float(exponent)), targetScale: targetScale))
+    // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
+    var key = lowered[requested] ?? requested
     var line: Line
     // A line whose atlas was replaced is drawn again into the current one.
     if key.aligned, let texture = atlas?.texture,
@@ -259,10 +264,31 @@ final class WebWidgetTextRasterizer {
       touch(key)
       line = cached
     } else {
-      guard let rasterized = rasterize(key: key, item: item, glyphs: Array(glyphs), color: color)
-      else { return nil }
+      var tooWide = false
+      var rasterized = rasterize(
+        key: key, item: item, glyphs: Array(glyphs), color: color, tooWide: &tooWide)
+      // Halving the raster scale until the line fits draws it a little softer, sampled up,
+      // rather than not at all.
+      while rasterized == nil, tooWide, key.scaleExponent > Self.minimumScaleExponent {
+        key.scaleExponent -= 1
+        key.aligned = false
+        key.phaseX = 0
+        key.phaseY = 0
+        tooWide = false
+        if lowered.count >= Self.loweredLimit { lowered.removeAll() }
+        lowered[requested] = key
+        if let cached = lines[key]?.line {
+          touch(key)
+          rasterized = cached
+          break
+        }
+        rasterized = rasterize(
+          key: key, item: item, glyphs: Array(glyphs), color: color, tooWide: &tooWide)
+        if let rasterized { insert(rasterized, for: key) }
+      }
+      guard let rasterized else { return nil }
       // A line placed in the atlas is kept by its layout instead.
-      if rasterized.atlas == nil { insert(rasterized, for: key) }
+      if rasterized.atlas == nil, lines[key] == nil { insert(rasterized, for: key) }
       line = rasterized
     }
     line.rect.x += item.x
@@ -711,7 +737,8 @@ final class WebWidgetTextRasterizer {
   }
 
   private func rasterize(
-    key: Key, item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph], color: WebWidgetColor
+    key: Key, item: LDTXWebWidgetItem, glyphs: [LDTXWebWidgetGlyph], color: WebWidgetColor,
+    tooWide: inout Bool
   ) -> Line? {
     let scale = Float(pow(2.0, Double(key.scaleExponent)))
     // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
@@ -782,7 +809,10 @@ final class WebWidgetTextRasterizer {
     shift -= Float(left) / scale
     rect.x += Float(left) / scale
     rect.z = Float(width) / scale
-    guard width <= Self.maximumDimension, height <= Self.maximumDimension else { return nil }
+    guard width <= Self.maximumDimension, height <= Self.maximumDimension else {
+      tooWide = true
+      return nil
+    }
     let layers = Layers(
       width: width, height: height, transform: transform, fill: opaque, rasters: glyphRasters)
     for cluster in layout.clusters {

@@ -578,6 +578,43 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1072: Web Widget draws text too wide for a texture at a lower raster scale")
+  func tooWideTextIsDrawnSofter() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let ticker = String(repeating: "Markets rally as stocks climb. ", count: 10)
+    let strings = ["rgb(0, 0, 0)", "system-ui", ticker]
+    var item = LDTXWebWidgetItem()
+    item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    // Rotated by 2 degrees at 2x: about 3600px of text takes a 2x raster over 7000 pixels wide.
+    let angle = Float.pi / 90
+    item.m = (cos(angle), sin(angle), -sin(angle), cos(angle), 0, 0)
+    item.w = 4_000
+    item.h = 30
+    item.opacity = 1
+    item.fontSize = 24
+    item.fontWeight = 400
+    item.typeset = 1
+    item.fill = 0
+    item.fontFamily = 1
+    item.source = 2
+    item.border = LDTX_WEB_WIDGET_NO_STRING
+    item.glyphCount = UInt32(ticker.utf16.count)
+    var glyph = LDTXWebWidgetGlyph()
+    glyph.length = 1
+    let list = WebWidgetDisplayList(
+      items: [], glyphs: Array(repeating: glyph, count: Int(item.glyphCount)), strings: strings)
+    let text = WebWidgetTextRasterizer(device: device)
+    let line = try #require(text.line(for: item, in: list, targetScale: 2))
+    let coverage = try #require(line.coverage)
+    #expect(coverage.width <= WebWidgetTextRasterizer.maximumDimension)
+    // One raster pixel per CSS pixel, half the 2x it asked for.
+    #expect(abs(Float(coverage.width) / line.coverageRect.z - 1) < 1e-3)
+    // Drawn again, from the cache.
+    let again = try #require(text.line(for: item, in: list, targetScale: 2))
+    #expect(again.coverage === coverage)
+    #expect(text.cachedLineCount == 1)
+  }
+
   @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")
   func textCompositesAsCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
