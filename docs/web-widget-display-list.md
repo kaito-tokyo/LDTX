@@ -3988,6 +3988,29 @@ No other code changed.
 
 **Concern for the next iteration.** The scaled text row's 12 levels at 16 pixels.
 
+### H74: scaled text's device baseline on whole pixels
+
+**Hypothesis.** The scaled text row's 16 differing pixels are mostly glyph bottoms on the
+baseline rows, where LDTX is about 10 levels darker. Under an axis-aligned scale, where glyph
+origins are quantized, Core Graphics might also land the baseline on a whole device pixel after
+the transform.
+
+**Measurement.** With the baseline's target-pixel row rounded under axis-aligned transforms, the
+scaled row stayed at 12 levels in 16 pixels, and every other text row was unchanged.
+
+**Formal check.** No change at all means the baseline was already on a whole target pixel: the
+item's top under `scale(1.13,0.87)` and the page-rounded baseline (H72) land it there. The
+remaining pixels are on glyph edges, not a misplaced line, so they come from how the glyphs are
+rasterized at that scale.
+
+**Change.** None.
+
+**Result.** Refuted.
+
+**Concern for the next iteration.** Beyond rounding noise of four levels or less, the yardstick's
+remaining gaps are group opacity and per-side border colors, which change the display list,
+and these 16 scaled glyph edge pixels.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
