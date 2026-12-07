@@ -1875,8 +1875,57 @@ hosted tests with the pixel comparison pass.
 
 **Concern for the next iteration.** An arrival still costs about 8 ms, of which the new message's
 own text is two nodes. Where the rest goes is unmeasured; computed style and boxes read again for
-every element after the insertion are the likely part. And one arrival in each run takes 25 to 36 ms whichever version
-runs, which the medians hide.
+every element after the insertion are the likely part. And one arrival in each run takes 25 to
+36 ms whichever version runs, which the medians hide.
+
+### H28: what an arrival still costs is idleness, not the capture's work
+
+**Hypothesis.** An arrival's remaining 8 ms is the capture reading computed style and boxes
+again for every element after the insertion invalidated them.
+
+**Formal check.** A second `extract()` right after the capture's own, in the same call, pays no
+invalidation, so the difference between the two is what the first reads pay. Splitting a frame
+from Swift into the tick, a forced layout, a forced style read of every element and the capture
+separates WebKit's work from the capture's.
+
+**Measurement.** In release, H27's chat paced by 16 ms sleeps, arrivals in order over 10 s, two
+runs. The capture's own extraction took 2 to 5 ms of a 7 ms arrival and the second one under 1
+ms, with three text nodes read (the name, the message and the clock). Two kinds stood apart:
+
+- The arrival at 2 s took 25 to 32 ms in both runs, nearly all in extraction. It was the first
+  message with both 文字 and 😀. Variants with only one of them did not have it, and in a page
+  that showed 文字, 😀 and 文字😀 from the start the same message arrived in 7 to 9 ms like any
+  other: it is WebKit's first use of that fallback, paid once per page by whichever read comes
+  first.
+- Letter-spaced messages, read a cluster at a time, took 2 to 3 ms more.
+
+On a page of three short lines, any change made a frame slow: an inserted line 5.3 ms, new text
+4.2 ms, a color 3.1 ms, and a data attribute, which changes neither style nor layout, 2.6 ms,
+against 1.1 ms for frames without a change. With the tick, layout and style forced first (1.0
+to 1.5, about 0.5 and about 0.5 ms), the capture still took 1.8 to 3.2 ms. But the cost depended
+on how often changes came, not on what they were. For the data attribute, median of frames that
+changed:
+
+| Change | paced by 16 ms sleeps | back to back |
+|---|---|---|
+| every frame | 1.76 ms | 0.23 ms |
+| every 15th frame | 2.30 ms (others 1.08 ms) | 0.27 ms (others 0.16 ms) |
+| every 60th frame | 3.19 ms (others 1.07 ms) | — |
+
+Back to back, a full capture of the page costs 0.23 ms and a frame without a change 0.16 ms.
+Paced, every frame pays about 0.9 ms more, and a full capture more the rarer it is: the
+processes and caches waking from idle, as the GPU does in H24, not the script's work.
+
+**Result.** Refuted. Of an arrival's cost in these paced probes, the capture's own work is a
+small part, and the rest is waking from idle, plus a once-per-page cost of WebKit's font
+fallback. Nothing was changed. Paced probe timings on an otherwise idle machine overstate what
+the capture costs in the app, where compositing keeps the machine busy, and the 1.1 ms of a
+frame without a change in H25 and later is mostly that wake.
+
+**Concern for the next iteration.** Text read a cluster at a time is the one cost found here
+that is work: each cluster's rect costs a measure of its whole run, so a line costs time
+quadratic in its length. Letter-spaced or justified text of any length pays it whenever its
+line boxes change.
 
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
