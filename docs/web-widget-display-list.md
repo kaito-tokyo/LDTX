@@ -6023,6 +6023,57 @@ Every other row was unchanged.
 **Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
 are the largest differences among the transformed rows. Elliptical radii remain unsent.
 
+### H120: mitered seams of double borders
+
+**Hypothesis.** css-double (64 levels) and css-outline-double (63) were the largest differences
+left. Their differing pixels lay on the corners' diagonals: WebKit showed the border blue at
+0x3f36bf over the yellow background, where the renderer drew it solid. That color is two
+source-over fills of the border at 128/255 each, leaving (127/255)² of the yellow. WebKit paints
+a double border side by side, each side a polygon clipped at its corners' miters and
+antialiased. On whole device pixels with equal widths, each miter is a 45° line through the
+corner, which bisects every pixel whose center it crosses, and each of the two sides covers
+that pixel by half. Marking the border as mitered and compositing the border twice at half
+coverage on those pixels would leave the seams as WebKit does.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| css-double | 64, 36 | 0, 0 |
+| css-outline-double | 63, 32 | 0, 0 |
+
+Every other row was unchanged, css-double-round included.
+
+**Formal check.**
+
+- **Wire.** Version 11 adds bit 3 to an item's flags, mitered: a box's border painted as four
+  sides meeting on their corners' diagonals. It decodes into `mitered`, which takes one of the
+  item's reserved bytes, so the structure's layout and size are unchanged.
+- **Capture.** The two stripes of a square double border or outline in an opaque color are
+  marked. A rounded one is drawn from Core Graphics masks, which already match, and a
+  translucent one is left as it was.
+- **Renderer.** For a mitered box without a transform, a ring pixel in a corner square whose
+  center is as far from the outer box's two edges there is on the diagonal. Both stripes'
+  corners lie on the outer corner's diagonal, since their insets are equal on both axes. Those
+  pixels take Core Graphics' 8-bit path, with the border composited twice at 128. Solid
+  borders of one color stay as they were: WebKit paints them as one ring, and those rows
+  already matched.
+- **Not covered.** Mitered borders under a transform, unequal widths, whose miters aren't at 45°,
+  and the double border's own boxes under a scale.
+
+**Change.**
+
+- The wire format, capture and box shader carry and draw mitered seams.
+- A wire test decodes the flag. The capture tests check the flag on a square double border and
+  outline and its absence on a rounded one. A renderer test checks the seam's color along two
+  corners' diagonals.
+- css-double and css-outline-double leave the baselines.
+
+**Result.** Confirmed. Square double borders and outlines match WebKit exactly.
+
+**Concern for the next iteration.** xf-emoji-rotate (38 levels) and xf-decorations-rotate (36)
+are the largest differences left, then css-background-clip-content (19).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
