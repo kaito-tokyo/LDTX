@@ -3452,6 +3452,52 @@ ones are still unexplained.
 **Concern for the next iteration.** Square borders under transforms, images under transforms,
 and rotations.
 
+### H60: images under a translation or scale
+
+**Hypothesis.** An image under a translation or scale is drawn as H57 and H58 draw boxes: a
+square one covers its edge pixels as Core Graphics covers a rectangle, and a rounded one is
+clipped by a mask filled at its offset and scale.
+
+**Measurement.** A 60 × 30 image of one opaque color, as largest difference and pixels that
+differ:
+
+| row | before | rectangle coverage, fill composite | final |
+|---|---|---|---|
+| under translate(10.25px, 0.3px) | 44, 124 | 1, 120 | 1, 121 |
+| under translate(3.3px, 0.7px) scale(1.3, 1.17) | 45, 161 | 1, 157 | 1, 227 |
+| rounded, under the translation | 56, 358 | 55, 329 | 1, 150 |
+| rounded, under translation and scale | 56, 449 | 55, 414 | 1, 152 |
+
+**Formal check.**
+
+- **Clip.** A rounded image's edge pixel was half as dark in WebKit as with the mask alone.
+  WebKit clips to the rounded path and draws the image with its own antialiased edges, so the
+  two coverages multiply. With the product, the rounded rows went from 55 levels to 1 or 2.
+- **Edges.** Offline, Core Graphics drew a one-color image into rectangles with fractional
+  edges over white. It composites the image as a layer, each term rounded on its own (H53),
+  not as H51's fill: half coverage gave 148 where no fill coverage does. Along the left edge
+  the coverage is `floor(f × 255)`, as for a fill, but along the bottom edge it is about
+  `ceil(f × 255)`. No product of the two matched where both edges are partial. Seven models
+  missed between 716 and 3964 of 5596 cases. The edge rule stays unmodeled.
+- **Composite.** With the layer composite, every row is within a level. The rounded rows halve
+  their pixels, and the scaled square row gains some.
+
+**Change.**
+
+- The image fragment covers an image under a translation or scale by H57's rectangle coverage,
+  times the mask of its rounded clip from H58, and composites it as a layer in 8-bit steps.
+- `WebWidgetCornerMasks` requests masks for images under such transforms, as for boxes.
+- The yardstick gains the four rows above, baselined at a level.
+- A module test draws a square and a rounded image under fractional translations. It expects
+  Core Graphics' drawing under the same transform and clip within a level, and fails when the
+  clip alone covers the edge.
+
+**Result.** Partly confirmed. Images under a translation or scale are within a level of WebKit.
+The image edge rule, which differs between edges, is left open.
+
+**Concern for the next iteration.** The image edge rule; square borders under transforms;
+rotations.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
