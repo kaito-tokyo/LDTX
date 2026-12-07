@@ -3360,6 +3360,52 @@ Rounding the translation was refuted.
 distance field. Masks could be rasterized at the box's fractional offset and scale. Rotations
 and borders under transforms remain.
 
+### H58: rounded boxes under a translation or scale
+
+**Hypothesis.** WebKit fills a rounded box under a transform without rotation as the rounded
+path of its snapped local box under that transform. A Core Graphics mask filled with the box's
+offset within its edge pixels, and its scale, then covers it exactly.
+
+**Measurement before.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| rounded box under translate(10.25px, 0.5px) | 29, 128 | 0, 0 |
+| rounded box under scale(1.5) | 31, 84 | 0, 0 |
+| rounded box under translate(3.3px, 0.7px) scale(1.3, 1.17) | — | 0, 0 |
+| fractional box under translate(0px, 3px) | — | 0, 0 |
+| fractional rounded box under translate(0.3px, 3px) | — | 0, 0 |
+
+**Formal check.**
+
+- **Snapping.** The last two rows place a box at fractional local coordinates under a
+  translation. WebKit rounds the local box to whole target pixels first, as without a
+  transform, and then transforms it. An older module test expected the translated box to keep
+  an antialiased edge there; WebKit doesn't, and the test now expects the rounded edge.
+- **Masks.** The mask's lookup is unchanged: it maps the box's whole pixels, rounded outward,
+  to the mask's corners, middle row and middle column. The mask holds the box at its offset
+  within its first pixel, under its scale, and shortened by whole pixels in the middle. That
+  keeps its far edges at the same offsets within their pixels as the box's, and leaves the
+  middle row and column on the straight edges. Core Graphics fills the path in the item's local
+  canvas pixels, under the item's scale and the target scale, as WebKit does.
+
+**Change.**
+
+- `WebWidgetCornerMasks` requests a mask for a borderless rounded box under a translation or a
+  positive scale. Its key gains the item's scale and where the box lies in the mask.
+- The vertex shader computes the transformed box from the snapped local box, and the box
+  fragment reads such a mask over the box's whole pixels.
+- The yardstick's rounded rows under translation and scale lose their baselines, and it gains
+  the three rows above that had none.
+- A module test fills a rounded box under a fractional translation, and one under a fractional
+  unequal scale. It expects an exact match with Core Graphics filling the path under the same
+  transforms, and fails when the mask ignores the offset.
+
+**Result.** Confirmed. Rounded boxes under a translation or scale match WebKit exactly.
+
+**Concern for the next iteration.** Borders and images under such transforms, and rotations,
+still use the distance field or plain area.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
