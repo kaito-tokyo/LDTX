@@ -1684,6 +1684,73 @@ with synthetic or replayed lists. What a real page costs from tick to published 
 capture, the render worker hop and the publication together, is unmeasured, so the next
 iteration should time the whole frame loop on real pages and find its largest part.
 
+### H25: the page tick, not the renderer, breaks the frame budget of animated pages
+
+**Hypothesis.** On real pages every frame of the loop fits its 16.7 ms period at 60 fps, and its
+largest part is the capture, not the render.
+
+**Formal check.** `runFrames` does one frame at a time: it sleeps to the frame's deadline,
+awaits `renderFrame` (the tick and the capture), hops to the render worker, and publishes. Each
+part can be timed from the main actor in the same order, with the production
+`WebWidgetHost`, `WebWidgetRenderWorker` and `WebWidgetPublicationBoard`. WebKit runs only in
+the app host, so the probe ran as a hosted test, in the Debug build that the hosted tests use.
+
+**Measurement.** Four pages at 1280 × 720 and scale 2, paced at 60 fps for 6 s, the first
+second dropped: H22's bottom-anchored chat with and without its slide-in, 300 boxes each
+rotating by a CSS animation, and a 32 px counter rewritten by requestAnimationFrame over 100
+static lines. Medians, with frames whose late start plus work exceeded 16.7 ms out of 300:
+
+| Page | items | capture | render | publish | whole | over budget |
+|---|---|---|---|---|---|---|
+| chat | 66 | 1.69 ms | 0.11 ms | 0.02 ms | 1.83 ms | 1 |
+| chat, animated | 66 | 1.80 ms | 0.13 ms | 0.02 ms | 2.11 ms | 3 |
+| 300 boxes | 300 | 100.9 ms | 2.64 ms | 0.00 ms | 103.6 ms | 300 |
+| counter | 203 | 5.89 ms | 2.59 ms | 0.00 ms | 8.47 ms | 0 |
+
+The boxes broke the budget on every frame, and `advance(to:)` alone, which ticks without
+capturing, took as long as `renderFrame`: 4.0, 13.3, 46.0 and 177 ms for 50, 100, 200 and 400
+boxes. The tick was quadratic in the number of animations. `clock.js` set each animation's start
+time and then read its play state and computed timing before moving to the next, so every read
+after a write updated every animation again.
+
+So the tick now reads every animation's play state, then writes every start time, then reads the
+results and sends events, rechecking the play state in case an earlier event's handler cancelled
+the animation. It is also what the HTML rendering update does: it updates every animation, then
+dispatches their events, so a handler now sees all animations at the new time instead of the
+ones before its own. `advance(to:)` then took 0.49, 0.84, 1.46 and 3.10 ms for 50 to 400 boxes,
+linear, and the frame loop again:
+
+| Page | capture | render | whole | over budget |
+|---|---|---|---|---|
+| chat | 1.46 ms | 0.11 ms | 1.58 ms | 3 |
+| chat, animated | 1.51 ms | 0.13 ms | 1.71 ms | 1 |
+| 300 boxes | 5.01 ms | 3.06 ms | 8.07 ms | 2 |
+| counter | 5.78 ms | 2.64 ms | 8.44 ms | 0 |
+
+The few frames still over budget start about 2 ms late, as every frame does from the sleep, and
+then pay a full capture of 10 to 11 ms where a chat message arrives, or a late start of up to 20
+ms.
+
+**Formal check of the change.** No script runs between the first two passes, so the play states
+read first are those the old loop read before each write, and writes go only to animations that
+were not idle or paused. Events are sent in the same order, and an animation cancelled by an
+earlier handler is dropped as before. `WebWidgetHostTests.pageTimeAdvancesOnlyThroughTheHost`,
+whose sandboxed iframe chains a timer, a transition's end, an animation and its end, fails under
+`swift test` in this environment with WKErrorDomain 5 before and after the change; ported to the
+app host it passed with the change. The other package tests and the hosted tests, with the pixel
+comparison, pass.
+
+**Result.** Partly refuted. On chats the hypothesis holds: the capture is the largest part, at
+about 1.5 ms, and the render a tenth of it. On animated pages the largest part was the tick,
+quadratic in the number of animations, until the change made it linear. The renderer is the
+second part on every page.
+
+**Concern for the next iteration.** The counter page captures 5.8 ms on every frame, because
+text that changes every frame defeats partial captures, and a chat's arrival pays a full capture
+of 10 to 11 ms. Both are in the Debug build, where the Swift side of the capture is not
+optimized, so the next iteration should split a full capture into its script and Swift parts in
+an optimized build before choosing what to cut.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
