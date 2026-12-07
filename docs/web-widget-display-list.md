@@ -3963,6 +3963,31 @@ yardstick baseline rejects.
 
 **Concern for the next iteration.** Text under opacity and a transform, and skews.
 
+### H73: skewed and translucent transformed text
+
+**Hypothesis.** H71 and H72 cover any transform with a linear part, so text under a skew, and
+under a rotation and opacity, should already be close to WebKit.
+
+**Measurement.** Two rows were added at the end of the list: the text under `skewX(-12deg)` and
+under `opacity:0.6;transform:rotate(3deg)`. As largest difference and pixels that differ:
+
+| row | result |
+|---|---|
+| skew | 3, 870 |
+| rotation and opacity | 3, 1259 |
+
+**Formal check.** A skew isn't axis-aligned, so its glyph origins aren't quantized, as under a
+rotation. Under opacity, the line's texture is composited as a layer at the opacity (H54) from
+canvas pixels as from the item's own, so the transformed path changes nothing there. Both rows
+are within the rotated row's four levels.
+
+**Change.** The yardstick gains the two rows at baselines of 3 levels at 870 and 1259 pixels.
+No other code changed.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The scaled text row's 12 levels at 16 pixels.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
