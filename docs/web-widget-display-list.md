@@ -2279,6 +2279,40 @@ unsafe buffer pointers.
 about 120 µs every frame, against 3.5 µs for a line in the atlas. Holding color glyphs in the
 atlas, in an RGBA page of their own, would let such lines be placed like any other.
 
+### H38: Core Graphics moves a color glyph by whole pixels, not resampling it
+
+**Hypothesis.** Color glyphs can go into an atlas as outline glyphs do: a raster drawn once and
+reused wherever the glyph lands. That holds if Core Graphics draws a color bitmap glyph at a
+fractional position by resampling it to a few distinct rasters, as it bins outline glyphs.
+
+**Formal check.** The answer decides how such an atlas is keyed:
+
+- **Resampled.** Rasters would be keyed by a position bin, as for outline glyphs.
+- **Snapped.** One raster per glyph would do, at a whole-pixel shift that depends on where the
+  glyph lands.
+
+**Measurement.** 😀 in Apple Color Emoji at 14 and 24pt was drawn into an RGBA context set up
+as the color layer is, at 2x. It was placed at 32 positions a sixty-fourth of a CSS pixel
+apart, horizontally and vertically.
+
+- **Same bitmap.** Up to a shift by whole device pixels, every position gave the same bitmap at
+  both sizes.
+- **Vertical jump.** The bitmap moved down a row once the vertical position passed half a
+  device pixel.
+- **Horizontal jump.** At 14pt the bitmap moved right one column between device x 20.625 and
+  20.75. At 24pt it did not move within the pixel at all. Where it jumps depends on the glyph
+  and size, not just on rounding the position.
+
+**Result.** Confirmed, though not as hypothesized: color glyphs are not resampled but snapped,
+so an atlas needs one raster per glyph and style, not per position bin. Placing that raster
+exactly needs each glyph's jump points, which a few draws of the glyph alone can find once by
+bisection. Nothing was changed.
+
+**Concern for the next iteration.** Hold color glyph rasters in an RGBA atlas page keyed by
+style and glyph, find each glyph's jump points once, and draw a line's color glyphs from it
+before its outline glyphs, the order the line's texture composites them in now. A moving
+emoji line would then cost what other lines do.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
