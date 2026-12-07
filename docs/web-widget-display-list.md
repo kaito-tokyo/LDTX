@@ -4502,6 +4502,48 @@ Every other row was unchanged.
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
 
+### H87: double borders as two borders
+
+**Hypothesis.** A double border is two stripes a third of its width each, with the background
+showing between them. The capture sends it as one solid border, so the gap is missing. Sending
+two bordered boxes, the outer one on the background and the inner one inset by two thirds,
+draws it with no new data in the display list.
+
+**Measurement.** Two rows were added at the end of the list: a square 7px double border and a
+rounded 6px one. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| square, 7px | 255, 1700 | 64, 36 |
+| rounded, 6px | 255, 1649 | 1, 5 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Thirds.** At 2x, WebKit splits the 7px border into 5, 4 and 5 device pixels, and the 6px one
+  into 4, 4 and 4. The capture sends exact thirds, and the renderer rounds box and border edges
+  to whole target pixels, which gives the same stripes.
+- **Radii.** The inner stripe's outer edge is inset by two thirds of the width, so its radius
+  shrinks by as much, which the rounded row matches to one level.
+- **Square corners.** WebKit draws each stripe as four mitered sides, whose antialiased edges
+  meet on the corner's diagonal and leave a seam at 75% coverage. Box items draw no diagonal
+  edges, so those 36 pixels stay as the row's baseline.
+- **Not covered.** Sides of different widths, styles or colors keep the single border, and
+  dashed and dotted borders still draw as solid ones.
+
+**Change.**
+
+- The capture sends a uniform double border as two bordered boxes.
+- The yardstick gains the two rows, with baselines for the seams and one rounded level.
+- A capture test checks both boxes' rectangles, radii, widths and fills.
+
+**Result.** Confirmed. Double borders match WebKit apart from the square corners' seams, down
+from 255 levels in about 1,700 pixels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
