@@ -4372,8 +4372,8 @@ Every other row was unchanged.
   went under the background, hoisted to the root.
 - **Flex and grid items.** CSS Flexbox and Grid paint their items as inline blocks, each whole in
   the inline phase, so an item's text goes under a later item's background.
-- **Not covered.** `order` changes the paint order of flex items, and filters, masks, clip paths,
-  blending and `will-change` also make stacking contexts. The capture sends none of their effects
+- **Not covered.** `order` changes the paint order of flex items (H84), and filters, masks, clip
+  paths, blending and `will-change` also make stacking contexts. The capture sends none of their effects
   and no rows use them.
 
 **Change.**
@@ -4384,6 +4384,42 @@ Every other row was unchanged.
   element.
 
 **Result.** Confirmed. These rows match WebKit exactly, down from up to 235 levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
+### H84: flex items in the order `order` sets
+
+**Hypothesis.** CSS Flexbox and Grid paint items in order-modified document order: by their
+`order` value, in document order among equal values. Sorting each element's children that way
+before painting fixes the items that `order` moves.
+
+**Measurement.** A row was added at the end of the list: a flex item with `order:2` and a
+negative margin, which `order` places after its next sibling and over it. As largest difference
+and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| flex item moved by `order` | 220, 1600 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Scope.** Only flex and grid items have an `order` here; others keep 0 and their document
+  order, because the sort is stable.
+- **Layers.** The z-order lists are gathered from the same sorted children, so layers that tie on
+  z-index also follow order-modified document order, as CSS specifies.
+- **Partial frames.** The records stay in document order, so a parent still comes before its
+  children when partial frames recompose maps.
+
+**Change.**
+
+- The capture sorts each element's children by `order` before painting.
+- The yardstick gains the row, which matches WebKit exactly.
+- A capture test checks flex items with positive, negative and default `order` values.
+
+**Result.** Confirmed. A flex item moved by `order` matches WebKit exactly, down from 220 levels.
 
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
