@@ -4466,6 +4466,42 @@ down from 160 levels.
 **Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
 group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
 
+### H86: text shadows without blur as text
+
+**Hypothesis.** A text shadow without blur is the line's glyphs drawn in the shadow's color,
+moved by its offset, under the line. The capture can send each as a copy of the line's text
+item, with no new data in the display list.
+
+**Measurement.** A row was added at the end of the list: a line with an opaque and a translucent
+text shadow without blur. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| two text shadows without blur | 235, 3245 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Order.** WebKit paints each text run's shadows before its text, the last listed first, so
+  each line's copies are sent before the line, in reverse.
+- **Geometry.** A glyph's position is absolute in the item, so a copy moves the line and every
+  glyph by the offset, as moved lines are already reused. The offset is in the element's own
+  coordinates, which the item's transform maps, as CSS specifies.
+- **Blur.** A blurred text shadow needs a Gaussian falloff, as blurred box shadows do, and the
+  capture sends no shadows for an element that has one.
+
+**Change.**
+
+- The capture sends each text shadow without blur as a copy of the line under it.
+- The yardstick gains the row, which matches WebKit exactly.
+- A capture test checks the copies' order, colors and offsets, their glyphs included.
+
+**Result.** Confirmed. Text shadows without blur match WebKit exactly, down from 235 levels.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows and gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
