@@ -4056,6 +4056,27 @@ captured.
 **Concern for the next iteration.** Overflow clips, group opacity and per-side border colors all
 change the display list, and the rotated emoji's bitmap.
 
+### H76: rotated emoji without glyph quantization
+
+**Hypothesis.** H71 stops quantizing glyph origins under a rotation only in the coverage layer.
+The color layer, which draws emoji, still quantizes them, which could explain H75's 37 levels.
+
+**Measurement.** With the color layer's quantization following the coverage layer's, the rotated
+emoji row stayed at 37 levels in 808 pixels, and every text row was unchanged.
+
+**Formal check.** Within the emoji, WebKit's and LDTX's ink centroids are 0.09 and 0.03 pixel
+apart, and their mean difference is 0.2 levels: the emoji are neither shifted nor lighter.
+Their colors differ across the bitmap, as two resamplings do. H75 found the default
+interpolation closest, so the difference lies in the bitmap Core Graphics picks or how it
+resamples it under the rotation, which the color layer can't set.
+
+**Change.** None.
+
+**Result.** Refuted.
+
+**Concern for the next iteration.** Overflow clips, group opacity and per-side border colors,
+which change the display list.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
