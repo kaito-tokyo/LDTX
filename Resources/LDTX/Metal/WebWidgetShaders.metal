@@ -65,6 +65,9 @@ struct WebWidgetVertexOutput {
     float4 cornersA [[flat]];
     float4 cornersB [[flat]];
     float rotated [[flat]];
+    // Its snapped local box and radii in target pixels, and the transform's translation there.
+    float4 localBox [[flat]];
+    float4 shiftRadius [[flat]];
 };
 
 constant float2 webWidgetCorners[6] = {
@@ -108,6 +111,12 @@ static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float
     output.cornersA = float4(linear * low + shift, linear * float2(high.x, low.y) + shift);
     output.cornersB = float4(linear * high + shift, linear * float2(low.x, high.y) + shift);
     output.rotated = axisAligned ? 0 : 1;
+    output.localBox = float4(low, high);
+    // WebKit keeps a radius in 1/64 CSS pixels, shrinks one that doesn't fit, and scales it with
+    // the snapped box on each axis (H49, H52).
+    float css = min(floor(max(item.radius, 0.0) * 64) / 64, min(item.w, item.h) / 2);
+    float2 radius = css * (high - low) / max(float2(item.w, item.h), 1e-6);
+    output.shiftRadius = float4(shift, radius);
     return output;
 }
 
@@ -147,12 +156,76 @@ static float webWidgetOverlap(float2 position, float4 rect) {
     return overlap.x * overlap.y;
 }
 
+// Clips the convex `polygon` of `count` vertices to the side of the edge from `from` to `to`
+// that `orientation` names.
+static void webWidgetClip(thread float2* polygon, thread int& count, float2 from, float2 to,
+                          float orientation) {
+    float2 edge = to - from;
+    float2 normal = float2(-edge.y, edge.x) * orientation;
+    if (all(normal == 0)) {
+        return;
+    }
+    float2 clipped[12];
+    int kept = 0;
+    for (int i = 0; i < count; i++) {
+        float2 p = polygon[i];
+        float2 q = polygon[(i + 1) % count];
+        float dp = dot(p - from, normal);
+        float dq = dot(q - from, normal);
+        if (dp >= 0 && kept < 12) {
+            clipped[kept++] = p;
+        }
+        if ((dp >= 0) != (dq >= 0) && kept < 12) {
+            clipped[kept++] = p + (q - p) * (dp / (dp - dq));
+        }
+    }
+    count = kept;
+    for (int i = 0; i < count; i++) {
+        polygon[i] = clipped[i];
+    }
+}
+
+// The area of the target pixel centered at `position` inside a rounded rectangle, its local box
+// and radii in target pixels under `linear` and `shift`, its arcs flattened into 32 segments each
+// (H62).
+static float webWidgetRoundedQuadArea(float2 position, float4 box, float2 radius, float2x2 linear,
+                                      float2 shift) {
+    // Clipped relative to the pixel's corner, for precision.
+    float2 a = position - 0.5;
+    shift -= a;
+    float2 polygon[12] = { float2(0), float2(1, 0), float2(1), float2(0, 1) };
+    int count = 4;
+    float orientation = sign(determinant(linear));
+    const int segments = 32;
+    float2 centers[4] = {
+        box.xy + radius, float2(box.z - radius.x, box.y + radius.y), box.zw - radius,
+        float2(box.x + radius.x, box.w - radius.y)
+    };
+    float2 previous = linear * (centers[3] + radius * float2(-1, 0)) + shift;
+    for (int c = 0; c < 4 && count > 0; c++) {
+        for (int j = 0; j <= segments && count > 0; j++) {
+            float t = M_PI_F * (1 + 0.5 * (float(c) + float(j) / segments));
+            float2 point = linear * (centers[c] + radius * float2(cos(t), sin(t))) + shift;
+            webWidgetClip(polygon, count, previous, point, orientation);
+            previous = point;
+        }
+    }
+    float twice = 0;
+    for (int i = 0; i < count; i++) {
+        float2 p = polygon[i];
+        float2 q = polygon[(i + 1) % count];
+        twice += p.x * q.y - q.x * p.y;
+    }
+    return abs(twice) / 2;
+}
+
 // The area of the target pixel centered at `position` inside the convex quadrilateral of
 // `cornersA` and `cornersB`, clipped edge by edge.
 static float webWidgetQuadArea(float2 position, float4 cornersA, float4 cornersB) {
-    float2 corners[4] = { cornersA.xy, cornersA.zw, cornersB.xy, cornersB.zw };
+    // Clipped relative to the pixel's corner, for precision.
     float2 a = position - 0.5;
-    float2 polygon[8] = { a, a + float2(1, 0), a + 1, a + float2(0, 1) };
+    float2 corners[4] = { cornersA.xy - a, cornersA.zw - a, cornersB.xy - a, cornersB.zw - a };
+    float2 polygon[8] = { float2(0), float2(1, 0), float2(1), float2(0, 1) };
     int count = 4;
     float2 e0 = corners[1] - corners[0];
     float2 e1 = corners[2] - corners[1];
@@ -348,6 +421,20 @@ fragment float4 webWidgetBoxFragment(
         float area = webWidgetQuadArea(input.position.xy, input.cornersA, input.cornersB);
         outerCoverage = min(floor(area * 256), 255.0) / 255;
         innerCoverage = outerCoverage;
+    }
+    // A borderless rounded one there too, its arcs flattened (H62).
+    bool rotatedRounded = radius > 0 && borderWidth == 0 && input.rotated != 0;
+    if (rotatedRounded) {
+        // Only pixels near the edge, by the distance field, are clipped.
+        float area = outer / aa < -1.5 ? 1 : 0;
+        if (abs(outer / aa) <= 1.5) {
+            float2x2 linear = float2x2(float2(item.m[0], item.m[1]), float2(item.m[2], item.m[3]));
+            area = webWidgetRoundedQuadArea(input.position.xy, input.localBox, input.shiftRadius.zw,
+                                            linear, input.shiftRadius.xy);
+        }
+        outerCoverage = min(floor(area * 256), 255.0) / 255;
+        innerCoverage = outerCoverage;
+        rotated = true;
     }
     float ring = outerCoverage - innerCoverage;
     // A rounded box without a transform has the coverage Core Graphics fills its snapped path

@@ -1454,6 +1454,49 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 2)
   }
 
+  @Test("LUB-1072: Web Widget covers rotated rounded boxes within four levels of Core Graphics")
+  func rotatedRoundedBoxesMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Core Graphics covers a pixel of a rotated rounded rectangle by about its exact area.
+    let angle: Float = 10 * .pi / 180
+    let (c, s) = (cos(angle), sin(angle))
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(0, 0, 128, 80, fill: Self.white),
+        Self.box(10, 10, 60, 30, fill: 7, radius: 9, m: (c, s, -s, c, 25.3, -3.1)),
+      ], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.concatenate(
+      CGAffineTransform(
+        a: CGFloat(c), b: CGFloat(s), c: CGFloat(-s), d: CGFloat(c), tx: 25.3, ty: -3.1))
+    context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+    context.addPath(
+      CGPath(
+        roundedRect: CGRect(x: 10, y: 10, width: 60, height: 30), cornerWidth: 9, cornerHeight: 9,
+        transform: nil))
+    context.fillPath()
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    // Its arcs are flattened into 32 segments, as Core Graphics flattens them some other way.
+    #expect(largest <= 4)
+  }
+
   @Test("LUB-1072: Web Widget composites images under opacity as Core Graphics layers")
   func imagesUnderOpacityMatchCoreGraphics() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
