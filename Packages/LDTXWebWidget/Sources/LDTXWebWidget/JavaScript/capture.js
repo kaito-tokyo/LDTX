@@ -705,6 +705,7 @@ const extract = () => {
       record.z = record.context ? parseInt(cs.zIndex) || 0 : 0;
       record.float = cs.float !== 'none';
       record.atomic = record.float || item || cs.display.startsWith('inline-');
+      record.order = item ? parseInt(cs.order) || 0 : 0;
       record.inline = cs.display === 'inline';
       if (parent) parent.record.children.push(record);
       records.push(record);
@@ -790,6 +791,8 @@ const extract = () => {
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
   const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
+  // Flex and grid items paint in the order their `order` sets, document order among equals (H84).
+  for (const r of records) if (r.children.some(c => c.order)) r.children.sort((a, b) => a.order - b.order);
   paintOrder(records[0], items);
   return { items, frames, canvasColor, records, depth };
 };

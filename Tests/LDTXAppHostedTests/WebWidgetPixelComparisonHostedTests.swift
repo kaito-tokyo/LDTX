@@ -592,6 +592,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='width:40px;height:30px'>Abcdef</div>"
           + "<div style='margin-left:-14px;width:40px;height:20px;background:rgb(0,160,0)'></div>"
       ),
+      (
+        "phase-flex-order",
+        "display:flex;width:90px;margin-top:13px;line-height:normal",
+        "<div style='order:2;margin-left:-20px;width:40px;height:30px;background:rgb(220,20,60)'></div>"
+          + "<div style='width:40px;height:20px;background:rgb(0,0,255)'></div>"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

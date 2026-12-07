@@ -427,6 +427,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func flexItemsArePaintedInTheirOrder() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="display:flex;height:10px">
+        <div style="order:2;width:10px;background:rgb(1,0,0)"></div>
+        <div style="width:10px;background:rgb(2,0,0)"></div>
+        <div style="order:-1;width:10px;background:rgb(3,0,0)"></div>
+        <div style="width:10px;background:rgb(4,0,0)"></div>
+      </div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    #expect(
+      list.items.compactMap { list.string($0.fill) }.filter { $0 != "rgba(0, 0, 0, 0)" } == [
+        "rgb(3, 0, 0)", "rgb(2, 0, 0)", "rgb(4, 0, 0)", "rgb(1, 0, 0)",
+      ])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
