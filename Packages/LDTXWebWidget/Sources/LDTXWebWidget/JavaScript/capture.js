@@ -354,15 +354,16 @@ const hardTextShadows = cs => {
   return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
 
-// The solid and double decorations an element's text draws, from it and the inline ancestors that
+// The solid, double, dotted and dashed decorations an element's text draws, from it and the inline ancestors that
 // propagate theirs to it, up to the nearest block, as { line, color, top, thickness } with `top`
 // below the text box's top less the ascent for an underline (H98), or below the box top for an
 // overline and a line-through (H100). Their geometry follows WebKit: an auto thickness is the
 // decorating box's font size / 16 and an auto underline offset max(1, ⌈font size / 32⌉); an
 // overline sits that auto thickness less its own below the top, and a line-through 2/3 of the
 // ascent below it, moved down by half the auto thickness less half its own. A double line has a
-// second one two thicknesses below the first (H101). Other positions, styles and thicknesses
-// send none.
+// second one two thicknesses below the first (H101). A dotted line is squares a thickness wide a
+// thickness apart and a dashed one dashes two thicknesses long two apart, from the line's start
+// and cut at its end (H102). Other positions, styles and thicknesses send none.
 const decorationLines = (el, ascent) => {
   const found = [];
   for (let e = el; e; e = e.parentElement) {
@@ -370,7 +371,7 @@ const decorationLines = (el, ascent) => {
     const kinds = cs.textDecorationLine.split(' ').filter(k => k !== 'none');
     if (kinds.length) {
       const size = px(cs.fontSize), thickness = cs.textDecorationThickness, offset = cs.textUnderlineOffset;
-      if (!/^(solid|double)$/.test(cs.textDecorationStyle) || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))) return [];
+      if (!/^(solid|double|dotted|dashed)$/.test(cs.textDecorationStyle) || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))) return [];
       if (thickness !== 'auto' && !/px$/.test(thickness)) return [];
       const auto = size / 16, width = thickness === 'auto' ? auto : px(thickness);
       for (const line of kinds) {
@@ -380,8 +381,7 @@ const decorationLines = (el, ascent) => {
           top = ascent + (offset === 'auto' ? Math.max(1, Math.ceil(size / 32)) : px(offset));
         } else if (line === 'overline') top = auto - width;
         else top = 2 / 3 * ascent + auto / 2 - width / 2;
-        found.push({ line, color: cs.textDecorationColor, top, thickness: width,
-          double: cs.textDecorationStyle === 'double' });
+        found.push({ line, color: cs.textDecorationColor, top, thickness: width, style: cs.textDecorationStyle });
       }
     }
     if (cs.display !== 'inline') break;
@@ -1169,9 +1169,13 @@ const extract = () => {
           const snap = d.line === 'line-through' ? Math.ceil : Math.round;
           const top = snap((line.y + d.top) * devicePixelRatio) / devicePixelRatio;
           const height = Math.ceil(d.thickness * devicePixelRatio) / devicePixelRatio;
-          const item = y => ({ ...base, kind: 0, x: line.x, y, w: line.w, h: height, fill: d.color, radius: 0,
-            borderWidth: 0, border: d.color });
-          return d.double ? [item(top), item(top + 2 * height)] : [item(top)];
+          const item = (y, x = line.x, w = line.w) => ({ ...base, kind: 0, x, y, w, h: height, fill: d.color,
+            radius: 0, borderWidth: 0, border: d.color });
+          if (d.style === 'double') return [item(top), item(top + 2 * height)];
+          if (d.style === 'solid') return [item(top)];
+          const dash = d.style === 'dotted' ? height : 2 * height, end = line.x + line.w, parts = [];
+          for (let x = line.x; x < end; x += 2 * dash) parts.push(item(top, x, Math.min(dash, end - x)));
+          return parts;
         };
         for (const line of lines) {
           // Each line's shadows without blur, the last listed first, as copies under it (H86).

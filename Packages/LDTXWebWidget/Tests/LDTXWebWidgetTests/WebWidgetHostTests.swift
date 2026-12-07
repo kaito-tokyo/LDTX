@@ -759,6 +759,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(first.h < 3 && second.h == first.h && second.y == first.y + 2 * first.h)
   }
 
+  @Test func dottedAndDashedDecorationsAreSentAsParts() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:underline dotted rgb(200,0,0) 2px">Dots</div>
+      <div style="text-decoration:underline dashed rgb(0,0,200) 2px">Dashes</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    for (fill, length) in [("rgb(200, 0, 0)", Float(2)), ("rgb(0, 0, 200)", 4)] {
+      let parts = boxes(list, fill: fill)
+      #expect(parts.count > 2)
+      // Parts a thickness (dots) or two (dashes) long, as far apart, the last one cut.
+      for (part, next) in zip(parts, parts.dropFirst()) {
+        #expect(part.w == length && part.h == 2 && next.x == part.x + 2 * length)
+      }
+      #expect(parts.last!.w <= length)
+    }
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

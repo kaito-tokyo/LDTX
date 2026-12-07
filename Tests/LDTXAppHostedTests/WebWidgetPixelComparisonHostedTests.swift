@@ -751,6 +751,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 24px system-ui;color:rgb(0,0,120);text-decoration:underline line-through double rgb(200,0,0) 3px",
         "Double 24"
       ),
+      (
+        "css-decorations-dotted",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline line-through dotted rgb(200,0,0)",
+        "Dotted 123"
+      ),
+      (
+        "css-decorations-dashed",
+        "font:400 24px system-ui;color:rgb(0,0,0);text-decoration:underline line-through dashed rgb(200,0,0) 3px",
+        "Dashed 24"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }

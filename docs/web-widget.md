@@ -330,10 +330,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   sent whole. Under `text-overflow: ellipsis` the capture cuts an element's own overflowing lines
   at the clusters that end before the ellipsis and appends it, but not lines with letter or word
   spacing or text in its inline descendants.
-- Solid and double underlines, overlines and line-throughs of axis-aligned text are sent as boxes with each
+- Solid, double, dotted and dashed underlines, overlines and line-throughs of axis-aligned text are sent as boxes with each
   line, at WebKit's positions with automatic or pixel offsets and thicknesses. Lines whose
-  characters may reach an underline or overline, where WebKit skips ink, get none, as do other
-  decoration styles.
+  characters may reach an underline or overline, where WebKit skips ink, get none, as do wavy
+  decorations.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
