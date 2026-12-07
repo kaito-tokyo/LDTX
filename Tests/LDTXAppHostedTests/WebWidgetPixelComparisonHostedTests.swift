@@ -44,6 +44,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "group-badge": (56, 3497), "group-overlap": (59, 3200),
     // Transformed rows: a border under a fractional translation, whose edges WebKit covers more
     // than their area, and rotations, drawn with the distance field (H57).
+    // Three pixels where a translucent border's corner under a translation meets its edges (H59).
+    "xf-round-border-translucent": (1, 3),
     "xf-translate-border": (34, 404), "xf-rotate-box": (34, 411), "xf-rotate-round": (34, 386),
   ]
 
@@ -312,6 +314,22 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "xf-frac-round",
         "width:60px;height:24px;margin-top:14px;border-radius:9px;background:rgb(20,40,120);"
           + "transform:translate(3.3px,0.7px) scale(1.3,1.17)"
+      ),
+      (
+        "xf-round-border",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:8px;"
+          + "border:3px solid rgb(0,0,0);background:rgb(0,0,255);transform:translate(10.25px,0.3px)"
+      ),
+      (
+        "xf-round-border-scale",
+        "box-sizing:border-box;width:60px;height:24px;margin-top:14px;border-radius:9px;"
+          + "border:2px solid rgb(20,40,120);background:rgb(220,20,60);"
+          + "transform:translate(3.3px,0.7px) scale(1.3,1.17)"
+      ),
+      (
+        "xf-round-border-translucent",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:10px;"
+          + "border:2px solid rgba(0,0,0,0.5);background:rgb(0,0,255);transform:translate(10.25px,0.3px)"
       ),
       (
         "xf-translate-border",

@@ -1287,6 +1287,70 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget fills rounded borders under axis-aligned transforms as WebKit does")
+  func transformedRoundedBordersMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Under the item's transform, WebKit fills the background shrunk by a local target pixel
+    // and the even-odd ring of the outer and inner rounded rectangles.
+    let page = Self.box(0, 0, 128, 80, fill: Self.white)
+    let moved = Self.box(
+      4, 4, 40, 20, fill: 7, border: Self.blue, radius: 7, borderWidth: 2,
+      m: (1, 0, 0, 1, 10.3, 0.35))
+    let scaled = Self.box(
+      4, 30, 40, 20, fill: 7, border: Self.blue, radius: 9, borderWidth: 1.5,
+      m: (1.3, 0, 0, 1.17, 50.15, 2.2))
+    let list = WebWidgetDisplayList(items: [page, moved, scaled], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 80, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 160
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    func rounded(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
+      CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+    for (rect, radius, border, transform) in [
+      (
+        CGRect(x: 4, y: 4, width: 40, height: 20), 7.0, 2.0,
+        CGAffineTransform(translationX: 10.3, y: 0.35)
+      ),
+      (
+        CGRect(x: 4, y: 30, width: 40, height: 20), 9.0, 1.5,
+        CGAffineTransform(a: 1.3, b: 0, c: 0, d: 1.17, tx: 50.15, ty: 2.2)
+      ),
+    ] {
+      context.saveGState()
+      context.concatenate(transform)
+      context.setFillColor(CGColor(srgbRed: 20 / 255, green: 40 / 255, blue: 120 / 255, alpha: 1))
+      context.addPath(rounded(rect.insetBy(dx: 0.5, dy: 0.5), radius))
+      context.fillPath()
+      context.addPath(rounded(rect, radius))
+      context.addPath(rounded(rect.insetBy(dx: border, dy: border), radius - border))
+      context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+      context.fillPath(using: .evenOdd)
+      context.restoreGState()
+    }
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    var differing = 0
+    for index in 0..<width * height * 4 where canvas[index] != expected[index] {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+      differing += 1
+    }
+    // One pixel where the background and the ring both cover part of it is a level off, as H51's
+    // 8-bit fill arithmetic is in rare cases.
+    #expect(largest <= 1)
+    #expect(differing <= 3)
+  }
+
   @Test("LUB-1072: Web Widget composites images under opacity as Core Graphics layers")
   func imagesUnderOpacityMatchCoreGraphics() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

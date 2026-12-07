@@ -301,12 +301,11 @@ fragment float4 webWidgetBoxFragment(
         float4 inset = float4(float2(mask.inset.x), float2(-mask.inset.x));
         // Under a translation or scale, the mask holds the box's offsets within its edge pixels
         // (H58).
-        float4 box = input.snapped.x <= input.snapped.z
-            ? input.snapped + inset
-            : float4(floor(input.aligned.xy), ceil(input.aligned.zw));
-        outerCoverage = webWidgetCornerMask(input.position.xy, box, mask.fill, maskAtlas);
+        bool snapped = input.snapped.x <= input.snapped.z;
+        float4 box = snapped ? input.snapped : float4(floor(input.aligned.xy), ceil(input.aligned.zw));
+        outerCoverage = webWidgetCornerMask(input.position.xy, snapped ? box + inset : box, mask.fill, maskAtlas);
         ring = mask.ring.z > 0
-            ? webWidgetCornerMask(input.position.xy, input.snapped, mask.ring, maskAtlas)
+            ? webWidgetCornerMask(input.position.xy, box, mask.ring, maskAtlas)
             : 0;
     }
     WebWidgetItemColors color = colors[input.item];
@@ -323,7 +322,12 @@ fragment float4 webWidgetBoxFragment(
         if (masked && mask.inset.y != 0) {
             // A translucent border: the background, unclipped, and the border ring are painted
             // into a layer, which is composited through the box's path, as WebKit paints it (H53).
-            float4 layer = webWidgetCompositeFill(float4(0), color.fill, outerCoverage > 0 ? 255 : 0);
+            // Between pixels, the background rectangle covers its edge pixels as Core Graphics
+            // covers it (H59).
+            float background = input.snapped.x <= input.snapped.z
+                ? (outerCoverage > 0 ? 1 : 0)
+                : webWidgetArea(input.position.xy, input.aligned);
+            float4 layer = webWidgetCompositeFill(float4(0), color.fill, rint(background * 255));
             layer = webWidgetCompositeFill(layer, color.border, rint(ring * 255));
             target = webWidgetCompositeLayer(target, layer, rint(outerCoverage * 255));
         } else {

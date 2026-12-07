@@ -36,6 +36,9 @@ final class WebWidgetCornerMasks {
     var stretch = SIMD2<Float>(1, 1)
     var origin = SIMD2<Float>.zero
     var size = SIMD2<Float>.zero
+    /// How far the filled box is inset in the mask, in the item's local target pixels: a
+    /// background shrunk under an opaque border (H59).
+    var shrink: Float = 0
   }
 
   /// The masks one item reads: its fill, its border ring, how far the fill is inset from the
@@ -95,16 +98,16 @@ final class WebWidgetCornerMasks {
     // Target pixels per CSS pixel of the box on each axis, once snapped.
     let stretch = SIMD2(width / item.w, height / item.h)
     let radius = css * stretch
-    guard identity else {
-      return box && item.borderWidth <= 0
-        ? aligned(
-          item, left: left, top: top, width: width, height: height, radius: radius, scale: scale)
-        : nil
-    }
     let borderWidth = box ? max(item.borderWidth, 0) : 0
     let border = (borderWidth * scale).rounded()
     // A border thinner than half a target pixel is not modeled.
     if borderWidth > 0, border == 0 { return nil }
+    guard identity else {
+      guard box, border == 0 || borderAlpha > 0 else { return nil }
+      return aligned(
+        item, left: left, top: top, width: width, height: height, radius: radius, border: border,
+        layer: border > 0 && borderAlpha < 1 && fillAlpha > 0, scale: scale)
+    }
     guard border == 0 else {
       // Without a background there is nothing to bleed, and the ring is filled on its own.
       let layer = borderAlpha < 1 && fillAlpha > 0
@@ -132,31 +135,45 @@ final class WebWidgetCornerMasks {
     return Request(fill: fill, ring: nil, inset: 0)
   }
 
-  /// The mask of a borderless box under a translation or scale without rotation, whose snapped
-  /// local box is `left`, `top`, `width` × `height` target pixels. WebKit fills its rounded path
-  /// under the item's transform, so its edges and corners lie between pixels. The mask holds the
-  /// box at its offset within its first pixel, shortened by whole pixels in the middle, so that
-  /// its far edges lie at the same offsets within their pixels as the box's (H58).
+  /// The masks of a box under a translation or scale without rotation, whose snapped local box
+  /// is `left`, `top`, `width` × `height` target pixels. WebKit fills its rounded path under the
+  /// item's transform, so its edges and corners lie between pixels. A mask holds the box at its
+  /// offset within its first pixel, shortened by whole pixels in the middle, so that its far edges
+  /// lie at the same offsets within their pixels as the box's (H58). A border's ring and the
+  /// background shrunk under it are filled in masks of the same frame, the background shrunk in
+  /// the item's local target pixels (H59).
   private static func aligned(
     _ item: LDTXWebWidgetItem, left: Float, top: Float, width: Float, height: Float,
-    radius: SIMD2<Float>, scale: Float
+    radius: SIMD2<Float>, border: Float, layer: Bool, scale: Float
   ) -> Request? {
     let stretch = SIMD2(item.m.0, item.m.3)
     let low = SIMD2(left, top) * stretch + SIMD2(item.m.4, item.m.5) * scale
     let size = SIMD2(width, height) * stretch
     guard size.min() >= 1, low.x.isFinite, low.y.isFinite else { return nil }
-    let radius = fit(radius * stretch, size.x, size.y)
-    guard radius.min() >= 1.0 / 64 else { return nil }
+    let local = fit(radius, width, height)
+    let outer = local * stretch
+    guard outer.min() >= 1.0 / 64 else { return nil }
     let origin = low - low.rounded(.down)
-    let side = 2 * radius.rounded(.up) + 3
+    let side = 2 * simd_max(outer.rounded(.up), (border * stretch).rounded(.up)) + 3
     let cut = simd_max(size - side, .zero).rounded(.down)
     let drawn = size - cut
     let pixels = (origin + drawn).rounded(.up)
     guard pixels.max() <= Float(Self.maximumSide) else { return nil }
-    let key = Key(
-      radius: radius, width: Int32(pixels.x), height: Int32(pixels.y), scale: scale,
-      stretch: stretch, origin: origin, size: drawn)
-    return Request(fill: key, ring: nil, inset: 0)
+    let fill = Key(
+      radius: outer, width: Int32(pixels.x), height: Int32(pixels.y), scale: scale,
+      stretch: stretch, origin: origin, size: drawn, shrink: border > 0 && !layer ? 1 : 0)
+    guard border > 0 else { return Request(fill: fill, ring: nil, inset: 0) }
+    // The inner radii are the outer radii less the border width (H53), in local pixels.
+    let innerWidth = width - 2 * border
+    let innerHeight = height - 2 * border
+    let inner =
+      innerWidth > 0 && innerHeight > 0
+      ? fit(simd_max(local - border, .zero), innerWidth, innerHeight) * stretch : .zero
+    var ring = fill
+    ring.shrink = 0
+    ring.border = Int32(border)
+    ring.innerRadius = inner
+    return Request(fill: fill, ring: ring, inset: 0, layer: layer)
   }
 
   /// The mask of a box `width` × `height` target pixels: as large as the box, or past its corners
@@ -270,7 +287,9 @@ final class WebWidgetCornerMasks {
           CGPath(roundedRect: rect, cornerWidth: width, cornerHeight: height, transform: nil))
       }
       let drawn = key.size == .zero ? SIMD2(Float(width), Float(height)) : key.size
+      let shrink = CGFloat(key.shrink) / scale
       let rect = CGRect(x: 0, y: 0, width: CGFloat(drawn.x) / sx, height: CGFloat(drawn.y) / sy)
+        .insetBy(dx: shrink, dy: shrink)
       addRoundedRect(rect, radius: key.radius)
       let inset = CGFloat(key.border) / scale
       if key.border > 0, rect.width > 2 * inset, rect.height > 2 * inset {
