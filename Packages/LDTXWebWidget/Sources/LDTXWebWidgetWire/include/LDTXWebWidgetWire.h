@@ -12,8 +12,10 @@
 //            u32 canvasColor (string index)
 //   frames   frameCount × { f32 m[6], f32 x, y, w, h, opacity, u8 visible }
 //   items    itemCount × { u8 kind, f32 m[6], f32 x, y, w, h, opacity, u8 flags,
-//            [f32 clip x, y, w, h], kind-specific fields }
-//            flags: bit 0 clip (the clip follows), other bits zero
+//            [f32 clip x, y, w, h, [f32 radii top left, top right, bottom right, bottom left]],
+//            kind-specific fields }
+//            flags: bit 0 clip (the clip follows), bit 1 rounded clip (radii follow the clip; only
+//            with bit 0), other bits zero
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
@@ -46,7 +48,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 6u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 7u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -73,6 +75,9 @@ typedef struct {
   /// Clip rectangle in canvas pixels (x, y, w, h), valid when `hasClip` is nonzero: an overflow
   /// clip sent with the item, or a child frame's box, intersected when frames are embedded.
   float clip[4];
+  /// The clip's corner radii in canvas pixels (top left, top right, bottom right, bottom left);
+  /// zero for a square clip.
+  float clipRadii[4];
   /// Box: background color. Text: text color.
   uint32_t fill;
   /// Box: border color.

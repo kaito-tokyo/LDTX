@@ -26,13 +26,15 @@ private struct WireWriter {
     f32(opacity)
   }
 
-  /// An item's geometry followed by its flags and, when given, its clip.
+  /// An item's geometry followed by its flags and, when given, its clip and the clip's radii.
   mutating func itemGeometry(
-    m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, clip: [Float]? = nil
+    m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, clip: [Float]? = nil,
+    radii: [Float]? = nil
   ) {
     geometry(m: m, x: x, y: y, w: w, h: h)
-    u8(clip == nil ? 0 : 1)
+    u8(clip == nil ? 0 : radii == nil ? 1 : 3)
     for v in clip ?? [] { f32(v) }
+    for v in radii ?? [] { f32(v) }
   }
 
   mutating func header(
@@ -208,7 +210,10 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
 
     // Unknown flags and a clip of negative size.
-    for (flags, clip) in [(UInt8(2), [Float]()), (1, [0, 0, -1, 1])] {
+    // Radii without a clip, unknown flags, a clip of negative size and a negative radius.
+    for (flags, clip) in [
+      (UInt8(2), [Float]()), (4, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+    ] {
       var bad = WireWriter()
       bad.header(items: 1, glyphs: 0, frames: 0)
       bad.u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
@@ -227,7 +232,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     var w = WireWriter()
     w.header(items: 2, glyphs: 0, frames: 0)
     w.u8(UInt8(LDTXWebWidgetItemKindImage.rawValue))
-    w.itemGeometry(x: 0, y: 0, w: 60, h: 40, clip: [8, 4.5, 40, 24])
+    w.itemGeometry(x: 0, y: 0, w: 60, h: 40, clip: [8, 4.5, 40, 24], radii: [6, 0, 2.5, 0])
     w.u32(0)
     w.f32(0)
     w.box(x: 3, y: 4, fill: 1)
@@ -237,6 +242,8 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(
       image.hasClip == 1
         && [image.clip.0, image.clip.1, image.clip.2, image.clip.3] == [8, 4.5, 40, 24])
+    #expect(
+      [image.clipRadii.0, image.clipRadii.1, image.clipRadii.2, image.clipRadii.3] == [6, 0, 2.5, 0])
     #expect(box.hasClip == 0)
   }
 

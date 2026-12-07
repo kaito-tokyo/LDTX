@@ -16,6 +16,7 @@ struct WebWidgetItem {
     float letterSpacing;
     float wordSpacing;
     float clip[4];
+    float clipRadii[4];
     uint fill;
     uint border;
     uint source;
@@ -321,6 +322,8 @@ struct WebWidgetItemMasks {
     int4 fill;
     int4 ring;
     int4 inset;
+    int4 clip;
+    int4 clipBox;
 };
 
 // The mask texel along one axis for the target pixel p of a snapped box `extent` pixels long:
@@ -355,13 +358,42 @@ static float webWidgetRoundedRect(float2 p, float2 halfSize, float radius) {
 }
 
 // Opacity and clip, shared by every item kind. The clip is compared in canvas pixels.
-static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas) {
+static float webWidgetCoverage(constant WebWidgetItem& item, float2 canvas, float2 position,
+                               constant WebWidgetItemMasks& masks, texture2d<float> clipAtlas) {
     float coverage = item.opacity;
     if (item.hasClip != 0) {
         float2 low = float2(item.clip[0], item.clip[1]);
         float2 high = low + float2(item.clip[2], item.clip[3]);
         if (any(canvas < low) || any(canvas >= high)) {
             coverage = 0;
+        }
+        // A rounded clip covers a target pixel on a corner's arc by its area inside, sampled on a
+        // 16 by 16 grid, as Core Graphics clips to a rounded path (H110).
+        float2 center = (low + high) * 0.5;
+        bool right = canvas.x >= center.x, bottom = canvas.y >= center.y;
+        // A clip whose corners share a radius reads its Core Graphics mask.
+        if (coverage > 0 && masks.clip.z > 0) {
+            return coverage * webWidgetCornerMask(position, float4(masks.clipBox), masks.clip, clipAtlas);
+        }
+        float radius = item.clipRadii[bottom ? (right ? 2 : 3) : (right ? 1 : 0)];
+        if (coverage > 0 && radius > 0) {
+            float2 halfSize = (high - low) * 0.5;
+            radius = min(radius, min(halfSize.x, halfSize.y));
+            float2 p = canvas - center;
+            float pixel = max(fwidth(canvas.x), 1e-4);
+            float distance = webWidgetRoundedRect(p, halfSize, radius);
+            if (distance >= pixel) {
+                coverage = 0;
+            } else if (distance > -pixel) {
+                int inside = 0;
+                for (int j = 0; j < 16; j++) {
+                    for (int i = 0; i < 16; i++) {
+                        float2 offset = (float2(i, j) + 0.5) / 16 - 0.5;
+                        inside += webWidgetRoundedRect(p + offset * pixel, halfSize, radius) < 0 ? 1 : 0;
+                    }
+                }
+                coverage *= rint(float(inside) / 256 * 255) / 255;
+            }
         }
     }
     return coverage;
@@ -414,7 +446,8 @@ fragment WebWidgetTarget webWidgetBoxFragment(
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     constant WebWidgetItemMasks* masks [[buffer(3)]],
-    texture2d<float> maskAtlas [[texture(0)]]
+    texture2d<float> maskAtlas [[texture(0)]],
+    texture2d<float> clipAtlas [[texture(7)]]
 ) {
     float4 destination = webWidgetLayered ? groupLayer : canvas;
     constant WebWidgetItem& item = items[input.item];
@@ -542,7 +575,7 @@ fragment WebWidgetTarget webWidgetBoxFragment(
             : 0;
     }
     WebWidgetItemColors color = colors[input.item];
-    float coverage = webWidgetCoverage(item, input.canvas);
+    float coverage = webWidgetCoverage(item, input.canvas, input.position.xy, masks[input.item], clipAtlas);
     if (coverage <= 0) {
         return webWidgetTarget(destination);
     }
@@ -609,12 +642,14 @@ fragment WebWidgetTarget webWidgetTextureFragment(
     WebWidgetVertexOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetQuad& quad [[buffer(2)]],
-    texture2d<float> texture [[texture(0)]]
+    texture2d<float> texture [[texture(0)]],
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
+    texture2d<float> clipAtlas [[texture(7)]]
 ) {
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
     float4 color = texture.sample(linearClamp, uv);
-    return webWidgetTarget(color * webWidgetCoverage(items[input.item], input.canvas));
+    return webWidgetTarget(color * webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas));
 }
 
 // Composites one impression of text with coverage a (0 to 255) of a color whose straight
@@ -654,12 +689,14 @@ fragment WebWidgetTarget webWidgetTextFragment(
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
     constant WebWidgetQuad& quad [[buffer(2)]],
-    texture2d_array<float> coverage [[texture(0)]]
+    texture2d_array<float> coverage [[texture(0)]],
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
+    texture2d<float> clipAtlas [[texture(7)]]
 ) {
     float4 destination = webWidgetLayered ? groupLayer : canvas;
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
-    float opacity = webWidgetCoverage(items[input.item], input.canvas);
+    float opacity = webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas);
     if (opacity <= 0) {
         return webWidgetTarget(destination);
     }
@@ -729,12 +766,14 @@ fragment WebWidgetTarget webWidgetGlyphFragment(
     float4 groupLayer [[color(3)]],
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemColors* colors [[buffer(1)]],
-    texture2d<float> atlas [[texture(0)]]
+    texture2d<float> atlas [[texture(0)]],
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
+    texture2d<float> clipAtlas [[texture(7)]]
 ) {
     float4 destination = webWidgetLayered ? groupLayer : canvas;
     float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
     uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
-    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas);
+    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas);
     float4 color = colors[input.item].fill;
     float alpha = floor(color.a * 255 + 0.5);
     float4 source = float4(color.a > 0 ? floor(saturate(color.rgb / color.a) * 255 + 0.5) : float3(0), 255);
@@ -749,11 +788,13 @@ fragment WebWidgetTarget webWidgetGlyphFragment(
 fragment WebWidgetTarget webWidgetColorGlyphFragment(
     WebWidgetGlyphOutput input [[stage_in]],
     constant WebWidgetItem* items [[buffer(0)]],
-    texture2d<float> atlas [[texture(0)]]
+    texture2d<float> atlas [[texture(0)]],
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
+    texture2d<float> clipAtlas [[texture(7)]]
 ) {
     float2 position = (input.local - input.rect.xy) / input.rect.zw * input.texels.zw;
     uint2 texel = uint2(input.texels.xy + clamp(floor(position), float2(0), input.texels.zw - 1));
-    return webWidgetTarget(atlas.read(texel) * webWidgetCoverage(items[input.item], input.canvas));
+    return webWidgetTarget(atlas.read(texel) * webWidgetCoverage(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas));
 }
 
 // An image stretched over the item's box, masked by its rounded corners.
@@ -764,7 +805,8 @@ fragment WebWidgetTarget webWidgetImageFragment(
     constant WebWidgetItem* items [[buffer(0)]],
     constant WebWidgetItemMasks* masks [[buffer(3)]],
     texture2d<float> texture [[texture(0)]],
-    texture2d<float> maskAtlas [[texture(1)]]
+    texture2d<float> maskAtlas [[texture(1)]],
+    texture2d<float> clipAtlas [[texture(7)]]
 ) {
     float4 destination = webWidgetLayered ? groupLayer : canvas;
     constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
@@ -815,7 +857,7 @@ fragment WebWidgetTarget webWidgetImageFragment(
     }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);
-    float coverage = webWidgetCoverage(item, input.canvas);
+    float coverage = webWidgetCoverage(item, input.canvas, input.position.xy, masks[input.item], clipAtlas);
     if (coverage <= 0) {
         return webWidgetTarget(destination);
     }

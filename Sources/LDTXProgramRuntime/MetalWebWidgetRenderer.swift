@@ -587,6 +587,10 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         return WebWidgetCornerMasks.request(
           of: items[index], fillAlpha: colors[index].fill.w, borderAlpha: colors[index].border.w,
           scale: scale)
+      },
+      clips: items.indices.map { index in
+        if let included, !included[index] { return nil }
+        return WebWidgetCornerMasks.clip(of: items[index], scale: scale)
       })
     guard
       let itemBuffer = items.withUnsafeBytes({
@@ -606,6 +610,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     encoder.setFragmentBuffer(itemBuffer, offset: 0, index: 0)
     encoder.setFragmentBuffer(colorBuffer, offset: 0, index: 1)
     encoder.setFragmentBuffer(maskBuffer, offset: 0, index: 3)
+    // Every fragment shader reads a rounded clip's mask from the atlas here (H110).
+    encoder.setFragmentTexture(cornerMasks.texture, index: 7)
 
     // Consecutive boxes are one instanced draw; each text line is its own draw. Paint order is
     // kept because draws in one pass blend in submission order.

@@ -533,6 +533,7 @@ const clipList = (r, clips) => {
   // pixels, sent with the items they cut (H108).
   const r_ = devicePixelRatio, snapEdge = v => (Number.isFinite(v) ? Math.round(v * r_) / r_ : v);
   let canvas = null;
+  const rounds = [];
   for (const c of clips) {
     if (!axisAligned(c.m)) continue;
     const xs = [c.m[0] * c.rect[0] + c.m[4], c.m[0] * c.rect[2] + c.m[4]];
@@ -540,7 +541,28 @@ const clipList = (r, clips) => {
     const q = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(snapEdge);
     canvas = canvas ? [Math.max(canvas[0], q[0]), Math.max(canvas[1], q[1]), Math.min(canvas[2], q[2]),
       Math.min(canvas[3], q[3])] : q;
+    // Radii in canvas pixels, by the corners of this clip (H110). A map that flips an axis
+    // swaps them.
+    if (c.rounded) {
+      const scale = Math.min(Math.abs(c.m[0]), Math.abs(c.m[3]));
+      let [tl, tr, br, bl] = c.radii.map(v => v * scale);
+      if (c.m[0] < 0) [tl, tr, br, bl] = [tr, tl, bl, br];
+      if (c.m[3] < 0) [tl, tr, br, bl] = [bl, br, tr, tl];
+      rounds.push({ q, radii: [tl, tr, br, bl] });
+    }
   }
+  // A corner of the intersection keeps the radius of a rounded clip whose corner it is; where
+  // rounded clips share a corner, the largest radius.
+  const radii = [0, 0, 0, 0];
+  if (canvas) {
+    for (const { q, radii: rs } of rounds) {
+      const at = [[0, 1], [2, 1], [2, 3], [0, 3]];
+      at.forEach(([i, j], k) => {
+        if (q[i] === canvas[i] && q[j] === canvas[j]) radii[k] = Math.max(radii[k], rs[k]);
+      });
+    }
+  }
+  const roundedCut = radii.some(v => v > 0);
   const limit = v => Math.max(-1e7, Math.min(1e7, v));
   const cut = canvas && [limit(canvas[0]), limit(canvas[1]), Math.max(0, limit(canvas[2]) - limit(canvas[0])),
     Math.max(0, limit(canvas[3]) - limit(canvas[1]))];
@@ -551,8 +573,18 @@ const clipList = (r, clips) => {
       const [cx, cy] = apply(item.m, px_, py_);
       xs.push(cx); ys.push(cy);
     }
-    return Math.min(...xs) >= canvas[0] && Math.min(...ys) >= canvas[1] && Math.max(...xs) <= canvas[2]
-      && Math.max(...ys) <= canvas[3];
+    const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    if (x0 < canvas[0] || y0 < canvas[1] || x1 > canvas[2] || y1 > canvas[3]) return false;
+    // Nor may it reach into a rounded corner's square.
+    const corners = [[canvas[0], canvas[1], 1, 1], [canvas[2], canvas[1], -1, 1], [canvas[2], canvas[3], -1, -1],
+      [canvas[0], canvas[3], 1, -1]];
+    return corners.every(([cx, cy, sx, sy], k) => {
+      const r = radii[k];
+      if (!(r > 0)) return true;
+      const inX = sx > 0 ? x0 < cx + r : x1 > cx - r;
+      const inY = sy > 0 ? y0 < cy + r : y1 > cy - r;
+      return !(inX && inY);
+    });
   };
   const clip = list => {
     const out = [];
@@ -567,7 +599,7 @@ const clipList = (r, clips) => {
       }
       // Text, images, bordered or rounded boxes and items under maps of their own, which the
       // capture can't cut, carry the clip.
-      out.push(cut && !inside(kept) ? { ...kept, clip: cut } : kept);
+      out.push(cut && !inside(kept) ? { ...kept, clip: cut, ...(roundedCut ? { clipRadii: radii } : {}) } : kept);
     }
     return out;
   };
@@ -1149,8 +1181,14 @@ const extract = () => {
         const clipX = cs.overflowX !== 'visible', clipY = cs.overflowY !== 'visible';
         const rect = [clipX ? x + left : -Infinity, clipY ? y + top : -Infinity,
           clipX ? x + w - right : Infinity, clipY ? y + h - bottom : Infinity];
-        const rounded = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].some(c => px(cs[`border${c}Radius`]) > 0);
-        record.childClips = [...clips, { rect, m, depth: record.depth, rounded }];
+        // The padding box's corners: each border radius less the borders beside it (H110).
+        const radii = [[left, top, 'TopLeft'], [right, top, 'TopRight'], [right, bottom, 'BottomRight'],
+          [left, bottom, 'BottomLeft']].map(([a, b, c]) => {
+          const [rx, ry = rx] = cs[`border${c}Radius`].split(' ').map(px);
+          return Math.max(0, Math.min(rx - a, ry - b));
+        });
+        const rounded = radii.some(v => v > 0);
+        record.childClips = [...clips, { rect, m, depth: record.depth, rounded, radii }];
       }
       if (el.localName === 'iframe') {
         record.frame = frames.length;
@@ -1537,7 +1575,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 6, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 7, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1556,7 +1594,7 @@ const encode = list => {
   };
   let glyphCount = 0, capacity = 24 + list.frames.length * 45;
   for (const it of list.items) {
-    capacity += 96;
+    capacity += 128;
     if (it.glyphs) { glyphCount += it.glyphs.length; capacity += it.glyphs.length * 5; }
   }
   const buffer = new ArrayBuffer(capacity + (capacity & 1)), view = new DataView(buffer);
@@ -1573,8 +1611,9 @@ const encode = list => {
     u8(it.kind);
     box(it);
     // An overflow clip in canvas pixels (H108).
-    u8(it.clip ? 1 : 0);
+    u8(it.clip ? (it.clipRadii ? 3 : 1) : 0);
     if (it.clip) for (const v of it.clip) f32(v);
+    if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);

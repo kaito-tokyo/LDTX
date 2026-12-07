@@ -39,6 +39,9 @@ final class WebWidgetCornerMasks {
     /// How far the filled box is inset in the mask, in the item's local target pixels: a
     /// background shrunk under an opaque border (H59).
     var shrink: Float = 0
+    /// For a clip with corners of different radii, each corner's radius in target pixels (top
+    /// left, top right, bottom right, bottom left), which replace `radius`; zero otherwise.
+    var corners = SIMD4<Float>.zero
   }
 
   /// The masks one item reads: its fill, its border ring, how far the fill is inset from the
@@ -52,11 +55,49 @@ final class WebWidgetCornerMasks {
 
   /// Mirrors WebWidgetItemMasks in the shaders: atlas texels (x, y, width, height) of the fill
   /// and ring masks, zero when absent, the fill's inset in `inset.x`, and 1 in `inset.y` for a
-  /// box drawn as a layer.
+  /// box drawn as a layer; and the atlas texels of a rounded clip's mask with the clip's box in
+  /// target pixels (left, top, right, bottom).
   struct Slots {
     var fill: SIMD4<Int32> = .zero
     var ring: SIMD4<Int32> = .zero
     var inset: SIMD4<Int32> = .zero
+    var clip: SIMD4<Int32> = .zero
+    var clipBox: SIMD4<Int32> = .zero
+  }
+
+  /// A rounded clip's mask: the clip's box in target pixels, rounded to whole pixels, filled with
+  /// its radii by Core Graphics as WebKit clips to it (H110). Nil for a clip without corners or
+  /// too large a mask, which the shaders cover by sampling.
+  struct Clip: Hashable {
+    var key: Key
+    var box: SIMD4<Int32>
+  }
+
+  static func clip(of item: LDTXWebWidgetItem, scale: Float) -> Clip? {
+    let radii = SIMD4(item.clipRadii.0, item.clipRadii.1, item.clipRadii.2, item.clipRadii.3)
+    guard item.hasClip != 0, radii.max() > 0, scale > 0 else { return nil }
+    let left = (item.clip.0 * scale).rounded()
+    let top = (item.clip.1 * scale).rounded()
+    let right = ((item.clip.0 + item.clip.2) * scale).rounded()
+    let bottom = ((item.clip.1 + item.clip.3) * scale).rounded()
+    guard abs(left) < 1e7, abs(top) < 1e7, abs(right) < 1e7, abs(bottom) < 1e7,
+      var key = key(
+        radius: SIMD2(repeating: radii.max() * scale), width: right - left,
+        height: bottom - top, scale: scale)
+    else { return nil }
+    if radii.min() != radii.max() {
+      // Radii that overlap shrink by one factor, as CSS shrinks them.
+      let width = right - left
+      let height = bottom - top
+      var factor: Float = 1
+      for (a, b, side) in [(radii.x, radii.y, width), (radii.w, radii.z, width),
+        (radii.x, radii.w, height), (radii.y, radii.z, height)] where a + b > 0 {
+        factor = min(factor, side / ((a + b) * scale))
+      }
+      key.radius = SIMD2(repeating: radii.max() * scale * factor)
+      key.corners = radii * scale * factor
+    }
+    return Clip(key: key, box: SIMD4(Int32(left), Int32(top), Int32(right), Int32(bottom)))
   }
 
   private let device: MTLDevice
@@ -204,18 +245,31 @@ final class WebWidgetCornerMasks {
 
   /// The atlas slots of each request's masks, all in `texture`; zero for a request that is nil or
   /// doesn't fit, whose item keeps the distance field.
-  func slots(for requests: [Request?]) -> [Slots] {
+  func slots(for requests: [Request?], clips: [Clip?] = []) -> [Slots] {
     var result: [Slots] = []
     for attempt in 0..<2 {
       let start = generation
-      result = requests.map { request in
+      result = requests.enumerated().map { index, request in
+        var slots = Slots()
+        if index < clips.count, let clip = clips[index],
+          let mask = slot(for: clip.key, replacing: attempt == 0)
+        {
+          slots.clip = mask
+          slots.clipBox = clip.box
+        }
         guard let request,
           let fill = slot(for: request.fill, replacing: attempt == 0)
-        else { return Slots() }
-        let inset = SIMD4(request.inset, request.layer ? 1 : 0, 0, 0)
-        guard let key = request.ring else { return Slots(fill: fill, inset: inset) }
-        guard let ring = slot(for: key, replacing: attempt == 0) else { return Slots() }
-        return Slots(fill: fill, ring: ring, inset: inset)
+        else { return slots }
+        slots.inset = SIMD4(request.inset, request.layer ? 1 : 0, 0, 0)
+        slots.fill = fill
+        guard let key = request.ring else { return slots }
+        guard let ring = slot(for: key, replacing: attempt == 0) else {
+          slots.fill = .zero
+          slots.inset = .zero
+          return slots
+        }
+        slots.ring = ring
+        return slots
       }
       // A mask that replaced the atlas leaves the earlier slots in the old one: place them again.
       if generation == start { break }
@@ -286,11 +340,52 @@ final class WebWidgetCornerMasks {
         context.addPath(
           CGPath(roundedRect: rect, cornerWidth: width, cornerHeight: height, transform: nil))
       }
+      // A rounded rectangle with a radius per corner, drawn with WebKit's Bézier corners.
+      func addCorners(_ rect: CGRect, _ radii: SIMD4<Float>) {
+        let k: CGFloat = 0.447715
+        let (tl, tr, br, bl) = (CGFloat(radii.x), CGFloat(radii.y), CGFloat(radii.z), CGFloat(radii.w))
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+        if tr > 0 {
+          path.addCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + tr),
+            control1: CGPoint(x: rect.maxX - tr * k, y: rect.minY),
+            control2: CGPoint(x: rect.maxX, y: rect.minY + tr * k))
+        }
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+        if br > 0 {
+          path.addCurve(
+            to: CGPoint(x: rect.maxX - br, y: rect.maxY),
+            control1: CGPoint(x: rect.maxX, y: rect.maxY - br * k),
+            control2: CGPoint(x: rect.maxX - br * k, y: rect.maxY))
+        }
+        path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+        if bl > 0 {
+          path.addCurve(
+            to: CGPoint(x: rect.minX, y: rect.maxY - bl),
+            control1: CGPoint(x: rect.minX + bl * k, y: rect.maxY),
+            control2: CGPoint(x: rect.minX, y: rect.maxY - bl * k))
+        }
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+        if tl > 0 {
+          path.addCurve(
+            to: CGPoint(x: rect.minX + tl, y: rect.minY),
+            control1: CGPoint(x: rect.minX, y: rect.minY + tl * k),
+            control2: CGPoint(x: rect.minX + tl * k, y: rect.minY))
+        }
+        path.closeSubpath()
+        context.addPath(path)
+      }
       let drawn = key.size == .zero ? SIMD2(Float(width), Float(height)) : key.size
       let shrink = CGFloat(key.shrink) / scale
       let rect = CGRect(x: 0, y: 0, width: CGFloat(drawn.x) / sx, height: CGFloat(drawn.y) / sy)
         .insetBy(dx: shrink, dy: shrink)
-      addRoundedRect(rect, radius: key.radius)
+      if key.corners != .zero {
+        addCorners(rect, key.corners / Float(sx))
+      } else {
+        addRoundedRect(rect, radius: key.radius)
+      }
       let inset = CGFloat(key.border) / scale
       if key.border > 0, rect.width > 2 * inset, rect.height > 2 * inset {
         addRoundedRect(rect.insetBy(dx: inset, dy: inset), radius: key.innerRadius)

@@ -1364,6 +1364,86 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1072: Web Widget clips to rounded corners within a level of Core Graphics")
+  func roundedClipsMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // WebKit clips an overflowing child to its parent's rounded padding box with Core Graphics,
+    // whose coverage the clip masks are filled with: one radius, and a radius per corner (H110).
+    let clips: [((Float, Float, Float, Float), (Float, Float, Float, Float))] = [
+      ((4, 4, 50, 30), (8, 8, 8, 8)), ((70, 4, 50, 30), (10, 3, 14, 0)),
+    ]
+    var items = [Self.box(0, 0, 128, 40, fill: Self.white)]
+    for (clip, radii) in clips {
+      var item = Self.box(clip.0 - 3, clip.1 - 2, clip.2 + 10, clip.3 + 8, fill: Self.blue, clip: clip)
+      item.clipRadii = radii
+      items.append(item)
+    }
+    let list = WebWidgetDisplayList(items: items, strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 128, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 256
+    let height = 80
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 128, height: 40))
+    for (clip, radii) in clips {
+      context.saveGState()
+      let rect = CGRect(
+        x: CGFloat(clip.0), y: CGFloat(clip.1), width: CGFloat(clip.2), height: CGFloat(clip.3))
+      if radii.0 == radii.1 && radii.1 == radii.2 && radii.2 == radii.3 {
+        context.addPath(
+          CGPath(
+            roundedRect: rect, cornerWidth: CGFloat(radii.0), cornerHeight: CGFloat(radii.0),
+            transform: nil))
+      } else {
+        // WebKit's Bézier corners.
+        let k: CGFloat = 0.447715
+        let (tl, tr, br, bl) = (
+          CGFloat(radii.0), CGFloat(radii.1), CGFloat(radii.2), CGFloat(radii.3)
+        )
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+        path.addCurve(
+          to: CGPoint(x: rect.maxX, y: rect.minY + tr),
+          control1: CGPoint(x: rect.maxX - tr * k, y: rect.minY),
+          control2: CGPoint(x: rect.maxX, y: rect.minY + tr * k))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+        path.addCurve(
+          to: CGPoint(x: rect.maxX - br, y: rect.maxY),
+          control1: CGPoint(x: rect.maxX, y: rect.maxY - br * k),
+          control2: CGPoint(x: rect.maxX - br * k, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+        path.addCurve(
+          to: CGPoint(x: rect.minX + tl, y: rect.minY),
+          control1: CGPoint(x: rect.minX, y: rect.minY + tl * k),
+          control2: CGPoint(x: rect.minX + tl * k, y: rect.minY))
+        path.closeSubpath()
+        context.addPath(path)
+      }
+      context.clip()
+      context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+      context.fill(rect.insetBy(dx: -4, dy: -4))
+      context.restoreGState()
+    }
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    // Clip coverage is composited as a layer's opacity, which rounds a level off Core
+    // Graphics' clipped fill on some edge pixels.
+    #expect(largest <= 1)
+  }
+
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
   func nestedGroupsFoldIntoTheirItems() {
     let items = [

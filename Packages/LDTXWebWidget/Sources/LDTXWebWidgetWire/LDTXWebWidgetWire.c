@@ -180,7 +180,7 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     it->h = f32(&r);
     it->opacity = f32(&r);
     uint8_t flags = u8(&r);
-    if (flags > 1)
+    if (flags > 3 || flags == 2)
       return -1;
     if (flags & 1) {
       for (int k = 0; k < 4; k++)
@@ -188,6 +188,13 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       if (!(it->clip[2] >= 0 && it->clip[3] >= 0))
         return -1;
       it->hasClip = 1;
+    }
+    if (flags & 2) {
+      for (int k = 0; k < 4; k++) {
+        it->clipRadii[k] = f32(&r);
+        if (!(it->clipRadii[k] >= 0))
+          return -1;
+      }
     }
     switch (it->kind) {
     case LDTXWebWidgetItemKindBox:
@@ -298,6 +305,10 @@ void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const L
       clip[1] = y0;
       clip[2] = fmaxf(0, x1 - x0);
       clip[3] = fmaxf(0, y1 - y0);
+      // A rounded clip's radii scale with the embedding.
+      float scale = sqrtf(fabsf(toParent[0] * toParent[3] - toParent[1] * toParent[2]));
+      for (int k = 0; k < 4; k++)
+        it->clipRadii[k] *= scale;
     }
     memcpy(it->clip, clip, sizeof clip);
     it->hasClip = 1;

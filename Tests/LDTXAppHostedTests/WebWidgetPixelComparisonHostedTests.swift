@@ -39,6 +39,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
+    // Edge pixels of rounded clips, whose Core Graphics coverage is composited as a layer's
+    // opacity instead of as a clipped fill's coverage (H110).
+    "clip-round-child": (1, 52), "clip-round-border": (1, 62), "clip-round-text": (1, 11),
     // Rotations, covered by about their exact area (H61, H62, H65, H66).
     // Three pixels where a translucent border's corner under a translation meets its edges (H59).
     "xf-round-border-translucent": (1, 3),
@@ -835,6 +838,32 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='overflow:hidden;width:40px;height:24px;background:rgb(255,220,0)'>"
           + "<div style='transform:translate(5.5px,3.25px);width:60px;height:34px;background:rgb(0,0,255)'></div></div>"
+      ),
+      // Rounded overflow clips (H110).
+      (
+        "clip-round-child",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:60px;height:34px;border-radius:12px;background:rgb(255,220,0)'>"
+          + "<div style='margin:-4px 0 0 -6px;width:80px;height:20px;background:rgb(0,0,255)'></div></div>"
+      ),
+      (
+        "clip-round-image",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:60px;height:34px;border-radius:10px 4px 16px 0'>"
+          + "<img src='\(image)' style='display:block;margin:-4px 0 0 -6px;width:80px;height:44px'></div>"
+      ),
+      (
+        "clip-round-border",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:54px;height:28px;border:3px solid rgb(0,0,0);border-radius:12px;"
+          + "background:rgb(255,220,0)'><div style='margin:-4px 0 0 -6px;width:80px;height:20px;"
+          + "background:rgb(220,20,60)'></div></div>"
+      ),
+      (
+        "clip-round-text",
+        "width:120px;height:40px;margin-top:8px",
+        "<div style='overflow:hidden;width:90px;height:22px;border-radius:11px;font:700 24px system-ui;"
+          + "line-height:22px;white-space:nowrap;color:rgb(0,0,0);background:rgb(255,220,0)'>Rounded text</div>"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))

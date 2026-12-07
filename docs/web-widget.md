@@ -96,7 +96,8 @@ timeout is followed by a whole one. `LDTXWebWidgetWire.h` defines the binary lay
 flat C structures they decode into; a delta is validated whole before it is applied. `callAsyncJavaScript`
 cannot return binary data, so the bytes travel as a string of UTF-16 code units, which measured
 fastest. Strings (colors, font families, image URLs and text lines) travel in a separate table.
-An item may carry an overflow clip in canvas pixels, which the fragment shaders apply; a partial
+An item may carry an overflow clip in canvas pixels, with the radii of its rounded corners, which
+the fragment shaders apply; a partial
 frame that would move a clipped item is captured whole instead, because a delta carries no
 clips. A group item says that the items after it, as many as it counts, are drawn into one
 transparent layer composited at the group's opacity; their opacity is relative to the group's.
@@ -337,8 +338,11 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Clips are axis-aligned bounding boxes. `overflow` clipping is applied by the capture: square
   boxes without a border are cut to it in their own coordinates, items wholly outside it are
   dropped, and other items it cuts, an element's own text by its own overflow included, carry it
-  in canvas pixels. Clips made under a rotation or skew, and the rounded corners of a clip, are
-  not applied to items they cut. Under `text-overflow: ellipsis` the capture cuts a block's overflowing line, in its
+  in canvas pixels. A rounded clip carries its padding box's corner radii, also cut into by
+  items inside its box that reach a corner. The shaders read its coverage from a mask that Core
+  Graphics fills with WebKit's path, within a level of WebKit, where several rounded clips meet
+  only at the corners they share. Clips made under a rotation or skew are not applied to items
+  they cut. Under `text-overflow: ellipsis` the capture cuts a block's overflowing line, in its
   own text and its inline descendants', at the clusters that end before the ellipsis, sends the
   ellipsis in the block's font and color, and drops the text after it. Under `-webkit-line-clamp`
   the last line kept ends with the ellipsis, cut to make room if needed. Other lines are not

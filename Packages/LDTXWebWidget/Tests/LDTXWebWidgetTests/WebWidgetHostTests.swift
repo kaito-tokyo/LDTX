@@ -825,6 +825,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes(list, fill: "rgb(0, 160, 0)").first?.hasClip == 0)
   }
 
+  @Test func roundedClipsCarryTheirPaddingBoxRadii() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:relative;margin:8px;overflow:hidden;width:60px;height:40px;
+      border:2px solid rgb(0,0,0);border-radius:12px 0 6px 1px">
+      <div style="margin:-4px 0 0 -6px;width:80px;height:60px;background:rgb(0,0,255)"></div>
+      <div style="position:absolute;left:20px;top:10px;width:10px;height:10px;background:rgb(0,160,0)"></div>
+      <div style="position:absolute;left:1px;top:1px;width:10px;height:10px;background:rgb(255,0,0)"></div>
+      </div></body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let blue = try #require(boxes(list, fill: "rgb(0, 0, 255)").first)
+    // The padding box's radii: each border radius less the 2px borders beside it, none below 0.
+    #expect(blue.hasClip == 1 && [blue.clip.0, blue.clip.1, blue.clip.2, blue.clip.3] == [10, 10, 60, 40])
+    #expect(
+      [blue.clipRadii.0, blue.clipRadii.1, blue.clipRadii.2, blue.clipRadii.3] == [10, 0, 4, 0])
+    // A box inside the clip and clear of its corners carries none; one in a corner does.
+    #expect(boxes(list, fill: "rgb(0, 160, 0)").first?.hasClip == 0)
+    #expect(boxes(list, fill: "rgb(255, 0, 0)").first?.hasClip == 1)
+  }
+
   @Test func translucentLayersOfSeveralItemsAreSentAsGroups() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
