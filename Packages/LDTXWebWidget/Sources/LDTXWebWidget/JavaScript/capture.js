@@ -1413,7 +1413,7 @@ const extract = () => {
         wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable, style, mapping, shadows, decorations, ascent;
+      let typesettable, style, mapping, shadows, decorations, ascent, descent;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
         if (style === undefined) {
@@ -1427,7 +1427,9 @@ const extract = () => {
             // The canvas rounds font metrics to whole pixels, so the ascent is read at 1000 times
             // the size, where that rounding is below a LayoutUnit at the real one.
             ascentContext.font = `${cs.fontStyle} ${cs.fontWeight} ${px(cs.fontSize) * 1000}px ${cs.fontFamily}`;
-            ascent = ascentContext.measureText('H').fontBoundingBoxAscent / 1000;
+            const metrics = ascentContext.measureText('H');
+            ascent = metrics.fontBoundingBoxAscent / 1000;
+            descent = metrics.fontBoundingBoxDescent / 1000;
             const skip = cs.textDecorationSkipInk !== 'none';
             decorations = decorationLines(el, ascent).map(d => ({ ...d, skip: skip && d.line !== 'line-through' }));
           }
@@ -1473,7 +1475,11 @@ const extract = () => {
           // pixels, x to the nearest and y down the page, which alone places a line-through (H100,
           // H103).
           const r = devicePixelRatio;
-          let ox = line.x, oy = line.y + d.top;
+          // WebKit lays a text box out in floats, half its leading above it, where a client rect
+          // rounds its edges to LayoutUnits; a line-through, placed from the unrounded top, takes
+          // it from the box's center less half the font's height (H116).
+          const boxTop = d.line === 'line-through' ? line.y + line.h / 2 - (ascent + descent) / 2 : line.y;
+          let ox = line.x, oy = boxTop + d.top;
           if (d.line !== 'line-through') [ox, oy] = [Math.round(ox * r) / r, Math.round(oy * r) / r];
           // Under a scale the lines are rounded in their own coordinates, which measured closer.
           const scaled = axisAligned(m) && (m[0] !== 1 || m[3] !== 1);

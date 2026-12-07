@@ -378,10 +378,12 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   the last line kept ends with the ellipsis, cut to make room if needed. Other lines are not
   cut.
 - Solid, double, dotted and dashed underlines, overlines and line-throughs are sent as boxes
-  with each line, at WebKit's positions with automatic or pixel offsets and thicknesses. Under a
-  scale or rotation they are snapped in their own coordinates, where WebKit snaps them in device
-  pixels, and differ at their edges. Lines whose characters may reach an underline or overline,
-  where WebKit skips ink, get none, as do wavy decorations.
+  with each line, at WebKit's positions with automatic or pixel offsets and thicknesses. A
+  line-through is placed from the text box's unrounded top, which WebKit lays out in floats and a
+  client rect rounds to a LayoutUnit. Under a scale or rotation they are snapped in their own
+  coordinates, where WebKit snaps them in device pixels, and differ at their edges. Lines whose
+  characters may reach an underline or overline, where WebKit skips ink, get none, as do wavy
+  decorations.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)

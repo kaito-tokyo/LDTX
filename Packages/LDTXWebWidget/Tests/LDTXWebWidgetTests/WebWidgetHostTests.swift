@@ -788,6 +788,25 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     }
   }
 
+  @Test func lineThroughsStartAtTheUnroundedBoxTop() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:8px;height:56px;font:400 18px system-ui;\
+      text-decoration:line-through rgb(200,0,0);transform:rotate(3deg)">Rotated 123</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let line = try #require(boxes(list, fill: "rgb(200, 0, 0)").first)
+    // The text box's top is -0.0996, half the leading of a 21px line over the font's 21.2; its
+    // client rect rounds it to -0.0938, which would put the line's origin past device row 18.
+    let m = line.m
+    let y = 2 * (m.1 * line.x + m.3 * line.y + m.5)
+    #expect(abs(y - 18) < 1e-3)
+  }
+
   @Test func translatedDecorationsAreSentWhereTheyLand() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(

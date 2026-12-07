@@ -76,8 +76,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
     "shadow-hole": (1, 208), "shadow-translate": (1, 200), "shadow-multiple": (3, 929),
     // Decorations under a scale or rotation, which the renderer snaps in their own coordinates
-    // where WebKit snaps them in device pixels (H103).
-    "xf-decorations-scale": (136, 818), "xf-decorations-rotate": (253, 1191),
+    // where WebKit snaps them in device pixels (H103); a rotated one differs at its edges and ends
+    // once its line-through starts from the text box's unrounded top (H116).
+    "xf-decorations-scale": (136, 818), "xf-decorations-rotate": (36, 754),
   ]
 
   struct Row {
