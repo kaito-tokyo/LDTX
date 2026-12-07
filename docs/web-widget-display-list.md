@@ -4667,6 +4667,35 @@ Every other row was unchanged.
 **Concern for the next iteration.** A translucent rounded border with no background under it,
 along its outer edge.
 
+### H91: translucent rounded borders in a layer without a background
+
+**Hypothesis.** H90's rounded row, a translucent border with its background clipped to the
+content box, is lighter in WebKit along the border's outer edge. H53 paints a translucent
+rounded border with its background in a layer composited through the box's path, but a border
+with no background under it is filled on its own. Painting it in the layer too would match.
+
+**Measurement.** With the layer used for every translucent rounded border, regardless of the
+fill. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| rounded border, background clipped to the content box | 19, 128 | 0, 0 |
+| rounded translucent border alone | 0, 0 | 32, 148 |
+
+**Formal check.** The two rows send the same border item, a transparent box with a translucent
+rounded border; the first also has a separate box for its clipped background. WebKit paints the
+first in a layer and the second without one, so it decides by whether the element has a
+background, which the border item doesn't say. Telling them apart needs a flag on the item, a
+change of the display list.
+
+**Change.** None.
+
+**Result.** Refuted. The clipped row keeps its baseline.
+
+**Concern for the next iteration.** The CSS that needs display list changes: overflow clips,
+group opacity, per-side colors and per-corner radii, blurred shadows, gradients, and this
+layer flag.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
