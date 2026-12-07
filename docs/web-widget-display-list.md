@@ -1976,6 +1976,35 @@ WebKit (460 pixels on "fluffy fi ffl" at 16px). WebKit draws the ligature. LDTX 
 cluster alone at an origin found by string index, and an index inside a ligature has none, so
 the "i" or "l" falls on the "f". The fault is in typeset text, independent of spacing.
 
+### H30: a typeset line draws a ligature with the clusters it joins
+
+**Hypothesis.** H29 left a concern: in typeset text without spacing, Helvetica's "fi" and "fl"
+differ from WebKit. Each cluster is drawn on its own at an origin that CoreText's layout of the
+whole line gives by string index. An index inside a ligature has no glyph, so the cluster falls
+back to the previous origin, and the "i" or "l" is drawn on the "f" instead of the ligature.
+Drawing such a cluster together with the cluster before it lets CoreText form the same
+ligature, at the first cluster's origin.
+
+**Formal check.**
+
+- **When a cluster has no glyph.** In a left-to-right typeset line, a cluster has no glyph
+  origin of its own only when a glyph before it covers its indices, that is, a ligature.
+- **What the joined clusters draw.** CoreText lays out the joined string alone with the line's
+  attributes. It forms the ligature the whole line formed, since the shaping is the same within
+  the word.
+- **Lines left alone.** Lines with WebKit's reported positions, and spaced lines, which allow
+  only essential ligatures (H29), keep drawing one cluster at a time.
+
+**Measurement.** "fluffy fi ffl office waffle" was compared at 16px Helvetica, 22px Times and
+18px system-ui. Before the change, Helvetica differed from WebKit in 788 pixels and Times in
+1506, with 255 the largest difference. After it, all three rows match WebKit exactly.
+
+**Change.** `clusterLayout` returns the offsets of `clusterOffsets` and, for a typeset line,
+which clusters a ligature joins to the one before. `layout` draws each run of joined clusters
+as one string at the first cluster's offset. Three ligature rows join the pixel comparison.
+
+**Result.** Confirmed. Typeset text draws ligatures as WebKit does.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
