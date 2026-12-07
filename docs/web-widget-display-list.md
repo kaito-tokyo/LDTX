@@ -3810,6 +3810,36 @@ an image's coverage against its clip, not from the edges' geometry.
 **Concern for the next iteration.** Square borders with different colors per side, and group
 opacity in the Effects table.
 
+### H69: rotated polygon vertices rounded to 1/256 pixel
+
+**Hypothesis.** Core Graphics rounds an axis-aligned rectangle's edges to 1/256 of a pixel
+(H57). If it rounds a rotated polygon's vertices the same way, the rotated rows' remaining 1-
+and 2-level differences would close.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | exact vertices | vertices rounded to 1/256 |
+|---|---|---|
+| rotated box | 2, 188 | 2, 184 |
+| rotated border, translucent | 3, 321 | 3, 331 |
+| rotated rounded border, translucent | 4, 352 | 4, 356 |
+
+The other rotated rows were unchanged.
+
+**Formal check.** Before the change, the rotated box's differing pixels were as often 1 level
+brighter as darker in red and blue: 69 against 58 in blue, 8 against 13 in both. The rotated
+border row was as balanced. Differences with no bias in sign are rounding noise, not a
+geometric offset that rounding the vertices could remove, and the measurement moved rows both
+ways by a few pixels.
+
+**Change.** None.
+
+**Result.** Refuted. The rotated rows' remaining differences are unbiased rounding noise.
+
+**Concern for the next iteration.** What remains in the yardstick beyond noise is group opacity,
+deferred to the Effects table, and per-side border colors, which the capture doesn't send; both
+change the display list.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
