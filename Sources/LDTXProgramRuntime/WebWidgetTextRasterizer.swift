@@ -250,8 +250,12 @@ final class WebWidgetTextRasterizer {
       offsets: item.typeset != 0
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
-      aligned: Self.isPixelAligned(
-        item: item, scale: pow(2, Float(exponent)), targetScale: targetScale))
+      // A line under opacity is composited whole, as WebKit composites its layer, so it is
+      // drawn from a texture rather than glyph by glyph from the atlas (H54).
+      aligned: item.opacity >= 1
+        && Self.isPixelAligned(
+          item: item, scale: pow(2, Float(exponent)), targetScale: targetScale)
+    )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
     var line: Line

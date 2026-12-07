@@ -259,26 +259,35 @@ fragment float4 webWidgetBoxFragment(
     }
     WebWidgetItemColors color = colors[input.item];
     float coverage = webWidgetCoverage(item, input.canvas);
-    // Such a box's background and border are composited as Core Graphics fills each, in 8-bit
-    // steps (H51).
-    if (masked && coverage == 1 && mask.inset.y != 0) {
-        // A translucent border: the background, unclipped, and the border ring are painted into a
-        // layer, which is composited through the box's path, as WebKit paints it (H53).
-        float4 layer = webWidgetCompositeFill(float4(0), color.fill, outerCoverage > 0 ? 255 : 0);
-        layer = webWidgetCompositeFill(layer, color.border, rint(ring * 255));
-        float4 d = webWidgetCompositeLayer(rint(destination * 255), layer, rint(outerCoverage * 255));
-        return d / 255;
+    if (coverage <= 0) {
+        return destination;
     }
-    if (masked && coverage == 1) {
+    // A box drawn from masks, or under opacity, is composited in Core Graphics' 8-bit steps
+    // (H51). Under opacity, WebKit paints it into a transparent layer and composites the layer at
+    // the opacity (H54).
+    if (masked || coverage < 1) {
         float4 d = rint(destination * 255);
-        d = webWidgetCompositeFill(d, color.fill, rint(outerCoverage * 255));
-        d = webWidgetCompositeFill(d, color.border, rint(ring * 255));
-        return d / 255;
+        float4 target = coverage < 1 ? float4(0) : d;
+        if (masked && mask.inset.y != 0) {
+            // A translucent border: the background, unclipped, and the border ring are painted
+            // into a layer, which is composited through the box's path, as WebKit paints it (H53).
+            float4 layer = webWidgetCompositeFill(float4(0), color.fill, outerCoverage > 0 ? 255 : 0);
+            layer = webWidgetCompositeFill(layer, color.border, rint(ring * 255));
+            target = webWidgetCompositeLayer(target, layer, rint(outerCoverage * 255));
+        } else {
+            // The background extends under the border, which is painted over it.
+            target = webWidgetCompositeFill(target, color.fill, rint(outerCoverage * 255));
+            target = webWidgetCompositeFill(target, color.border, rint(ring * 255));
+        }
+        if (coverage < 1) {
+            // Core Graphics rounds an 8-bit alpha half away from zero.
+            target = webWidgetCompositeLayer(d, target, floor(coverage * 255 + 0.5));
+        }
+        return target / 255;
     }
     // The background extends under the border, which is painted over it.
     float4 result = color.fill * outerCoverage;
     result = color.border * ring + result * (1 - color.border.a * ring);
-    result *= coverage;
     // Blending is the shader's: source over.
     return result + destination * (1 - result.a);
 }
@@ -335,21 +344,29 @@ fragment float4 webWidgetTextFragment(
 ) {
     constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
     float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
-    float scale = 255 * webWidgetCoverage(items[input.item], input.canvas);
+    float opacity = webWidgetCoverage(items[input.item], input.canvas);
+    if (opacity <= 0) {
+        return destination;
+    }
     float4 color = colors[input.item].fill;
     // Core Graphics rounds 8-bit color halves away from zero (0.7 is 179, not 178).
     float alpha = floor(color.a * 255 + 0.5);
     float4 source = float4(color.a > 0 ? floor(saturate(color.rgb / color.a) * 255 + 0.5) : float3(0), 255);
     float4 d = rint(destination * 255);
+    // Under opacity, WebKit draws text into a transparent layer composited at the opacity (H54).
+    float4 target = opacity < 1 ? float4(0) : d;
     // At most WebWidgetTextRasterizer.Layers.maximumSlices.
     uint slices = min(coverage.get_array_size(), 8u);
     for (uint slice = 0; slice < slices; slice++) {
-        float a = coverage.sample(linearClamp, uv, slice).r * scale;
+        float a = coverage.sample(linearClamp, uv, slice).r * 255;
         // A texel sampled at its center comes back within rounding of a whole step.
         a = abs(a - rint(a)) < 0.01 ? rint(a) : a;
-        d = webWidgetCompositeText(d, source, alpha, a);
+        target = webWidgetCompositeText(target, source, alpha, a);
     }
-    return d / 255;
+    if (opacity < 1) {
+        target = webWidgetCompositeLayer(d, target, floor(opacity * 255 + 0.5));
+    }
+    return target / 255;
 }
 
 // A glyph raster of a line drawn from the atlas, in an item's untransformed CSS pixels.

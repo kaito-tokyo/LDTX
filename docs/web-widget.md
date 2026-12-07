@@ -271,7 +271,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 
 ## Limitations
 
-- Group opacity is approximated by multiplying opacity into each item.
+- Group opacity is approximated item by item: each box and text line under opacity is painted
+  into a transparent layer of its own and composited at the opacity, as WebKit composites one
+  element's layer, but overlapping items under one ancestor's opacity are not grouped.
 - Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.

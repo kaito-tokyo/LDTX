@@ -37,6 +37,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
+    // A few edge pixels of the pill, which move by a level in WebKit's own drawing whenever the
+    // page's height changes, as its tiles do; it matched exactly on a shorter page (H54).
+    "round-pill": (1, 3),
   ]
 
   struct Row {
@@ -207,9 +210,32 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           + "border-radius:999px;border:1.5px solid rgba(0,128,0,0.7);"
           + "background:rgba(255,220,0,0.5)"
       ),
+      // Under opacity, which WebKit paints into a transparent layer (H54).
+      (
+        "opacity-box", "width:60px;height:40px;margin-top:8px;background:rgb(20,40,120);opacity:0.5"
+      ),
+      (
+        "opacity-box-frac",
+        "width:60.5px;height:40.25px;margin:7.75px 0 0 0.25px;background:rgb(220,20,60);"
+          + "opacity:0.7"
+      ),
+      (
+        "opacity-round",
+        "width:60px;height:40px;margin-top:8px;border-radius:8px;background:rgb(20,40,120);"
+          + "opacity:0.5"
+      ),
+      (
+        "opacity-round-border",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:8px;"
+          + "border:3px solid rgb(0,0,0);background:rgb(0,0,255);opacity:0.6"
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
     }
+    rows.append(
+      Row(
+        name: "opacity-text", style: "font: 700 24px system-ui;color:rgb(255,220,0);opacity:0.7",
+        background: (100, 100, 100), text: "Illuminate 123 文字"))
     rows.append(
       Row(
         name: "round-img", style: "",
