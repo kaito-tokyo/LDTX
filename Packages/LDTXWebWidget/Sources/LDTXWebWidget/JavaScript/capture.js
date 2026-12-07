@@ -1161,20 +1161,38 @@ const extract = () => {
         if (cs.textOverflow === 'ellipsis' && cs.overflowX !== 'visible' && cs.direction !== 'rtl') {
           lines = ellipsized(lines, cs, x + w - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight)));
         }
-        const drawn = aligned ? decorations.filter(d => !d.skip
-          || !(d.line === 'underline' ? descending : ascending).test(n.data)) : [];
+        const drawn = decorations.filter(d => !d.skip
+          || !(d.line === 'underline' ? descending : ascending).test(n.data));
         const boxes = (line, d) => {
-          // WebKit rounds an underline's or overline's origin to a device pixel, and the graphics
-          // context then rounds every line's down the page, which alone places a line-through.
-          const snap = d.line === 'line-through' ? Math.ceil : Math.round;
-          const top = snap((line.y + d.top) * devicePixelRatio) / devicePixelRatio;
-          const height = Math.ceil(d.thickness * devicePixelRatio) / devicePixelRatio;
-          const item = (y, x = line.x, w = line.w) => ({ ...base, kind: 0, x, y, w, h: height, fill: d.color,
-            radius: 0, borderWidth: 0, border: d.color });
+          // WebKit rounds an underline's or overline's origin to a device pixel in the element's
+          // coordinates, and the graphics context then rounds every line's origin in device
+          // pixels, x to the nearest and y down the page, which alone places a line-through (H100,
+          // H103).
+          const r = devicePixelRatio;
+          let ox = line.x, oy = line.y + d.top;
+          if (d.line !== 'line-through') [ox, oy] = [Math.round(ox * r) / r, Math.round(oy * r) / r];
+          // Under a scale the lines are rounded in their own coordinates, which measured closer.
+          const scaled = axisAligned(m) && (m[0] !== 1 || m[3] !== 1);
+          const [dx, dy] = apply(scaled ? identity : m, ox, oy);
+          const X = Math.round(dx * r) / r, Y = (!scaled && m[3] < 0 ? Math.floor : Math.ceil)(dy * r) / r;
+          const n = scaled ? identity : m, det = n[0] * n[3] - n[1] * n[2];
+          const left = (n[3] * (X - n[4]) - n[2] * (Y - n[5])) / det;
+          const top = (-n[1] * (X - n[4]) + n[0] * (Y - n[5])) / det;
+          const height = Math.ceil(d.thickness * r) / r;
+          const end = left + line.w;
+          // The renderer snaps a box's own coordinates before its map, as WebKit snaps backgrounds,
+          // so under a translation alone the line is sent where it lands, untransformed, and keeps
+          // its own coordinates for a partial frame that moves it with its element (H103).
+          const moved = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && (m[4] || m[5]);
+          const item = (y, x = left, w = line.w) => {
+            const box = { ...base, kind: 0, x, y, w, h: height, fill: d.color, radius: 0, borderWidth: 0,
+              border: d.color };
+            return moved ? { ...box, m: identity, x: x + m[4], y: y + m[5], local: { x, y } } : box;
+          };
           if (d.style === 'double') return [item(top), item(top + 2 * height)];
           if (d.style === 'solid') return [item(top)];
-          const dash = d.style === 'dotted' ? height : 2 * height, end = line.x + line.w, parts = [];
-          for (let x = line.x; x < end; x += 2 * dash) parts.push(item(top, x, Math.min(dash, end - x)));
+          const dash = d.style === 'dotted' ? height : 2 * height, parts = [];
+          for (let x = left; x < end; x += 2 * dash) parts.push(item(top, x, Math.min(dash, end - x)));
           return parts;
         };
         for (const line of lines) {
@@ -1298,6 +1316,8 @@ const partialFrame = targets => {
     const update = i => {
       items[i].m = r.m;
       items[i].opacity = r.opacity;
+      // A line sent where it lands moves with its element from its own coordinates (H103).
+      if (items[i].local) Object.assign(items[i], items[i].local);
       changedItems.push(i);
     };
     r.indices.forEach(update);

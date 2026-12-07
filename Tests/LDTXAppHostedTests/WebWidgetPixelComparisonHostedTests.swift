@@ -76,6 +76,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-corners": (255, 245),
     // One glyph of text inside a span, which differs with or without its underline (H98).
     "css-underline-span": (204, 197),
+    // Decorations under a scale or rotation, which the renderer snaps in their own coordinates
+    // where WebKit snaps them in device pixels (H103).
+    "xf-decorations-scale": (136, 818), "xf-decorations-rotate": (253, 2070),
   ]
 
   struct Row {
@@ -760,6 +763,21 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "css-decorations-dashed",
         "font:400 24px system-ui;color:rgb(0,0,0);text-decoration:underline line-through dashed rgb(200,0,0) 3px",
         "Dashed 24"
+      ),
+      (
+        "xf-decorations-translate",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline line-through rgb(200,0,0);transform:translate(10.25px,0.3px)",
+        "Moved 123"
+      ),
+      (
+        "xf-decorations-scale",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline line-through rgb(200,0,0);transform:scale(1.13,0.87)",
+        "Scaled 123"
+      ),
+      (
+        "xf-decorations-rotate",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline line-through rgb(200,0,0);transform:rotate(3deg)",
+        "Rotated 123"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))

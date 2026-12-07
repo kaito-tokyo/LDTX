@@ -781,6 +781,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     }
   }
 
+  @Test func translatedDecorationsAreSentWhereTheyLand() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 18px system-ui;color:rgb(0,0,0)">
+      <div style="text-decoration:underline rgb(200,0,0);transform:translate(10.25px,0.3px)">Moved 123</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let line = try #require(boxes(list, fill: "rgb(200, 0, 0)").first)
+    let text = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    // The text keeps its element's translation; the underline is sent untransformed on whole
+    // device pixels, where WebKit's graphics context snaps it.
+    #expect(text.m.4 == 10.25 && text.m.5 == 0.3)
+    #expect(line.m.4 == 0 && line.m.5 == 0)
+    #expect(line.x == text.x + 10.5 && (line.y * 2).rounded() == line.y * 2)
+  }
+
   @Test func overflowingLinesAreCutWithAnEllipsis() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 100))
     host.loadHTMLString(
