@@ -373,6 +373,51 @@ const clippedBackground = cs => {
   return square || insets.every(i => i === insets[0]) ? insets : null;
 };
 
+// Whether an element's borders are all dashed, of one width and one opaque color, with square
+// corners (H92).
+const dashedBorder = cs => {
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  return sides.every(s => cs[`border${s}Style`] === 'dashed' && cs[`border${s}Width`] === cs.borderTopWidth
+    && cs[`border${s}Color`] === cs.borderTopColor) && px(cs.borderTopWidth) > 0 && /^rgb\(/.test(cs.borderTopColor)
+    && ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
+};
+
+// The rectangles of a dashed border of width t around (x, y, w, h), as WebKit draws each side as a
+// line: a square of min(2t, max(t, length / 3)) at each end, then dashes and gaps of
+// min(3t, max(t, rest / 3)) over the rest, with the pattern's phase balancing it between the
+// ends (H92).
+const dashedSides = (x, y, w, h, t) => {
+  const rects = [];
+  const side = (length, at) => {
+    const corner = Math.min(2 * t, Math.max(t, length / 3));
+    const rest = length - 2 * corner;
+    if (rest <= 0) {
+      at(0, length);
+      return;
+    }
+    at(0, corner);
+    at(length - corner, corner);
+    const pattern = Math.min(3 * t, Math.max(t, rest / 3));
+    const segments = Math.floor(rest / pattern), remainder = rest - segments * pattern;
+    let offset = pattern;
+    if (segments % 2 && remainder) offset -= remainder / 2;
+    else if (!(segments % 2)) offset += remainder ? offset - (pattern + remainder) / 2 : pattern / 2;
+    let phase = offset % (2 * pattern);
+    for (let s = 0; s < rest;) {
+      const on = phase < pattern;
+      const run = Math.min((on ? pattern : 2 * pattern) - phase, rest - s);
+      if (on && run > 0) at(corner + s, run);
+      s += run;
+      phase = (phase + run) % (2 * pattern);
+    }
+  };
+  side(w, (s, l) => rects.push([x + s, y, l, t]));
+  side(w, (s, l) => rects.push([x + s, y + h - t, l, t]));
+  side(h, (s, l) => rects.push([x, y + s, t, l]));
+  side(h, (s, l) => rects.push([x + w - t, y + s, t, l]));
+  return rects;
+};
+
 // The widths of an element's borders (top, right, bottom, left) when they differ but are all
 // solid, of one opaque color, with square corners, so that each side can be sent as a filled
 // box; null otherwise, including for uniform borders, which a box item draws itself (H77).
@@ -810,7 +855,16 @@ const extract = () => {
           }
         }
         const sides = sideBorders(cs);
-        if (sides) {
+        if (dashedBorder(cs)) {
+          // A square dashed border as WebKit draws it: the background, then each side's corner
+          // squares and dashes as rectangles (H92).
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
+            border: cs.borderTopColor });
+          for (const [sx, sy, sw, sh] of dashedSides(x, y, w, h, px(cs.borderTopWidth))) {
+            record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
+              radius: 0, borderWidth: 0, border: cs.borderTopColor });
+          }
+        } else if (sides) {
           // Square-cornered borders of one opaque color but different widths: the background,
           // then each side as its own rectangle, as WebKit paints them (H63, H77).
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,

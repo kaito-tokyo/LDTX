@@ -570,6 +570,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes.map { list.string($0.fill) } == ["rgb(255, 220, 0)", "rgba(0, 0, 0, 0)"])
   }
 
+  @Test func dashedBordersAreSentAsRectangles() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:90px;height:24px;background:rgb(255,220,0);
+        border:3px dashed rgb(0,0,255)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let blue = list.items.filter { list.string($0.fill) == "rgb(0, 0, 255)" }
+    // The left side, 30px long: 6px squares at its ends and one 6px dash between 6px gaps.
+    let left = blue.filter { $0.x == 10 && $0.w == 3 }.map { [$0.y, $0.h] }
+    #expect(left == [[20, 6], [44, 6], [32, 6]])
+    // The top side, 96px long: 6px squares, then 9px dashes from a phase of 7.5px.
+    let top = blue.filter { $0.y == 20 && $0.h == 3 }.map { [$0.x, $0.w] }
+    #expect(top.prefix(4) == [[10, 6], [100, 6], [16, 1.5], [26.5, 9]])
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

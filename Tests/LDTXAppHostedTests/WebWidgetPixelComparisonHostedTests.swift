@@ -648,6 +648,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           + "border:4px solid rgba(0,0,255,0.3);border-radius:10px;background-clip:content-box",
         ""
       ),
+      (
+        "css-dashed",
+        "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:2px dashed rgb(0,0,255)",
+        ""
+      ),
+      (
+        "css-dashed-wide",
+        "width:90px;height:24px;margin-top:13px;background:rgb(255,220,0);border:3px dashed rgb(0,0,255)",
+        ""
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
