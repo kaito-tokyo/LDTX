@@ -3740,6 +3740,49 @@ translucent border with a 9-pixel radius on a blue box under `rotate(10deg)`.
 **Concern for the next iteration.** Square borders with different colors per side, the image
 edge rule, and rotated images.
 
+### H67: rotated images by edge ramps and clip areas
+
+**Hypothesis.** An image under a rotation covers its pixels by the exact area of its box, as a
+rotated box does (H61), times the area of its rounded clip.
+
+**Measurement.** Two yardstick rows were added at the end of the list: the 60 × 30 image, square
+and with a 9-pixel radius, under `rotate(10deg)`.
+
+| change | square | rounded |
+|---|---|---|
+| distance field, before | 54, 169 | 56, 394 |
+| box area, clip area | 23, 392 | 15, 304 |
+| edge ramps multiplied, clip area | 1, 83 | 4, 228 |
+
+**Formal check.**
+
+- **Area refuted.** With the box's area, straight edge pixels differed by up to 14 levels where
+  the distance field had differed by 1. Core Graphics doesn't cover a drawn image's edges by
+  area but by a linear ramp a target pixel wide, as the distance field does. Only the corner
+  pixel was far off, 54 levels, where the distance field takes the nearer edge.
+- **Corners.** Ramping each axis on its own, `saturate(0.5 + inside / fwidth)`, and multiplying
+  the two covers a corner pixel by both edges.
+- **Clip.** The rounded clip is a filled path, covered by its flattened area (H62) near its edge,
+  and multiplied with the ramps in 8-bit steps as under a translation (H60).
+- **Rows.** The new rows changed the last page's height, which moved the rotated border row to
+  331 differing pixels with no change to its drawing.
+
+**Change.**
+
+- An image under a rotation or skew covers its pixels by the product of its two edge ramps,
+  times its rounded clip's flattened area, and is composited as a layer in 8-bit steps.
+- The yardstick gains the two rows, at baselines of 1 level at 83 pixels and 4 at 228, and the
+  rotated border row's baseline tightens to 331 pixels.
+- A module test draws both with Core Graphics and expects them within four levels: one channel
+  value reaches four. It fails with the distance field.
+
+**Result.** Partly confirmed. Rotated images are within four levels of WebKit, down from 56,
+by ramps rather than by area.
+
+**Concern for the next iteration.** Whether images under a translation or scale also ramp their
+edges, which would explain H60's unmodeled edge rule, square borders with different colors per
+side, and group opacity.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
