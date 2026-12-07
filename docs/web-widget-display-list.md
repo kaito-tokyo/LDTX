@@ -4696,6 +4696,47 @@ change of the display list.
 group opacity, per-side colors and per-corner radii, blurred shadows, gradients, and this
 layer flag.
 
+### H92: dashed borders as rectangles
+
+**Hypothesis.** WebKit draws each side of a dashed border as a line with solid squares at its
+ends and a dash pattern balanced between them. If that geometry follows a closed rule, the
+capture can send a square dashed border as the background and opaque rectangles, with no new
+data in the display list.
+
+**Measurement.** Two rows were added at the end of the list: a 2px dashed border around a 64 by
+34 border box and a 3px one around 96 by 30. As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| 2px dashed | 255, 704 | 0, 0 |
+| 3px dashed | 255, 1368 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Rule.** Read from WebKit's pixels along all eight sides: for a side of length L and width t,
+  each end is a square min(2t, max(t, L/3)) long. Over the rest R, dashes and gaps are
+  min(3t, max(t, R/3)) long. With n whole patterns and a remainder r, the phase starts at one
+  pattern, less r/2 for odd n, or grown to balance the ends for even n. The 34px side gives 4px
+  gaps at its ends and 6px between; the 30px one, 6px dashes where a 9px pattern from the full
+  length would not fit. Both match only if the pattern is taken from R.
+- **Overlap.** Each side paints the corner squares it shares with its neighbors, so the capture
+  sends dashed borders only in an opaque color, where painting twice changes nothing.
+- **Not covered.** Rounded dashed borders, dotted borders, and sides of different widths or
+  colors keep the solid border.
+
+**Change.**
+
+- The capture sends square dashed borders of one width and opaque color as rectangles.
+- The yardstick gains the two rows, which match WebKit exactly.
+- A capture test checks a side with a whole number of patterns and one with a phase.
+
+**Result.** Confirmed. Square dashed borders match WebKit exactly, down from 255 levels.
+
+**Concern for the next iteration.** Dotted borders, whose dots are round, and rounded dashed
+borders.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
