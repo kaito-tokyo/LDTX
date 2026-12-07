@@ -225,7 +225,9 @@ and script errors private.
   `color(display-p3 …)`. Other syntax is drawn transparent and logged once.
 - Images are drawn from textures that `WebWidgetImageCache` keeps by `currentSrc`, stretched over
   the item's box under its rounded-corner mask, with the same transform, opacity and clip as
-  boxes. A source not seen before is fetched in the background with an ephemeral `URLSession`
+  boxes. An image upright on whole device pixels is drawn from a copy resampled to them by Core
+  Graphics at high interpolation quality, as WebKit draws it, kept up to 64 MiB; other images
+  are sampled bilinearly. A source not seen before is fetched in the background with an ephemeral `URLSession`
   that sends and keeps no cookies; frames drawn before it is ready skip it. Only `https`, `http`
   and `data:` sources are fetched. A download stops once it exceeds 16 MiB, and ImageIO reads the
   pixel size before decoding, rejecting either side over 16384 pixels or more than 4096² pixels

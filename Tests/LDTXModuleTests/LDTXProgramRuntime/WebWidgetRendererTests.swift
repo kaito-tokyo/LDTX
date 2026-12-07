@@ -890,6 +890,71 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(renderer.images.texture(for: source) != nil)
   }
 
+  @Test("LUB-1072: Web Widget resamples upright images to their device pixels as WebKit does")
+  func uprightImagesAreResampled() async throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    // A one-pixel checkerboard, which bilinear sampling aliases when drawn smaller.
+    let size = 64
+    let context = try #require(
+      CGContext(
+        data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    for y in 0..<size {
+      for x in 0..<size where (x + y) % 2 == 0 {
+        context.fill(CGRect(x: x, y: y, width: 1, height: 1))
+      }
+    }
+    let checker = try #require(context.makeImage())
+    let data = NSMutableData()
+    let destination = try #require(
+      CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, checker, nil)
+    #expect(CGImageDestinationFinalize(destination))
+    let source = "data:image/png;base64," + (data as Data).base64EncodedString()
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    try await waitForImage(renderer, source)
+    // 20 CSS pixels at 2x: 64 pixels drawn into 40.
+    let list = WebWidgetDisplayList(
+      items: [Self.image(3, 5, 20, 20, source: 0)], strings: [source])
+    _ = try #require(try renderer.render(list, width: 32, height: 32, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+
+    // The same image drawn by Core Graphics at high interpolation quality.
+    let decoded = try #require(renderer.images.texture(for: source))
+    var pixels = [UInt8](repeating: 0, count: size * size * 4)
+    decoded.getBytes(
+      &pixels, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
+    let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
+    let reference = try #require(
+      CGImage(
+        width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: size * 4,
+        space: space, bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil,
+        shouldInterpolate: true, intent: .defaultIntent))
+    let expected = try #require(
+      CGContext(
+        data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 160, space: space,
+        bitmapInfo: info))
+    expected.interpolationQuality = .high
+    expected.draw(reference, in: CGRect(x: 0, y: 0, width: 40, height: 40))
+    let bytes = try #require(expected.data).assumingMemoryBound(to: UInt8.self)
+    var differing = 0
+    for y in 0..<40 {
+      for x in 0..<40 {
+        for channel in 0..<4
+        where canvas[((10 + y) * 64 + 6 + x) * 4 + channel] != bytes[(y * 40 + x) * 4 + channel] {
+          differing += 1
+        }
+      }
+    }
+    #expect(differing == 0)
+    // A filtered checkerboard is a flat gray, where bilinear sampling leaves a pattern.
+    #expect(abs(Int(canvas[(30 * 64 + 26) * 4]) - 128) <= 2)
+  }
+
   @Test("LUB-1072: Web Widget images draw once loaded, with rounded corners, transform and opacity")
   func imagesDrawOnceLoaded() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

@@ -69,6 +69,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let splitPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
   let images: WebWidgetImageCache
+  private let resampler: WebWidgetImageResampler
   /// Whether the canvas is stored after each frame, for tests that read it back.
   private let keepsCanvas: Bool
   /// The premultiplied RGBA8 canvas of the last frame, kept only when `keepsCanvas` is set;
@@ -136,6 +137,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     self.commandQueue = commandQueue
     text = WebWidgetTextRasterizer(device: device, usesAtlas: usesGlyphAtlas)
     images = WebWidgetImageCache(device: device, limits: imageLimits)
+    resampler = WebWidgetImageResampler(device: device)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String) throws -> MTLFunction {
       guard let function = library.makeFunction(name: name) else {
@@ -559,9 +561,16 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         flushBoxes(upTo: index)
         if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
         guard let source = list.string(item.source) else { continue }
-        guard let texture = images.texture(for: source) else {
+        guard var texture = images.texture(for: source) else {
           drewEveryImage = false
           continue
+        }
+        // An image upright on whole device pixels is drawn from a copy resampled to them, as
+        // WebKit draws it; others sample the decoded image (H47).
+        if let pixels = WebWidgetImageResampler.devicePixels(of: item, scale: scale),
+          let resampled = resampler.texture(texture, width: pixels.width, height: pixels.height)
+        {
+          texture = resampled
         }
         encoder.setRenderPipelineState(imagePipeline)
         encoder.setFragmentTexture(texture, index: 0)

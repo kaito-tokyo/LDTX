@@ -5,6 +5,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import LDTXWebWidgetWire
 import Metal
 import OSLog
 
@@ -249,5 +250,88 @@ final class WebWidgetImageCache: @unchecked Sendable {
         "Web widget image skipped: \(String(describing: failure), privacy: .public) source=\(source, privacy: .private)"
       )
     }
+  }
+}
+
+/// Images resampled to the device pixels of the box they fill, as WebKit draws them: Core
+/// Graphics with high interpolation quality, which filters a downscaled image where bilinear
+/// sampling would alias (docs/web-widget-display-list.md, H47). Kept by source texture and size
+/// up to a byte budget, and dropped all at once past it. Confined to the renderer queue.
+final class WebWidgetImageResampler {
+  private struct Key: Hashable {
+    var texture: ObjectIdentifier
+    var width: Int
+    var height: Int
+  }
+
+  private let device: MTLDevice
+  private let byteLimit: Int
+  private var textures: [Key: (source: MTLTexture, resampled: MTLTexture)] = [:]
+  private var byteCount = 0
+
+  init(device: MTLDevice, byteLimit: Int = 64 << 20) {
+    self.device = device
+    self.byteLimit = byteLimit
+  }
+
+  /// The pixel rectangle `item` covers at `scale` when it is drawn upright on whole device
+  /// pixels; nil otherwise.
+  static func devicePixels(of item: LDTXWebWidgetItem, scale: Float) -> (width: Int, height: Int)? {
+    guard item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0 else { return nil }
+    let edges = [
+      (item.m.0 * item.x + item.m.4) * scale, (item.m.3 * item.y + item.m.5) * scale,
+      item.m.0 * item.w * scale, item.m.3 * item.h * scale,
+    ]
+    guard edges.allSatisfy({ $0.isFinite && abs($0 - $0.rounded()) < 1e-3 }) else { return nil }
+    let width = Int(edges[2].rounded())
+    let height = Int(edges[3].rounded())
+    guard width > 0, height > 0, width <= 16_384, height <= 16_384, width * height <= 4_096 * 4_096
+    else { return nil }
+    return (width, height)
+  }
+
+  /// `texture`, a premultiplied sRGB RGBA8 image, resampled to `width` by `height`; nil when it
+  /// can't be.
+  func texture(_ texture: MTLTexture, width: Int, height: Int) -> MTLTexture? {
+    if texture.width == width, texture.height == height { return texture }
+    let key = Key(texture: ObjectIdentifier(texture), width: width, height: height)
+    // The source is kept with its copy, so its identifier is not reused while the entry lives.
+    if let entry = textures[key], entry.source === texture { return entry.resampled }
+    guard texture.pixelFormat == .rgba8Unorm, texture.storageMode == .shared else { return nil }
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let info =
+      CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+    var pixels = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+    texture.getBytes(
+      &pixels, bytesPerRow: texture.width * 4,
+      from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+    guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+      let image = CGImage(
+        width: texture.width, height: texture.height, bitsPerComponent: 8, bitsPerPixel: 32,
+        bytesPerRow: texture.width * 4, space: space, bitmapInfo: CGBitmapInfo(rawValue: info),
+        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent),
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: info),
+      let data = context.data
+    else { return nil }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let resampled = device.makeTexture(descriptor: descriptor) else { return nil }
+    resampled.replace(
+      region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: data,
+      bytesPerRow: width * 4)
+    let bytes = width * height * 4
+    if byteCount + bytes > byteLimit {
+      textures.removeAll()
+      byteCount = 0
+    }
+    textures[key] = (texture, resampled)
+    byteCount += bytes
+    return resampled
   }
 }
