@@ -153,7 +153,9 @@ and script errors private.
   as a transparent box with that border outside the element, its radius grown with it. Under an
   opaque background and borders, each outer shadow without blur is sent as a filled box under the
   element, grown by its spread and moved by its offset; around a square box that doesn't cover
-  it, as the up to four parts of that box outside the border box. Each text shadow without blur is sent as
+  it, as the up to four parts of that box outside the border box. An inset shadow without blur in
+  a square padding box is sent as the parts of the padding box outside the box moved by its
+  offset and shrunk by its spread. Each text shadow without blur is sent as
   a copy of the line in the shadow's color, moved by its offset, under the line. A double border
   is sent as two borders a third of its width each, the inner one inset by two thirds.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,

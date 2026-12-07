@@ -532,6 +532,24 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(!list.items.contains { list.string($0.fill) == "rgb(0, 160, 0)" })
   }
 
+  @Test func insetShadowsAreSentAsParts() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:20px;width:60px;height:30px;background:rgb(255,220,0);
+        border:2px solid rgb(0,0,255);box-shadow:inset 5px 3px 0 1px rgb(1,0,0),0 0 0 2px rgb(2,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The padding box (12, 22, 60, 30) outside the hole (18, 26, 58, 28): above it and to its left.
+    let parts = list.items.filter { list.string($0.fill) == "rgb(1, 0, 0)" }
+    #expect(parts.map { [$0.x, $0.y, $0.w, $0.h] } == [[12, 22, 60, 4], [12, 26, 6, 26]])
+    // The outer shadow is still sent, under the element.
+    #expect(list.items.first.map { list.string($0.fill) } == "rgb(2, 0, 0)")
+  }
+
   @Test func emojiSequencesAreSingleGlyphs() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))

@@ -288,7 +288,7 @@ const horizontalInsets = cs =>
 const verticalInsets = cs =>
   truncate64(px(cs.paddingTop)) + truncate64(px(cs.paddingBottom)) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
 
-// An element's outer box shadows as [color, x, y, spread] when none is blurred or inset, and
+// An element's outer box shadows as [color, x, y, spread] when none is blurred, and
 // either its background and borders are opaque, so that each is a box painted under it, or its
 // corners are square, so that each is the part of that box outside the border box (H79, H88);
 // empty otherwise.
@@ -306,12 +306,27 @@ const hardShadows = cs => {
   let count = 0;
   for (const match of cs.boxShadow.matchAll(pattern)) {
     count++;
+    if (match[6]) continue;
     const spread = parseFloat(match[5] || '0');
     // A radius smaller than the spread grows by less than the spread (CSS Backgrounds 3).
-    if (match[6] || parseFloat(match[4]) !== 0 || (radius > 0 && radius < spread)) return [];
+    if (parseFloat(match[4]) !== 0 || (radius > 0 && radius < spread)) return [];
     shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), spread]);
   }
   return count === cs.boxShadow.split(/,(?![^(]*\))/).length ? shadows : [];
+};
+
+// A square-cornered element's inset box shadows as [color, x, y, spread] when none is blurred;
+// empty otherwise (H89).
+const insetShadows = cs => {
+  if (!/inset/.test(cs.boxShadow)) return [];
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return [];
+  const shadows = [];
+  const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?\s+inset/g;
+  for (const match of cs.boxShadow.matchAll(pattern)) {
+    if (parseFloat(match[4]) !== 0) return [];
+    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), parseFloat(match[5] || '0')]);
+  }
+  return shadows;
 };
 
 // The parts of rect a outside rect b, as up to four rects: the bands above and below b, then
@@ -806,6 +821,22 @@ const extract = () => {
         } else {
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
+        }
+        // Inset shadows without blur in a square padding box: the parts of it outside the box
+        // moved by the offset and shrunk by the spread, the last listed painted first (H89).
+        const insets = insetShadows(cs);
+        if (insets.length) {
+          const left = px(cs.borderLeftWidth), top = px(cs.borderTopWidth);
+          const padding = [x + left, y + top, w - left - px(cs.borderRightWidth), h - top - px(cs.borderBottomWidth)];
+          for (const [color, dx, dy, spread] of insets.reverse()) {
+            const hole = [padding[0] + dx + spread, padding[1] + dy + spread, padding[2] - 2 * spread,
+              padding[3] - 2 * spread];
+            const parts = hole[2] > 0 && hole[3] > 0 ? rectMinus(padding, hole) : [padding];
+            for (const [sx, sy, sw, sh] of parts) {
+              record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0,
+                borderWidth: 0, border: color });
+            }
+          }
         }
       }
       if (!isRoot && w > 0 && h > 0 && cs.outlineStyle === 'solid' && px(cs.outlineWidth) > 0) {

@@ -628,6 +628,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           + "box-shadow:6px 4px 0 1px rgb(220,20,60),-3px -2px 0 rgba(0,160,0,0.5)",
         ""
       ),
+      (
+        "css-shadow-inset",
+        "width:60px;height:30px;margin-top:13px;background:rgb(255,220,0);border:2px solid rgb(0,0,255);"
+          + "box-shadow:inset 5px 3px 0 1px rgba(0,0,0,0.5),inset -2px -4px 0 rgb(220,20,60)",
+        ""
+      ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
