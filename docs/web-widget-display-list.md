@@ -10146,6 +10146,29 @@ baseline.
 
 **Concern for the next iteration.** H213's layered background gradients.
 
+### H215: layered background gradients, each its own item
+
+**Hypothesis.** H213's box with two linear gradients as background layers sends neither: the
+capture reads the background image as one gradient. WebKit paints the layers bottom first, each
+as an ordinary background, so a gradient item for each layer, the last listed first, may match.
+
+**Measurement.** survey-two-backgrounds differs by 254 at 8400 pixels before the change and
+matches exactly after it.
+
+**Formal check.** The capture splits the background image at its top-level commas and takes the
+layers' sizes, repeats, positions, origins and clips from the matching entries of their own
+lists, repeated as CSS repeats a short list. It does this only when there are two or more layers
+and each is a gradient. It sends the layers only for a box without a border, and only when every
+one is a linear gradient the existing rules can send; otherwise it sends none, so no layer is
+drawn without the ones above it. Hard-stop gradients aren't split into segments under layers.
+
+**Change.** The capture sends layered gradients. A capture test checks the order, and the
+yardstick's survey-two-backgrounds row drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H213's rounded inset shadow.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

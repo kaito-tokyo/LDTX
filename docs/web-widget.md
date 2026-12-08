@@ -198,7 +198,9 @@ and script errors private.
   box is first snapped to device pixels, each edge rounded to the nearest, as WebKit snaps a
   background's area and lays its gradient out over the snapped box. A repeating linear gradient
   is sent as a linear one whose stops repeat back past the line's start and on past its end, as
-  WebKit's style code repeats them before painting one ordinary gradient. A color hint between
+  WebKit's style code repeats them before painting one ordinary gradient. A borderless box
+  whose background has several layers, each a linear gradient that can be sent, sends each as a
+  gradient item, the last listed first, as WebKit paints them. A color hint between
   opaque `rgb()` stops is sent as the nine stops WebKit's style code puts in its place, their
   colors on the hint's power curve, or dropped when it lies midway. For a repeating gradient, a
   period of no length,
