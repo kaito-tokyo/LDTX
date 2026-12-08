@@ -184,7 +184,9 @@ and script errors private.
   offset and shrunk by its spread; a blurred one is sent as a shadow item marked inner over the
   padding box, whose mask the renderer draws as WebKit's `ShadowBlur` draws an inset shadow,
   tiled from a blurred template of the hole's edges where it fits, and fills the shadow's color
-  through over the canvas in the shader. A background clipped to the padding or content box is sent at
+  through over the canvas in the shader. In a box with circular corners and borders of one
+  width, a blurred inset shadow carries the padding box's radii; the renderer cuts a hole
+  rounded by them less the spread, and clips the mask to the rounded padding box. A background clipped to the padding or content box is sent at
   that box, its radius shrunk by the inset, under the border on a transparent box marked
   layered. A square dashed or dotted border of one width and opaque color is sent as the background and the
   rectangles WebKit draws: a square at each end of each side, and dashes or square dots balanced

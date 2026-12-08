@@ -10169,6 +10169,32 @@ yardstick's survey-two-backgrounds row drops its baseline.
 
 **Concern for the next iteration.** H213's rounded inset shadow.
 
+### H216: rounded inset shadows, cut from a rounded hole
+
+**Hypothesis.** H213's rounded box with a blurred inset shadow sends no shadow: the capture takes
+inset shadows only from square boxes (H152). WebKit clips to the inner border shape and fills a
+rectangle around a hole shaped as that shape shrunk by the spread, with `ShadowBlur` drawing the
+inset shadow from a rounded template. Sending the padding box's radii and rounding the hole, the
+template and the clip may match.
+
+**Measurement.** survey-inset-shadow-round differs by 99 at 3516 pixels before the change and
+matches exactly after it. No other row changes.
+
+**Formal check.** The capture sends a rounded box's blurred inset shadows when every corner is
+one radius in pixels and all four borders have one width; each padding box radius is the corner's
+less that width, at least 0, as WebKit's inner border shape shrinks it. Inset shadows without blur
+in a rounded box are still not sent. The renderer shrinks the hole's radii by the spread as it
+grows an outer shadow's, fills the template or the untiled layer but for the rounded hole, and
+clips the mask to the padding box rounded by its radii. Elliptical corners aren't sent.
+
+**Change.** The capture sends the padding box's radii on rounded inset shadows, and the renderer
+draws them. A capture test checks the radii, and the yardstick's survey-inset-shadow-round row
+drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H213's rounded box with only a left border.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
