@@ -7847,6 +7847,49 @@ double underlines over descenders, the dilation's limit of a fifth of the font's
 scaled inset shadow template's rounding, and rounded borders whose neighboring sides share a
 color remain.
 
+### H158: skip ink's dilation and short parts
+
+**Hypothesis.** H156 dilated each ink range by the underline's height and kept every part
+between the gaps. WebKit's `paintBackgroundDecorations` dilates by the smaller of the underline
+bounds' height and a fifth of the primary font's height, and `differenceWithDilation` drops
+parts no longer than the dilation. The font's height is WebKit's ascent, which Times, Helvetica
+and Courier raise by 15% of the ascent and descent rounded, plus its descent. These matter for
+thick lines, where H156's rows, a pixel or two thick, didn't reach them.
+
+**Measurement.** A row was added: Helvetica at 20 pixels over "gypsy jumpy" with a 6 pixel
+underline. As largest difference and pixels that differ:
+
+| step | underline-skip-thick |
+|---|---|
+| dilation capped at a fifth of the font's height | 169, 36 |
+| parts no longer than the dilation dropped | 0, 0 |
+
+With the cap alone, the line kept slivers two device pixels and one device pixel wide between
+close descenders where WebKit draws none. Every other row was unchanged but
+wavy-underline-descenders, which moved from 1, 3 to 0, 0 as the new row moved it down the page,
+and inset-shadow-blur-offset, which moved within its baseline.
+
+**Formal check.**
+
+- **Capture and wire.** Unchanged.
+- **Renderer.** The ink ranges come with the font's height as WebKit computes it. The dilation
+  is the smaller of the box's height and a fifth of that, and a part between gaps, or before the
+  first or after the last, is drawn only when it is longer than the dilation. A gap starting at
+  or past the line's end ends the cut, as in WebKit.
+- **Not covered.** Fonts with a MATH table, whose ascent WebKit takes from OS/2, and fallback
+  fonts, since the line's primary font gives the height.
+
+**Change.**
+
+- The renderer caps the dilation and drops short parts.
+- A comparison row is added, matching exactly, and wavy-underline-descenders loses its baseline.
+
+**Result.** Confirmed: the thick row matches exactly.
+
+**Concern for the next iteration.** Dotted, dashed and double underlines over descenders, the
+scaled inset shadow template's rounding, and rounded borders whose neighboring sides share a
+color remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
