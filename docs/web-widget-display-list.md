@@ -6601,6 +6601,46 @@ rotated box's are within 2 (xf-rotate-box). The gradient's texture is the box at
 no margin, so its edges' coverage may come from sampling past the texture rather than from the
 box's coverage. The rows left otherwise are as H130 left them.
 
+### H132: a rotated gradient's edges covered twice
+
+**Hypothesis.** A gradient under rotation or skew is drawn by the image pipeline, whose edges
+are linear ramps a target pixel wide, as WebKit resamples a rotated image (H67). H131 found
+those edges up to 69 levels off. WebKit paints a gradient background as a fill, not an image,
+and a rotated box's fill is within 2 levels when covered by area (H65, xf-rotate-box). Covering
+a gradient's edges by area would bring them as close.
+
+**Measurement.** A new row, gradient-rotate: a 60 × 24 CSS pixel box under rotate(−9deg) with
+linear-gradient(70deg, rgb(255,220,0), rgb(0,0,255)), with the conic rows of H131:
+
+| row | linear ramps | area | area squared | area through itself, Core Graphics' rounding |
+|---|---|---|---|---|
+| gradient-rotate | not run | 67, 4903 | 8, 4822 | 9, 4826 |
+| gradient-conic-rotate | 69, 5936 | 67, 5922 | 43, 5824 | 43, 5842 |
+| gradient-conic-translucent-rotate | 64, 5772 | 62, 5754 | 31, 5629 | 31, 5648 |
+
+Covered by area, the edges were still more covered than WebKit's on every side, while a rotated
+box's are not. Squaring the area took the largest edge differences from 67 to 8.
+
+**Formal check.** WebKit doesn't fill a gradient's path with the gradient. It clips to the
+background's box, then draws the gradient over the clip, and the box's path is filled through
+it, so an edge pixel is covered by the fill's area through the clip's: Core Graphics' 8-bit clip
+coverage times the fill's, each its area, which is the area squared. The shaders already compute
+a coverage through a clip as Core Graphics does (H111); using it here gives the last column.
+That is a level off the plain square at most, and it follows Core Graphics' arithmetic, so it
+is kept.
+
+**Change.** Under rotation or skew, a gradient item's edges in the image pipeline are its box's
+area coverage through itself, instead of the image's ramps.
+
+**Result.** Confirmed. In gradient-rotate, 4505 of the differing values are inside the box,
+by 1 to 3 levels, and 321 are at its edges, all but 25 within 4 levels. The conic rows' larger
+differences are inside the box: 9 values at the conic's center differ by 10 or more.
+
+**Concern for the next iteration.** A rotated gradient's inside is its texture at the box's
+scale, resampled, where WebKit draws it in device pixels; resampling costs a level or two, and
+around a conic's center more. Drawing it in the target's pixels, as under a translation and
+scale (H125), would avoid that.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
