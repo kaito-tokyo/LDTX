@@ -9002,6 +9002,49 @@ premultiplied color once.
 **Concern for the next iteration.** Tiles a box cuts, or the survey's small caps, SVG circle and
 vertical text.
 
+### H184: filled SVG circles as round boxes
+
+**Hypothesis.** H174 found an SVG circle not drawn (survey-svg-circle, 255, 3347). A circle
+filled with one color is a square box whose radius is half its side, which the renderer fills
+with Core Graphics coverage as WebKit fills its rounded boxes (H49), so the capture can send it as
+one.
+
+**Measurement.** A row was added: two circles, one of radius 7 centered on half a pixel and one of
+radius 9.5. As largest difference and pixels that differ:
+
+| row | not drawn | as round boxes |
+|---|---|---|
+| survey-svg-circle | 255, 3347 | 255, 23 |
+| svg-circle-small | | 0, 0 |
+
+Every other row was unchanged. Both circles match exactly, at whole and half pixels alike. The
+23 pixels left in survey-svg-circle lie on its band's last two device rows and are not the
+circle's: they are the tops of survey-vertical-text's glyphs below it, which LDTX draws across
+instead of down, so they reach up into the band where WebKit draws nothing.
+
+**Formal check.**
+
+- **Capture.** A `<circle>` whose computed fill is an opaque `rgb()` color at full fill opacity,
+  without a stroke, and with no transform, filter, clip path or mask, and no `transform`
+  attribute, on it or on the SVG elements up to its `<svg>`, which has no `viewBox`, is sent as a
+  box over its bounding box with its radius as the corner radius, and no border. Other SVG
+  elements are sent as before.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Strokes, view boxes and transforms, ellipses, rectangles and paths, gradient
+  and translucent fills, and SVG text.
+
+**Change.**
+
+- The capture sends filled SVG circles as round boxes.
+- A capture test checks the box sent and that a stroked circle and one under a view box are not;
+  the yardstick gains svg-circle-small, which matches, and survey-svg-circle's baseline drops to
+  the bleed above.
+
+**Result.** Confirmed: filled circles match WebKit exactly.
+
+**Concern for the next iteration.** Vertical text, which also spills into the band above it, or
+SVG rectangles and ellipses by the same route.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
