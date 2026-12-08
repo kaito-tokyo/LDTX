@@ -9290,6 +9290,47 @@ emphasis dots.
 **Concern for the next iteration.** The stroked circle, a box with a border centered on the
 circle, which the renderer already draws.
 
+### H191: SVG strokes as borders
+
+**Hypothesis.** H190's stroked circle (survey-svg-stroke, 255, 3120) is not drawn because H184
+leaves out stroked shapes. A stroke is centered on the outline, so a stroked circle or rectangle is
+a box grown by half the stroke's width, with a border as wide as the stroke and a radius grown by
+as much, which the renderer already fills as WebKit fills rounded borders (H50).
+
+**Measurement.** A row was added: a circle of radius 8.5 with a 2-pixel stroke, a square
+rectangle at a half pixel with a 3-pixel stroke, and a rectangle rounded by 5 with a 1.5-pixel
+stroke. As largest difference and pixels that differ:
+
+| row | not drawn | as bordered boxes |
+|---|---|---|
+| survey-svg-stroke | 255, 3120 | 1, 36 |
+| svg-stroke-shapes | | 1, 24 |
+
+Every other row was unchanged. What differs is a level along the stroke's edges, where WebKit
+fills the shape and then strokes it over the fill, compositing twice where the renderer composites
+the border ring over the fill once.
+
+**Formal check.**
+
+- **Capture.** A circle or rectangle under H184 and H185's conditions may have an opaque `rgb()`
+  stroke at full stroke opacity, undashed, mitered, in pixels, narrower than its smaller side, and
+  without `vector-effect`. It is sent as a box centered where its bounds are, grown by the stroke's
+  width, its radius grown by half the width when it has one, with the stroke as its border.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Translucent, dashed and round- or bevel-joined strokes, and the double
+  compositing along the stroke's edges.
+
+**Change.**
+
+- The capture sends stroked SVG circles and rectangles as bordered boxes.
+- The capture test checks a stroked circle's box and border; the yardstick gains
+  svg-stroke-shapes, and both rows take the baselines above.
+
+**Result.** Confirmed within a level.
+
+**Concern for the next iteration.** The SVG ellipse, whose corners are elliptical, or roman list
+markers.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

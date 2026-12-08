@@ -502,7 +502,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   WebKit's. Other masks are not drawn, and their
   boxes are drawn unmasked.
 - An SVG `<circle>`, or a `<rect>` whose corners are circular, filled with one opaque color,
-  without a stroke, and without a transform, a view box, a filter, a clip or a mask on it or the
+  with no stroke or a solid opaque one, mitered and undashed, which becomes a border as wide as
+  the stroke on a box grown by half its width, and without a transform, a view box, a filter, a clip or a mask on it or the
   SVG elements around it, is sent as a box with its corner radius, a circle's half its side, and
   filled as boxes are. Untransformed, it is placed by a translation, so that its edges are
   covered where they fall rather than snapped to whole target pixels as a CSS box's are, as WebKit
