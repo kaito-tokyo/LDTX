@@ -143,4 +143,7 @@ void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const L
 }
 #endif
 
+// Version 16, which uses LDTXWebWidgetGlyph above.
+#include "LDTXWebWidgetTables.h"
+
 #endif
