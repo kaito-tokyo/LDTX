@@ -293,9 +293,9 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       for (int k = 0; k < 4; k++)
         it->gradient[k] = f32(&r);
       uint8_t composite = u8(&r);
-      if (composite > 1)
+      if (composite > 2)
         return -1;
-      it->blend = composite ? 3 : 0;
+      it->blend = composite ? composite + 2 : 0;
       break;
     }
     case LDTXWebWidgetItemKindShadow:

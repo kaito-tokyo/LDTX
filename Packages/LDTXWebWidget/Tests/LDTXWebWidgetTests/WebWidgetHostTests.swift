@@ -1747,26 +1747,39 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(boxes.map(\.radius) == [0, 5, 9])
   }
 
-  @Test func boxesUnderAGradientMaskAreSentAsGradientsOfTheirColor() async throws {
+  @Test func boxesUnderAGradientMaskAreSentWithTheMaskDestinationIn() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
       """
       <body style="margin:0">
       <div style="width:60px;height:30px;background:rgb(0,0,255);
       mask-image:linear-gradient(to right,black,rgba(0,0,0,0.25) 40%,transparent)"></div>
+      <div style="width:60px;height:30px;background:rgb(0,0,255);opacity:0.5;
+      mask-image:linear-gradient(to right,black,rgba(0,0,0,0.25) 40%,transparent)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
-    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
-    try #require(gradients.count == 1)
-    // The box's color at each of the mask's alphas, and no box drawn under it.
-    let masked = gradients[0]
-    #expect([masked.x, masked.y, masked.w, masked.h] == [0, 0, 60, 30])
+    // A group of the box and the mask's own gradient composited into it destination in (H199).
+    let group = try #require(
+      list.items.firstIndex { $0.kind == UInt8(LDTXWebWidgetItemKindGroup.rawValue) })
+    #expect(list.items[group].glyphCount == 2)
+    let box = list.items[group + 1]
+    let mask = list.items[group + 2]
+    #expect(box.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue))
+    #expect(list.string(box.fill) == "rgb(0, 0, 255)")
+    #expect(mask.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) && mask.blend == 4)
+    #expect([mask.x, mask.y, mask.w, mask.h] == [0, 0, 60, 30])
     #expect(
-      list.string(masked.source)
+      list.string(mask.source) == "rgb(0, 0, 0) 0;rgba(0, 0, 0, 0.25) 0.4;rgba(0, 0, 0, 0) 1")
+    // Under opacity, the box's color at each of the mask's alphas, as one gradient (H183).
+    let folded = try #require(
+      list.items.first {
+        $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) && $0.blend == 0
+      })
+    #expect(
+      list.string(folded.source)
         == "rgb(0, 0, 255) 0;rgba(0, 0, 255, 0.25) 0.4;rgba(0, 0, 255, 0) 1")
-    #expect(list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }.isEmpty)
   }
 
   @Test func radialGradientsAreSentWithTheirCenterAndRadii() async throws {

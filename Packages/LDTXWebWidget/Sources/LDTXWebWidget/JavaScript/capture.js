@@ -509,7 +509,7 @@ const dashedSides = (x, y, w, h, t, dotted) => {
 // A lone opaque box masked by one linear gradient, as the gradient of its color that the mask's
 // alpha gives, which H113 draws (H183): each stop takes the box's color at the stop's alpha.
 // Null for other elements and masks; the mask must be sized, placed and repeated by default.
-const maskedGradient = (el, cs, x, y, w, h) => {
+const maskedGradient = (el, cs, x, y, w, h, own = false) => {
   const mask = cs.maskImage ?? cs.webkitMaskImage;
   if (!mask || !mask.startsWith('linear-gradient(')) return null;
   if (!/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none'
@@ -524,6 +524,12 @@ const maskedGradient = (el, cs, x, y, w, h) => {
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
   if (el.firstElementChild || el.textContent.trim()) return null;
   if (!['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none')) return null;
+  // The mask's own gradient, for the renderer to composite into the box destination in (H199).
+  if (own) {
+    if (/color\(|hsl|oklab|oklch|lab\(|lch\(/.test(mask)) return null;
+    const gradient = smoothGradient(styleWith(cs, { backgroundImage: mask }), x, y, w, h);
+    return gradient && !gradient.radial && !gradient.conic ? gradient : null;
+  }
   const [r, g, b] = cs.backgroundColor.match(/[\d.]+/g).slice(0, 3);
   let failed = false;
   // Each stop's color becomes the box's at the stop's alpha.
@@ -2328,8 +2334,16 @@ const extract = () => {
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
           // A lone box under a gradient mask is sent as the gradient of its color (H183).
-          const masked = maskedGradient(el, cs, x, y, w, h);
-          if (masked) record.background.push({ ...base, kind: 4, ...masked });
+          // As WebKit paints it, the box in a layer and the mask composited into it destination in
+          // (H199), where the box is drawn alone in its own layer.
+          const ownMask = record.opacity === 1 && !record.clips.length
+            && maskedGradient(el, cs, ...snapBox(x, y, w, h), true);
+          const masked = !ownMask && maskedGradient(el, cs, x, y, w, h);
+          if (ownMask) {
+            record.background.push({ ...base, kind: 3, m: identity, x: 0, y: 0, w: 0, h: 0, count: 2, opacity: 1 },
+              { ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0, border: cs.backgroundColor },
+              { ...base, kind: 4, ...ownMask, composite: 2 });
+          } else if (masked) record.background.push({ ...base, kind: 4, ...masked });
           // A lone box under a color filter takes the filtered color (H178, H179).
           else record.background.push({ ...base, kind: 0, fill: colorFilterFill(el, cs) ?? cs.backgroundColor,
             ...(boxBlend(el, cs) ? { blend: boxBlend(el, cs) } : {}),
@@ -2850,7 +2864,7 @@ const encode = list => {
     }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);
-    else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); u8(it.composite ? 1 : 0); }
+    else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); u8(it.composite === 2 ? 2 : it.composite ? 1 : 0); }
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }

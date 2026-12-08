@@ -127,9 +127,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-text-stroke": (1, 119),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
-    // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
-    // alpha after drawing the box (H183).
-    "mask-gradient-vertical": (1, 3555),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).

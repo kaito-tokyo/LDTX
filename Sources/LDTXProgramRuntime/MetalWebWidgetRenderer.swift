@@ -80,6 +80,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let groupPipeline: MTLRenderPipelineState
   /// A gradient composited source in, into the group layer (H196).
   private let sourceInPipeline: MTLRenderPipelineState
+  /// A gradient composited destination in, its alpha multiplying the group layer (H199).
+  private let destinationInPipeline: MTLRenderPipelineState
   /// A pipeline drawing into the canvas, and its variant drawing into the group layer.
   private struct Pipelines {
     var canvas: MTLRenderPipelineState
@@ -258,6 +260,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     layer.destinationRGBBlendFactor = .zero
     layer.destinationAlphaBlendFactor = .zero
     sourceInPipeline = try device.makeRenderPipelineState(descriptor: sourceIn)
+    // A mask is composited into the layer its element was drawn into destination in, as WebKit
+    // applies a mask (H199).
+    layer.sourceRGBBlendFactor = .zero
+    layer.sourceAlphaBlendFactor = .zero
+    layer.destinationRGBBlendFactor = .sourceAlpha
+    layer.destinationAlphaBlendFactor = .sourceAlpha
+    destinationInPipeline = try device.makeRenderPipelineState(descriptor: sourceIn)
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
     split.fragmentFunction = try function("webWidgetSplitFragment")
@@ -929,7 +938,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
           encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
           encoder.setRenderPipelineState(
-            layered && item.blend == 3 ? sourceInPipeline : texturePipeline[layered])
+            !layered
+              ? texturePipeline[layered]
+              : item.blend == 3
+                ? sourceInPipeline
+                : item.blend == 4 ? destinationInPipeline : texturePipeline[layered])
           encoder.setFragmentTexture(drawing.texture, index: 0)
           encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
           continue

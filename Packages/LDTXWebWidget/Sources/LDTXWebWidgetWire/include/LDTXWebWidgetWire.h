@@ -56,7 +56,8 @@
 //            locations along the horizontal radius; with flag bit 7, a conic gradient centered at
 //            (x0, y0) starting from angle x1, its locations fractions of a turn; then u8
 //            composite: 0 source over, 1 source in, into the layer of the group it is drawn in,
-//            as WebKit composites a background clipped to text into its text (H196)
+//            as WebKit composites a background clipped to text into its text (H196), 2
+//            destination in, its alpha multiplying that layer, as WebKit applies a mask (H199)
 //     shadow u32 color, u32 background, f32 blur, dx, dy, spread: an outer box shadow of the
 //            item's box, a border box whose background color is `background` and whose
 //            circular corner radii are the item's corner radii, if sent, blurred by `blur` CSS
@@ -178,7 +179,8 @@ typedef struct {
   /// Text: nonzero when its digits take the font's tabular figures.
   uint8_t tabular;
   /// Box: how its fill blends with what lies under it: 1 multiplying, 2 screening, 0 source over.
-  /// Gradient: 3 when it is composited source in, into its group's layer (H196), 0 source over.
+  /// Gradient: 3 when it is composited source in, into its group's layer (H196), 4 destination
+  /// in, its alpha multiplying that layer (H199), 0 source over.
   uint8_t blend;
   /// Shadow: 1 when it is an inset shadow inside the item's box, 0 for an outer shadow.
   uint8_t inner;

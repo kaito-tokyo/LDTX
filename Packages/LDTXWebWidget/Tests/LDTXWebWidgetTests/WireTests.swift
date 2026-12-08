@@ -367,9 +367,14 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     w.header(items: 1, glyphs: 0, frames: 0)
     w.gradient(stops: 0, composite: 1)
     #expect(try decode(w, ["rgb(0, 0, 255) 0"]).list.items.map(\.blend) == [3])
+    // 2 draws it destination in, as a mask (H199).
+    var mask = WireWriter()
+    mask.header(items: 1, glyphs: 0, frames: 0)
+    mask.gradient(stops: 0, composite: 2)
+    #expect(try decode(mask, ["rgb(0, 0, 255) 0"]).list.items.map(\.blend) == [4])
     var bad = WireWriter()
     bad.header(items: 1, glyphs: 0, frames: 0)
-    bad.gradient(stops: 0, composite: 2)
+    bad.gradient(stops: 0, composite: 3)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["rgb(0, 0, 255) 0"]) }
   }
 
