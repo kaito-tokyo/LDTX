@@ -10304,6 +10304,30 @@ bottom side, and the yardstick's survey-dashed-bottom row drops its baseline.
 
 **Concern for the next iteration.** H218's rounded dashed outline.
 
+### H221: rounded dashed outlines, as dashed border items
+
+**Hypothesis.** H218's rounded box with a dashed outline sends no outline: the capture sends dashed
+outlines only around square boxes. WebKit paints an outline with the border's procedure around the
+border box grown by the offset and the width, its radii grown by as much. A dashed border item
+(H208) around that box with that radius may match.
+
+**Measurement.** survey-outline-dashed-round differs by 255 at 680 pixels before the change, and
+by 1 at 6 after it, at edge pixels, as H208's dashed border does. No other row changes.
+
+**Formal check.** The capture sends it for an untransformed element whose corners share one
+radius in pixels. The grown radius must be wider than the outline, and the snapped outline box's
+shorter side more than twice it. The color must be opaque, and the item carries no background,
+which WebKit's shrink-background bleed avoidance for outlines leaves alone. Dotted outlines
+take the same path.
+
+**Change.** The capture sends such outlines as dashed border items. A capture test checks the
+box and radius, and the yardstick's survey-outline-dashed-round row tightens its baseline to
+(1, 6).
+
+**Result.** Confirmed within a level.
+
+**Concern for the next iteration.** H218's rounded border of two uneven sides.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

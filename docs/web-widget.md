@@ -532,6 +532,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   it fills the box with the background. Then within the ring, each side strokes the whole
   outer path in its own quad, dashed three widths long, or one for dots, with the gaps grown
   to even out the dashes. It is within a level of WebKit, at edge pixels.
+  A dashed or dotted outline of an `rgb()` color around such a box, its corners alike, is sent
+  the same way around the outline box, its radius grown by the offset and the width, as WebKit
+  strokes it with the border's procedure.
 - An untransformed box with a solid border whose visible sides share one `rgb()` color but
   differ in width, its corners each one radius in pixels that fit the box, without a background
   or with an opaque `rgb()` one, is sent as a ring item over the snapped box carrying its
