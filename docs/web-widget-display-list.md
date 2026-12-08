@@ -10362,6 +10362,30 @@ WebKit's, and the fringe and the seam come from how the clips combine when raste
 
 **Concern for the next iteration.** H218's `ui-monospace` text.
 
+### H223: `ui-monospace` as the system font's monospaced design
+
+**Hypothesis.** H218's `ui-monospace` text is set in Menlo, the user's fixed-pitch font, which
+the renderer took for it. WebKit's `createSystemDesignFont` makes `ui-monospace` the system
+font with the monospaced design trait, SF Mono. Reaching the same design through the public
+`NSFontDescriptor.withDesign(.monospaced)` may match.
+
+**Measurement.** survey-font-monospace differs by 255 at 2383 pixels before the change and
+matches exactly after it. No other row changes.
+
+**Formal check.** The renderer starts from the system font's descriptor in the monospaced
+design and keeps the design trait among the traits that the weight and slant join, so matching
+the styled font stays in the design's family. The weight axis is set as for the system font
+(H211). `ui-serif` and `ui-rounded` aren't changed: WebKit makes them the serif and rounded
+designs too, but the yardstick has no rows for them, and `ui-serif` still maps to Times.
+
+**Change.** `ui-monospace` resolves to the monospaced system design. A font test checks its
+family and its bold weight, and the yardstick's survey-font-monospace row drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** `ui-serif` and `ui-rounded` as their system designs,
+measured first.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
