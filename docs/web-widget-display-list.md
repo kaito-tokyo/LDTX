@@ -6518,6 +6518,52 @@ values.
 translucent stops remain, which WebKit interpolates through a private option. The other rows
 are as H126 left them.
 
+### H130: translucent conic stops from two opaque passes
+
+**Hypothesis.** WebKit interpolates a conic gradient's translucent stops premultiplied, through
+an option Core Graphics doesn't publish (H125), and the capture dropped them. Interpolating
+premultiplied colors is interpolating each premultiplied channel and the alpha linearly. Two
+conic gradients of opaque stops interpolate any channels linearly: one of the stops'
+premultiplied colors, and one whose gray is their alpha. Drawn in the same frame as an opaque
+conic (H125), their pixels together would be WebKit's premultiplied pixels, without the private
+option.
+
+**Formal check.** Both passes are drawn by the same `CGContextDrawConicGradient` call at the
+same place, so each pixel's angle, and the location it samples, is the same in both. An opaque
+conic comes out at an alpha of 254, and its channels are premultiplied by it (H125). The color
+channels and the alpha are scaled alike, and if WebKit's option also scales by 254, the two
+passes' channels are WebKit's as they are. The colors are clamped to the alpha so the pixels
+stay premultiplied.
+
+**Change.** The capture sends conic gradients' `rgba()` stops; cuts at a turn's ends (H129)
+still need opaque stops. The renderer draws translucent conic stops, in the target-aligned
+frame, as the two passes and takes the colors from the first pass and the alpha from the
+second's gray.
+
+**Measurement.** Two new rows of 70 × 34 CSS pixels: from 30deg at 40% 45%, rgba(0,0,255,0.7),
+rgba(255,0,0,0.1) at 40%, rgb(0,160,0) at 70% and rgba(0,0,255,0.7) again, on white; and from
+rgba(255,220,0,0) through rgb(220,20,60) at 50% to rgba(0,0,255,0.4). The capture dropped both
+before; no measurement of that was taken. Unpremultiplying each pass by its own alpha before
+combining them, so that an opaque pass's 254 becomes 255, was tried as well.
+
+| row | channels as drawn | each pass unpremultiplied |
+|---|---|---|
+| gradient-conic-translucent | 1, 5329 | 2, 7520 |
+| gradient-conic-transparent | 0, 0 | 1, 6797 |
+
+Of gradient-conic-translucent's differing values as drawn, about four in five are a level
+lighter than WebKit's, the rest a level darker. They lie all around the turn, densest between
+0.7 and 0.1 alpha.
+
+**Result.** Partly confirmed. The transparent row matches WebKit exactly, so WebKit's option
+keeps the 254 scaling and interpolates as the two passes do. The translucent row is within a
+level but lighter in much of it, which the passes' separate 8-bit rounding of colors and
+alpha may cause, and which wasn't settled.
+
+**Concern for the next iteration.** Translucent conic stops under rotation or skew, drawn at
+the box's origin, aren't drawn. The rows left are at most 5 levels apart, except
+xf-emoji-rotate (38), xf-text-scale (12) and xf-decorations-scale (11).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
