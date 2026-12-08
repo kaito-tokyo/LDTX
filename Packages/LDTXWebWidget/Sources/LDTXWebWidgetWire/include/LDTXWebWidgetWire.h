@@ -38,7 +38,9 @@ typedef struct {
   float m[6];
   float x, y, w, h;
   float opacity;
-  float radius;
+  /// Box and image: the horizontal and vertical radius of the top left, top right, bottom right
+  /// and bottom left corners, in the item's untransformed CSS pixels.
+  float radii[8];
   float borderWidth;
   float fontSize;
   /// Text: CSS letter-spacing in the frame's untransformed CSS pixels.
@@ -47,6 +49,8 @@ typedef struct {
   float wordSpacing;
   /// Clip rectangle in canvas pixels (x, y, w, h), valid when `hasClip` is nonzero.
   float clip[4];
+  /// The clip rectangle's corner radii in canvas pixels, in the order of `radii`.
+  float clipRadii[8];
   /// Box: background color. Text: text color.
   uint32_t fill;
   /// Box: border color.
@@ -71,15 +75,17 @@ typedef struct {
 /// Resolves the records that the Order of `tables` draws into `items`, in paint order, and
 /// returns how many there are; with `items` NULL, only counts them. Glyph and string indices are
 /// those of `tables`. Records of types that LDTX does not draw yet, and records under projective
-/// transforms, are left out, and groups are drawn as their records. A clip becomes its bounding
-/// box in canvas pixels. Returns at most `capacity` when `items` is not NULL.
+/// transforms, are left out, and groups are drawn as their records. A clip chain becomes the
+/// intersection of its clips' bounding boxes in canvas pixels, keeping the rounded corners of
+/// clips that are not rotated or skewed where they are corners of the intersection. Returns at
+/// most `capacity` when `items` is not NULL.
 size_t ldtx_web_widget_tables_flatten(const LDTXWebWidgetTables *tables, LDTXWebWidgetItem *items, size_t capacity);
 
 /// Moves a child frame's items into its parent's space at `frame`, an item of kind frame:
 /// prepends its transform and content-box offset, multiplies opacity, clips to the content box,
 /// and offsets string and glyph indices by the bases at which the child's tables are appended to
 /// the parent's. Clips are axis-aligned: under a rotated or skewed embedding they become the
-/// bounding box.
+/// bounding box, without rounded corners.
 void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const LDTXWebWidgetItem *frame,
                                  uint32_t stringBase, uint32_t glyphBase);
 

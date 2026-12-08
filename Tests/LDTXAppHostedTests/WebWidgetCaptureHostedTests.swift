@@ -73,6 +73,39 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     }
   }
 
+  static let clippedPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0">
+    <style>@keyframes m { to { translate: 100px 0 } }</style>
+    <div style="position:absolute;left:10px;top:20px;width:100px;height:50px;overflow:hidden;
+      border:2px solid #000;border-radius:10px 20px / 5px 8px;animation:m 1s linear forwards">
+      <div style="width:300px;height:300px;background:#00f"></div></div>
+    """
+
+  /// An overflow clip is sent with its padding box's elliptical radii, its border with the
+  /// element's own, and the clip follows the element's animated transform frame by frame.
+  func testCaptureSendsRoundedClipsThatFollowTheirElement() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 120))
+    host.loadHTMLString(Self.clippedPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    func floats<T>(_ tuple: T) -> [Float] {
+      Mirror(reflecting: tuple).children.map { $0.value as! Float }
+    }
+    let list = try await host.renderFrame(at: 0)
+    let border = try XCTUnwrap(list.items.first { $0.border == 0xFF00_0000 })
+    XCTAssertEqual(floats(border.radii), [10, 5, 20, 8, 10, 5, 20, 8])
+    XCTAssertEqual(border.hasClip, 0)
+    for time in stride(from: 0.0, through: 1000, by: 250) {
+      let list = try await host.renderFrame(at: time)
+      let inside = try XCTUnwrap(list.items.first { $0.fill == 0xFFFF_0000 })
+      XCTAssertEqual(inside.hasClip, 1)
+      XCTAssertEqual(inside.clip.0, 12 + 0.1 * Float(time), accuracy: 1e-2)
+      XCTAssertEqual([inside.clip.1, inside.clip.2, inside.clip.3], [22, 100, 50])
+      XCTAssertEqual(floats(inside.clipRadii), [8, 3, 18, 6, 8, 3, 18, 6])
+    }
+  }
+
   static let transformedPage = """
     <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
     <div style="position:absolute;left:40px;top:60px;width:100px;height:20px;background:#f00;

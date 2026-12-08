@@ -36,12 +36,15 @@ struct WebWidgetRendererIntegrationTestSuite {
   }
 
   private static let identity: (Float, Float, Float, Float, Float, Float) = (1, 0, 0, 1, 0, 0)
+  private typealias Radii = (Float, Float, Float, Float, Float, Float, Float, Float)
+  /// Circular corners of radius `r`.
+  private static func circular(_ r: Float) -> Radii { (r, r, r, r, r, r, r, r) }
 
   private static func box(
     _ x: Float, _ y: Float, _ w: Float, _ h: Float, fill: UInt32, border: UInt32 = 0,
-    radius: Float = 0, borderWidth: Float = 0, opacity: Float = 1,
+    radius: Float = 0, radii: Radii? = nil, borderWidth: Float = 0, opacity: Float = 1,
     m: (Float, Float, Float, Float, Float, Float) = identity,
-    clip: (Float, Float, Float, Float)? = nil
+    clip: (Float, Float, Float, Float)? = nil, clipRadii: Radii? = nil
   ) -> LDTXWebWidgetItem {
     var item = LDTXWebWidgetItem()
     item.kind = UInt8(LDTXWebWidgetItemKindBox.rawValue)
@@ -51,7 +54,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     item.w = w
     item.h = h
     item.opacity = opacity
-    item.radius = radius
+    item.radii = radii ?? circular(radius)
     item.borderWidth = borderWidth
     item.fill = fill
     item.border = border
@@ -60,6 +63,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     if let clip {
       item.hasClip = 1
       item.clip = clip
+      item.clipRadii = clipRadii ?? circular(0)
     }
     return item
   }
@@ -165,6 +169,40 @@ struct WebWidgetRendererIntegrationTestSuite {
     expect(image.pixel(34, 48), red: 0, green: 1, blue: 0, alpha: 1)
     expect(image.pixel(48, 34), red: 0, green: 1, blue: 0, alpha: 1)
     expect(image.pixel(48, 48), red: 0, green: 0, blue: 1, alpha: 1)
+  }
+
+  @Test("Web Widget boxes draw each corner's elliptical radii")
+  func boxesDrawPerCornerRadii() throws {
+    let image = try render(
+      [
+        // Square top left, a 32 × 16 ellipse at the top right, circles of 8 at the bottom.
+        Self.box(0, 0, 64, 64, fill: Self.red, radii: (0, 0, 32, 16, 8, 8, 8, 8)),
+        // Radii larger than the box are scaled down together to 12, which makes it a circle, and
+        // its border a ring from radius 8 to 12.
+        Self.box(0, 64, 24, 24, fill: Self.blue, border: Self.green, radius: 100, borderWidth: 4),
+      ], height: 88)
+    expect(image.pixel(0, 0), red: 1, green: 0, blue: 0, alpha: 1)
+    // Inside the ellipse's box but outside it, then inside it.
+    expect(image.pixel(60, 2), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(36, 4), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(62, 14), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(63, 63), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(60, 60), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(0, 64), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(22, 76), red: 0, green: 1, blue: 0, alpha: 1)
+    expect(image.pixel(12, 76), red: 0, green: 0, blue: 1, alpha: 1)
+  }
+
+  @Test("Web Widget clips cut items by their rounded corners")
+  func clipsCutRoundedCorners() throws {
+    let image = try render([
+      Self.box(
+        0, 0, 64, 64, fill: Self.red, clip: (0, 0, 64, 64), clipRadii: (32, 32, 0, 0, 0, 0, 0, 0))
+    ])
+    expect(image.pixel(2, 2), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(32, 32), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(62, 1), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(1, 62), red: 1, green: 0, blue: 0, alpha: 1)
   }
 
   @Test("LUB-1072: Web Widget items follow their transform, opacity and clip")

@@ -33,15 +33,63 @@ static void bounds(const float m[6], float x, float y, float w, float h, float o
   out[3] = maxY - minY;
 }
 
-/// Intersects clip rectangle `clip` with `other`, both (x, y, w, h).
-static void intersect(float clip[4], const float other[4]) {
-  float x0 = fmaxf(clip[0], other[0]), y0 = fmaxf(clip[1], other[1]);
-  float x1 = fminf(clip[0] + clip[2], other[0] + other[2]);
-  float y1 = fminf(clip[1] + clip[3], other[1] + other[3]);
-  clip[0] = x0;
-  clip[1] = y0;
-  clip[2] = fmaxf(0, x1 - x0);
-  clip[3] = fmaxf(0, y1 - y0);
+/// One clip in canvas pixels: its edges (left, top, right, bottom) and its corner radii in the
+/// order of LDTXWebWidgetRadii.
+typedef struct {
+  float edges[4];
+  float radii[8];
+} Cut;
+
+/// The cut of rectangle (x, y, w, h) with corner radii `radii` (NULL for square) under transform
+/// m: its bounding box, rounded only when m neither rotates nor skews.
+static Cut cut(const float m[6], float x, float y, float w, float h, const float *radii) {
+  Cut c;
+  float box[4];
+  bounds(m, x, y, w, h, box);
+  c.edges[0] = box[0];
+  c.edges[1] = box[1];
+  c.edges[2] = box[0] + box[2];
+  c.edges[3] = box[1] + box[3];
+  memset(c.radii, 0, sizeof c.radii);
+  if (radii && m[1] == 0 && m[2] == 0) {
+    // A flip moves each corner to the other side; corners are numbered clockwise from the top left.
+    static const int flips[4][4] = {{0, 1, 2, 3}, {1, 0, 3, 2}, {3, 2, 1, 0}, {2, 3, 0, 1}};
+    const int *to = flips[(m[0] < 0) | (m[3] < 0) << 1];
+    for (int k = 0; k < 4; k++) {
+      c.radii[2 * to[k]] = radii[2 * k] * fabsf(m[0]);
+      c.radii[2 * to[k] + 1] = radii[2 * k + 1] * fabsf(m[3]);
+    }
+  }
+  return c;
+}
+
+/// Clips `item` to the intersection of `cuts`, rounding each corner of it as the cuts that have
+/// that corner there round theirs.
+static void clip_to(LDTXWebWidgetItem *item, const Cut *cuts, size_t count) {
+  float e[4] = {-INFINITY, -INFINITY, INFINITY, INFINITY};
+  for (size_t i = 0; i < count; i++) {
+    e[0] = fmaxf(e[0], cuts[i].edges[0]);
+    e[1] = fmaxf(e[1], cuts[i].edges[1]);
+    e[2] = fminf(e[2], cuts[i].edges[2]);
+    e[3] = fminf(e[3], cuts[i].edges[3]);
+  }
+  memset(item->clipRadii, 0, sizeof item->clipRadii);
+  // The edges that meet at each corner, clockwise from the top left.
+  static const int corners[4][2] = {{0, 1}, {2, 1}, {2, 3}, {0, 3}};
+  for (size_t i = 0; i < count; i++) {
+    for (int k = 0; k < 4; k++) {
+      int h = corners[k][0], v = corners[k][1];
+      if (cuts[i].edges[h] != e[h] || cuts[i].edges[v] != e[v])
+        continue;
+      item->clipRadii[2 * k] = fmaxf(item->clipRadii[2 * k], cuts[i].radii[2 * k]);
+      item->clipRadii[2 * k + 1] = fmaxf(item->clipRadii[2 * k + 1], cuts[i].radii[2 * k + 1]);
+    }
+  }
+  item->clip[0] = e[0];
+  item->clip[1] = e[1];
+  item->clip[2] = fmaxf(0, e[2] - e[0]);
+  item->clip[3] = fmaxf(0, e[3] - e[1]);
+  item->hasClip = 1;
 }
 
 #define RECORDS(t, name) ((const LDTXWebWidget##name *)(t)->tables[LDTXWebWidgetTable##name].records)
@@ -64,8 +112,8 @@ static int transform(const LDTXWebWidgetTables *t, uint32_t ref, float m[6]) {
   }
 }
 
-/// Places `item` as `place` says: its transform, box, opacity and the bounding box of its clip
-/// chain. Returns 0 if it is not drawn.
+/// Places `item` as `place` says: its transform, box, opacity and its clip chain. Returns 0 if it
+/// is not drawn.
 static int placed(const LDTXWebWidgetTables *t, const LDTXWebWidgetPlace *place, LDTXWebWidgetItem *item) {
   const LDTXWebWidgetPlacement *placement = &RECORDS(t, Placement)[place->placement];
   if (!transform(t, placement->transform, item->m))
@@ -78,24 +126,24 @@ static int placed(const LDTXWebWidgetTables *t, const LDTXWebWidgetPlace *place,
   item->source = LDTX_WEB_WIDGET_NO_STRING;
   item->fontFamily = LDTX_WEB_WIDGET_NO_STRING;
   // Validation bounds a clip chain's depth, so the walk ends.
-  for (uint32_t index = placement->clip; index != 0;) {
+  Cut cuts[LDTX_WEB_WIDGET_MAXIMUM_CLIP_DEPTH];
+  size_t count = 0;
+  for (uint32_t index = placement->clip; index != 0 && count < LDTX_WEB_WIDGET_MAXIMUM_CLIP_DEPTH;) {
     const LDTXWebWidgetClip *clip = &RECORDS(t, Clip)[index];
-    float m[6], box[4];
+    float m[6];
     if (!transform(t, clip->transform, m))
       return 0;
-    bounds(m, clip->x, clip->y, clip->w, clip->h, box);
-    if (item->hasClip)
-      intersect(item->clip, box);
-    else
-      memcpy(item->clip, box, sizeof box);
-    item->hasClip = 1;
+    cuts[count++] = cut(m, clip->x, clip->y, clip->w, clip->h, clip->radii ? RECORDS(t, Radii)[clip->radii].r : NULL);
     index = clip->parent;
   }
+  if (count)
+    clip_to(item, cuts, count);
   return 1;
 }
 
-/// The horizontal radius of the top left corner, which is all that LDTX draws of radii yet.
-static float radius(const LDTXWebWidgetTables *t, uint32_t radii) { return RECORDS(t, Radii)[radii].r[0]; }
+static void radii(const LDTXWebWidgetTables *t, uint32_t index, LDTXWebWidgetItem *item) {
+  memcpy(item->radii, RECORDS(t, Radii)[index].r, sizeof item->radii);
+}
 
 /// Resolves content record `index` of the table of `tag` into `item`. Returns 0 if it is not drawn.
 static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LDTXWebWidgetItem *item) {
@@ -105,7 +153,7 @@ static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LD
     const LDTXWebWidgetFill *r = &RECORDS(t, Fill)[index];
     item->kind = LDTXWebWidgetItemKindBox;
     item->fill = r->color;
-    item->radius = radius(t, r->radii);
+    radii(t, r->radii, item);
     return placed(t, &r->place, item);
   }
   case LDTXWebWidgetTagBorder: {
@@ -114,13 +162,13 @@ static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LD
     item->fill = r->background;
     item->border = r->color;
     item->borderWidth = r->width;
-    item->radius = radius(t, r->radii);
+    radii(t, r->radii, item);
     return placed(t, &r->place, item);
   }
   case LDTXWebWidgetTagImage: {
     const LDTXWebWidgetImage *r = &RECORDS(t, Image)[index];
     item->kind = LDTXWebWidgetItemKindImage;
-    item->radius = radius(t, r->radii);
+    radii(t, r->radii, item);
     if (!placed(t, &r->place, item))
       return 0;
     item->source = r->source;
@@ -186,22 +234,20 @@ void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const L
   const float offset[6] = {1, 0, 0, 1, frame->x, frame->y};
   float toParent[6];
   multiply(frame->m, offset, toParent);
-  float box[4];
-  bounds(toParent, 0, 0, frame->w, frame->h, box);
+  static const float identity[6] = {1, 0, 0, 1, 0, 0};
+  Cut cuts[3];
+  size_t outer = 0;
+  cuts[outer++] = cut(toParent, 0, 0, frame->w, frame->h, NULL);
   if (frame->hasClip)
-    intersect(box, frame->clip);
+    cuts[outer++] = cut(identity, frame->clip[0], frame->clip[1], frame->clip[2], frame->clip[3], frame->clipRadii);
   for (size_t i = 0; i < count; i++) {
     LDTXWebWidgetItem *it = &items[i];
     multiply(toParent, it->m, it->m);
     it->opacity *= frame->opacity;
-    float clip[4] = {box[0], box[1], box[2], box[3]};
-    if (it->hasClip) {
-      float inner[4];
-      bounds(toParent, it->clip[0], it->clip[1], it->clip[2], it->clip[3], inner);
-      intersect(clip, inner);
-    }
-    memcpy(it->clip, clip, sizeof clip);
-    it->hasClip = 1;
+    size_t n = outer;
+    if (it->hasClip)
+      cuts[n++] = cut(toParent, it->clip[0], it->clip[1], it->clip[2], it->clip[3], it->clipRadii);
+    clip_to(it, cuts, n);
     if (it->source != LDTX_WEB_WIDGET_NO_STRING)
       it->source += stringBase;
     if (it->fontFamily != LDTX_WEB_WIDGET_NO_STRING)

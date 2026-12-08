@@ -151,8 +151,14 @@ and script errors private.
   otherwise 1), then splits it into straight RGB565 color and R8 alpha as the last draw of the
   same pass, so the canvas stays in tile memory and is not stored. The item array is copied into
   an `MTLBuffer` as is.
-- Boxes are rounded-rectangle distance fields with fill, border and radius; the item transform is
-  applied in the vertex shader, and opacity and clip in the fragment shader.
+- Boxes are rounded-rectangle distance fields with fill, border and each corner's elliptical
+  radii; the item transform is applied in the vertex shader, and opacity and clip in the
+  fragment shader. Under an opaque border the background stops at the border's inner edge.
+- `overflow` clips are captured as clip records with the padding box's radii, chained through
+  the clips around them; an absolutely positioned element escapes the clips inside its
+  containing block, and a fixed one those of its untransformed ancestors. A chain is drawn as the
+  intersection of its clips' bounding boxes in canvas pixels, keeping the rounded corners of
+  clips that are not rotated or skewed where they are the intersection's corners.
 - Text lines are rasterized with CoreText into textures cached by line, font, size, weight, style,
   color, power-of-two raster scale, cluster offsets and pixel phase, up to 64 MiB: an 8-bit
   coverage texture array, whose slice k holds at each pixel the k-th glyph drawn over it, and a
@@ -253,7 +259,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 ## Limitations
 
 - Group opacity is approximated by multiplying opacity into each item.
-- Clips are axis-aligned bounding boxes; `overflow` clipping is not captured.
+- Clips are axis-aligned: a rotated or skewed clip becomes its bounding box, without rounded
+  corners. Rounded edges are antialiased by a distance field, a few dozen levels apart from
+  WebKit's at their edge pixels.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
