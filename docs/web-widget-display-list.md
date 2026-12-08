@@ -7026,6 +7026,53 @@ Every other row was unchanged.
 **Concern for the next iteration.** Of H138's rows, generated content (`::before` text and
 boxes, list markers) and the blur filter remain.
 
+### H142: inline ::before text
+
+**Hypothesis.** H138 found `::before` text not drawn (survey-before-text, 255, 411): the capture
+walks DOM nodes, and generated content has none to measure. When the pseudo-element draws only
+a string inline, in the element's font, WebKit lays it out before the element's first text, so
+it starts at the element's content edge and ends where that text starts. Sent as a typeset line
+from that edge, which the renderer lays out with CoreText as WebKit does, it would match.
+
+**Measurement.** Two rows were added: a block whose `::before` is `Note: ` in Helvetica, and a
+span whose `::before` is an arrow and two spaces in bold system-ui. As largest difference and
+pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| survey-before-text | 255, 411 | 0, 0 |
+| before-text-block | | 0, 0 |
+| before-text-arrow | | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** An element whose first child is text, and whose `::before` content is one
+  quoted string without escapes, displayed inline and unpositioned, with the element's text
+  style, no transform of its case, spacing, margins, padding, borders or background, and an
+  opaque or translucent color, sends the string as a typeset line in that color before the
+  text. The line starts at an inline element's first box after its border and padding, or at
+  a block's content edge when its text starts there, and takes the top and height of the
+  text's first line. Its width is the string's advance on a canvas in the element's font, and
+  it is sent only when that advance ends within a pixel of where the text starts, which checks
+  the layout guessed.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** `::after`, generated content that is a box, an image, a counter or an
+  attribute, strings in another font or with escapes, strings that wrap, and elements whose
+  first child is not text.
+
+**Change.**
+
+- The capture sends inline `::before` text as a typeset line.
+- A capture test checks the line sent and that a string in another font is not. Two comparison
+  rows are added, and survey-before-text leaves the baselines.
+
+**Result.** Confirmed. Inline `::before` strings match WebKit exactly.
+
+**Concern for the next iteration.** Of H138's rows, a `::before` box, list markers and the blur
+filter remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
