@@ -126,7 +126,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
     // A third survey's features the capture doesn't send yet (H174).
-    "survey-filter-grayscale": (153, 3200),
     "survey-background-image": (215, 7200), "survey-small-caps": (255, 1723),
     "survey-mask-gradient": (254, 7200), "survey-svg-circle": (255, 3347),
     "survey-vertical-text": (255, 1614),
@@ -1362,6 +1361,32 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Boxes under a grayscale filter, colored through WebKit's matrix in 256ths (H178).
+      (
+        "grayscale-red",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(1);background:rgb(255,0,0)'></div>"
+      ),
+      (
+        "grayscale-green",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(1);background:rgb(0,255,0)'></div>"
+      ),
+      (
+        "grayscale-blue",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(1);background:rgb(0,0,255)'></div>"
+      ),
+      (
+        "grayscale-mid",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(1);background:rgb(100,100,100)'></div>"
+      ),
+      (
+        "grayscale-half",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(0.5);background:rgb(255,140,0)'></div>"
       ),
       // Ridge borders, the full border and its inner half shaded apart (H175).
       (

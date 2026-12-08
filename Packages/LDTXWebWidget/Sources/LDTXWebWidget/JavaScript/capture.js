@@ -979,6 +979,29 @@ const boxBlend = (el, cs) => {
   return ['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none') ? mode : 0;
 };
 
+// A lone opaque box's color under a `grayscale()` filter, as WebKit draws it (H178): the filter's
+// matrix with each entry floored to a 256th, applied to the 8-bit color and the sum floored
+// after dividing by 256; null for other elements and filters. The box may have no border, shadow,
+// opacity, blending or content.
+const grayscaleFill = (el, cs) => {
+  const match = /^grayscale\(([\d.]+)\)$/.exec(cs.filter);
+  if (!match || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none'
+    || cs.opacity !== '1' || cs.mixBlendMode !== 'normal') return null;
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return null;
+  }
+  if (el.firstElementChild || el.textContent.trim()) return null;
+  if (!['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none')) return null;
+  const f = Math.fround, k = f(Math.min(1, Math.max(0, f(1 - parseFloat(match[1])))));
+  // WebKit's single-precision matrix, with its constants for the diagonal's complements.
+  const w = [f(0.2126), f(0.7152), f(0.0722)], rest = [f(0.7874), f(0.2848), f(0.9278)];
+  const c = cs.backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const rows = [0, 1, 2].map(i => w.map((v, j) =>
+    Math.floor(f(f(i === j ? f(v + f(rest[j] * k)) : f(v - f(v * k))) * 256))));
+  const [r, g, b] = rows.map(row => Math.min(255, Math.floor((row[0] * c[0] + row[1] * c[1] + row[2] * c[2]) / 256)));
+  return `rgb(${r}, ${g}, ${b})`;
+};
+
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.
 const layoutUnit = v => Math.floor(v * 64) / 64;
 
@@ -1985,7 +2008,8 @@ const extract = () => {
           const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
-          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor,
+          // A lone box under a grayscale filter takes the filtered color (H178).
+          record.background.push({ ...base, kind: 0, fill: grayscaleFill(el, cs) ?? cs.backgroundColor,
             ...(boxBlend(el, cs) ? { blend: boxBlend(el, cs) } : {}),
             radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
