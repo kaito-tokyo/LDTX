@@ -8022,6 +8022,43 @@ unchanged but those that move with the page; wavy-underline-20 settled at 1, 2.
 **Concern for the next iteration.** The scaled inset shadow template's rounding remains, and
 the H146 survey's rows are all drawn.
 
+### H162: the blurred shadow template's rounding
+
+**Hypothesis.** Blurred box shadows are a level off across their visible edges: shadow-spread
+at 3, 1601 differs on alternating device pixels along its left and bottom edges and nowhere in
+its center. The renderer draws WebKit's tiled template, colored, into a clear 8-bit texture and
+composites that over the canvas, which rounds the resampled template before blending. WebKit
+draws it straight over the page, where Core Graphics may resample and blend before rounding
+once. The two roundings could differ on resampled pixels.
+
+**Measurement.** An offline probe drew a colored 8-bit template scaled by two with the default
+interpolation, once over an opaque white context and once into a clear context then composited
+over white with 8-bit rounding. Across a 24-pixel ramp of alpha, the two matched exactly at
+every pixel. Across shadow-spread's left edge, the alpha recovered from the green channel was:
+
+| device pixel | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| renderer | 7.6 | 11.9 | 33.6 | 44.5 | 86.8 | 103.1 | 150.8 | 166.0 | 210.5 | 220.3 |
+| WebKit | 7.6 | 13.0 | 33.6 | 43.4 | 86.8 | 102.0 | 151.9 | 166.0 | 209.4 | 221.4 |
+
+Neither profile fits a two-times resampling of one template with weights of a quarter and
+three quarters: the pixels left of them are nearly clear, which leaves the template's first
+samples too small for the pairs that follow. The pixels pair up,
+with a large step between pairs and a small one within them, and they differ by a level of
+color within and across pairs alike.
+
+**Formal check.** Not reached: no change was made.
+
+**Change.** None; the record only.
+
+**Result.** Refuted: compositing the resampled template in one step or two rounds alike, so the
+residual lies in the template's values or in where Core Graphics samples it.
+
+**Concern for the next iteration.** A probe should render the renderer's own template for
+shadow-spread offline, sample it at the destination WebKit uses, and compare it with WebKit's
+pixels, varying the template's blur and the pieces' phase. The one-digit Helvetica marker's
+quarter pixel and thin stroked text remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
