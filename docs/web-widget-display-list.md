@@ -7974,6 +7974,54 @@ Every other row was unchanged but those that move with the page within their bas
 scaled inset shadow template's rounding and rounded borders whose neighboring sides share a
 color remain.
 
+### H161: rounded borders whose sides share a color
+
+**Hypothesis.** H154 sent rounded borders with their sides' colors only when all four colors
+differ, and others drew in the top side's color. WebKit's `clipBorderSidePolygon` clips each
+side to the same quad either way, but without antialiasing at a corner where the neighboring
+side matches in color and style, so a pixel there goes whole to the side its center lies on.
+The shader can tell matching neighbors by their colors and take the diagonal's coverage as all
+or nothing there. An inset or outset border, whose shaded colors match at two corners, is the
+common case.
+
+**Measurement.** Two rows were added at 7 and 5 pixels: a solid border with a blue top and
+right and a green bottom and left, and an inset border of rgb(200, 120, 60). As largest
+difference and pixels that differ:
+
+| step | border-round-shared | border-round-inset |
+|---|---|---|
+| drawn in the top side's color | 140, 2304 | 84, 3208 |
+| sides split, aliased where neighbors match | 1, 3 | 1, 1551 |
+| lightened color in single precision | 1, 3 | 1, 1 |
+
+The inset row's remaining pixels were its lightened sides, a level off in blue. WebKit's
+`Color::lightened` scales the channels in single precision, where 60 / 200 of 255 is just under
+76.5 and rounds down to 76, where the capture's double precision rounded up. Every other row was
+unchanged but those that move with the page; wavy-underline-20 settled at 1, 2.
+
+**Formal check.**
+
+- **Capture.** A rounded border of one width and one circular radius under a translation is
+  sent with its sides' colors whatever they are, unless all four are equal. Inset and outset
+  sides are shaded in single precision.
+- **Wire.** Unchanged.
+- **Renderer.** At each corner of a rounded border, a side's diagonal coverage is its area when
+  the neighbor differs in color and all or nothing by the pixel's center when it matches.
+- **Not covered.** Neighbors equal in color but not in style, which WebKit doesn't join for
+  groove and ridge, drawn solid here anyway.
+
+**Change.**
+
+- The capture sends rounded borders whose sides share colors and shades in single precision,
+  and the shader aliases matching corners.
+- Capture tests check that such borders are sent and an inset side's shade, a renderer test
+  checks the joined and blended corners, and two comparison rows are added at their baselines.
+
+**Result.** Confirmed within a level at three pixels or fewer.
+
+**Concern for the next iteration.** The scaled inset shadow template's rounding remains, and
+the H146 survey's rows are all drawn.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
