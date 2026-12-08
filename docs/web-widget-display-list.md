@@ -8779,6 +8779,60 @@ why is not settled, but the rule holds for every row.
 **Concern for the next iteration.** The other color matrix filters may follow the same rule; the
 larger survey rows are background images and masks.
 
+### H179: the other color filters through one matrix rule
+
+**Hypothesis.** H178's rule, the matrix in 256ths floored, matched every grayscale row. WebKit
+builds sepia, saturate, hue-rotate, invert, brightness and contrast as color matrices too, the
+last three with intercepts. One rule may cover them all.
+
+**Measurement.** Six rows were added, each a box of rgb(255, 140, 0) under one filter. WebKit's
+colors against WebKit's matrices in floats, and against H178's rule:
+
+| row | filter | WebKit | floats | H178's rule |
+|---|---|---|---|---|
+| filter-sepia | `sepia(1)` | 206, 184, 143 | 207.9, 185.0, 144.1 | 206, 184, 143 |
+| filter-saturate | `saturate(0.3)` | 183, 149, 107 | 184.6, 150.1, 108.1 | 183, 149, 107 |
+| filter-hue-rotate | `hue-rotate(90deg)` | 0, 209, 54 | 0, 210.5, 53.8 | 0, 209, 53 |
+| filter-invert | `invert(1)` | 0, 115, 255 | 0, 115, 255 | 0, 115, 255 |
+| filter-brightness | `brightness(0.5)` | 127, 70, 0 | 127.5, 70, 0 | 127, 70, 0 |
+| filter-contrast | `contrast(0.5)` | 191, 134, 64 | 191.3, 133.8, 63.8 | 191, 133, 63 |
+
+Hue-rotate's blue matches when its negative entries are truncated toward zero rather than
+floored (−54.02 to −54, not −55), and contrast's when its intercept, 63.75, is rounded to 64
+before it is added. With both, every row matched exactly, as did H178's six:
+
+| row | not filtered | the rule |
+|---|---|---|
+| filter-sepia | 143, 3200 | 0, 0 |
+| filter-saturate | 107, 3200 | 0, 0 |
+| filter-hue-rotate | 255, 3200 | 0, 0 |
+| filter-invert | 255, 3200 | 0, 0 |
+| filter-brightness | 128, 3200 | 0, 0 |
+| filter-contrast | 64, 3200 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** H178's conditions now take any one of the seven functions. The matrix is built
+  in single precision with WebKit's constants, each entry truncated toward zero to a 256th, the
+  8-bit color's weighted sum floored after dividing by 256, and the intercept times 255 rounded
+  and added, the result clamped.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Filter lists, `opacity()`, `drop-shadow()` with another function, and filtered
+  boxes with borders or content. The rounded intercept rests on one row.
+
+**Change.**
+
+- The capture sends a lone box under any of the seven color filters in its filtered color.
+- The capture test also checks hue-rotate and contrast, and the yardstick gains the six rows,
+  exact.
+
+**Result.** Confirmed: one rule reproduces WebKit for the twelve filtered rows.
+
+**Concern for the next iteration.** Filter lists, which may apply each function to an 8-bit
+result in turn, and the larger survey rows: background images and masks.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
