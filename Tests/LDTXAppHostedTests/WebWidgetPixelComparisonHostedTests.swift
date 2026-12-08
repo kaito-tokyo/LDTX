@@ -128,6 +128,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Background images in tiles, a level or two off WebKit's resampling, which no Core Graphics
     // bitmap drawing reproduces, tiled or not (H181, H200).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
+    // A fifth survey's features the capture doesn't send yet (H203).
+    "survey-radius-elliptical": (255, 800), "survey-gradient-size": (255, 8192),
+    "survey-clip-polygon": (255, 3720), "survey-dashed-radius": (255, 849),
+    "survey-gradient-center": (255, 2400),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).
@@ -1522,6 +1526,42 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 14px system-ui;color:rgb(0,0,0)",
         "<div style='width:97.3px;height:21.7px;margin-top:5.4px;"
           + "background-image:linear-gradient(170deg,rgb(0,120,0),rgb(220,200,0))'></div>"
+      ),
+      // A fifth survey of CSS the yardstick didn't cover (H203).
+      (
+        "survey-radius-elliptical",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:30px;background:rgb(0,120,200);border-radius:30px / 12px'></div>"
+      ),
+      (
+        "survey-gradient-size",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:64px;height:32px;background:linear-gradient(45deg,rgb(200,0,0),rgb(0,0,200)) 0 0/16px 16px'></div>"
+      ),
+      (
+        "survey-clip-polygon",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(200,60,0);clip-path:polygon(0 0,100% 50%,0 100%)'></div>"
+      ),
+      (
+        "survey-dashed-radius",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:26px;border:2px dashed rgb(0,0,160);border-radius:8px'></div>"
+      ),
+      (
+        "survey-gradient-center",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:radial-gradient(circle,rgb(255,255,0),rgb(0,140,0)) center/30px 20px no-repeat rgb(230,230,255)'></div>"
+      ),
+      (
+        "survey-decoration-thickness",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-decoration:underline 3px rgb(200,0,0)",
+        "Thick line"
+      ),
+      (
+        "survey-italic-synthesized",
+        "font:italic 400 20px \"Hiragino Sans\";color:rgb(0,0,0)",
+        "斜体のテキスト"
       ),
       // Radial, conic and hard-stop gradients on fractional boxes (H198).
       (
