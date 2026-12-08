@@ -559,8 +559,8 @@ const hardGradient = (cs, x, y, w, h) => {
 // horizontal radius, as WebKit sizes and fills it (H124). Null otherwise.
 const smoothGradient = (cs, x, y, w, h) => {
   const image = cs.backgroundImage;
-  const radial = image.startsWith('radial-gradient(');
-  if (!(radial || image.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
+  const radial = image.startsWith('radial-gradient('), conic = image.startsWith('conic-gradient(');
+  if (!(radial || conic || image.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
   if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
     || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
@@ -570,6 +570,7 @@ const smoothGradient = (cs, x, y, w, h) => {
   if (widths.some((v, i) => v > 0 && !/^rgb\(/.test(cs[`border${sides[i]}Color`]))) return null;
   const args = image.slice(image.indexOf('(') + 1, -1).split(/,(?![^(]*\))/).map(a => a.trim());
   if (radial) return radialGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3]);
+  if (conic) return conicGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3]);
   const sideAngles = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270 };
   let angle = 180;
   if (!/^(rgb|color\()/.test(args[0])) {
@@ -619,6 +620,46 @@ const gradientStops = (args, length) => {
   return stops;
 };
 
+// A gradient position's offset of pixels, percentages of `extent` or calc(100% - pixels), or null.
+const offset = (v, extent) => {
+  let m;
+  if ((m = /^(-?[\d.]+)px$/.exec(v))) return parseFloat(m[1]);
+  if ((m = /^(-?[\d.]+)%$/.exec(v))) return parseFloat(m[1]) / 100 * extent;
+  if ((m = /^calc\(100% - ([\d.]+)px\)$/.exec(v))) return extent - parseFloat(m[1]);
+  return null;
+};
+
+// A conic gradient's fields over the padding box (px, py, pw, ph) from its arguments, or null
+// (H125): `line` its center, the angle it starts from in radians and 0, with `conic` set, and
+// its stops' locations fractions of a turn. Its center is as a radial gradient's. Only opaque
+// stops from 0 to 1 are sent: WebKit interpolates translucent ones premultiplied through an
+// option Core Graphics doesn't publish.
+const conicGradient = (args, px0, py0, pw, ph) => {
+  if (!(pw > 0 && ph > 0)) return null;
+  let from = 0, position = ['50%', '50%'];
+  if (!/^rgb/.test(args[0])) {
+    const tokens = args.shift().match(/calc\([^)]*\)|\S+/g);
+    if (tokens[0] === 'from') {
+      const m = /^(-?[\d.]+)deg$/.exec(tokens[1]);
+      if (!m) return null;
+      from = parseFloat(m[1]);
+      tokens.splice(0, 2);
+    }
+    if (tokens.length) {
+      if (tokens[0] !== 'at') return null;
+      position = tokens.slice(1);
+    }
+  }
+  if (position.length !== 2) return null;
+  const cx = offset(position[0], pw), cy = offset(position[1], ph);
+  if (cx === null || cy === null) return null;
+  if (args.some(a => /px$/.test(a))) return null;
+  const stops = gradientStops(args.map(a => a.replace(/(-?[\d.]+)deg$/, (_, d) => `${parseFloat(d) / 3.6}%`)), 1);
+  if (!stops || stops.some(([c, at]) => !/^rgb\(/.test(c) || at < 0 || at > 1)) return null;
+  return { x: px0, y: py0, w: pw, h: ph, line: [px0 + cx, py0 + cy, from * Math.PI / 180, 0], conic: true,
+    stops: stops.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
+};
+
 // A radial gradient's fields over the padding box (px, py, pw, ph) from its arguments, or null
 // (H124). Its center is `at` a position of pixels, percentages or calc(100% - pixels), the box's
 // center by default. Its ending shape is a circle or an ellipse, of lengths or an extent keyword,
@@ -638,13 +679,6 @@ const radialGradient = (args, px0, py0, pw, ph) => {
     if (shape === 'ellipse' && size.length === 1 && /px$/.test(size[0])) shape = 'circle';
   }
   if (position.length !== 2) return null;
-  const offset = (v, extent) => {
-    let m;
-    if ((m = /^(-?[\d.]+)px$/.exec(v))) return parseFloat(m[1]);
-    if ((m = /^(-?[\d.]+)%$/.exec(v))) return parseFloat(m[1]) / 100 * extent;
-    if ((m = /^calc\(100% - ([\d.]+)px\)$/.exec(v))) return extent - parseFloat(m[1]);
-    return null;
-  };
   const cx = offset(position[0], pw), cy = offset(position[1], ph);
   if (cx === null || cy === null) return null;
   const near = [Math.min(cx, pw - cx), Math.min(cy, ph - cy)];
@@ -1466,7 +1500,7 @@ const extract = () => {
         const smooth = hard.length ? null : smoothGradient(cs, x, y, w, h);
         const bordered = ['Top', 'Right', 'Bottom', 'Left']
           .some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0);
-        if (smooth) record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial ? { tiled: true } : {}) });
+        if (smooth) record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial && !smooth.conic ? { tiled: true } : {}) });
         // Inset shadows without blur in a square padding box: the parts of it outside the box
         // moved by the offset and shrunk by the spread, the last listed painted first (H89).
         const insets = insetShadows(cs);
@@ -1797,7 +1831,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 14, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 15, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1834,7 +1868,8 @@ const encode = list => {
     box(it);
     // An overflow clip in canvas pixels (H108).
     u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
-      | (it.tiled ? 32 : 0) | (it.radial ? 64 : 0));
+      | (it.tiled ? 32 : 0) | (it.radial ? 64 : 0)
+      | (it.conic ? 128 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     // An item's own corners of different radii (H112).

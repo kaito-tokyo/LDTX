@@ -1003,6 +1003,33 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(gradients.map(\.tiled) == [0, 0, 0, 0, 0])
   }
 
+  @Test func conicGradientsAreSentWithTheirCenterAndAngle() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:20px;background:conic-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      <div style="width:60px;height:20px;background:conic-gradient(from 0.25turn at 25% 5px,rgb(255,0,0),rgb(0,255,0) 90deg,rgb(0,0,255) 75%)"></div>
+      <div style="width:60px;height:20px;background:conic-gradient(rgba(255,0,0,0.5),rgb(0,0,255))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // Translucent stops, which WebKit interpolates through a private option, aren't sent.
+    try #require(gradients.count == 2)
+    #expect(gradients.allSatisfy { $0.conic == 1 && $0.radial == 0 })
+    #expect(
+      [gradients[0].gradient.0, gradients[0].gradient.1, gradients[0].gradient.2] == [30, 10, 0])
+    #expect(list.string(gradients[0].source) == "rgb(255, 0, 0) 0;rgb(0, 0, 255) 1")
+    // A starting angle in radians, and stops in degrees and percent as fractions of a turn.
+    #expect([gradients[1].gradient.0, gradients[1].gradient.1] == [15, 25])
+    #expect(abs(gradients[1].gradient.2 - .pi / 2) < 1e-6)
+    #expect(
+      list.string(gradients[1].source)
+        == "rgb(255, 0, 0) 0;rgb(0, 255, 0) 0.25;rgb(0, 0, 255) 0.75")
+  }
+
   @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

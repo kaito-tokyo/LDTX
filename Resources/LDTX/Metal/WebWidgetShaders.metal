@@ -35,7 +35,8 @@ struct WebWidgetItem {
     uchar layered;
     uchar tiled;
     uchar radial;
-    uchar reserved[2];
+    uchar conic;
+    uchar reserved[1];
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the

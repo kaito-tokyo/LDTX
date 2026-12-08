@@ -72,6 +72,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A radial gradient inside a border, which WebKit paints through a pattern of the padding box,
     // dithered otherwise (H124).
     "gradient-radial-border": (3, 5863),
+    // Conic gradients, a pixel of whose seam differs by a level (H125).
+    "gradient-conic-from": (1, 1), "gradient-conic-scale": (1, 1),
     // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
     // drawing of it does at the joins of its pixels (H114).
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
@@ -978,6 +980,24 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:64px;height:28px;border:3px solid rgb(0,0,0);"
           + "background:radial-gradient(farthest-side at calc(100% - 10px) 5px,rgb(255,220,0),rgb(0,0,255))'></div>"
+      ),
+      // Conic gradients of opaque stops, drawn by Core Graphics as WebKit turns them (H125).
+      (
+        "gradient-conic",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:conic-gradient(rgb(255,220,0),rgb(0,0,255),rgb(255,220,0))'></div>"
+      ),
+      (
+        "gradient-conic-from",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:conic-gradient(from 45deg at 30% 40%,"
+          + "rgb(220,20,60),rgb(255,255,255) 90deg,rgb(0,160,0) 60%,rgb(0,0,255))'></div>"
+      ),
+      (
+        "gradient-conic-scale",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;transform:scale(1.2,0.8);"
+          + "background:conic-gradient(at 20px 10px,rgb(220,20,60),rgb(0,0,255))'></div>"
       ),
       // Rounded overflow clips (H110).
       (

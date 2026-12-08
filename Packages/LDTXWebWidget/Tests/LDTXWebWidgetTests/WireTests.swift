@@ -228,9 +228,9 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
 
     // Unknown flags and a clip of negative size.
-    // Radii without a clip, unknown flags, a clip of negative size and a negative radius.
+    // Radii without a clip, a gradient both radial and conic, a clip of negative size and a negative radius.
     for (flags, clip) in [
-      (UInt8(2), [Float]()), (128, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+      (UInt8(2), [Float]()), (192, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
       (4, [0, -1, 0, 0]),
     ] {
       var bad = WireWriter()
@@ -321,15 +321,18 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
   @Test func decodesTiledGradients() throws {
     var w = WireWriter()
-    w.header(items: 3, glyphs: 0, frames: 0)
+    w.header(items: 4, glyphs: 0, frames: 0)
     // Bit 5: a gradient WebKit paints through a pattern of its box as a tile (H123); bit 6: a
-    // radial gradient, its line its center and radii (H124).
+    // radial gradient, its line its center and radii (H124); bit 7: a conic one, its line its
+    // center and starting angle (H125).
     w.gradient(stops: 0, flags: 32)
     w.gradient(stops: 0)
     w.gradient(stops: 0, line: [20, 10, 30, 15], flags: 64)
+    w.gradient(stops: 0, line: [20, 10, 0.5, 0], flags: 128)
     let capture = try decode(w, ["rgb(0, 0, 255) 0;rgb(255, 220, 0) 1"])
-    #expect(capture.list.items.map(\.tiled) == [1, 0, 0])
-    #expect(capture.list.items.map(\.radial) == [0, 0, 1])
+    #expect(capture.list.items.map(\.tiled) == [1, 0, 0, 0])
+    #expect(capture.list.items.map(\.radial) == [0, 0, 1, 0])
+    #expect(capture.list.items.map(\.conic) == [0, 0, 0, 1])
   }
 
   @Test func rejectsGradientsWithoutStopsOrALine() throws {

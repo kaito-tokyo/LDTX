@@ -360,7 +360,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       pass.colorAttachments[index].loadAction = damage == nil ? .dontCare : .load
       pass.colorAttachments[index].storeAction = .store
     }
-    pass.colorAttachments[3].texture = try groupLayerTexture(width: targetWidth, height: targetHeight)
+    pass.colorAttachments[3].texture = try groupLayerTexture(
+      width: targetWidth, height: targetHeight)
     pass.colorAttachments[3].loadAction = .clear
     pass.colorAttachments[3].storeAction = .dontCare
     pass.colorAttachments[3].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -719,7 +720,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
         guard
           let drawing = gradients.drawing(
-            for: item, in: list, scale: scale, color: { self.color($0) })
+            for: item, in: list, scale: scale, targetHeight: targetHeight,
+            color: { self.color($0) })
         else { continue }
         if let rect = drawing.rect {
           // Drawn on whole target pixels, without the item's transform.

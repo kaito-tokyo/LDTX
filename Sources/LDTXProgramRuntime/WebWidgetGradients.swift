@@ -31,6 +31,14 @@ final class WebWidgetGradients {
     var strip: SIMD4<Int>? = nil
     /// Whether `line` is a radial gradient's center and horizontal and vertical radii (H124).
     var radial = false
+    /// Whether `line` is a conic gradient's center, starting angle and the ratio of its vertical
+    /// scale to its horizontal one (H125).
+    var conic = false
+    /// A conic gradient's texture origin among the target pixels and the target's height, where
+    /// Core Graphics draws it in the target's device coordinates, as WebKit draws it in its
+    /// layer's: the conic's angles depend on where it lies among them (H125).
+    var origin = SIMD2<Float>.zero
+    var targetHeight = 0
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -52,10 +60,11 @@ final class WebWidgetGradients {
 
   /// The texture of a gradient item. Under a translation and scale, it covers the target pixels
   /// the box touches, the box drawn at its place among them, as WebKit draws it in device
-  /// pixels. Otherwise it is the box at its scale. Nil for stops that don't parse.
+  /// pixels. Otherwise it is the box at its scale. Nil for stops that don't parse. A conic one
+  /// there is drawn where it lies in a target `targetHeight` pixels high (H125).
   func drawing(
     for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float,
-    color: (String) -> WebWidgetColor
+    targetHeight: Int = 0, color: (String) -> WebWidgetColor
   ) -> Drawing? {
     guard let stops = list.string(item.source), item.w > 0, item.h > 0 else { return nil }
     var key: Key
@@ -80,20 +89,16 @@ final class WebWidgetGradients {
       let box = SIMD4(snap(left) - x0, snap(top) - y0, snap(right) - x0, snap(bottom) - y0)
       key = Key(
         stops: stops, width: max(Int(x1 - x0), 1), height: max(Int(y1 - y0), 1),
-        line: item.radial != 0
-          ? SIMD4(
-            item.gradient.0 * sx + item.m.4 * scale - x0,
-            item.gradient.1 * sy + item.m.5 * scale - y0, item.gradient.2 * sx, item.gradient.3 * sy
-          )
-          : SIMD4(
-            item.gradient.0 * sx + item.m.4 * scale - x0,
-            item.gradient.1 * sy + item.m.5 * scale - y0,
-            item.gradient.2 * sx + item.m.4 * scale - x0,
-            item.gradient.3 * sy + item.m.5 * scale - y0),
-        box: box, radial: item.radial != 0)
+        line: Self.line(
+          of: item,
+          point: { SIMD2($0 * sx + item.m.4 * scale - x0, $1 * sy + item.m.5 * scale - y0) },
+          scale: SIMD2(sx, sy)),
+        box: box, radial: item.radial != 0, conic: item.conic != 0,
+        origin: item.conic != 0 ? SIMD2(x0, y0) : .zero,
+        targetHeight: item.conic != 0 ? max(targetHeight, Int(y1)) : 0)
       // WebKit draws a gradient under a border through a pattern of its padding box as the tile,
       // which along an axis it fills only one CSS pixel deep, so its dither repeats (H123).
-      if item.tiled != 0, item.radial == 0, box == box.rounded(.toNearestOrEven) {
+      if item.tiled != 0, item.radial == 0, item.conic == 0, box == box.rounded(.toNearestOrEven) {
         let rows = item.gradient.1 == item.gradient.3
         if rows || item.gradient.0 == item.gradient.2 {
           let depth = max(Int((rows ? sy : sx).rounded(.up)), 1)
@@ -111,14 +116,10 @@ final class WebWidgetGradients {
       let ty = Float(height) / item.h
       key = Key(
         stops: stops, width: width, height: height,
-        line: item.radial != 0
-          ? SIMD4(
-            (item.gradient.0 - item.x) * tx, (item.gradient.1 - item.y) * ty, item.gradient.2 * tx,
-            item.gradient.3 * ty)
-          : SIMD4(
-            (item.gradient.0 - item.x) * tx, (item.gradient.1 - item.y) * ty,
-            (item.gradient.2 - item.x) * tx, (item.gradient.3 - item.y) * ty),
-        box: SIMD4(0, 0, Float(width), Float(height)), radial: item.radial != 0)
+        line: Self.line(
+          of: item, point: { SIMD2(($0 - item.x) * tx, ($1 - item.y) * ty) }, scale: SIMD2(tx, ty)),
+        box: SIMD4(0, 0, Float(width), Float(height)), radial: item.radial != 0,
+        conic: item.conic != 0)
     }
     if let texture = textures[key] {
       order.removeAll { $0 == key }
@@ -132,6 +133,22 @@ final class WebWidgetGradients {
     order.append(key)
     while order.count > Self.capacity { textures[order.removeFirst()] = nil }
     return Drawing(texture: texture, rect: rect)
+  }
+
+  /// A gradient item's line in texture pixels, its points mapped by `point` and its lengths
+  /// scaled by `scale`: a linear one's ends, a radial one's center and radii (H124), or a conic
+  /// one's center, starting angle and vertical to horizontal scale (H125).
+  private static func line(
+    of item: LDTXWebWidgetItem, point: (Float, Float) -> SIMD2<Float>, scale: SIMD2<Float>
+  ) -> SIMD4<Float> {
+    let start = point(item.gradient.0, item.gradient.1)
+    if item.radial != 0 {
+      return SIMD4(lowHalf: start, highHalf: SIMD2(item.gradient.2, item.gradient.3) * scale)
+    }
+    if item.conic != 0 {
+      return SIMD4(start.x, start.y, item.gradient.2, scale.y / scale.x)
+    }
+    return SIMD4(lowHalf: start, highHalf: point(item.gradient.2, item.gradient.3))
   }
 
   /// Straight sRGB colors and their locations, or nil if a stop doesn't parse.
@@ -204,8 +221,60 @@ final class WebWidgetGradients {
     return pixels
   }
 
+  /// A conic gradient's pixels, drawn in a context whose device pixels are the target's from its
+  /// left edge to its bottom, Core Graphics' device origin, and cut out at the texture (H125).
+  private func conicPixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]?
+  {
+    let left = Int(key.origin.x)
+    let top = Int(key.origin.y)
+    let width = left + key.width
+    let height = key.targetHeight - top
+    guard height >= key.height, key.line.w > 0, stops.allSatisfy({ $0.color.w >= 1 }),
+      let gradient = Self.gradient(
+        stops, locations: stops.map { min(max($0.location, 0), 1) }, space: Self.space)
+    else { return nil }
+    var frame = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = frame.withUnsafeMutableBytes { buffer -> Bool in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+          bytesPerRow: width * 4, space: Self.space,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue)
+      else { return false }
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: 1, y: -1)
+      let box = key.box
+      context.clip(
+        to: CGRect(
+          x: CGFloat(box.x) + CGFloat(left), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
+          height: CGFloat(box.w - box.y)))
+      // A quarter turn back about the center, as WebKit draws it, in the context scaled to the
+      // box's aspect.
+      let center = CGPoint(x: CGFloat(key.line.x) + CGFloat(left), y: CGFloat(key.line.y))
+      context.translateBy(x: center.x, y: center.y)
+      context.scaleBy(x: 1, y: CGFloat(key.line.w))
+      context.rotate(by: -.pi / 2)
+      context.translateBy(x: -center.x, y: -center.y)
+      // Swift imports it under its C name.
+      CGContextDrawConicGradient(context, gradient, center, CGFloat(key.line.z))
+      return true
+    }
+    guard drawn else { return nil }
+    var pixels = [UInt8](repeating: 0, count: key.width * key.height * 4)
+    for row in 0..<key.height {
+      let from = (row * width + left) * 4
+      pixels.replaceSubrange(
+        row * key.width * 4..<(row + 1) * key.width * 4, with: frame[from..<from + key.width * 4])
+    }
+    return pixels
+  }
+
+  private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
   private func pixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]? {
     if let strip = key.strip { return tiledPixels(key, strip: strip, stops: stops) }
+    if key.targetHeight > 0 { return conicPixels(key, stops: stops) }
     let width = key.width
     let height = key.height
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -226,6 +295,23 @@ final class WebWidgetGradients {
           to: CGRect(
             x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
             height: CGFloat(box.w - box.y)))
+      }
+      // A conic gradient off whole target pixels is drawn as WebKit draws it, a quarter turn
+      // back about its center, in the context scaled to its box's aspect (H125). The capture
+      // sends only opaque stops.
+      if key.conic {
+        let center = CGPoint(x: CGFloat(key.line.x), y: CGFloat(key.line.y))
+        guard key.line.w > 0, stops.allSatisfy({ $0.color.w >= 1 }),
+          let gradient = Self.gradient(
+            stops, locations: stops.map { min(max($0.location, 0), 1) }, space: space)
+        else { return false }
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: 1, y: CGFloat(key.line.w))
+        context.rotate(by: -.pi / 2)
+        context.translateBy(x: -center.x, y: -center.y)
+        // Swift imports it under its C name.
+        CGContextDrawConicGradient(context, gradient, center, CGFloat(key.line.z))
+        return true
       }
       // A radial gradient is drawn as WebKit draws it: a circle of the horizontal radius from
       // the center, the context scaled about the center to the vertical radius (H124). The

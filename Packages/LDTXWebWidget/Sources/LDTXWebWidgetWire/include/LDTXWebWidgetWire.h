@@ -22,7 +22,8 @@
 //            translucent border is painted in a layer clipped to its path, as WebKit paints it
 //            over a background sent apart), bit 5 tiled (a gradient is painted through a pattern
 //            of its box as a tile, as WebKit paints one under a border), bit 6 radial (a
-//            gradient's line is its center and horizontal and vertical radii), other bits zero
+//            gradient's line is its center and horizontal and vertical radii), bit 7 conic (a
+//            gradient's line is its center, its starting angle in radians and 0)
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
@@ -33,7 +34,8 @@
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
 //            flag bit 6, a radial gradient centered at (x0, y0) with radii x1 and y1, its
-//            locations along the horizontal radius
+//            locations along the horizontal radius; with flag bit 7, a conic gradient centered at
+//            (x0, y0) starting from angle x1, its locations fractions of a turn
 //     shadow u32 color, u32 background, f32 blur, dx, dy, spread: an outer box shadow of the
 //            item's box, a border box whose background color is `background` and whose
 //            circular corner radii are the item's corner radii, if sent, blurred by `blur` CSS
@@ -65,7 +67,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 14u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 15u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -133,7 +135,10 @@ typedef struct {
   /// Gradient: nonzero when it is radial, its `gradient` its center and its horizontal and
   /// vertical radii.
   uint8_t radial;
-  uint8_t reserved[2];
+  /// Gradient: nonzero when it is conic, its `gradient` its center and its starting angle in
+  /// radians.
+  uint8_t conic;
+  uint8_t reserved[1];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

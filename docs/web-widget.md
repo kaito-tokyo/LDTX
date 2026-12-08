@@ -179,7 +179,11 @@ and script errors private.
   WebKit paints it through a pattern of the padding box as the tile. A radial gradient of a
   circle or an ellipse, sized by lengths or an extent keyword and centered at pixels,
   percentages or `calc(100% - pixels)`, is sent as one marked radial, with its center and radii,
-  as WebKit sizes it, and its stops along the horizontal radius. An element whose corners are square or circular and
+  as WebKit sizes it, and its stops along the horizontal radius. A conic gradient of opaque
+  `rgb()` stops in degrees or percent, from an angle in degrees and centered as a radial one, is
+  sent marked conic with its center and starting angle; translucent stops, which WebKit
+  interpolates premultiplied through an option Core Graphics doesn't publish, send none. An
+  element whose corners are square or circular and
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
   Blurred shadows and those without blur are sent together in their order, the last listed
@@ -339,7 +343,12 @@ and script errors private.
   tiled item's texture repeats such a strip the same way, but WebKit's strip is dithered
   otherwise than Core Graphics dithers it, by up to 2 levels. A radial gradient is a circle of
   its horizontal radius in a context scaled about its center to the vertical one, as WebKit
-  draws it; inside a border WebKit's pattern dithers it otherwise, by up to 3 levels.
+  draws it; inside a border WebKit's pattern dithers it otherwise, by up to 3 levels. A conic
+  gradient is drawn with `CGContextDrawConicGradient` a quarter turn back about its center, as
+  WebKit draws it. The angles Core Graphics gives its pixels depend on where they lie among the
+  context's device pixels, counted from its bottom left, so under a translation and scale it is
+  drawn in a context whose device pixels are the target's and cut out at its box, as WebKit
+  draws it in its layer. Under other transforms it is drawn at the box's origin.
 - Shadow items are drawn from textures that `WebWidgetShadows` fills as WebKit's
   `ShadowBlur` fills them in an unaccelerated context, keeping the 32 drawn most recently. The
   blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point. A box

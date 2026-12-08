@@ -1540,6 +1540,59 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget draws conic gradients as WebKit draws them with Core Graphics")
+  func conicGradientsMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // A quarter turn back about the center, drawn where it lies among the target's device pixels
+    // (H125).
+    var item = LDTXWebWidgetItem()
+    item.kind = UInt8(LDTXWebWidgetItemKindGradient.rawValue)
+    item.m = Self.identity
+    item.x = 4
+    item.y = 4
+    item.w = 64
+    item.h = 32
+    item.opacity = 1
+    item.source = 12
+    item.gradient = (24.03, 14.6, 0.5, 0)
+    item.conic = 1
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 40, fill: Self.white), item], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 144
+    let height = 80
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 1, y: -1)
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 144, height: 80))
+    let gradient = try #require(
+      CGGradient(
+        colorsSpace: space,
+        colors: [
+          CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+          CGColor(srgbRed: 1, green: 220 / 255, blue: 0, alpha: 1),
+        ] as CFArray, locations: [0, 1]))
+    let center = CGPoint(x: 48.06, y: 29.2)
+    context.clip(to: CGRect(x: 8, y: 8, width: 128, height: 64))
+    context.translateBy(x: center.x, y: center.y)
+    context.rotate(by: -.pi / 2)
+    context.translateBy(x: -center.x, y: -center.y)
+    CGContextDrawConicGradient(context, gradient, center, 0.5)
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
   @Test("LUB-1072: Web Widget draws linear gradients as Core Graphics does")
   func gradientsMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
