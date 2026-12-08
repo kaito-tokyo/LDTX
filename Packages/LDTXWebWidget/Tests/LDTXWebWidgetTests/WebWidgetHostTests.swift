@@ -1573,6 +1573,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func placedGradientsAreSentOverTheirTiles() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:70px;height:34px;background:radial-gradient(circle,rgb(255,255,0),\
+      rgb(0,140,0)) center/30px 20px no-repeat rgb(230,230,255)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // One gradient over the centered tile, above the background color (H205).
+    #expect(gradients.count == 1)
+    #expect(gradients.first.map { [$0.x, $0.y, $0.w, $0.h] } == [20, 7, 30, 20])
+  }
+
   @Test func gradientsAreLaidOutOverTheirBoxesSnappedToDevicePixels() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

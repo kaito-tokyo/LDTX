@@ -663,6 +663,25 @@ const backgroundTiles = (cs, x, y, w, h) => {
   return { url: url[1], tiles };
 };
 
+// The one tile of a background image sized in pixels and not repeated, as [x, y, w, h], placed at
+// pixels or percentages from the padding box's corner over a square box without a border, when
+// the tile lies inside the box; null otherwise (H205).
+const placedTile = (cs, x, y, w, h) => {
+  const size = /^([\d.]+)px ([\d.]+)px$/.exec(cs.backgroundSize);
+  const position = /^(-?[\d.]+)(%|px) (-?[\d.]+)(%|px)$/.exec(cs.backgroundPosition);
+  if (!size || !position || cs.backgroundRepeat !== 'no-repeat' || cs.backgroundOrigin !== 'padding-box'
+    || cs.backgroundClip !== 'border-box' || cs.backgroundAttachment !== 'scroll') return null;
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
+  if (['Top', 'Right', 'Bottom', 'Left'].some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0)) {
+    return null;
+  }
+  const [tw, th] = [parseFloat(size[1]), parseFloat(size[2])];
+  const at = (value, unit, room) => (unit === '%' ? room * parseFloat(value) / 100 : parseFloat(value));
+  const [tx, ty] = [at(position[1], position[2], w - tw), at(position[3], position[4], h - th)];
+  if (!(tw > 0 && th > 0) || tx < 0 || ty < 0 || tx + tw > w || ty + th > h) return null;
+  return [x + tx, y + ty, tw, th];
+};
+
 // The constant segments of an element's background image as [x, y, w, h, color] rectangles, when
 // it is one linear gradient along an axis whose stops all have positions and whose colors change
 // only where two stops meet, over a square padding box with default sizing and no translucent
@@ -2375,8 +2394,15 @@ const extract = () => {
         const tiledGradient = !hard.length && !smooth && untransformed
           && /gradient\(/.test(cs.backgroundImage) && !/^url/.test(cs.backgroundImage)
           && backgroundTiles(styleWith(cs, { backgroundImage: 'url("gradient")' }), x, y, w, h);
-        for (const [tx, ty, tw, th] of tiledGradient ? tiledGradient.tiles : []) {
-          const tile = smoothGradient(styleWith(cs, { backgroundSize: 'auto' }), tx, ty, tw, th);
+        // One sized in pixels and not repeated, placed at pixels or percentages inside the box, as
+        // one gradient item over its tile (H205).
+        const placed = !hard.length && !smooth && !tiledGradient && untransformed
+          && /gradient\(/.test(cs.backgroundImage) && !/^url/.test(cs.backgroundImage)
+          && placedTile(cs, x, y, w, h);
+        const tiles = tiledGradient ? tiledGradient.tiles : placed ? [placed] : [];
+        for (const [tx, ty, tw, th] of tiles) {
+          const tile = smoothGradient(styleWith(cs, { backgroundSize: 'auto', backgroundRepeat: 'repeat',
+            backgroundPosition: '0% 0%' }), tx, ty, tw, th);
           if (tile) record.background.push({ ...base, kind: 4, ...tile });
         }
         if (smooth) {
