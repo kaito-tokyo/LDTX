@@ -878,6 +878,65 @@ const beforeText = (el, cs, first, g, x, insetLeft) => {
   return { kind: 2, x: left, y: first.y, w: width, h: first.h, glyphs, fill: ps.color };
 };
 
+// A value floored to a 64th of a pixel, as WebKit's layout units hold it.
+const layoutUnit = v => Math.floor(v * 64) / 64;
+
+// A font's ascent and descent at an element's size as WebKit lays text out with them, or null
+// when they can't be told (H144). WebKit raises the ascent of Times, Helvetica and Courier by 15%
+// of their height, rounded to a whole pixel at the size, which the canvas reports unrounded at a
+// large size and rounds with the ascent at the size itself. So the font is measured at a large
+// size, and whether it is raised is told by which ascent rounds to the canvas's at some sizes.
+const fontAscent = cs => {
+  generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  const measure = size => {
+    generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${size}px ${cs.fontFamily}`;
+    return generatedContext.measureText('H');
+  };
+  // The canvas rounds its metrics to whole pixels, so the large size is a thousand times the
+  // element's.
+  const size = px(cs.fontSize), large = measure(size * 1000);
+  const ascent = large.fontBoundingBoxAscent / size / 1000;
+  const descent = large.fontBoundingBoxDescent / size / 1000;
+  const raised = 0.15 * ((ascent - 0.15 * descent) / 1.15 + descent);
+  const plain = s => ascent * s;
+  const adjusted = s => (ascent - raised) * s + Math.round(raised * s);
+  let [isPlain, isAdjusted] = [true, true];
+  for (let s = 9; s <= 40; s += 1) {
+    const reported = measure(s).fontBoundingBoxAscent;
+    isPlain &&= Math.round(plain(s)) === reported;
+    isAdjusted &&= Math.round(adjusted(s)) === reported;
+  }
+  if (isPlain === isAdjusted) return null;
+  return { ascent: isPlain ? plain(size) : adjusted(size), descent: descent * size };
+};
+
+// A list item's disc marker outside it as a round box, when the item's first text starts at its
+// content edge (H144); null otherwise. WebKit fills a circle whose diameter is a third of the
+// font's ascent plus a half, a pixel into a marker box two-thirds of the ascent wide, in whole
+// pixels, that ends 8 pixels before the content edge, and whose top lies the ascent above the
+// baseline.
+const listMarker = (el, cs, first, g, x, insetLeft) => {
+  if (cs.display !== 'list-item' || cs.listStylePosition !== 'outside' || cs.listStyleImage !== 'none'
+    || cs.listStyleType !== 'disc' || cs.direction !== 'ltr') return null;
+  const ms = getComputedStyle(el, '::marker');
+  // The marker's own style differs from the item's in properties a disc doesn't use, such as
+  // tabular numbers, so only its font is compared.
+  if (['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch'].some(k => ms[k] !== cs[k])
+    || !/^rgb\(/.test(ms.color)) return null;
+  // The item's content edge, where its first text must start.
+  const left = x + insetLeft;
+  if (!(Math.abs(left - first.x) <= 1)) return null;
+  const metrics = fontAscent(cs);
+  if (!metrics) return null;
+  const { ascent: exact, descent } = metrics;
+  const ascent = layoutUnit(exact);
+  const third = layoutUnit(ascent * 2 / 3);
+  const d = layoutUnit((third + 1) / 2);
+  const top = first.y + first.h - descent - ascent + layoutUnit(3 * (ascent - third) / 2);
+  return { kind: 0, x: left - Math.floor(third) - 7, y: top, w: d, h: d, fill: ms.color, radius: d / 2,
+    borderWidth: 0, border: ms.color };
+};
+
 // The content edge where an element's generated content starts: an inline element's first box
 // after its border and padding, or a block's content box when its text starts there; null
 // otherwise.
@@ -1916,6 +1975,16 @@ const extract = () => {
         // An empty inline-block `::before` box with a background, before the text (H143).
         const box = before ? null : beforeBox(el, cs, generated, g, x, insetLeft);
         if (box) record.text.get(null).unshift({ ...base, ...box });
+        // A list item's disc marker outside it, as a round box before the item's text (H144).
+        // WebKit fills the circle where it falls and at its size rather than on whole pixels,
+        // as it fills a box under a transform, so it is sent as a unit circle under a map that
+        // scales it to the disc and moves it into place.
+        const marker = listMarker(el, cs, generated, g, x, insetLeft);
+        if (marker) {
+          const [a, b, c, d, e, f] = m, s = marker.w;
+          record.text.get(null).unshift({ ...base, ...marker, x: 0, y: 0, w: 1, h: 1, radius: 0.5,
+            m: [a * s, b * s, c * s, d * s, a * marker.x + c * marker.y + e, b * marker.x + d * marker.y + f] });
+        }
       }
     }
   } finally {

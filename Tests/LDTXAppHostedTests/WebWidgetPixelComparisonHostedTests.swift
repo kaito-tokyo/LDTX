@@ -100,8 +100,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Decorations under a scale or a rotation, whose lines match once their origins go into the
     // map (H117, H122), leaving the scaled text's edges and the rotated lines' edges.
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
+    // Disc list markers, whose circles lie within a 64th of a pixel of WebKit's (H144).
+    "list-disc-helvetica": (7, 27), "list-disc-times": (10, 51), "list-disc-sys-21": (11, 53),
     // CSS the capture doesn't send yet, from a survey (H138).
-    "survey-list-marker": (255, 120),
     "survey-filter-blur": (177, 3808),
   ]
 
@@ -1232,6 +1233,22 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 22px Times;color:rgb(0,0,0)",
         "<style>.bbt::before{content:'';display:inline-block;width:12px;height:4px;margin-right:5px;"
           + "background:rgb(0,160,0)}</style><span class=bbt>Dash</span>"
+      ),
+      // Disc list markers, drawn as filled circles from the font's ascent (H144).
+      (
+        "list-disc-helvetica",
+        "font:400 12px Helvetica;color:rgb(0,0,0)",
+        "<ul style='margin:0;padding-left:20px'><li>Small</li></ul>"
+      ),
+      (
+        "list-disc-times",
+        "font:400 24px Times;color:rgb(0,0,200)",
+        "<ul style='margin:0;padding-left:30px'><li>Large</li></ul>"
+      ),
+      (
+        "list-disc-sys-21",
+        "font:400 21px system-ui;color:rgb(0,0,0)",
+        "<ul style='margin:0;padding-left:27px'><li>Odd</li></ul>"
       ),
       // Clip paths as rounded clips (H141).
       (

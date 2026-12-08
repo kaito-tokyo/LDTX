@@ -621,6 +621,35 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(!list.items.contains { list.string($0.fill) == "rgb(2, 0, 0)" })
   }
 
+  @Test func discMarkersAreSentAsCircles() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:16px Helvetica">
+      <ul style="margin:0;padding-left:40px">
+      <li style="color:rgb(3,0,0)">Disc</li>
+      <li style="color:rgb(4,0,0);list-style-type:decimal">Decimal</li>
+      </ul>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A disc is sent before its item's text as a unit circle under a map that scales it to the
+    // disc and moves it to WebKit's place for it, ending more than 8 pixels before the content
+    // edge (H144); a decimal marker is not sent.
+    let discIndex = try #require(
+      list.items.firstIndex { $0.kind == 0 && list.string($0.fill) == "rgb(3, 0, 0)" })
+    let textIndex = try #require(
+      list.items.firstIndex { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    let disc = list.items[discIndex]
+    #expect([disc.x, disc.y, disc.w, disc.h, disc.radius] == [0, 0, 1, 1, 0.5])
+    #expect(disc.m.0 == disc.m.3 && disc.m.1 == 0 && disc.m.2 == 0)
+    #expect(disc.m.0 > 3 && disc.m.0 < 6)
+    #expect(disc.m.4 + disc.m.0 < 32 && disc.m.4 > 20)
+    #expect(discIndex < textIndex)
+    #expect(!list.items.contains { $0.kind == 0 && list.string($0.fill) == "rgb(4, 0, 0)" })
+  }
+
   @Test func doubleBordersAreSentAsTwoBorders() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
     host.loadHTMLString(

@@ -440,8 +440,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Canvas, video, SVG and pseudo-element content are not captured, except, before an element's
   first text, an inline `::before` string in the element's own font, sent as a typeset line that
   ends where that text starts, and an empty inline-block `::before` with a size and an opaque
-  background, sent as a box on the text's baseline.
-- List markers, blurred text shadows under a scale, rotation or skew, filters, and clip paths
+  background, sent as a box on the text's baseline. Of list markers, only an outside disc in the
+  item's font, before text at the item's content edge, is drawn, as a circle where WebKit fills it.
+- Other list markers, blurred text shadows under a scale, rotation or skew, filters, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
   the element and its descendants, are not drawn. A border's side colors are drawn only on a square, solid, opaque border of one
   width under a translation; any other draws in its top side's color.
