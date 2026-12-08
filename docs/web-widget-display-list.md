@@ -9369,6 +9369,42 @@ Every other row was unchanged.
 **Concern for the next iteration.** The SVG ellipse, gradient text, the border image or emphasis
 dots.
 
+### H193: SVG ellipses as scaled circles
+
+**Hypothesis.** H190's ellipse (survey-svg-ellipse, 255, 3736) is not drawn, and a box has no
+elliptical radius. But an ellipse is a circle of its horizontal radius scaled down its height, and
+the renderer fills rounded boxes under a scale with Core Graphics coverage of the transformed path
+(H58), as WebKit fills the ellipse's path.
+
+**Measurement.** A row was added: a wide ellipse and a tall one at a half pixel. As largest
+difference and pixels that differ:
+
+| row | not drawn | as scaled circles |
+|---|---|---|
+| survey-svg-ellipse | 255, 3736 | 0, 0 |
+| svg-ellipses | | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** An `<ellipse>` under H184's conditions without a stroke is sent as a box of twice
+  its horizontal radius on each side, rounded to a circle, at the origin of its map times a scale
+  of its vertical radius over its horizontal one and a translation to its bounds' corner.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Stroked ellipses, whose stroke a scale would thin, and elliptical rectangle
+  corners.
+
+**Change.**
+
+- The capture sends filled SVG ellipses as scaled circles.
+- A capture test checks the map and box; the yardstick gains svg-ellipses, which matches, and
+  survey-svg-ellipse leaves the baselines.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** Emphasis dots, gradient text or the border image.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

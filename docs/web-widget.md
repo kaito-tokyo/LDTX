@@ -501,7 +501,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   the stop's alpha, and drawn as gradients are; under translucent stops it is a level off
   WebKit's. Other masks are not drawn, and their
   boxes are drawn unmasked.
-- An SVG `<circle>`, or a `<rect>` whose corners are circular, filled with one opaque color,
+- An SVG `<circle>`, an `<ellipse>` without a stroke, sent as a circle of its horizontal radius
+  under a vertical scale, or a `<rect>` whose corners are circular, filled with one opaque color,
   with no stroke or a solid opaque one, mitered and undashed, which becomes a border as wide as
   the stroke on a box grown by half its width, and without a transform, a view box, a filter, a clip or a mask on it or the
   SVG elements around it, is sent as a box with its corner radius, a circle's half its side, and
