@@ -434,6 +434,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
+- List markers, a border's per-side colors (drawn in the top side's color), blurred text
+  shadows, filters and clip paths are not drawn.
 
 ## Verification
 

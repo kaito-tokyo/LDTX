@@ -100,6 +100,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Decorations under a scale or a rotation, whose lines match once their origins go into the
     // map (H117, H122), leaving the scaled text's edges and the rotated lines' edges.
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
+    // CSS the capture doesn't send yet, from a survey (H138).
+    "survey-before-text": (255, 411), "survey-before-box": (255, 400),
+    "survey-list-marker": (255, 120), "survey-border-colors": (255, 1480),
+    "survey-text-shadow-blur": (137, 5107), "survey-filter-blur": (177, 3808),
+    "survey-clip-path": (255, 2452),
   ]
 
   struct Row {
@@ -1167,6 +1172,44 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:120px;height:40px;margin-top:8px",
         "<div style='overflow:hidden;width:90px;height:22px;border-radius:11px;font:700 24px system-ui;"
           + "line-height:22px;white-space:nowrap;color:rgb(0,0,0);background:rgb(255,220,0)'>Rounded text</div>"
+      ),
+      // A survey of common CSS the yardstick didn't cover (H138).
+      (
+        "survey-before-text",
+        "font:400 18px system-ui;color:rgb(0,0,0)",
+        "<style>.sbt::before{content:'Hi ';color:rgb(200,0,0)}</style><span class=sbt>there</span>"
+      ),
+      (
+        "survey-before-box",
+        "font:400 18px system-ui;color:rgb(0,0,0)",
+        "<style>.sbb::before{content:'';display:inline-block;width:10px;height:10px;margin-right:4px;"
+          + "background:rgb(0,0,255)}</style><span class=sbb>Dot</span>"
+      ),
+      (
+        "survey-list-marker",
+        "font:400 16px system-ui;color:rgb(0,0,0)",
+        "<ul style='margin:0;padding-left:24px'><li>Item</li></ul>"
+      ),
+      (
+        "survey-border-colors",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:4px solid;"
+          + "border-color:rgb(200,0,0) rgb(0,160,0) rgb(0,0,255) rgb(255,220,0)'></div>"
+      ),
+      (
+        "survey-text-shadow-blur",
+        "font:700 24px system-ui;color:rgb(0,0,0);text-shadow:2px 2px 3px rgba(0,0,255,0.6)",
+        "Shadow"
+      ),
+      (
+        "survey-filter-blur",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;margin:8px;filter:blur(2px);background:rgb(0,0,255)'></div>"
+      ),
+      (
+        "survey-clip-path",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:30px;clip-path:circle(14px);background:rgb(0,0,255)'></div>"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
