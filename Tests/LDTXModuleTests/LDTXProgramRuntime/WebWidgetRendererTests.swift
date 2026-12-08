@@ -1848,6 +1848,38 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(red(23, 52) == 255)
   }
 
+  @Test("LUB-1072: Web Widget blurs an inset shadow inside its box")
+  func insetShadowsAreBlurredInsideTheirBox() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    var shadow = LDTXWebWidgetItem()
+    shadow.kind = UInt8(LDTXWebWidgetItemKindShadow.rawValue)
+    shadow.m = Self.identity
+    (shadow.x, shadow.y, shadow.w, shadow.h) = (8, 8, 56, 40)
+    shadow.opacity = 1
+    shadow.fill = Self.blue
+    shadow.border = Self.white
+    shadow.source = LDTX_WEB_WIDGET_NO_STRING
+    shadow.fontFamily = LDTX_WEB_WIDGET_NO_STRING
+    shadow.shadow = (6, 0, 0, 0)
+    shadow.inner = 1
+    let list = WebWidgetDisplayList(
+      items: [Self.box(8, 8, 56, 40, fill: Self.white), shadow], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 56, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [UInt8] {
+      Array(canvas[(y * 144 + x) * 4..<(y * 144 + x) * 4 + 3])
+    }
+    // Blue fills the box's edge, fading into white over the blur, and stays outside the box
+    // (H152).
+    #expect(pixel(72, 15) == [0, 0, 0])
+    #expect(pixel(72, 16)[2] == 255 && pixel(72, 16)[0] < 160)
+    let fade = (16..<30).map { Int(pixel(72, $0)[0]) }
+    #expect(fade == fade.sorted())
+    #expect(pixel(72, 40) == [255, 255, 255])
+    #expect(pixel(17, 40)[0] < pixel(40, 40)[0])
+  }
+
   @Test("LUB-1072: Web Widget grows a rounded shadow's corners and template by its radii")
   func roundedShadowsGrowTheirCorners() {
     var item = LDTXWebWidgetItem()

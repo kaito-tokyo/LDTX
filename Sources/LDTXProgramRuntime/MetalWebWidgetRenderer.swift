@@ -71,6 +71,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let commandQueue: MTLCommandQueue
   private let boxPipeline: Pipelines
   private let texturePipeline: Pipelines
+  private let maskPipeline: Pipelines
   private let textPipeline: Pipelines
   private let glyphPipeline: Pipelines
   private let colorGlyphPipeline: Pipelines
@@ -227,6 +228,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     boxPipeline = try pipelines(text, fragment: "webWidgetBoxFragment")
     // Images too, to composite them under opacity as layers.
     imagePipeline = try pipelines(text, fragment: "webWidgetImageFragment")
+    // An inset shadow's mask fills its color over the canvas pixel under it (H152).
+    text.vertexFunction = try function("webWidgetQuadVertex")
+    maskPipeline = try pipelines(text, fragment: "webWidgetMaskFragment")
     text.vertexFunction = try function("webWidgetGlyphVertex")
     glyphPipeline = try pipelines(text, fragment: "webWidgetGlyphFragment")
     // A group's layer is composited over the canvas and cleared, wherever it was drawn.
@@ -584,7 +588,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     var drewEveryImage = true
     let (items, groupEnds) = Self.flatteningNestedGroups(list.items)
     let colors = items.map { item -> ItemColors in
-      if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) {
+      if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue)
+        || (item.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) && item.inner == 1)
+      {
         let fill = color(list.string(item.fill))
         return ItemColors(
           fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha), border: .zero)
@@ -763,7 +769,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         var quad = Quad(rect: drawing.rect, item: UInt32(index), untransformed: 1)
         encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
         encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
-        encoder.setRenderPipelineState(texturePipeline[layered])
+        encoder.setRenderPipelineState(
+          item.inner == 1 ? maskPipeline[layered] : texturePipeline[layered])
         encoder.setFragmentTexture(drawing.texture, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):

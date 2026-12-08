@@ -380,6 +380,23 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(items.map(\.radial) == [0, 0, 1])
   }
 
+  @Test func decodesInsetShadows() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 0, frames: 0)
+    // Bit 6 marks a shadow that is inset inside its box (H152).
+    for flags: UInt8 in [64, 0] {
+      w.u8(UInt8(LDTXWebWidgetItemKindShadow.rawValue))
+      w.itemGeometry(x: 0, y: 0, w: 10, h: 20, flags: flags)
+      w.u32(0)
+      w.u32(1)
+      for v: Float in [6, 1, 2, 3] { w.f32(v) }
+    }
+    let items = try decode(w, ["rgb(0, 0, 160)", "rgb(255, 255, 200)"]).list.items
+    #expect(items.map(\.inner) == [1, 0])
+    #expect(items.map(\.radial) == [0, 0])
+    #expect(items.map(\.blend) == [0, 0])
+  }
+
   @Test func rejectsGradientsWithoutStopsOrALine() throws {
     var missing = WireWriter()
     missing.header(items: 1, glyphs: 0, frames: 0)

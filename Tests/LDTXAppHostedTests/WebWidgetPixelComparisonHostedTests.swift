@@ -109,10 +109,13 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
     // right, as it does markers of three digits but not of two (H149).
     "list-decimal-helvetica": (137, 167),
+    // Blurred inset shadows over a background, a level or three off where the template is
+    // scaled (H152).
+    "inset-shadow-blur-offset": (3, 3184), "survey-inset-shadow-blur": (1, 1652),
     // The Gaussian fit of H145 under a drop shadow (H151).
     "drop-shadow-large": (2, 4388), "drop-shadow-small": (1, 163),
     "survey-border-round-colors": (255, 1422),
-    "survey-drop-shadow": (1, 244), "survey-inset-shadow-blur": (174, 3264),
+    "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
   ]
 
@@ -1283,6 +1286,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Blurred inset box shadows (H152).
+      (
+        "inset-shadow-blur-offset",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:4px;width:60px;height:36px;box-shadow:inset 4px 3px 5px 2px rgba(160,0,0,0.7);"
+          + "background:rgb(220,240,255)'></div>"
+      ),
+      (
+        "inset-shadow-blur-border",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:4px;width:50px;height:30px;border:3px solid rgb(0,120,0);"
+          + "box-shadow:inset -3px 0 12px rgb(0,0,0)'></div>"
       ),
       // Boxes under a drop shadow filter (H151).
       (

@@ -701,6 +701,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text[1].tabular == 0)
   }
 
+  @Test func blurredInsetShadowsAreSentInsideThePaddingBox() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:10px;width:40px;height:20px;border:3px solid rgb(0,120,0);box-shadow:inset 4px 3px 5px 2px rgb(0,0,160)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A blurred inset shadow is a shadow item inside the padding box, marked inner (H152).
+    let shadow = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) })
+    #expect(shadow.inner == 1)
+    #expect(list.string(shadow.fill) == "rgb(0, 0, 160)")
+    #expect(shadow.x == 13 && shadow.y == 13 && shadow.w == 40 && shadow.h == 20)
+    #expect(shadow.shadow.0 == 5 && shadow.shadow.1 == 4 && shadow.shadow.2 == 3)
+    #expect(shadow.shadow.3 == 2)
+  }
+
   @Test func boxesUnderADropShadowFilterAreSentWithTheirShadow() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 200))
     host.loadHTMLString(

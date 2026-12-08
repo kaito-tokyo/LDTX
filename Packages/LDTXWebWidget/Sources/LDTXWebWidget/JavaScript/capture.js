@@ -351,16 +351,17 @@ const blurredShadows = (cs, w, h) => {
   return shadows;
 };
 
-// A square-cornered element's inset box shadows as [color, x, y, spread] when none is blurred;
-// empty otherwise (H89).
+// A square-cornered element's inset box shadows as [color, x, y, spread, blur] (H89, H152);
+// empty otherwise.
 const insetShadows = cs => {
   if (!/inset/.test(cs.boxShadow)) return [];
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return [];
   const shadows = [];
   const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?\s+inset/g;
   for (const match of cs.boxShadow.matchAll(pattern)) {
-    if (parseFloat(match[4]) !== 0) return [];
-    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), parseFloat(match[5] || '0')]);
+    const blur = parseFloat(match[4]);
+    if (!(blur >= 0)) return [];
+    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), parseFloat(match[5] || '0'), blur]);
   }
   return shadows;
 };
@@ -1958,7 +1959,14 @@ const extract = () => {
         if (insets.length) {
           const left = px(cs.borderLeftWidth), top = px(cs.borderTopWidth);
           const padding = [x + left, y + top, w - left - px(cs.borderRightWidth), h - top - px(cs.borderBottomWidth)];
-          for (const [color, dx, dy, spread] of insets.reverse()) {
+          for (const [color, dx, dy, spread, blur] of insets.reverse()) {
+            if (blur > 0) {
+              // A blurred one, which LDTX blurs as WebKit blurs it, inside the padding box (H152).
+              const [px0, py0, pw, ph] = padding;
+              record.background.push({ ...base, kind: 5, x: px0, y: py0, w: pw, h: ph, fill: color,
+                border: cs.backgroundColor, shadow: [blur, dx, dy, spread], inner: true });
+              continue;
+            }
             const hole = [padding[0] + dx + spread, padding[1] + dy + spread, padding[2] - 2 * spread,
               padding[3] - 2 * spread];
             const parts = hole[2] > 0 && hole[3] > 0 ? rectMinus(padding, hole) : [padding];
@@ -2351,7 +2359,7 @@ const encode = list => {
     box(it);
     // An overflow clip in canvas pixels (H108).
     u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
-      | (it.tiled ? 32 : 0) | (it.radial || it.multiply ? 64 : 0)
+      | (it.tiled ? 32 : 0) | (it.radial || it.multiply || it.inner ? 64 : 0)
       | (it.conic ? 128 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);

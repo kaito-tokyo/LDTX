@@ -42,6 +42,9 @@ final class WebWidgetShadows {
     /// Whether the box is under a blur filter, blurred by a Gaussian of `blur` CSS pixels and
     /// drawn without a hole (H145).
     var filter = false
+    /// Whether the shadow is inset: drawn inside `hole`, the padding box, around `shadow`, its
+    /// hole (H152).
+    var inner = false
     var width: Int
     var height: Int
   }
@@ -78,7 +81,8 @@ final class WebWidgetShadows {
   /// The shadow's rectangle: the box grown by the spread, snapped to target pixels as WebKit
   /// snaps it, and moved by the offset.
   static func shadowRect(of item: LDTXWebWidgetItem, scale: Float) -> SIMD4<Float> {
-    let spread = item.shadow.3
+    // An inset shadow's hole is the box shrunk by the spread (H152).
+    let spread = item.inner == 1 ? -item.shadow.3 : item.shadow.3
     let grow =
       spread < 0
       ? SIMD2(max(spread, -item.w / 2), max(spread, -item.h / 2)) : SIMD2(spread, spread)
@@ -115,6 +119,8 @@ final class WebWidgetShadows {
 
   /// The rectangle a shadow item can draw over, in its own CSS pixels.
   static func reach(of item: LDTXWebWidgetItem, scale: Float) -> SIMD4<Float> {
+    // An inset shadow is drawn only inside its box (H152).
+    if item.inner == 1 { return SIMD4(item.x, item.y, item.w, item.h) }
     let rect = shadowRect(of: item, scale: scale)
     let edge =
       item.kind == UInt8(LDTXWebWidgetItemKindBlur.rawValue)
@@ -132,7 +138,11 @@ final class WebWidgetShadows {
       item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0
     else { return nil }
     let rect = Self.shadowRect(of: item, scale: scale)
-    guard rect.z > 0, rect.w > 0, let radii = Self.shadowRadii(of: item) else { return nil }
+    let inner = item.inner == 1
+    guard inner || (rect.z > 0 && rect.w > 0), let radii = Self.shadowRadii(of: item) else {
+      return nil
+    }
+    guard !inner || radii == .zero else { return nil }
     let reach = Self.reach(of: item, scale: scale)
     let factor = SIMD2(item.m.0, item.m.3) * scale
     let translation = SIMD2(item.m.4, item.m.5) * scale
@@ -164,6 +174,9 @@ final class WebWidgetShadows {
       key.holeRadii = .zero
       key.inset = false
       key.filter = true
+    } else if inner {
+      key.inset = false
+      key.inner = true
     }
     let canvasRect = SIMD4(origin.x, origin.y, size.x, size.y) / scale
     if let texture = textures[key] {
@@ -173,7 +186,10 @@ final class WebWidgetShadows {
     }
     guard
       let texture = filter
-        ? drawFiltered(key, color: parse(color)) : draw(key, color: Self.cgColor(parse(color)))
+        ? drawFiltered(key, color: parse(color))
+        : inner
+          ? drawInner(key)
+          : draw(key, color: Self.cgColor(parse(color)))
     else { return nil }
     textures[key] = texture
     order.append(key)
@@ -328,6 +344,95 @@ final class WebWidgetShadows {
     return texture
   }
 
+  /// An inset shadow's mask as `ShadowBlur::drawInsetShadowWithoutTiling` draws it (H152): inside
+  /// the padding box, full, but for a layer around the hole in CSS pixels, filled except in the
+  /// hole and blurred. The renderer fills the shadow's color through it, as Core Graphics fills
+  /// the color through the layer over the background.
+  private func drawInner(_ key: Key) -> MTLTexture? {
+    let color = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+    let width = key.width
+    let height = key.height
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+      guard let context = Self.context(buffer.baseAddress, width: width, height: height) else {
+        return false
+      }
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: 1, y: -1)
+      context.scaleBy(x: CGFloat(key.scale.x), y: CGFloat(key.scale.y))
+      let box = CGRect(
+        x: CGFloat(key.hole.x), y: CGFloat(key.hole.y), width: CGFloat(key.hole.z),
+        height: CGFloat(key.hole.w))
+      let hole = CGRect(
+        x: CGFloat(key.shadow.x), y: CGFloat(key.shadow.y), width: CGFloat(max(key.shadow.z, 0)),
+        height: CGFloat(max(key.shadow.w, 0)))
+      context.clip(to: box)
+      context.setFillColor(color)
+      let edge = CGFloat(Self.edge(blur: key.blur))
+      guard hole.width > 0, hole.height > 0 else {
+        context.fill(box)
+        return true
+      }
+      let bounds = hole.insetBy(dx: -edge, dy: -edge)
+      context.addRect(box.union(bounds))
+      context.addRect(bounds)
+      context.fillPath(using: .evenOdd)
+      // WebKit tiles a template of the hole's edges where it fits in the hole, as
+      // `ShadowBlur::drawInsetShadowWithTiling`.
+      let slices = Self.slices(edge: Int(edge), radii: .zero)
+      let size = SIMD2(1 + slices.x + slices.y, 1 + slices.z + slices.w)
+      if CGFloat(size.x) <= hole.width, CGFloat(size.y) <= hole.height,
+        CGFloat(size.x * size.y) <= hole.width * hole.height
+      {
+        return Self.drawTiled(
+          into: context, bounds: bounds, edge: Int(edge), slices: slices, radii: .zero,
+          blur: key.blur, color: color, inner: true)
+      }
+      let layerWidth = Int(bounds.width.rounded(.up))
+      let layerHeight = Int(bounds.height.rounded(.up))
+      var layerPixels = [UInt8](repeating: 0, count: layerWidth * layerHeight * 4)
+      let filled = layerPixels.withUnsafeMutableBytes { layerBuffer -> Bool in
+        guard
+          let layer = Self.context(
+            layerBuffer.baseAddress, width: layerWidth, height: layerHeight)
+        else { return false }
+        layer.translateBy(x: 0, y: CGFloat(layerHeight))
+        layer.scaleBy(x: 1, y: -1)
+        layer.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        layer.fill(CGRect(x: 0, y: 0, width: layerWidth, height: layerHeight))
+        layer.setBlendMode(.clear)
+        layer.fill(CGRect(x: edge, y: edge, width: hole.width, height: hole.height))
+        return true
+      }
+      guard filled else { return false }
+      var alpha = (0..<(layerWidth * layerHeight)).map { layerPixels[$0 * 4 + 3] }
+      Self.blur(&alpha, width: layerWidth, height: layerHeight, blur: key.blur)
+      guard let mask = Self.image(alpha: alpha, width: layerWidth, height: layerHeight) else {
+        return false
+      }
+      context.clip(to: bounds)
+      context.translateBy(x: bounds.minX, y: bounds.minY + CGFloat(layerHeight))
+      context.scaleBy(x: 1, y: -1)
+      context.clip(to: CGRect(x: 0, y: 0, width: layerWidth, height: layerHeight), mask: mask)
+      context.scaleBy(x: 1, y: -1)
+      context.translateBy(x: -bounds.minX, y: -bounds.minY - CGFloat(layerHeight))
+      context.fill(bounds)
+      return true
+    }
+    guard drawn else { return nil }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+    pixels.withUnsafeBytes {
+      texture.replace(
+        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+        withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+    }
+    return texture
+  }
+
   /// A box under a blur filter as WebKit's filter blurs it (H145): the box's coverage on each
   /// axis convolved with a Gaussian of the deviation in target pixels, cut off at twice it and
   /// normalized, their product coloring the texture.
@@ -393,16 +498,18 @@ final class WebWidgetShadows {
   /// around a center filled with the color.
   private static func drawTiled(
     into context: CGContext, bounds: CGRect, edge: Int, slices: SIMD4<Int>, radii: SIMD4<Float>,
-    blur: Float, color: CGColor
+    blur: Float, color: CGColor, inner: Bool = false
   ) -> Bool {
     let width = 1 + slices.x + slices.y
     let height = 1 + slices.z + slices.w
-    var alpha = [UInt8](repeating: 0, count: width * height)
+    // An inset shadow's template is filled but for its hole, and its center isn't drawn (H152).
+    var alpha = [UInt8](repeating: inner ? 255 : 0, count: width * height)
     if radii == .zero {
       for y in edge..<(height - edge) {
-        for x in edge..<(width - edge) { alpha[y * width + x] = 255 }
+        for x in edge..<(width - edge) { alpha[y * width + x] = inner ? 0 : 255 }
       }
     } else {
+      guard !inner else { return false }
       var pixels = [UInt8](repeating: 0, count: width * height * 4)
       let filled = pixels.withUnsafeMutableBytes { buffer -> Bool in
         guard let template = Self.context(buffer.baseAddress, width: width, height: height) else {
@@ -443,7 +550,7 @@ final class WebWidgetShadows {
       x: bounds.minX + left, y: bounds.minY + top,
       width: CGFloat(Int(bounds.width - left - right)),
       height: CGFloat(Int(bounds.height - top - bottom)))
-    if center.width > 0, center.height > 0 {
+    if !inner, center.width > 0, center.height > 0 {
       context.setFillColor(color)
       context.fill(center)
     }

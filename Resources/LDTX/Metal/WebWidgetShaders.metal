@@ -39,7 +39,8 @@ struct WebWidgetItem {
     uchar conic;
     uchar tabular;
     uchar blend;
-    uchar reserved[3];
+    uchar inner;
+    uchar reserved[2];
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the
@@ -735,6 +736,32 @@ fragment WebWidgetTarget webWidgetTextureFragment(
     float coverage = webWidgetCoverage(items[input.item], input.canvas);
     float clip = coverage > 0 ? webWidgetRoundedClip(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
     return webWidgetTarget(color * coverage * clip / 255);
+}
+
+// Fills an item's color through a mask texture of its coverage over the canvas pixel under it,
+// as Core Graphics fills an inset shadow's color through its blurred layer (H152).
+fragment WebWidgetTarget webWidgetMaskFragment(
+    WebWidgetVertexOutput input [[stage_in]],
+    float4 canvas [[color(0)]],
+    float4 groupLayer [[color(3)]],
+    constant WebWidgetItem* items [[buffer(0)]],
+    constant WebWidgetItemColors* colors [[buffer(1)]],
+    constant WebWidgetQuad& quad [[buffer(2)]],
+    texture2d<float> texture [[texture(0)]],
+    constant WebWidgetItemMasks* masks [[buffer(3)]],
+    texture2d<float> clipAtlas [[texture(7)]]
+) {
+    float4 destination = rint((webWidgetLayered ? groupLayer : canvas) * 255);
+    constexpr sampler linearClamp(filter::linear, address::clamp_to_zero);
+    float2 uv = (input.local - quad.rect.xy) / quad.rect.zw;
+    float a = rint(texture.sample(linearClamp, uv).a * 255);
+    float coverage = webWidgetCoverage(items[input.item], input.canvas);
+    float clip = coverage > 0 ? webWidgetRoundedClip(items[input.item], input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
+    // Coverage and clip together run from 0 to 255.
+    if (coverage * clip < 255) {
+        a = rint(a * coverage * clip / 255);
+    }
+    return webWidgetTarget(webWidgetCompositeFill(destination, colors[input.item].fill, a) / 255);
 }
 
 // Composites one impression of text with coverage a (0 to 255) of a color whose straight
