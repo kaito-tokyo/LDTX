@@ -6933,6 +6933,56 @@ shadows composited over each other, lighter than the blur of the glyphs together
 **Concern for the next iteration.** Of H138's rows, per-side border colors need only the
 capture and diagonal joins; generated content needs text measured without a DOM node.
 
+### H140: borders whose sides differ in color
+
+**Hypothesis.** H138 found a border whose four sides have their own colors drawn wholly in the
+top side's (survey-border-colors, 255, 1480). In WebKit's image the sides meet on their
+corners' diagonals, and each diagonal pixel is half one side over half the other: the top or
+bottom side first, then the left or right one, at every corner. A mitered border (H120) already
+covers those pixels twice at half coverage, so the same border with a color per side would
+match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| survey-border-colors | 255, 1480 | 0, 0 |
+
+Every other row was unchanged. The four diagonal pixels matched only the horizontal side
+composited first: red then yellow, red then green, blue then yellow and blue then green, each
+at half coverage over the background.
+
+**Formal check.**
+
+- **Wire.** Version 15 keeps its number. A mitered box is followed by three color strings, its
+  right, bottom and left sides', its border being the top side's; a missing one is rejected.
+  They decode into a new `sideColors` field, which frame embedding offsets as it does the other
+  strings and the Metal structure mirrors. Double borders and outlines send their one color
+  three times.
+- **Capture.** A square border with solid sides of one width, all of opaque colors that differ,
+  under a translation, is sent as one mitered box with its background and side colors. Others
+  are sent as before.
+- **Renderer.** A mitered box's ring pixels take their side's color: in a corner square, the
+  side whose half of the diagonal they lie in, and on the diagonal the horizontal side's, then
+  the vertical side's, at half coverage each.
+- **Not covered.** Side colors on borders of different widths, where the diagonals cross
+  pixels off their centers; rounded, dashed, double or translucent ones; and any other
+  transform.
+
+**Change.**
+
+- The wire format, capture and box shader carry and draw a border's side colors.
+- A wire test decodes them and rejects missing ones. A capture test checks the colors sent, and
+  that a rounded or rotated border is sent as before. A renderer test checks each side's color
+  and the four diagonals.
+- survey-border-colors leaves the baselines.
+
+**Result.** Confirmed. Square borders of one width with their own side colors match WebKit
+exactly.
+
+**Concern for the next iteration.** Of H138's rows, generated content (`::before` text and
+boxes, list markers) and filters and clip paths remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
