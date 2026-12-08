@@ -9175,6 +9175,49 @@ WebKit's.
 **Concern for the next iteration.** Where WebKit places the column across, probed by moving the
 column by fractions of a pixel.
 
+### H188: a vertical column's right side floored to a device pixel
+
+**Hypothesis.** H187's column is half a device pixel right of WebKit's. WebKit may place the column
+across by whole device pixels, as it snaps boxes, while LDTX places it at the rect's exact
+position.
+
+**Measurement.** Three rows of survey-vertical-text's column were added, moved right by a
+quarter, a half and three quarters of a CSS pixel. On a horizontal stroke's left end, WebKit's
+pixels are the same at 0 and a quarter, and the same again one device pixel right at a half and
+three quarters, while LDTX's moved by half a device pixel at each step. The column's left side
+falls at 21.72, 22.22, 22.72 and 23.22 device pixels and its right side, its over side in
+`vertical-rl`, at 52.34, 52.84, 53.34 and 53.84. Rounding the left side or flooring the right one
+both group the rows as WebKit does. Flooring the right one puts the glyphs where WebKit's are,
+and the rect was moved left until its right side lay on the device pixel at or left of it. As
+largest difference and pixels that differ:
+
+| row | at the rect | right side floored |
+|---|---|---|
+| survey-vertical-text | 128, 882 | 0, 0 |
+| vertical-text-quarter | 252, 1038 | 0, 0 |
+| vertical-text-half | 128, 882 | 0, 0 |
+| vertical-text-three-quarters | 252, 1038 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** An upright cluster's line and its glyphs are moved left by the distance from its
+  right side to the device pixel at or left of it, before it is sent.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** `vertical-lr`, whose over side is its left, which no row draws, and columns
+  under transforms.
+
+**Change.**
+
+- The capture floors an upright cluster's right side to a device pixel.
+- The capture test checks the right side; the yardstick gains the three rows, which match, and
+  survey-vertical-text leaves the baselines.
+
+**Result.** Confirmed: upright vertical text matches WebKit exactly.
+
+**Concern for the next iteration.** Small caps, the last survey row from H174.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
