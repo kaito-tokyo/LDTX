@@ -9640,6 +9640,48 @@ them.
 **Concern for the next iteration.** The remaining differences: blurred shadows, background tile
 resampling, color glyphs under rotation, and the vertical gradient mask.
 
+### H199: gradient masks composited destination in
+
+**Hypothesis.** H183 sends a box under a gradient mask as a gradient of the box's color at the
+mask's alphas, and mask-gradient-vertical stayed (1, 3555): WebKit draws the box, then the mask
+into a layer composited destination in, so each pixel is the box's 8-bit color times the mask's
+8-bit alpha, where a gradient of translucent colors is interpolated and dithered before. With
+H196's group layers, the renderer can composite the mask's own gradient destination in.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | H183's folded gradient | destination in |
+|---|---|---|
+| mask-gradient-vertical | 1, 3555 | 0, 0 |
+| survey-mask-gradient | 0, 0 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Layer.** The group holds the box alone, at opacity 1. The mask's gradient, in its own colors,
+  is drawn over the box snapped to device pixels as H197 lays gradients out, with a blend that
+  keeps the layer times the source's alpha and drops the source's color. The layer is then
+  composited over the page.
+- **Scope.** A group nested in another is drawn into the outer group's layer, where destination
+  in would mask what lies under the box too, so under opacity or an overflow clip the element
+  keeps H183's folded gradient.
+- **Wire.** The gradient's composite byte gains 2, destination in, decoded as `blend` 4.
+
+**Change.**
+
+- The capture sends a box under a gradient mask as a group of the box and the mask's gradient
+  composited destination in, where its element has no opacity or clip, and H183's folded gradient
+  otherwise.
+- The renderer composites such gradients destination in, into the group layer.
+- The capture test checks both forms, a wire test the byte; mask-gradient-vertical leaves the
+  baselines.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** Background tiles (background-checker, 2, 2296), which WebKit
+fills through a pattern.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

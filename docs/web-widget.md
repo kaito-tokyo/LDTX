@@ -517,9 +517,11 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   under it. Other backgrounds clipped to text are not drawn.
 - A lone square box of an opaque color without a border, a background image, a shadow, a filter,
   blending or content, under one `linear-gradient()` mask sized, placed and repeated by default,
-  is sent as the gradient of its color that the mask's stops give, each stop's color the box's at
-  the stop's alpha, and drawn as gradients are; under translucent stops it is a level off
-  WebKit's. Other masks are not drawn, and their
+  is sent as WebKit paints it: a group of the box, then the mask's own gradient over the box
+  snapped to device pixels, marked to be composited destination in, its alpha multiplying the
+  group's layer. Under opacity or an overflow clip, where a group can't hold it alone, it is sent
+  as the gradient of its color that the mask's stops give, each stop's color the box's at the
+  stop's alpha, a level off WebKit's under translucent stops. Other masks are not drawn, and their
   boxes are drawn unmasked.
 - An SVG `<circle>`, an `<ellipse>` without a stroke, sent as a circle of its horizontal radius
   under a vertical scale, or a `<rect>` whose corners are circular, filled with one opaque color,
