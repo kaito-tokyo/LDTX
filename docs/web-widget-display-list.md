@@ -7440,6 +7440,55 @@ for Helvetica, whose one-digit marker sits a quarter pixel off.
 **Concern for the next iteration.** Of H146's rows, side colors on rounded borders, the drop
 shadow, blurred inset shadows, text strokes, wavy underlines and the multiply blend mode remain.
 
+### H150: boxes blending by multiplying
+
+**Hypothesis.** H146 found an element with `mix-blend-mode: multiply` drawn as if it blended
+normally (survey-blend-multiply, 255, 3200). WebKit composites such an element in Core Graphics
+with the multiply blend mode, which for an opaque source over a destination of any alpha gives
+the source times one less the destination's alpha, plus the source times the destination, in
+8-bit components. Boxes already read the canvas pixel under them in the shader, so a lone
+opaque box can be multiplied there without a layer.
+
+**Measurement.** Two rows were added: a purple box multiplied half over a green box and half over
+the clear canvas, and a blue box at fractional offsets and sizes multiplied over a yellow
+background. As largest difference and pixels that differ:
+
+| step | survey-blend-multiply | blend-multiply-over-box | blend-multiply-frac |
+|---|---|---|---|
+| before | 255, 3200 | not measured | not measured |
+| multiplied in the shader | 0, 0 | 0, 0 | 0, 0 |
+
+Every other row was unchanged. The fractional row's edges match too, so where the box covers a
+pixel only in part, multiplying the fill first and then compositing it with the pixel's coverage
+gives WebKit's result.
+
+**Formal check.**
+
+- **Capture.** A box whose element has `mix-blend-mode: multiply`, an opaque background color and
+  no background image, border, shadow, opacity below 1, filter, child element, text or generated
+  content is marked to multiply.
+- **Wire.** Version 15 keeps its number. A box's flag bit 6, which only gradients used for
+  radial, means multiply, decoded into the item's new `blend` field, 1 for multiply; the struct's
+  padding grows to keep its size a multiple of 4.
+- **Renderer.** The box fragment shader replaces a multiplying opaque fill with the 8-bit product
+  of the fill and the canvas pixel under it, weighted by that pixel's alpha, before its coverage
+  composites it as any other box.
+- **Not covered.** Other blend modes, translucent fills, and elements with borders, content or
+  descendants, which need a layer blended as a whole.
+
+**Change.**
+
+- The capture marks lone opaque boxes that multiply, the wire carries the mark in the box's
+  flags, and the shader multiplies them.
+- A wire test decodes the bit for a box and a gradient, a capture test checks that only a lone
+  multiplying box is marked, and a renderer test multiplies a box over white and over blue. Two
+  comparison rows are added, and survey-blend-multiply leaves the baselines.
+
+**Result.** Confirmed. Multiplied boxes match WebKit exactly.
+
+**Concern for the next iteration.** Of H146's rows, side colors on rounded borders, the drop
+shadow, blurred inset shadows, text strokes and wavy underlines remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
