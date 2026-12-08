@@ -9331,6 +9331,44 @@ the border ring over the fill once.
 **Concern for the next iteration.** The SVG ellipse, whose corners are elliptical, or roman list
 markers.
 
+### H192: roman and alphabetic list markers
+
+**Hypothesis.** H190's roman marker (survey-list-roman, 255, 327) is not drawn because H149 sends
+only decimal markers. A roman or alphabetic marker is the same line in other letters, placed the
+same way, ending at the content edge.
+
+**Measurement.** Two rows were added, upper roman from 14 and lower alphabetic from 28. As largest
+difference and pixels that differ:
+
+| row | not drawn | as text |
+|---|---|---|
+| survey-list-roman | 255, 327 | 0, 0 |
+| list-roman-upper | | 0, 0 |
+| list-alpha | | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** H149's marker is sent for `lower-roman` and `upper-roman` from 1 to 3999 and for
+  `lower-alpha`, `upper-alpha`, `lower-latin` and `upper-latin` from 1, written as the CSS counter
+  styles write them: roman numerals additively with their subtractive pairs, letters as a
+  bijective base 26. Other counter styles and values outside those ranges are not sent.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Greek and other alphabets, CJK and other numbering systems, and counters below
+  their range, which WebKit writes in decimal.
+
+**Change.**
+
+- The capture writes roman and alphabetic markers.
+- A capture test checks the text of each style; the yardstick gains the two rows, which match, and
+  survey-list-roman leaves the baselines.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The SVG ellipse, gradient text, the border image or emphasis
+dots.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
