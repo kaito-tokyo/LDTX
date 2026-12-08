@@ -28,6 +28,11 @@ private func run(_ tag: LDTXWebWidgetTag, _ first: UInt32, _ count: UInt32 = 1) 
       reserved: 0, first: first, count: count))
 }
 
+/// The floats of a C array imported as a tuple.
+private func floats<T>(_ tuple: T) -> [Float] {
+  Mirror(reflecting: tuple).children.map { $0.value as! Float }
+}
+
 private let red: UInt32 = 0xFF00_00FF
 private let blue: UInt32 = 0x80FF_0000
 
@@ -36,7 +41,7 @@ private let blue: UInt32 = 0x80FF_0000
 /// image. Strings: 0 the family, 1 the line, 2 the image.
 private var everyType: Message {
   var radii = LDTXWebWidgetRadii()
-  radii.r = (4, 4, 4, 4, 4, 4, 4, 4)
+  radii.r = (4, 5, 6, 7, 8, 9, 10, 11)
   var font = LDTXWebWidgetFont()
   font.family = 0
   font.size = 16
@@ -137,7 +142,9 @@ private let everyTypeStrings = ["Helvetica", "abc", "https://example.com/a.png"]
       list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)].map(\.x) == [2, 9])
 
     let fill = list.items[1]
-    #expect(fill.fill == red && fill.border == 0 && fill.radius == 0 && fill.hasClip == 0)
+    #expect(
+      fill.fill == red && fill.border == 0 && floats(fill.radii) == [0, 0, 0, 0, 0, 0, 0, 0]
+        && fill.hasClip == 0)
     #expect([fill.x, fill.y, fill.w, fill.h] == [1, 2, 3, 4] && fill.opacity == 1)
 
     let frame = list.items[2]
@@ -146,11 +153,59 @@ private let everyTypeStrings = ["Helvetica", "abc", "https://example.com/a.png"]
     // The clip is its rectangle under its quarter turn: (1, 2, 3, 4) to (-6, 1, 4, 3).
     let border = list.items[3]
     #expect(border.fill == blue && border.border == red && border.borderWidth == 2)
-    #expect(border.radius == 4 && border.hasClip != 0)
+    #expect(floats(border.radii) == [4, 5, 6, 7, 8, 9, 10, 11] && border.hasClip != 0)
     #expect([border.clip.0, border.clip.1, border.clip.2, border.clip.3] == [-6, 1, 4, 3])
 
     let image = list.items[4]
-    #expect(list.string(image.source) == "https://example.com/a.png" && image.radius == 4)
+    #expect(list.string(image.source) == "https://example.com/a.png" && image.radii.0 == 4)
+  }
+
+  /// Fills clipped by a chain of rounded clips: an outer one under a horizontal flip, and an inner
+  /// one that shares its top left corner and is cut by its right edge.
+  @Test func keepsTheRoundedCornersOfTheIntersection() throws {
+    var outerRadii = LDTXWebWidgetRadii()
+    outerRadii.r = (1, 2, 3, 4, 5, 6, 7, 8)
+    var innerRadii = LDTXWebWidgetRadii()
+    innerRadii.r = (9, 9, 9, 9, 9, 9, 9, 9)
+    // Under (-2, 0, 0, 1, 100, 0), (10, 0, 40, 30) becomes (0, 0, 80, 30): its top left corner
+    // is the top right one on the canvas, at twice the horizontal radius.
+    let outer = LDTXWebWidgetClip(
+      transform: 1 << LDTX_WEB_WIDGET_TRANSFORM_TYPE_SHIFT | 1, parent: 0, x: 10, y: 0, w: 40,
+      h: 30, radii: 1)
+    let inner = LDTXWebWidgetClip(transform: 0, parent: 1, x: 0, y: 0, w: 100, h: 20, radii: 2)
+    let message = Message(
+      canvasColor: 0, frameCount: 0,
+      sections: [
+        Section(
+          tag: LDTXWebWidgetTagAffine,
+          records: [bytes(LDTXWebWidgetAffine(a: -2, b: 0, c: 0, d: 1, e: 100, f: 0))]),
+        Section(tag: LDTXWebWidgetTagClip, records: [bytes(outer), bytes(inner)]),
+        Section(tag: LDTXWebWidgetTagRadii, records: [bytes(outerRadii), bytes(innerRadii)]),
+        Section(
+          tag: LDTXWebWidgetTagPlacement,
+          records: [
+            bytes(LDTXWebWidgetPlacement(transform: 0, clip: 1, opacity: 1)),
+            bytes(LDTXWebWidgetPlacement(transform: 0, clip: 2, opacity: 1)),
+          ]),
+        Section(
+          tag: LDTXWebWidgetTagFill,
+          records: [
+            bytes(LDTXWebWidgetFill(place: place(1, 0, 0, 1, 1), color: red, radii: 0)),
+            bytes(LDTXWebWidgetFill(place: place(2, 0, 0, 1, 1), color: red, radii: 0)),
+          ]),
+        Section(tag: LDTXWebWidgetTagOrder, records: [run(LDTXWebWidgetTagFill, 1, 2)]),
+      ])
+    var capture = WebWidgetFrameCapture()
+    try capture.apply(payload: payload(message.bytes), strings: [])
+    let alone = capture.list.items[0]
+    #expect([alone.clip.0, alone.clip.1, alone.clip.2, alone.clip.3] == [0, 0, 80, 30])
+    #expect(floats(alone.clipRadii) == [6, 4, 2, 2, 14, 8, 10, 6])
+    // Both clips have the intersection's top left corner there, and the larger radii win; the
+    // outer clip's top right and the inner clip's bottom left corners are kept, and the others
+    // are cut away.
+    let nested = capture.list.items[1]
+    #expect([nested.clip.0, nested.clip.1, nested.clip.2, nested.clip.3] == [0, 0, 80, 20])
+    #expect(floats(nested.clipRadii) == [9, 9, 2, 2, 0, 0, 9, 9])
   }
 
   @Test func deltasPatchTheHeldTablesAndAppendStrings() throws {

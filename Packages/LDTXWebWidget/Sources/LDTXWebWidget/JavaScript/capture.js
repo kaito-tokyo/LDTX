@@ -489,6 +489,29 @@ const textLines = (n, g, aligned, typeset, style, mapping) => {
   return lines;
 };
 
+// Corner radii as 8 numbers: the horizontal and vertical radius of the top left, top right,
+// bottom right and bottom left corners, scaled down together as CSS does when two corners
+// overlap along a side.
+const CORNERS = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'];
+const radiusLength = (v, size) => (v.endsWith('%') ? (parseFloat(v) || 0) * size / 100 : px(v));
+const fit = (size, sum) => (sum > size ? size / sum : 1);
+const square = cs => CORNERS.every(c => cs[`border${c}Radius`] === '0px');
+const cornerRadii = (cs, w, h) => {
+  const r = [];
+  for (const c of CORNERS) {
+    const [a, b = a] = cs[`border${c}Radius`].split(' ');
+    r.push(Math.max(0, radiusLength(a, w)), Math.max(0, radiusLength(b, h)));
+  }
+  const f = Math.min(fit(w, r[0] + r[2]), fit(w, r[6] + r[4]), fit(h, r[1] + r[7]), fit(h, r[3] + r[5]));
+  return f < 1 ? r.map(v => v * f) : r;
+};
+// The padding box's radii: each corner's radii less the widths of the borders beside it.
+const innerRadii = (r, left, top, right, bottom) => [
+  r[0] - left, r[1] - top, r[2] - right, r[3] - top, r[4] - right, r[5] - bottom, r[6] - left, r[7] - bottom,
+].map(v => Math.max(0, v));
+// Clip chains of the wire are at most 32 deep; deeper overflow clips are left out.
+const MAXIMUM_CLIP_DEPTH = 32;
+
 // Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
 // `g` is the part of it that WebKit applies while the capture reads positions: it leaves out the
 // transforms with depth, which are taken off by a paused script animation on top of the
@@ -575,9 +598,32 @@ const extract = () => {
       [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
-        m, opacity, transform: 0, ownsTransform: false, placement: -1 };
+        m, opacity, transform: 0, ownsTransform: false, placements: [],
+        containing: b.transformed || cs.position !== 'static', transformed: b.transformed };
       records.push(record);
       state.set(el, { m, g, opacity, record });
+      // The overflow clip the element is cut by, and the one its own text and descendants are.
+      // An absolutely positioned element escapes the clips between it and its containing block,
+      // and a fixed one those of every untransformed ancestor.
+      let block = record.parent;
+      if (cs.position === 'absolute') while (block && !block.containing) block = block.parent;
+      else if (cs.position === 'fixed') while (block && !block.transformed) block = block.parent;
+      record.clip = block ? block.childClip : null;
+      record.childClip = record.clip;
+      const isRoot = el === document.documentElement || el === document.body;
+      if (!isRoot && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')
+        && (record.clip ? record.clip.depth : 0) < MAXIMUM_CLIP_DEPTH) {
+        const left = px(cs.borderLeftWidth), top = px(cs.borderTopWidth);
+        const right = px(cs.borderRightWidth), bottom = px(cs.borderBottomWidth);
+        // An axis that is not clipped extends far past anything drawn.
+        const clipX = cs.overflowX !== 'visible', clipY = cs.overflowY !== 'visible';
+        record.childClip = {
+          r: record, parent: record.clip, depth: (record.clip ? record.clip.depth : 0) + 1,
+          x: clipX ? x + left : x - 1e7, y: clipY ? y + top : y - 1e7,
+          w: clipX ? Math.max(0, w - left - right) : 2e7, h: clipY ? Math.max(0, h - top - bottom) : 2e7,
+          corners: square(cs) ? null : innerRadii(cornerRadii(cs, w, h), left, top, right, bottom),
+        };
+      }
       const paddingLeft = truncate64(px(cs.paddingLeft)), paddingTop = truncate64(px(cs.paddingTop));
       const insetLeft = px(cs.borderLeftWidth) + paddingLeft;
       const insetTop = px(cs.borderTopWidth) + paddingTop;
@@ -588,18 +634,19 @@ const extract = () => {
           h: contentHeight, frame: frameCount++, visible: cs.visibility === 'visible' });
       }
       if (cs.visibility !== 'visible') continue;
-      const isRoot = el === document.documentElement || el === document.body;
       if (!isRoot && w > 0 && h > 0) {
-        const background = rgba(cs.backgroundColor), radius = px(cs.borderTopLeftRadius);
+        const background = rgba(cs.backgroundColor);
         const width = cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth);
         const color = width > 0 ? rgba(cs.borderTopColor) : 0;
-        if (color >>> 24) content.push({ tag: TAG.border, r: record, x, y, w, h, radius, width, color, background });
-        else if (background >>> 24) content.push({ tag: TAG.fill, r: record, x, y, w, h, radius, color: background });
+        const corners = (color >>> 24 || background >>> 24) && !square(cs) ? cornerRadii(cs, w, h) : null;
+        if (color >>> 24) content.push({ tag: TAG.border, r: record, x, y, w, h, corners, width, color, background });
+        else if (background >>> 24) content.push({ tag: TAG.fill, r: record, x, y, w, h, corners, color: background });
       }
       if (el.localName === 'img' && el.complete) {
+        const corners = square(cs) ? null : innerRadii(cornerRadii(cs, w, h), px(cs.borderLeftWidth),
+          px(cs.borderTopWidth), px(cs.borderRightWidth), px(cs.borderBottomWidth));
         content.push({ tag: TAG.image, r: record, x: x + insetLeft, y: y + insetTop, w: contentWidth,
-          h: contentHeight, source: el.currentSrc,
-          radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
+          h: contentHeight, source: el.currentSrc, corners });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
         style: cs.fontStyle !== 'normal' ? 1 : 0 };
@@ -804,21 +851,25 @@ const rgba = css => {
 };
 
 // Version 16 (docs/web-widget-wire-format.md): typed tables of fixed-size records and an Order of
-// runs. Every element with content has a placement, its transform and its opacity, unless it
-// has neither and neither it nor an ancestor is animated, and every transformed element its own
-// transform record, so that a partial frame patches those records by index.
+// runs. Every element with content has a placement for each clip its content is cut by, with
+// its transform and its opacity, unless it has none of them and neither it nor an ancestor is
+// animated, and every transformed element its own transform record, so that a partial frame
+// patches those records by index.
 const MAGIC = 0x3257574c, VERSION = 16, PATCH = 0x8000, AFFINE_REF = 1 << 28;
 const TAG = {
-  translate: 0x01, affine: 0x02, radii: 0x05, placement: 0x06, font: 0x07, glyphs: 0x0a,
+  translate: 0x01, affine: 0x02, clip: 0x04, radii: 0x05, placement: 0x06, font: 0x07, glyphs: 0x0a,
   fill: 0x10, border: 0x12, image: 0x16, textLine: 0x17, frameEmbed: 0x20, order: 0x30,
 };
-const place = (w, it) => { w.u32(it.r.placement); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h); };
+const place = (w, it) => { w.u32(it.placement); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h); };
 // Each tag's record size and writer.
 const RECORDS = {
   [TAG.translate]: [8, (w, m) => { w.f32(m[4]); w.f32(m[5]); }],
   [TAG.affine]: [24, (w, m) => { for (let k = 0; k < 6; k++) w.f32(m[k]); }],
-  [TAG.radii]: [32, (w, radius) => { for (let k = 0; k < 8; k++) w.f32(radius); }],
-  [TAG.placement]: [12, (w, r) => { w.u32(r.transform); w.u32(0); w.f32(r.opacity); }],
+  [TAG.clip]: [28, (w, c) => {
+    w.u32(c.c.r.transform); w.u32(c.parent); w.f32(c.c.x); w.f32(c.c.y); w.f32(c.c.w); w.f32(c.c.h); w.u32(c.radii);
+  }],
+  [TAG.radii]: [32, (w, r) => { for (let k = 0; k < 8; k++) w.f32(r[k]); }],
+  [TAG.placement]: [12, (w, p) => { w.u32(p.r.transform); w.u32(p.clip); w.f32(p.r.opacity); }],
   [TAG.font]: [12, (w, f) => { w.u32(f.family); w.f32(f.size); w.u16(Math.min(0xffff, Math.max(0, f.weight))); w.u8(f.style); w.u8(0); }],
   [TAG.glyphs]: [8, (w, g) => { w.f32(g.x); w.u8(g.c.length); w.u8(0); w.u16(0); }],
   [TAG.fill]: [28, (w, it) => { place(w, it); w.u32(it.color); w.u32(it.radii); }],
@@ -886,19 +937,37 @@ const encode = (list, generation) => {
     if (i === undefined) byValue.set(key, (i = add(tag, row)));
     return i;
   };
+  const radii = corners => (corners && corners.some(v => v > 0) ? shared(TAG.radii, `r${corners.join(',')}`, corners) : 0);
+  const clipIndex = new Map();
+  const clip = c => {
+    if (!c) return 0;
+    let i = clipIndex.get(c);
+    if (i === undefined) clipIndex.set(c, (i = add(TAG.clip, { c, parent: clip(c.parent), radii: radii(c.corners) })));
+    return i;
+  };
+  const placement = (r, c) => {
+    let p = r.placements.find(p => p.c === c);
+    if (!p) {
+      const index = clip(c);
+      p = { c, clip: index, index: r.transform === 0 && index === 0 && r.opacity === 1 && !r.animated ? 0 : -1 };
+      if (p.index) p.index = add(TAG.placement, { r, clip: index });
+      r.placements.push(p);
+    }
+    return p.index;
+  };
   const animated = new Set(lastAnimations.values());
   for (const r of list.records) {
     r.animated = animated.has(r.el) || !!r.parent?.animated;
     r.ownsTransform = !!r.local;
     r.transform = !r.local ? (r.parent ? r.parent.transform : 0)
       : isTranslation(r.m) ? add(TAG.translate, r.m) : (AFFINE_REF | add(TAG.affine, r.m)) >>> 0;
-    r.placement = -1;
+    r.placements = [];
   }
   let run = null;
   for (const it of list.content) {
-    const r = it.r;
-    if (r.placement < 0) r.placement = r.transform === 0 && r.opacity === 1 && !r.animated ? 0 : add(TAG.placement, r);
-    it.radii = it.radius > 0 ? shared(TAG.radii, `r${it.radius}`, it.radius) : 0;
+    // An element's own text is cut by its own overflow clip.
+    it.placement = placement(it.r, it.tag === TAG.textLine ? it.r.childClip : it.r.clip);
+    it.radii = radii(it.corners);
     if (it.tag === TAG.image) it.sourceIndex = string(it.source);
     if (it.tag === TAG.textLine) {
       const f = { ...it.font, family: string(it.font.family) };
@@ -917,7 +986,7 @@ const encode = (list, generation) => {
 };
 
 // A delta that patches the transforms and placements of `changed` records, or null when one of
-// them now needs a placement it was not given.
+// them now needs a placement it was not given or its overflow clip a new transform reference.
 const encodeDelta = (list, changed, generation, base) => {
   const lengths = { ...list.lengths }, sections = new Map();
   const patch = (tag, index, row) => {
@@ -926,6 +995,7 @@ const encodeDelta = (list, changed, generation, base) => {
     section.rows.push([index, row]);
   };
   for (const r of changed) {
+    const before = r.transform;
     if (!r.local) {
       r.transform = r.parent ? r.parent.transform : 0;
       r.ownsTransform = false;
@@ -941,8 +1011,11 @@ const encodeDelta = (list, changed, generation, base) => {
         r.ownsTransform = true;
       }
     }
-    if (r.placement > 0) patch(TAG.placement, r.placement, r);
-    else if (r.placement === 0 && (r.transform !== 0 || r.opacity !== 1)) return null;
+    if (r.transform !== before && r.childClip !== r.clip) return null;
+    for (const p of r.placements) {
+      if (p.index > 0) patch(TAG.placement, p.index, { r, clip: p.clip });
+      else if (r.transform !== 0 || r.opacity !== 1) return null;
+    }
   }
   for (const [tag, section] of sections) {
     section.rows.sort((a, b) => a[0] - b[0]);

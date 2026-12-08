@@ -13,7 +13,7 @@ import XCTest
 
 /// Compares the Web Widget canvas with WebKit's own pixels at 2x, row by row, over a corpus of
 /// text: fonts, sizes, synthetic bold and oblique, fallbacks, emoji, and opaque and translucent
-/// colors over light, dark and colored pages. It is the yardstick for drawing text as WebKit
+/// colors over light, dark and colored pages; and of rounded boxes and overflow clips. It is the yardstick for drawing text as WebKit
 /// does (docs/web-widget.md, Verification).
 ///
 /// It runs only when `LDTX_WEB_WIDGET_PIXEL_COMPARISON` is set, through xcodebuild as
@@ -35,6 +35,14 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "chalk24bi-white-black": (2, 1), "chalk24bi-red-gray": (1, 1),
     "chalk24bi-yellow-blue": (1, 1), "chalk24bi-redA-blue": (2, 2),
     "chalk24bi-whiteA-gray": (1, 2), "latinbi-chalk": (2, 1), "latinbi-chalk-x3": (2, 1),
+    // Rounded corners and rounded clips, antialiased by a distance field rather than covered by
+    // area as Core Graphics covers them: a few dozen levels at their edge pixels.
+    "round8": (35, 132), "round-pill": (32, 244), "round-border": (63, 216),
+    "round-corners": (36, 95), "round-ellipse": (30, 301), "round-percent": (33, 620),
+    "clip-round": (32, 188), "clip-round-border": (51, 302), "clip-nested": (31, 132),
+    "clip-text": (33, 155), "clip-absolute": (32, 154),
+    // A fractional box, which WebKit snaps to whole pixels and LDTX doesn't yet.
+    "round-frac": (157, 276),
   ]
 
   struct Row {
@@ -156,6 +164,78 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         Row(
           name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
           text: sample))
+    }
+    // Boxes with rounded corners, each corner its own ellipse, and borders. The row's own div is
+    // the box.
+    for (name, style) in [
+      ("round8", "width:60px;height:40px;margin-top:8px;border-radius:8px;background:rgb(0,0,0)"),
+      (
+        "round-pill",
+        "width:120px;height:30px;margin-top:13px;border-radius:999px;background:rgb(20,40,120)"
+      ),
+      (
+        "round-border",
+        "box-sizing:border-box;width:60px;height:40px;margin-top:8px;border-radius:8px;"
+          + "border:3px solid rgb(0,0,0);background:rgb(0,0,255)"
+      ),
+      (
+        "round-frac",
+        "width:40.5px;height:30.25px;margin:10.75px 0 0 12.25px;border-radius:8px;"
+          + "background:rgb(0,0,0)"
+      ),
+      (
+        "round-corners",
+        "width:60px;height:30px;margin-top:13px;background:rgb(0,0,255);"
+          + "border-radius:0 12px 4px 8px"
+      ),
+      (
+        "round-ellipse",
+        "width:120px;height:40px;margin-top:8px;background:rgb(220,20,60);"
+          + "border-radius:40px 10px / 20px 6px"
+      ),
+      (
+        "round-percent",
+        "width:120px;height:40px;margin-top:8px;background:rgb(20,40,120);border-radius:50%"
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
+    }
+    // Overflow clips, square and rounded, of a box larger than the clip and of text. The row's
+    // own div is the clip.
+    let wide =
+      "<div style='width:90px;height:40px;margin:-5px 0 0 -10px;background:rgb(220,20,60)'></div>"
+    for (name, style, text) in [
+      ("clip-plain", "width:60px;height:30px;margin-top:13px;overflow:hidden", wide),
+      (
+        "clip-round", "width:60px;height:30px;margin-top:13px;overflow:hidden;border-radius:12px",
+        wide
+      ),
+      (
+        "clip-round-border",
+        "box-sizing:border-box;width:60px;height:30px;margin-top:13px;overflow:hidden;"
+          + "border-radius:12px;border:4px solid rgb(0,0,0)", wide
+      ),
+      (
+        "clip-nested",
+        "width:80px;height:40px;margin-top:8px;overflow:hidden;border-radius:16px",
+        "<div style='width:60px;height:60px;margin-left:30px;overflow:hidden;border-radius:10px'>"
+          + wide + "</div>"
+      ),
+      (
+        "clip-text",
+        "width:70px;height:30px;margin-top:13px;overflow:hidden;border-radius:10px;"
+          + "background:rgb(0,0,0);font:400 24px system-ui;line-height:30px;color:rgb(255,255,255)",
+        "Illuminate"
+      ),
+      // An absolutely positioned box escapes a clip inside its containing block, the row's div.
+      (
+        "clip-absolute", "",
+        "<div style='width:60px;height:30px;margin-top:13px;overflow:hidden;border-radius:12px'>"
+          + wide + "<div style='position:absolute;left:40px;top:20px;width:60px;height:20px;"
+          + "background:rgb(0,0,255)'></div></div>"
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
     return rows
   }

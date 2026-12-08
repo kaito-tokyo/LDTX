@@ -322,10 +322,11 @@ adding a type is a structure and a string.
 
 The renderer does not read the tables yet. `ldtx_web_widget_tables_flatten` resolves the records
 that a frame's Order draws into the draw items of `LDTXWebWidgetWire.h`, each with its transform,
-opacity and the bounding box of its clip, and the host puts each child frame's items where its
-Frame embed record is. It resolves the types that `capture.js` sends so far: fills, borders,
-images, text lines and frame embeds, with the top left corner's horizontal radius for every
-corner. The other types are validated and held, and not drawn.
+opacity and its clip chain as the intersection of the clips' bounding boxes, with the rounded
+corners that survive it, and the host puts each child frame's items where its Frame embed record
+is. It resolves the types that `capture.js` sends so far: fills, borders, images, text lines and
+frame embeds, with every corner's radii, and clips. The other types are validated and held, and
+not drawn.
 
 ## Transport
 
