@@ -10233,6 +10233,32 @@ tightens its baseline to (35, 68).
 
 **Concern for the next iteration.** The ring's corner fringe, or a further survey.
 
+### H218: an eighth survey
+
+**Hypothesis.** CSS the yardstick doesn't cover yet may show what the capture misses. Eight rows
+are added: a square box with only a dashed bottom border, text rotated by a few degrees, an
+overline, a rounded border with two sides of different widths, a rounded inset shadow with spread,
+`ui-monospace` text, a box under `filter: opacity()`, and a rounded box with a dashed outline.
+
+**Measurement.** Three rows match exactly: the rotated text, the overline and the rounded inset
+shadow with spread (H216). The others differ:
+
+| Row | Max | Pixels | Cause |
+|---|---|---|---|
+| survey-dashed-bottom | 240 | 256 | a dashed border on one side isn't sent |
+| survey-filter-opacity | 153 | 7200 | `filter: opacity()` is ignored |
+| survey-font-monospace | 255 | 2383 | `ui-monospace` text is set apart from WebKit's |
+| survey-outline-dashed-round | 255 | 680 | a rounded dashed outline isn't sent |
+| survey-ring-two-sides | 58 | 121 | the ring's two sides meet apart from WebKit's |
+
+**Formal check.** None; this iteration only measures.
+
+**Change.** The yardstick gains the eight rows, the five that differ with their baselines.
+
+**Result.** Five gaps found.
+
+**Concern for the next iteration.** `filter: opacity()`, then the others.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
