@@ -6803,6 +6803,40 @@ in their baselines.
 **Concern for the next iteration.** xf-emoji-rotate (38) remains the largest difference,
 followed by xf-text-scale (12) and xf-decorations-scale (11).
 
+### H137: a rotated emoji's run origin in the text matrix
+
+**Hypothesis.** WebKit draws each run of glyphs in one font from a text position in the text
+matrix, with the glyphs' positions relative to it, while the renderer puts the whole offset into
+the positions (H39). A color bitmap glyph is resampled by where its offset lies, so under a
+rotation the emoji's few large differences in xf-emoji-rotate (38, 174) may come from that
+split.
+
+**Measurement.** An offline probe drew each emoji alone under the row's rotation and scale and
+swept its position. Within the smiling face no position matched WebKit closer than the
+renderer's. Within the party popper, the 38-level pixel was the only one far off, and a shift of
+four thousandths of a device pixel brought it down to 15 levels. That shows how sharply a
+rotated bitmap glyph depends on its position. With the run's start moved into the text matrix
+for color glyphs, as largest difference and pixels that differ:
+
+| row | before | run origin in the text matrix |
+|---|---|---|
+| xf-emoji-rotate | 38, 174 | 146, 2785 |
+
+Every other row was unchanged.
+
+**Formal check.** Core Graphics resamples a color bitmap glyph by the text matrix's
+translation and its glyph position differently, as H39 found without a rotation. The renderer's
+split, origin in the positions, is already the closer one under a rotation too. The remaining
+pixels sit on sharp edges inside the party popper, where thousandths of a pixel decide a value,
+so they need the glyph's device position as WebKit computes it, not a different call.
+
+**Change.** None. The variant was reverted.
+
+**Result.** Refuted.
+
+**Concern for the next iteration.** xf-emoji-rotate (38) remains the largest difference,
+followed by xf-text-scale (12) and xf-decorations-scale (11).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
