@@ -2349,6 +2349,18 @@ const extract = () => {
             ...(ownCorners.some(v => v > 0) ? { radii: ownCorners } : {}) });
         }
         for (const region of imageBorder ?? []) record.background.push({ ...base, kind: 4, ...region });
+        // A gradient clipped to the text of an element holding only a text node, without a
+        // border, rounded corners, opacity or clips, sent with that text (H196).
+        if ((cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text') && !bordered
+          && el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE && record.opacity === 1
+          && !record.clips.length && circularCorners(cs, w, h)?.every(v => v === 0)) {
+          // WebKit stretches the gradient's image over its box snapped to device pixels.
+          const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
+          const [sx, sy] = [snap(x), snap(y)];
+          const gradient = smoothGradient(styleWith(cs, { backgroundClip: 'border-box' }), sx, sy,
+            snap(x + w) - sx, snap(y + h) - sy);
+          if (gradient && !gradient.radial && !gradient.conic) record.textClip = { ...base, kind: 4, ...gradient, composite: true };
+        }
         // A background image repeated over the box as image items, one a tile (H181).
         const tiled = backgroundTiles(cs, x, y, w, h);
         if (tiled) {
@@ -2542,6 +2554,15 @@ const extract = () => {
           if (parts.length > 1) parts[parts.length - 1].w = end - parts[parts.length - 1].x;
           return parts.map(it => ({ ...it, skipsInk: true }));
         };
+        // A background clipped to the text, as WebKit paints it: the text in black into a layer,
+        // then the gradient composited into it source-in, the layer over what lies under it
+        // (H196).
+        const clipped = record.textClip && lines.filter(l => l.glyphs.length);
+        if (clipped?.length) {
+          list.push({ ...base, kind: 3, m: identity, x: 0, y: 0, w: 0, h: 0, count: clipped.length + 1, opacity: 1 });
+          for (const line of clipped) list.push({ ...base, kind: 2, ...line, font, fill: 'rgb(0, 0, 0)', typeset });
+          list.push(record.textClip);
+        }
         for (const line of lines) {
           // Each line's shadows, the last listed first, as copies under it (H86), blurred ones
           // with their blur (H139).
@@ -2822,7 +2843,7 @@ const encode = list => {
     }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);
-    else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); }
+    else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); u8(it.composite ? 1 : 0); }
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }

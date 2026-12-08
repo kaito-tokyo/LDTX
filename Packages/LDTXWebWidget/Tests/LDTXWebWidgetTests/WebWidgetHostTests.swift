@@ -1551,6 +1551,32 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text.map(\.smallCaps) == [1, 0])
   }
 
+  @Test func gradientTextIsSentAsALayerOfBlackTextAndASourceInGradient() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="font:700 24px system-ui;color:rgba(0,0,0,0);background-clip:text;\
+      -webkit-background-clip:text;background-image:linear-gradient(90deg,rgb(200,0,0),rgb(0,0,200))">Gradient</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A group of the text in black and the gradient composited into it source in, then the
+    // transparent text itself (H196).
+    let kinds = list.items.map(\.kind)
+    let group = try #require(kinds.firstIndex(of: UInt8(LDTXWebWidgetItemKindGroup.rawValue)))
+    #expect(list.items[group].glyphCount == 2)
+    let text = list.items[group + 1]
+    let gradient = list.items[group + 2]
+    #expect(text.kind == UInt8(LDTXWebWidgetItemKindText.rawValue))
+    #expect(list.string(text.fill) == "rgb(0, 0, 0)")
+    #expect(list.string(text.source) == "Gradient")
+    #expect(gradient.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue))
+    #expect(gradient.blend == 3)
+    #expect(gradient.w == 400)
+  }
+
   @Test func emphasisMarksAreSentAsHalfSizeText() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

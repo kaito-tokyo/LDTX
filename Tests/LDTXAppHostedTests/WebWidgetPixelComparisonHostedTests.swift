@@ -125,8 +125,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
-    // A fourth survey's features the capture doesn't send yet (H190).
-    "survey-background-clip-text": (255, 3842),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
@@ -1513,6 +1511,13 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "list-alpha",
         "font:400 18px system-ui;color:rgb(0,0,0)",
         "<ol style='margin:0;padding-left:40px;list-style:lower-alpha' start='28'><li>Letters</li></ol>"
+      ),
+      // A vertical gradient clipped to CJK text (H196).
+      (
+        "gradient-text-vertical",
+        "font:400 28px \"Hiragino Sans\";color:rgba(0,0,0,0);-webkit-background-clip:text;"
+          + "background-clip:text;background-image:linear-gradient(rgb(0,150,0),rgb(200,100,0))",
+        "グラデ文字"
       ),
       // Emphasis marks over CJK text (H195).
       (

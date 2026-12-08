@@ -70,12 +70,15 @@ private struct WireWriter {
     u32(count)
   }
 
-  mutating func gradient(stops: UInt32, line: [Float] = [0, 10, 40, 10], flags: UInt8 = 0) {
+  mutating func gradient(
+    stops: UInt32, line: [Float] = [0, 10, 40, 10], flags: UInt8 = 0, composite: UInt8 = 0
+  ) {
     u8(UInt8(LDTXWebWidgetItemKindGradient.rawValue))
     geometry(x: 0, y: 0, w: 40, h: 20)
     u8(flags)
     u32(stops)
     for v in line { f32(v) }
+    u8(composite)
   }
 
   mutating func shadow(color: UInt32, background: UInt32 = 0, values: [Float] = [6, 4, 4, 0]) {
@@ -355,6 +358,19 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(capture.list.string(item.source) == "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1")
     #expect(
       [item.gradient.0, item.gradient.1, item.gradient.2, item.gradient.3] == [40, 10, 0, 10.5])
+    #expect(item.blend == 0)
+  }
+
+  @Test func decodesSourceInGradients() throws {
+    // A composite byte of 1 draws the gradient source in, into its group's layer (H196).
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.gradient(stops: 0, composite: 1)
+    #expect(try decode(w, ["rgb(0, 0, 255) 0"]).list.items.map(\.blend) == [3])
+    var bad = WireWriter()
+    bad.header(items: 1, glyphs: 0, frames: 0)
+    bad.gradient(stops: 0, composite: 2)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["rgb(0, 0, 255) 0"]) }
   }
 
   @Test func decodesTiledGradients() throws {

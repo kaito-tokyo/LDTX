@@ -78,6 +78,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let imagePipeline: Pipelines
   private let splitPipeline: MTLRenderPipelineState
   private let groupPipeline: MTLRenderPipelineState
+  /// A gradient composited source in, into the group layer (H196).
+  private let sourceInPipeline: MTLRenderPipelineState
   /// A pipeline drawing into the canvas, and its variant drawing into the group layer.
   private struct Pipelines {
     var canvas: MTLRenderPipelineState
@@ -238,6 +240,24 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text.fragmentFunction = try function("webWidgetGroupFragment")
     text.colorAttachments[3].writeMask = .all
     groupPipeline = try device.makeRenderPipelineState(descriptor: text)
+    // A background clipped to text is composited into the layer the text was drawn into, as
+    // WebKit composites it source in (H196).
+    let sourceIn = MTLRenderPipelineDescriptor()
+    sourceIn.vertexFunction = try function("webWidgetQuadVertex")
+    sourceIn.fragmentFunction = try function("webWidgetTextureFragment", layered: true)
+    Self.addOutputAttachments(to: sourceIn)
+    sourceIn.colorAttachments[0].pixelFormat = .rgba8Unorm
+    sourceIn.colorAttachments[0].writeMask = []
+    let layer = sourceIn.colorAttachments[3]!
+    layer.writeMask = .all
+    layer.isBlendingEnabled = true
+    layer.rgbBlendOperation = .add
+    layer.alphaBlendOperation = .add
+    layer.sourceRGBBlendFactor = .destinationAlpha
+    layer.sourceAlphaBlendFactor = .destinationAlpha
+    layer.destinationRGBBlendFactor = .zero
+    layer.destinationAlphaBlendFactor = .zero
+    sourceInPipeline = try device.makeRenderPipelineState(descriptor: sourceIn)
     let split = MTLRenderPipelineDescriptor()
     split.vertexFunction = try function("webWidgetFullScreenVertex")
     split.fragmentFunction = try function("webWidgetSplitFragment")
@@ -908,7 +928,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           var quad = Quad(rect: rect, item: UInt32(index), untransformed: 1)
           encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
           encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
-          encoder.setRenderPipelineState(texturePipeline[layered])
+          encoder.setRenderPipelineState(
+            layered && item.blend == 3 ? sourceInPipeline : texturePipeline[layered])
           encoder.setFragmentTexture(drawing.texture, index: 0)
           encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
           continue

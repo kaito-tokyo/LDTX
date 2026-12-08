@@ -286,13 +286,18 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       }
       break;
     }
-    case LDTXWebWidgetItemKindGradient:
+    case LDTXWebWidgetItemKindGradient: {
       it->source = string(&r, stringCount);
       if (it->source == LDTX_WEB_WIDGET_NO_STRING)
         return -1;
       for (int k = 0; k < 4; k++)
         it->gradient[k] = f32(&r);
+      uint8_t composite = u8(&r);
+      if (composite > 1)
+        return -1;
+      it->blend = composite ? 3 : 0;
       break;
+    }
     case LDTXWebWidgetItemKindShadow:
       it->fill = string(&r, stringCount);
       it->border = string(&r, stringCount);
