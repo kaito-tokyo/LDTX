@@ -477,15 +477,21 @@ const clippedBackground = cs => {
   return square || insets.every(i => i === insets[0]) ? insets : null;
 };
 
-// Whether an element's borders are all dashed or all dotted, of one width and one opaque color,
-// with square corners (H92, H93).
+// An element's square dashed or dotted border as { style, width, color, visible }, its visible
+// sides (top, right, bottom, left) all of that style, one width and one opaque color, and the
+// others absent (H92, H93, H220); null otherwise.
 const dashedBorder = cs => {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  const style = cs.borderTopStyle;
-  return (style === 'dashed' || style === 'dotted') && sides.every(s => cs[`border${s}Style`] === style
-    && cs[`border${s}Width`] === cs.borderTopWidth
-    && cs[`border${s}Color`] === cs.borderTopColor) && px(cs.borderTopWidth) > 0 && /^rgb\(/.test(cs.borderTopColor)
-    && ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
+  const visible = sides.map(s => cs[`border${s}Style`] !== 'none' && cs[`border${s}Style`] !== 'hidden'
+    && px(cs[`border${s}Width`]) > 0);
+  const first = sides.find((s, i) => visible[i]);
+  if (!first) return null;
+  const style = cs[`border${first}Style`], width = cs[`border${first}Width`], color = cs[`border${first}Color`];
+  if ((style !== 'dashed' && style !== 'dotted') || !/^rgb\(/.test(color)) return null;
+  if (!sides.every((s, i) => !visible[i] || (cs[`border${s}Style`] === style && cs[`border${s}Width`] === width
+    && cs[`border${s}Color`] === color))) return null;
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
+  return { style, width: px(width), color, visible };
 };
 
 // The radius of an element's dashed or dotted border, when every side is dashed, or every side
@@ -509,7 +515,7 @@ const roundedDashedRadius = cs => {
 // line: a square of min(2t, max(t, length / 3)) at each end, then dashes and gaps of
 // min(3t, max(t, rest / 3)) over the rest, with the pattern's phase balancing it between the
 // ends (H92). A dotted one has squares, dots and gaps of t (H93).
-const dashedSides = (x, y, w, h, t, dotted) => {
+const dashedSides = (x, y, w, h, t, dotted, visible = [true, true, true, true]) => {
   const rects = [];
   const side = (length, at) => {
     const corner = dotted ? t : Math.min(2 * t, Math.max(t, length / 3));
@@ -534,10 +540,11 @@ const dashedSides = (x, y, w, h, t, dotted) => {
       phase = (phase + run) % (2 * pattern);
     }
   };
-  side(w, (s, l) => rects.push([x + s, y, l, t]));
-  side(w, (s, l) => rects.push([x + s, y + h - t, l, t]));
-  side(h, (s, l) => rects.push([x, y + s, t, l]));
-  side(h, (s, l) => rects.push([x + w - t, y + s, t, l]));
+  // Only the visible sides, each a line its full length (H220).
+  if (visible[0]) side(w, (s, l) => rects.push([x + s, y, l, t]));
+  if (visible[2]) side(w, (s, l) => rects.push([x + s, y + h - t, l, t]));
+  if (visible[3]) side(h, (s, l) => rects.push([x, y + s, t, l]));
+  if (visible[1]) side(h, (s, l) => rects.push([x + w - t, y + s, t, l]));
   return rects;
 };
 
@@ -2458,12 +2465,13 @@ const extract = () => {
         } else if (dashedBorder(cs)) {
           // A square dashed or dotted border as WebKit draws it: the background, then each side's
           // corner squares and dashes as rectangles (H92, H93).
+          const dashed = dashedBorder(cs);
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
-            border: cs.borderTopColor });
-          const dotted = cs.borderTopStyle === 'dotted';
-          for (const [sx, sy, sw, sh] of dashedSides(x, y, w, h, px(cs.borderTopWidth), dotted)) {
-            record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor,
-              radius: 0, borderWidth: 0, border: cs.borderTopColor });
+            border: dashed.color });
+          const dotted = dashed.style === 'dotted';
+          for (const [sx, sy, sw, sh] of dashedSides(x, y, w, h, dashed.width, dotted, dashed.visible)) {
+            record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: dashed.color,
+              radius: 0, borderWidth: 0, border: dashed.color });
           }
         } else if (roundedDashedRadius(cs) && m.every((v, i) => v === identity[i])
           && (/^rgb\(/.test(cs.backgroundColor) || cs.backgroundColor === 'rgba(0, 0, 0, 0)')

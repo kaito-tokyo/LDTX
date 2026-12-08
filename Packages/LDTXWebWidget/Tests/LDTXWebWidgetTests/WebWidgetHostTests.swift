@@ -1630,6 +1630,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(shadows.first.map { [$0.radii.0, $0.radii.2, $0.radiusY] } == [30, 30, 12])
   }
 
+  @Test func oneSidedDashedBordersSendOnlyThatSide() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:26px;background:rgb(240,240,240);\
+      border-bottom:2px dashed rgb(0,0,160)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The background, then the bottom side's corner squares and dashes alone, its full width
+    // long (H220).
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    #expect(boxes.count > 3)
+    let dashes = boxes.dropFirst()
+    #expect(
+      dashes.allSatisfy { $0.y == 26 && $0.h == 2 && list.string($0.fill) == "rgb(0, 0, 160)" })
+    #expect(dashes.first.map { [$0.x, $0.w] } == [0, 4])
+    #expect(dashes.map { $0.x + $0.w }.max() == 60)
+  }
+
   @Test func opacityFiltersFoldIntoOpacity() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

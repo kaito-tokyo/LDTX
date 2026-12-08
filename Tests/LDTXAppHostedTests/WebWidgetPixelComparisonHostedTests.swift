@@ -144,7 +144,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // meet stronger than WebKit's (H217).
     "survey-border-left-round": (35, 68),
     // An eighth survey's features the capture doesn't send yet, or sends apart from WebKit (H218).
-    "survey-dashed-bottom": (240, 256),
+
     "survey-font-monospace": (255, 2383), "survey-outline-dashed-round": (255, 680),
     "survey-ring-two-sides": (58, 121),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
