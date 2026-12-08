@@ -1603,6 +1603,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(boxes[0].fill) == "rgb(200, 40, 40)")
   }
 
+  @Test func filledSVGEllipsesAreSentAsScaledCircles() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <svg width="80" height="40" style="display:block">
+      <ellipse cx="15" cy="20" rx="12" ry="6" fill="rgb(200,0,80)"/></svg>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
+        && list.string($0.fill) != "rgba(0, 0, 0, 0)"
+    }
+    // A circle of the horizontal radius, halved down its height by its map (H193).
+    try #require(boxes.count == 1)
+    let e = boxes[0]
+    #expect([e.m.0, e.m.1, e.m.2, e.m.3, e.m.4, e.m.5] == [1, 0, 0, 0.5, 3, 14])
+    #expect([e.x, e.y, e.w, e.h, e.radius] == [0, 0, 24, 24, 12])
+  }
+
   @Test func filledSVGRectanglesAreSentAsBoxes() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

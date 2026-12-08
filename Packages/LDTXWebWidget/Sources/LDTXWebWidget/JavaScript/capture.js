@@ -549,10 +549,11 @@ const uprightCluster = (cs, line) => /^vertical-(rl|lr)$/.test(cs.writingMode) &
 // An SVG circle or rectangle filled with one opaque color, without a transform, a view box or a
 // filter on it or the SVG elements around it, as a box: a circle's radius is half its side
 // (H184), a rectangle's its corners' when they are circular (H185). A solid opaque stroke centered
-// on its outline grows the box by half its width and becomes the box's border (H191). Its fill,
-// width and height, radius and border, or null for other elements.
+// on its outline grows the box by half its width and becomes the box's border (H191). A filled
+// ellipse is a circle of its horizontal radius under a vertical scale (H193). Its fill, width and
+// height, radius, border and vertical scale, or null for other elements.
 const svgShape = (el, cs) => {
-  if (!(el instanceof SVGCircleElement || el instanceof SVGRectElement)) return null;
+  if (!(el instanceof SVGCircleElement || el instanceof SVGRectElement || el instanceof SVGEllipseElement)) return null;
   if (!/^rgb\(/.test(cs.fill) || parseFloat(cs.fillOpacity) !== 1) return null;
   const stroked = cs.stroke !== 'none';
   if (stroked && (!/^rgb\(/.test(cs.stroke) || parseFloat(cs.strokeOpacity) !== 1 || cs.strokeDasharray !== 'none'
@@ -566,6 +567,11 @@ const svgShape = (el, cs) => {
     if (s.transform !== 'none' || s.filter !== 'none' || s.clipPath !== 'none' || s.maskImage !== 'none') return null;
     if (e.hasAttribute('transform') || (e.localName === 'svg' && e.hasAttribute('viewBox'))) return null;
     if (e.localName === 'svg') break;
+  }
+  if (el instanceof SVGEllipseElement) {
+    const rx = el.rx.baseVal.value, ry = el.ry.baseVal.value;
+    if (!(rx > 0 && ry > 0) || stroked) return null;
+    return { ...grown([2 * rx, 2 * rx], rx), scaleY: ry / rx };
   }
   if (el instanceof SVGCircleElement) {
     const r = el.r.baseVal.value;
@@ -2102,10 +2108,12 @@ const extract = () => {
         // A filled SVG circle or rectangle as a box (H184, H185). WebKit doesn't snap an SVG
         // shape's edges, so an untransformed one moves by a translation instead, which the
         // renderer covers exactly rather than snapping (H186).
-        // The box is centered where the shape's bounds are, with or without its stroke.
-        const left = x + (w - shape.w) / 2, top = y + (h - shape.h) / 2;
-        const exact = m.every((v, i) => v === identity[i]) ? { m: [1, 0, 0, 1, left, top], x: 0, y: 0 }
-          : { x: left, y: top };
+        // The box is centered where the shape's bounds are, with or without its stroke; an
+        // ellipse's is scaled down its height (H193).
+        const scaleY = shape.scaleY ?? 1;
+        const left = x + (w - shape.w) / 2, top = y + (h - shape.h * scaleY) / 2;
+        const exact = m.every((v, i) => v === identity[i]) || scaleY !== 1
+          ? { m: multiply(m, [1, 0, 0, scaleY, left, top]), x: 0, y: 0 } : { x: left, y: top };
         record.background.push({ ...base, ...exact, w: shape.w, h: shape.h, kind: 0, fill: shape.fill,
           radius: shape.radius, borderWidth: shape.borderWidth, border: shape.border });
       } else if (!isRoot && w > 0 && h > 0) {

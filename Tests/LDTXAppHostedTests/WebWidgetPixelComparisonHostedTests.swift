@@ -126,7 +126,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
     // A fourth survey's features the capture doesn't send yet (H190).
-    "survey-svg-ellipse": (255, 3736),
     "survey-border-image": (200, 3456), "survey-background-clip-text": (255, 3842),
     "survey-text-emphasis": (255, 1887),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
@@ -1515,6 +1514,13 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "list-alpha",
         "font:400 18px system-ui;color:rgb(0,0,0)",
         "<ol style='margin:0;padding-left:40px;list-style:lower-alpha' start='28'><li>Letters</li></ol>"
+      ),
+      // SVG ellipses, as circles under a vertical scale (H193).
+      (
+        "svg-ellipses",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='80' height='40'><ellipse cx='15' cy='20' rx='12' ry='7.5' fill='rgb(200,0,80)'/>"
+          + "<ellipse cx='46.5' cy='18' rx='8' ry='15' fill='rgb(0,100,0)'/></svg>"
       ),
       // Stroked SVG shapes, as boxes with borders (H191).
       (
