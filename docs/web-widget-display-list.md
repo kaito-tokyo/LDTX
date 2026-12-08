@@ -9609,6 +9609,37 @@ translation, so the capture snaps only untransformed ones. Every other row was u
 **Concern for the next iteration.** Radial and conic gradients, hard-stop gradients and
 background tiles on fractional boxes, which this snapping covers only in part or not at all.
 
+### H198: radial, conic and hard-stop gradients on fractional boxes
+
+**Hypothesis.** H197's concern: H197 snapped radial and conic gradients' boxes with the linear
+ones without measuring them on fractional boxes, and hard-stop gradients are sent as boxes, which
+the box shader snaps. All three should match on a box of fractional size and position.
+
+**Measurement.** Three rows were added, each a box 97.3 by 41.7 pixels at a fractional offset:
+a radial gradient centered at 30% 40%, a conic one from 30°, and a hard stop at 40%. As largest
+difference and pixels that differ:
+
+| row | H197's code |
+|---|---|
+| gradient-fractional-radial | 0, 0 |
+| gradient-fractional-conic | 0, 0 |
+| gradient-fractional-hard | 0, 0 |
+
+Every other row was unchanged but for the noisy ones.
+
+**Formal check.** A radial gradient's center and radii and a conic one's center are computed
+from the box as a linear one's line is, so laying them out over the snapped box is the same
+change, and WebKit lays out every gradient image over the same snapped area. A hard-stop
+gradient's segments are boxes, whose edges the box shader snaps to target pixels as WebKit snaps
+them.
+
+**Change.** None to the code. The yardstick gains the three rows, which match.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The remaining differences: blurred shadows, background tile
+resampling, color glyphs under rotation, and the vertical gradient mask.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
