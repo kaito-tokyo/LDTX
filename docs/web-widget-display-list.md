@@ -6287,6 +6287,75 @@ pixels against WebKit's image. Every other row was unchanged.
 **Concern for the next iteration.** Conic and repeating gradients are still dropped, and the
 dither of gradients that WebKit draws through a pattern still differs.
 
+### H125: conic gradients in the target's device pixels
+
+**Hypothesis.** The capture sends no conic gradient, so a box with one loses its background.
+WebKit fills a conic gradient with `CGContextDrawConicGradient`, after turning the context a
+quarter turn back about the center, with its stops' locations as fractions of a turn. Sending
+the center and starting angle, and filling the texture the same way, would match WebKit as
+radial gradients do (H124).
+
+**Measurement.** Three rows were added, as largest difference and pixels that differ:
+
+| row | drawn at the texture's origin | quarter target pixel center | eighth CSS pixel center | in the target's device pixels |
+|---|---|---|---|---|
+| gradient-conic | 1, 8737 | 1, 8737 | 1, 8737 | 0, 0 |
+| gradient-conic-from (from 45deg at 30% 40%) | 45, 4080 | 11, 3496 | 11, 3496 | 1, 1 |
+| gradient-conic-scale (under scale(1.2, 0.8)) | 1, 3322 | 3, 3567 | 1, 3322 | 1, 1 |
+
+Every other row was unchanged. Along the way:
+
+- At the texture's origin, the renderer's pixels were a level off WebKit's across the box, and
+  the antialiased seam where the last stop meets the first lay a fraction of a pixel apart. A
+  center rounded to a quarter target pixel, then to an eighth of a CSS pixel, moved the seam
+  closer but explained neither.
+- Offline, the same conic drawn into contexts of other sizes changed its pixels. It kept them
+  while the box kept its distance from the context's left and bottom edges. The difference grew
+  steadily with that distance, by about a level every 5 pixels across and 10 down, with no
+  period. Core Graphics' angles therefore depend on where the pixels lie among the context's
+  device pixels, counted from its bottom left, its device origin.
+- Drawn in a context whose device pixels are the target's, the rows matched WebKit's within a
+  level on one pixel, without any rounding of the center. WebKit draws the gradient in its
+  layer, whose device pixels here are the target's.
+- A Core Graphics conic gradient leaves an alpha of 254, which both WebKit's pixels and the
+  renderer's show over white.
+
+**Formal check.**
+
+- **Wire.** Version 15 adds bit 7 to an item's flags, conic: the gradient's floats are its
+  center, its starting angle in radians and 0, and its locations are fractions of a turn. It
+  decodes into `conic`, which takes one of the item's reserved bytes. An item both radial and
+  conic is rejected.
+- **Capture.** A conic gradient under the conditions of a linear one is sent when every stop is
+  opaque `rgb()`, in degrees or percent from 0 to 1 turn. It may start `from` an angle in
+  degrees, and its center is read as a radial one's. WebKit interpolates translucent stops
+  premultiplied through `kCGGradientInterpolatesPremultiplied`, an option that Core Graphics
+  exports but doesn't publish. Conic gradients have no shading to stand in for it, so those
+  aren't sent.
+- **Renderer.** Under a translation and scale, a conic texture is drawn in a context from the
+  target's left edge to its bottom, so its device pixels are the target's, and cut out at the
+  texture. The context is turned a quarter turn back about the center and scaled to the box's
+  aspect. The renderer passes the target's height to the gradients for it. Under other
+  transforms the conic is drawn at the texture's origin.
+- **Not covered.**
+  - Translucent stops, and conic gradients under a rotation or skew.
+  - A target that WebKit draws in tiles or layers whose device pixels aren't the canvas's.
+
+**Change.**
+
+- The wire format, capture and gradient textures carry and draw conic gradients.
+- A wire test decodes the flag and rejects it with the radial one. A capture test checks the
+  center, starting angle and stops, and that translucent stops send none. A renderer test
+  matches a conic gradient with Core Graphics drawn in the target's pixels exactly.
+- The yardstick gains three rows. gradient-conic matches exactly, and the other two are at
+  (1, 1).
+
+**Result.** Confirmed. Conic gradients of opaque stops match WebKit, once drawn where they lie
+among the target's device pixels.
+
+**Concern for the next iteration.** The dither of gradients that WebKit draws through a pattern
+(H123, H124) might likewise depend on where the pattern's tile lies among device pixels.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
