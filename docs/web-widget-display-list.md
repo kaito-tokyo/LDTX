@@ -8458,6 +8458,63 @@ Every other row was unchanged.
 **Concern for the next iteration.** Rotated borders, square and rounded, 3 to 4 levels off, and
 rotated images.
 
+### H172: rotated borders filled by Core Graphics
+
+**Hypothesis.** H65 and H66 cover rotated borders by their sides' and rings' areas, 3 to 4
+levels from WebKit at over 300 pixels in each of four rows. H170 and H171 matched plain rotated
+boxes by letting Core Graphics fill them. Filling a bordered box's background and border the way
+WebKit paints them, into the same texture, would match too.
+
+**Measurement.** The texture fills the background, then a square border as its four sides (H63)
+or as the even-odd ring (H64), and a rounded border as H66 describes: under an opaque border the
+background's rounded path shrunk by a target pixel, keeping its radii, and the ring over it; a
+translucent border with its unclipped background rectangle in a transparency layer clipped to
+the rounded box. As largest difference and pixels that differ:
+
+| step | xf-rotate-border | xf-rotate-border-translucent | xf-rotate-round-border | xf-rotate-round-border-translucent |
+|---|---|---|---|---|
+| areas, as H65 and H66 | 4, 331 | 3, 321 | 4, 343 | 4, 352 |
+| square: four sides as one fill, or the ring | 35, 342 | 0, 0 | | |
+| square: the ring for both | 35, 354 | 0, 0 | | |
+| square: each side a fill of its own | 3, 331 | 0, 0 | | |
+| rounded, as H66 | 3, 331 | 0, 0 | 1, 2 | 1, 1 |
+
+The first attempt also took rotated boxes with transparent fills and no border, which some rows
+use for other parts, and broke gradient-round-rotate (121 levels) and xf-img-round-rotate (100);
+a transparent box is now taken only with a border. Every other row was unchanged.
+
+An offline probe fitted eight ways of painting the opaque square border over WebKit's pixels.
+Four sides filled as one path, or the ring, left 58 or more pixels at 34 levels where WebKit's
+outer edge was darker. Each side filled on its own matched all but 15 pixels within 2 levels:
+the background's and the sides' antialiased edges are composited one after another, and where
+two sides overlap along the outer edge, twice. In the renderer the same layers are drawn into a
+transparent 8-bit texture and composited onto the page once, which leaves the outer edge 1 to 3
+levels lighter at 331 pixels.
+
+**Formal check.**
+
+- **Capture and wire.** Unchanged.
+- **Renderer.** H170's texture takes a rotated or skewed box with an opaque background, or a
+  transparent one with a border, and a border of one color that isn't mitered, square or
+  rounded, without a clip, opacity, blending or a layer. The border's width is snapped to target
+  pixels as the box shader snaps it, and its color keeps its alpha in 8 bits.
+- **Not covered.** Translucent backgrounds, mitered borders of several colors, and the opaque
+  square border's compositing residual, which would need the layers composited onto the page one
+  by one.
+
+**Change.**
+
+- The renderer fills rotated bordered boxes with Core Graphics.
+- The module tests of rotated square and rounded borders tighten from four and five levels of
+  Core Graphics to three and two.
+- xf-rotate-border-translucent leaves the baselines, xf-rotate-border's falls to 3, 331, and the
+  rounded rows' to 1, 2 and 1, 1.
+
+**Result.** Confirmed for three of the four rows; the opaque square border is a level closer.
+
+**Concern for the next iteration.** Rotated images (xf-img-round-rotate, 4 levels) and the
+opaque square border's composite.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
