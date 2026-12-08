@@ -8308,6 +8308,57 @@ WebKit's dither.
 blurred shadows and the rotated rows (xf-emoji-rotate at 38 levels, the rotated borders at 4)
 remain.
 
+### H169: disc markers from the ascent in floats
+
+**Hypothesis.** H144 left Helvetica, Times and system font discs at 21 pixels within a 64th of
+a pixel of WebKit's, 7 to 11 levels off. An offline fit of Core Graphics ellipses to WebKit's
+pixels, on a grid of a 256th of a CSS pixel, matched each disc within a level. Every left edge
+lay on a whole pixel. The diameters held fractions of a 64th: Times's was 7.83203, a third of
+an ascent of exactly 22 plus a half, where the capture's 64ths of a pixel gave 7.828125. If
+WebKit computes the disc's diameter and top from the font's ascent in floats, as
+`TextBoxPainter` in the WebKit source fills a `FloatRect` from `fontMetrics.ascent()`, the discs
+would match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| step | list-disc-helvetica | list-disc-times | list-disc-sys-21 | survey-list-marker |
+|---|---|---|---|---|
+| in layout units, as H144 | 7, 27 | 10, 51 | 11, 53 | 0, 0 |
+| diameter and offset in floats | 3, 25 | 0, 0 | 5, 48 | 1, 5 |
+| the same in single precision | 3, 25 | 0, 0 | 5, 48 | 1, 5 |
+| the ascent in 2048ths of the em | 3, 28 | 0, 0 | 4, 48 | 0, 0 |
+| the top from the ascent unfloored | 0, 0 | 0, 0 | 7, 52 | 0, 0 |
+
+Every other row was unchanged, text-stroke-wide moving between 54 and 56 as before. The system
+font's ascent at 16 pixels is 1980 of its 2048 units to the em, exactly 15.46875, which the
+canvas, measured at a thousand times the size, gave only to within a thousandth of a pixel.
+Times, Helvetica and the system font all have 2048 units to the em, so a measured ratio within
+the canvas's error of a 2048th is taken as that 2048th.
+
+**Formal check.**
+
+- **Capture.** A disc's diameter is (ascent × 2/3 + 1) / 2 and its top the baseline less the
+  ascent plus 3 (ascent − ascent × 2/3) / 2, all in single precision, its left unchanged. The
+  font's ascent and descent ratios, measured at a thousand times the size, are taken in 2048ths
+  of the em when within 0.6 of a canvas pixel of one, and as measured otherwise. A raised font's
+  unraised ascent is snapped before the raise is added.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** The system font at 21 pixels, whose disc stays within a 64th of a pixel. The
+  canvas measures the font at a size where the system font may take another optical size's
+  metrics.
+
+**Change.**
+
+- The capture computes a disc from the ascent in floats, and font metrics in 2048ths of the em.
+- The capture test checks a Helvetica disc's exact diameter.
+- list-disc-helvetica and list-disc-times leave the baselines, and list-disc-sys-21's falls to
+  7, 52.
+
+**Result.** Confirmed for three of the four disc rows, which match exactly.
+
+**Concern for the next iteration.** The system font's ascent at sizes where its optical size
+changes, the blurred shadows and the rotated rows remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
