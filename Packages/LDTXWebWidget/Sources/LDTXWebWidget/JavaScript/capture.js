@@ -1293,7 +1293,8 @@ const sideColors = (cs, m) => {
     if (!/^(solid|inset|outset)$/.test(cs[`border${s}Style`]) || px(cs[`border${s}Width`]) !== width
       || !/^rgb\(/.test(cs[`border${s}Color`])) return null;
   }
-  // Rounded corners of one circular radius, when every side differs in color (H154).
+  // Rounded corners of one circular radius (H154), whether or not neighboring sides share a
+  // color (H161).
   const radii = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => cs[`border${c}Radius`]);
   const rounded = radii[0] !== '0px';
   if (rounded && (!/^[\d.]+px$/.test(radii[0]) || radii.some(r => r !== radii[0]))) return null;
@@ -1304,25 +1305,26 @@ const sideColors = (cs, m) => {
     return style === 'solid' ? color : shadedBorder(color, (i === 0 || i === 3) === (style === 'inset'));
   });
   if (colors.every(c => c === colors[0])) return null;
-  if (rounded && new Set(colors).size !== 4) return null;
   return colors;
 };
 
 // An `rgb()` border color as WebKit shades an inset or outset side (H147): darkened, unless
 // nearly black, by scaling each channel by (v - 0.33) / v, or lightened, unless nearly white, by
-// min(1, v + 0.33) / v, where v is its largest channel, rounded to 8 bits.
+// min(1, v + 0.33) / v, where v is its largest channel, rounded to 8 bits. WebKit computes the
+// scaled channels in single precision, which can round a half down (H161).
 const shadedBorder = (color, darken) => {
-  const c = color.match(/[\d.]+/g).slice(0, 3).map(v => parseFloat(v) / 255);
+  const f = Math.fround;
+  const c = color.match(/[\d.]+/g).slice(0, 3).map(v => f(parseFloat(v) / 255));
   const linear = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   const luminance = 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]);
   const v = Math.max(...c);
   let scale = 1;
-  if (darken && luminance > 0.014443844) scale = Math.max(0, (v - 0.33) / v);
+  if (darken && luminance > 0.014443844) scale = Math.max(0, f(f(v - f(0.33)) / v));
   else if (!darken && luminance < 0.83077) {
     if (v === 0) return 'rgb(84, 84, 84)';
-    scale = Math.min(1, v + 0.33) / v;
+    scale = f(Math.min(1, f(v + f(0.33))) / v);
   }
-  const [r, g, b] = c.map(x => Math.round(Math.min(1, x * scale) * 255));
+  const [r, g, b] = c.map(x => Math.round(Math.min(255, f(f(x * scale) * 255))));
   return `rgb(${r}, ${g}, ${b})`;
 };
 

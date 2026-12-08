@@ -484,6 +484,12 @@ static float webWidgetDiagonalArea(float s) {
     return s >= 0 ? 1 - (1 - s) * (1 - s) / 2 : (1 + s) * (1 + s) / 2;
 }
 
+// A side's coverage of a pixel by a corner's diagonal: its area, or, where the clip isn't
+// antialiased, all or nothing by the pixel's center (H161).
+static float webWidgetDiagonal(float s, bool aliased) {
+    return aliased ? (s >= 0 ? 1.0 : 0.0) : webWidgetDiagonalArea(s);
+}
+
 // Composites a premultiplied layer (0 to 255) through coverage a over the premultiplied
 // destination d, in 8-bit steps as Core Graphics ends a transparency layer under a clip (H53).
 static float4 webWidgetCompositeLayer(float4 d, float4 layer, float a) {
@@ -672,10 +678,14 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         float topRight = (o.z - q.x) - (q.y - o.y);
         float bottomLeft = (q.x - o.x) - (o.w - q.y);
         float bottomRight = (o.z - q.x) - (o.w - q.y);
-        sideCoverage[0] = webWidgetDiagonalArea(topLeft) * webWidgetDiagonalArea(topRight);
-        sideCoverage[1] = webWidgetDiagonalArea(bottomLeft) * webWidgetDiagonalArea(bottomRight);
-        sideCoverage[2] = webWidgetDiagonalArea(-topLeft) * webWidgetDiagonalArea(-bottomLeft);
-        sideCoverage[3] = webWidgetDiagonalArea(-topRight) * webWidgetDiagonalArea(-bottomRight);
+        // Where two neighbors share a color, WebKit clips without antialiasing: each side takes
+        // the pixels whose centers lie on its side of the diagonal, or on it (H161).
+        bool4 matches = bool4(all(color.border == color.left), all(color.border == color.right),
+                              all(color.bottom == color.left), all(color.bottom == color.right));
+        sideCoverage[0] = webWidgetDiagonal(topLeft, matches.x) * webWidgetDiagonal(topRight, matches.y);
+        sideCoverage[1] = webWidgetDiagonal(bottomLeft, matches.z) * webWidgetDiagonal(bottomRight, matches.w);
+        sideCoverage[2] = webWidgetDiagonal(-topLeft, matches.x) * webWidgetDiagonal(-bottomLeft, matches.z);
+        sideCoverage[3] = webWidgetDiagonal(-topRight, matches.y) * webWidgetDiagonal(-bottomRight, matches.w);
         // Each polygon ends where its diagonals meet the line through the inner corners'
         // tangent points, half the inner radius inside the inner edge.
         float4 i = input.snappedInner;

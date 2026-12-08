@@ -114,9 +114,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "underline-skip-times-thin": (1, 36), "underline-skip-double": (1, 72),
     "underline-skip-dotted": (1, 20), "underline-skip-dashed": (1, 24),
     // Wavy underlines, a level off at a few pixels (H155).
-    "wavy-underline-20": (1, 4), "wavy-underline-32": (1, 5),
+    "wavy-underline-20": (1, 2), "wavy-underline-32": (1, 5),
     // Rounded borders of four colors, a level off at a pixel or three (H154).
     "border-round-colors-wide": (1, 3), "border-round-colors-thin": (1, 1),
+    // Rounded borders whose neighbors share a color, a level off at a pixel or three (H161).
+    "border-round-shared": (1, 3), "border-round-inset": (1, 1),
     // Stroked text, a few levels off where a thin stroke's sides meet (H153).
     "text-stroke-wide": (2, 56), "text-stroke-thin": (18, 444),
     // Blurred inset shadows over a background, a level or three off where the template is
@@ -1365,6 +1367,20 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:100px;height:50px;margin-top:4px",
         "<div style='margin:4px;width:50px;height:24px;border:7px solid;border-radius:14px;background:rgb(250,250,210);"
           + "border-color:rgb(0,0,160) rgb(230,120,0) rgb(0,140,70) rgb(150,0,150)'></div>"
+      ),
+      // Rounded borders whose neighboring sides share a color, joined without antialiasing
+      // (H161).
+      (
+        "border-round-shared",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:4px;width:50px;height:24px;border:7px solid;border-radius:14px;background:rgb(250,250,210);"
+          + "border-color:rgb(0,0,160) rgb(0,0,160) rgb(0,140,70) rgb(0,140,70)'></div>"
+      ),
+      (
+        "border-round-inset",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:4px;width:50px;height:24px;border:5px inset rgb(200,120,60);border-radius:10px;"
+          + "background:rgb(255,255,255)'></div>"
       ),
       (
         "border-round-colors-thin",

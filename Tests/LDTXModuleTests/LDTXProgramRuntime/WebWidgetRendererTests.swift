@@ -2119,6 +2119,31 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(lines[3...].allSatisfy { $0.y == 34 })
   }
 
+  @Test("LUB-1072: Web Widget joins a rounded border's neighboring sides of one color")
+  func roundedSidesOfOneColorJoin() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Red top and right sides, blue bottom and left ones: the corners where neighbors share a
+    // color are split by their diagonals without antialiasing, so their diagonal pixels take
+    // that color whole, while the corners between red and blue keep their blend (H161).
+    var mitered = Self.box(
+      4, 4, 40, 30, fill: Self.white, border: Self.red, radius: 8, borderWidth: 4)
+    mitered.mitered = 1
+    mitered.sideColors = (Self.red, Self.blue, Self.blue)
+    let list = WebWidgetDisplayList(items: [mitered], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [Int] {
+      (0..<4).map { Int(canvas[(y * 96 + x) * 4 + $0]) }
+    }
+    #expect((14..<18).map { pixel(95 - $0, $0) } == Array(repeating: [255, 0, 0, 255], count: 4))
+    #expect((14..<18).map { pixel($0, 75 - $0) } == Array(repeating: [0, 0, 255, 255], count: 4))
+    #expect(
+      (14..<18).allSatisfy {
+        pixel($0, $0) != [255, 0, 0, 255] && pixel($0, $0) != [0, 0, 255, 255]
+      })
+  }
+
   @Test("LUB-1072: Web Widget lays a dotted line's dashes out between gaps as WebKit does")
   func dashesAreLaidOutBetweenGaps() {
     // Dashes of 2 on a period of 4 from the line's start. A part from 5 to 14.5 starts a

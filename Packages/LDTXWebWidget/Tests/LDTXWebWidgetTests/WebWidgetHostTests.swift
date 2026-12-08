@@ -517,7 +517,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let list = try await host.renderFrame(at: 0)
     let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
     // A square border of one width under a translation travels as one mitered box with its
-    // sides' colors (H140); rounded or rotated, as before, in its top side's color.
+    // sides' colors (H140), as does a rounded one (H154, H161); a rotated one, as before, in its
+    // top side's color.
     let sided = try #require(boxes.first { list.string($0.border) == "rgb(1, 0, 0)" })
     #expect(
       sided.mitered == 1 && sided.borderWidth == 4 && list.string(sided.fill) == "rgb(9, 9, 9)")
@@ -525,10 +526,10 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       [sided.sideColors.0, sided.sideColors.1, sided.sideColors.2].map { list.string($0) } == [
         "rgb(2, 0, 0)", "rgb(3, 0, 0)", "rgb(4, 0, 0)",
       ])
-    for top in ["rgb(5, 0, 0)", "rgb(7, 0, 0)"] {
-      let box = try #require(boxes.first { list.string($0.border) == top })
-      #expect(box.mitered == 0)
-    }
+    let rounded = try #require(boxes.first { list.string($0.border) == "rgb(5, 0, 0)" })
+    #expect(rounded.mitered == 1 && rounded.radius == 4)
+    let rotated = try #require(boxes.first { list.string($0.border) == "rgb(7, 0, 0)" })
+    #expect(rotated.mitered == 0)
   }
 
   @Test func clipPathsAreSentAsRoundedClips() async throws {
@@ -709,12 +710,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
-    // Rounded corners of one radius are sent mitered with their radius when all four sides
-    // differ; others draw in their top side's color, as before (H154).
+    // Rounded corners of one radius are sent mitered with their radius, whether all four sides
+    // differ (H154) or some share a color (H161); others draw in their top side's color, as
+    // before.
     let mitered = list.items.filter { $0.mitered == 1 }
-    #expect(mitered.count == 1)
-    #expect(mitered.first?.radius == 8)
-    #expect(mitered.first.map { list.string($0.border) } == "rgb(1, 0, 0)")
+    #expect(mitered.map { list.string($0.border) } == ["rgb(1, 0, 0)", "rgb(5, 0, 0)"])
+    #expect(mitered.allSatisfy { $0.radius == 8 })
+  }
+
+  @Test func insetBordersAreShadedInSinglePrecision() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:40px;height:20px;border:4px inset rgb(200,120,60)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The lightened bottom side's blue is 60 / 200 of 255, 76.5, which WebKit's single
+    // precision rounds down (H161).
+    let border = list.items.first { $0.mitered == 1 }
+    #expect(border.map { list.string($0.sideColors.1) } == "rgb(255, 153, 76)")
   }
 
   @Test func decimalMarkersAreSentAsTabularText() async throws {
