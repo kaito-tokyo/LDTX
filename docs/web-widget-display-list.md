@@ -7802,6 +7802,51 @@ step's differences are a level at the gaps' edges. survey-wavy-underline is stil
 overlines over ascenders are still left out. The scaled inset shadow template's rounding and
 rounded borders whose neighboring sides share a color remain.
 
+### H157: wavy underlines over descenders
+
+**Hypothesis.** survey-wavy-underline stayed undrawn after H155 (255, 686) because its text has
+a descender, and the capture leaves out underlines that would skip ink. In WebKit's
+`TextDecorationPainter::paintBackgroundDecorations`, a wavy underline goes straight to
+`strokeWavyTextDecoration`; only the other styles take the branch that finds the glyphs'
+intersections and skips them. A wavy underline over descenders is stroked whole, and the
+glyphs, drawn after it, cover it where they cross. The capture can send it as any other wave.
+
+**Measurement.** WebKit's survey image shows the wave unbroken except under the y's descender,
+where the black glyph covers it. A row was added: Times at 24 pixels with the automatic
+thickness over "Typography gap". As largest difference and pixels that differ:
+
+| step | survey-wavy-underline | wavy-underline-descenders |
+|---|---|---|
+| left out over descenders | 255, 686 | not measured |
+| sent whole | 0, 0 | 1, 3 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A wavy underline without a transform is sent as a wave whether or not its text
+  may descend through it. Wavy overlines and line-throughs, and transforms, are still left out.
+- **Wire.** Unchanged.
+- **Renderer.** Unchanged; the text item after the wave draws over it.
+- **Not covered.** Dotted, dashed and double underlines over descenders, which WebKit draws
+  through `drawLinesForText` with the skipped ranges, and WebKit's dilation of the minimum of
+  the line's height and a fifth of the font's height, where H156 takes the line's height alone.
+
+**Change.**
+
+- The capture keeps wavy underlines over descenders.
+- The capture test for waves checks a wavy underline over descenders. survey-wavy-underline's
+  baseline is removed now that it matches exactly, and a comparison row is added at its
+  baseline.
+
+**Result.** Confirmed: the survey row matches exactly and the new row is a level off at three
+pixels.
+
+**Concern for the next iteration.** Every H146 survey row is now drawn. Dotted, dashed and
+double underlines over descenders, the dilation's limit of a fifth of the font's height, the
+scaled inset shadow template's rounding, and rounded borders whose neighboring sides share a
+color remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
