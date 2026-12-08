@@ -21,7 +21,8 @@
 //            corners' diagonals, as WebKit paints a double border), bit 4 layered (a box's
 //            translucent border is painted in a layer clipped to its path, as WebKit paints it
 //            over a background sent apart), bit 5 tiled (a gradient is painted through a pattern
-//            of its box as a tile, as WebKit paints one under a border), other bits zero
+//            of its box as a tile, as WebKit paints one under a border), bit 6 radial (a
+//            gradient's line is its center and horizontal and vertical radii), other bits zero
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
@@ -30,7 +31,9 @@
 //            the line out itself), other bits zero
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
-//            "color location" pairs joined by ";", locations from 0 to 1 along the line
+//            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
+//            flag bit 6, a radial gradient centered at (x0, y0) with radii x1 and y1, its
+//            locations along the horizontal radius
 //     shadow u32 color, u32 background, f32 blur, dx, dy, spread: an outer box shadow of the
 //            item's box, a border box whose background color is `background` and whose
 //            circular corner radii are the item's corner radii, if sent, blurred by `blur` CSS
@@ -62,7 +65,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 13u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 14u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -97,7 +100,8 @@ typedef struct {
   /// Box: the radius of each corner in the frame's untransformed CSS pixels (top left, top
   /// right, bottom right, bottom left) when they differ; zero otherwise.
   float radii[4];
-  /// Gradient: the gradient line's start and end in the frame's untransformed CSS pixels.
+  /// Gradient: the gradient line's start and end in the frame's untransformed CSS pixels, or a
+  /// radial one's center and horizontal and vertical radii.
   float gradient[4];
   /// Shadow: its blur, x and y offsets and spread in the frame's untransformed CSS pixels.
   float shadow[4];
@@ -126,7 +130,10 @@ typedef struct {
   /// Gradient: nonzero when WebKit paints it through a pattern of its box as a tile, which
   /// along an axis is one CSS pixel deep, as under a border.
   uint8_t tiled;
-  uint8_t reserved[3];
+  /// Gradient: nonzero when it is radial, its `gradient` its center and its horizontal and
+  /// vertical radii.
+  uint8_t radial;
+  uint8_t reserved[2];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

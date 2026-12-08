@@ -180,7 +180,7 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     it->h = f32(&r);
     it->opacity = f32(&r);
     uint8_t flags = u8(&r);
-    if (flags > 63 || (flags & 3) == 2)
+    if (flags > 127 || (flags & 3) == 2)
       return -1;
     if (flags & 1) {
       for (int k = 0; k < 4; k++)
@@ -199,6 +199,7 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     it->mitered = (flags >> 3) & 1;
     it->layered = (flags >> 4) & 1;
     it->tiled = (flags >> 5) & 1;
+    it->radial = (flags >> 6) & 1;
     if (flags & 4) {
       for (int k = 0; k < 4; k++) {
         it->radii[k] = f32(&r);

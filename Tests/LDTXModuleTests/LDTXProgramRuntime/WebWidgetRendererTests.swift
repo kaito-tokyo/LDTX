@@ -1486,6 +1486,60 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(row(8) != row(9))
   }
 
+  @Test("LUB-1072: Web Widget draws radial gradients as WebKit draws them with Core Graphics")
+  func radialGradientsMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // An ellipse is a circle of its horizontal radius, scaled about its center (H124).
+    var item = LDTXWebWidgetItem()
+    item.kind = UInt8(LDTXWebWidgetItemKindGradient.rawValue)
+    item.m = Self.identity
+    item.x = 4
+    item.y = 4
+    item.w = 64
+    item.h = 32
+    item.opacity = 1
+    item.source = 12
+    item.gradient = (24, 14, 40, 16)
+    item.radial = 1
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 40, fill: Self.white), item], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 144
+    let height = 80
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 2, y: -2)
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 72, height: 40))
+    let gradient = try #require(
+      CGGradient(
+        colorsSpace: space,
+        colors: [
+          CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+          CGColor(srgbRed: 1, green: 220 / 255, blue: 0, alpha: 1),
+        ] as CFArray, locations: [0, 1]))
+    context.clip(to: CGRect(x: 4, y: 4, width: 64, height: 32))
+    context.translateBy(x: 24, y: 14)
+    context.scaleBy(x: 1, y: 16 / 40)
+    context.translateBy(x: -24, y: -14)
+    context.drawRadialGradient(
+      gradient, startCenter: CGPoint(x: 24, y: 14), startRadius: 0,
+      endCenter: CGPoint(x: 24, y: 14), endRadius: 40,
+      options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest == 0)
+  }
+
   @Test("LUB-1072: Web Widget draws linear gradients as Core Graphics does")
   func gradientsMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

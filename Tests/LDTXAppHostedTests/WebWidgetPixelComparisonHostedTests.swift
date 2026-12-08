@@ -69,6 +69,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A smooth gradient inside a border, which WebKit paints through a pattern of a strip one CSS
     // pixel deep, dithered otherwise than Core Graphics dithers it (H113, H123).
     "gradient-border": (2, 6440),
+    // A radial gradient inside a border, which WebKit paints through a pattern of the padding box,
+    // dithered otherwise (H124).
+    "gradient-radial-border": (3, 5863),
     // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
     // drawing of it does at the joins of its pixels (H114).
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
@@ -945,6 +948,36 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:70px;height:34px;transform:translate(3.5px,1.25px);"
           + "background:linear-gradient(90deg,rgb(220,20,60),rgb(0,0,255))'></div>"
+      ),
+      // Radial gradients, drawn by Core Graphics as WebKit sizes and scales them (H124).
+      (
+        "gradient-radial",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:radial-gradient(rgb(255,220,0),rgb(0,0,255))'></div>"
+      ),
+      (
+        "gradient-radial-circle",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:radial-gradient(circle at 20px 10px,"
+          + "rgb(220,20,60),rgb(255,255,255) 60%,rgb(0,0,255))'></div>"
+      ),
+      (
+        "gradient-radial-side",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:radial-gradient(closest-side at 30% 70%,"
+          + "rgba(220,20,60,0.8),rgba(0,0,255,0.2))'></div>"
+      ),
+      (
+        "gradient-radial-size",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:radial-gradient(30px 10px at 70% 40%,"
+          + "rgb(0,160,0),rgb(255,255,255) 20px)'></div>"
+      ),
+      (
+        "gradient-radial-border",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:64px;height:28px;border:3px solid rgb(0,0,0);"
+          + "background:radial-gradient(farthest-side at calc(100% - 10px) 5px,rgb(255,220,0),rgb(0,0,255))'></div>"
       ),
       // Rounded overflow clips (H110).
       (

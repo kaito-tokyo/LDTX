@@ -29,6 +29,8 @@ final class WebWidgetGradients {
     /// repeats down the rows (1) or across the columns (0), the tile's origin in texture pixels,
     /// and the strip's depth, one CSS pixel (H123).
     var strip: SIMD4<Int>? = nil
+    /// Whether `line` is a radial gradient's center and horizontal and vertical radii (H124).
+    var radial = false
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -78,15 +80,20 @@ final class WebWidgetGradients {
       let box = SIMD4(snap(left) - x0, snap(top) - y0, snap(right) - x0, snap(bottom) - y0)
       key = Key(
         stops: stops, width: max(Int(x1 - x0), 1), height: max(Int(y1 - y0), 1),
-        line: SIMD4(
-          item.gradient.0 * sx + item.m.4 * scale - x0,
-          item.gradient.1 * sy + item.m.5 * scale - y0,
-          item.gradient.2 * sx + item.m.4 * scale - x0, item.gradient.3 * sy + item.m.5 * scale - y0
-        ),
-        box: box)
+        line: item.radial != 0
+          ? SIMD4(
+            item.gradient.0 * sx + item.m.4 * scale - x0,
+            item.gradient.1 * sy + item.m.5 * scale - y0, item.gradient.2 * sx, item.gradient.3 * sy
+          )
+          : SIMD4(
+            item.gradient.0 * sx + item.m.4 * scale - x0,
+            item.gradient.1 * sy + item.m.5 * scale - y0,
+            item.gradient.2 * sx + item.m.4 * scale - x0,
+            item.gradient.3 * sy + item.m.5 * scale - y0),
+        box: box, radial: item.radial != 0)
       // WebKit draws a gradient under a border through a pattern of its padding box as the tile,
       // which along an axis it fills only one CSS pixel deep, so its dither repeats (H123).
-      if item.tiled != 0, box == box.rounded(.toNearestOrEven) {
+      if item.tiled != 0, item.radial == 0, box == box.rounded(.toNearestOrEven) {
         let rows = item.gradient.1 == item.gradient.3
         if rows || item.gradient.0 == item.gradient.2 {
           let depth = max(Int((rows ? sy : sx).rounded(.up)), 1)
@@ -104,10 +111,14 @@ final class WebWidgetGradients {
       let ty = Float(height) / item.h
       key = Key(
         stops: stops, width: width, height: height,
-        line: SIMD4(
-          (item.gradient.0 - item.x) * tx, (item.gradient.1 - item.y) * ty,
-          (item.gradient.2 - item.x) * tx, (item.gradient.3 - item.y) * ty),
-        box: SIMD4(0, 0, Float(width), Float(height)))
+        line: item.radial != 0
+          ? SIMD4(
+            (item.gradient.0 - item.x) * tx, (item.gradient.1 - item.y) * ty, item.gradient.2 * tx,
+            item.gradient.3 * ty)
+          : SIMD4(
+            (item.gradient.0 - item.x) * tx, (item.gradient.1 - item.y) * ty,
+            (item.gradient.2 - item.x) * tx, (item.gradient.3 - item.y) * ty),
+        box: SIMD4(0, 0, Float(width), Float(height)), radial: item.radial != 0)
     }
     if let texture = textures[key] {
       order.removeAll { $0 == key }
@@ -216,6 +227,33 @@ final class WebWidgetGradients {
             x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
             height: CGFloat(box.w - box.y)))
       }
+      // A radial gradient is drawn as WebKit draws it: a circle of the horizontal radius from
+      // the center, the context scaled about the center to the vertical radius (H124). The
+      // capture sends its locations from 0 to 1.
+      if key.radial {
+        let center = CGPoint(x: CGFloat(key.line.x), y: CGFloat(key.line.y))
+        let radius = CGFloat(key.line.z)
+        guard radius > 0, key.line.w > 0 else { return false }
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: 1, y: CGFloat(key.line.w) / radius)
+        context.translateBy(x: -center.x, y: -center.y)
+        let locations = stops.map { min(max($0.location, 0), 1) }
+        if stops.allSatisfy({ $0.color.w >= 1 }) {
+          guard let gradient = Self.gradient(stops, locations: locations, space: space) else {
+            return false
+          }
+          context.drawRadialGradient(
+            gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius,
+            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        } else {
+          guard
+            let shading = Ramp(premultiplying: stops, locations: locations).radialShading(
+              space: space, center: center, radius: radius)
+          else { return false }
+          context.drawShading(shading)
+        }
+        return true
+      }
       // Core Graphics takes locations from 0 to 1, so a line whose stops lie beyond its ends
       // is lengthened to them.
       let low = min(stops.first!.location, 0)
@@ -230,16 +268,9 @@ final class WebWidgetGradients {
       let end = CGPoint(x: CGFloat(to.x), y: CGFloat(to.y))
       let locations = stops.map { ($0.location - low) / span }
       if stops.allSatisfy({ $0.color.w >= 1 }) {
-        let colors = stops.map {
-          CGColor(
-            srgbRed: CGFloat($0.color.x), green: CGFloat($0.color.y), blue: CGFloat($0.color.z),
-            alpha: CGFloat($0.color.w))
+        guard let gradient = Self.gradient(stops, locations: locations, space: space) else {
+          return false
         }
-        guard
-          let gradient = CGGradient(
-            colorsSpace: space, colors: colors as CFArray,
-            locations: locations.map { CGFloat($0) })
-        else { return false }
         context.drawLinearGradient(
           gradient, start: start, end: end,
           options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
@@ -247,12 +278,7 @@ final class WebWidgetGradients {
         // WebKit interpolates translucent stops premultiplied; a Core Graphics gradient
         // interpolates them straight. A shading whose function interpolates premultiplied and
         // returns straight colors gives WebKit's pixels.
-        let ramp = Ramp(
-          colors: stops.map {
-            let color = $0.color
-            return SIMD4(color.x * color.w, color.y * color.w, color.z * color.w, color.w)
-          },
-          locations: locations)
+        let ramp = Ramp(premultiplying: stops, locations: locations)
         guard let shading = ramp.shading(space: space, start: start, end: end) else {
           return false
         }
@@ -261,6 +287,19 @@ final class WebWidgetGradients {
       return true
     }
     return drawn ? pixels : nil
+  }
+
+  /// A Core Graphics gradient of opaque stops at `locations`.
+  private static func gradient(
+    _ stops: [(color: SIMD4<Float>, location: Float)], locations: [Float], space: CGColorSpace
+  ) -> CGGradient? {
+    let colors = stops.map {
+      CGColor(
+        srgbRed: CGFloat($0.color.x), green: CGFloat($0.color.y), blue: CGFloat($0.color.z),
+        alpha: CGFloat($0.color.w))
+    }
+    return CGGradient(
+      colorsSpace: space, colors: colors as CFArray, locations: locations.map { CGFloat($0) })
   }
 }
 
@@ -272,6 +311,18 @@ private final class Ramp {
   init(colors: [SIMD4<Float>], locations: [Float]) {
     self.colors = colors
     self.locations = locations
+  }
+
+  /// Straight stops premultiplied, at `locations`.
+  convenience init(
+    premultiplying stops: [(color: SIMD4<Float>, location: Float)], locations: [Float]
+  ) {
+    self.init(
+      colors: stops.map {
+        let color = $0.color
+        return SIMD4(color.x * color.w, color.y * color.w, color.z * color.w, color.w)
+      },
+      locations: locations)
   }
 
   /// The straight color at a location from 0 to 1.
@@ -291,6 +342,21 @@ private final class Ramp {
   }
 
   func shading(space: CGColorSpace, start: CGPoint, end: CGPoint) -> CGShading? {
+    guard let function = function() else { return nil }
+    return CGShading(
+      axialSpace: space, start: start, end: end, function: function, extendStart: true,
+      extendEnd: true)
+  }
+
+  /// A radial shading from the center out to `radius`, as WebKit's radial gradients (H124).
+  func radialShading(space: CGColorSpace, center: CGPoint, radius: CGFloat) -> CGShading? {
+    guard let function = function() else { return nil }
+    return CGShading(
+      radialSpace: space, start: center, startRadius: 0, end: center, endRadius: radius,
+      function: function, extendStart: true, extendEnd: true)
+  }
+
+  private func function() -> CGFunction? {
     var callbacks = CGFunctionCallbacks(
       version: 0,
       evaluate: { info, input, output in
@@ -308,8 +374,6 @@ private final class Ramp {
       Unmanaged<Ramp>.fromOpaque(info).release()
       return nil
     }
-    return CGShading(
-      axialSpace: space, start: start, end: end, function: function, extendStart: true,
-      extendEnd: true)
+    return function
   }
 }

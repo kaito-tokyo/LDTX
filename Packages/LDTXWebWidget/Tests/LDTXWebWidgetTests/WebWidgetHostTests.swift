@@ -966,6 +966,43 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(gradients.map(\.tiled) == [1, 0])
   }
 
+  @Test func radialGradientsAreSentWithTheirCenterAndRadii() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 300))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:20px;background:radial-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      <div style="width:60px;height:20px;background:radial-gradient(circle at 20px 5px,rgb(255,0,0),rgb(0,0,255) 10px)"></div>
+      <div style="width:60px;height:20px;background:radial-gradient(closest-side at 25% calc(100% - 4px),rgb(255,0,0),rgb(0,0,255))"></div>
+      <div style="width:60px;height:20px;background:radial-gradient(30px 10px,rgb(255,0,0),rgb(0,0,255) 45px)"></div>
+      <div style="width:60px;height:20px;border:2px solid rgb(0,0,0);background:radial-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    try #require(gradients.count == 5)
+    #expect(gradients.allSatisfy { $0.radial == 1 })
+    let lines = gradients.map { [$0.gradient.0, $0.gradient.1, $0.gradient.2, $0.gradient.3] }
+    // Farthest-corner by default: an ellipse with the farthest sides' ratio through the corner.
+    #expect(lines[0] == [30, 10, Float(30 * 2.0.squareRoot()), Float(10 * 2.0.squareRoot())])
+    // A circle's farthest corner, its stop in pixels along the radius.
+    let radius = Float(hypot(40.0, 15.0))
+    #expect(lines[1] == [20, 25, radius, radius])
+    let location = list.string(gradients[1].source)?.split(separator: " ").last.flatMap {
+      Double($0)
+    }
+    #expect(abs((location ?? 0) - 10 / hypot(40.0, 15.0)) < 1e-9)
+    // The closest sides from a center in percent and calc().
+    #expect(lines[2] == [15, 56, 15, 4])
+    // Explicit radii, lengthened to a stop beyond the horizontal one.
+    #expect(lines[3] == [30, 70, 45, 15])
+    #expect(list.string(gradients[3].source) == "rgb(255, 0, 0) 0;rgb(0, 0, 255) 1")
+    // The padding box under a border, without the linear gradients' tiling.
+    #expect(lines[4] == [32, 92, Float(30 * 2.0.squareRoot()), Float(10 * 2.0.squareRoot())])
+    #expect(gradients.map(\.tiled) == [0, 0, 0, 0, 0])
+  }
+
   @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
