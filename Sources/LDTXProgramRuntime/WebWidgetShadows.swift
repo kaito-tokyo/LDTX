@@ -242,31 +242,80 @@ final class WebWidgetShadows {
   }
 
   /// Blurs an 8-bit alpha image in place along both axes, as `ShadowBlur::blurLayerImage` does:
-  /// sums in a sliding window, edges repeated, divided in 17.15 fixed point.
+  /// sums in a sliding window, edges repeated, divided in 17.15 fixed point. Each box hops the
+  /// alpha through the color channels of an RGBA buffer, and a step writes a pixel only while a
+  /// whole stride remains past it: the vertical pass never writes the last row, which keeps its
+  /// horizontal blur, and the last row's intermediate values stand in past the bottom (H227).
   static func blur(_ alpha: inout [UInt8], width: Int, height: Int, blur: Float) {
+    guard width > 0, height > 0, blur > 0 else { return }
     let lobes = lobes(blur: blur)
-    var line: [Int] = []
-    var next: [Int] = []
-    for (count, lines, step, stride) in [(width, height, 1, width), (height, width, width, 1)] {
-      line = [Int](repeating: 0, count: count)
-      next = line
-      for index in 0..<lines {
-        let start = index * stride
-        for i in 0..<count { line[i] = Int(alpha[start + i * step]) }
-        for (left, right) in lobes {
-          let pixels = left + 1 + right
+    var data = [UInt8](repeating: 0, count: width * height * 4)
+    for i in 0..<alpha.count { data[i * 4 + 3] = alpha[i] }
+    let total = data.count
+    let channels = [3, 0, 1, 3]
+    // The size of the span from an offset to the buffer's end, as WebKit's spans measure it.
+    func size(_ offset: Int) -> Int { max(total - offset, 0) }
+    for pass in 0..<2 {
+      let stride = pass == 0 ? 4 : width * 4
+      let delta = pass == 0 ? width * 4 : 4
+      let lines = pass == 0 ? height : width
+      let dim = pass == 0 ? width : height
+      var base = 0
+      for _ in 0..<lines {
+        for step in 0..<3 {
+          let (side1, side2) = lobes[step]
+          let pixels = side1 + 1 + side2
           let inverse = ((1 << 15) + pixels - 1) / pixels
-          var sum = 0
-          for j in -left...right { sum += line[min(max(j, 0), count - 1)] }
-          for i in 0..<count {
-            next[i] = (sum * inverse) >> 15
-            sum += line[min(i + right + 1, count - 1)] - line[max(i - left, 0)]
+          var ofs = 1 + side2
+          let alpha1 = Int(data[base + channels[step]])
+          let alpha2 = Int(data[base + (dim - 1) * stride + channels[step]])
+          var ptr = base + channels[step + 1]
+          var prev =
+            stride + channels[step] < size(base) ? base + stride + channels[step] : total
+          var next =
+            ofs * stride + channels[step] < size(base)
+            ? base + ofs * stride + channels[step] : total
+          var sum = side1 * alpha1 + alpha1
+          var limit = min(dim, side2 + 1)
+          var i = 1
+          while i < limit, size(prev) >= stride {
+            sum += Int(data[prev])
+            prev += stride
+            i += 1
           }
-          swap(&line, &next)
+          if limit <= side2 { sum += (side2 - limit + 1) * alpha2 }
+          limit = min(side1, dim)
+          i = 0
+          while i < limit, size(ptr) >= stride, size(next) >= stride {
+            data[ptr] = UInt8(truncatingIfNeeded: (sum * inverse) >> 15)
+            sum += (ofs < dim ? Int(data[next]) : alpha2) - alpha1
+            ptr += stride
+            next += stride
+            i += 1
+            ofs += 1
+          }
+          prev = base + channels[step]
+          while ofs < dim, size(ptr) >= stride, size(prev) >= stride, size(next) >= stride {
+            data[ptr] = UInt8(truncatingIfNeeded: (sum * inverse) >> 15)
+            sum += Int(data[next]) - Int(data[prev])
+            ptr += stride
+            prev += stride
+            next += stride
+            i += 1
+            ofs += 1
+          }
+          while i < dim, size(ptr) >= stride, size(prev) >= stride {
+            data[ptr] = UInt8(truncatingIfNeeded: (sum * inverse) >> 15)
+            sum += alpha2 - Int(data[prev])
+            ptr += stride
+            prev += stride
+            i += 1
+          }
         }
-        for i in 0..<count { alpha[start + i * step] = UInt8(line[i]) }
+        base += delta
       }
     }
+    for i in 0..<alpha.count { alpha[i] = data[i * 4 + 3] }
   }
 
   /// A bitmap context of premultiplied sRGB RGBA8 over `pixels`.

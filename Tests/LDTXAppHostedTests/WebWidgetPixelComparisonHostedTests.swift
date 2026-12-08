@@ -87,14 +87,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A repeating gradient of translucent stops, a value of which differs by a level (H127).
     "gradient-repeating-translucent": (1, 1),
     // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
-    // drawing of it does at the joins of its pixels (H114).
-    "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
-    "shadow-hole": (1, 208), "shadow-translate": (1, 200), "shadow-multiple": (3, 929),
-    // Rounded ones, whose template Core Graphics fills with their corners (H118).
-    "shadow-round": (1, 184), "shadow-round-corners": (2, 204), "shadow-round-small": (1, 64),
-    "shadow-round-hole": (1, 160),
-    // Blurred shadows mixed with ones without blur (H119).
-    "shadow-mixed": (1, 200), "shadow-round-mixed": (1, 184),
+    // drawing of it does at the joins of its pixels (H114); the others match since the blur
+    // leaves the layer's last row as WebKit's does (H228).
+    "css-shadow": (2, 743), "shadow-spread": (3, 1601), "shadow-multiple": (3, 729),
     // Decorations under a scale or a rotation, whose lines match once their origins go into the
     // map (H117, H122) and rotated lines are filled by Core Graphics (H170), leaving the scaled
     // text's edges and a level on the rotated text.
@@ -137,18 +132,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Rounded dotted borders, edge pixels a level off where the stroke's texture is composited
     // over the page rather than blended into it (H209).
     "dotted-radius": (1, 8), "dotted-radius-wide": (1, 1),
-    // A blurred shadow under elliptical corners, its tail a level off as circular ones' are
-    // (H210, H212).
-    "survey-shadow-elliptical": (1, 104),
     // A rounded border with only a left side, its fringe where the inner and outer corners
     // meet stronger than WebKit's (H217).
     "survey-border-left-round": (35, 68),
     // A rounded border of two uneven sides, its corner fringe and seam apart from WebKit's
     // (H218, H222).
     "survey-ring-two-sides": (58, 121),
-    // A blurred shadow with negative spread, a level of tail in its bottom rows that WebKit's
-    // lacks (H225).
-    "survey-shadow-negative-spread": (1, 208),
     // A rounded dashed outline, within a level of WebKit at edge pixels as a dashed border is
     // (H208, H221).
     "survey-outline-dashed-round": (1, 6),

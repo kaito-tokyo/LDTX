@@ -1840,6 +1840,12 @@ struct WebWidgetRendererIntegrationTestSuite {
     var alpha = (0..<100).map { $0 >= 12 && $0 < 72 ? UInt8(255) : 0 }
     WebWidgetShadows.blur(&alpha, width: 100, height: 1, blur: 6)
     #expect(Array(alpha[66...78]) == [252, 246, 234, 213, 183, 146, 107, 71, 40, 20, 8, 2, 0])
+    // The vertical pass leaves the last row as the horizontal one blurred it, as WebKit's write
+    // span is a stride short there, though the tail reaches it (H228).
+    var rows = (0..<80).map { $0 / 4 >= 2 && $0 / 4 < 14 ? UInt8(255) : 0 }
+    WebWidgetShadows.blur(&rows, width: 4, height: 20, blur: 6)
+    #expect(rows[72..<76].allSatisfy { $0 > 0 })
+    #expect(rows[76..<80].allSatisfy { $0 == 0 })
   }
 
   @Test("LUB-1072: Web Widget draws a shadow around its box but not inside it")
