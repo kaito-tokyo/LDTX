@@ -6767,6 +6767,42 @@ scale differs from WebKit by a level in most of its values (gradient-translucent
 unscaled it matches exactly (gradient-translucent). xf-emoji-rotate (38) remains the largest
 difference.
 
+### H136: translucent gradients under a scale
+
+**Hypothesis.** A gradient of translucent stops under a translation and scale differs from
+WebKit by a level in most of its values (gradient-translucent-scale, 1, 3780) because the
+renderer draws it in a frame other than WebKit's: either the texture should be framed in the
+target's pixels, as rotated gradients are (H132), or the scale should go through the context's
+transform rather than into the line.
+
+**Measurement.**
+
+| row | before | framed in the target's pixels | through the context's transform |
+|---|---|---|---|
+| gradient-translucent | 0, 0 | 1, 5177 | 0, 0 |
+| gradient-radial-side | 0, 0 | 1, 1722 | 0, 0 |
+| gradient-translucent-scale | 1, 3780 | 1, 3780 | 1, 3780 |
+| gradient-round-scale | 1, 3660 | 1, 3660 | 1, 3660 |
+
+An offline probe drew the row with Core Graphics' own premultiplied gradient, reached through
+its private options only in the probe, under the row's exact transform and clip. It matched
+the renderer in every value and differed from WebKit by a level in 7,450 values. Moving the
+bitmap's origin by 0 to 63 pixels on each axis, or clipping once or twice, changed nothing.
+Both renderings dither each row into about four values, in different phases.
+
+**Formal check.** The renderer's ramp already equals Core Graphics' premultiplied gradient for
+this geometry, at every bitmap offset, so neither its frame nor its transform explains the
+difference. WebKit's value comes from something outside the gradient call, such as the layer
+or buffer it draws a scaled element into, which the capture does not see.
+
+**Change.** None. Both variants were reverted.
+
+**Result.** Refuted. The one-level differences of translucent gradients under a scale remain
+in their baselines.
+
+**Concern for the next iteration.** xf-emoji-rotate (38) remains the largest difference,
+followed by xf-text-scale (12) and xf-decorations-scale (11).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
