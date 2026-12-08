@@ -1525,6 +1525,25 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='width:97.3px;height:21.7px;margin-top:5.4px;"
           + "background-image:linear-gradient(170deg,rgb(0,120,0),rgb(220,200,0))'></div>"
       ),
+      // Radial, conic and hard-stop gradients on fractional boxes (H198).
+      (
+        "gradient-fractional-radial",
+        "font:400 14px system-ui;color:rgb(0,0,0)",
+        "<div style='width:97.3px;height:41.7px;margin-top:5.4px;margin-left:0.3px;"
+          + "background-image:radial-gradient(circle at 30% 40%,rgb(255,200,0),rgb(0,0,180))'></div>"
+      ),
+      (
+        "gradient-fractional-conic",
+        "font:400 14px system-ui;color:rgb(0,0,0)",
+        "<div style='width:97.3px;height:41.7px;margin-top:5.4px;margin-left:0.3px;"
+          + "background-image:conic-gradient(from 30deg,rgb(200,0,0),rgb(0,0,200),rgb(200,0,0))'></div>"
+      ),
+      (
+        "gradient-fractional-hard",
+        "font:400 14px system-ui;color:rgb(0,0,0)",
+        "<div style='width:97.3px;height:41.7px;margin-top:5.4px;margin-left:0.3px;"
+          + "background-image:linear-gradient(90deg,rgb(200,0,0) 40%,rgb(0,0,200) 40%)'></div>"
+      ),
       // A vertical gradient clipped to CJK text (H196).
       (
         "gradient-text-vertical",
