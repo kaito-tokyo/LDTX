@@ -7286,6 +7286,58 @@ end of the element's last line, and a decimal marker H144's disc, as text ending
 content edge. The blend mode, an inset border and a drop shadow are each one formula or one
 shadow item away.
 
+### H147: inset and outset borders
+
+**Hypothesis.** H146 found an inset border drawn in its color (survey-border-inset, 84, 2176),
+while WebKit draws its top and left sides darker and its bottom and right lighter. WebKit shades
+an inset or outset side with `Color::dark()` or `Color::light()`, which scale each channel by
+(v − 0.33) / v or min(1, v + 0.33) / v, v being the largest channel. It leaves a color dark
+enough unshaded when darkening and one light enough when lightening. So an inset or outset
+border can be sent as H140's mitered box with its sides shaded.
+
+**Measurement.** Three rows were added: a 5-pixel outset border in brick red over a light
+background, a 3-pixel inset one in near-black, and a 4-pixel outset one in near-white lavender.
+As largest difference and pixels that differ:
+
+| step | survey-border-inset | border-outset | border-inset-dark | border-outset-light |
+|---|---|---|---|---|
+| shaded sides | 63, 16 | 56, 20 | 63, 12 | 24, 16 |
+| sides of one color joined | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+
+Every other row was unchanged. The shaded colors matched WebKit's on every side, rounded to 8
+bits. The remaining pixels lay on the two diagonals between sides of one color, which the
+renderer painted as a seam of two half coverages and WebKit filled. WebKit mitres a join only
+between sides of different colors, so the renderer now joins sides of one color, unless all
+four are one color, as a double border's rings are sent and as H120 found WebKit seams them.
+
+**Formal check.**
+
+- **Capture.** A square border of one width under a translation whose sides are solid, inset
+  or outset in `rgb()` colors is sent as a mitered box with each side's color. An inset side is
+  darkened on the top and left and lightened on the bottom and right, an outset one the other
+  way round. Darkening skips a color whose relative luminance is at most 0.014443844, and
+  lightening skips one whose relative luminance is at least 0.83077; black lightens to
+  rgb(84, 84, 84), as `Color::light()` gives it, which no row compares. A border whose shaded sides are all one color is sent as before.
+- **Wire.** Unchanged.
+- **Renderer.** On a mitered box's diagonal between two sides of one color, the pixel takes
+  that color without a seam, unless all four sides are one color.
+- **Not covered.** Groove and ridge borders, inset and outset borders with radii or of
+  different widths, and borders under a scale, rotation or skew.
+
+**Change.**
+
+- The capture shades inset and outset sides and sends them as side colors.
+- The renderer joins mitered sides of one color.
+- A capture test checks the shaded colors of an inset border and of a black outset one; a
+  renderer test checks a joined corner and a seamed one. Three comparison rows are added, and
+  survey-border-inset leaves the baselines.
+
+**Result.** Confirmed. Inset and outset borders match WebKit exactly.
+
+**Concern for the next iteration.** Of H146's rows, `::after` text and the decimal marker can
+follow H142 and H144; side colors on rounded borders, the drop shadow, blurred inset shadows,
+text strokes, wavy underlines and the multiply blend mode remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
