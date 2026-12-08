@@ -944,6 +944,20 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           drewEveryImage = false
           continue
         }
+        // An image under a rotation or skew, square or rounded, without a border, clip, opacity
+        // or blending, is drawn by Core Graphics through its map as WebKit draws it (H173).
+        if item.m.1 != 0 || item.m.2 != 0, item.opacity >= 1, item.hasClip == 0,
+          item.borderWidth == 0, item.blend == 0, item.radii == (0, 0, 0, 0),
+          let drawn = resampler.rotatedTexture(texture, item: item, scale: scale)
+        {
+          var quad = Quad(rect: drawn.rect, item: UInt32(index), untransformed: 1)
+          encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+          encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+          encoder.setRenderPipelineState(texturePipeline[layered])
+          encoder.setFragmentTexture(drawn.texture, index: 0)
+          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+          continue
+        }
         // An image upright on whole device pixels is drawn from a copy resampled to them, as
         // WebKit draws it; others sample the decoded image (H47).
         if let pixels = WebWidgetImageResampler.devicePixels(of: item, scale: scale),

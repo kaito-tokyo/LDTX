@@ -269,6 +269,14 @@ final class WebWidgetImageResampler {
   private var textures: [Key: (source: MTLTexture, resampled: MTLTexture)] = [:]
   private var byteCount = 0
 
+  /// A rotated image's texture of target pixels: the source and the item's geometry.
+  private struct RotatedKey: Hashable {
+    var texture: ObjectIdentifier
+    var map: [Float]
+  }
+  private var rotated: [RotatedKey: (source: MTLTexture, drawn: MTLTexture, rect: SIMD4<Float>)] =
+    [:]
+
   init(device: MTLDevice, byteLimit: Int = 64 << 20) {
     self.device = device
     self.byteLimit = byteLimit
@@ -288,6 +296,102 @@ final class WebWidgetImageResampler {
     guard width > 0, height > 0, width <= 16_384, height <= 16_384, width * height <= 4_096 * 4_096
     else { return nil }
     return (width, height)
+  }
+
+  /// `texture`, a premultiplied sRGB RGBA8 image, as a Core Graphics image; nil when it can't be.
+  private static func image(of texture: MTLTexture) -> CGImage? {
+    guard texture.pixelFormat == .rgba8Unorm, texture.storageMode == .shared else { return nil }
+    var pixels = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+    texture.getBytes(
+      &pixels, bytesPerRow: texture.width * 4,
+      from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+    guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+    return CGImage(
+      width: texture.width, height: texture.height, bitsPerComponent: 8, bitsPerPixel: 32,
+      bytesPerRow: texture.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGBitmapInfo(
+        rawValue: CGImageAlphaInfo.premultipliedLast.rawValue
+          | CGBitmapInfo.byteOrder32Big.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+  }
+
+  /// An image under a rotation or skew drawn by Core Graphics through the item's map, as WebKit
+  /// draws it, into a texture of the target pixels its box touches, in its box snapped to target
+  /// pixels, clipped to its rounded path when it has one: the texture and its canvas rectangle
+  /// (H173). Nil when it can't be.
+  func rotatedTexture(_ texture: MTLTexture, item: LDTXWebWidgetItem, scale: Float)
+    -> (texture: MTLTexture, rect: SIMD4<Float>)?
+  {
+    let key = RotatedKey(
+      texture: ObjectIdentifier(texture),
+      map: [
+        item.m.0, item.m.1, item.m.2, item.m.3, item.m.4, item.m.5, item.x, item.y, item.w, item.h,
+        item.radius, scale,
+      ])
+    if let entry = rotated[key], entry.source === texture { return (entry.drawn, entry.rect) }
+    let linear = SIMD4(item.m.0, item.m.1, item.m.2, item.m.3) * scale
+    let shift = SIMD2(item.m.4, item.m.5) * scale
+    let corners = [
+      (item.x, item.y), (item.x + item.w, item.y), (item.x, item.y + item.h),
+      (item.x + item.w, item.y + item.h),
+    ].map { SIMD2(linear.x * $0.0 + linear.z * $0.1, linear.y * $0.0 + linear.w * $0.1) + shift }
+    let low = corners.reduce(corners[0]) { pointwiseMin($0, $1) }.rounded(.down)
+    let high = corners.reduce(corners[0]) { pointwiseMax($0, $1) }.rounded(.up)
+    let width = Int(high.x - low.x)
+    let height = Int(high.y - low.y)
+    guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite, width > 0, height > 0,
+      width <= 4_096, height <= 4_096, let image = Self.image(of: texture),
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          | CGBitmapInfo.byteOrder32Big.rawValue),
+      let data = context.data
+    else { return nil }
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 1, y: -1)
+    context.concatenate(
+      CGAffineTransform(
+        a: CGFloat(linear.x), b: CGFloat(linear.y), c: CGFloat(linear.z), d: CGFloat(linear.w),
+        tx: CGFloat(shift.x - low.x), ty: CGFloat(shift.y - low.y)))
+    // The box snapped to target pixels in its own coordinates, as boxes are (H61).
+    let lowBox = (SIMD2(item.x, item.y) * scale).rounded(.toNearestOrAwayFromZero) / scale
+    let highBox =
+      (SIMD2(item.x + item.w, item.y + item.h) * scale).rounded(.toNearestOrAwayFromZero) / scale
+    let box = CGRect(
+      x: CGFloat(lowBox.x), y: CGFloat(lowBox.y), width: CGFloat(highBox.x - lowBox.x),
+      height: CGFloat(highBox.y - lowBox.y))
+    let radius = min(floor(max(item.radius, 0) * 64) / 64, min(item.w, item.h) / 2)
+    if radius > 0 {
+      let stretch = SIMD2(Float(box.width), Float(box.height)) / SIMD2(item.w, item.h)
+      let local = CGRect(x: 0, y: 0, width: CGFloat(item.w), height: CGFloat(item.h))
+      let path = WebWidgetShadows.roundedPath(local, radii: SIMD4(repeating: radius))
+      context.addPath(
+        path.copy(
+          using: [
+            CGAffineTransform(
+              a: CGFloat(stretch.x), b: 0, c: 0, d: CGFloat(stretch.y), tx: box.minX,
+              ty: box.minY)
+          ]) ?? path)
+      context.clip()
+    }
+    context.interpolationQuality = .high
+    // The image upright in the flipped context.
+    context.translateBy(x: box.minX, y: box.maxY)
+    context.scaleBy(x: 1, y: -1)
+    context.draw(image, in: CGRect(x: 0, y: 0, width: box.width, height: box.height))
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let drawn = device.makeTexture(descriptor: descriptor) else { return nil }
+    drawn.replace(
+      region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: data,
+      bytesPerRow: width * 4)
+    let rect = SIMD4(low.x, low.y, high.x - low.x, high.y - low.y) / scale
+    if rotated.count >= 32 { rotated.removeAll() }
+    rotated[key] = (texture, drawn, rect)
+    return (drawn, rect)
   }
 
   /// `texture`, a premultiplied sRGB RGBA8 image, resampled to `width` by `height`; nil when it

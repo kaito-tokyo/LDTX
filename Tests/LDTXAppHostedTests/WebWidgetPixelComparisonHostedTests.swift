@@ -56,8 +56,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // (H172).
     "xf-rotate-border": (3, 331),
     "xf-rotate-round-border": (1, 2), "xf-rotate-round-border-translucent": (1, 1),
-    // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
-    "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
+    // An image under a rotation, drawn by Core Graphics, a level off at a pixel (H173).
+    "xf-img-rotate": (1, 1),
     // Text under a scale or rotation, rasterized under its transform (H71, H72, H73).
     // Their phase in 1/1024 target pixels lands a skewed line exactly (H115).
     "xf-text-scale": (12, 16), "xf-text-rotate": (2, 148), "xf-text-rotate-opacity": (2, 134),

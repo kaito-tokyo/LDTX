@@ -2608,7 +2608,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 1)
   }
 
-  @Test("LUB-1072: Web Widget draws images under a rotation within four levels of Core Graphics")
+  @Test("LUB-1072: Web Widget draws images under a rotation within a level of Core Graphics")
   func rotatedImagesMatchCoreGraphics() async throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
@@ -2616,8 +2616,8 @@ struct WebWidgetRendererIntegrationTestSuite {
       width: 4, height: 4, red: 40 / 255, green: 120 / 255, blue: 200 / 255)
     try await waitForImage(renderer, source)
     let index = UInt32(Self.strings.count)
-    // Core Graphics ramps a drawn image's edges linearly over a target pixel, rather than
-    // covering them by area, and fills its rounded clip by area.
+    // The renderer draws a rotated image with Core Graphics into a texture, so only the
+    // texture's composite over the white box parts from drawing them in one context.
     let angle: Float = 10 * .pi / 180
     let (c, s) = (cos(angle), sin(angle))
     let list = WebWidgetDisplayList(
@@ -2668,8 +2668,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    // One channel value in 256 × 160 pixels reaches four levels and 17 reach three.
-    #expect(largest <= 4)
+    #expect(largest <= 1)
   }
 
   @Test("LUB-1072: Web Widget fills rotated boxes as Core Graphics does")
