@@ -7177,6 +7177,67 @@ within a 64th of a pixel of WebKit's in the other three rows.
 
 **Concern for the next iteration.** Of H138's rows, the blur filter remains.
 
+### H145: blur filters
+
+**Hypothesis.** H138 found a box under `filter: blur(2px)` drawn sharp (survey-filter-blur, 177,
+3808). If WebKit blurs a filtered box by a Gaussian in device pixels, a lone box of one color can
+be sent as a new item that the renderer blurs into a texture as it does a shadow (H114), with
+no layer of the element's content.
+
+**Measurement.** The survey row's edge fit a discrete Gaussian of deviation 4 device pixels,
+cut off at 8 and normalized, within half a level; ShadowBlur's three box blurs did not fit.
+Three rows were added: a red box blurred by 0.75 pixels, a green one by 5.5, and a black one at
+fractional pixels blurred by 3. Fifteen temporary rows, blurring a box by 0.25 to 10 pixels,
+fit Gaussians whose deviation in device pixels was not twice the blur: 2 for every blur up to
+1.25, then 3, 5, 6, 7, 8, 8, 9, 11, 13, and about 15 and 19. That is half of WebKit's FEGaussianBlur kernel
+size, max(2, ⌊blur × 3√(2π)/4 + 0.5⌋) in CSS pixels, scaled to device pixels, though a triple
+box blur of that size missed by up to 8 levels, and the Gaussian was again cut off at twice its
+deviation. As largest difference and pixels that differ:
+
+| step | survey-filter-blur | filter-blur-small | filter-blur-large | filter-blur-offset |
+|---|---|---|---|---|
+| a sharp box | 177, 3808 | — | — | — |
+| a Gaussian of the blur | 1, 176 | 29, 1720 | 11, 10940 | 1, 392 |
+| of half WebKit's kernel size | 1, 176 | 2, 428 | 2, 2608 | 1, 392 |
+| the horizontal pass in 8 bits | 1, 36 | 1, 412 | 2, 1962 | 1, 208 |
+| the vertical pass in 8 bits | 1, 220 | 2, 476 | 2, 2900 | 1, 496 |
+
+Every other row was unchanged. With an 8-bit horizontal pass, the blurs at 8 and 10 pixels
+still differed by 2 levels in their fits, which the comparison rows don't reach.
+
+**Formal check.**
+
+- **Capture.** An element whose filter is one blur of up to 1000 pixels, with an opaque
+  background color and no background image, box shadow, border, radius, child element, text or
+  generated content, under a map without scale, rotation or skew, is sent as a blur item in
+  place of its box, with its color and the deviation WebKit blurs it by.
+- **Wire.** Version 15 keeps its number. Item kind 6, blur, carries a fill color and a deviation
+  in CSS pixels, greater than 0 and at most 1000, held in `shadow[0]`; a missing color or a
+  deviation out of range is malformed.
+- **Renderer.** A blur item is drawn as a shadow is, into a texture on whole target pixels
+  without the item's transform, covering the box snapped to target pixels grown by twice the
+  deviation in target pixels, rounded up. Its coverage is the product of each axis's coverage of
+  the snapped box convolved with the cut, normalized Gaussian, the horizontal pass rounded to 8
+  bits, times the premultiplied color.
+- **Not covered.** Filtered elements with content, borders, radii, shadows or images, other
+  filter functions and lists of them, filters under a scale, rotation or skew, and filters on
+  the root.
+
+**Change.**
+
+- The capture sends a lone box under a blur filter as a blur item.
+- The wire decodes item kind 6, and the renderer draws it from the shadow textures.
+- A wire test decodes a blur item and rejects malformed ones; a capture test checks the
+  deviations sent and that rounded or filled boxes are not; a renderer test checks a blurred
+  edge's values. Three comparison rows are added, and survey-filter-blur's baseline is
+  tightened.
+
+**Result.** Confirmed. A lone box under a blur filter is drawn within 2 levels of WebKit's.
+
+**Concern for the next iteration.** H138's survey rows are all drawn. The largest remaining
+differences are rotated emoji (xf-emoji-rotate), scaled text (xf-text-scale) and scaled
+decorations (xf-decorations-scale).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
