@@ -7926,6 +7926,54 @@ at the gaps' edges. Every other row was unchanged.
 inset shadow template's rounding, and rounded borders whose neighboring sides share a color
 remain.
 
+### H160: dotted and dashed underlines skipping ink
+
+**Hypothesis.** The capture still leaves out dotted and dashed underlines over descenders.
+WebKit cuts them into the same parts as a solid line, and
+`computeRectsAndStrokeColorForLinesForText` then lays each part's dashes on a grid of twice the
+dash from the line's start. The first is cut by the part's offset into its period when that
+offset is shorter than a dash, and the offset is otherwise added again, which carries the
+first dash to the next period. The last is cut at the part's end when less than a dash remains.
+The capture already sends the dashes on that grid, so the renderer can take the line and dash
+from them.
+
+**Measurement.** Two rows were added: Helvetica at 20 pixels over "gypsy jumpy" with a dotted
+2 pixel underline, and Times at 24 over "Typography gap" with a dashed automatic one. Before
+the change the capture left their lines out. As largest difference and pixels that differ:
+
+| step | underline-skip-dotted | underline-skip-dashed |
+|---|---|---|
+| line ending at the last dash's end | 255, 28 | 1, 24 |
+| last dash sent to the line's end | 1, 20 | 1, 24 |
+
+The dotted line ended in the gap of its grid, past its last dash, so a part after the last
+descender was shorter than the dilation and dropped where WebKit kept it with a cut dash.
+Every other row was unchanged but those that move with the page within their baselines.
+
+**Formal check.**
+
+- **Capture.** Every dash of a dotted or dashed underline without a transform over text that may
+  descend is sent marked, the last of several reaching the line's end.
+- **Wire.** Unchanged.
+- **Renderer.** Marked boxes of one row and height, each starting past the last, are taken as a
+  dashed line from the first's start to the last's end, its dash the first's width. It is cut
+  into parts as a solid line, then each part's dashes are laid out as WebKit lays them, with
+  ends the part cuts unsnapped. Without a text item or ink, its dashes are laid over the whole
+  line.
+- **Not covered.** A dashed line of a single dash, sent unmarked when it is longer than a dash.
+
+**Change.**
+
+- The capture marks such dashes, and the renderer lays them out between the gaps.
+- The capture test checks the marked dots, a renderer test checks the dashes laid in two
+  parts, and two comparison rows are added at their baselines.
+
+**Result.** Confirmed within a level.
+
+**Concern for the next iteration.** Every underline style is now drawn over descenders. The
+scaled inset shadow template's rounding and rounded borders whose neighboring sides share a
+color remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
