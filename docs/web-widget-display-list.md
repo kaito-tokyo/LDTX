@@ -10458,6 +10458,47 @@ drops its baseline.
 
 **Concern for the next iteration.** H225's blurred shadow with negative spread.
 
+### H227: the capture's cost after the pixel iterations, and fonts measured once per capture
+
+**Hypothesis.** Since H48 the iterations have matched WebKit's pixels row by row, and none has
+measured the capture's time, though cutting it is one of this draft's goals. Each iteration
+added style checks per element, so the capture may have grown slower; a full capture may now
+cost several times what it did on `main`.
+
+**Measurement.** `Tools/WebWidgetCaptureBench`, with capture.js taken from `main`, from this
+branch at 13 points along its history, and from this branch's head. Times are `extractMs`
+medians in ms.
+
+| Case | `main` | before | after |
+| --- | ---: | ---: | ---: |
+| boxes:1000 | 3.33 | 14.1 | 14.1 |
+| boxes:4000 | 13.4 | 53.3 | 52.5 |
+| transforms:1000 | 9.32 | 20.2 | 19.7 |
+| overlay:100 | 1.94 | 10.3 | 5.37 |
+| spans:1600 | 1.43 | 12.2 | 4.49 |
+
+Boxes grew slower step by step, by about a millisecond per thousand boxes every few
+iterations. Text took one step, from 3.3 to 11.1 ms on spans:1600, at "Cut underlines
+around descenders' ink" (H156). That iteration placed decorations from `fontAscent`, which
+measures the font 33 times on a canvas, and every inline element asks for it, decorated or
+not. Delta captures are unchanged, at 0.2 to 0.6 ms.
+
+**Formal check.** `fontAscent` depends only on the font's style, weight, size and family. Kept
+for the rest of one capture under those four values, it returns what it measured before.
+Clearing it at each capture keeps a web font that loads in between from going stale.
+
+**Change.** `fontAscent` keeps each font's result for the rest of a capture. The sent bytes
+are unchanged in every bench case, and no comparison row changes.
+
+**Result.** Confirmed for text: spans:1600 falls from 12.2 to 4.5 ms and overlay:100 from 10.3
+to 5.4 ms. Boxes are still four times `main`. More broadly, this is the measurement that the
+pixel iterations had skipped, and it shows them overfitting: many fixes are capture branches
+for one yardstick row, each read for every element.
+
+**Concern for the next iteration.** Which of the per-element checks make boxes four times
+slower, and whether the narrow branches behind them can be merged into general paths or left
+out, with residuals of a level or two accepted.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
