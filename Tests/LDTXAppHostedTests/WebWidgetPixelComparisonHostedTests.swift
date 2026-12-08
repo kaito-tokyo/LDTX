@@ -125,6 +125,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
+    // A fourth survey's features the capture doesn't send yet (H190).
+    "survey-svg-ellipse": (255, 3736), "survey-svg-stroke": (255, 3120),
+    "survey-border-image": (200, 3456), "survey-background-clip-text": (255, 3842),
+    "survey-list-roman": (255, 327), "survey-text-emphasis": (255, 1887),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
@@ -1342,6 +1346,50 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-vertical-text",
         "font:400 14px \"Hiragino Sans\";color:rgb(0,0,0);writing-mode:vertical-rl;height:56px",
         "縦書き"
+      ),
+      // A fourth survey of features not yet tried (H190).
+      (
+        "survey-svg-ellipse",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='60' height='40'><ellipse cx='30' cy='20' rx='24' ry='12' fill='rgb(0,120,200)'/></svg>"
+      ),
+      (
+        "survey-svg-stroke",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='40' height='40'><circle cx='20' cy='20' r='14' fill='rgb(250,220,0)' "
+          + "stroke='rgb(0,0,0)' stroke-width='3'/></svg>"
+      ),
+      (
+        "survey-border-image",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:6px solid;"
+          + "border-image:linear-gradient(rgb(200,0,0),rgb(0,0,200)) 1'></div>"
+      ),
+      (
+        "survey-background-clip-text",
+        "font:700 24px system-ui;color:rgba(0,0,0,0);-webkit-background-clip:text;background-clip:text;"
+          + "background-image:linear-gradient(90deg,rgb(200,0,0),rgb(0,0,200))",
+        "Gradient"
+      ),
+      (
+        "survey-underline-offset",
+        "font:400 20px system-ui;color:rgb(0,0,0);text-decoration:underline;text-underline-offset:5px",
+        "Offset"
+      ),
+      (
+        "survey-list-roman",
+        "font:400 18px system-ui;color:rgb(0,0,0)",
+        "<ol style='margin:0;padding-left:40px;list-style:lower-roman' start='4'><li>Roman</li></ol>"
+      ),
+      (
+        "survey-text-emphasis",
+        "font:400 18px \"Hiragino Sans\";color:rgb(0,0,0);text-emphasis:filled dot rgb(200,0,0)",
+        "強調する"
+      ),
+      (
+        "survey-letter-spacing-negative",
+        "font:400 20px system-ui;color:rgb(0,0,0);letter-spacing:-1.5px",
+        "Tight text"
       ),
       (
         "survey-outline-offset",
