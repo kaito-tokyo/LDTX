@@ -6223,6 +6223,70 @@ dither, which Core Graphics doesn't reproduce in any buffer tried, still differs
 xf-decorations-scale (11) remain the largest differences, and earlier iterations found no cause
 in the renderer for them (H74, H75).
 
+### H124: radial gradients
+
+**Hypothesis.** The capture sends no radial gradient (H113), so a box with one loses its
+background. WebKit sizes a radial gradient's ending shape from its extent keyword or lengths
+and its center. It fills the gradient with `CGContextDrawRadialGradient`, as a circle of the
+horizontal radius from the center, with the context scaled about the center by the ratio of
+the vertical radius to the horizontal one. Sending the center and both radii, and filling the
+texture the same way, would match WebKit as linear gradients do.
+
+**Measurement.** Five rows were added, as largest difference and pixels that differ:
+
+| row | after |
+|---|---|
+| gradient-radial (an ellipse, farthest-corner) | 0, 0 |
+| gradient-radial-circle (at pixels, a stop in percent) | 0, 0 |
+| gradient-radial-side (closest-side at percentages, translucent) | 0, 0 |
+| gradient-radial-size (explicit radii, a stop in pixels) | 0, 0 |
+| gradient-radial-border (farthest-side at `calc()`, in a border) | 3, 5863 |
+
+Before, the capture sent none of them, so each box showed the row's background. In the
+bordered row, that leaves every pixel of the padding box different, up to 255 levels on 7168
+pixels against WebKit's image. Every other row was unchanged.
+
+**Formal check.**
+
+- **Wire.** Version 14 adds bit 6 to an item's flags, radial: the gradient's four floats are
+  its center and horizontal and vertical radii in the frame's untransformed CSS pixels, and
+  its locations run along the horizontal radius. It decodes into `radial`, which takes one of
+  the item's reserved bytes.
+- **Capture.** A radial gradient under the conditions of a linear one is sent when its shape
+  and size can be read: `circle` or `ellipse`, an extent keyword or lengths, and a center of
+  pixels, percentages or `calc(100% - pixels)`, the box's center by default. Its sizes follow
+  WebKit:
+  - A circle's side keywords take the nearest or farthest side, and its corner keywords that
+    corner's distance.
+  - An ellipse's side keywords take the nearest or farthest horizontal and vertical distances.
+    Its corner keywords keep that ratio, with a horizontal radius of hypot(dx, dy × dx / dy).
+
+  Stops in pixels are fractions of the horizontal radius. A last stop beyond it lengthens both
+  radii, and a first stop before the center isn't sent. A bordered radial gradient isn't marked
+  tiled, since WebKit shrinks only a linear gradient's tile along an axis.
+- **Renderer.** A radial item's texture is filled with a Core Graphics radial gradient, or a
+  radial shading for translucent stops, in the context scaled about the center, as WebKit
+  fills it. Its center moves and its radii scale into texture pixels as a linear line does.
+- **Not covered.**
+  - Radial gradients under a rotation or skew, which no row draws.
+  - Positions with keywords other than those computed into percentages.
+  - Repeating and conic gradients.
+  - The bordered row's dither, which WebKit's pattern changes as for linear gradients (H123).
+
+**Change.**
+
+- The wire format, capture and gradient textures carry and draw radial gradients.
+- A wire test decodes the flag. A capture test checks the center and radii for the default
+  ellipse, a circle at pixels, closest sides from percentages and `calc()`, explicit radii
+  lengthened to a stop, and a box with a border. A renderer test matches an elliptical radial
+  gradient with Core Graphics exactly.
+- The yardstick gains five rows, with gradient-radial-border at (3, 5863).
+
+**Result.** Confirmed. Radial gradients match WebKit exactly, except inside a border.
+
+**Concern for the next iteration.** Conic and repeating gradients are still dropped, and the
+dither of gradients that WebKit draws through a pattern still differs.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
