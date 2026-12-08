@@ -962,6 +962,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(
       [down.gradient.0, down.gradient.1, down.gradient.2, down.gradient.3] == [20, 44, 20, 84])
     #expect(list.string(down.source) == "rgba(255, 0, 0, 0.5) 0.25;rgb(0, 0, 255) 1")
+    // Under a border WebKit paints the gradient through a pattern of its padding box (H123).
+    #expect(gradients.map(\.tiled) == [1, 0])
   }
 
   @Test func blurredShadowsAreSentAsShadowItems() async throws {

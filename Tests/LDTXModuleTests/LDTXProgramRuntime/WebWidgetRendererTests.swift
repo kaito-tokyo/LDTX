@@ -1330,7 +1330,9 @@ struct WebWidgetRendererIntegrationTestSuite {
     layer(opacity: 0.6) {
       fill(CGRect(x: 4, y: 4, width: 30, height: 20), 1, 0, 0, 1)
       fill(CGRect(x: 14, y: 10, width: 30, height: 20), 0, 0, 1, 1)
-      layer(opacity: 0.5) { fill(CGRect(x: 24, y: 16, width: 30, height: 20), 0, 160 / 255, 0, 0.5) }
+      layer(opacity: 0.5) {
+        fill(CGRect(x: 24, y: 16, width: 30, height: 20), 0, 160 / 255, 0, 0.5)
+      }
     }
     fill(CGRect(x: 40, y: 30, width: 20, height: 14), 0, 1, 0, 1)
     let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
@@ -1376,7 +1378,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     ]
     var items = [Self.box(0, 0, 128, 40, fill: Self.white)]
     for (clip, radii) in clips {
-      var item = Self.box(clip.0 - 3, clip.1 - 2, clip.2 + 10, clip.3 + 8, fill: Self.blue, clip: clip)
+      var item = Self.box(
+        clip.0 - 3, clip.1 - 2, clip.2 + 10, clip.3 + 8, fill: Self.blue, clip: clip)
       item.clipRadii = radii
       items.append(item)
     }
@@ -1456,6 +1459,33 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget repeats a tiled gradient's strip one CSS pixel deep")
+  func tiledGradientsRepeatTheirStrip() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // WebKit paints a gradient under a border through a pattern whose tile along an axis is one
+    // CSS pixel deep, so its rows repeat every two device pixels at scale 2 (H123).
+    var item = LDTXWebWidgetItem()
+    item.kind = UInt8(LDTXWebWidgetItemKindGradient.rawValue)
+    item.m = Self.identity
+    item.x = 4
+    item.y = 4
+    item.w = 64
+    item.h = 16
+    item.opacity = 1
+    item.source = 12
+    item.gradient = (68, 12, 4, 12)
+    item.tiled = 1
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 24, fill: Self.white), item], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 24, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 144
+    let row = { (y: Int) in Array(canvas[(y * width + 8) * 4..<(y * width + 136) * 4]) }
+    for y in 8..<38 { #expect(row(y) == row(y + 2)) }
+    #expect(row(8) != row(9))
+  }
+
   @Test("LUB-1072: Web Widget draws linear gradients as Core Graphics does")
   func gradientsMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
@@ -1476,7 +1506,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       return item
     }
     let list = WebWidgetDisplayList(
-      items: [Self.box(0, 0, 72, 48, fill: Self.white), gradient(4, stops: 12), gradient(26, stops: 13)],
+      items: [
+        Self.box(0, 0, 72, 48, fill: Self.white), gradient(4, stops: 12), gradient(26, stops: 13),
+      ],
       strings: Self.strings)
     _ = try #require(try renderer.render(list, width: 72, height: 48, scale: 2))
     let canvas = try readCanvas(try #require(renderer.canvas), device: device)
@@ -1541,7 +1573,8 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("LUB-1072: Web Widget blurs shadows as WebKit's ShadowBlur does")
   func shadowsBlurAsShadowBlur() {
     // A Gaussian of half the radius, as three box blurs of an even or odd diameter (H114).
-    #expect(WebWidgetShadows.lobes(blur: 6).map { [$0.left, $0.right] } == [[2, 2], [2, 2], [2, 2]])
+    #expect(
+      WebWidgetShadows.lobes(blur: 6).map { [$0.left, $0.right] } == [[2, 2], [2, 2], [2, 2]])
     #expect(
       WebWidgetShadows.lobes(blur: 12).map { [$0.left, $0.right] } == [[5, 4], [4, 5], [5, 5]])
     // The edge of a run of opaque pixels, as WebKit's fixed-point sliding sums leave it.

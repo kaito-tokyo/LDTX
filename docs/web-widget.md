@@ -175,7 +175,8 @@ and script errors private.
   segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
   angle or toward a side, with the default size, position, repeat and boxes and square corners,
   is sent as a gradient item: the padding box, the gradient line through its center, and the
-  stops with their locations along the line. An element whose corners are square or circular and
+  stops with their locations along the line, marked tiled when the box has a border, where
+  WebKit paints it through a pattern of the padding box as the tile. An element whose corners are square or circular and
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
   Blurred shadows and those without blur are sent together in their order, the last listed
@@ -331,7 +332,9 @@ and script errors private.
   touches, with the box clipped at its place among them, and it is drawn on them without the
   item's transform. Under other transforms it is the box at its scale. Core Graphics dithers a
   gradient the same wherever the box lies, so these match WebKit exactly, except inside a
-  border, where WebKit's dither differs by up to 3 levels.
+  border. There WebKit fills a tile along an axis only one CSS pixel deep and repeats it, and a
+  tiled item's texture repeats such a strip the same way, but WebKit's strip is dithered
+  otherwise than Core Graphics dithers it, by up to 2 levels.
 - Shadow items are drawn from textures that `WebWidgetShadows` fills as WebKit's
   `ShadowBlur` fills them in an unaccelerated context, keeping the 32 drawn most recently. The
   blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point. A box

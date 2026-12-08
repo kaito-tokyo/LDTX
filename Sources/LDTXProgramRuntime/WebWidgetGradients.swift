@@ -25,6 +25,10 @@ final class WebWidgetGradients {
     var line: SIMD4<Float>
     /// The item's box in texture pixels: left, top, right, bottom.
     var box: SIMD4<Float>
+    /// A tiled gradient along an axis, as WebKit paints it through a pattern: whether its strip
+    /// repeats down the rows (1) or across the columns (0), the tile's origin in texture pixels,
+    /// and the strip's depth, one CSS pixel (H123).
+    var strip: SIMD4<Int>? = nil
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -52,7 +56,7 @@ final class WebWidgetGradients {
     color: (String) -> WebWidgetColor
   ) -> Drawing? {
     guard let stops = list.string(item.source), item.w > 0, item.h > 0 else { return nil }
-    let key: Key
+    var key: Key
     var rect: SIMD4<Float>?
     if item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0 {
       let sx = item.m.0 * scale
@@ -75,9 +79,20 @@ final class WebWidgetGradients {
       key = Key(
         stops: stops, width: max(Int(x1 - x0), 1), height: max(Int(y1 - y0), 1),
         line: SIMD4(
-          item.gradient.0 * sx + item.m.4 * scale - x0, item.gradient.1 * sy + item.m.5 * scale - y0,
-          item.gradient.2 * sx + item.m.4 * scale - x0, item.gradient.3 * sy + item.m.5 * scale - y0),
+          item.gradient.0 * sx + item.m.4 * scale - x0,
+          item.gradient.1 * sy + item.m.5 * scale - y0,
+          item.gradient.2 * sx + item.m.4 * scale - x0, item.gradient.3 * sy + item.m.5 * scale - y0
+        ),
         box: box)
+      // WebKit draws a gradient under a border through a pattern of its padding box as the tile,
+      // which along an axis it fills only one CSS pixel deep, so its dither repeats (H123).
+      if item.tiled != 0, box == box.rounded(.toNearestOrEven) {
+        let rows = item.gradient.1 == item.gradient.3
+        if rows || item.gradient.0 == item.gradient.2 {
+          let depth = max(Int((rows ? sy : sx).rounded(.up)), 1)
+          key.strip = SIMD4(rows ? 1 : 0, Int(box.x), Int(box.y), depth)
+        }
+      }
       rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     } else {
       let sx = (item.m.0 * item.m.0 + item.m.1 * item.m.1).squareRoot() * item.w * scale
@@ -121,7 +136,8 @@ final class WebWidgetGradients {
       let alpha = premultiplied.alpha
       let straight =
         alpha > 0
-        ? SIMD4(premultiplied.red / alpha, premultiplied.green / alpha, premultiplied.blue / alpha, alpha)
+        ? SIMD4(
+          premultiplied.red / alpha, premultiplied.green / alpha, premultiplied.blue / alpha, alpha)
         : .zero
       result.append((straight, location))
     }
@@ -129,6 +145,56 @@ final class WebWidgetGradients {
   }
 
   private func draw(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> MTLTexture? {
+    let width = key.width
+    let height = key.height
+    guard let pixels = pixels(key, stops: stops) else { return nil }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+    pixels.withUnsafeBytes {
+      texture.replace(
+        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+        withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+    }
+    return texture
+  }
+
+  /// A tiled gradient's pixels: its strip filled at the tile's origin, then repeated over the
+  /// box (H123).
+  private func tiledPixels(
+    _ key: Key, strip: SIMD4<Int>, stops: [(color: SIMD4<Float>, location: Float)]
+  )
+    -> [UInt8]?
+  {
+    let rows = strip.x == 1
+    let (left, top, depth) = (strip.y, strip.z, strip.w)
+    let right = Int(key.box.z)
+    let bottom = Int(key.box.w)
+    let tileWidth = rows ? right - left : depth
+    let tileHeight = rows ? depth : bottom - top
+    guard tileWidth > 0, tileHeight > 0 else { return nil }
+    let origin = SIMD4(Float(left), Float(top), Float(left), Float(top))
+    let tile = Key(
+      stops: key.stops, width: tileWidth, height: tileHeight, line: key.line - origin,
+      box: SIMD4(0, 0, Float(tileWidth), Float(tileHeight)))
+    guard let source = pixels(tile, stops: stops) else { return nil }
+    var pixels = [UInt8](repeating: 0, count: key.width * key.height * 4)
+    for y in top..<bottom {
+      let sy = rows ? (y - top) % depth : y - top
+      for x in left..<right {
+        let sx = rows ? x - left : (x - left) % depth
+        let from = (sy * tileWidth + sx) * 4
+        let to = (y * key.width + x) * 4
+        pixels[to..<to + 4] = source[from..<from + 4]
+      }
+    }
+    return pixels
+  }
+
+  private func pixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]? {
+    if let strip = key.strip { return tiledPixels(key, strip: strip, stops: stops) }
     let width = key.width
     let height = key.height
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -194,18 +260,7 @@ final class WebWidgetGradients {
       }
       return true
     }
-    guard drawn else { return nil }
-    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
-    descriptor.usage = .shaderRead
-    descriptor.storageMode = .shared
-    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-    pixels.withUnsafeBytes {
-      texture.replace(
-        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
-        withBytes: $0.baseAddress!, bytesPerRow: width * 4)
-    }
-    return texture
+    return drawn ? pixels : nil
   }
 }
 

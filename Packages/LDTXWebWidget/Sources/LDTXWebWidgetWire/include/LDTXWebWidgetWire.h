@@ -20,7 +20,8 @@
 //            largest), bit 3 mitered (a box's border is painted as four sides meeting on their
 //            corners' diagonals, as WebKit paints a double border), bit 4 layered (a box's
 //            translucent border is painted in a layer clipped to its path, as WebKit paints it
-//            over a background sent apart), other bits zero
+//            over a background sent apart), bit 5 tiled (a gradient is painted through a pattern
+//            of its box as a tile, as WebKit paints one under a border), other bits zero
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
@@ -61,7 +62,7 @@ extern "C" {
 #endif
 
 #define LDTX_WEB_WIDGET_WIRE_MAGIC 0x3157574Cu // the bytes "LWW1"
-#define LDTX_WEB_WIDGET_WIRE_VERSION 12u
+#define LDTX_WEB_WIDGET_WIRE_VERSION 13u
 #define LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC 0x3144574Cu // the bytes "LWD1"
 #define LDTX_WEB_WIDGET_NO_STRING UINT32_MAX
 
@@ -122,6 +123,10 @@ typedef struct {
   /// Box: nonzero when its translucent border is painted in a layer clipped to its path, as
   /// WebKit paints it over a background sent as another item.
   uint8_t layered;
+  /// Gradient: nonzero when WebKit paints it through a pattern of its box as a tile, which
+  /// along an axis is one CSS pixel deep, as under a border.
+  uint8_t tiled;
+  uint8_t reserved[3];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

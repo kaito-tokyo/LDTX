@@ -66,9 +66,10 @@ private struct WireWriter {
     u32(count)
   }
 
-  mutating func gradient(stops: UInt32, line: [Float] = [0, 10, 40, 10]) {
+  mutating func gradient(stops: UInt32, line: [Float] = [0, 10, 40, 10], flags: UInt8 = 0) {
     u8(UInt8(LDTXWebWidgetItemKindGradient.rawValue))
-    itemGeometry(x: 0, y: 0, w: 40, h: 20)
+    geometry(x: 0, y: 0, w: 40, h: 20)
+    u8(flags)
     u32(stops)
     for v in line { f32(v) }
   }
@@ -229,7 +230,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     // Unknown flags and a clip of negative size.
     // Radii without a clip, unknown flags, a clip of negative size and a negative radius.
     for (flags, clip) in [
-      (UInt8(2), [Float]()), (32, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
+      (UInt8(2), [Float]()), (64, []), (1, [0, 0, -1, 1]), (3, [0, 0, 1, 1, 0, 0, -1, 0]),
       (4, [0, -1, 0, 0]),
     ] {
       var bad = WireWriter()
@@ -316,6 +317,16 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(capture.list.string(item.source) == "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1")
     #expect(
       [item.gradient.0, item.gradient.1, item.gradient.2, item.gradient.3] == [40, 10, 0, 10.5])
+  }
+
+  @Test func decodesTiledGradients() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 0, frames: 0)
+    // Bit 5: a gradient WebKit paints through a pattern of its box as a tile (H123).
+    w.gradient(stops: 0, flags: 32)
+    w.gradient(stops: 0)
+    let capture = try decode(w, ["rgb(0, 0, 255) 0;rgb(255, 220, 0) 1"])
+    #expect(capture.list.items.map(\.tiled) == [1, 0])
   }
 
   @Test func rejectsGradientsWithoutStopsOrALine() throws {

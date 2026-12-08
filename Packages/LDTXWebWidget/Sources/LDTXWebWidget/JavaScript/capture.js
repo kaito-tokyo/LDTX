@@ -1389,9 +1389,12 @@ const extract = () => {
             border: color });
         }
         // Any other linear gradient over the padding box, which LDTX draws with Core Graphics
-        // as WebKit does (H113).
+        // as WebKit does (H113). Under a border WebKit paints the border box with the padding
+        // box as a tile, through a pattern of a tile one pixel deep along an axis (H123).
         const smooth = hard.length ? null : smoothGradient(cs, x, y, w, h);
-        if (smooth) record.background.push({ ...base, kind: 4, ...smooth });
+        const bordered = ['Top', 'Right', 'Bottom', 'Left']
+          .some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0);
+        if (smooth) record.background.push({ ...base, kind: 4, ...smooth, ...(bordered ? { tiled: true } : {}) });
         // Inset shadows without blur in a square padding box: the parts of it outside the box
         // moved by the offset and shrunk by the spread, the last listed painted first (H89).
         const insets = insetShadows(cs);
@@ -1722,7 +1725,7 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 12, NO_STRING = 0xffffffff;
+const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 13, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
 // callAsyncJavaScript returns. An odd length is padded with one zero byte.
 const packBytes = (buffer, length) => {
@@ -1758,7 +1761,8 @@ const encode = list => {
     u8(it.kind);
     box(it);
     // An overflow clip in canvas pixels (H108).
-    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0));
+    u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
+      | (it.tiled ? 32 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     // An item's own corners of different radii (H112).

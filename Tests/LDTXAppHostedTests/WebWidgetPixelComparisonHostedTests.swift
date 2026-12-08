@@ -66,9 +66,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "css-double-round": (1, 5),
     // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
     "css-gradient-stops": (1, 697),
-    // A smooth gradient inside a border, which WebKit dithers otherwise than Core Graphics does
-    // over the padding box alone (H113).
-    "gradient-border": (3, 6497),
+    // A smooth gradient inside a border, which WebKit paints through a pattern of a strip one CSS
+    // pixel deep, dithered otherwise than Core Graphics dithers it (H113, H123).
+    "gradient-border": (2, 6440),
     // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
     // drawing of it does at the joins of its pixels (H114).
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
