@@ -7642,6 +7642,55 @@ a half-pixel stroke within 18 where its sides meet.
 **Concern for the next iteration.** Of H146's rows, side colors on rounded borders and wavy
 underlines remain, with the scaled inset shadow template's rounding.
 
+### H154: rounded borders of four colors
+
+**Hypothesis.** H146 found a rounded border's sides drawn in the top side's color
+(survey-border-round-colors, 255, 1422). WebKit paints each side as the whole border ring
+clipped to the side's polygon: the outer corners, and points on the corners' diagonals where
+they meet the lines through the inner corners' tangent points, half the inner radius inside the
+inner edges. Where neither neighbor shares its color, the clip is antialiased. With one width
+the diagonals bisect the corners at 45°, so a pixel's coverage of a side is the ring's times its
+area on the side's side of each diagonal.
+
+**Measurement.** Two rows were added: a box wider than tall with a 7 pixel border and a radius
+of 14, so that its bottom diagonals cross the top side, and a thin border of 2 with a radius of
+6. As largest difference and pixels that differ:
+
+| step | survey-border-round-colors | border-round-colors-wide | border-round-colors-thin |
+|---|---|---|---|
+| before | 255, 1422 | not measured | not measured |
+| each side by the ring and its diagonals | 1, 1 | 140, 9 | 1, 1 |
+| each polygon ending half the inner radius inside | 1, 1 | 1, 3 | 1, 1 |
+
+Every other row was unchanged. Without the polygons' inner ends, the wide box's bottom sides
+covered the middle of its top side, which WebKit's bottom polygon doesn't reach. The sides are
+painted top, bottom, left and right, each through a coverage of the ring's 8 bits times the
+diagonal area's.
+
+**Formal check.**
+
+- **Capture.** A border that H140 sends mitered may have rounded corners when all four take one
+  circular radius in pixels and all four side colors differ; it is sent with that radius.
+- **Wire.** Unchanged.
+- **Renderer.** A mitered box with a radius, without a transform, fills each side's color, in
+  WebKit's order, with the ring's coverage times the pixel's area past each of its corners'
+  diagonals, where the pixel lies inside the side's polygon's inner end.
+- **Not covered.** Rounded borders with sides of one color next to each other, whose clip WebKit
+  doesn't antialias, elliptical or differing radii, borders of different widths, and transforms.
+
+**Change.**
+
+- The capture sends rounded borders of four colors mitered with their radius, and the box
+  shader paints their sides through their polygons.
+- A capture test checks which rounded borders are sent mitered, and a renderer test checks
+  each side's color and a corner's diagonal. Two comparison rows are added at baselines, and
+  survey-border-round-colors' baseline drops.
+
+**Result.** Confirmed within a level at three pixels or fewer.
+
+**Concern for the next iteration.** Of H146's rows, wavy underlines remain, with the scaled
+inset shadow template's rounding and rounded borders whose neighboring sides share a color.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
