@@ -6715,6 +6715,58 @@ explains the strays; what remains is how Core Graphics scales the outlines verti
 
 **Concern for the next iteration.** xf-emoji-rotate (38) remains the largest difference.
 
+### H135: gradients in rounded boxes
+
+**Hypothesis.** The capture drops a gradient background whenever its box has a rounded corner,
+which is common in widgets. WebKit paints a rounded background by clipping to the box's rounded
+path and then filling the box with the gradient. Sending the gradient with its corner radii and
+clipping its texture to the same path in Core Graphics would match WebKit, now that every
+gradient texture is drawn in the target's pixels (H133).
+
+**Measurement.** Six new rows: a 70 × 34 CSS pixel box with 10px corners and a 120deg linear
+gradient; one with corners of 16px, 4px, 0 and 9.5px and a radial gradient; a 60 × 28 box with
+8px corners and a gradient to rgba(0,0,255,0.5) under translate(3.3px, 0.7px) scale(1.15), and
+the same under scale(1.1, 1.2); a 60 × 24 box with 12px 3px corners under rotate(8deg); and
+the scaled box without corners, as a control. All but the control were dropped before.
+
+| row | own box as an overflow clip | rounded path, then the box | box, rounded path, box |
+|---|---|---|---|
+| gradient-round | 0, 0 | 0, 0 | 0, 0 |
+| gradient-round-corners | 0, 0 | 0, 0 | 0, 0 |
+| gradient-round-scale | 122, 4021 | 1, 3660 | 1, 3660 |
+| gradient-round-scale-xy | 162, 3779 (as an ellipse, dropped later) | 1, 3492 | 1, 3492 |
+| gradient-round-rotate | not sent | 38, 235 | 1, 33 |
+| gradient-translucent-scale | | | 1, 3780 |
+
+The first attempt sent the gradient's own box as a rounded overflow clip, which the renderer
+already draws (H110). It matched the unscaled rows, but the renderer's clips lie on whole
+device pixels (H108) and have circular corners. The scaled box lies between pixels, so its top
+edge was 41 levels too dark, and under a non-uniform scale WebKit's corners are ellipses.
+
+**Formal check.** Items already carry their own corner radii on the wire (H112), so the capture
+sends a rounded gradient's radii without a wire change. The radii must be circular, fit the box
+without CSS scaling them down, and come without a border, where the background fills the
+rounded box itself. The renderer builds the box's path as WebKit does,
+`WebWidgetShadows.roundedPath`, in the item's units, and scales it to the texture's, so a
+non-uniform scale gives elliptical corners. Under a rotation the straight edges were too dark
+with one rectangle clip and the rounded one, as the square edges of H132 were with one clip.
+WebKit clips to the background's rectangle, then to its rounded path, then fills the
+rectangle through a third clip, and three clips match. The control row differs as the scaled
+rounded rows do, so their one-level values come from a translucent gradient under a scale, not
+from the corners.
+
+**Change.** The capture sends a smooth gradient in a box with circular corners that fit, and
+no border, with its radii. The renderer clips its texture to the box, the rounded path and the
+box again. A capture test checks the radii sent and the three cases not sent.
+
+**Result.** Confirmed. Unscaled rounded gradients match WebKit exactly, rotated ones but for a
+level in 33 values, and scaled ones as square scaled gradients of translucent stops do.
+
+**Concern for the next iteration.** A gradient of translucent stops under a translation and
+scale differs from WebKit by a level in most of its values (gradient-translucent-scale), while
+unscaled it matches exactly (gradient-translucent). xf-emoji-rotate (38) remains the largest
+difference.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
