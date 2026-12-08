@@ -7118,6 +7118,65 @@ WebKit's baseline.
 
 **Concern for the next iteration.** Of H138's rows, list markers and the blur filter remain.
 
+### H144: disc list markers
+
+**Hypothesis.** H138 found an outside list marker not drawn (survey-list-marker, 255, 120).
+WebKit draws a disc not as the "•" character but as a filled circle placed from the font's
+ascent, so it can be sent as a round box from the item's content edge and the baseline of its
+first text, as H143 places a `::before` box.
+
+**Measurement.** Sending the marker as the text "• " ending at the content edge, as H142 sends a
+`::before` string, made survey-list-marker worse (255, 167). An offline probe matched WebKit's
+disc exactly with Core Graphics filling an ellipse whose diameter is (ascent × 2/3 + 1) / 2 in
+layout units of a 64th of a pixel, 15.46875 being the system font's ascent at 16 pixels. Three
+rows were added: Helvetica at 12 pixels, Times at 24 in blue, and the system font at 21. Fitting
+each row's disc put its left edge at the content edge less two-thirds of the ascent in whole
+pixels, less 7, and its top at the baseline less the ascent plus 3 (ascent − ascent × 2/3) / 2.
+The fits for Helvetica and Times needed WebKit's ascent for them, raised by 15% of the font's
+height rounded to a whole pixel. As largest difference and pixels that differ:
+
+| step | survey-list-marker | list-disc-helvetica | list-disc-times | list-disc-sys-21 |
+|---|---|---|---|---|
+| the text "• " | 255, 167 | 255, 106 | 255, 388 | 255, 268 |
+| a round box, 8 pixels to the right | 255, 229 | 255, 141 | 255, 424 | 255, 378 |
+| a round box in place | 130, 51 | 119, 35 | 168, 62 | 124, 64 |
+| under a map moved to it | 102, 45 | 124, 36 | 181, 70 | 143, 62 |
+| a unit circle scaled to the disc | 0, 0 | 69, 32 | 114, 61 | 11, 53 |
+| the ascent at the size | 146, 54 | 71, 32 | 10, 51 | 89, 58 |
+| the raised ascent told by sizes | 0, 0 | 7, 27 | 10, 51 | 11, 53 |
+
+Every other row was unchanged. A round box snaps to device pixels, and under a translation its
+snapped size still loses the disc's fraction, so the disc is sent as a unit circle under a map
+of its diameter. The canvas reports the ascent rounded to a whole pixel at any size, so the
+ascent is read at a thousand times the size, where WebKit's raised fonts lack the rounding of
+their raise. Whether a font is raised is told by which of the two ascents rounds to the canvas's
+at every size from 9 to 40. The remaining differences fit a disc within a 64th of a pixel of the
+one sent.
+
+**Formal check.**
+
+- **Capture.** A list item whose first child is text, with an outside disc marker, no marker
+  image, left-to-right direction, a marker in the item's font and an opaque color, and first
+  text within a pixel of its content edge, sends its marker before the text as a box of size 1
+  with radius 0.5. Its map is the item's, scaled by the diameter and moved to the disc's left
+  and top. The ascent is the canvas's at a thousand times the size, with the raise rounded when
+  the font is raised; a font that fits neither model sends no marker.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Circle, square and numbered markers, inside markers, marker images, markers
+  styled through `::marker` beyond their color, right-to-left items, items whose first child is
+  not text, and markers under an overflow clip, which the disc's own map leaves uncut.
+
+**Change.**
+
+- The capture sends disc list markers.
+- A capture test checks the disc sent, its order before the text, and that a decimal marker is
+  not. Three comparison rows are added, and survey-list-marker leaves the baselines.
+
+**Result.** Confirmed. A disc matches WebKit exactly in the system font at 16 pixels, and lies
+within a 64th of a pixel of WebKit's in the other three rows.
+
+**Concern for the next iteration.** Of H138's rows, the blur filter remains.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
