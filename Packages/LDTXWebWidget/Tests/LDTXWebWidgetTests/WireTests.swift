@@ -93,7 +93,7 @@ private struct WireWriter {
 
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
-    letterSpacing: Float = 0, wordSpacing: Float = 0, blur: Float? = nil
+    letterSpacing: Float = 0, wordSpacing: Float = 0, blur: Float? = nil, stroke: Float? = nil
   ) {
     u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
     itemGeometry(x: 1, y: 2, w: 30, h: 16)
@@ -104,6 +104,7 @@ private struct WireWriter {
     f32(letterSpacing)
     f32(wordSpacing)
     if let blur { f32(blur) }
+    if let stroke { f32(stroke) }
     u32(fill)
     u32(line)
     u32(UInt32(glyphs.count))
@@ -537,21 +538,33 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
   @Test func decodesTextStyleBits() throws {
     var w = WireWriter()
-    w.header(items: 4, glyphs: 0, frames: 0)
+    w.header(items: 6, glyphs: 0, frames: 0)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 1)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 2)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3, letterSpacing: -1.5, wordSpacing: 4)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 10)
+    // Bit 4 strokes the line by the width that follows, bit 5 fills it without smoothing (H153).
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 18, stroke: 0.5)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 34)
     let items = try decode(w, ["x"]).list.items
-    #expect(items.map(\.italic) == [1, 0, 1, 0])
-    #expect(items.map(\.typeset) == [0, 1, 1, 1])
-    #expect(items.map(\.tabular) == [0, 0, 0, 1])
-    #expect(items.map(\.letterSpacing) == [0, 0, -1.5, 0])
-    #expect(items.map(\.wordSpacing) == [0, 0, 4, 0])
+    #expect(items.map(\.italic) == [1, 0, 1, 0, 0, 0])
+    #expect(items.map(\.typeset) == [0, 1, 1, 1, 1, 1])
+    #expect(items.map(\.tabular) == [0, 0, 0, 1, 0, 0])
+    #expect(items.map(\.shadow.1) == [0, 0, 0, 0, 0.5, 0])
+    #expect(items.map(\.unsmoothed) == [0, 0, 0, 0, 0, 1])
+    #expect(items.map(\.letterSpacing) == [0, 0, -1.5, 0, 0, 0])
+    #expect(items.map(\.wordSpacing) == [0, 0, 4, 0, 0, 0])
+
+    for stroke: Float in [0, -1, .nan, 1001] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.text(family: 0, fill: 0, line: 0, glyphs: [], style: 16, stroke: stroke)
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["x"]) }
+    }
 
     var unknown = WireWriter()
     unknown.header(items: 1, glyphs: 0, frames: 0)
-    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 16)
+    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 64)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
   }
 

@@ -98,6 +98,11 @@ final class WebWidgetTextRasterizer {
     /// For a tabular line, the bit pattern of its width, at whose end the line ends: the capture
     /// measures it without tabular figures, which the canvas lacks (H149).
     var tabularWidthBits: UInt32 = 0
+    /// For a stroked line, the bit pattern of its stroke width in CSS pixels; zero for a filled
+    /// one (H153).
+    var strokeBits: UInt32 = 0
+    /// Whether the line is drawn without font smoothing, as WebKit fills stroked text (H153).
+    var unsmoothed = false
   }
 
   private struct FontKey: Hashable {
@@ -280,13 +285,15 @@ final class WebWidgetTextRasterizer {
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
       // A line under opacity is composited whole, as WebKit composites its layer, so it is
       // drawn from a texture rather than glyph by glyph from the atlas (H54).
-      aligned: blur == 0 && item.opacity >= 1
+      aligned: blur == 0 && item.shadow.1 == 0 && item.unsmoothed == 0 && item.opacity >= 1
         && Self.isPixelAligned(
           item: item, scale: pow(2, Float(exponent)), targetScale: targetScale),
       device: device,
       blurBits: blur.bitPattern,
       tabular: item.tabular != 0,
-      tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0
+      tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0,
+      strokeBits: item.shadow.1.bitPattern,
+      unsmoothed: item.unsmoothed != 0
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
@@ -833,7 +840,8 @@ final class WebWidgetTextRasterizer {
     let reach = (blur * Self.shadowReach).rounded(.up)
     // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
     // raster pixels. The item's origin sits `phase` into the first pixel after the padding.
-    let padding = (item.fontSize * 0.5 * scale).rounded(.up) + reach
+    let stroke = Float(bitPattern: key.strokeBits)
+    let padding = (item.fontSize * 0.5 * scale).rounded(.up) + reach + (stroke * scale).rounded(.up)
     let phaseX = Float(key.phaseX) / Self.phaseSteps
     let phaseY = Float(key.phaseY) / Self.phaseSteps
     var width = Int((item.w * scale + 2 * padding).rounded(.up)) + 1
@@ -912,8 +920,13 @@ final class WebWidgetTextRasterizer {
         layout: layout, blur: blur, shift: shift, baseline: baseline, width: width, height: height,
         rect: rect, scale: scale)
     }
+    // A stroked line's glyphs are rasterized on their own, stroked (H153).
     let layers = Layers(
-      width: width, height: height, transform: transform, fill: opaque, rasters: glyphRasters)
+      width: width, height: height, transform: transform, fill: opaque,
+      rasters: stroke > 0 || key.unsmoothed ? nil : glyphRasters)
+    layers.strokeWidth = CGFloat(stroke)
+    layers.smooths = !key.unsmoothed
+    layers.quantizes = stroke == 0 && !key.unsmoothed
     for cluster in layout.clusters {
       let x = cluster.offset + shift
       Self.draw(cluster.runs, in: layers, at: CGPoint(x: CGFloat(x), y: baseline))
@@ -1122,6 +1135,8 @@ final class WebWidgetTextRasterizer {
       tx: CGFloat(offset.x + linear.c * baseline),
       ty: CGFloat(Float(height) - offset.y - linear.d * baseline))
     let layers = Layers(width: width, height: height, transform: transform, fill: layout.fill)
+    layers.strokeWidth = CGFloat(Float(bitPattern: key.strokeBits))
+    layers.smooths = !key.unsmoothed
     // Glyph origins stay quantized under a scale but not under a rotation or skew.
     layers.quantizes = linear.b == 0 && linear.c == 0
     for cluster in layout.clusters {
@@ -1474,6 +1489,10 @@ final class WebWidgetTextRasterizer {
     /// Whether glyph origins are quantized to subpixel positions, as WebKit draws text without
     /// a rotation or skew (H71).
     var quantizes = true
+    /// The width glyphs are stroked with in user space, or zero to fill them (H153).
+    var strokeWidth: CGFloat = 0
+    /// Whether glyphs are drawn with font smoothing (H153).
+    var smooths = true
     private var draws: [Draw] = []
     private var colorLayer: CGContext?
 
@@ -1573,7 +1592,8 @@ final class WebWidgetTextRasterizer {
         shiftY = Int(origin.y.rounded(.down))
         raster = Self.rasterize(
           font, glyph: glyph, at: position, textMatrix: textMatrix, transform: transform,
-          fill: fill, shiftX: shiftX, shiftY: shiftY, quantizes: quantizes)
+          fill: fill, shiftX: shiftX, shiftY: shiftY, quantizes: quantizes,
+          strokeWidth: strokeWidth, smooths: smooths)
       }
       guard let raster else { return }
       let x0 = raster.x + shiftX
@@ -1644,7 +1664,7 @@ final class WebWidgetTextRasterizer {
     static func rasterize(
       _ font: CTFont, glyph: CGGlyph, at position: CGPoint, textMatrix: CGAffineTransform,
       transform: CGAffineTransform, fill: CGColor, shiftX: Int, shiftY: Int,
-      quantizes: Bool = true
+      quantizes: Bool = true, strokeWidth: CGFloat = 0, smooths: Bool = true
     ) -> GlyphRasters.Raster? {
       var glyph = glyph
       var position = position
@@ -1656,6 +1676,7 @@ final class WebWidgetTextRasterizer {
       let device = box.offsetBy(dx: position.x, dy: position.y).applying(textMatrix)
         .applying(transform).offsetBy(dx: CGFloat(-shiftX), dy: CGFloat(-shiftY))
         .insetBy(dx: -4, dy: -4)
+        .insetBy(dx: -strokeWidth * abs(transform.a), dy: -strokeWidth * abs(transform.d))
       let x0 = Int(device.minX.rounded(.down))
       let y0 = Int(device.minY.rounded(.down))
       let x1 = Int(device.maxX.rounded(.up))
@@ -1672,6 +1693,12 @@ final class WebWidgetTextRasterizer {
       scratch.translateBy(x: CGFloat(-x0 - shiftX), y: CGFloat(-y0 - shiftY))
       scratch.concatenate(transform)
       scratch.setFillColor(fill)
+      if !smooths { scratch.setShouldSmoothFonts(false) }
+      if strokeWidth > 0 {
+        scratch.setStrokeColor(fill)
+        scratch.setLineWidth(strokeWidth)
+        scratch.setTextDrawingMode(.stroke)
+      }
       scratch.textMatrix = textMatrix
       CTFontDrawGlyphs(font, &glyph, &position, 1, scratch)
       guard let data = scratch.data?.assumingMemoryBound(to: UInt8.self) else { return nil }

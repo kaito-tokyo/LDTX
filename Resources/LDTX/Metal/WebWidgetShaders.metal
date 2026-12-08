@@ -40,7 +40,8 @@ struct WebWidgetItem {
     uchar tabular;
     uchar blend;
     uchar inner;
-    uchar reserved[2];
+    uchar unsmoothed;
+    uchar reserved[1];
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the

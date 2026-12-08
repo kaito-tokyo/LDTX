@@ -317,7 +317,10 @@ and script errors private.
 - Text is composited as Core Graphics composites it over WebKit's page. Coverage is drawn in the
   opaque text color, because Core Graphics' font smoothing, which WebKit leaves on, thickens
   glyphs by the luminance of their color: at 12px, white text carries about 15% more ink than
-  black. The text fragment shader reads the canvas pixel under it (programmable blending) and
+  black. Text with `-webkit-text-stroke` is sent as its line marked unsmoothed and a copy over
+  it marked stroked, in the stroke's color, with the stroke's width. Both are rasterized glyph by
+  glyph off the atlas at their exact subpixel positions, the first filled without font smoothing
+  and the second stroked, as WebKit draws stroked text. The text fragment shader reads the canvas pixel under it (programmable blending) and
   applies each glyph in 8-bit steps. Opaque black is floor(d (255 - a) / 255). Any other opaque
   color c divides c a and d (255 - a) by 255 on their own as n + floor(n / 256) + 1 in 1 / 256
   steps and floors their sum, so it rounds up where an exact division would leave 254 / 255. A

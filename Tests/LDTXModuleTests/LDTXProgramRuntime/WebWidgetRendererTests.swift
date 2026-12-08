@@ -228,6 +228,51 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(outside == 0)
   }
 
+  @Test("LUB-1072: Web Widget strokes a stroked text line's glyphs")
+  func strokedTextIsStroked() throws {
+    var text = LDTXWebWidgetItem()
+    text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    text.m = Self.identity
+    (text.x, text.y, text.w, text.h) = (8, 8, 48, 48)
+    text.opacity = 1
+    text.fontSize = 40
+    text.fontWeight = 700
+    text.fill = Self.white
+    text.source = 4
+    text.fontFamily = 5
+    text.border = LDTX_WEB_WIDGET_NO_STRING
+    text.glyphStart = 0
+    text.glyphCount = 1
+    text.typeset = 1
+    var glyph = LDTXWebWidgetGlyph()
+    glyph.x = 8
+    glyph.length = 1
+    func ink(_ item: LDTXWebWidgetItem) throws -> (count: Int, opaque: Int) {
+      let image = try render([item], glyphs: [glyph])
+      var count = 0
+      var opaque = 0
+      for y in 0..<64 {
+        for x in 0..<64 {
+          let alpha = image.pixel(x, y).alpha
+          if alpha > 0.1 { count += 1 }
+          if alpha > 0.9 { opaque += 1 }
+        }
+      }
+      return (count, opaque)
+    }
+    // A stroke 4 pixels wide reaches 2 pixels past the outline of the "H" filled solid, and
+    // more of its ink is partial than the fill's (H153).
+    var stroked = text
+    stroked.shadow.1 = 4
+    let filled = try ink(text)
+    let outline = try ink(stroked)
+    #expect(outline.count > filled.count)
+    #expect(outline.opaque < filled.opaque + outline.count - filled.count)
+    var unsmoothed = text
+    unsmoothed.unsmoothed = 1
+    #expect(try ink(unsmoothed).count > 0)
+  }
+
   @Test("LUB-1072: Web Widget blurs a text shadow's glyphs and draws them only under a translation")
   func textShadowsAreBlurred() throws {
     func line(blur: Float, rotated: Bool = false) -> LDTXWebWidgetItem {

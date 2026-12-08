@@ -31,12 +31,15 @@
 //            `border` is the top side's
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
-//            f32 wordSpacing, [f32 blur], u32 fill, u32 source, u32 glyphCount,
+//            f32 wordSpacing, [f32 blur], [f32 stroke], u32 fill, u32 source, u32 glyphCount,
 //            glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
 //            the line out itself), bit 2 blurred (the line is a text shadow blurred by `blur`
 //            CSS pixels, which follows, drawn without its glyphs), bit 3 tabular (digits take
-//            the font's tabular figures, as WebKit draws a list marker), other bits zero
+//            the font's tabular figures, as WebKit draws a list marker), bit 4 stroked (the line's
+//            glyphs are stroked `stroke` CSS pixels wide, which follows, in its color, as WebKit
+//            draws a text stroke), bit 5 unsmoothed (drawn without font smoothing, as WebKit
+//            fills stroked text), other bits zero
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
@@ -117,7 +120,8 @@ typedef struct {
   /// radial one's center and horizontal and vertical radii.
   float gradient[4];
   /// Shadow: its blur, x and y offsets and spread in the frame's untransformed CSS pixels.
-  /// Text: a text shadow's blur in `shadow[0]`, zero for the text itself.
+  /// Text: a text shadow's blur in `shadow[0]`, zero for the text itself, and a stroked line's
+  /// stroke width in `shadow[1]`, zero for a filled one.
   /// Blur: the filter's deviation in `shadow[0]`.
   float shadow[4];
   /// Box: background color. Text: text color. Shadow: its color. Blur: the box's color.
@@ -160,7 +164,9 @@ typedef struct {
   uint8_t blend;
   /// Shadow: 1 when it is an inset shadow inside the item's box, 0 for an outer shadow.
   uint8_t inner;
-  uint8_t reserved[2];
+  /// Text: nonzero when it is drawn without font smoothing, as WebKit fills stroked text.
+  uint8_t unsmoothed;
+  uint8_t reserved[1];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

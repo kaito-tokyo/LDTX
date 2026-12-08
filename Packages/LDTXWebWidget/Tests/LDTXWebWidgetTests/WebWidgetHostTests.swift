@@ -701,6 +701,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text[1].tabular == 0)
   }
 
+  @Test func strokedTextIsSentAsAStrokedCopyOverTheUnsmoothedText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:400 20px Helvetica">
+      <div style="color:rgb(0,0,160);-webkit-text-stroke:1.5px rgb(200,0,0)">Stroke</div>
+      <div style="color:rgb(0,160,0)">Plain</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let lines = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // The stroked text is filled without smoothing, then copied stroked in the stroke's color;
+    // other text is sent as before (H153).
+    #expect(lines.map { list.string($0.source) } == ["Stroke", "Stroke", "Plain"])
+    #expect(
+      lines.map { list.string($0.fill) } == ["rgb(0, 0, 160)", "rgb(200, 0, 0)", "rgb(0, 160, 0)"])
+    #expect(lines.map(\.unsmoothed) == [1, 0, 0])
+    #expect(lines.map(\.shadow.1) == [0, 1.5, 0])
+    #expect(lines[0].x == lines[1].x && lines[0].y == lines[1].y)
+  }
+
   @Test func blurredInsetShadowsAreSentInsideThePaddingBox() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 200))
     host.loadHTMLString(

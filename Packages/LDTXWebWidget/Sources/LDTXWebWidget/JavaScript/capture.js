@@ -2122,7 +2122,15 @@ const extract = () => {
           // Underlines and overlines under the text and line-throughs over it, from the box top
           // with the thickness rounded up to a device pixel, as WebKit paints them (H98, H100).
           for (const d of drawn) if (d.line !== 'line-through') list.push(...boxes(line, d));
-          if (line.glyphs.length) list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
+          // A text stroke, sent as a copy of the line stroked with its width over it, the line
+          // itself filled without font smoothing, as WebKit fills stroked text (H153).
+          const stroke = px(cs.webkitTextStrokeWidth);
+          const stroked = line.glyphs.length && stroke > 0 && stroke <= 1000
+            && /^rgba?\(/.test(cs.webkitTextStrokeColor);
+          if (line.glyphs.length) {
+            list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset, ...(stroked ? { unsmoothed: true } : {}) });
+          }
+          if (stroked) list.push({ ...base, kind: 2, ...line, font, fill: cs.webkitTextStrokeColor, typeset, stroke });
           for (const d of drawn) if (d.line === 'line-through') list.push(...boxes(line, d));
           if (line.ellipsis) {
             const { x: ex, w: ew } = line.ellipsis;
@@ -2137,7 +2145,7 @@ const extract = () => {
       // ends (H148).
       const lines = record.text?.get(null);
       const last = lines?.[lines.length - 1];
-      if (last?.kind === 2 && !last.blur && el.lastChild?.nodeType === 3) {
+      if (last?.kind === 2 && !last.blur && !last.stroke && el.lastChild?.nodeType === 3) {
         const after = afterText(el, cs, last, g, x, w, w - insetLeft - contentWidth);
         if (after) lines.push({ ...base, ...after, font, typeset: true });
       }
@@ -2377,9 +2385,11 @@ const encode = list => {
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0));
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)
+        | (it.stroke ? 16 : 0) | (it.unsmoothed ? 32 : 0));
       f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
       if (it.blur) f32(it.blur);
+      if (it.stroke) f32(it.stroke);
       u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;

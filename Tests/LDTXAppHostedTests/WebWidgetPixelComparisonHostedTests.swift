@@ -109,6 +109,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
     // right, as it does markers of three digits but not of two (H149).
     "list-decimal-helvetica": (137, 167),
+    // Stroked text, a few levels off where a thin stroke's sides meet (H153).
+    "text-stroke-wide": (2, 54), "text-stroke-thin": (18, 444),
     // Blurred inset shadows over a background, a level or three off where the template is
     // scaled (H152).
     "inset-shadow-blur-offset": (3, 3184), "survey-inset-shadow-blur": (1, 1652),
@@ -116,7 +118,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "drop-shadow-large": (2, 4388), "drop-shadow-small": (1, 163),
     "survey-border-round-colors": (255, 1422),
     "survey-drop-shadow": (1, 244),
-    "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
+    "survey-text-stroke": (2, 38), "survey-wavy-underline": (255, 686),
   ]
 
   struct Row {
@@ -1286,6 +1288,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Stroked text (H153).
+      (
+        "text-stroke-wide",
+        "font:400 32px Times;color:rgb(255,255,255);-webkit-text-stroke:2px rgb(200,0,0)",
+        "Outline"
+      ),
+      (
+        "text-stroke-thin",
+        "font:400 18px Helvetica;color:rgb(0,0,160);-webkit-text-stroke:0.5px rgb(0,0,0)",
+        "Thin stroke"
       ),
       // Blurred inset box shadows (H152).
       (
