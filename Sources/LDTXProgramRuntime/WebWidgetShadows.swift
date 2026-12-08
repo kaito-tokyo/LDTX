@@ -45,6 +45,9 @@ final class WebWidgetShadows {
     /// Whether the shadow is inset: drawn inside `hole`, the padding box, around `shadow`, its
     /// hole (H152).
     var inner = false
+    /// Whether it is a wavy underline (H155): `blur` holds its step, `shadow` its box and
+    /// `hole.x` its control points' distance.
+    var wave = false
     var width: Int
     var height: Int
   }
@@ -119,6 +122,11 @@ final class WebWidgetShadows {
 
   /// The rectangle a shadow item can draw over, in its own CSS pixels.
   static func reach(of item: LDTXWebWidgetItem, scale: Float) -> SIMD4<Float> {
+    // A wave is clipped to its box grown by its control points' distance (H155).
+    if item.kind == UInt8(LDTXWebWidgetItemKindWave.rawValue) {
+      let amplitude = item.shadow.1
+      return SIMD4(item.x, item.y - amplitude, item.w, item.h + 2 * amplitude)
+    }
     // An inset shadow is drawn only inside its box (H152).
     if item.inner == 1 { return SIMD4(item.x, item.y, item.w, item.h) }
     let rect = shadowRect(of: item, scale: scale)
@@ -137,6 +145,9 @@ final class WebWidgetShadows {
     guard let color = list.string(item.fill), item.shadow.0 > 0, item.w > 0, item.h > 0,
       item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0
     else { return nil }
+    if item.kind == UInt8(LDTXWebWidgetItemKindWave.rawValue) {
+      return waveDrawing(for: item, color: color, scale: scale)
+    }
     let rect = Self.shadowRect(of: item, scale: scale)
     let inner = item.inner == 1
     guard inner || (rect.z > 0 && rect.w > 0), let radii = Self.shadowRadii(of: item) else {
@@ -431,6 +442,90 @@ final class WebWidgetShadows {
         withBytes: $0.baseAddress!, bytesPerRow: width * 4)
     }
     return texture
+  }
+
+  /// A wavy underline's mask as WebKit's `strokeWavyTextDecoration` strokes it (H155): from two
+  /// steps before the box to two after, a cubic Bézier per two steps whose control points lie
+  /// the amplitude below and above the line, on the box's top moved half a pixel down for an
+  /// odd thickness, stroked as thick as the box, clipped to the box grown by the amplitude above
+  /// and below, its ends on target pixels. The renderer fills the color through it.
+  private func waveDrawing(for item: LDTXWebWidgetItem, color: String, scale: Float) -> Drawing? {
+    let reach = Self.reach(of: item, scale: scale)
+    let factor = SIMD2(item.m.0, item.m.3) * scale
+    let translation = SIMD2(item.m.4, item.m.5) * scale
+    let low = SIMD2(reach.x, reach.y) * factor + translation
+    let high = SIMD2(reach.x + reach.z, reach.y + reach.w) * factor + translation
+    guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite else { return nil }
+    let origin = (low + 1e-3).rounded(.down)
+    let end = (high - 1e-3).rounded(.up)
+    let size = end - origin
+    guard size.x >= 1, size.y >= 1, size.x <= Float(Self.maximumSide),
+      size.y <= Float(Self.maximumSide)
+    else { return nil }
+    let base = (origin - translation) / factor
+    let key = Key(
+      color: color, blur: item.shadow.0,
+      shadow: SIMD4(item.x - base.x, item.y - base.y, item.w, item.h),
+      hole: SIMD4(item.shadow.1, 0, 0, 0), radii: .zero, holeRadii: .zero, scale: factor,
+      inset: false, wave: true, width: Int(size.x), height: Int(size.y))
+    let canvasRect = SIMD4(origin.x, origin.y, size.x, size.y) / scale
+    if let texture = textures[key] {
+      order.removeAll { $0 == key }
+      order.append(key)
+      return Drawing(texture: texture, rect: canvasRect)
+    }
+    let width = key.width
+    let height = key.height
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+      guard let context = Self.context(buffer.baseAddress, width: width, height: height) else {
+        return false
+      }
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: 1, y: -1)
+      context.scaleBy(x: CGFloat(key.scale.x), y: CGFloat(key.scale.y))
+      let box = key.shadow
+      let step = CGFloat(key.blur)
+      let amplitude = CGFloat(key.hole.x)
+      let thickness = CGFloat(box.w)
+      // The clip's ends fall on the nearest target pixels.
+      let left = CGFloat((box.x * key.scale.x).rounded() / key.scale.x)
+      let right = CGFloat(((box.x + box.z) * key.scale.x).rounded() / key.scale.x)
+      context.clip(
+        to: CGRect(
+          x: left, y: CGFloat(box.y) - amplitude, width: right - left,
+          height: thickness + 2 * amplitude))
+      var y = CGFloat(box.y)
+      if Int(thickness) % 2 == 1 { y += 0.5 }
+      var x = CGFloat(box.x) - 2 * step
+      let last = CGFloat(box.x + box.z) + 2 * step
+      context.move(to: CGPoint(x: x, y: y))
+      while x + 2 * step <= last {
+        context.addCurve(
+          to: CGPoint(x: x + 2 * step, y: y), control1: CGPoint(x: x + step, y: y + amplitude),
+          control2: CGPoint(x: x + step, y: y - amplitude))
+        x += 2 * step
+      }
+      context.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+      context.setLineWidth(thickness)
+      context.strokePath()
+      return true
+    }
+    guard drawn else { return nil }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+    pixels.withUnsafeBytes {
+      texture.replace(
+        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+        withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+    }
+    textures[key] = texture
+    order.append(key)
+    while order.count > Self.capacity { textures[order.removeFirst()] = nil }
+    return Drawing(texture: texture, rect: canvasRect)
   }
 
   /// A box under a blur filter as WebKit's filter blurs it (H145): the box's coverage on each

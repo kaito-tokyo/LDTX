@@ -534,7 +534,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     case UInt8(LDTXWebWidgetItemKindBox.rawValue), UInt8(LDTXWebWidgetItemKindImage.rawValue),
       UInt8(LDTXWebWidgetItemKindGradient.rawValue):
       return Self.boxExtent(of: item, scale: scale)
-    case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue):
+    case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue),
+      UInt8(LDTXWebWidgetItemKindWave.rawValue):
       return Self.shadowExtent(of: item, scale: scale)
     case UInt8(LDTXWebWidgetItemKindText.rawValue):
       guard let line = text.line(for: item, in: list, targetScale: scale) else { return .empty }
@@ -590,6 +591,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     let colors = items.map { item -> ItemColors in
       if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue)
         || (item.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) && item.inner == 1)
+        || item.kind == UInt8(LDTXWebWidgetItemKindWave.rawValue)
       {
         let fill = color(list.string(item.fill))
         return ItemColors(
@@ -757,8 +759,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(cornerMasks.texture, index: 1)
         encoder.drawPrimitives(
           type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1, baseInstance: index)
-      case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue):
-        // A blurred shadow drawn by Core Graphics as WebKit draws it, on whole target pixels
+      case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue),
+        UInt8(LDTXWebWidgetItemKindWave.rawValue):
+        // A wavy underline's mask too (H155). A blurred shadow drawn by Core Graphics as WebKit draws it, on whole target pixels
         // without the item's transform (H114), and a box under a blur filter (H145).
         flushBoxes(upTo: index)
         if included == nil { extents[index] = Self.shadowExtent(of: item, scale: scale) }
@@ -770,7 +773,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
         encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
         encoder.setRenderPipelineState(
-          item.inner == 1 ? maskPipeline[layered] : texturePipeline[layered])
+          item.inner == 1 || item.kind == UInt8(LDTXWebWidgetItemKindWave.rawValue)
+            ? maskPipeline[layered] : texturePipeline[layered])
         encoder.setFragmentTexture(drawing.texture, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):

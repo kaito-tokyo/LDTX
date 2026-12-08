@@ -381,6 +381,31 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(items.map(\.radial) == [0, 0, 1])
   }
 
+  @Test func decodesWaves() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    // A wavy underline's color, step and control points' distance (H155).
+    w.u8(UInt8(LDTXWebWidgetItemKindWave.rawValue))
+    w.itemGeometry(x: 0, y: 20, w: 100, h: 1.5)
+    w.u32(0)
+    w.f32(4.5)
+    w.f32(1.875)
+    let items = try decode(w, ["rgb(200, 0, 0)"]).list.items
+    #expect(items.map(\.kind) == [UInt8(LDTXWebWidgetItemKindWave.rawValue)])
+    #expect(items[0].fill == 0 && items[0].shadow.0 == 4.5 && items[0].shadow.1 == 1.875)
+
+    for (step, amplitude): (Float, Float) in [(0, 1), (4, -1), (.nan, 1), (4, 1001)] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.u8(UInt8(LDTXWebWidgetItemKindWave.rawValue))
+      bad.itemGeometry(x: 0, y: 20, w: 100, h: 1.5)
+      bad.u32(0)
+      bad.f32(step)
+      bad.f32(amplitude)
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["x"]) }
+    }
+  }
+
   @Test func decodesInsetShadows() throws {
     var w = WireWriter()
     w.header(items: 2, glyphs: 0, frames: 0)

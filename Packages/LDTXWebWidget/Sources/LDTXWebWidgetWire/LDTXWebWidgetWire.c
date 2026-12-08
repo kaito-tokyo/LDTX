@@ -287,6 +287,15 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       if (!(it->shadow[0] >= 0))
         return -1;
       break;
+    case LDTXWebWidgetItemKindWave:
+      it->fill = string(&r, stringCount);
+      if (it->fill == LDTX_WEB_WIDGET_NO_STRING)
+        return -1;
+      it->shadow[0] = f32(&r);
+      it->shadow[1] = f32(&r);
+      if (!(it->shadow[0] > 0 && it->shadow[0] <= 1000 && it->shadow[1] >= 0 && it->shadow[1] <= 1000))
+        return -1;
+      break;
     case LDTXWebWidgetItemKindBlur:
       it->fill = string(&r, stringCount);
       if (it->fill == LDTX_WEB_WIDGET_NO_STRING)

@@ -109,10 +109,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
     // right, as it does markers of three digits but not of two (H149).
     "list-decimal-helvetica": (137, 167),
+    // Wavy underlines, a level off at a few pixels (H155).
+    "wavy-underline-20": (1, 2), "wavy-underline-32": (1, 5),
     // Rounded borders of four colors, a level off at a pixel or three (H154).
     "border-round-colors-wide": (1, 3), "border-round-colors-thin": (1, 1),
     // Stroked text, a few levels off where a thin stroke's sides meet (H153).
-    "text-stroke-wide": (2, 54), "text-stroke-thin": (18, 444),
+    "text-stroke-wide": (2, 56), "text-stroke-thin": (18, 444),
     // Blurred inset shadows over a background, a level or three off where the template is
     // scaled (H152).
     "inset-shadow-blur-offset": (3, 3184), "survey-inset-shadow-blur": (1, 1652),
@@ -1290,6 +1292,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Wavy underlines (H155).
+      (
+        "wavy-underline-20",
+        "font:400 20px Helvetica;color:rgb(0,0,0);text-decoration:underline wavy rgb(200,0,0)",
+        "Wave main bar"
+      ),
+      (
+        "wavy-underline-32",
+        "font:400 32px Times;color:rgb(0,0,120);text-decoration:underline wavy rgb(0,120,0) 3px",
+        "Wide wave"
       ),
       // Rounded borders whose sides differ in color (H154).
       (

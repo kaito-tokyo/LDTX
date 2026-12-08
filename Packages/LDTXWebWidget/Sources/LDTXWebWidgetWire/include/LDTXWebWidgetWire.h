@@ -54,6 +54,10 @@
 //     blur   u32 fill, f32 deviation: the item's box filled with `fill` under a blur filter of
 //            `deviation` CSS pixels, as WebKit blurs it: a Gaussian of that deviation in target
 //            pixels, cut at twice it
+//     wave   u32 fill, f32 step, f32 amplitude: a wavy underline as WebKit strokes it, the
+//            item's box its line, `h` thick, stroked in `fill` along Bézier waves `step` CSS
+//            pixels long whose control points lie `amplitude` CSS pixels above and below it,
+//            clipped to the box grown by `amplitude` above and below
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -92,6 +96,7 @@ typedef enum {
   LDTXWebWidgetItemKindGradient = 4,
   LDTXWebWidgetItemKindShadow = 5,
   LDTXWebWidgetItemKindBlur = 6,
+  LDTXWebWidgetItemKindWave = 7,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
@@ -123,6 +128,7 @@ typedef struct {
   /// Text: a text shadow's blur in `shadow[0]`, zero for the text itself, and a stroked line's
   /// stroke width in `shadow[1]`, zero for a filled one.
   /// Blur: the filter's deviation in `shadow[0]`.
+  /// Wave: its step in `shadow[0]` and its control points' distance in `shadow[1]`.
   float shadow[4];
   /// Box: background color. Text: text color. Shadow: its color. Blur: the box's color.
   uint32_t fill;

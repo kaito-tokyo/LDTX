@@ -411,7 +411,10 @@ const decorationLines = (el, ascent) => {
     const kinds = cs.textDecorationLine.split(' ').filter(k => k !== 'none');
     if (kinds.length) {
       const size = px(cs.fontSize), thickness = cs.textDecorationThickness, offset = cs.textUnderlineOffset;
-      if (!/^(solid|double|dotted|dashed)$/.test(cs.textDecorationStyle) || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))) return [];
+      // A wavy line is drawn only as an underline (H155).
+      const wavy = cs.textDecorationStyle === 'wavy';
+      if (!/^(solid|double|dotted|dashed|wavy)$/.test(cs.textDecorationStyle) || !kinds.every(k => /^(underline|overline|line-through)$/.test(k))
+        || (wavy && kinds.some(k => k !== 'underline'))) return [];
       if (thickness !== 'auto' && !/px$/.test(thickness)) return [];
       const auto = size / 16, width = thickness === 'auto' ? auto : px(thickness);
       for (const line of kinds) {
@@ -421,13 +424,15 @@ const decorationLines = (el, ascent) => {
           top = ascent + (offset === 'auto' ? Math.max(1, Math.ceil(size / 32)) : px(offset));
         } else if (line === 'overline') top = auto - width;
         else top = 2 / 3 * ascent + auto / 2 - width / 2;
-        found.push({ line, color: cs.textDecorationColor, top, thickness: width, style: cs.textDecorationStyle });
+        found.push({ line, color: cs.textDecorationColor, top, thickness: width, style: cs.textDecorationStyle, size });
       }
     }
     if (cs.display !== 'inline') break;
   }
   return found;
 };
+
+const WAVE_OFFSET = 1;
 
 // Characters whose glyphs may reach below the baseline, where skipped ink would split an
 // underline (H98), or above the ascent, where it would split an overline (H100): lines holding
@@ -2108,6 +2113,13 @@ const extract = () => {
             return box;
           };
           if (d.style === 'double') return [item(top), item(top + 2 * height)];
+          if (d.style === 'wavy') {
+            // A wavy underline as WebKit strokes it: Bézier waves of a step of a 4.5th of the font
+            // size, their control points 1.5 / 16 of it above and below the line (H155).
+            if (moved || scaled) return [];
+            return [{ ...base, kind: 7, x: left, y: top + WAVE_OFFSET, w: line.w, h: height, fill: d.color,
+              wave: [d.size / 4.5, d.size * 1.5 / 16] }];
+          }
           if (d.style === 'solid') return [item(top)];
           const dash = d.style === 'dotted' ? height : 2 * height, parts = [];
           for (let x = left; x < end; x += 2 * dash) parts.push(item(top, x, Math.min(dash, end - x)));
@@ -2385,6 +2397,7 @@ const encode = list => {
     else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); }
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
+    else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)

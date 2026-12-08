@@ -2036,6 +2036,38 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(pixel(85, 10) != [255, 0, 0] && pixel(85, 10) != [0, 0, 255])
   }
 
+  @Test("LUB-1072: Web Widget strokes a wavy underline within its clip")
+  func wavesAreStrokedWithinTheirClip() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    var wave = LDTXWebWidgetItem()
+    wave.kind = UInt8(LDTXWebWidgetItemKindWave.rawValue)
+    wave.m = Self.identity
+    (wave.x, wave.y, wave.w, wave.h) = (8, 20, 32, 2)
+    wave.opacity = 1
+    wave.fill = Self.red
+    wave.border = LDTX_WEB_WIDGET_NO_STRING
+    wave.source = LDTX_WEB_WIDGET_NO_STRING
+    wave.fontFamily = LDTX_WEB_WIDGET_NO_STRING
+    wave.shadow = (4, 2, 0, 0)
+    let list = WebWidgetDisplayList(items: [wave], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func alpha(_ x: Int, _ y: Int) -> Int { Int(canvas[(y * 96 + x) * 4 + 3]) }
+    // Red ink swings above and below the line, within the box grown by the control points'
+    // distance, and nothing is drawn past its ends (H155).
+    var rows = Set<Int>()
+    for y in 0..<80 {
+      for x in 0..<96 where alpha(x, y) > 0 {
+        #expect((16..<80).contains(x), "(\(x), \(y))")
+        #expect((36..<48).contains(y), "(\(x), \(y))")
+        #expect(Int(canvas[(y * 96 + x) * 4 + 1]) == 0)
+        rows.insert(y)
+      }
+    }
+    #expect(rows.count >= 6)
+  }
+
   @Test("LUB-1072: Web Widget paints a rounded border's sides in their colors")
   func roundedSidesTakeTheirColors() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
