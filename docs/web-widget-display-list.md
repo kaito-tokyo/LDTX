@@ -8165,6 +8165,56 @@ unchanged.
 **Concern for the next iteration.** The blurred shadows' resampling residual and thin stroked
 text remain.
 
+### H166: the fill under a stroke, as one fill and stroke call
+
+**Hypothesis.** H153 left thin stroked text 18 levels off over 444 pixels, where the stroke's
+sides meet inside narrow stems. WebKit draws stroked text with one call to Core Graphics in its
+fill and stroke mode, not a fill and then a stroke. An offline probe of blue Helvetica at 18
+pixels under a black half-pixel stroke drew the glyphs filled, stroked and filled and stroked:
+at one pixel the fill covered 209, the stroke 132 and the single call 248 of 255. Separate draws
+give a pixel of (22, 22, 85), as ours is, and the single call (6, 6, 79), as WebKit's is. If
+Core Graphics covers a pixel by the stroke and gives the fill only what fill and stroke together
+cover beyond it, the fill under a stroke s, of the union u, is (u - s) / (1 - s), and that
+reproduces WebKit's pixels within a level.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| step | survey-text-stroke | text-stroke-wide | text-stroke-thin |
+|---|---|---|---|
+| a fill, then a stroke, as H153 | 2, 38 | 2, 56 | 18, 444 |
+| the fill under the stroke, rounded to nearest | 1, 141 | 2, 54 | 1, 528 |
+| the fill under the stroke, rounded up | 1, 119 | 2, 54 | 1, 244 |
+
+Every other row was unchanged. Rounded to nearest, every remaining pixel was a level lighter
+than WebKit's; rounded up, most of them match. What remains is one channel a level off, mostly
+lighter, on stems and edges: the fill and the stroke are composited in two 8-bit steps, where
+WebKit's single call composites them in one.
+
+**Formal check.**
+
+- **Capture.** A stroked line's unsmoothed fill carries the stroke's width too.
+- **Wire.** Version 15 keeps its number. The fill sets the stroked bit and the unsmoothed bit,
+  which the decoder already accepted together.
+- **Renderer.** An unsmoothed line with a stroke width rasterizes each glyph in Core Graphics'
+  stroke mode and in its fill and stroke mode, and keeps (u - s) / (1 - s) of each pixel,
+  rounded up, and nothing where the stroke covers it whole. A stroked line without the unsmoothed
+  mark is stroked as before.
+- **Not covered.** Stroke colors with alpha, where the single call blends fill and stroke rather
+  than painting one over the other.
+
+**Change.**
+
+- The capture sends the stroke's width on the fill, and its test expects it.
+- The rasterizer draws the fill under a stroke as Core Graphics' single call does.
+- text-stroke-thin's baseline falls to 1, 244 and survey-text-stroke's to 1, 119.
+
+**Result.** Confirmed: the largest difference of thin and surveyed stroked text falls from 18
+and 2 levels to 1. The survey's count rises, its two-level pixels traded for more one-level
+ones.
+
+**Concern for the next iteration.** The blurred shadows' resampling residual, and the one-level
+compositing residual of stroked text, remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
