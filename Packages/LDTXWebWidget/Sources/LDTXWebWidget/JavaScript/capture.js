@@ -1467,7 +1467,15 @@ const layoutUnit = v => Math.floor(v * 64) / 64;
 // of their height, rounded to a whole pixel at the size, which the canvas reports unrounded at a
 // large size and rounds with the ascent at the size itself. So the font is measured at a large
 // size, and whether it is raised is told by which ascent rounds to the canvas's at some sizes.
+// Each font's result is kept for the rest of one capture, as measuring it takes 33 canvas
+// measurements and every inline element asks (H227).
+let fontAscents = new Map();
 const fontAscent = cs => {
+  const key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  if (!fontAscents.has(key)) fontAscents.set(key, measureFontAscent(cs));
+  return fontAscents.get(key);
+};
+const measureFontAscent = cs => {
   generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
   const measure = size => {
     generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${size}px ${cs.fontFamily}`;
@@ -2266,6 +2274,7 @@ const fadingElements = () => {
 // The walk does not enter an element with display: none, so nothing in it is styled or measured,
 // but iframes in it are listed as hidden frames, in document order, so their pages keep time.
 const extract = () => {
+  fontAscents = new Map();
   const before = new Map();
   const fading = fadingElements();
   const root = document.documentElement;
