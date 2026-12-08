@@ -6837,6 +6837,47 @@ so they need the glyph's device position as WebKit computes it, not a different 
 **Concern for the next iteration.** xf-emoji-rotate (38) remains the largest difference,
 followed by xf-text-scale (12) and xf-decorations-scale (11).
 
+### H138: a survey of common CSS still not compared
+
+**Hypothesis.** The remaining differences of the compared rows are small, and H137, H136 and
+H134 found no cause for them in the renderer. As in H77, common CSS that no row draws may hide
+larger gaps: generated content, list markers, borders with a color per side, blurred text
+shadows, filters and clip paths.
+
+**Measurement.** Seven rows were added at the end of the list. As largest difference and pixels
+that differ:
+
+| row | CSS | result |
+|---|---|---|
+| survey-before-text | `::before { content: 'Hi ' }` in red | 255, 411 |
+| survey-before-box | `::before` as a 10 × 10 blue inline block | 255, 400 |
+| survey-list-marker | a `ul` item's disc | 255, 120 |
+| survey-border-colors | `border: 4px solid` with four side colors | 255, 1480 |
+| survey-text-shadow-blur | `text-shadow: 2px 2px 3px` | 137, 5107 |
+| survey-filter-blur | `filter: blur(2px)` on a box | 177, 3808 |
+| survey-clip-path | `clip-path: circle(14px)` | 255, 2452 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Generated content.** Neither the `::before` text nor its box is drawn: the capture walks
+  DOM nodes, and generated content and markers have none.
+- **Side colors.** The whole border is drawn in the top side's color, as H77 found; WebKit
+  meets the sides on diagonals.
+- **Text shadow.** A blurred text shadow is not drawn at all, while a hard one is
+  (css-text-shadow).
+- **Filter and clip path.** The box is drawn unfiltered and unclipped.
+
+**Change.** The yardstick gains the seven rows at the baselines above. No other code changed.
+
+**Result.** Confirmed: each feature is missing from the display list, and each is a larger
+difference than any compared row.
+
+**Concern for the next iteration.** Of the seven, the blurred text shadow can reuse the blurred
+box shadows' machinery (H114), and the side colors need only the capture and diagonal joins.
+Generated content needs a way to measure text without a DOM node.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
