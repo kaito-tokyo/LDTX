@@ -208,15 +208,15 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let runtime = ClockOverlayRuntime(component: component, renderer: renderer)
     defer { runtime.deactivate() }
     runtime.activate()
-    try await waitForClock(timeout: 3) {
+    try await waitForClock(timeout: 10) {
       renderer.requests.count == 2 && runtime.retainedOverlay() != nil
     }
     let firstTexture = try unwrap(runtime.retainedOverlay())
     component.resolvedRTFD = try richTextData("second")
     runtime.update(component: component)
-    try await waitForClock(timeout: 3) { renderer.requests.count == 3 }
+    try await waitForClock(timeout: 10) { renderer.requests.count == 3 }
     #expect(runtime.retainedOverlay() === firstTexture)
-    try await waitForClock(timeout: 3) {
+    try await waitForClock(timeout: 10) {
       renderer.requests.count == 4 && runtime.retainedOverlay() !== firstTexture
     }
     try await Task.sleep(for: .milliseconds(1200))

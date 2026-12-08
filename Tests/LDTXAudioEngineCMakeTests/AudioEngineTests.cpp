@@ -403,6 +403,31 @@ TEST_CASE("LUB-1007: Start audio delivery at the accepted video boundary") {
   CHECK(LDTXAudioGetStatistics(e, input).generation == before + 1);
   LDTXAudioDestroy(e);
 }
+TEST_CASE("Keep a removed bus rendering until its subscriber switches away") {
+  // A shared bus can be removed before its subscriber's switch arrives when
+  // a gain edit replaces it. Every block must still reach the subscriber.
+  auto e = LDTXAudioCreate(false);
+  auto bus = LDTXAudioCreateBus(e);
+  Samples output;
+  auto subscription = LDTXAudioSubscribe(e, bus, false, Samples::receive, &output);
+  constexpr uint64_t start = 3000000000;
+  constexpr uint64_t block = 1000000000ull * 1024 / 48000 + 1;
+  LDTXAudioAdvance(e, start);
+  LDTXAudioAdvance(e, start + 200000000);
+  CHECK(output.pts.size() == 1);
+  auto next = LDTXAudioCreateBus(e);
+  LDTXAudioAdvance(e, start + 200000000 + block);
+  LDTXAudioRemoveBus(e, bus);
+  LDTXAudioAdvance(e, start + 200000000 + 2 * block);
+  LDTXAudioSwitchSubscriptionSource(e, subscription, next);
+  LDTXAudioAdvance(e, start + 200000000 + 3 * block);
+  LDTXAudioAdvance(e, start + 200000000 + 4 * block);
+  CHECK(output.pts.size() == 5);
+  for (size_t i = 1; i < output.pts.size(); ++i)
+    CHECK(CMTimeCompare(CMTimeSubtract(output.pts[i], output.pts[i - 1]), CMTimeMake(1024, 48000)) == 0);
+  LDTXAudioUnsubscribe(e, subscription);
+  LDTXAudioDestroy(e);
+}
 TEST_CASE("LUB-1007: Keep retained raw audio samples valid after input callbacks return") {
   auto e = LDTXAudioCreate(false);
   auto input = LDTXAudioAddInput(e, "retained", 3, 48000, 1);
