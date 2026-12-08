@@ -550,17 +550,41 @@ const hardGradient = (cs, x, y, w, h) => {
   return rects;
 };
 
+// The stops of a repeating linear gradient as WebKit's StyleGradient spreads them over the line:
+// copies before the first stop back past 0 and after the last on past 1, a copy of the last
+// stop where the first begins and of the first where the last ends. A period too short or too
+// many stops sends nothing.
+const repeatStops = stops => {
+  const n = stops.length, f = Math.fround, at = stops.map(([, t]) => f(t));
+  if (n < 2 || !(f(at[n - 1] - at[0]) >= 1 / (2 << 15))) return null;
+  const before = [], after = [];
+  for (let t = at[0], k = n - 1; at[0] > 0 && before.length <= 1024; k = (k + n - 1) % n) {
+    before.push([stops[k][0], t]);
+    if (t < 0) break;
+    if (k) t = f(t - f(at[k] - at[k - 1]));
+  }
+  for (let t = at[n - 1], k = 0; at[n - 1] < 1 && after.length <= 1024; k = (k + 1) % n) {
+    after.push([stops[k][0], t]);
+    if (t > 1) break;
+    if (k < n - 1) t = f(t + f(at[k + 1] - at[k]));
+  }
+  if (before.length + after.length > 1024) return null;
+  return [...before.reverse(), ...stops.map(([c], i) => [c, at[i]]), ...after];
+};
+
 // An element's background image as a gradient item's fields, when it is one linear gradient at an
 // angle or toward a side, under the conditions hardGradient sets, with stops of opaque or
 // translucent colors at positions, or none: {x, y, w, h} its padding box, `line` the gradient
 // line's start and end in the same pixels, and `stops` "color location" pairs along it, joined by
 // ";", the locations from 0 to 1 (H113). A radial gradient of an ellipse or circle sends `line`
 // as its center and its horizontal and vertical radii, with `radial` set, and its stops along the
-// horizontal radius, as WebKit sizes and fills it (H124). Null otherwise.
+// horizontal radius, as WebKit sizes and fills it (H124). A repeating linear gradient sends its
+// stops repeated past both ends of the line (H127). Null otherwise.
 const smoothGradient = (cs, x, y, w, h) => {
   const image = cs.backgroundImage;
   const radial = image.startsWith('radial-gradient('), conic = image.startsWith('conic-gradient(');
-  if (!(radial || conic || image.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
+  const repeating = image.startsWith('repeating-linear-gradient(');
+  if (!(radial || conic || repeating || image.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
   if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
     || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
@@ -592,7 +616,11 @@ const smoothGradient = (cs, x, y, w, h) => {
   // last at the line's end, and no stop comes before the one ahead of it.
   const stops = gradientStops(args, length);
   if (!stops) return null;
-  return { x: px0, y: py0, w: pw, h: ph, line, stops: stops.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
+  // WebKit's StyleGradient repeats a repeating gradient's stops, in floats, out past both ends
+  // of the line, and the line is then lengthened to them like any other (H127).
+  const spread = repeating ? repeatStops(stops) : stops;
+  if (!spread) return null;
+  return { x: px0, y: py0, w: pw, h: ph, line, stops: spread.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
 };
 
 // A gradient's stops as [color, location] along a line of `length` pixels, unplaced ones spread

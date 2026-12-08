@@ -72,8 +72,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A radial gradient inside a border, which WebKit paints through a pattern of the padding box,
     // dithered otherwise (H124).
     "gradient-radial-border": (3, 5863),
-    // Conic gradients, a pixel of whose seam differs by a level (H125).
-    "gradient-conic-from": (1, 1), "gradient-conic-scale": (1, 1),
+    // A conic gradient, a pixel of whose seam differs by a level (H125).
+    "gradient-conic-from": (1, 1),
+    // A repeating gradient of translucent stops, a value of which differs by a level (H127).
+    "gradient-repeating-translucent": (1, 1),
     // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
     // drawing of it does at the joins of its pixels (H114).
     "css-shadow": (2, 771), "shadow-small": (1, 80), "shadow-spread": (3, 1601),
@@ -998,6 +1000,24 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:70px;height:34px;transform:scale(1.2,0.8);"
           + "background:conic-gradient(at 20px 10px,rgb(220,20,60),rgb(0,0,255))'></div>"
+      ),
+      // Repeating linear gradients, each period drawn on its own as WebKit draws it (H127).
+      (
+        "gradient-repeating",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-linear-gradient(45deg,rgb(255,220,0),rgb(0,0,255) 10px)'></div>"
+      ),
+      (
+        "gradient-repeating-axis",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-linear-gradient(90deg,"
+          + "rgb(220,20,60) 10%,rgb(255,255,255) 20%,rgb(0,160,0) 30%)'></div>"
+      ),
+      (
+        "gradient-repeating-translucent",
+        "width:80px;height:40px;margin-top:8px;background:rgb(255,255,255)",
+        "<div style='width:70px;height:34px;background:repeating-linear-gradient(-30deg,"
+          + "rgba(0,0,255,0.6),rgba(255,0,0,0.2) 7px)'></div>"
       ),
       // Rounded overflow clips (H110).
       (

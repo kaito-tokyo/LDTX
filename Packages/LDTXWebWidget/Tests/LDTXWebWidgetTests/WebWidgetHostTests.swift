@@ -1030,6 +1030,39 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
         == "rgb(255, 0, 0) 0;rgb(0, 255, 0) 0.25;rgb(0, 0, 255) 0.75")
   }
 
+  @Test func repeatingGradientsAreSentWithTheirStopsRepeated() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:20px;background:repeating-linear-gradient(rgb(255,0,0) 25%,rgb(0,0,255) 50%)"></div>
+      <div style="width:60px;height:20px;background:repeating-linear-gradient(90deg,rgb(255,0,0),rgb(0,0,255) 10px)"></div>
+      <div style="width:60px;height:20px;background:repeating-linear-gradient(rgb(255,0,0) 5px,rgb(0,0,255) 5px)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // A period of no length, a solid color in WebKit, isn't sent.
+    try #require(gradients.count == 2)
+    let line = { (g: LDTXWebWidgetItem) in [g.gradient.0, g.gradient.1, g.gradient.2, g.gradient.3]
+    }
+    // The stops repeat back past 0 and on past 1, a copy of the last stop where the first begins
+    // and of the first where the last ends, as WebKit's StyleGradient repeats them.
+    #expect(zip(line(gradients[0]), [30, 0, 30, 20]).allSatisfy { abs($0 - $1) < 1e-6 })
+    let (red, blue) = ("rgb(255, 0, 0)", "rgb(0, 0, 255)")
+    let repeated = [
+      "\(red) -0.25", "\(blue) 0", "\(red) 0", "\(blue) 0.25", "\(red) 0.25", "\(blue) 0.5",
+      "\(red) 0.5", "\(blue) 0.75", "\(red) 0.75", "\(blue) 1", "\(red) 1", "\(blue) 1.25",
+    ]
+    #expect(list.string(gradients[0].source) == repeated.joined(separator: ";"))
+    #expect(line(gradients[1]) == [0, 30, 60, 30])
+    let stops = try #require(list.string(gradients[1].source)).split(separator: ";")
+    #expect(stops.count == 14)
+    #expect(stops.first == "\(red) 0")
+    #expect(stops.last?.hasPrefix(blue) == true)
+  }
+
   @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
