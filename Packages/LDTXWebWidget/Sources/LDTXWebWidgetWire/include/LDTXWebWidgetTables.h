@@ -19,8 +19,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "LDTXWebWidgetWire.h"
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -199,7 +197,13 @@ typedef struct {
   float x, y;
 } LDTXWebWidgetPoint;
 
-// Glyphs are LDTXWebWidgetGlyph records from LDTXWebWidgetWire.h: f32 x, u8 length, u8 0[3].
+/// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units
+/// of its line's text it covers.
+typedef struct {
+  float x;
+  uint8_t length;
+  uint8_t reserved[3];
+} LDTXWebWidgetGlyph;
 
 // Content. Every record begins with its placement and its box.
 

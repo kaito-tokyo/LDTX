@@ -93,7 +93,7 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     let box = try XCTUnwrap(
       list.items.first {
         $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
-          && list.string($0.fill) == "rgb(255, 0, 0)"
+          && $0.fill == 0xFF00_00FF
       })
     XCTAssertEqual(box.x, 40, accuracy: 1e-3)
     XCTAssertEqual(box.y, 60, accuracy: 1e-3)

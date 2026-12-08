@@ -87,18 +87,21 @@ in [Web Widget Display List](web-widget-display-list.md).
 
 ## Wire format
 
-A frame's capture is sent whole, or as a delta when it was a partial frame: the new maps and
-opacity of the items and iframes that changed. `WebWidgetHost` keeps each frame's own list by
-its path of iframe indices and embeds child lists again after a delta. Each capture is named by
-a generation unique to the frame's document; the host passes the generation it holds, and a
-frame sends a delta only against the list it sent last, so a capture the host discarded after a
-timeout is followed by a whole one. `LDTXWebWidgetWire.h` defines the binary layouts and the
-flat C structures they decode into; a delta is validated whole before it is applied. `callAsyncJavaScript`
-cannot return binary data, so the bytes travel as a string of UTF-16 code units, which measured
-fastest. Strings (colors, font families, image URLs and text lines) travel in a separate table.
+A frame's capture is version 16 of the wire format ([Web Widget Wire Format](web-widget-wire-format.md)):
+typed tables of records and an Order that draws them. It is sent whole, or as a delta when it was
+a partial frame, which patches the transforms and placements of the elements that moved or faded.
+Elements that are animated keep a placement of their own for this. `WebWidgetHost` keeps each
+frame's tables by its path of iframe indices and resolves them into draw items again after a
+delta, with each child frame's items where its iframe is. Each capture is named by a generation
+unique to the frame's document; the host passes the generation it holds, and a frame sends a
+delta only against the list it sent last, so a capture the host discarded after a timeout is
+followed by a whole one. `callAsyncJavaScript` cannot return binary data, so the bytes travel as a
+string of UTF-16 code units, which measured fastest. Text lines, font families and image URLs
+travel in a separate table of strings; colors are 32-bit RGBA, parsed once per distinct computed
+color in the capture.
 
-The C decoder validates sizes, string indices and finite numbers. Swift additionally checks that
-glyph lengths fit their line text. Decoded items and glyphs have no pointers, so the arrays can
+The C decoder validates the whole message before applying any of it. Swift additionally checks
+that glyph lengths fit their line text. Draw items and glyphs have no pointers, so the arrays can
 be copied into GPU buffers as they are.
 
 ## Limits

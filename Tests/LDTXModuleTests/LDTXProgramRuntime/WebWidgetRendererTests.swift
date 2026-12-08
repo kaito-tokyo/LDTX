@@ -69,13 +69,21 @@ struct WebWidgetRendererIntegrationTestSuite {
     "\"No Such Family\", Helvetica, sans-serif", "Chalkduster", "rgb(20, 40, 120)",
     "rgb(255, 220, 0)", "rgba(220, 20, 60, 0.6)", "rgba(255, 220, 0, 0.7)",
   ]
-  private static let red: UInt32 = 0
-  private static let blue: UInt32 = 1
-  private static let green: UInt32 = 2
-  private static let white: UInt32 = 3
+  /// A CSS `rgb()` or `rgba()` color as the wire sends it, red in the lowest byte.
+  private static func rgba(_ css: String) -> UInt32 {
+    let values = css.drop { $0 != "(" }.dropFirst().dropLast().split(separator: ",").map {
+      Float($0.trimmingCharacters(in: .whitespaces))!
+    }
+    let alpha = UInt32(((values.count > 3 ? values[3] : 1) * 255).rounded(.toNearestOrAwayFromZero))
+    return values.prefix(3).enumerated().reduce(alpha << 24) { $0 | UInt32($1.element) << (8 * $1.offset) }
+  }
+  private static let red = rgba(strings[0])
+  private static let blue = rgba(strings[1])
+  private static let green = rgba(strings[2])
+  private static let white = rgba(strings[3])
 
   private func render(
-    _ items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], canvasColor: String? = nil,
+    _ items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], canvasColor: UInt32 = 0,
     width: Int = 64, height: Int = 64, scale: Float = 1
   ) throws -> Image {
     let device = try #require(MTLCreateSystemDefaultDevice())
@@ -176,7 +184,7 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("LUB-1072: Web Widget canvas color fills the background and scale enlarges the output")
   func canvasColorAndScale() throws {
     let image = try render(
-      [Self.box(0, 0, 8, 8, fill: Self.red)], canvasColor: "rgb(0, 0, 255)", width: 16,
+      [Self.box(0, 0, 8, 8, fill: Self.red)], canvasColor: Self.rgba("rgb(0, 0, 255)"), width: 16,
       height: 16, scale: 2)
     #expect(image.width == 32)
     #expect(image.height == 32)
@@ -199,7 +207,6 @@ struct WebWidgetRendererIntegrationTestSuite {
     text.fill = Self.white
     text.source = 4
     text.fontFamily = 5
-    text.border = LDTX_WEB_WIDGET_NO_STRING
     text.glyphStart = 0
     text.glyphCount = 5
     text.hasClip = 1
@@ -237,7 +244,6 @@ struct WebWidgetRendererIntegrationTestSuite {
     line.fill = Self.white
     line.source = 4
     line.fontFamily = 5
-    line.border = LDTX_WEB_WIDGET_NO_STRING
     line.glyphStart = 0
     line.glyphCount = 5
     var lower = line
@@ -321,10 +327,9 @@ struct WebWidgetRendererIntegrationTestSuite {
         item.fontWeight = font.weight
         item.italic = font.italic
         item.typeset = 1
-        item.fill = font.fill
+        item.fill = Self.rgba(strings[Int(font.fill)])
         item.fontFamily = font.family
         item.source = font.source
-        item.border = LDTX_WEB_WIDGET_NO_STRING
         let units = strings[Int(font.source)].utf16.count
         item.glyphCount = UInt32(units)
         let glyphs = (0..<units).map { _ -> LDTXWebWidgetGlyph in
@@ -382,7 +387,7 @@ struct WebWidgetRendererIntegrationTestSuite {
         device: device, usesGlyphAtlas: false, keepsCanvas: true)
       for frame in 0..<4 {
         var glyphs: [LDTXWebWidgetGlyph] = []
-        var items = [Self.box(0, 0, 320, 240, fill: 11)]
+        var items = [Self.box(0, 0, 320, 240, fill: Self.rgba(strings[11]))]
         for (index, line) in lines.enumerated() {
           let units = strings[Int(line.5)].utf16.count
           var item = LDTXWebWidgetItem()
@@ -402,10 +407,9 @@ struct WebWidgetRendererIntegrationTestSuite {
           item.fontWeight = line.2
           item.italic = line.3
           item.typeset = 1
-          item.fill = line.4
+          item.fill = Self.rgba(strings[Int(line.4)])
           item.fontFamily = line.0
           item.source = line.5
-          item.border = LDTX_WEB_WIDGET_NO_STRING
           if index == 0 {
             item.hasClip = 1
             item.clip = (10, 0, 80, 240)
@@ -455,10 +459,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       item.fontSize = 16
       item.fontWeight = 400
       item.typeset = 1
-      item.fill = 0
+      item.fill = Self.rgba(strings[0])
       item.fontFamily = 1
       item.source = source
-      item.border = LDTX_WEB_WIDGET_NO_STRING
       return item
     }
     let list = WebWidgetDisplayList(items: [], strings: strings)
@@ -504,10 +507,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       text.opacity = 1
       text.fontSize = 18
       text.fontWeight = weight
-      text.fill = fill
+      text.fill = Self.rgba(Self.strings[Int(fill)])
       text.source = 4
       text.fontFamily = family
-      text.border = LDTX_WEB_WIDGET_NO_STRING
       text.glyphStart = 0
       text.glyphCount = 5
       let glyphs = (0..<5).map { index -> LDTXWebWidgetGlyph in
@@ -517,7 +519,7 @@ struct WebWidgetRendererIntegrationTestSuite {
         return glyph
       }
       let list = WebWidgetDisplayList(
-        items: [Self.box(0, 0, 64, 40, fill: 7), text], glyphs: glyphs, strings: Self.strings)
+        items: [Self.box(0, 0, 64, 40, fill: Self.rgba(Self.strings[7])), text], glyphs: glyphs, strings: Self.strings)
       _ = try #require(try renderer.render(list, width: 64, height: 40, scale: 2))
       let canvas = try readCanvas(try #require(renderer.canvas), device: device)
 
@@ -532,7 +534,7 @@ struct WebWidgetRendererIntegrationTestSuite {
           slice: slice)
         return bytes
       }
-      let color = renderer.color(Self.strings[Int(fill)])
+      let color = WebWidgetColor(rgba: text.fill)
       let source = [color.red, color.green, color.blue].map {
         Int(($0 / color.alpha * 255).rounded())
       }
@@ -654,10 +656,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       item.fontSize = size
       item.fontWeight = 400
       item.typeset = 1
-      item.fill = 0
+      item.fill = Self.rgba(strings[0])
       item.fontFamily = 1
       item.source = source
-      item.border = LDTX_WEB_WIDGET_NO_STRING
       return (item, strings[Int(source)].utf16.count)
     }
     // A clock that ticks, a box that moves, and lines that stay, some under the moving box.
@@ -665,7 +666,7 @@ struct WebWidgetRendererIntegrationTestSuite {
       var strings = ["rgb(0, 0, 0)", "system-ui", "rgb(250, 250, 250)", "rgba(40, 90, 200, 0.5)"]
       strings.append("12:00:0\(frame % 10)")
       for index in 0..<8 { strings.append("Chat line \(index): the quick brown fox") }
-      var items = [Self.box(0, 0, 320, 240, fill: 2)]
+      var items = [Self.box(0, 0, 320, 240, fill: Self.rgba(strings[2]))]
       var glyphs: [LDTXWebWidgetGlyph] = []
       func append(_ entry: (LDTXWebWidgetItem, Int)) {
         var item = entry.0
@@ -682,7 +683,7 @@ struct WebWidgetRendererIntegrationTestSuite {
       for index in 0..<(extraLine ? 8 : 7) {
         append(text(UInt32(5 + index), strings, x: 4, y: 40 + Float(index) * 22, size: 16))
       }
-      items.append(Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: 3, radius: 6))
+      items.append(Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: Self.rgba(strings[3]), radius: 6))
       return WebWidgetDisplayList(items: items, glyphs: glyphs, strings: strings)
     }
     // Each frame reuses an output that holds an older frame: the last one, or the one three
@@ -737,7 +738,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     opacity: Float = 1, m: (Float, Float, Float, Float, Float, Float) = identity
   ) -> LDTXWebWidgetItem {
     var item = box(
-      x, y, w, h, fill: LDTX_WEB_WIDGET_NO_STRING, radius: radius, opacity: opacity, m: m)
+      x, y, w, h, fill: 0, radius: radius, opacity: opacity, m: m)
     item.kind = UInt8(LDTXWebWidgetItemKindImage.rawValue)
     item.source = source
     return item

@@ -309,24 +309,29 @@ applies it. It checks:
   every other table and pool against `maximumItemCount`, and the Order against three times it.
 
 The caller, which holds the strings, checks them against `maximumStringTableByteCount` and glyph
-lengths against each line's text, as today.
+lengths against each line's text.
 
 ## Decoder
 
-`LDTXWebWidgetTables.h` declares the records and the decoder, beside version 4, which LDTX
-still uses. LDTX holds a list as one array per table, record 0 of each holding its default.
-`ldtx_web_widget_tables_measure` reads the headers and gives every table's length after a
-message, so that the host can grow its arrays; `ldtx_web_widget_tables_apply` validates the
-message as above and then copies its records in. Records are checked by a string per type that
-says how each of its 4-byte words is checked, so adding a type is a structure and a string.
-The capture's encoder and the renderer's use of the tables come with the restacked study.
+`LDTXWebWidgetTables.h` declares the records and the decoder. LDTX holds a list as one array
+per table, record 0 of each holding its default. `ldtx_web_widget_tables_measure` reads the
+headers and gives every table's length after a message, so that the host can grow its arrays;
+`ldtx_web_widget_tables_apply` validates the message as above and then copies its records in.
+Records are checked by a string per type that says how each of its 4-byte words is checked, so
+adding a type is a structure and a string.
+
+The renderer does not read the tables yet. `ldtx_web_widget_tables_flatten` resolves the records
+that a frame's Order draws into the draw items of `LDTXWebWidgetWire.h`, each with its transform,
+opacity and the bounding box of its clip, and the host puts each child frame's items where its
+Frame embed record is. It resolves the types that `capture.js` sends so far: fills, borders,
+images, text lines and frame embeds, with the top left corner's horizontal radius for every
+corner. The other types are validated and held, and not drawn.
 
 ## Transport
 
-The bytes travel as today: a string of UTF-16 code units that `callAsyncJavaScript` returns,
-padded with a zero byte to an even length, with the string array beside it. The host copies the
-code units into an aligned buffer, which it needs anyway, and reads every table in place;
-decoding is validation, instead of expanding each item into a 208-byte structure. Whether an
+The bytes travel as a string of UTF-16 code units that `callAsyncJavaScript` returns, two per
+4-byte word, with the string array beside it. The host copies the code units into a buffer and
+validates them in place, but it still resolves every drawn record into a draw item. Whether an
 `ArrayBuffer` or another channel is cheaper is to be measured, and not part of this version.
 
 ## Size

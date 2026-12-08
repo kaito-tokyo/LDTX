@@ -7,247 +7,178 @@ import Foundation
 import LDTXWebWidgetWire
 import Testing
 
-/// Builds wire payloads the way capture.js does.
-private struct WireWriter {
-  var bytes: [UInt8] = []
-
-  mutating func u8(_ v: UInt8) { bytes.append(v) }
-  mutating func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { bytes += $0 } }
-  mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { bytes += $0 } }
-  mutating func f32(_ v: Float) { u32(v.bitPattern) }
-  mutating func geometry(
-    m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, opacity: Float = 1
-  ) {
-    for v in m { f32(v) }
-    f32(x)
-    f32(y)
-    f32(w)
-    f32(h)
-    f32(opacity)
+/// `bytes` as capture.js sends them: two bytes per UTF-16 code unit.
+private func payload(_ bytes: [UInt8]) -> String {
+  let units = stride(from: 0, to: bytes.count, by: 2).map {
+    UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8
   }
-
-  mutating func header(
-    items: UInt32, glyphs: UInt32, frames: UInt32, canvasColor: UInt32 = LDTX_WEB_WIDGET_NO_STRING
-  ) {
-    u32(LDTX_WEB_WIDGET_WIRE_MAGIC)
-    u32(LDTX_WEB_WIDGET_WIRE_VERSION)
-    u32(items)
-    u32(glyphs)
-    u32(frames)
-    u32(canvasColor)
-  }
-
-  mutating func box(x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING) {
-    u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
-    geometry(x: x, y: y, w: 10, h: 20)
-    u32(fill)
-    f32(4)
-    f32(1)
-    u32(border)
-  }
-
-  mutating func text(
-    family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
-    letterSpacing: Float = 0, wordSpacing: Float = 0
-  ) {
-    u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
-    geometry(x: 1, y: 2, w: 30, h: 16)
-    u32(family)
-    f32(16)
-    u16(700)
-    u8(style)
-    f32(letterSpacing)
-    f32(wordSpacing)
-    u32(fill)
-    u32(line)
-    u32(UInt32(glyphs.count))
-    for (x, length) in glyphs {
-      f32(x)
-      u8(length)
-    }
-  }
+  return String(utf16CodeUnits: units, count: units.count)
 }
 
-/// A delta as capture.js writes it, for a list of `items` items and `frames` frames.
-private func delta(
-  items: UInt32, frames: UInt32, changedItems: [(UInt32, [Float], Float)],
-  changedFrames: [(UInt32, [Float], Float)] = [], version: UInt32 = LDTX_WEB_WIDGET_WIRE_VERSION
-) -> [UInt8] {
-  var w = WireWriter()
-  w.u32(LDTX_WEB_WIDGET_WIRE_DELTA_MAGIC)
-  w.u32(version)
-  w.u32(items)
-  w.u32(frames)
-  w.u32(UInt32(changedItems.count))
-  w.u32(UInt32(changedFrames.count))
-  for (index, m, opacity) in changedItems + changedFrames {
-    w.u32(index)
-    for v in m { w.f32(v) }
-    w.f32(opacity)
-  }
-  return w.bytes
+private func place(_ placement: UInt32, _ x: Float, _ y: Float, _ w: Float, _ h: Float)
+  -> LDTXWebWidgetPlace
+{
+  LDTXWebWidgetPlace(placement: placement, x: x, y: y, w: w, h: h)
 }
 
-/// A list of two boxes and one frame.
-private func twoBoxes() throws -> WebWidgetFrameCapture {
-  var w = WireWriter()
-  w.header(items: 2, glyphs: 0, frames: 1)
-  w.geometry(x: 0, y: 0, w: 100, h: 100)
-  w.u8(1)
-  w.box(x: 3, y: 4, fill: 0)
-  w.box(x: 5, y: 6, fill: 0)
-  return try decode(w, ["red"])
+private func run(_ tag: LDTXWebWidgetTag, _ first: UInt32, _ count: UInt32 = 1) -> [UInt8] {
+  bytes(
+    LDTXWebWidgetRun(
+      op: UInt8(LDTXWebWidgetOrderDraw.rawValue), tag: UInt8(tag.rawValue), composite: 0,
+      reserved: 0, first: first, count: count))
 }
 
-private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFrameCapture {
-  try WebWidgetFrameCapture(bytes: w.bytes[...], strings: strings)
+private let red: UInt32 = 0xFF00_00FF
+private let blue: UInt32 = 0x80FF_0000
+
+/// A list of every type LDTX draws, in an order that is not the tables' order: a text line in
+/// a translated placement, a fill, an iframe, a bordered box under a clipped placement and an
+/// image. Strings: 0 the family, 1 the line, 2 the image.
+private var everyType: Message {
+  var radii = LDTXWebWidgetRadii()
+  radii.r = (4, 4, 4, 4, 4, 4, 4, 4)
+  var font = LDTXWebWidgetFont()
+  font.family = 0
+  font.size = 16
+  font.weight = 700
+  font.style = UInt8(LDTXWebWidgetFontItalic)
+  var line = LDTXWebWidgetTextLine()
+  line.place = place(1, 2, 3, 40, 20)
+  line.font = 1
+  line.color = blue
+  line.text = 1
+  line.glyphFirst = 1
+  line.glyphCount = 2
+  line.letterSpacing = 1.5
+  line.mode = UInt8(LDTXWebWidgetTextTypeset)
+  var border = LDTXWebWidgetBorder()
+  border.place = place(2, 0, 0, 30, 30)
+  border.radii = 1
+  border.width = 2
+  border.color = red
+  border.background = blue
+  var image = LDTXWebWidgetImage()
+  image.place = place(0, 5, 5, 10, 10)
+  image.source = 2
+  image.radii = 1
+  var frame = LDTXWebWidgetFrameEmbed()
+  frame.place = place(0, 100, 0, 50, 50)
+  frame.frame = 1
+  frame.visible = 1
+  var clip = LDTXWebWidgetClip()
+  clip.x = 1
+  clip.y = 2
+  clip.w = 3
+  clip.h = 4
+  clip.transform = 1 << LDTX_WEB_WIDGET_TRANSFORM_TYPE_SHIFT | 1
+  return Message(
+    canvasColor: red, frameCount: 2,
+    sections: [
+      Section(tag: LDTXWebWidgetTagTranslate, records: [bytes(LDTXWebWidgetTranslate(tx: 10, ty: 20))]),
+      Section(tag: LDTXWebWidgetTagAffine, records: [bytes(LDTXWebWidgetAffine(a: 0, b: 1, c: -1, d: 0, e: 0, f: 0))]),
+      Section(tag: LDTXWebWidgetTagClip, records: [bytes(clip)]),
+      Section(tag: LDTXWebWidgetTagRadii, records: [bytes(radii)]),
+      Section(
+        tag: LDTXWebWidgetTagPlacement,
+        records: [
+          bytes(LDTXWebWidgetPlacement(transform: 1, clip: 0, opacity: 0.5)),
+          bytes(LDTXWebWidgetPlacement(transform: 0, clip: 1, opacity: 1)),
+        ]),
+      Section(tag: LDTXWebWidgetTagFont, records: [bytes(font)]),
+      Section(
+        tag: LDTXWebWidgetTagGlyphs,
+        records: [bytes(LDTXWebWidgetGlyph(x: 2, length: 1, reserved: (0, 0, 0))), bytes(LDTXWebWidgetGlyph(x: 9, length: 2, reserved: (0, 0, 0)))]),
+      Section(tag: LDTXWebWidgetTagFill, records: [bytes(LDTXWebWidgetFill(place: place(0, 1, 2, 3, 4), color: red, radii: 0))]),
+      Section(tag: LDTXWebWidgetTagBorder, records: [bytes(border)]),
+      Section(tag: LDTXWebWidgetTagImage, records: [bytes(image)]),
+      Section(tag: LDTXWebWidgetTagTextLine, records: [bytes(line)]),
+      Section(tag: LDTXWebWidgetTagFrameEmbed, records: [bytes(frame)]),
+      Section(
+        tag: LDTXWebWidgetTagOrder,
+        records: [
+          run(LDTXWebWidgetTagTextLine, 1), run(LDTXWebWidgetTagFill, 1),
+          run(LDTXWebWidgetTagFrameEmbed, 1), run(LDTXWebWidgetTagBorder, 1),
+          run(LDTXWebWidgetTagImage, 1),
+        ]),
+    ])
 }
+
+private let everyTypeStrings = ["Helvetica", "abc", "https://example.com/a.png"]
 
 @Suite struct WireTests {
-  @Test func decodesItemsGlyphsAndFrames() throws {
-    var w = WireWriter()
-    w.header(items: 2, glyphs: 2, frames: 1, canvasColor: 0)
-    w.geometry(m: [2, 0, 0, 2, 5, 6], x: 10, y: 20, w: 300, h: 200, opacity: 0.5)
-    w.u8(1)
-    w.box(x: 3, y: 4, fill: 0)
-    w.text(family: 1, fill: 0, line: 2, glyphs: [(1, 1), (9, 2)])
-    let strings = ["rgb(1, 2, 3)", "Helvetica", "a😀"]
-    let capture = try decode(w, strings)
-
-    #expect(capture.list.canvasColor == "rgb(1, 2, 3)")
-    #expect(capture.list.items.count == 2)
-    let box = capture.list.items[0]
-    #expect(box.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue))
-    #expect(box.x == 3 && box.y == 4 && box.radius == 4 && box.borderWidth == 1)
-    #expect(capture.list.string(box.fill) == "rgb(1, 2, 3)")
-    #expect(capture.list.string(box.border) == nil)
-    let text = capture.list.items[1]
-    #expect(text.fontWeight == 700 && text.glyphStart == 0 && text.glyphCount == 2)
-    #expect(capture.list.string(text.source) == "a😀")
-    #expect(capture.list.glyphs.map(\.x) == [1, 9])
-    #expect(capture.frames.count == 1)
-    #expect(capture.frames[0].visible == 1 && capture.frames[0].opacity == 0.5)
-  }
-
-  @Test func decodesPayloadPackedIntoUTF16() throws {
-    var w = WireWriter()
-    w.header(items: 1, glyphs: 0, frames: 0)
-    w.box(x: 7, y: 8, fill: 0)
-    // An odd byte count is padded with one zero byte, as capture.js does.
-    var padded = w.bytes
-    w.u8(0)
-    if padded.count % 2 == 1 { padded.append(0) }
-    let units = stride(from: 0, to: padded.count, by: 2).map {
-      UInt16(padded[$0]) | UInt16(padded[$0 + 1]) << 8
-    }
-    let payload = String(utf16CodeUnits: units, count: units.count)
-    let capture = try WebWidgetFrameCapture(
-      payload: payload, byteLength: w.bytes.count - 1, strings: ["red"])
-    #expect(capture.list.items.first?.x == 7)
-  }
-
-  @Test func rejectsMalformedPayloads() throws {
-    var valid = WireWriter()
-    valid.header(items: 1, glyphs: 0, frames: 0)
-    valid.box(x: 0, y: 0, fill: 0)
-    #expect(throws: Never.self) { try decode(valid, ["red"]) }
-
-    var magic = valid
-    magic.bytes[0] ^= 0xff
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(magic, ["red"]) }
-
-    var truncated = valid
-    truncated.bytes.removeLast()
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(truncated, ["red"]) }
-
-    var trailing = valid
-    trailing.u8(0)
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(trailing, ["red"]) }
-
-    // String index 0 with an empty table.
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(valid, []) }
-
-    var huge = WireWriter()
-    huge.header(items: .max, glyphs: 0, frames: 0)
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(huge, []) }
-
-    var nan = WireWriter()
-    nan.header(items: 1, glyphs: 0, frames: 0)
-    nan.u8(0)
-    nan.geometry(x: .nan, y: 0, w: 1, h: 1)
-    nan.u32(0)
-    nan.f32(0)
-    nan.f32(0)
-    nan.u32(0)
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(nan, ["red"]) }
-
-    var kind = WireWriter()
-    kind.header(items: 1, glyphs: 0, frames: 0)
-    kind.u8(9)
-    kind.geometry(x: 0, y: 0, w: 1, h: 1)
-    kind.u32(0)
-    kind.f32(0)
-    kind.f32(0)
-    kind.u32(0)
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(kind, ["red"]) }
-  }
-
-  @Test func appliesDeltasToMapsAndOpacity() throws {
-    var capture = try twoBoxes()
-    let bytes = delta(
-      items: 2, frames: 1, changedItems: [(1, [0, 1, -1, 0, 7, 8], 0.25)],
-      changedFrames: [(0, [2, 0, 0, 2, 0, 0], 0.5)])
-    #expect(WebWidgetFrameCapture.isDelta(bytes[...]))
-    try capture.apply(delta: bytes[...])
-    let (first, second) = (capture.list.items[0], capture.list.items[1])
-    #expect([first.m.0, first.m.3, first.m.4] == [1, 1, 0] && first.opacity == 1)
-    #expect([second.m.0, second.m.1, second.m.2, second.m.4, second.m.5] == [0, 1, -1, 7, 8])
-    #expect(second.opacity == 0.25 && second.x == 5 && second.y == 6)
-    #expect(capture.frames[0].m.0 == 2 && capture.frames[0].opacity == 0.5)
-  }
-
-  @Test func rejectsMalformedDeltasWithoutChangingTheList() throws {
-    let identity: [Float] = [1, 0, 0, 1, 0, 0]
-    let moved: [Float] = [1, 0, 0, 1, 9, 9]
-    var truncated = delta(items: 2, frames: 1, changedItems: [(0, moved, 1)])
-    truncated.removeLast()
-    var extra = delta(items: 2, frames: 1, changedItems: [(0, moved, 1)])
-    extra.append(0)
-    let cases: [[UInt8]] = [
-      // A later entry is out of range, so the valid first entry must not be applied either.
-      delta(items: 2, frames: 1, changedItems: [(0, moved, 1), (2, identity, 1)]),
-      delta(items: 2, frames: 1, changedItems: [(0, moved, 1)], changedFrames: [(1, identity, 1)]),
-      delta(items: 2, frames: 1, changedItems: [(0, moved, .nan)]),
-      delta(items: 2, frames: 1, changedItems: [(0, [1, 0, 0, 1, .infinity, 0], 1)]),
-      delta(items: 3, frames: 1, changedItems: [(0, moved, 1)]),
-      delta(items: 2, frames: 0, changedItems: [(0, moved, 1)]),
-      delta(items: 2, frames: 1, changedItems: [(0, moved, 1)], version: 1),
-      truncated, extra, [],
+  @Test func resolvesEveryTypeInItsOrder() throws {
+    var capture = WebWidgetFrameCapture()
+    try capture.apply(payload: payload(everyType.bytes), strings: everyTypeStrings)
+    let list = capture.list
+    #expect(list.canvasColor == red)
+    #expect(capture.frameCount == 2)
+    #expect(capture.visibleFrames == [1])
+    let kinds: [LDTXWebWidgetItemKind] = [
+      LDTXWebWidgetItemKindText, LDTXWebWidgetItemKindBox, LDTXWebWidgetItemKindFrame,
+      LDTXWebWidgetItemKindBox, LDTXWebWidgetItemKindImage,
     ]
-    for bytes in cases {
-      var capture = try twoBoxes()
-      #expect(throws: WebWidgetWireError.malformedPayload) { try capture.apply(delta: bytes[...]) }
-      #expect(capture.list.items.allSatisfy { $0.m.4 == 0 && $0.opacity == 1 })
-      #expect(capture.frames[0].opacity == 1)
+    #expect(list.items.map(\.kind) == kinds.map { UInt8($0.rawValue) })
+
+    let text = list.items[0]
+    #expect([text.m.0, text.m.1, text.m.2, text.m.3, text.m.4, text.m.5] == [1, 0, 0, 1, 10, 20])
+    #expect(text.opacity == 0.5 && text.fill == blue && text.fontSize == 16)
+    #expect(text.fontWeight == 700 && text.italic != 0 && text.typeset != 0)
+    #expect(text.letterSpacing == 1.5 && list.string(text.source) == "abc")
+    #expect(list.string(text.fontFamily) == "Helvetica")
+    #expect(list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)].map(\.x) == [2, 9])
+
+    let fill = list.items[1]
+    #expect(fill.fill == red && fill.border == 0 && fill.radius == 0 && fill.hasClip == 0)
+    #expect([fill.x, fill.y, fill.w, fill.h] == [1, 2, 3, 4] && fill.opacity == 1)
+
+    let frame = list.items[2]
+    #expect(frame.source == 1 && frame.visible != 0 && frame.x == 100)
+
+    // The clip is its rectangle under its quarter turn: (1, 2, 3, 4) to (-6, 1, 4, 3).
+    let border = list.items[3]
+    #expect(border.fill == blue && border.border == red && border.borderWidth == 2)
+    #expect(border.radius == 4 && border.hasClip != 0)
+    #expect([border.clip.0, border.clip.1, border.clip.2, border.clip.3] == [-6, 1, 4, 3])
+
+    let image = list.items[4]
+    #expect(list.string(image.source) == "https://example.com/a.png" && image.radius == 4)
+  }
+
+  @Test func deltasPatchTheHeldTablesAndAppendStrings() throws {
+    var capture = WebWidgetFrameCapture()
+    try capture.apply(payload: payload(everyType.bytes), strings: everyTypeStrings)
+    var line = LDTXWebWidgetTextLine()
+    line.place = place(1, 0, 0, 40, 20)
+    line.font = 1
+    line.color = red
+    line.text = 3
+    line.glyphFirst = 1
+    line.glyphCount = 1
+    let delta = Message(
+      flags: UInt16(LDTX_WEB_WIDGET_TABLES_FLAG_DELTA), canvasColor: blue, frameCount: 2,
+      generation: 2, base: 1,
+      sections: [
+        Section(
+          tag: LDTXWebWidgetTagTranslate, records: [bytes(LDTXWebWidgetTranslate(tx: 7, ty: 8))],
+          indices: [1], length: 2),
+        Section(tag: LDTXWebWidgetTagTextLine, records: [bytes(line)], indices: [1], length: 2),
+      ])
+    try capture.apply(payload: payload(delta.bytes), strings: ["d"])
+    let text = capture.list.items[0]
+    #expect(text.m.4 == 7 && text.m.5 == 8 && text.fill == red)
+    #expect(capture.list.string(text.source) == "d" && capture.list.strings.count == 4)
+    #expect(capture.list.canvasColor == blue)
+    // A delta against another generation is refused.
+    #expect(throws: WebWidgetWireError.malformedPayload) {
+      try capture.apply(payload: payload(delta.bytes), strings: [])
     }
   }
 
-  @Test func decodesTextStyleBits() throws {
-    var w = WireWriter()
-    w.header(items: 3, glyphs: 0, frames: 0)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 1)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 2)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3, letterSpacing: -1.5, wordSpacing: 4)
-    let items = try decode(w, ["x"]).list.items
-    #expect(items.map(\.italic) == [1, 0, 1])
-    #expect(items.map(\.typeset) == [0, 1, 1])
-    #expect(items.map(\.letterSpacing) == [0, 0, -1.5])
-    #expect(items.map(\.wordSpacing) == [0, 0, 4])
-
-    var unknown = WireWriter()
-    unknown.header(items: 1, glyphs: 0, frames: 0)
-    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 4)
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
+  @Test func rejectsGlyphsLongerThanTheirLine() throws {
+    var capture = WebWidgetFrameCapture()
+    #expect(throws: WebWidgetWireError.glyphsExceedLine(index: 1)) {
+      try capture.apply(payload: payload(everyType.bytes), strings: ["Helvetica", "ab", "u"])
+    }
   }
 
   @Test func defaultLimits() {
@@ -257,145 +188,78 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(limits.maximumStringTableByteCount == 8 * 1024 * 1024)
   }
 
-  @Test func rejectsHeaderCountsOverTheLimitsBeforeDecoding() throws {
-    // The items are not decodable (unknown kind), so only a check of the header counts made
-    // before decoding can report captureTooLarge instead of malformedPayload.
-    var items = WireWriter()
-    items.header(items: 3, glyphs: 0, frames: 0)
-    for _ in 0..<3 { items.bytes += [UInt8](repeating: 0xff, count: 45) }
-    var limits = WebWidgetCaptureLimits(maximumItemCount: 2)
+  @Test func rejectsMessagesOverTheLimitsAsTooLarge() throws {
+    var capture = WebWidgetFrameCapture()
     #expect(throws: WebWidgetError.captureTooLarge) {
-      try WebWidgetFrameCapture(bytes: items.bytes[...], strings: [], limits: limits)
+      try capture.apply(
+        payload: payload(everyType.bytes), strings: everyTypeStrings,
+        limits: .init(maximumItemCount: 4))
     }
-    limits.maximumItemCount = 3
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try capture.apply(
+        payload: payload(everyType.bytes), strings: everyTypeStrings,
+        limits: .init(maximumGlyphCount: 1))
+    }
+    // "Helvetica", "abc" and the URL are 37 UTF-16 code units: 74 bytes.
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try capture.apply(
+        payload: payload(everyType.bytes), strings: everyTypeStrings,
+        limits: .init(maximumStringTableByteCount: 73))
+    }
+    try capture.apply(
+      payload: payload(everyType.bytes), strings: everyTypeStrings,
+      limits: .init(maximumStringTableByteCount: 74))
+    #expect(capture.list.stringTableByteCount == 74)
+  }
+
+  @Test func rejectsMalformedPayloads() throws {
+    var capture = WebWidgetFrameCapture()
+    var message = everyType
+    message.version = 15
     #expect(throws: WebWidgetWireError.malformedPayload) {
-      try WebWidgetFrameCapture(bytes: items.bytes[...], strings: [], limits: limits)
+      try capture.apply(payload: payload(message.bytes), strings: everyTypeStrings)
     }
-
-    var glyphs = WireWriter()
-    glyphs.header(items: 0, glyphs: 3, frames: 0)
-    glyphs.bytes += [UInt8](repeating: 0xff, count: 15)
-    #expect(throws: WebWidgetError.captureTooLarge) {
-      try WebWidgetFrameCapture(
-        bytes: glyphs.bytes[...], strings: [], limits: .init(maximumGlyphCount: 2))
+    #expect(throws: WebWidgetWireError.malformedPayload) {
+      try capture.apply(payload: "", strings: [])
     }
-  }
-
-  @Test func countsTheStringTableInUTF16Bytes() throws {
-    var w = WireWriter()
-    w.header(items: 1, glyphs: 0, frames: 0)
-    w.box(x: 0, y: 0, fill: 0)
-    // "a😀" is three UTF-16 code units: six bytes.
-    let strings = ["red", "a😀"]
-    let atLimit = WebWidgetCaptureLimits(maximumStringTableByteCount: 12)
-    let capture = try WebWidgetFrameCapture(bytes: w.bytes[...], strings: strings, limits: atLimit)
-    #expect(capture.list.stringTableByteCount == 12)
-    #expect(throws: WebWidgetError.captureTooLarge) {
-      try WebWidgetFrameCapture(
-        bytes: w.bytes[...], strings: strings, limits: .init(maximumStringTableByteCount: 11))
-    }
-    // The packed payload path rejects the table before copying the payload.
-    #expect(throws: WebWidgetError.captureTooLarge) {
-      try WebWidgetFrameCapture(
-        payload: "", byteLength: 0, strings: strings,
-        limits: .init(maximumStringTableByteCount: 11))
+    // A string index past the strings sent.
+    #expect(throws: WebWidgetWireError.malformedPayload) {
+      try capture.apply(payload: payload(everyType.bytes), strings: ["Helvetica", "abc"])
     }
   }
 
-  @Test func checksTheMergedListAgainstTheLimits() throws {
-    var w = WireWriter()
-    w.header(items: 1, glyphs: 1, frames: 0)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [(0, 1)])
-    let limits = WebWidgetCaptureLimits(
-      maximumItemCount: 1, maximumGlyphCount: 1, maximumStringTableByteCount: 2)
-    var list = try WebWidgetFrameCapture(bytes: w.bytes[...], strings: ["x"], limits: limits).list
-    #expect(throws: Never.self) { try list.check(limits) }
-    var embedding = LDTXWebWidgetFrameEmbedding()
-    embedding.m = (1, 0, 0, 1, 0, 0)
-    embedding.visible = 1
-    list.embed(list, at: embedding)
-    #expect(list.stringTableByteCount == 4)
-    #expect(throws: WebWidgetError.captureTooLarge) { try list.check(limits) }
-  }
-
-  @Test func rejectsGlyphCountsThatDisagreeWithHeader() throws {
-    var w = WireWriter()
-    w.header(items: 1, glyphs: 3, frames: 0)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [(0, 1), (1, 1)])
-    w.f32(0)
-    w.u8(0)  // room for the third glyph the header claims
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(w, ["ab"]) }
-  }
-
-  @Test func rejectsGlyphsLongerThanTheirLine() throws {
-    var w = WireWriter()
-    w.header(items: 1, glyphs: 2, frames: 0)
-    w.text(family: 0, fill: 0, line: 0, glyphs: [(0, 1), (1, 2)])
-    #expect(throws: WebWidgetWireError.glyphsExceedLine(item: 0)) { try decode(w, ["ab"]) }
-  }
-
-  @Test func embedsChildFrameInParentSpace() throws {
-    var parent = WireWriter()
-    parent.header(items: 1, glyphs: 0, frames: 0)
-    parent.box(x: 0, y: 0, fill: 0)
-    var list = try decode(parent, ["red"]).list
-
-    var child = WireWriter()
-    child.header(items: 2, glyphs: 1, frames: 0)
-    child.box(x: 3, y: 4, fill: 0)
-    child.text(family: 1, fill: 0, line: 1, glyphs: [(2, 1)])
-    let childList = try decode(child, ["blue", "x"]).list
-
-    var embedding = LDTXWebWidgetFrameEmbedding()
-    embedding.m = (2, 0, 0, 2, 10, 20)
-    embedding.x = 5
-    embedding.y = 6
-    embedding.w = 100
-    embedding.h = 50
-    embedding.opacity = 0.5
-    embedding.visible = 1
-    list.embed(childList, at: embedding)
-
-    #expect(list.items.count == 3)
-    #expect(list.strings == ["red", "blue", "x"])
-    let box = list.items[1]
-    // Child space → parent: translate by the content box, then the parent's transform.
-    #expect([box.m.0, box.m.1, box.m.2, box.m.3, box.m.4, box.m.5] == [2, 0, 0, 2, 20, 32])
-    #expect(box.opacity == 0.5)
-    #expect(box.hasClip == 1)
-    #expect([box.clip.0, box.clip.1, box.clip.2, box.clip.3] == [20, 32, 200, 100])
-    #expect(list.string(box.fill) == "blue")
+  @Test func composesChildFramesWhereTheirIframesAre() throws {
+    var parent = WebWidgetFrameCapture()
+    try parent.apply(payload: payload(everyType.bytes), strings: everyTypeStrings)
+    var child = WebWidgetFrameCapture()
+    try child.apply(payload: payload(everyType.bytes), strings: everyTypeStrings)
+    let childList = child.list.composed([:])
+    #expect(childList.items.count == 4)
+    let list = parent.list.composed([1: childList])
+    #expect(list.items.count == 8)
+    #expect(list.strings.count == 6 && list.glyphs.count == 6)
+    // The child's items follow the parent's fill, where the iframe was.
     let text = list.items[2]
-    #expect(list.string(text.source) == "x" && list.string(text.fontFamily) == "x")
-    #expect(text.glyphStart == 0 && list.glyphs.count == 1)
-    #expect(list.items[0].hasClip == 0)
+    #expect(text.kind == UInt8(LDTXWebWidgetItemKindText.rawValue))
+    #expect(text.m.4 == 110 && text.m.5 == 20)
+    #expect([text.clip.0, text.clip.1, text.clip.2, text.clip.3] == [100, 0, 50, 50])
+    #expect(list.string(text.source) == "abc" && text.glyphStart == 4)
+    // A nested clip is intersected with the iframe's content box.
+    let border = list.items[4]
+    #expect([border.clip.0, border.clip.1, border.clip.2, border.clip.3] == [100, 1, 0, 3])
+    #expect(list.items[5].kind == UInt8(LDTXWebWidgetItemKindImage.rawValue))
+    #expect(list.string(list.items[5].source) == "https://example.com/a.png")
+    #expect(list.items[6].kind == UInt8(LDTXWebWidgetItemKindBox.rawValue))
   }
 
-  @Test func nestedClipsIntersect() throws {
-    var child = WireWriter()
-    child.header(items: 1, glyphs: 0, frames: 0)
-    child.box(x: 0, y: 0, fill: 0)
-    var inner = try decode(child, ["red"]).list
-    var e = LDTXWebWidgetFrameEmbedding()
-    e.m = (1, 0, 0, 1, 0, 0)
-    e.x = 10
-    e.y = 10
-    e.w = 50
-    e.h = 50
-    e.opacity = 1
-    e.visible = 1
-    var outer = WebWidgetDisplayList()
-    outer.embed(inner, at: e)
-    inner = outer
-    var top = WebWidgetDisplayList()
-    var e2 = e
-    e2.x = 30
-    e2.y = 0
-    e2.w = 40
-    e2.h = 40
-    top.embed(inner, at: e2)
-    let clip = top.items[0].clip
-    // Inner clip (10, 10, 50, 50) moves to (40, 10, 50, 50); the outer box is (30, 0, 40, 40).
-    #expect([clip.0, clip.1, clip.2, clip.3] == [40, 10, 30, 30])
+  @Test func checksTheComposedListAgainstTheLimits() throws {
+    var capture = WebWidgetFrameCapture()
+    try capture.apply(payload: payload(everyType.bytes), strings: everyTypeStrings)
+    let limits = WebWidgetCaptureLimits(maximumItemCount: 4)
+    let child = capture.list.composed([:])
+    #expect(throws: Never.self) { try child.check(limits) }
+    #expect(throws: WebWidgetError.captureTooLarge) {
+      try capture.list.composed([1: child]).check(limits)
+    }
   }
 }

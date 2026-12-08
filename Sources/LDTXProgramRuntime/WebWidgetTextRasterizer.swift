@@ -61,7 +61,7 @@ final class WebWidgetTextRasterizer {
     /// CSS word-spacing, which a typeset line adds to its spaces.
     var wordSpacingBits: UInt32
     /// The text color: Core Graphics' font smoothing thickens glyphs by their color.
-    var color: String
+    var color: UInt32
     /// The raster scale as a power of two exponent.
     var scaleExponent: Int
     /// Cluster offsets from the line's left edge, in 1/64 CSS pixels, or nil for a typeset line,
@@ -100,9 +100,6 @@ final class WebWidgetTextRasterizer {
   private var useCount = 0
   private var byteCount = 0
   private var fonts: [FontKey: ResolvedFont] = [:]
-  /// Parsed text colors: a line's color is read every frame.
-  private var colors: [String: WebWidgetColor?] = [:]
-  static let colorLimit = 4_096
 
   /// A line's clusters laid out without its phase: a moving line is laid out once.
   private var layouts: [Key: Layout] = [:]
@@ -212,8 +209,7 @@ final class WebWidgetTextRasterizer {
   ) -> Line? {
     guard let text = list.string(item.source), !text.isEmpty, item.fontSize.isFinite,
       item.fontSize > 0, item.w.isFinite, item.h.isFinite, item.w > 0, item.h > 0,
-      let colorString = list.string(item.fill),
-      let color = color(colorString), color.alpha > 0
+      case let color = WebWidgetColor(rgba: item.fill), color.alpha > 0
     else { return nil }
     let glyphs = list.glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)]
     let exponent = Self.scaleExponent(
@@ -224,7 +220,7 @@ final class WebWidgetTextRasterizer {
       text: text, fontFamily: list.string(item.fontFamily) ?? "",
       fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
       italic: item.italic != 0, letterSpacingBits: item.letterSpacing.bitPattern,
-      wordSpacingBits: item.wordSpacing.bitPattern, color: colorString, scaleExponent: exponent,
+      wordSpacingBits: item.wordSpacing.bitPattern, color: item.fill, scaleExponent: exponent,
       offsets: item.typeset != 0
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
@@ -256,15 +252,6 @@ final class WebWidgetTextRasterizer {
       line.glyphs[index].rect.y += item.y
     }
     return line
-  }
-
-  /// `css` parsed as a color, nil for unsupported syntax.
-  private func color(_ css: String) -> WebWidgetColor? {
-    if let color = colors[css] { return color }
-    if colors.count >= Self.colorLimit { colors.removeAll() }
-    let color = WebWidgetColor(css: css)
-    colors[css] = color
-    return color
   }
 
   /// The clusters of the line `key` names, laid out once for every phase of it.
