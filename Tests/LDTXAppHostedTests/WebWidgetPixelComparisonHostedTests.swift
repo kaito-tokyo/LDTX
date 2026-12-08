@@ -128,8 +128,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Background images in tiles, a level or two off WebKit's resampling, which no Core Graphics
     // bitmap drawing reproduces, tiled or not (H181, H200).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
-    // A fifth survey's features the capture doesn't send yet (H203).
-    "survey-radius-elliptical": (255, 800), "survey-gradient-size": (255, 8192),
+    // A fifth survey's features the capture doesn't send yet (H203); the sized gradient is sent a
+    // tile an item, whose dither differs from WebKit's tile, drawn in an IOSurface (H204).
+    "survey-radius-elliptical": (255, 800), "survey-gradient-size": (4, 7728),
     "survey-clip-polygon": (255, 3720), "survey-dashed-radius": (255, 849),
     "survey-gradient-center": (255, 2400),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).

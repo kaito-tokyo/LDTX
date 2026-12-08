@@ -2369,6 +2369,16 @@ const extract = () => {
         // A rounded one sends its corners, which the renderer clips it to as WebKit clips a
         // background to its rounded box before filling it (H135).
         const ownCorners = smooth && circularCorners(cs, w, h);
+        // A gradient sized in pixels and repeated from the padding box's corner over a square box
+        // without a border that its tiles cover exactly, as a gradient item a tile, each laid out
+        // over its tile as WebKit lays out the pattern's one (H204).
+        const tiledGradient = !hard.length && !smooth && untransformed
+          && /gradient\(/.test(cs.backgroundImage) && !/^url/.test(cs.backgroundImage)
+          && backgroundTiles(styleWith(cs, { backgroundImage: 'url("gradient")' }), x, y, w, h);
+        for (const [tx, ty, tw, th] of tiledGradient ? tiledGradient.tiles : []) {
+          const tile = smoothGradient(styleWith(cs, { backgroundSize: 'auto' }), tx, ty, tw, th);
+          if (tile) record.background.push({ ...base, kind: 4, ...tile });
+        }
         if (smooth) {
           record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial && !smooth.conic ? { tiled: true } : {}),
             ...(ownCorners.some(v => v > 0) ? { radii: ownCorners } : {}) });

@@ -1553,6 +1553,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text.map(\.smallCaps) == [1, 0])
   }
 
+  @Test func sizedGradientsAreSentATileAnItem() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:64px;height:32px;\
+      background:linear-gradient(45deg,rgb(200,0,0),rgb(0,0,200)) 0 0/16px 16px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // Eight tiles, row by row, each a gradient laid out over its own tile (H204).
+    #expect(gradients.count == 8)
+    #expect(gradients.map(\.x) == [0, 16, 32, 48, 0, 16, 32, 48])
+    #expect(gradients.map(\.y) == [0, 0, 0, 0, 16, 16, 16, 16])
+    #expect(gradients.allSatisfy { $0.w == 16 && $0.h == 16 })
+    #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
+  }
+
   @Test func gradientsAreLaidOutOverTheirBoxesSnappedToDevicePixels() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
