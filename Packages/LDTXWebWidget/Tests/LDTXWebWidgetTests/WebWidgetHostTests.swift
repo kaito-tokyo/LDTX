@@ -1630,6 +1630,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(shadows.first.map { [$0.radii.0, $0.radii.2, $0.radiusY] } == [30, 30, 12])
   }
 
+  @Test func opacityFiltersFoldIntoOpacity() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:30px;background:rgb(200,0,0);filter:opacity(0.4)"></div>
+      <div style="width:60px;height:30px;background:rgb(0,0,200);opacity:0.5;filter:opacity(50%)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A filter of one opacity() function multiplies the element's opacity, as WebKit
+    // composites it (H219).
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    #expect(boxes.map(\.opacity) == [0.4, 0.25])
+  }
+
   @Test func roundedBordersOfUnevenSidesAreSentAsRings() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

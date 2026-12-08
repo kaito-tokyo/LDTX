@@ -1413,6 +1413,14 @@ const colorFilterFill = (el, cs) => {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 };
 
+// An element's own opacity: its `opacity` times that of a filter of one `opacity()` function,
+// which WebKit composites as it does the property (H219).
+const ownOpacity = cs => {
+  const match = /^opacity\(([\d.]+)(%?)\)$/.exec(cs.filter);
+  const filter = match ? Math.min(1, parseFloat(match[1]) / (match[2] ? 100 : 1)) : 1;
+  return parseFloat(cs.opacity) * filter;
+};
+
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.
 const layoutUnit = v => Math.floor(v * 64) / 64;
 
@@ -2232,7 +2240,7 @@ const extract = () => {
       continue;
     }
     const transformed = hasTransform(cs);
-    before.set(el, { transformed, depth: transformed && hasDepth(cs), opacity: parseFloat(cs.opacity) });
+    before.set(el, { transformed, depth: transformed && hasDepth(cs), opacity: ownOpacity(cs) });
     el = walker.nextNode();
   }
   const overrides = [];
@@ -2990,7 +2998,7 @@ const partialFrame = targets => {
   const dirty = new Set();
   for (const [r, cs] of styles) {
     r.local = hasTransform(cs) ? placed(ownAffine(r.el, cs, r.w, r.h), r.x, r.y) : null;
-    r.ownOpacity = parseFloat(cs.opacity);
+    r.ownOpacity = ownOpacity(cs);
     dirty.add(r);
   }
   const { items, frames, records } = last;
