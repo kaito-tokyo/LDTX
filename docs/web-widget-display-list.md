@@ -6477,6 +6477,47 @@ was taken.
 **Concern for the next iteration.** The capture still drops repeating conic gradients and
 conic gradients of translucent stops. The other rows are as H126 left them.
 
+### H129: conic stops cut to a turn
+
+**Hypothesis.** WebKit's `StyleGradient` repeats a repeating conic gradient's stops over one
+turn, as it repeats a linear one's (H127). It then moves stops before 0 to 0 and stops after 1
+to 1, each in the color between the stops on either side of that end, interpolated in floats.
+Unlike a radial gradient's cut (H128), the conic one interpolates even when the stop at the
+end lies exactly on it, and the same cut applies to a conic gradient that isn't repeating but
+whose stops reach outside a turn. Doing the same in the capture would match WebKit.
+
+**Formal check.** The cut leaves every stop within 0 to 1, which the conic path requires
+(H125). The interpolated colors travel as `color(srgb r g b)`, which the renderer parses
+exactly (H128). A color interpolated at the end where a stop lies on it is that stop's color,
+so the cut changes the stops' colors only where WebKit's does. The capture's former refusal of
+stops outside a turn is no longer needed.
+
+**Change.** The capture accepts `repeating-conic-gradient(` and repeats its stops over the turn.
+For it and any conic gradient whose stops reach past 0 or 1, the stops are cut to the turn's
+ends as WebKit cuts them. The cut of H128 and this one share one function, with the radial
+rule of keeping colors when the stop lies on 0. Translucent conic stops are still dropped.
+
+**Measurement.** Three new rows of 70 × 34 CSS pixels: a repeating conic from 10deg at 40% 60%,
+from rgb(255,220,0) at 10deg to rgb(0,0,255) at 50deg; a repeating one through three colors at
+5%, 12% and 17%; and a conic one whose stops lie at −40deg, 200deg and 420deg. The capture
+dropped all three before this change; no measurement of that was taken.
+
+| row | largest difference, values that differ |
+|---|---|
+| gradient-repeating-conic | 1, 2 |
+| gradient-repeating-conic-three | 0, 0 |
+| gradient-conic-outside | 0, 0 |
+
+The two values of gradient-repeating-conic are single pixels well away from the center, each a
+level apart. The repeating radial rows of H128 stayed exact.
+
+**Result.** Confirmed. Two rows match WebKit exactly and the third differs by a level in two
+values.
+
+**Concern for the next iteration.** Of the gradients the capture drops, conic gradients of
+translucent stops remain, which WebKit interpolates through a private option. The other rows
+are as H126 left them.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
