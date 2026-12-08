@@ -146,8 +146,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A rounded border of two uneven sides, its corner fringe and seam apart from WebKit's
     // (H218, H222).
     "survey-ring-two-sides": (58, 121),
-    // A ninth survey's features drawn apart from WebKit (H225).
-    "survey-dashed-colors": (255, 936), "survey-shadow-negative-spread": (1, 208),
+    // A blurred shadow with negative spread, a level of tail in its bottom rows that WebKit's
+    // lacks (H225).
+    "survey-shadow-negative-spread": (1, 208),
     // A rounded dashed outline, within a level of WebKit at edge pixels as a dashed border is
     // (H208, H221).
     "survey-outline-dashed-round": (1, 6),

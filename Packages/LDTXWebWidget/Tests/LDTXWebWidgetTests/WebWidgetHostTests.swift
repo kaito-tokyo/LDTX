@@ -1652,6 +1652,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(borders.map { list.string($0.border) } == [nil])
   }
 
+  @Test func dashedSidesOfOtherColorsAreClippedAtTheirCorners() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:26px;border:2px dashed rgb(200,0,0);\
+      border-left-color:rgb(0,0,200);border-right-color:rgb(0,0,200)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // Each side's corner squares are cut along the corners' diagonals into polygons of its
+    // color, as WebKit clips a mitered dashed side (H226): one per corner for each side.
+    let paths = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindPath.rawValue) }
+    #expect(paths.count == 8)
+    #expect(paths.filter { list.string($0.fill) == "rgb(200, 0, 0)" }.count == 4)
+    #expect(paths.filter { list.string($0.fill) == "rgb(0, 0, 200)" }.count == 4)
+    // The top left corner square of the top side, from the corner along the diagonal.
+    #expect(list.string(paths[0].source) == "0 0 4 0 4 2 2 2")
+  }
+
   @Test func oneSidedDashedBordersSendOnlyThatSide() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

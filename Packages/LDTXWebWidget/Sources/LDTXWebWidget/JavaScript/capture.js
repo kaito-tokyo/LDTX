@@ -477,9 +477,10 @@ const clippedBackground = cs => {
   return square || insets.every(i => i === insets[0]) ? insets : null;
 };
 
-// An element's square dashed or dotted border as { style, width, color, visible }, its visible
-// sides (top, right, bottom, left) all of that style, one width and one opaque color, and the
-// others absent (H92, H93, H220); null otherwise.
+// An element's square dashed or dotted border as { style, width, color, visible, colors }, its
+// visible sides (top, right, bottom, left) all of that style, one width and one opaque color, and
+// the others absent (H92, H93, H220); or all four visible, each opaque and of another color than
+// both its neighbors, with `colors` each side's (H226). Null otherwise.
 const dashedBorder = cs => {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
   const visible = sides.map(s => cs[`border${s}Style`] !== 'none' && cs[`border${s}Style`] !== 'hidden'
@@ -488,10 +489,18 @@ const dashedBorder = cs => {
   if (!first) return null;
   const style = cs[`border${first}Style`], width = cs[`border${first}Width`], color = cs[`border${first}Color`];
   if ((style !== 'dashed' && style !== 'dotted') || !/^rgb\(/.test(color)) return null;
-  if (!sides.every((s, i) => !visible[i] || (cs[`border${s}Style`] === style && cs[`border${s}Width`] === width
-    && cs[`border${s}Color`] === color))) return null;
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
-  return { style, width: px(width), color, visible };
+  if (!sides.every((s, i) => !visible[i] || (cs[`border${s}Style`] === style && cs[`border${s}Width`] === width)))
+    return null;
+  if (sides.every((s, i) => !visible[i] || cs[`border${s}Color`] === color)) {
+    return { style, width: px(width), color, visible };
+  }
+  const colors = sides.map(s => cs[`border${s}Color`]);
+  if (visible.every(v => v) && colors.every(c => /^rgb\(/.test(c))
+    && colors.every((c, i) => c !== colors[(i + 1) % 4])) {
+    return { style, width: px(width), color, visible, colors };
+  }
+  return null;
 };
 
 // The radius of an element's dashed or dotted border, when every side is dashed, or every side
@@ -509,6 +518,27 @@ const roundedDashedRadius = cs => {
     || !['TopRight', 'BottomRight', 'BottomLeft'].every(c => cs[`border${c}Radius`] === radius)) return null;
   const width = px(cs.borderTopWidth);
   return width > 0 && px(radius) > width ? px(radius) : null;
+};
+
+// A polygon clipped to a convex one, both lists of [x, y] in either winding (Sutherland–Hodgman).
+const clipToConvex = (points, clip) => {
+  const area = clip.reduce((a, [x0, y0], i) => { const [x1, y1] = clip[(i + 1) % clip.length]; return a + x0 * y1 - x1 * y0; }, 0);
+  let out = points;
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const [ax, ay] = clip[i], [bx, by] = clip[(i + 1) % clip.length];
+    const side = ([px0, py0]) => Math.sign(area) * ((bx - ax) * (py0 - ay) - (by - ay) * (px0 - ax));
+    const next = [];
+    for (let j = 0; j < out.length; j++) {
+      const p = out[j], q = out[(j + 1) % out.length], sp = side(p), sq = side(q);
+      if (sp >= 0) next.push(p);
+      if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) {
+        const k = sp / (sp - sq);
+        next.push([p[0] + k * (q[0] - p[0]), p[1] + k * (q[1] - p[1])]);
+      }
+    }
+    out = next;
+  }
+  return out;
 };
 
 // The rectangles of a dashed border of width t around (x, y, w, h), as WebKit draws each side as a
@@ -541,10 +571,11 @@ const dashedSides = (x, y, w, h, t, dotted, visible = [true, true, true, true]) 
     }
   };
   // Only the visible sides, each a line its full length (H220).
-  if (visible[0]) side(w, (s, l) => rects.push([x + s, y, l, t]));
-  if (visible[2]) side(w, (s, l) => rects.push([x + s, y + h - t, l, t]));
-  if (visible[3]) side(h, (s, l) => rects.push([x, y + s, t, l]));
-  if (visible[1]) side(h, (s, l) => rects.push([x + w - t, y + s, t, l]));
+  // Each rect carries its side's index (top, right, bottom, left) after it.
+  if (visible[0]) side(w, (s, l) => rects.push([x + s, y, l, t, 0]));
+  if (visible[2]) side(w, (s, l) => rects.push([x + s, y + h - t, l, t, 2]));
+  if (visible[3]) side(h, (s, l) => rects.push([x, y + s, t, l, 3]));
+  if (visible[1]) side(h, (s, l) => rects.push([x + w - t, y + s, t, l, 1]));
   return rects;
 };
 
@@ -2462,16 +2493,33 @@ const extract = () => {
           // Sides of different colors, sent as a mitered border with each side's color (H140).
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: px(cs.borderTopWidth), border: colors[0], mitered: true, sides: colors.slice(1) });
-        } else if (dashedBorder(cs)) {
+        } else if (dashedBorder(cs) && (!dashedBorder(cs).colors || m.every((v, i) => v === identity[i]))) {
           // A square dashed or dotted border as WebKit draws it: the background, then each side's
           // corner squares and dashes as rectangles (H92, H93).
           const dashed = dashedBorder(cs);
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
             border: dashed.color });
-          const dotted = dashed.style === 'dotted';
-          for (const [sx, sy, sw, sh] of dashedSides(x, y, w, h, dashed.width, dotted, dashed.visible)) {
-            record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: dashed.color,
-              radius: 0, borderWidth: 0, border: dashed.color });
+          const dotted = dashed.style === 'dotted', t = dashed.width;
+          // Sides of other colors than their neighbors, each clipped to its quad between the
+          // outer and inner corners, as WebKit clips a dashed side it miters; a rect the clip
+          // cuts is sent as the polygon left of it (H226).
+          const quads = [
+            [[x, y], [x + w, y], [x + w - t, y + t], [x + t, y + t]],
+            [[x + w, y], [x + w, y + h], [x + w - t, y + h - t], [x + w - t, y + t]],
+            [[x + w, y + h], [x, y + h], [x + t, y + h - t], [x + w - t, y + h - t]],
+            [[x, y + h], [x, y], [x + t, y + t], [x + t, y + h - t]],
+          ];
+          for (const [sx, sy, sw, sh, i] of dashedSides(x, y, w, h, t, dotted, dashed.visible)) {
+            const fill = dashed.colors ? dashed.colors[i] : dashed.color;
+            const clipped = dashed.colors ? clipToConvex([[sx, sy], [sx + sw, sy], [sx + sw, sy + sh], [sx, sy + sh]], quads[i]) : null;
+            if (clipped && !(clipped.length === 4 && clipped.every(([px0, py0]) => (px0 === sx || px0 === sx + sw)
+              && (py0 === sy || py0 === sy + sh)))) {
+              if (clipped.length >= 3) record.background.push({ ...base, kind: 8, x: sx, y: sy, w: sw, h: sh, fill,
+                points: clipped.flat() });
+              continue;
+            }
+            record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill,
+              radius: 0, borderWidth: 0, border: fill });
           }
         } else if (roundedDashedRadius(cs) && m.every((v, i) => v === identity[i])
           && (/^rgb\(/.test(cs.backgroundColor) || cs.backgroundColor === 'rgba(0, 0, 0, 0)')
