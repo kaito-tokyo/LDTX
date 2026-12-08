@@ -187,7 +187,9 @@ and script errors private.
   percentages or `calc(100% - pixels)`, is sent as one marked radial, with its center and radii,
   as WebKit sizes it, and its stops along the horizontal radius. A conic gradient of opaque
   `rgb()` stops in degrees or percent, from an angle in degrees and centered as a radial one, is
-  sent marked conic with its center and starting angle; translucent stops, which WebKit
+  sent marked conic with its center and starting angle, its stops outside a turn, and a
+  repeating one's stops repeated over it, cut to the turn's ends in the colors there; translucent
+  stops, which WebKit
   interpolates premultiplied through an option Core Graphics doesn't publish, send none. An
   element whose corners are square or circular and
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the

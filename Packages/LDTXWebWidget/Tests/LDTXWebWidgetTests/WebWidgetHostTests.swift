@@ -1093,6 +1093,36 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(abs(item.gradient.2 - 64) < 1e-4)
   }
 
+  @Test func conicStopsOutsideATurnAreCutToItsEnds() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:20px;background:conic-gradient(rgb(255,0,0) -90deg,rgb(0,0,255) 270deg,rgb(0,255,0) 450deg)"></div>
+      <div style="width:60px;height:20px;background:repeating-conic-gradient(rgb(255,0,0) 25%,rgb(0,0,255) 50%)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    try #require(gradients.count == 2)
+    #expect(gradients.allSatisfy { $0.conic == 1 })
+    // Stops before 0 and after 1 move to the ends in the colors there, a quarter of the way from
+    // red to blue and halfway from blue to green.
+    #expect(
+      list.string(gradients[0].source)
+        == "color(srgb 0.75 0 0.25) 0;rgb(0, 0, 255) 0.75;color(srgb 0 0.5 0.5) 1")
+    // A repeating one's stops repeat over the turn. The copy of the first before 0 is cut to the
+    // color at 0, blue, and the copy of the last after 1 to the color at 1, red.
+    let (red, blue) = ("rgb(255, 0, 0)", "rgb(0, 0, 255)")
+    let repeated = [
+      "color(srgb 0 0 1) 0", "\(blue) 0", "\(red) 0", "\(blue) 0.25", "\(red) 0.25",
+      "\(blue) 0.5", "\(red) 0.5", "\(blue) 0.75", "\(red) 0.75", "\(blue) 1", "\(red) 1",
+      "color(srgb 1 0 0) 1",
+    ]
+    #expect(list.string(gradients[1].source) == repeated.joined(separator: ";"))
+  }
+
   @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

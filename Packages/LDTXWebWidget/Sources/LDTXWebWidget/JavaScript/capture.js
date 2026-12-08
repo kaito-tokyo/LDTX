@@ -585,7 +585,7 @@ const smoothGradient = (cs, x, y, w, h) => {
   const image = cs.backgroundImage;
   const repeating = image.startsWith('repeating-'), name = repeating ? image.slice(10) : image;
   const radial = name.startsWith('radial-gradient('), conic = name.startsWith('conic-gradient(');
-  if (!(radial || (conic && !repeating) || name.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
+  if (!(radial || conic || name.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
   if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
     || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
@@ -595,7 +595,7 @@ const smoothGradient = (cs, x, y, w, h) => {
   if (widths.some((v, i) => v > 0 && !/^rgb\(/.test(cs[`border${sides[i]}Color`]))) return null;
   const args = image.slice(image.indexOf('(') + 1, -1).split(/,(?![^(]*\))/).map(a => a.trim());
   if (radial) return radialGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3], repeating);
-  if (conic) return conicGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3]);
+  if (conic) return conicGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3], repeating);
   const sideAngles = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270 };
   let angle = 180;
   if (!/^(rgb|color\()/.test(args[0])) {
@@ -649,22 +649,44 @@ const gradientStops = (args, length) => {
   return stops;
 };
 
-// Repeated radial stops with those before 0 moved to it, in the color between the last of them
-// and the first after, as WebKit interpolates it in floats, unless that one lies at 0; or null
-// if the color isn't between opaque rgb() stops.
-const cutStops = stops => {
+// The color a fraction `p` of the way from opaque rgb() color `a` to `b`, as WebKit interpolates
+// it in floats, or null.
+const blendColors = (a, b, p) => {
+  const f = Math.fround, rgb = c => /^rgb\((\d+), (\d+), (\d+)\)$/.exec(c)?.slice(1).map(v => f(v / 255));
+  const [x, y] = [rgb(a), rgb(b)];
+  if (!x || !y) return null;
+  return `color(srgb ${x.map((v, k) => f(f(v * f(1 - p)) + f(y[k] * p))).join(' ')})`;
+};
+
+// Stops outside 0 to 1 moved to its ends, as WebKit's StyleGradient moves them: those before 0
+// in the color between the last of them and the first after, which for a radial gradient is
+// kept when that one lies at 0 (H128), and for a conic one those after 1 likewise (H129). Null
+// if a color needed isn't between opaque rgb() stops.
+const cutStops = (stops, conic = false) => {
   if (!stops) return null;
+  const f = Math.fround, n = stops.length;
+  stops = stops.map(([c, t]) => [c, t]);
   const i = stops.findIndex(([, t]) => t >= 0);
-  if (i <= 0) return i === 0 ? stops : null;
-  let color = null;
-  if (stops[i][1] > 0) {
-    const f = Math.fround, rgb = c => /^rgb\((\d+), (\d+), (\d+)\)$/.exec(c)?.slice(1).map(v => f(v / 255));
-    const [a, b] = [rgb(stops[i - 1][0]), rgb(stops[i][0])];
-    if (!a || !b) return null;
-    const [t0, t1] = [stops[i - 1][1], stops[i][1]], p = f(-t0 / f(t1 - t0));
-    color = `color(srgb ${a.map((v, k) => f(f(v * f(1 - p)) + f(b[k] * p))).join(' ')})`;
+  if (i < 0) {
+    if (!conic) return null;
+    for (const stop of stops) stop[1] = 0;
+  } else if (i > 0) {
+    const [t0, t1] = [stops[i - 1][1], stops[i][1]];
+    const color = conic || t1 > 0 ? blendColors(stops[i - 1][0], stops[i][0], f(-t0 / f(t1 - t0))) : '';
+    if (color === null) return null;
+    for (let k = 0; k < i; k++) stops[k] = [color || stops[k][0], 0];
   }
-  return stops.map(([c, t], k) => (k < i ? [color ?? c, 0] : [c, t]));
+  if (!conic) return stops;
+  let j = n - 1;
+  while (j >= 0 && stops[j][1] > 1) j--;
+  if (j < 0) for (const stop of stops) stop[1] = 1;
+  else if (j < n - 1) {
+    const [t0, t1] = [stops[j][1], stops[j + 1][1]];
+    const color = blendColors(stops[j][0], stops[j + 1][0], f(f(1 - t0) / f(t1 - t0)));
+    if (color === null) return null;
+    for (let k = j + 1; k < n; k++) stops[k] = [color, 1];
+  }
+  return stops;
 };
 
 // A gradient position's offset of pixels, percentages of `extent` or calc(100% - pixels), or null.
@@ -679,9 +701,10 @@ const offset = (v, extent) => {
 // A conic gradient's fields over the padding box (px, py, pw, ph) from its arguments, or null
 // (H125): `line` its center, the angle it starts from in radians and 0, with `conic` set, and
 // its stops' locations fractions of a turn. Its center is as a radial gradient's. Only opaque
-// stops from 0 to 1 are sent: WebKit interpolates translucent ones premultiplied through an
-// option Core Graphics doesn't publish.
-const conicGradient = (args, px0, py0, pw, ph) => {
+// stops are sent: WebKit interpolates translucent ones premultiplied through an option Core
+// Graphics doesn't publish. Stops outside a turn, and a repeating one's stops repeated over it,
+// are cut to its ends as WebKit cuts them (H129).
+const conicGradient = (args, px0, py0, pw, ph, repeating = false) => {
   if (!(pw > 0 && ph > 0)) return null;
   let from = 0, position = ['50%', '50%'];
   if (!/^rgb/.test(args[0])) {
@@ -701,8 +724,10 @@ const conicGradient = (args, px0, py0, pw, ph) => {
   const cx = offset(position[0], pw), cy = offset(position[1], ph);
   if (cx === null || cy === null) return null;
   if (args.some(a => /px$/.test(a))) return null;
-  const stops = gradientStops(args.map(a => a.replace(/(-?[\d.]+)deg$/, (_, d) => `${parseFloat(d) / 3.6}%`)), 1);
-  if (!stops || stops.some(([c, at]) => !/^rgb\(/.test(c) || at < 0 || at > 1)) return null;
+  let stops = gradientStops(args.map(a => a.replace(/(-?[\d.]+)deg$/, (_, d) => `${parseFloat(d) / 3.6}%`)), 1);
+  if (stops && repeating) stops = repeatStops(stops);
+  if (stops && (stops[0][1] < 0 || stops[stops.length - 1][1] > 1)) stops = cutStops(stops, true);
+  if (!stops || stops.some(([c, at]) => !/^(rgb\(|color\(srgb )/.test(c) || at < 0 || at > 1)) return null;
   return { x: px0, y: py0, w: pw, h: ph, line: [px0 + cx, py0 + cy, from * Math.PI / 180, 0], conic: true,
     stops: stops.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
 };

@@ -74,6 +74,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "gradient-radial-border": (3, 5863),
     // A conic gradient, a pixel of whose seam differs by a level (H125).
     "gradient-conic-from": (1, 1),
+    // A repeating conic gradient, two scattered values of which differ by a level (H129).
+    "gradient-repeating-conic": (1, 2),
     // A repeating gradient of translucent stops, a value of which differs by a level (H127).
     "gradient-repeating-translucent": (1, 1),
     // Blurred shadows, whose template Core Graphics scales a level or so otherwise than WebKit's
@@ -1038,6 +1040,25 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:70px;height:34px;background:repeating-radial-gradient(circle 12px at 20px 10px,"
           + "rgb(255,220,0) 4px,rgb(0,0,255) 10px)'></div>"
+      ),
+      // Repeating conic gradients and conic stops outside a turn, cut at its ends (H129).
+      (
+        "gradient-repeating-conic",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-conic-gradient(from 10deg at 40% 60%,"
+          + "rgb(255,220,0) 10deg,rgb(0,0,255) 50deg)'></div>"
+      ),
+      (
+        "gradient-repeating-conic-three",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-conic-gradient("
+          + "rgb(220,20,60) 5%,rgb(255,255,255) 12%,rgb(0,160,0) 17%)'></div>"
+      ),
+      (
+        "gradient-conic-outside",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:conic-gradient("
+          + "rgb(255,220,0) -40deg,rgb(0,0,255) 200deg,rgb(220,20,60) 420deg)'></div>"
       ),
       // Rounded overflow clips (H110).
       (
