@@ -8557,6 +8557,55 @@ as WebKit's. Every other row was unchanged.
 **Concern for the next iteration.** The opaque square border's composite (H172) and the
 remaining outline rows under a scale.
 
+### H174: a third survey of common CSS
+
+**Hypothesis.** H146's nine rows are drawn now (H147 to H173), and the remaining differences are
+a few levels wide or were refuted as sharp edges. More common CSS that no row draws may hide
+larger gaps: filters other than blur, other blend modes, background images, `object-fit`, small
+capitals, square markers, colored decorations, groove borders, outline offsets, masks, inline
+SVG and vertical text.
+
+**Measurement.** Twelve rows were added. As largest difference and pixels that differ:
+
+| row | CSS | result |
+|---|---|---|
+| survey-filter-grayscale | `filter: grayscale(1)` on an orange box | 153, 3200 |
+| survey-blend-screen | `mix-blend-mode: screen` over blue | 160, 3200 |
+| survey-background-image | `background: url(…) 0 0/20px 15px` | 215, 7200 |
+| survey-object-fit | `object-fit: cover` on an image | 0, 0 |
+| survey-small-caps | `font-variant: small-caps` | 255, 1723 |
+| survey-list-square | `list-style-type: square` | 255, 144 |
+| survey-decoration-color | `text-decoration: underline 3px` in red | 0, 0 |
+| survey-border-groove | `border: 4px groove` | 84, 2176 |
+| survey-mask-gradient | `mask-image: linear-gradient(…)` | 254, 7200 |
+| survey-svg-circle | an inline `svg` circle | 255, 3347 |
+| survey-vertical-text | `writing-mode: vertical-rl` | 255, 1614 |
+| survey-outline-offset | `outline-offset: 3px` | 0, 0 |
+
+Every other row was unchanged, but for the wavy underlines and inset-shadow-blur-offset moving
+within their baselines.
+
+**Formal check.**
+
+- **Already drawn.** Object fitting, decoration colors and thicknesses, and outline offsets
+  match exactly.
+- **Boxes.** The grayscale filter and the screen blend are drawn as the plain box, and a groove
+  border in its color, as H146 found for inset borders before H147. A background image and a
+  masked box aren't drawn, or not as tiles and ramps.
+- **Text and markers.** Small capitals and vertical text leave the typeset path, and their
+  glyphs are not where WebKit draws them; a square marker is not drawn.
+- **Replaced content.** Inline SVG is skipped like other replaced content.
+
+**Change.** The yardstick gains the twelve rows, nine at the baselines above. No other code
+changed.
+
+**Result.** Confirmed for nine of the twelve features.
+
+**Concern for the next iteration.** The cheapest are one formula or one marker away: groove and
+ridge borders from H147's shading, the grayscale filter and the screen blend as color formulas
+like H150's multiply, and square markers from H144's disc. Background images and masks need a
+tiled or masked image item; SVG, small capitals and vertical text are larger.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
