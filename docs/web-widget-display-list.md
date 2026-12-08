@@ -7691,6 +7691,60 @@ diagonal area's.
 **Concern for the next iteration.** Of H146's rows, wavy underlines remain, with the scaled
 inset shadow template's rounding and rounded borders whose neighboring sides share a color.
 
+### H155: wavy underlines
+
+**Hypothesis.** H146 found wavy underlines not drawn (survey-wavy-underline, 255, 686). WebKit's
+`strokeWavyTextDecoration` strokes a path of cubic Béziers along the decoration rect's top, from
+two steps before it to two after, each two steps long with control points the control distance
+below and above the line. The step is the font size / 4.5 and the distance 1.5 / 16 of it, the
+line moves half a pixel down for an odd thickness, and the stroke is as thick as the rect,
+clipped to the rect grown by the distance above and below. Core Graphics can stroke that path
+into a mask that the inset shadows' mask pipeline (H152) fills.
+
+**Measurement.** The survey row's text has a descender, where the capture leaves underlines out
+for skipped ink, so two rows without descenders were added: Helvetica at 20 pixels with the
+automatic thickness, and Times at 32 with 3 pixels. As largest difference and pixels that
+differ:
+
+| step | wavy-underline-20 | wavy-underline-32 |
+|---|---|---|
+| on the solid underline's top, the automatic thickness unrounded | 255, 1631 | 255, 1780 |
+| a CSS pixel lower, the thickness rounded up to device pixels | 123, 7 | 23, 17 |
+| the clip's ends on the nearest target pixels | 1, 2 | 1, 5 |
+
+Every other row was unchanged but text-stroke-wide, which moved from 2, 54 to 2, 56 when the
+new rows above it moved it down the page. The rows' profiles across the line matched WebKit's
+shape a CSS pixel too high at both sizes and thicknesses. The last column differed at each end
+until the clip snapped to target pixels.
+
+**Formal check.**
+
+- **Capture.** A wavy underline, whose element has no other decoration line, is sent without a
+  transform as a wave item: the solid underline's box moved down a CSS pixel, its thickness
+  rounded up to device pixels, with the font size's step and control distance. Under a
+  transform, or with skipped ink, it isn't sent; wavy overlines and line-throughs aren't either.
+- **Wire.** Version 15 keeps its number. Kind 7, wave, carries its color, step and distance,
+  decoded into `fill` and `shadow[0]` and `shadow[1]`; a step outside (0, 1000] or a distance
+  outside [0, 1000] is malformed.
+- **Renderer.** A wave under a translation and scale is drawn by Core Graphics into a mask over
+  its clip in target pixels, cached with the shadows, and its color is filled through it by the
+  mask pipeline.
+- **Not covered.** Ink skipping, wavy overlines and line-throughs, and transforms.
+
+**Change.**
+
+- The capture sends wavy underlines as waves, the wire decodes kind 7, and the renderer strokes
+  and fills them.
+- A wire test decodes a wave and rejects bad values, a capture test checks a wave's values and
+  that a wavy overline isn't sent, and a renderer test checks that the stroke stays within its
+  clip. Two comparison rows are added at baselines, and text-stroke-wide's baseline moves.
+
+**Result.** Confirmed within a level at five pixels or fewer.
+
+**Concern for the next iteration.** H146's rows are all drawn but survey-wavy-underline, whose
+descender leaves its line out, as for other underlines. The scaled inset shadow template's
+rounding, rounded borders whose neighboring sides share a color, and ink skipping remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
