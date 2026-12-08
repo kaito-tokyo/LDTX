@@ -68,6 +68,9 @@ Han cluster, which WebKit sets upright, is sent alone and marked upright: LDTX d
 does, from its line's ideographic baseline, the center of its rect across, at its top, moved by
 the glyph's vertical translation from Core Text. Its rect is first moved left so that its right
 side lies on a device pixel, where WebKit draws the column. Other vertical text is drawn across.
+Text under `font-variant-caps: small-caps` is sent marked, and LDTX draws its clusters, at
+WebKit's positions, with the font's `smcp` feature, as WebKit draws small capitals where the font
+has them; where it has none, WebKit synthesizes them and LDTX draws the lowercase letters.
 
 A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
 lines are kept from one capture to the next and reused while its text, the style properties that

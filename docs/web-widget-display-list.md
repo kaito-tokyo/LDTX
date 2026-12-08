@@ -9218,6 +9218,44 @@ Every other row was unchanged.
 
 **Concern for the next iteration.** Small caps, the last survey row from H174.
 
+### H189: small capitals from the font's feature
+
+**Hypothesis.** survey-small-caps (255, 1723), "Small Caps" in the system font under
+`font-variant: small-caps`, is drawn in lowercase where WebKit draws small capitals. Its clusters
+already arrive at WebKit's positions, read one at a time because the style is not typeset. The
+system font has an `smcp` feature, which turns "mall" into other glyphs 21% wider, and WebKit
+draws small capitals through the font's feature where it has one.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | lowercase | the font's small capitals |
+|---|---|---|
+| survey-small-caps | 255, 1723 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** An element under `font-variant-caps: small-caps` sends its text items marked small
+  caps. `all-small-caps` and the other values are not.
+- **Wire.** Text style bit 7 marks small caps, so every style byte is now defined. The item's tail
+  padding gives another byte to `smallCaps`.
+- **Renderer.** A small-caps line is laid out in its font with `smcp` turned on, together with
+  `tnum` for a tabular one.
+- **Not covered.** Fonts without `smcp`, whose small capitals WebKit synthesizes from scaled
+  capitals, and `all-small-caps`, `petite-caps` and `unicase`.
+
+**Change.**
+
+- The capture marks small caps, the wire carries the mark, and the rasterizer turns on `smcp`.
+- A capture test checks the mark, and the wire test decodes bit 7 where it rejected it before;
+  survey-small-caps leaves the baselines, the last of H174's survey rows to do so.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** With every survey row drawn, a fourth survey of features
+not yet tried.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
