@@ -437,7 +437,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
-- Canvas, video, SVG and pseudo-element content are not captured.
+- Canvas, video, SVG and pseudo-element content are not captured, except an inline `::before`
+  string in the element's own font before its first text, sent as a typeset line that ends
+  where that text starts.
 - List markers, blurred text shadows under a scale, rotation or skew, filters, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
   the element and its descendants, are not drawn. A border's side colors are drawn only on a square, solid, opaque border of one

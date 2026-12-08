@@ -566,6 +566,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(try item("rgb(4, 0, 0)").hasClip == 0)
   }
 
+  @Test func beforeTextIsSentAsALineBeforeTheText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <style>
+      .a::before { content: 'Hi '; color: rgb(1, 0, 0) }
+      .b::before { content: 'Big '; color: rgb(2, 0, 0); font-size: 30px }
+      </style>
+      <body style="margin:0;font:16px Helvetica;color:rgb(0,0,0)">
+      <div><span class="a">there</span></div>
+      <div><span class="b">here</span></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // The string in the element's font is sent as a typeset line in its color, ending where the
+    // text after it starts (H142); one in another font is not sent.
+    #expect(text.map { list.string($0.source) } == ["Hi ", "there", "here"])
+    #expect(list.string(text[0].fill) == "rgb(1, 0, 0)" && text[0].typeset == 1)
+    #expect(text[0].x == 0 && text[0].y == text[1].y && text[0].h == text[1].h)
+    #expect(abs(text[0].x + text[0].w - text[1].x) <= 1)
+  }
+
   @Test func doubleBordersAreSentAsTwoBorders() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
     host.loadHTMLString(

@@ -842,6 +842,42 @@ const pathClip = (cs, x, y, w, h) => {
   return null;
 };
 
+// An element's inline `::before` text as a typeset line ending where `first`, the line of its
+// first text, starts, when the pseudo-element draws only a string in the element's font on that
+// line (H142); null otherwise. WebKit lays the string out before the text, so its line starts at
+// the element's content edge, and the text after it by the string's advance.
+let generatedContext;
+const beforeText = (el, cs, first, g, x, insetLeft) => {
+  const ps = getComputedStyle(el, '::before');
+  const match = /^"((?:[^"\\]|\\.)*)"$/.exec(ps.content);
+  if (!match || !match[1].trim() || /\\/.test(match[1])) return null;
+  if (ps.display !== 'inline' || ps.position !== 'static' || ps.float !== 'none') return null;
+  if (textStyleKey(ps) !== textStyleKey(cs) || ps.textTransform !== 'none' || ps.letterSpacing !== 'normal'
+    || ps.wordSpacing !== '0px' || !/^rgba?\(/.test(ps.color)) return null;
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    if (px(ps[`margin${side}`]) || px(ps[`padding${side}`]) || px(ps[`border${side}Width`])) return null;
+  }
+  if (ps.backgroundColor !== 'rgba(0, 0, 0, 0)' || ps.backgroundImage !== 'none') return null;
+  // The content edge where the string starts: an inline element's first box, or a block's.
+  let left;
+  if (cs.display === 'inline') {
+    const rect = el.getClientRects()[0];
+    if (!rect) return null;
+    left = invertRect(g, rect).x + px(cs.borderLeftWidth) + px(cs.paddingLeft);
+  } else {
+    if (!/^(start|left|-webkit-auto)$/.test(cs.textAlign) || cs.direction !== 'ltr' || px(cs.textIndent)) return null;
+    left = x + insetLeft;
+  }
+  generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const text = match[1].replace(/\s+/g, ' ');
+  const width = generatedContext.measureText(text).width;
+  // The string ends where the text starts, within a pixel.
+  if (!(Math.abs(left + width - first.x) <= 1)) return null;
+  const glyphs = [...text].map(c => ({ c, x: left }));
+  return { kind: 2, x: left, y: first.y, w: width, h: first.h, glyphs, fill: ps.color };
+};
+
 // Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
 // its own map is dropped, and a square box without a border is cut to the clips. Other items
 // that a clip cuts, and items under another map, are sent whole.
@@ -1830,6 +1866,13 @@ const extract = () => {
           }
           ellipses?.push({ list, items: list.slice(start), x: line.x, cut: !!line.ellipsis });
         }
+      }
+      // Inline `::before` text in the element's font, before its first text, which ends where
+      // that text starts (H142).
+      const generated = record.text?.get(null)?.[0];
+      if (generated?.kind === 2 && el.firstChild?.nodeType === 3) {
+        const before = beforeText(el, cs, generated, g, x, insetLeft);
+        if (before) record.text.get(null).unshift({ ...base, ...before, font, typeset: true });
       }
     }
   } finally {
