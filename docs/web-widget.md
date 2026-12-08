@@ -314,6 +314,8 @@ and script errors private.
   system font pick the optical size and tracking WebKit uses. The system font's weight axis is
   set to the CSS weight itself, as WebKit's `preparePlatformFont` sets it, rather than left at
   the named instance its weight trait matches, so weight 300 draws at 300, not Light's 274.
+  `ui-monospace` is the system font in its monospaced design, SF Mono, as WebKit's
+  `createSystemDesignFont` makes it.
   The baseline is the line box's
   bottom minus WebKit's descent (WebKit's ascent can exceed CoreText's), rounded to the nearest
   raster pixel as WebKit rounds it. WebKit's descent is CoreText's, the OS/2 typo descender for
