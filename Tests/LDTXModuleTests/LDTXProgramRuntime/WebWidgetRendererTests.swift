@@ -75,7 +75,9 @@ struct WebWidgetRendererIntegrationTestSuite {
       Float($0.trimmingCharacters(in: .whitespaces))!
     }
     let alpha = UInt32(((values.count > 3 ? values[3] : 1) * 255).rounded(.toNearestOrAwayFromZero))
-    return values.prefix(3).enumerated().reduce(alpha << 24) { $0 | UInt32($1.element) << (8 * $1.offset) }
+    return values.prefix(3).enumerated().reduce(alpha << 24) {
+      $0 | UInt32($1.element) << (8 * $1.offset)
+    }
   }
   private static let red = rgba(strings[0])
   private static let blue = rgba(strings[1])
@@ -519,7 +521,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         return glyph
       }
       let list = WebWidgetDisplayList(
-        items: [Self.box(0, 0, 64, 40, fill: Self.rgba(Self.strings[7])), text], glyphs: glyphs, strings: Self.strings)
+        items: [Self.box(0, 0, 64, 40, fill: Self.rgba(Self.strings[7])), text], glyphs: glyphs,
+        strings: Self.strings)
       _ = try #require(try renderer.render(list, width: 64, height: 40, scale: 2))
       let canvas = try readCanvas(try #require(renderer.canvas), device: device)
 
@@ -683,7 +686,8 @@ struct WebWidgetRendererIntegrationTestSuite {
       for index in 0..<(extraLine ? 8 : 7) {
         append(text(UInt32(5 + index), strings, x: 4, y: 40 + Float(index) * 22, size: 16))
       }
-      items.append(Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: Self.rgba(strings[3]), radius: 6))
+      items.append(
+        Self.box(20 + Float(frame) * 3, 60, 30, 20, fill: Self.rgba(strings[3]), radius: 6))
       return WebWidgetDisplayList(items: items, glyphs: glyphs, strings: strings)
     }
     // Each frame reuses an output that holds an older frame: the last one, or the one three

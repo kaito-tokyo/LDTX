@@ -323,7 +323,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   ) -> Bool {
     var x = a.items[index]
     var y = b.items[index]
-    guard a.string(x.source) == b.string(y.source), a.string(x.fontFamily) == b.string(y.fontFamily),
+    guard a.string(x.source) == b.string(y.source),
+      a.string(x.fontFamily) == b.string(y.fontFamily),
       x.glyphCount == y.glyphCount
     else { return false }
     let glyphsEqual = a.glyphs.withUnsafeBufferPointer { g in

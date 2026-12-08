@@ -139,7 +139,8 @@ final class WebWidgetTables {
 
   private func storage(_ table: Int) -> LDTXWebWidgetTableStorage {
     withUnsafeBytes(of: raw.tables) {
-      $0.load(fromByteOffset: table * MemoryLayout<LDTXWebWidgetTableStorage>.stride,
+      $0.load(
+        fromByteOffset: table * MemoryLayout<LDTXWebWidgetTableStorage>.stride,
         as: LDTXWebWidgetTableStorage.self)
     }
   }
@@ -184,7 +185,8 @@ final class WebWidgetTables {
     guard measures(tablesLimits) else {
       // A message that is only too large is told apart, before anything is allocated for it.
       let unlimited = LDTXWebWidgetTablesLimits(maximumItemCount: .max, maximumGlyphCount: .max)
-      throw measures(unlimited) ? WebWidgetError.captureTooLarge : WebWidgetWireError.malformedPayload
+      throw measures(unlimited)
+        ? WebWidgetError.captureTooLarge : WebWidgetWireError.malformedPayload
     }
     withUnsafeBytes(of: measure.lengths) { lengths in
       for (table, length) in lengths.bindMemory(to: UInt32.self).enumerated() {
@@ -255,7 +257,9 @@ struct WebWidgetFrameCapture {
     var raw = tables.raw
     let count = ldtx_web_widget_tables_flatten(&raw, nil, 0)
     var items = [LDTXWebWidgetItem](repeating: .init(), count: count)
-    items.withUnsafeMutableBufferPointer { _ = ldtx_web_widget_tables_flatten(&raw, $0.baseAddress, $0.count) }
+    items.withUnsafeMutableBufferPointer {
+      _ = ldtx_web_widget_tables_flatten(&raw, $0.baseAddress, $0.count)
+    }
     list = WebWidgetDisplayList()
     list.items = items
     list.glyphs = Array(glyphs)

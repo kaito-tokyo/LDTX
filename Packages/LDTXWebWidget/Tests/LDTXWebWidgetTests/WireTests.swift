@@ -74,8 +74,11 @@ private var everyType: Message {
   return Message(
     canvasColor: red, frameCount: 2,
     sections: [
-      Section(tag: LDTXWebWidgetTagTranslate, records: [bytes(LDTXWebWidgetTranslate(tx: 10, ty: 20))]),
-      Section(tag: LDTXWebWidgetTagAffine, records: [bytes(LDTXWebWidgetAffine(a: 0, b: 1, c: -1, d: 0, e: 0, f: 0))]),
+      Section(
+        tag: LDTXWebWidgetTagTranslate, records: [bytes(LDTXWebWidgetTranslate(tx: 10, ty: 20))]),
+      Section(
+        tag: LDTXWebWidgetTagAffine,
+        records: [bytes(LDTXWebWidgetAffine(a: 0, b: 1, c: -1, d: 0, e: 0, f: 0))]),
       Section(tag: LDTXWebWidgetTagClip, records: [bytes(clip)]),
       Section(tag: LDTXWebWidgetTagRadii, records: [bytes(radii)]),
       Section(
@@ -87,8 +90,13 @@ private var everyType: Message {
       Section(tag: LDTXWebWidgetTagFont, records: [bytes(font)]),
       Section(
         tag: LDTXWebWidgetTagGlyphs,
-        records: [bytes(LDTXWebWidgetGlyph(x: 2, length: 1, reserved: (0, 0, 0))), bytes(LDTXWebWidgetGlyph(x: 9, length: 2, reserved: (0, 0, 0)))]),
-      Section(tag: LDTXWebWidgetTagFill, records: [bytes(LDTXWebWidgetFill(place: place(0, 1, 2, 3, 4), color: red, radii: 0))]),
+        records: [
+          bytes(LDTXWebWidgetGlyph(x: 2, length: 1, reserved: (0, 0, 0))),
+          bytes(LDTXWebWidgetGlyph(x: 9, length: 2, reserved: (0, 0, 0))),
+        ]),
+      Section(
+        tag: LDTXWebWidgetTagFill,
+        records: [bytes(LDTXWebWidgetFill(place: place(0, 1, 2, 3, 4), color: red, radii: 0))]),
       Section(tag: LDTXWebWidgetTagBorder, records: [bytes(border)]),
       Section(tag: LDTXWebWidgetTagImage, records: [bytes(image)]),
       Section(tag: LDTXWebWidgetTagTextLine, records: [bytes(line)]),
@@ -125,7 +133,8 @@ private let everyTypeStrings = ["Helvetica", "abc", "https://example.com/a.png"]
     #expect(text.fontWeight == 700 && text.italic != 0 && text.typeset != 0)
     #expect(text.letterSpacing == 1.5 && list.string(text.source) == "abc")
     #expect(list.string(text.fontFamily) == "Helvetica")
-    #expect(list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)].map(\.x) == [2, 9])
+    #expect(
+      list.glyphs[Int(text.glyphStart)..<Int(text.glyphStart + text.glyphCount)].map(\.x) == [2, 9])
 
     let fill = list.items[1]
     #expect(fill.fill == red && fill.border == 0 && fill.radius == 0 && fill.hasClip == 0)
