@@ -6564,6 +6564,43 @@ alpha may cause, and which wasn't settled.
 the box's origin, aren't drawn. The rows left are at most 5 levels apart, except
 xf-emoji-rotate (38), xf-text-scale (12) and xf-decorations-scale (11).
 
+### H131: translucent conic stops under rotation
+
+**Hypothesis.** Under rotation or skew, a conic gradient is drawn at its box's origin and the
+texture is transformed (H125), and that path didn't draw translucent stops (H130). The two
+opaque passes of H130 don't depend on where the gradient is drawn, only on both passes being
+drawn alike. Applying them to the texture of either path would draw translucent stops under
+rotation as well as opaque ones are drawn there.
+
+**Formal check.** The two passes call the same drawing with stops that differ only in their
+colors, so their pixels sample the same locations. Moving the combination from the
+target-aligned drawing up to where a gradient's pixels are made covers both paths with one
+function.
+
+**Change.** The renderer makes any conic gradient of translucent stops from two passes of its
+own pixels, whichever path draws them. The target-aligned path now draws opaque stops only, as
+the other did.
+
+**Measurement.** Two new rows: a 60 × 24 CSS pixel box under rotate(12deg) with the four stops
+of gradient-conic-translucent at 40% 45%, and the same box with those stops made opaque.
+Neither was measured before; the translucent one was dropped by the renderer.
+
+| row | largest difference, values that differ |
+|---|---|
+| gradient-conic-rotate | 69, 5936 |
+| gradient-conic-translucent-rotate | 64, 5772 |
+
+Of gradient-conic-rotate's 5936 differing pixels, 5546 are within 4 levels. The 279 that
+differ by more than 20 lie along the rotated box's edges.
+
+**Result.** Confirmed as stated: translucent stops under rotation are drawn as closely as
+opaque ones there. Neither is close to WebKit at the edges.
+
+**Concern for the next iteration.** A rotated gradient's edges are up to 69 levels off, while a
+rotated box's are within 2 (xf-rotate-box). The gradient's texture is the box at its scale with
+no margin, so its edges' coverage may come from sampling past the texture rather than from the
+box's coverage. The rows left otherwise are as H130 left them.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
