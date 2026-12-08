@@ -44,6 +44,11 @@ final class WebWidgetGradients {
     /// coordinates (H133).
     var transform: SIMD4<Float>? = nil
     var offset = SIMD2<Float>.zero
+    /// A rounded box's corner radii in the item's coordinates (top left, top right, bottom right,
+    /// bottom left), and the scale from them to `box`'s units, which is 1 under a `transform`
+    /// (H135).
+    var corners = SIMD4<Float>.zero
+    var cornerScale = SIMD2<Float>(1, 1)
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -100,7 +105,8 @@ final class WebWidgetGradients {
           scale: SIMD2(sx, sy)),
         box: box, radial: item.radial != 0, conic: item.conic != 0,
         origin: item.conic != 0 ? SIMD2(x0, y0) : .zero,
-        targetHeight: item.conic != 0 ? max(targetHeight, Int(y1)) : 0)
+        targetHeight: item.conic != 0 ? max(targetHeight, Int(y1)) : 0,
+        corners: Self.corners(of: item), cornerScale: SIMD2(sx, sy))
       // WebKit draws a gradient under a border through a pattern of its padding box as the tile,
       // which along an axis it fills only one CSS pixel deep, so its dither repeats (H123).
       if item.tiled != 0, item.radial == 0, item.conic == 0, box == box.rounded(.toNearestOrEven) {
@@ -141,7 +147,7 @@ final class WebWidgetGradients {
         box: SIMD4(item.x, item.y, item.x + item.w, item.y + item.h), radial: item.radial != 0,
         conic: item.conic != 0, origin: item.conic != 0 ? SIMD2(x0, y0) : .zero,
         targetHeight: item.conic != 0 ? max(targetHeight, Int(y1)) : 0,
-        transform: linear, offset: shift - SIMD2(x0, y0))
+        transform: linear, offset: shift - SIMD2(x0, y0), corners: Self.corners(of: item))
       rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     }
     if let texture = textures[key] {
@@ -322,6 +328,11 @@ final class WebWidgetGradients {
 
   private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
+  /// A gradient item's corner radii, zero for square corners.
+  private static func corners(of item: LDTXWebWidgetItem) -> SIMD4<Float> {
+    SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3)
+  }
+
   /// Maps a flipped context, `left` pixels from the texture, into the item's coordinates under a
   /// rotation or skew and clips it to the box. WebKit clips to the background's box and then
   /// fills the box through a second clip, so its edges are covered twice (H132, H133). Without a
@@ -331,6 +342,30 @@ final class WebWidgetGradients {
     let rect = CGRect(
       x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
       height: CGFloat(box.w - box.y))
+    // A rounded box: WebKit clips to its rounded path, then fills its rectangle through a clip of
+    // its own (H135). The path is made in the item's units and scaled to the box's.
+    if key.corners != .zero {
+      if let m = key.transform {
+        context.concatenate(
+          CGAffineTransform(
+            a: CGFloat(m.x), b: CGFloat(m.y), c: CGFloat(m.z), d: CGFloat(m.w),
+            tx: CGFloat(key.offset.x) + left, ty: CGFloat(key.offset.y)))
+      }
+      let shift = key.transform == nil ? left : 0
+      let scale = CGAffineTransform(
+        a: CGFloat(key.cornerScale.x), b: 0, c: 0, d: CGFloat(key.cornerScale.y),
+        tx: rect.minX + shift, ty: rect.minY)
+      let local = CGRect(
+        x: 0, y: 0, width: rect.width / CGFloat(key.cornerScale.x),
+        height: rect.height / CGFloat(key.cornerScale.y))
+      var path = WebWidgetShadows.roundedPath(local, radii: key.corners)
+      if let scaled = path.copy(using: [scale]) { path = scaled }
+      context.clip(to: rect.offsetBy(dx: shift, dy: 0))
+      context.addPath(path)
+      context.clip()
+      context.clip(to: rect.offsetBy(dx: shift, dy: 0))
+      return
+    }
     if let m = key.transform {
       context.concatenate(
         CGAffineTransform(

@@ -80,6 +80,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Conic gradients under rotation, drawn in the target's pixels, a pixel of one at a level
     // and many of the translucent one's (H133).
     "gradient-conic-rotate": (1, 1), "gradient-conic-translucent-rotate": (1, 3121),
+    // Gradients of translucent stops under a scale, rounded or not, many values of which
+    // differ by a level, and a rotated rounded gradient a few of whose edge values do (H135).
+    "gradient-translucent-scale": (1, 3780), "gradient-round-scale": (1, 3660),
+    "gradient-round-scale-xy": (1, 3492), "gradient-round-rotate": (1, 33),
     // A repeating conic gradient, two scattered values of which differ by a level (H129).
     "gradient-repeating-conic": (1, 2),
     // A repeating gradient of translucent stops, a value of which differs by a level (H127).
@@ -1100,6 +1104,43 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:24px;margin:8px 10px;transform:rotate(-9deg);"
           + "background:linear-gradient(70deg,rgb(255,220,0),rgb(0,0,255))'></div>"
+      ),
+      // Gradients in rounded boxes, cut by their own rounded box as a clip (H135).
+      (
+        "gradient-round",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;border-radius:10px;"
+          + "background:linear-gradient(120deg,rgb(255,220,0),rgb(0,0,255))'></div>"
+      ),
+      (
+        "gradient-round-corners",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;border-radius:16px 4px 0 9.5px;"
+          + "background:radial-gradient(circle at 30% 40%,rgb(220,20,60),rgb(255,255,255) 60%,rgb(0,160,0))'></div>"
+      ),
+      (
+        "gradient-round-scale",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:28px;border-radius:8px;transform:translate(3.3px,0.7px) scale(1.15);"
+          + "background:linear-gradient(rgb(0,160,0),rgba(0,0,255,0.5))'></div>"
+      ),
+      (
+        "gradient-round-scale-xy",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:28px;border-radius:8px;transform:translate(3.3px,0.7px) scale(1.1,1.2);"
+          + "background:linear-gradient(rgb(0,160,0),rgba(0,0,255,0.5))'></div>"
+      ),
+      (
+        "gradient-round-rotate",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:24px;margin:8px 10px;border-radius:12px 3px;transform:rotate(8deg);"
+          + "background:linear-gradient(70deg,rgb(255,220,0),rgb(0,0,255))'></div>"
+      ),
+      (
+        "gradient-translucent-scale",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:28px;transform:translate(3.3px,0.7px) scale(1.15);"
+          + "background:linear-gradient(rgb(0,160,0),rgba(0,0,255,0.5))'></div>"
       ),
       // Rounded overflow clips (H110).
       (

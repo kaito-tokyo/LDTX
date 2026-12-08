@@ -581,18 +581,33 @@ const repeatStops = (stops, extent = 1) => {
 // as its center and its horizontal and vertical radii, with `radial` set, and its stops along the
 // horizontal radius, as WebKit sizes and fills it (H124). A repeating linear gradient sends its
 // stops repeated past both ends of the line (H127). Null otherwise.
+// An element's corner radii, top left first, when each is circular and they fit its w × h box
+// without CSS scaling them down; null otherwise (H135).
+const circularCorners = (cs, w, h) => {
+  const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => {
+    const [a, b = a] = cs[`border${c}Radius`].split(' ');
+    return /px$/.test(a) && a === b ? px(a) : NaN;
+  });
+  if (!corners.every(v => v >= 0)) return null;
+  const [tl, tr, br, bl] = corners;
+  return tl + tr <= w && bl + br <= w && tl + bl <= h && tr + br <= h ? corners : null;
+};
+
 const smoothGradient = (cs, x, y, w, h) => {
   const image = cs.backgroundImage;
   const repeating = image.startsWith('repeating-'), name = repeating ? image.slice(10) : image;
   const radial = name.startsWith('radial-gradient('), conic = name.startsWith('conic-gradient(');
   if (!(radial || conic || name.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
-  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
+  const corners = circularCorners(cs, w, h);
+  if (!corners) return null;
   if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
     || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
     || cs.backgroundOrigin !== 'padding-box') return null;
   const sides = ['Left', 'Top', 'Right', 'Bottom'];
   const widths = sides.map(s => (cs[`border${s}Style`] === 'none' ? 0 : px(cs[`border${s}Width`])));
   if (widths.some((v, i) => v > 0 && !/^rgb\(/.test(cs[`border${sides[i]}Color`]))) return null;
+  // Rounded corners only without a border, where the background fills the rounded box (H135).
+  if (corners.some(v => v > 0) && widths.some(v => v > 0)) return null;
   const args = image.slice(image.indexOf('(') + 1, -1).split(/,(?![^(]*\))/).map(a => a.trim());
   if (radial) return radialGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3], repeating);
   if (conic) return conicGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3], repeating);
@@ -1575,7 +1590,13 @@ const extract = () => {
         const smooth = hard.length ? null : smoothGradient(cs, x, y, w, h);
         const bordered = ['Top', 'Right', 'Bottom', 'Left']
           .some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0);
-        if (smooth) record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial && !smooth.conic ? { tiled: true } : {}) });
+        // A rounded one sends its corners, which the renderer clips it to as WebKit clips a
+        // background to its rounded box before filling it (H135).
+        const ownCorners = smooth && circularCorners(cs, w, h);
+        if (smooth) {
+          record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial && !smooth.conic ? { tiled: true } : {}),
+            ...(ownCorners.some(v => v > 0) ? { radii: ownCorners } : {}) });
+        }
         // Inset shadows without blur in a square padding box: the parts of it outside the box
         // moved by the offset and shrunk by the spread, the last listed painted first (H89).
         const insets = insetShadows(cs);

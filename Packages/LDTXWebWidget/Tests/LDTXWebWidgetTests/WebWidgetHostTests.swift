@@ -1124,6 +1124,26 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(gradients[1].source) == repeated.joined(separator: ";"))
   }
 
+  @Test func roundedGradientsAreSentWithTheirCorners() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:20px;border-radius:8px 2px 0 4.5px;background:linear-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      <div style="width:60px;height:20px;border-radius:8px / 4px;background:linear-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      <div style="width:60px;height:20px;border-radius:15px;background:linear-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      <div style="width:60px;height:20px;border-radius:4px;border:1px solid rgb(0,0,0);background:linear-gradient(rgb(255,0,0),rgb(0,0,255))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // Elliptical corners, corners CSS would scale down, and corners with a border aren't sent.
+    try #require(gradients.count == 1)
+    let radii = gradients[0].radii
+    #expect([radii.0, radii.1, radii.2, radii.3] == [8, 2, 0, 4.5])
+  }
+
   @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
