@@ -1995,7 +1995,16 @@ final class WebWidgetTextRasterizer {
     guard let base = CTFontCreateUIFontForLanguage(systemFont, size, nil) else { return nil }
     var traits: [CFString: Any] = [kCTFontWeightTrait: cssWeight(weight)]
     if italic { traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
-    let font = styled(CTFontCopyFontDescriptor(base), traits: traits, size: size)
+    var font = styled(CTFontCopyFontDescriptor(base), traits: traits, size: size)
+    // WebKit's `preparePlatformFont` sets a variable system font's weight axis to the CSS weight
+    // itself, between the named instances the traits match (H211).
+    let wght = 0x7767_6874
+    let axes = (CTFontCopyVariationAxes(font) as? [[CFString: Any]]) ?? []
+    if axes.contains(where: { ($0[kCTFontVariationAxisIdentifierKey] as? Int) == wght }) {
+      let variation = [kCTFontVariationAttribute: [wght: Double(weight == 0 ? 400 : weight)]]
+      font = CTFontCreateCopyWithAttributes(
+        font, size, nil, CTFontDescriptorCreateWithAttributes(variation as CFDictionary))
+    }
     return ResolvedFont(font: font, systemCascade: cascadeNames(font))
   }
 

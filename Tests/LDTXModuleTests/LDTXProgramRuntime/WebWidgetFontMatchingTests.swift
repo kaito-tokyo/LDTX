@@ -94,6 +94,17 @@ struct WebWidgetFontResolutionIntegrationTestSuite {
       Self.postScriptName(Self.resolve("Helvetica Neue", italic: true)) == "HelveticaNeue-Italic")
   }
 
+  @Test("LUB-1072: Web Widget sets the system font's weight axis to the CSS weight")
+  func systemFontWeightAxis() {
+    // WebKit's preparePlatformFont applies the CSS weight itself, not the named instance's (H211).
+    for weight: UInt16 in [300, 400, 700] {
+      let variation =
+        CTFontCopyVariation(Self.resolve("system-ui", weight: weight)) as? [Int: Double]
+      // Core Text leaves out an axis at its default, regular's 400.
+      #expect(variation?[0x7767_6874] ?? 400 == Double(weight))
+    }
+  }
+
   @Test("LUB-1072: Web Widget generic families follow WebKit's defaults")
   func genericFamilies() {
     #expect(Self.familyName(Self.resolve("sans-serif")) == "Helvetica")
