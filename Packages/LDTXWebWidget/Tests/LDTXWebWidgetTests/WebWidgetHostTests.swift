@@ -680,15 +680,16 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       <body style="margin:0;font:400 18px Helvetica">
       <div style="text-decoration:underline wavy rgb(200,0,0)">Wave main bar</div>
       <div style="text-decoration:overline wavy rgb(0,0,200)">Over</div>
+      <div style="text-decoration:underline wavy rgb(201,0,0)">jumpy</div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     // A wavy underline is sent as a wave with WebKit's step and control point distance for the
-    // font size; a wavy overline isn't sent (H155).
+    // font size, whole over descenders as WebKit strokes it (H157); a wavy overline isn't sent
+    // (H155).
     let waves = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindWave.rawValue) }
-    #expect(waves.count == 1)
-    #expect(waves.first.map { list.string($0.fill) } == "rgb(200, 0, 0)")
+    #expect(waves.map { list.string($0.fill) } == ["rgb(200, 0, 0)", "rgb(201, 0, 0)"])
     #expect(waves.first?.shadow.0 == 4 && waves.first?.shadow.1 == 1.6875)
     #expect(waves.first?.h == 1.5)
   }

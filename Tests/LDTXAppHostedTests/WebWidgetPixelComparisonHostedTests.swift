@@ -113,7 +113,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "underline-skip-helvetica": (1, 42), "underline-skip-times": (1, 48),
     "underline-skip-times-thin": (1, 36),
     // Wavy underlines, a level off at a few pixels (H155).
-    "wavy-underline-20": (1, 4), "wavy-underline-32": (1, 5),
+    "wavy-underline-20": (1, 4), "wavy-underline-descenders": (1, 3), "wavy-underline-32": (1, 5),
     // Rounded borders of four colors, a level off at a pixel or three (H154).
     "border-round-colors-wide": (1, 3), "border-round-colors-thin": (1, 1),
     // Stroked text, a few levels off where a thin stroke's sides meet (H153).
@@ -125,7 +125,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "drop-shadow-large": (2, 4388), "drop-shadow-small": (1, 163),
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
-    "survey-text-stroke": (2, 38), "survey-wavy-underline": (255, 686),
+    "survey-text-stroke": (2, 38),
   ]
 
   struct Row {
@@ -1328,6 +1328,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "wavy-underline-32",
         "font:400 32px Times;color:rgb(0,0,120);text-decoration:underline wavy rgb(0,120,0) 3px",
         "Wide wave"
+      ),
+      // A wavy underline over descenders, which WebKit strokes whole under them (H157).
+      (
+        "wavy-underline-descenders",
+        "font:400 24px Times;color:rgb(0,0,120);text-decoration:underline wavy rgb(0,120,0)",
+        "Typography gap"
       ),
       // Rounded borders whose sides differ in color (H154).
       (

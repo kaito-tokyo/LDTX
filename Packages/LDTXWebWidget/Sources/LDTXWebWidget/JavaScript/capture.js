@@ -2080,7 +2080,8 @@ const extract = () => {
         const untransformed = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && !m[4] && !m[5];
         const inked = d => d.skip && d.line === 'underline' && d.style === 'solid' && untransformed
           && descending.test(n.data);
-        const drawn = decorations.filter(d => !d.skip || inked(d)
+        // WebKit strokes a wavy underline whole, without skipping ink, under the glyphs (H157).
+        const drawn = decorations.filter(d => !d.skip || inked(d) || (d.line === 'underline' && d.style === 'wavy')
           || !(d.line === 'underline' ? descending : ascending).test(n.data));
         const boxes = (line, d) => {
           // WebKit rounds an underline's or overline's origin to a device pixel in the element's

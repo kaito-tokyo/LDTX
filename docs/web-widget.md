@@ -447,7 +447,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   transform is sent as a wave item: the renderer strokes WebKit's cubic Bézier waves, a 4.5th of
   the font size long with control points 1.5 / 16 of it above and below, a CSS pixel below a
   solid underline's place, clipped with its ends on target pixels, and fills the color through
-  that mask. Other wavy decorations get none.
+  that mask, whole over descenders, as WebKit strokes it. Other wavy decorations get none.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
