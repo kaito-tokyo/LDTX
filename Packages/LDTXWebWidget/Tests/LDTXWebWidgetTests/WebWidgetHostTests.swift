@@ -1533,8 +1533,10 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     // The filled circle as a box around it rounded to a circle; the stroked one and the one under
     // a view box aren't sent.
     try #require(boxes.count == 1)
+    // Placed by a translation, which the renderer doesn't snap (H186).
+    #expect([boxes[0].m.4, boxes[0].m.5] == [5.5, 7])
     #expect(
-      [boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h, boxes[0].radius] == [5.5, 7, 14, 14, 7])
+      [boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h, boxes[0].radius] == [0, 0, 14, 14, 7])
     #expect(list.string(boxes[0].fill) == "rgb(200, 40, 40)")
   }
 
@@ -1560,7 +1562,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     // corners aren't sent.
     try #require(boxes.count == 3)
     #expect(
-      boxes.map { [$0.x, $0.y, $0.w, $0.h] } == [
+      boxes.map { [$0.m.4, $0.m.5, $0.w, $0.h] } == [
         [2, 3, 20, 14], [26, 4, 17, 22], [48, 10, 18, 18],
       ])
     #expect(boxes.map(\.radius) == [0, 5, 9])

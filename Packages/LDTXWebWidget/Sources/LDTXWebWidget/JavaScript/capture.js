@@ -1368,11 +1368,14 @@ const clipList = (r, clips) => {
   const clip = list => {
     const out = [];
     for (const item of list) {
+      // An item under a map of its own, as an SVG shape placed by a translation (H186), is
+      // neither dropped nor cut in the record's coordinates.
+      const own = item.m === r.m;
       const [ex, ey, ew, eh] = paintedBox(item);
-      if (ex + ew <= l || ex >= rr || ey + eh <= t || ey >= b) continue;
+      if (own && (ex + ew <= l || ex >= rr || ey + eh <= t || ey >= b)) continue;
       const [x0, y0, x1, y1] = [item.x, item.y, item.x + item.w, item.y + item.h];
       let kept = item;
-      if (exact && item.kind === 0 && !(item.radius > 0) && !(item.borderWidth > 0)) {
+      if (own && exact && item.kind === 0 && !(item.radius > 0) && !(item.borderWidth > 0)) {
         const [cx0, cy0, cx1, cy1] = [Math.max(x0, l), Math.max(y0, t), Math.min(x1, rr), Math.min(y1, b)];
         kept = cx0 === x0 && cy0 === y0 && cx1 === x1 && cy1 === y1 ? item
           : { ...item, x: cx0, y: cy0, w: cx1 - cx0, h: cy1 - cy0 };
@@ -2057,8 +2060,11 @@ const extract = () => {
       const isRoot = el === document.documentElement || el === document.body;
       const shape = svgShape(el, cs);
       if (shape) {
-        // A filled SVG circle or rectangle as a box (H184, H185).
-        record.background.push({ ...base, kind: 0, fill: shape.fill, radius: shape.radius, borderWidth: 0,
+        // A filled SVG circle or rectangle as a box (H184, H185). WebKit doesn't snap an SVG
+        // shape's edges, so an untransformed one moves by a translation instead, which the
+        // renderer covers exactly rather than snapping (H186).
+        const exact = m.every((v, i) => v === identity[i]) ? { m: [1, 0, 0, 1, x, y], x: 0, y: 0 } : {};
+        record.background.push({ ...base, ...exact, kind: 0, fill: shape.fill, radius: shape.radius, borderWidth: 0,
           border: shape.fill });
       } else if (!isRoot && w > 0 && h > 0) {
         // Shadows without blur: each a box grown by its spread and moved by its offset, the last

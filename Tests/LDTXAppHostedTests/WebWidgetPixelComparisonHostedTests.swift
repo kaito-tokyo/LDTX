@@ -136,8 +136,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
     // alpha after drawing the box (H183).
     "mask-gradient-vertical": (1, 3555),
-    // SVG rectangles as boxes, snapped to whole pixels where WebKit antialiases a half pixel (H185).
-    "svg-rect": (128, 121),
+    // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
+    "svg-rect": (1, 1),
   ]
 
   struct Row {
