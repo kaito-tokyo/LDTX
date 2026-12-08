@@ -9446,6 +9446,66 @@ Every other row was unchanged.
 
 **Concern for the next iteration.** Emphasis dots and gradient text, H190's last two features.
 
+### H195: emphasis marks as half-size text centered by glyph bounds
+
+**Hypothesis.** H190's emphasis dots (survey-text-emphasis, 255, 1887) are not drawn. WebKit
+draws emphasis marks as text (FontCascade::drawEmphasisMarks): the mark character in the text's
+font at half its size, the middle of the mark glyph's bounds over the middle of each glyph's, on
+a baseline offset from the text's by the text font's ascent and the mark font's descent. Each mark
+can be a text item of its own.
+
+**Measurement.** A second row was added: open circles over 22-pixel text. The capture first
+centered each mark by its ink, read from the mark and the glyph drawn eight times as large on a
+canvas, then by Core Text's glyph bounds in the rasterizer. As largest difference and pixels that
+differ:
+
+| row | not drawn | canvas ink | glyph bounds |
+|---|---|---|---|
+| survey-text-emphasis | 255, 1887 | 0, 0 | 0, 0 |
+| emphasis-open-circle | | 128, 314 | 0, 0 |
+
+On the way, a typeset line's top moved from the first cluster's rect, which WebKit floors to
+1/64 for a single cluster, to the line's row rect, which keeps WebKit's float, where the two
+agree within a 64th: xf-text-rotate went from (2, 148) to (0, 0), xf-text-rotate-opacity from
+(2, 134) to (0, 0), list-disc-sys-21 from (7, 52) to (4, 45), and xf-emoji-rotate from (38, 174)
+to (38, 168). Every other row was unchanged.
+
+**Formal check.**
+
+- **Mark size and place.** The mark font is the text's at half the size, without small capitals.
+  The text's baseline is its line's bottom less the font's descent. The marks' baseline is that
+  baseline, on its device pixel, less the text font's ascent in floats and the mark font's
+  descent rounded to a pixel, then moved down to the next device pixel, as Core Graphics floors
+  the sum in its bottom-up context.
+- **Centering.** The canvas reports only the advance box in `actualBoundingBoxLeft` and `Right`,
+  and ink read from a canvas raster runs 0.07 to 0.2 pixels wider than Core Text's outline bounds
+  on either side, unevenly: the middles of 本 and の came out 0.02 to 0.04 pixels off, which
+  moved two of five marks to another subpixel position, a 128-level difference. Each mark is
+  therefore sent from its cluster's start with the cluster after the mark in its source, and the
+  rasterizer centers the mark's glyph bounds over the cluster glyph's in the text's font at twice
+  the mark's size, the font that draws it found as Core Text falls back.
+- **Wire.** Text items gain a `marks` byte after `style`, 1 for an emphasis mark; others are
+  rejected. The item struct's last reserved byte becomes `emphasis`, in C and in Metal, leaving
+  no tail padding.
+- **Not covered.** Marks under or beside the text, vertical text, spaced text, strings and
+  triangle and sesame marks, which are not drawn.
+
+**Change.**
+
+- The capture sends filled and open dots and circles over horizontal text as emphasis mark items,
+  none over spaces and punctuation, and a typeset line's top from its row rect where it agrees
+  with the first cluster's.
+- The wire carries the emphasis flag, and the text rasterizer centers emphasis marks by glyph
+  bounds.
+- A capture test checks the marks' sources, sizes and place, a wire test the flag; the yardstick
+  gains emphasis-open-circle, which matches, survey-text-emphasis, xf-text-rotate and
+  xf-text-rotate-opacity leave the baselines, and list-disc-sys-21 and xf-emoji-rotate tighten.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** Gradient text, H190's last feature
+(survey-background-clip-text, 255, 3842).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

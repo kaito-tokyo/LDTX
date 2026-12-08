@@ -71,6 +71,14 @@ side lies on a device pixel, where WebKit draws the column. Other vertical text 
 Text under `font-variant-caps: small-caps` is sent marked, and LDTX draws its clusters, at
 WebKit's positions, with the font's `smcp` feature, as WebKit draws small capitals where the font
 has them; where it has none, WebKit synthesizes them and LDTX draws the lowercase letters.
+Emphasis marks of a dot or a circle, filled or open, over horizontal text without letter or word
+spacing are sent as text items of the mark, one over each cluster other than spaces and
+punctuation, in the text's font at half its size. Each is sent from its cluster's start with
+the cluster after the mark in its source, marked as an emphasis mark, and LDTX centers the middle
+of the mark glyph's bounds over the middle of the cluster glyph's, both from Core Text, as WebKit
+does; the canvas reports only advances, and ink read from it runs wider than the outlines. The
+marks' baseline lies the text font's ascent and the mark font's descent above the text's, moved
+down to a device pixel as Core Graphics moves it. Other emphasis marks are not drawn.
 
 A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
 lines are kept from one capture to the next and reused while its text, the style properties that
