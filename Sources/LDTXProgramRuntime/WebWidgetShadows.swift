@@ -13,7 +13,9 @@ import Metal
 /// radius, in 8-bit fixed point. A box large enough is drawn from a blurred template of its
 /// corners scaled by Core Graphics, the rest filled with the shadow's color; a smaller box blurs a
 /// layer of its own shadow, which masks the color. Rounded corners grow by the spread and widen
-/// the template's slices (H118). Textures are kept for the shadows drawn most recently.
+/// the template's slices (H118). A box under a blur filter is drawn the same way, blurred by a
+/// Gaussian in target pixels instead (H145). Textures are kept for the shadows drawn most
+/// recently.
 final class WebWidgetShadows {
   /// The most shadow textures kept.
   static let capacity = 32
@@ -37,6 +39,9 @@ final class WebWidgetShadows {
     /// Whether the hole is a layout unit inside the box, as WebKit cuts it under an opaque
     /// background where target and CSS pixels differ.
     var inset: Bool
+    /// Whether the box is under a blur filter, blurred by a Gaussian of `blur` CSS pixels and
+    /// drawn without a hole (H145).
+    var filter = false
     var width: Int
     var height: Int
   }
@@ -62,6 +67,12 @@ final class WebWidgetShadows {
   static func edge(blur: Float) -> Float {
     let edge = min(blur, 128).rounded(.up)
     return edge == 1 ? 2 : edge
+  }
+
+  /// How far WebKit's blur filter reaches past the box, in target pixels: twice its deviation
+  /// there, where it cuts the Gaussian off (H145).
+  static func filterReach(deviation: Float) -> Float {
+    (2 * min(deviation, 512) - 1e-3).rounded(.up)
   }
 
   /// The shadow's rectangle: the box grown by the spread, snapped to target pixels as WebKit
@@ -105,7 +116,9 @@ final class WebWidgetShadows {
   /// The rectangle a shadow item can draw over, in its own CSS pixels.
   static func reach(of item: LDTXWebWidgetItem, scale: Float) -> SIMD4<Float> {
     let rect = shadowRect(of: item, scale: scale)
-    let edge = edge(blur: item.shadow.0)
+    let edge =
+      item.kind == UInt8(LDTXWebWidgetItemKindBlur.rawValue)
+      ? filterReach(deviation: item.shadow.0 * scale) / scale : edge(blur: item.shadow.0)
     return SIMD4(rect.x - edge, rect.y - edge, rect.z + 2 * edge, rect.w + 2 * edge)
   }
 
@@ -137,20 +150,31 @@ final class WebWidgetShadows {
     else { return nil }
     // The texture's origin in the item's CSS pixels.
     let base = (origin - translation) / factor
-    let key = Key(
+    let filter = item.kind == UInt8(LDTXWebWidgetItemKindBlur.rawValue)
+    var key = Key(
       color: color, blur: min(item.shadow.0, 128),
       shadow: SIMD4(rect.x - base.x, rect.y - base.y, rect.z, rect.w),
       hole: SIMD4(item.x - base.x, item.y - base.y, item.w, item.h), radii: radii,
       holeRadii: SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3), scale: factor,
       inset: parse(list.string(item.border) ?? "").alpha >= 1 && factor != SIMD2(1, 1),
       width: Int(size.x), height: Int(size.y))
+    if filter {
+      key.blur = min(item.shadow.0, 512)
+      key.hole = .zero
+      key.holeRadii = .zero
+      key.inset = false
+      key.filter = true
+    }
     let canvasRect = SIMD4(origin.x, origin.y, size.x, size.y) / scale
     if let texture = textures[key] {
       order.removeAll { $0 == key }
       order.append(key)
       return Drawing(texture: texture, rect: canvasRect)
     }
-    guard let texture = draw(key, color: Self.cgColor(parse(color))) else { return nil }
+    guard
+      let texture = filter
+        ? drawFiltered(key, color: parse(color)) : draw(key, color: Self.cgColor(parse(color)))
+    else { return nil }
     textures[key] = texture
     order.append(key)
     while order.count > Self.capacity { textures[order.removeFirst()] = nil }
@@ -291,6 +315,56 @@ final class WebWidgetShadows {
         blur: key.blur, color: color)
     }
     guard drawn else { return nil }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
+    pixels.withUnsafeBytes {
+      texture.replace(
+        region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+        withBytes: $0.baseAddress!, bytesPerRow: width * 4)
+    }
+    return texture
+  }
+
+  /// A box under a blur filter as WebKit's filter blurs it (H145): the box's coverage on each
+  /// axis convolved with a Gaussian of the deviation in target pixels, cut off at twice it and
+  /// normalized, their product coloring the texture.
+  private func drawFiltered(_ key: Key, color: WebWidgetColor) -> MTLTexture? {
+    let width = key.width
+    let height = key.height
+    func axis(count: Int, low: Float, length: Float, deviation: Float) -> [Float] {
+      let first = Int((low).rounded())
+      let last = Int((low + length).rounded())
+      let reach = Int(Self.filterReach(deviation: deviation))
+      let weights = (-reach...reach).map { exp(-Float($0 * $0) / (2 * deviation * deviation)) }
+      let total = weights.reduce(0, +)
+      return (0..<count).map { i in
+        var sum: Float = 0
+        for (k, weight) in zip(-reach...reach, weights) where (first..<last).contains(i - k) {
+          sum += weight
+        }
+        return sum / total
+      }
+    }
+    let xs = axis(
+      count: width, low: key.shadow.x * key.scale.x, length: key.shadow.z * key.scale.x,
+      deviation: key.blur * key.scale.x)
+    let ys = axis(
+      count: height, low: key.shadow.y * key.scale.y, length: key.shadow.w * key.scale.y,
+      deviation: key.blur * key.scale.y)
+    let components = [color.red, color.green, color.blue, color.alpha]
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    for y in 0..<height {
+      for x in 0..<width {
+        // The horizontal pass is kept in 8 bits before the vertical one.
+        for c in 0..<4 {
+          let across = (components[c] * xs[x] * 255).rounded()
+          pixels[(y * width + x) * 4 + c] = UInt8((across * ys[y]).rounded())
+        }
+      }
+    }
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
     descriptor.usage = .shaderRead

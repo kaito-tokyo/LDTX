@@ -82,6 +82,13 @@ private struct WireWriter {
     for v in values { f32(v) }
   }
 
+  mutating func blurredBox(fill: UInt32, deviation: Float) {
+    u8(UInt8(LDTXWebWidgetItemKindBlur.rawValue))
+    itemGeometry(x: 8, y: 8, w: 40, h: 20)
+    u32(fill)
+    f32(deviation)
+  }
+
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
     letterSpacing: Float = 0, wordSpacing: Float = 0, blur: Float? = nil
@@ -399,6 +406,26 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     negative.header(items: 1, glyphs: 0, frames: 0)
     negative.shadow(color: 0, values: [-1, 0, 0, 0])
     #expect(throws: WebWidgetWireError.self) { try decode(negative, ["red"]) }
+  }
+
+  @Test func decodesBlurredBoxes() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.blurredBox(fill: 0, deviation: 2.5)
+    let capture = try decode(w, ["rgb(0, 0, 255)"])
+    let item = capture.list.items[0]
+    #expect(item.kind == UInt8(LDTXWebWidgetItemKindBlur.rawValue))
+    #expect(capture.list.string(item.fill) == "rgb(0, 0, 255)")
+    #expect(item.shadow.0 == 2.5)
+
+    for (fill, deviation) in [
+      (LDTX_WEB_WIDGET_NO_STRING, 2.5), (0, 0), (0, -1), (0, .nan), (0, 1001),
+    ] as [(UInt32, Float)] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.blurredBox(fill: fill, deviation: deviation)
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["red"]) }
+    }
   }
 
   @Test func rejectsGroupsPastTheListOrTheirGroup() throws {

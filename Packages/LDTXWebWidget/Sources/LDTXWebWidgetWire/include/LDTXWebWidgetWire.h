@@ -45,6 +45,9 @@
 //            circular corner radii are the item's corner radii, if sent, blurred by `blur` CSS
 //            pixels as WebKit blurs it, moved by (dx, dy) and grown by `spread`, its rounded
 //            corners with it; none of it is painted inside the box
+//     blur   u32 fill, f32 deviation: the item's box filled with `fill` under a blur filter of
+//            `deviation` CSS pixels, as WebKit blurs it: a Gaussian of that deviation in target
+//            pixels, cut at twice it
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -82,6 +85,7 @@ typedef enum {
   LDTXWebWidgetItemKindGroup = 3,
   LDTXWebWidgetItemKindGradient = 4,
   LDTXWebWidgetItemKindShadow = 5,
+  LDTXWebWidgetItemKindBlur = 6,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
@@ -111,8 +115,9 @@ typedef struct {
   float gradient[4];
   /// Shadow: its blur, x and y offsets and spread in the frame's untransformed CSS pixels.
   /// Text: a text shadow's blur in `shadow[0]`, zero for the text itself.
+  /// Blur: the filter's deviation in `shadow[0]`.
   float shadow[4];
-  /// Box: background color. Text: text color. Shadow: its color.
+  /// Box: background color. Text: text color. Shadow: its color. Blur: the box's color.
   uint32_t fill;
   /// Box: border color. Shadow: the box's background color.
   uint32_t border;

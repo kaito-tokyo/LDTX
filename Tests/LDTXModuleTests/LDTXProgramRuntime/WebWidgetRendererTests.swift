@@ -1822,6 +1822,32 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(red(130, 110) == 255)
   }
 
+  @Test("LUB-1072: Web Widget blurs a box under a blur filter by a Gaussian in target pixels")
+  func boxesUnderABlurFilterAreBlurred() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    var blurred = LDTXWebWidgetItem()
+    blurred.kind = UInt8(LDTXWebWidgetItemKindBlur.rawValue)
+    blurred.m = Self.identity
+    (blurred.x, blurred.y, blurred.w, blurred.h) = (16, 16, 40, 20)
+    blurred.opacity = 1
+    blurred.fill = Self.blue
+    blurred.border = LDTX_WEB_WIDGET_NO_STRING
+    blurred.shadow.0 = 2
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 56, fill: Self.white), blurred], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 56, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func red(_ x: Int, _ y: Int) -> UInt8 { canvas[(y * 144 + x) * 4] }
+    // A Gaussian of 4 target pixels cut off at 8: the box's middle stays blue, its left edge at
+    // target pixel 32 falls across it as WebKit's blur leaves it (H145), and nothing reaches
+    // past 8 pixels.
+    #expect(red(72, 52) == 0)
+    #expect(
+      [red(24, 52), red(28, 52), red(31, 52), red(32, 52), red(36, 52)] == [251, 209, 141, 114, 30])
+    #expect(red(23, 52) == 255)
+  }
+
   @Test("LUB-1072: Web Widget grows a rounded shadow's corners and template by its radii")
   func roundedShadowsGrowTheirCorners() {
     var item = LDTXWebWidgetItem()

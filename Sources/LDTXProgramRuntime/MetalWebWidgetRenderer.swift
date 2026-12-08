@@ -530,7 +530,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     case UInt8(LDTXWebWidgetItemKindBox.rawValue), UInt8(LDTXWebWidgetItemKindImage.rawValue),
       UInt8(LDTXWebWidgetItemKindGradient.rawValue):
       return Self.boxExtent(of: item, scale: scale)
-    case UInt8(LDTXWebWidgetItemKindShadow.rawValue):
+    case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue):
       return Self.shadowExtent(of: item, scale: scale)
     case UInt8(LDTXWebWidgetItemKindText.rawValue):
       guard let line = text.line(for: item, in: list, targetScale: scale) else { return .empty }
@@ -751,9 +751,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(cornerMasks.texture, index: 1)
         encoder.drawPrimitives(
           type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1, baseInstance: index)
-      case UInt8(LDTXWebWidgetItemKindShadow.rawValue):
+      case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue):
         // A blurred shadow drawn by Core Graphics as WebKit draws it, on whole target pixels
-        // without the item's transform (H114).
+        // without the item's transform (H114), and a box under a blur filter (H145).
         flushBoxes(upTo: index)
         if included == nil { extents[index] = Self.shadowExtent(of: item, scale: scale) }
         guard

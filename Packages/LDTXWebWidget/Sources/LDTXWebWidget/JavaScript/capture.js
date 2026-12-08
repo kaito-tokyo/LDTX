@@ -878,6 +878,29 @@ const beforeText = (el, cs, first, g, x, insetLeft) => {
   return { kind: 2, x: left, y: first.y, w: width, h: first.h, glyphs, fill: ps.color };
 };
 
+// The deviation WebKit blurs an element's blur filter by, in CSS pixels, when the filter is a
+// blur alone and the element is a square box of an opaque color without a border, a shadow or
+// content, under a translation (H145); 0 otherwise. WebKit sizes the blur's kernel from the
+// filter's deviation as three box blurs would approximate it, at least 2 CSS pixels, and blurs
+// by a Gaussian of half that size.
+const filterBlur = (el, cs, m) => {
+  const match = /^blur\(([\d.]+)px\)$/.exec(cs.filter);
+  const blur = match ? parseFloat(match[1]) : 0;
+  if (!(blur > 0 && blur <= 1000) || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
+    || cs.boxShadow !== 'none' || m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1) return 0;
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return 0;
+  }
+  for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
+    if (cs[`border${corner}Radius`] !== '0px') return 0;
+  }
+  if (el.firstElementChild || el.textContent.trim()) return 0;
+  for (const pseudo of ['::before', '::after']) {
+    if (getComputedStyle(el, pseudo).content !== 'none') return 0;
+  }
+  return Math.max(2, Math.floor(blur * 3 * Math.sqrt(2 * Math.PI) / 4 + 0.5)) / 2;
+};
+
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.
 const layoutUnit = v => Math.floor(v * 64) / 64;
 
@@ -1716,8 +1739,11 @@ const extract = () => {
               radius: covered && radius > 0 ? Math.max(0, radius + spread) : 0, borderWidth: 0, border: color });
           }
         }
-        const sides = sideBorders(cs), colors = sideColors(cs, m);
-        if (colors) {
+        const sides = sideBorders(cs), colors = sideColors(cs, m), blur = filterBlur(el, cs, m);
+        if (blur) {
+          // A box alone under a blur filter, which LDTX blurs as WebKit does (H145).
+          record.background.push({ ...base, kind: 6, fill: cs.backgroundColor, blur });
+        } else if (colors) {
           // Sides of different colors, sent as a mitered border with each side's color (H140).
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0,
             borderWidth: px(cs.borderTopWidth), border: colors[0], mitered: true, sides: colors.slice(1) });
@@ -2197,6 +2223,7 @@ const encode = list => {
     else if (it.kind === 3) u32(it.count);
     else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); }
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
+    else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0));

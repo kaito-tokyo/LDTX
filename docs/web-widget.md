@@ -194,7 +194,10 @@ and script errors private.
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
   Blurred shadows and those without blur are sent together in their order, the last listed
-  first, or none when one of them can't be. Each text shadow is sent as a copy of the line in the
+  first, or none when one of them can't be. A square box of one opaque color, without a border,
+  a shadow or content, under a translation and a filter that is a blur alone, is sent as a
+  blurred box: the renderer blurs it by a Gaussian of half the kernel WebKit sizes for the
+  deviation, at least 2 CSS pixels, cut off at twice that, the horizontal pass kept in 8 bits. Each text shadow is sent as a copy of the line in the
   shadow's color, moved by its offset, under the line; a blurred one carries its blur, and is
   sent only under a translation, where the renderer draws Core Graphics' shadow of the glyphs,
   a run at a time, without the glyphs, as WebKit draws it. A double border or outline is
@@ -442,7 +445,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   ends where that text starts, and an empty inline-block `::before` with a size and an opaque
   background, sent as a box on the text's baseline. Of list markers, only an outside disc in the
   item's font, before text at the item's content edge, is drawn, as a circle where WebKit fills it.
-- Other list markers, blurred text shadows under a scale, rotation or skew, filters, and clip paths
+- Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
+  blur of a lone box, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
   the element and its descendants, are not drawn. A border's side colors are drawn only on a square, solid, opaque border of one
   width under a translation; any other draws in its top side's color.

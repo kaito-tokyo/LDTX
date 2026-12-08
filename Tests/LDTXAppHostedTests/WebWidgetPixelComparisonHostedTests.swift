@@ -102,8 +102,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
     // Disc list markers, whose circles lie within a 64th of a pixel of WebKit's (H144).
     "list-disc-helvetica": (7, 27), "list-disc-times": (10, 51), "list-disc-sys-21": (11, 53),
-    // CSS the capture doesn't send yet, from a survey (H138).
-    "survey-filter-blur": (177, 3808),
+    // Boxes under a blur filter, a level or two of whose blurred edges differ (H145).
+    "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
+    "filter-blur-offset": (1, 208),
   ]
 
   struct Row {
@@ -1233,6 +1234,22 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 22px Times;color:rgb(0,0,0)",
         "<style>.bbt::before{content:'';display:inline-block;width:12px;height:4px;margin-right:5px;"
           + "background:rgb(0,160,0)}</style><span class=bbt>Dash</span>"
+      ),
+      // Boxes under a blur filter, blurred by a Gaussian in device pixels (H145).
+      (
+        "filter-blur-small",
+        "width:80px;height:40px",
+        "<div style='width:30px;height:24px;margin:10px;filter:blur(0.75px);background:rgb(200,0,0)'></div>"
+      ),
+      (
+        "filter-blur-large",
+        "width:120px;height:80px",
+        "<div style='width:50px;height:30px;margin:25px;filter:blur(5.5px);background:rgb(0,120,0)'></div>"
+      ),
+      (
+        "filter-blur-offset",
+        "width:80px;height:50px",
+        "<div style='width:31.3px;height:17.6px;margin:12.4px 0 0 13.7px;filter:blur(3px);background:rgb(0,0,0)'></div>"
       ),
       // Disc list markers, drawn as filled circles from the font's ascent (H144).
       (

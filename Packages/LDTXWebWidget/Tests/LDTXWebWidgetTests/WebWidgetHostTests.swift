@@ -650,6 +650,34 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(!list.items.contains { $0.kind == 0 && list.string($0.fill) == "rgb(4, 0, 0)" })
   }
 
+  @Test func boxesUnderABlurFilterAreSentBlurred() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;filter:blur(2px);
+        background:rgb(5,0,0)"></div>
+      <div style="position:absolute;left:60px;top:10px;width:40px;height:20px;filter:blur(0.5px);
+        background:rgb(6,0,0)"></div>
+      <div style="position:absolute;left:110px;top:10px;width:40px;height:20px;filter:blur(2px);
+        background:rgb(7,0,0);border-radius:4px"></div>
+      <div style="position:absolute;left:160px;top:10px;width:40px;height:20px;filter:blur(2px);
+        background:rgb(8,0,0)">Text</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A box alone under a blur filter is sent blurred by half the kernel WebKit sizes for the
+    // deviation, at least 2 pixels (H145); a rounded box or one with content is not.
+    let blur = UInt8(LDTXWebWidgetItemKindBlur.rawValue)
+    let blurred = list.items.filter { $0.kind == blur }
+    #expect(blurred.map { list.string($0.fill) } == ["rgb(5, 0, 0)", "rgb(6, 0, 0)"])
+    #expect(blurred.map(\.shadow.0) == [2, 1])
+    #expect(blurred.map { [$0.x, $0.y, $0.w, $0.h] } == [[10, 10, 40, 20], [60, 10, 40, 20]])
+    #expect(list.items.contains { $0.kind == 0 && list.string($0.fill) == "rgb(7, 0, 0)" })
+    #expect(list.items.contains { $0.kind == 0 && list.string($0.fill) == "rgb(8, 0, 0)" })
+  }
+
   @Test func doubleBordersAreSentAsTwoBorders() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
     host.loadHTMLString(
