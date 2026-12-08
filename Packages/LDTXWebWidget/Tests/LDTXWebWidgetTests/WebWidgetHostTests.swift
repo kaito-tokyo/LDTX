@@ -1573,6 +1573,24 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func layeredBackgroundGradientsAreSentBottomFirst() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:70px;height:30px;background:linear-gradient(rgb(255,255,255),rgb(0,0,0)),\
+      linear-gradient(to right,rgb(200,0,0),rgb(0,0,200))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // The last listed layer, the horizontal one, is painted first (H215).
+    try #require(gradients.count == 2)
+    #expect(gradients[0].gradient.1 == gradients[0].gradient.3)
+    #expect(gradients[1].gradient.0 == gradients[1].gradient.2)
+  }
+
   @Test func gradientColorHintsBecomeNineStops() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

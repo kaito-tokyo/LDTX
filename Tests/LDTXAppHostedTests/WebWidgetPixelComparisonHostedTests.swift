@@ -141,7 +141,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // (H210, H212).
     "survey-shadow-elliptical": (1, 104),
     // A seventh survey's features the capture doesn't send yet (H213).
-    "survey-two-backgrounds": (254, 8400),
     "survey-inset-shadow-round": (99, 3516), "survey-border-left-round": (240, 502),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),

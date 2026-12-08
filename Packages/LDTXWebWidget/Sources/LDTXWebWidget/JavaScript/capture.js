@@ -854,6 +854,27 @@ const snapBox = (x, y, w, h) => {
   return [sx, sy, snap(x + w) - sx, snap(y + h) - sy];
 };
 
+// An element's background layers as views of its style with one layer each, the bottom one
+// first, when it has more than one and every one is a gradient; null otherwise (H215).
+const backgroundLayers = cs => {
+  const split = v => v.split(/,(?![^(]*\))/).map(s => s.trim());
+  // A gradient's own commas lie inside its parentheses, which may nest one level.
+  const images = [];
+  let depth = 0, start = 0;
+  const image = cs.backgroundImage;
+  for (let i = 0; i < image.length; i++) {
+    if (image[i] === '(') depth++;
+    else if (image[i] === ')') depth--;
+    else if (image[i] === ',' && depth === 0) { images.push(image.slice(start, i).trim()); start = i + 1; }
+  }
+  images.push(image.slice(start).trim());
+  if (images.length < 2 || !images.every(v => /^(repeating-)?(linear|radial|conic)-gradient\(/.test(v))) return null;
+  const lists = ['backgroundSize', 'backgroundRepeat', 'backgroundPosition', 'backgroundOrigin', 'backgroundClip']
+    .map(p => [p, split(cs[p])]);
+  return images.map((v, i) => styleWith(cs, Object.fromEntries([['backgroundImage', v],
+    ...lists.map(([p, values]) => [p, values[i % values.length]])]))).reverse();
+};
+
 // A view of computed style `cs` with some properties replaced.
 const styleWith = (cs, overrides) => new Proxy(cs, { get: (target, key) => key in overrides ? overrides[key]
   : typeof target[key] === 'function' ? target[key].bind(target) : target[key] });
@@ -2485,7 +2506,10 @@ const extract = () => {
         }
         // A linear gradient whose colors change only at hard stops, along an axis: its constant
         // segments as rectangles over the padding box (H95).
-        const hard = hardGradient(cs, x, y, w, h);
+        // Several background layers are each sent as their own gradient, the last listed first,
+        // as WebKit paints them; none is sent if one can't be (H215).
+        const layers = backgroundLayers(cs);
+        const hard = layers ? [] : hardGradient(cs, x, y, w, h);
         for (const [sx, sy, sw, sh, color] of hard) {
           record.background.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0, borderWidth: 0,
             border: color });
@@ -2496,7 +2520,13 @@ const extract = () => {
         // untransformed one is laid out over its box snapped to device pixels, as WebKit lays
         // out a background (H197).
         const untransformed = m.every((v, i) => v === identity[i]);
-        const smooth = hard.length ? null : smoothGradient(cs, ...(untransformed ? snapBox(x, y, w, h) : [x, y, w, h]));
+        const smooth = hard.length || layers ? null
+          : smoothGradient(cs, ...(untransformed ? snapBox(x, y, w, h) : [x, y, w, h]));
+        const layered = layers?.map(style => smoothGradient(style, ...(untransformed ? snapBox(x, y, w, h) : [x, y, w, h])));
+        if (layered?.every(g => g && !g.radial && !g.conic)
+          && ['Top', 'Right', 'Bottom', 'Left'].every(s => cs[`border${s}Style`] === 'none' || !(px(cs[`border${s}Width`]) > 0))) {
+          for (const gradient of layered) record.background.push({ ...base, kind: 4, ...gradient });
+        }
         const bordered = ['Top', 'Right', 'Bottom', 'Left']
           .some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0);
         // A rounded one sends its corners, which the renderer clips it to as WebKit clips a
