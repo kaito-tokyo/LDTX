@@ -539,11 +539,12 @@ const maskedGradient = (el, cs, x, y, w, h) => {
   return smoothGradient(view, x, y, w, h);
 };
 
-// An SVG circle filled with one opaque color, without a stroke, a transform, a view box or a
-// filter on it or the SVG elements around it, as a box whose radius is half its side (H184): its
-// fill and radius, or null for other elements.
-const svgCircle = (el, cs) => {
-  if (el.localName !== 'circle' || !(el instanceof SVGCircleElement)) return null;
+// An SVG circle or rectangle filled with one opaque color, without a stroke, a transform, a view
+// box or a filter on it or the SVG elements around it, as a box: a circle's radius is half its
+// side (H184), a rectangle's its corners' when they are circular (H185). Its fill and radius, or
+// null for other elements.
+const svgShape = (el, cs) => {
+  if (!(el instanceof SVGCircleElement || el instanceof SVGRectElement)) return null;
   if (!/^rgb\(/.test(cs.fill) || cs.stroke !== 'none' || parseFloat(cs.fillOpacity) !== 1) return null;
   for (let e = el; e instanceof SVGElement; e = e.parentElement) {
     const s = getComputedStyle(e);
@@ -551,8 +552,20 @@ const svgCircle = (el, cs) => {
     if (e.hasAttribute('transform') || (e.localName === 'svg' && e.hasAttribute('viewBox'))) return null;
     if (e.localName === 'svg') break;
   }
-  const r = el.r.baseVal.value;
-  return r > 0 ? { fill: cs.fill, radius: r } : null;
+  if (el instanceof SVGCircleElement) {
+    const r = el.r.baseVal.value;
+    return r > 0 ? { fill: cs.fill, radius: r } : null;
+  }
+  // A rectangle's corner radii as SVG resolves them: either one stands for both when the other is
+  // auto, and each is clamped to half its side.
+  const w = el.width.baseVal.value, h = el.height.baseVal.value;
+  if (!(w > 0 && h > 0)) return null;
+  let rx = cs.rx === 'auto' ? null : px(cs.rx), ry = cs.ry === 'auto' ? null : px(cs.ry);
+  rx ??= ry ?? 0;
+  ry ??= rx;
+  rx = Math.min(rx, w / 2);
+  ry = Math.min(ry, h / 2);
+  return rx === ry ? { fill: cs.fill, radius: rx } : null;
 };
 
 // An element's background image as its URL and tiles, [x, y, w, h] each, when it is one `url()`
@@ -2042,11 +2055,11 @@ const extract = () => {
       if (cs.visibility !== 'visible') continue;
       const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
-      const circle = svgCircle(el, cs);
-      if (circle) {
-        // A filled SVG circle as a box rounded to a circle (H184).
-        record.background.push({ ...base, kind: 0, fill: circle.fill, radius: circle.radius, borderWidth: 0,
-          border: circle.fill });
+      const shape = svgShape(el, cs);
+      if (shape) {
+        // A filled SVG circle or rectangle as a box (H184, H185).
+        record.background.push({ ...base, kind: 0, fill: shape.fill, radius: shape.radius, borderWidth: 0,
+          border: shape.fill });
       } else if (!isRoot && w > 0 && h > 0) {
         // Shadows without blur: each a box grown by its spread and moved by its offset, the last
         // listed painted first (H79). WebKit paints none under the border box, so where the box

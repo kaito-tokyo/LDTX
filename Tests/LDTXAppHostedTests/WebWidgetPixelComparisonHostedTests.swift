@@ -136,6 +136,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
     // alpha after drawing the box (H183).
     "mask-gradient-vertical": (1, 3555),
+    // SVG rectangles as boxes, snapped to whole pixels where WebKit antialiases a half pixel (H185).
+    "svg-rect": (128, 121),
   ]
 
   struct Row {
@@ -1465,6 +1467,14 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<svg width='40' height='40'><circle cx='12.5' cy='14' r='7' fill='rgb(200,40,40)'/>"
           + "<circle cx='30' cy='26' r='9.5' fill='rgb(20,20,160)'/></svg>"
+      ),
+      // Filled SVG rectangles, square, rounded, and at fractional places (H185).
+      (
+        "svg-rect",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='70' height='40'><rect x='2' y='3' width='20' height='14' fill='rgb(0,140,60)'/>"
+          + "<rect x='26.5' y='4.25' width='17' height='22.5' rx='5' fill='rgb(200,90,0)'/>"
+          + "<rect x='48' y='10' width='18' height='18' ry='18' fill='rgb(90,0,160)'/></svg>"
       ),
       // Boxes under gradient masks, sent as gradients of their color (H183).
       (

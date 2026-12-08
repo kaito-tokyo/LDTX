@@ -1538,6 +1538,34 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(boxes[0].fill) == "rgb(200, 40, 40)")
   }
 
+  @Test func filledSVGRectanglesAreSentAsBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <svg width="100" height="40" style="display:block">
+      <rect x="2" y="3" width="20" height="14" fill="rgb(0,140,60)"/>
+      <rect x="26" y="4" width="17" height="22" rx="5" fill="rgb(200,90,0)"/>
+      <rect x="48" y="10" width="18" height="18" ry="18" fill="rgb(90,0,160)"/>
+      <rect x="70" y="2" width="20" height="20" rx="4" ry="6" fill="rgb(0,0,0)"/></svg>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
+        && list.string($0.fill) != "rgba(0, 0, 0, 0)"
+    }
+    // A radius stands for both when the other is auto and is clamped to half a side; elliptical
+    // corners aren't sent.
+    try #require(boxes.count == 3)
+    #expect(
+      boxes.map { [$0.x, $0.y, $0.w, $0.h] } == [
+        [2, 3, 20, 14], [26, 4, 17, 22], [48, 10, 18, 18],
+      ])
+    #expect(boxes.map(\.radius) == [0, 5, 9])
+  }
+
   @Test func boxesUnderAGradientMaskAreSentAsGradientsOfTheirColor() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
