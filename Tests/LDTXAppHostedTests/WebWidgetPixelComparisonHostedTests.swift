@@ -112,7 +112,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-round-colors": (255, 1422),
     "survey-drop-shadow": (119, 2144), "survey-inset-shadow-blur": (174, 3264),
     "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
-    "survey-blend-multiply": (255, 3200),
   ]
 
   struct Row {
@@ -1282,6 +1281,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Boxes blending by multiplying (H150).
+      (
+        "blend-multiply-over-box",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='position:absolute;left:10px;top:6px;width:50px;height:30px;background:rgb(120,200,40)'></div>"
+          + "<div style='position:absolute;left:30px;top:16px;width:50px;height:30px;mix-blend-mode:multiply;"
+          + "background:rgb(200,100,250)'></div>"
+      ),
+      (
+        "blend-multiply-frac",
+        "width:100px;height:50px;margin-top:4px;background:rgb(250,240,130)",
+        "<div style='margin:5.3px 0 0 7.6px;width:40.4px;height:20.7px;mix-blend-mode:multiply;background:rgb(30,90,200)'></div>"
       ),
       // Decimal list markers, as text before the item's content edge (H149).
       (

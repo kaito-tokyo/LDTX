@@ -38,6 +38,8 @@ struct WebWidgetItem {
     uchar radial;
     uchar conic;
     uchar tabular;
+    uchar blend;
+    uchar reserved[3];
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the
@@ -608,6 +610,14 @@ fragment WebWidgetTarget webWidgetBoxFragment(
             : 0;
     }
     WebWidgetItemColors color = colors[input.item];
+    if (item.blend == 1 && color.fill.a >= 1) {
+        // A multiplied opaque fill: over a translucent backdrop, the fill where it is clear and
+        // the product where it isn't, each component rounded to 8 bits as Core Graphics blends
+        // (H150).
+        float3 under = rint(destination.rgb * 255);
+        float3 fill = rint(color.fill.rgb * 255);
+        color.fill.rgb = rint(fill * (255 - rint(destination.a * 255)) / 255 + fill * under / 255) / 255;
+    }
     float coverage = webWidgetCoverage(item, input.canvas);
     float clip = coverage > 0 ? webWidgetRoundedClip(item, input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;
     if (coverage <= 0 || clip <= 0) {

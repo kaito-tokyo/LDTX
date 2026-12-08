@@ -30,10 +30,10 @@ private struct WireWriter {
   /// its own corner radii.
   mutating func itemGeometry(
     m: [Float] = [1, 0, 0, 1, 0, 0], x: Float, y: Float, w: Float, h: Float, clip: [Float]? = nil,
-    radii: [Float]? = nil, corners: [Float]? = nil
+    radii: [Float]? = nil, corners: [Float]? = nil, flags: UInt8 = 0
   ) {
     geometry(m: m, x: x, y: y, w: w, h: h)
-    u8((clip == nil ? 0 : radii == nil ? 1 : 3) | (corners == nil ? 0 : 4))
+    u8((clip == nil ? 0 : radii == nil ? 1 : 3) | (corners == nil ? 0 : 4) | flags)
     for v in clip ?? [] { f32(v) }
     for v in radii ?? [] { f32(v) }
     for v in corners ?? [] { f32(v) }
@@ -50,9 +50,11 @@ private struct WireWriter {
     u32(canvasColor)
   }
 
-  mutating func box(x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING) {
+  mutating func box(
+    x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING, flags: UInt8 = 0
+  ) {
     u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
-    itemGeometry(x: x, y: y, w: 10, h: 20)
+    itemGeometry(x: x, y: y, w: 10, h: 20, flags: flags)
     u32(fill)
     f32(4)
     f32(1)
@@ -364,6 +366,18 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(capture.list.items.map(\.tiled) == [1, 0, 0, 0])
     #expect(capture.list.items.map(\.radial) == [0, 0, 1, 0])
     #expect(capture.list.items.map(\.conic) == [0, 0, 0, 1])
+  }
+
+  @Test func decodesMultipliedBoxes() throws {
+    var w = WireWriter()
+    w.header(items: 3, glyphs: 0, frames: 0)
+    // Bit 6 marks a box that blends by multiplying (H150), and a gradient that is radial.
+    w.box(x: 0, y: 0, fill: 0, flags: 64)
+    w.box(x: 0, y: 0, fill: 0)
+    w.gradient(stops: 1, line: [20, 10, 30, 15], flags: 64)
+    let items = try decode(w, ["rgb(255, 0, 0)", "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1"]).list.items
+    #expect(items.map(\.blend) == [1, 0, 0])
+    #expect(items.map(\.radial) == [0, 0, 1])
   }
 
   @Test func rejectsGradientsWithoutStopsOrALine() throws {

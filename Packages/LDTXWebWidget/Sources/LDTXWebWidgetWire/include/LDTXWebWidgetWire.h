@@ -22,8 +22,9 @@
 //            translucent border is painted in a layer clipped to its path, as WebKit paints it
 //            over a background sent apart), bit 5 tiled (a gradient is painted through a pattern
 //            of its box as a tile, as WebKit paints one under a border), bit 6 radial (a
-//            gradient's line is its center and horizontal and vertical radii), bit 7 conic (a
-//            gradient's line is its center, its starting angle in radians and 0)
+//            gradient's line is its center and horizontal and vertical radii) or, for a box,
+//            multiply (its opaque fill blends with what lies under it by multiplying), bit 7
+//            conic (a gradient's line is its center, its starting angle in radians and 0)
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border, [u32 right, bottom, left]
 //            with flag bit 3 (mitered), the right, bottom and left sides' border colors follow;
 //            `border` is the top side's
@@ -154,6 +155,9 @@ typedef struct {
   uint8_t conic;
   /// Text: nonzero when its digits take the font's tabular figures.
   uint8_t tabular;
+  /// Box: 1 when its fill blends with what lies under it by multiplying, 0 for source over.
+  uint8_t blend;
+  uint8_t reserved[3];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

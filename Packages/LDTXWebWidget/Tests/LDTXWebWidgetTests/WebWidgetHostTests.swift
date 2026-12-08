@@ -701,6 +701,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text[1].tabular == 0)
   }
 
+  @Test func boxesBlendingByMultiplyingAreMarked() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:40px;height:20px;mix-blend-mode:multiply;background:rgb(1,0,0)"></div>
+      <div style="width:40px;height:20px;mix-blend-mode:screen;background:rgb(2,0,0)"></div>
+      <div style="width:40px;height:20px;mix-blend-mode:multiply;background:rgb(3,0,0)">Text</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    // A lone box that multiplies is marked to blend so (H150); another mode, or a box with
+    // content, is sent as before.
+    let blends = ["rgb(1, 0, 0)", "rgb(2, 0, 0)", "rgb(3, 0, 0)"].map { fill in
+      boxes.first { list.string($0.fill) == fill }?.blend
+    }
+    #expect(blends == [1, 0, 0])
+  }
+
   @Test func discMarkersAreSentAsCircles() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

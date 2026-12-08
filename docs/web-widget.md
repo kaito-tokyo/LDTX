@@ -456,6 +456,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   width under a translation whose sides are solid, inset or outset, an inset or outset side
   shaded as WebKit shades it; any other draws in its top side's color. Groove and ridge borders
   are drawn solid.
+- Of `mix-blend-mode`, only `multiply` is drawn, and only on a lone box of an opaque color without
+  a border, a shadow, opacity, a filter or content, multiplied with the canvas under it in 8-bit
+  steps. Other blend modes and other multiplied elements are drawn as if they blended normally.
 
 ## Verification
 

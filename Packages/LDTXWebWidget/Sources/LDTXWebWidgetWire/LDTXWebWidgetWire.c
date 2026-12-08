@@ -201,6 +201,10 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     it->layered = (flags >> 4) & 1;
     it->tiled = (flags >> 5) & 1;
     it->radial = (flags >> 6) & 1;
+    if (it->kind == LDTXWebWidgetItemKindBox) {
+      it->blend = it->radial;
+      it->radial = 0;
+    }
     it->conic = (flags >> 7) & 1;
     if (flags & 4) {
       for (int k = 0; k < 4; k++) {

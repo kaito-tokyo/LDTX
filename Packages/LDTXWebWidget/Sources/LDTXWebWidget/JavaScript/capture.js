@@ -941,6 +941,18 @@ const filterBlur = (el, cs, m) => {
   return Math.max(2, Math.floor(blur * 3 * Math.sqrt(2 * Math.PI) / 4 + 0.5)) / 2;
 };
 
+// Whether an element blends by multiplying, when it is a box of an opaque color alone, without a
+// border, a shadow, opacity, a filter or content (H150).
+const blendsByMultiplying = (el, cs) => {
+  if (cs.mixBlendMode !== 'multiply' || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
+    || cs.boxShadow !== 'none' || cs.opacity !== '1' || cs.filter !== 'none') return false;
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return false;
+  }
+  if (el.firstElementChild || el.textContent.trim()) return false;
+  return ['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none');
+};
+
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.
 const layoutUnit = v => Math.floor(v * 64) / 64;
 
@@ -1889,6 +1901,7 @@ const extract = () => {
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor,
+            ...(blendsByMultiplying(el, cs) ? { multiply: true } : {}),
             radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         }
@@ -2311,7 +2324,7 @@ const encode = list => {
     box(it);
     // An overflow clip in canvas pixels (H108).
     u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
-      | (it.tiled ? 32 : 0) | (it.radial ? 64 : 0)
+      | (it.tiled ? 32 : 0) | (it.radial || it.multiply ? 64 : 0)
       | (it.conic ? 128 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);

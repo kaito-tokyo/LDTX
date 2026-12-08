@@ -1915,6 +1915,28 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(pixel(11, 9) == [255, 0, 0] && pixel(9, 11) == [255, 220, 0])
   }
 
+  @Test("LUB-1072: Web Widget multiplies a box's fill with what lies under it")
+  func multipliedBoxesMultiply() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // A yellow box multiplied over white and over blue: yellow over white, black over blue
+    // (H150).
+    var multiplied = Self.box(0, 0, 48, 40, fill: 8)
+    multiplied.blend = 1
+    let list = WebWidgetDisplayList(
+      items: [
+        Self.box(0, 0, 48, 40, fill: Self.white), Self.box(24, 0, 24, 40, fill: Self.blue),
+        multiplied,
+      ], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [Int] {
+      (0..<3).map { Int(canvas[(y * 96 + x) * 4 + $0]) }
+    }
+    #expect(pixel(10, 40) == [255, 220, 0])
+    #expect(pixel(80, 40) == [0, 0, 0])
+  }
+
   @Test("LUB-1072: Web Widget joins a mitered border's adjacent sides of one color")
   func miteredSidesOfOneColorJoin() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
