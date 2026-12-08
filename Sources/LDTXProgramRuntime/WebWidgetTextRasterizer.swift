@@ -103,6 +103,8 @@ final class WebWidgetTextRasterizer {
     var strokeBits: UInt32 = 0
     /// Whether the line is drawn without font smoothing, as WebKit fills stroked text (H153).
     var unsmoothed = false
+    /// Whether lowercase letters take the font's small capitals (H189).
+    var smallCaps = false
     /// For one upright cluster of vertical text, the bit pattern of its line's width, across
     /// whose center it is drawn; zero otherwise (H187).
     var uprightWidthBits: UInt32 = 0
@@ -297,6 +299,7 @@ final class WebWidgetTextRasterizer {
       tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0,
       strokeBits: item.shadow.1.bitPattern,
       unsmoothed: item.unsmoothed != 0,
+      smallCaps: item.smallCaps != 0,
       uprightWidthBits: item.upright != 0 ? item.w.bitPattern : 0
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
@@ -380,18 +383,20 @@ final class WebWidgetTextRasterizer {
       FontKey(
         family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
         italic: key.italic), size: CGFloat(item.fontSize))
-    // Tabular figures through the font's own feature, as WebKit applies
-    // `font-variant-numeric: tabular-nums` (H149).
+    // Tabular figures and small capitals through the font's own features, as WebKit applies
+    // `font-variant-numeric: tabular-nums` (H149) and `font-variant-caps: small-caps` (H189).
+    let features = (key.tabular ? ["tnum"] : []) + (key.smallCaps ? ["smcp"] : [])
     let font =
-      key.tabular
-      ? CTFontCreateCopyWithAttributes(
+      features.isEmpty
+      ? resolved.font
+      : CTFontCreateCopyWithAttributes(
         resolved.font, 0, nil,
         CTFontDescriptorCreateWithAttributes(
           [
-            kCTFontFeatureSettingsAttribute: [
-              [kCTFontOpenTypeFeatureTag: "tnum", kCTFontOpenTypeFeatureValue: 1]
-            ]
-          ] as CFDictionary)) : resolved.font
+            kCTFontFeatureSettingsAttribute: features.map {
+              [kCTFontOpenTypeFeatureTag: $0, kCTFontOpenTypeFeatureValue: 1] as [CFString: Any]
+            }
+          ] as CFDictionary))
     // The font stays at the CSS size and the layers are scaled, as WebKit draws on a device
     // scaled context: a variable font such as the system font picks its optical size and
     // tracking by point size, so a font made at the raster size would draw other glyphs.
@@ -2385,6 +2390,7 @@ extension WebWidgetTextRasterizer {
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: 0, phaseY: 0, aligned: false,
       tabular: item.tabular != 0, tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0,
+      smallCaps: item.smallCaps != 0,
       uprightWidthBits: item.upright != 0 ? item.w.bitPattern : 0)
     let layout = layout(key: key, item: item, glyphs: glyphs, color: color)
     // The baseline on the nearest whole target pixel, as the line is drawn.

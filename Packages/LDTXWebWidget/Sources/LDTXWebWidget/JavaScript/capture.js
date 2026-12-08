@@ -2266,7 +2266,10 @@ const extract = () => {
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
         italic: cs.fontStyle !== 'normal', letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing),
-        wordSpacing: px(cs.wordSpacing) };
+        wordSpacing: px(cs.wordSpacing),
+        // Small capitals from the font's own feature, as WebKit draws them where the font has it
+        // (H189).
+        ...(cs.fontVariantCaps === 'small-caps' ? { smallCaps: true } : {}) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
       let typesettable, style, mapping, shadows, decorations, ascent, descent;
@@ -2680,7 +2683,8 @@ const encode = list => {
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)
-        | (it.stroke ? 16 : 0) | (it.unsmoothed ? 32 : 0) | (it.upright ? 64 : 0));
+        | (it.stroke ? 16 : 0) | (it.unsmoothed ? 32 : 0) | (it.upright ? 64 : 0)
+        | (it.font.smallCaps ? 128 : 0));
       f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
       if (it.blur) f32(it.blur);
       if (it.stroke) f32(it.stroke);

@@ -1513,6 +1513,22 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(gradients.map(\.tiled) == [1, 0])
   }
 
+  @Test func smallCapsAreMarked() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="font:400 18px system-ui;font-variant:small-caps">Small</div>
+      <div style="font:400 18px system-ui">Caps</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    #expect(text.map { list.string($0.source) } == ["Small", "Caps"])
+    #expect(text.map(\.smallCaps) == [1, 0])
+  }
+
   @Test func uprightClustersOfVerticalTextAreMarked() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

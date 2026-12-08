@@ -125,8 +125,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
-    // A third survey's features the capture doesn't send yet (H174).
-    "survey-small-caps": (255, 1723),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's

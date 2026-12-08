@@ -610,10 +610,13 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["x"]) }
     }
 
-    var unknown = WireWriter()
-    unknown.header(items: 1, glyphs: 0, frames: 0)
-    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 128)
-    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
+    // Bit 7 sets small capitals (H189); every style byte is now defined.
+    var small = WireWriter()
+    small.header(items: 1, glyphs: 0, frames: 0)
+    small.text(family: 0, fill: 0, line: 0, glyphs: [], style: 130)
+    let smallItems = try decode(small, ["x"]).list.items
+    #expect(smallItems.map(\.smallCaps) == [1])
+    #expect(smallItems.map(\.upright) == [0])
   }
 
   @Test func decodesTextShadowBlur() throws {
