@@ -9788,6 +9788,38 @@ resolve.
 **Concern for the next iteration.** Whether the system font's ascent, which the canvas rounds and
 H169 takes in 2048ths of the em where it can, is the one WebKit paints the disc from.
 
+### H203: a fifth survey of CSS the yardstick didn't cover
+
+**Hypothesis.** H77 and H190's surveys found gaps that later iterations closed. Common CSS still
+not compared may hide more.
+
+**Measurement.** Eight rows were added. As largest difference and pixels that differ:
+
+| row | result |
+|---|---|
+| elliptical corner radii, `30px / 12px` | 255, 800 |
+| a gradient sized `16px 16px`, repeated | 255, 8192 |
+| `clip-path: polygon()` | 255, 3720 |
+| a dashed border with rounded corners | 255, 849 |
+| a radial gradient sized and centered, not repeated, over a color | 255, 2400 |
+| `text-decoration` 3 pixels thick in its own color | 0, 0 |
+| synthesized italic CJK text | 0, 0 |
+
+An eighth row, an outline offset, duplicated survey-outline-offset, which matches, and was
+dropped.
+
+**Formal check.** Each of the five that differ lies outside what the capture sends: corner radii
+are circular only, a gradient's size, position and repeat must be the defaults, clip paths are
+circles and inset rectangles only, dashed borders must have square corners, and the sized
+gradient falls back to its background color alone.
+
+**Change.** The yardstick gains the seven rows, five of them at baselines.
+
+**Result.** Five gaps found.
+
+**Concern for the next iteration.** The sized and repeated gradient, which H123's tiling and
+H181's tiles come closest to.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
