@@ -77,10 +77,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A conic gradient of translucent stops on white, much of which is a level lighter than
     // WebKit's (H130).
     "gradient-conic-translucent": (1, 5329),
-    // Gradients under rotation, drawn at the box's origin and resampled, whose insides differ
-    // by a level or two and whose edges, clipped and filled, by a few (H131, H132).
-    "gradient-rotate": (9, 4826),
-    "gradient-conic-rotate": (43, 5842), "gradient-conic-translucent-rotate": (31, 5648),
+    // Conic gradients under rotation, drawn in the target's pixels, a pixel of one at a level
+    // and many of the translucent one's (H133).
+    "gradient-conic-rotate": (1, 1), "gradient-conic-translucent-rotate": (1, 3121),
     // A repeating conic gradient, two scattered values of which differ by a level (H129).
     "gradient-repeating-conic": (1, 2),
     // A repeating gradient of translucent stops, a value of which differs by a level (H127).

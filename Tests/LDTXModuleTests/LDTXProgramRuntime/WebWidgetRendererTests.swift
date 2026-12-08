@@ -1593,6 +1593,63 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest == 0)
   }
 
+  @Test("LUB-1072: Web Widget draws rotated gradients in the target's pixels")
+  func rotatedGradientsMatchCoreGraphics() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Drawn through the item's map in device pixels, clipped to the box twice as WebKit clips a
+    // background and then fills it (H133).
+    let angle = Float(0.2)
+    var item = LDTXWebWidgetItem()
+    item.kind = UInt8(LDTXWebWidgetItemKindGradient.rawValue)
+    item.m = (cos(angle), sin(angle), -sin(angle), cos(angle), 20.3, 6.1)
+    item.x = 0
+    item.y = 0
+    item.w = 40
+    item.h = 20
+    item.opacity = 1
+    item.source = 12
+    item.gradient = (0, 10, 40, 10)
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 72, 40, fill: Self.white), item], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 72, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    let width = 144
+    let height = 80
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let context = try #require(
+      CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.translateBy(x: 0, y: CGFloat(height))
+    context.scaleBy(x: 1, y: -1)
+    context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 144, height: 80))
+    let gradient = try #require(
+      CGGradient(
+        colorsSpace: space,
+        colors: [
+          CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+          CGColor(srgbRed: 1, green: 220 / 255, blue: 0, alpha: 1),
+        ] as CFArray, locations: [0, 1]))
+    context.scaleBy(x: 2, y: 2)
+    context.concatenate(
+      CGAffineTransform(
+        a: CGFloat(cos(angle)), b: CGFloat(sin(angle)), c: CGFloat(-sin(angle)),
+        d: CGFloat(cos(angle)), tx: 20.3, ty: 6.1))
+    context.clip(to: CGRect(x: 0, y: 0, width: 40, height: 20))
+    context.clip(to: CGRect(x: 0, y: 0, width: 40, height: 20))
+    context.drawLinearGradient(
+      gradient, start: CGPoint(x: 0, y: 10), end: CGPoint(x: 40, y: 10),
+      options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    let expected = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    var largest = 0
+    for index in 0..<width * height * 4 {
+      largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
+    }
+    #expect(largest <= 1)
+  }
+
   @Test("LUB-1072: Web Widget draws linear gradients as Core Graphics does")
   func gradientsMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

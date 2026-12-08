@@ -39,6 +39,11 @@ final class WebWidgetGradients {
     /// layer's: the conic's angles depend on where it lies among them (H125).
     var origin = SIMD2<Float>.zero
     var targetHeight = 0
+    /// Under a rotation or skew, the item's map into texture pixels: its linear part, scaled to
+    /// device pixels, and its translation. `line` and `box` are then in the item's own
+    /// coordinates (H133).
+    var transform: SIMD4<Float>? = nil
+    var offset = SIMD2<Float>.zero
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -58,10 +63,10 @@ final class WebWidgetGradients {
 
   var count: Int { textures.count }
 
-  /// The texture of a gradient item. Under a translation and scale, it covers the target pixels
-  /// the box touches, the box drawn at its place among them, as WebKit draws it in device
-  /// pixels. Otherwise it is the box at its scale. Nil for stops that don't parse. A conic one
-  /// there is drawn where it lies in a target `targetHeight` pixels high (H125).
+  /// The texture of a gradient item. It covers the target pixels the box touches, the box drawn
+  /// at its place among them, as WebKit draws it in device pixels, under a rotation or skew
+  /// through the item's map (H133). Nil for stops that don't parse. A conic one is drawn where
+  /// it lies in a target `targetHeight` pixels high (H125).
   func drawing(
     for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float,
     targetHeight: Int = 0, color: (String) -> WebWidgetColor
@@ -107,19 +112,37 @@ final class WebWidgetGradients {
       }
       rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     } else {
-      let sx = (item.m.0 * item.m.0 + item.m.1 * item.m.1).squareRoot() * item.w * scale
-      let sy = (item.m.2 * item.m.2 + item.m.3 * item.m.3).squareRoot() * item.h * scale
-      guard sx.isFinite, sy.isFinite else { return nil }
-      let width = min(max(Int(sx.rounded(.up)), 1), Self.maximumSide)
-      let height = min(max(Int(sy.rounded(.up)), 1), Self.maximumSide)
-      let tx = Float(width) / item.w
-      let ty = Float(height) / item.h
+      // Under a rotation or skew, the texture covers the target pixels the box touches, and the
+      // gradient is drawn there through the item's map, as WebKit draws it in device pixels
+      // (H133).
+      let linear = SIMD4(item.m.0, item.m.1, item.m.2, item.m.3) * scale
+      let shift = SIMD2(item.m.4, item.m.5) * scale
+      let corners = [
+        (item.x, item.y), (item.x + item.w, item.y), (item.x, item.y + item.h),
+        (item.x + item.w, item.y + item.h),
+      ].map {
+        SIMD2(linear.x * $0.0 + linear.z * $0.1, linear.y * $0.0 + linear.w * $0.1) + shift
+      }
+      let low = corners.reduce(corners[0]) { pointwiseMin($0, $1) }
+      let high = corners.reduce(corners[0]) { pointwiseMax($0, $1) }
+      guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite,
+        linear.x * linear.w - linear.y * linear.z != 0
+      else { return nil }
+      let x0 = low.x.rounded(.down)
+      let y0 = low.y.rounded(.down)
+      let x1 = high.x.rounded(.up)
+      let y1 = high.y.rounded(.up)
+      guard x1 - x0 <= Float(Self.maximumSide), y1 - y0 <= Float(Self.maximumSide) else {
+        return nil
+      }
       key = Key(
-        stops: stops, width: width, height: height,
-        line: Self.line(
-          of: item, point: { SIMD2(($0 - item.x) * tx, ($1 - item.y) * ty) }, scale: SIMD2(tx, ty)),
-        box: SIMD4(0, 0, Float(width), Float(height)), radial: item.radial != 0,
-        conic: item.conic != 0)
+        stops: stops, width: max(Int(x1 - x0), 1), height: max(Int(y1 - y0), 1),
+        line: Self.line(of: item, point: { SIMD2($0, $1) }, scale: SIMD2(1, 1)),
+        box: SIMD4(item.x, item.y, item.x + item.w, item.y + item.h), radial: item.radial != 0,
+        conic: item.conic != 0, origin: item.conic != 0 ? SIMD2(x0, y0) : .zero,
+        targetHeight: item.conic != 0 ? max(targetHeight, Int(y1)) : 0,
+        transform: linear, offset: shift - SIMD2(x0, y0))
+      rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     }
     if let texture = textures[key] {
       order.removeAll { $0 == key }
@@ -274,14 +297,11 @@ final class WebWidgetGradients {
       else { return false }
       context.translateBy(x: 0, y: CGFloat(height))
       context.scaleBy(x: 1, y: -1)
-      let box = key.box
-      context.clip(
-        to: CGRect(
-          x: CGFloat(box.x) + CGFloat(left), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
-          height: CGFloat(box.w - box.y)))
+      Self.place(context, key, left: CGFloat(left))
       // A quarter turn back about the center, as WebKit draws it, in the context scaled to the
       // box's aspect.
-      let center = CGPoint(x: CGFloat(key.line.x) + CGFloat(left), y: CGFloat(key.line.y))
+      let shift = key.transform == nil ? CGFloat(left) : 0
+      let center = CGPoint(x: CGFloat(key.line.x) + shift, y: CGFloat(key.line.y))
       context.translateBy(x: center.x, y: center.y)
       context.scaleBy(x: 1, y: CGFloat(key.line.w))
       context.rotate(by: -.pi / 2)
@@ -301,6 +321,27 @@ final class WebWidgetGradients {
   }
 
   private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+
+  /// Maps a flipped context, `left` pixels from the texture, into the item's coordinates under a
+  /// rotation or skew and clips it to the box. WebKit clips to the background's box and then
+  /// fills the box through a second clip, so its edges are covered twice (H132, H133). Without a
+  /// transform it clips to the box once, `left` pixels in, when the box doesn't fill the texture.
+  private static func place(_ context: CGContext, _ key: Key, left: CGFloat = 0) {
+    let box = key.box
+    let rect = CGRect(
+      x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
+      height: CGFloat(box.w - box.y))
+    if let m = key.transform {
+      context.concatenate(
+        CGAffineTransform(
+          a: CGFloat(m.x), b: CGFloat(m.y), c: CGFloat(m.z), d: CGFloat(m.w),
+          tx: CGFloat(key.offset.x) + left, ty: CGFloat(key.offset.y)))
+      context.clip(to: rect)
+      context.clip(to: rect)
+    } else if left != 0 || box != SIMD4(0, 0, Float(key.width), Float(key.height)) {
+      context.clip(to: rect.offsetBy(dx: left, dy: 0))
+    }
+  }
 
   private func pixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]? {
     if key.conic, !stops.allSatisfy({ $0.color.w >= 1 }) {
@@ -322,13 +363,7 @@ final class WebWidgetGradients {
       else { return false }
       context.translateBy(x: 0, y: CGFloat(height))
       context.scaleBy(x: 1, y: -1)
-      let box = key.box
-      if box != SIMD4(0, 0, Float(width), Float(height)) {
-        context.clip(
-          to: CGRect(
-            x: CGFloat(box.x), y: CGFloat(box.y), width: CGFloat(box.z - box.x),
-            height: CGFloat(box.w - box.y)))
-      }
+      Self.place(context, key)
       // A conic gradient off whole target pixels is drawn as WebKit draws it, a quarter turn
       // back about its center, in the context scaled to its box's aspect (H125). Translucent
       // stops come here as two passes of opaque ones (H131).
