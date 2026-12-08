@@ -923,6 +923,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       <ul style="margin:0;padding-left:40px">
       <li style="color:rgb(3,0,0)">Disc</li>
       <li style="color:rgb(4,0,0);list-style-type:decimal">Decimal</li>
+      <li style="color:rgb(5,0,0);list-style-type:square">Square</li>
       </ul>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
@@ -944,6 +945,11 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(disc.m.4 + disc.m.0 < 32 && disc.m.4 > 20)
     #expect(discIndex < textIndex)
     #expect(!list.items.contains { $0.kind == 0 && list.string($0.fill) == "rgb(4, 0, 0)" })
+    // A square marker fills the disc's rectangle, a unit square under the same map (H176).
+    let square = try #require(
+      list.items.first { $0.kind == 0 && list.string($0.fill) == "rgb(5, 0, 0)" })
+    #expect([square.x, square.y, square.w, square.h, square.radius] == [0, 0, 1, 1, 0])
+    #expect(square.m.0 == disc.m.0 && square.m.3 == disc.m.3 && square.m.4 == disc.m.4)
   }
 
   @Test func boxesUnderABlurFilterAreSentBlurred() async throws {

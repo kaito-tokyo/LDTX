@@ -1026,7 +1026,7 @@ const fontAscent = cs => {
 // baseline.
 const listMarker = (el, cs, first, g, x, insetLeft) => {
   if (cs.display !== 'list-item' || cs.listStylePosition !== 'outside' || cs.listStyleImage !== 'none'
-    || cs.listStyleType !== 'disc' || cs.direction !== 'ltr') return null;
+    || !/^(disc|square)$/.test(cs.listStyleType) || cs.direction !== 'ltr') return null;
   const ms = getComputedStyle(el, '::marker');
   // The marker's own style differs from the item's in properties a disc doesn't use, such as
   // tabular numbers, so only its font is compared.
@@ -1044,8 +1044,10 @@ const listMarker = (el, cs, first, g, x, insetLeft) => {
   const f = Math.fround, a = f(exact), third = f(f(a * 2) / 3);
   const d = f(f(third + 1) / 2);
   const top = first.y + first.h - descent - a + f(f(3 * f(a - third)) / 2);
-  return { kind: 0, x: left - Math.floor(layoutUnit(ascent * 2 / 3)) - 7, y: top, w: d, h: d, fill: ms.color, radius: d / 2,
-    borderWidth: 0, border: ms.color };
+  // A square marker fills the disc's rectangle (H176).
+  const square = cs.listStyleType === 'square';
+  return { kind: 0, x: left - Math.floor(layoutUnit(ascent * 2 / 3)) - 7, y: top, w: d, h: d, fill: ms.color,
+    radius: square ? 0 : d / 2, borderWidth: 0, border: ms.color };
 };
 
 // A list item's decimal marker outside it as a typeset line ending at its content edge, when
@@ -2247,7 +2249,7 @@ const extract = () => {
         if (decimal) record.text.get(null).unshift({ ...base, ...decimal, font, typeset: true, tabular: true });
         if (marker) {
           const [a, b, c, d, e, f] = m, s = marker.w;
-          record.text.get(null).unshift({ ...base, ...marker, x: 0, y: 0, w: 1, h: 1, radius: 0.5,
+          record.text.get(null).unshift({ ...base, ...marker, x: 0, y: 0, w: 1, h: 1, radius: marker.radius > 0 ? 0.5 : 0,
             m: [a * s, b * s, c * s, d * s, a * marker.x + c * marker.y + e, b * marker.x + d * marker.y + f] });
         }
       }
