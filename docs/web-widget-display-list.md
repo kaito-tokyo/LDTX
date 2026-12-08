@@ -10281,6 +10281,29 @@ one with the property, and the yardstick's survey-filter-opacity row drops its b
 
 **Concern for the next iteration.** H218's dashed bottom border.
 
+### H220: dashed borders on some sides only
+
+**Hypothesis.** H218's square box with only a dashed bottom border sends no border: the capture
+takes a dashed border only when all four sides share its style, width and color. Without
+neighbors to miter against, WebKit draws a lone dashed side as it draws each side of a full
+dashed border: as a line its full length, a square at each end and dashes balanced between them
+(H92). Sending only the visible sides that way may match.
+
+**Measurement.** survey-dashed-bottom differs by 240 at 256 pixels before the change and matches
+exactly after it. No other row changes.
+
+**Formal check.** The capture takes a square border whose visible sides, those with a style and
+a width, are all dashed or all dotted, of one width and one opaque color; the others must be
+absent. Each visible side is laid out as before. A border whose sides mix dashed with solid or
+another width is still not sent this way.
+
+**Change.** The capture sends the visible sides of such borders. A capture test checks a lone
+bottom side, and the yardstick's survey-dashed-bottom row drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H218's rounded dashed outline.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
