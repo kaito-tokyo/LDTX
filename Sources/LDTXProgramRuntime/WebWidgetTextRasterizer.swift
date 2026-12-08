@@ -2326,7 +2326,7 @@ extension WebWidgetTextRasterizer {
   func inkRanges(
     for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, top: Float, bottom: Float,
     targetScale: Float
-  ) -> [ClosedRange<Float>]? {
+  ) -> (ranges: [ClosedRange<Float>], fontHeight: Float)? {
     guard let text = list.string(item.source), !text.isEmpty, item.fontSize.isFinite,
       item.fontSize > 0, item.w > 0, item.h > 0, item.m.0 == 1, item.m.1 == 0, item.m.2 == 0,
       item.m.3 == 1, let colorString = list.string(item.fill), let color = color(colorString),
@@ -2361,7 +2361,19 @@ extension WebWidgetTextRasterizer {
         }
       }
     }
-    return ranges
+    return (ranges, Float(Self.height(of: layout.font.font)))
+  }
+
+  /// The height WebKit gives `font` (`FontMetrics::height`): its ascent, which Times, Helvetica
+  /// and Courier raise by 15% of the ascent and descent rounded (`Font::platformInit`), and its
+  /// descent.
+  static func height(of font: CTFont) -> CGFloat {
+    let ascent = CTFontGetAscent(font)
+    let descent = descent(of: font)
+    let family = CTFontCopyFamilyName(font) as String
+    let raise =
+      ["Times", "Helvetica", "Courier"].contains(family) ? ((ascent + descent) * 0.15).rounded() : 0
+    return ascent + raise + descent
   }
 
   /// The x range of a path's outline between `top` and `bottom`, as WebKit's

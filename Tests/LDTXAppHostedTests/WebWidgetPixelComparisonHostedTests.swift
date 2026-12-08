@@ -113,7 +113,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "underline-skip-helvetica": (1, 42), "underline-skip-times": (1, 48),
     "underline-skip-times-thin": (1, 36),
     // Wavy underlines, a level off at a few pixels (H155).
-    "wavy-underline-20": (1, 4), "wavy-underline-descenders": (1, 3), "wavy-underline-32": (1, 5),
+    "wavy-underline-20": (1, 4), "wavy-underline-32": (1, 5),
     // Rounded borders of four colors, a level off at a pixel or three (H154).
     "border-round-colors-wide": (1, 3), "border-round-colors-thin": (1, 1),
     // Stroked text, a few levels off where a thin stroke's sides meet (H153).
@@ -1306,6 +1306,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "underline-skip-times",
         "font:400 24px Times;color:rgb(0,0,120);text-decoration:underline 2px rgb(0,120,0)",
         "Typography gap"
+      ),
+      // A thick underline, whose gaps WebKit dilates by a fifth of the font's height (H158).
+      (
+        "underline-skip-thick",
+        "font:400 20px Helvetica;color:rgb(0,0,0);text-decoration:underline 6px rgb(200,0,0)",
+        "gypsy jumpy"
       ),
       // A Times underline over no descenders, placed from the rounded raised ascent.
       (

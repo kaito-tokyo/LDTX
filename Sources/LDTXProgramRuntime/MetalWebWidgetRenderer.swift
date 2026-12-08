@@ -565,7 +565,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       let following = list.items[(index + 1)...]
       guard
         let line = following.first(where: { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }),
-        let ranges = text.inkRanges(
+        let ink = text.inkRanges(
           for: line, in: list, top: item.m.5 + item.y, bottom: item.m.5 + item.y + item.h,
           targetScale: scale)
       else {
@@ -573,28 +573,29 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         continue
       }
       let start = item.m.4 + item.x
-      let dilation = item.h
-      var gaps = ranges.map { ($0.lowerBound - dilation - start, $0.upperBound + dilation - start) }
+      // WebKit dilates each range by the line's height, up to a fifth of the font's height.
+      let dilation = min(item.h, ink.fontHeight / 5)
+      var gaps = ink.ranges.map {
+        ($0.lowerBound - dilation - start, $0.upperBound + dilation - start)
+      }
       gaps.sort { $0.0 < $1.0 }
-      // Each part's ends at gaps are marked to stay unsnapped: bit 1 its left, bit 2 its right.
+      // The parts between the gaps, as WebKit's `differenceWithDilation` keeps them: those no
+      // longer than the dilation are dropped. Each part's ends at gaps are marked to stay
+      // unsnapped: bit 1 its left, bit 2 its right.
       var previous: Float = 0
       var leftAtGap = false
-      for (low, high) in gaps {
-        if low > previous {
+      for (low, high) in gaps where previous < item.w && low < item.w {
+        if low - previous > dilation {
           var part = box
           part.x = item.x + previous
-          part.w = min(low, item.w) - previous
-          part.skipsInk = (leftAtGap ? 2 : 0) | (low < item.w ? 4 : 0)
-          // A part left of every gap and right of none is told apart from an unsplit box.
-          if part.skipsInk == 0 { part.skipsInk = 4 }
-          if part.w > 0 { items.append(part) }
+          part.w = low - previous
+          part.skipsInk = (leftAtGap ? 2 : 0) | 4
+          items.append(part)
         }
-        if high > previous {
-          previous = high
-          leftAtGap = true
-        }
+        previous = max(previous, high)
+        leftAtGap = true
       }
-      if previous < item.w {
+      if item.w - previous > dilation {
         var part = box
         part.x = item.x + previous
         part.w = item.w - previous
