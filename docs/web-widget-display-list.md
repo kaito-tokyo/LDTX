@@ -10120,6 +10120,32 @@ so sides of different widths with rounded corners fall back.
 **Concern for the next iteration.** The color hint, which CSS defines as a curve between two
 stops that WebKit draws as extra stops.
 
+### H214: gradient color hints as WebKit's nine stops
+
+**Hypothesis.** H213's gradient with a color hint at 30% falls back to nothing, as the capture
+takes each stop to be a color. CSS defines a hint as a power curve between its two colors, and
+WebKit draws the curve as stops, so sending WebKit's stops may match.
+
+**Measurement.** WebKit's `StyleGradient` drops a hint midway between its colors. One that meets
+a color takes the other color, as a hard edge. Any other hint is replaced by nine stops: two
+on the shorter side at thirds, the hint itself, and six on the longer side at thirteenths from
+seven to twelve. Each takes the color t^(log 0.5 / log m) of the way between the two, for its
+fraction t of the way and the hint's fraction m, all in floats. With the capture doing the same,
+survey-gradient-hint, 255 at 8400 pixels before, matches exactly.
+
+**Formal check.** The capture reads a bare length or percentage among the stops as a hint, and
+places it among the other stops as before. It accepts a hint only between two colors, and
+computes the new colors with H128's float interpolation between opaque `rgb()` stops, sending
+nothing otherwise. A capture test checks that a hint at 30% gives eleven stops and one at 50%
+two.
+
+**Change.** The capture expands color hints. The yardstick's survey-gradient-hint row drops its
+baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H213's layered background gradients.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
