@@ -9045,6 +9045,46 @@ instead of down, so they reach up into the band where WebKit draws nothing.
 **Concern for the next iteration.** Vertical text, which also spills into the band above it, or
 SVG rectangles and ellipses by the same route.
 
+### H185: filled SVG rectangles as boxes
+
+**Hypothesis.** H184's route serves SVG rectangles too: a filled `<rect>` whose corners are
+circular is a box with that radius.
+
+**Measurement.** A row was added: a square rectangle at whole pixels, one rounded by 5 at a half
+pixel across and a quarter pixel down, and one whose `ry` alone rounds it to a circle. As largest
+difference and pixels that differ:
+
+| row | as boxes |
+|---|---|
+| svg-rect | 128, 121 |
+
+Every other row was unchanged. The rectangles at whole pixels match exactly, and so does the
+rounded one across, where its half CSS pixel is a whole device pixel. Its top and bottom, a
+quarter CSS pixel off the grid, are not: WebKit antialiases the half device pixel row at each,
+where the renderer snaps the box to whole target pixels as it does a CSS box (H52). WebKit snaps
+CSS boxes but fills SVG shapes at their exact geometry. H184's circles matched only because their
+edges fall on whole device pixels.
+
+**Formal check.**
+
+- **Capture.** A `<rect>` under H184's conditions is sent as a box over its bounding box. Its
+  corner radius is `rx` or `ry`, either standing for both when the other is `auto`, each clamped
+  to half its side; a rectangle whose radii differ once clamped is not sent.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Elliptical corners, and fractional edges, which the renderer snaps.
+
+**Change.**
+
+- The capture sends filled SVG rectangles as boxes.
+- A capture test checks the boxes and radii sent and that elliptical corners are not; the
+  yardstick gains svg-rect at the baseline above.
+
+**Result.** Confirmed on whole device pixels. Off them, the edges are snapped where WebKit
+antialiases.
+
+**Concern for the next iteration.** Boxes that are not snapped: SVG shapes need their exact
+edges covered, as the renderer covers transformed boxes.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
