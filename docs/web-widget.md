@@ -359,7 +359,8 @@ and script errors private.
   interpolates translucent stops premultiplied, through an option Core Graphics doesn't publish,
   so under a translation and scale they are drawn as two opaque conic gradients, of the stops'
   premultiplied colors and of their alpha, whose pixels make the premultiplied ones; they are
-  within a level of WebKit's. Under other transforms translucent stops aren't drawn.
+  within a level of WebKit's. Under other transforms they are drawn the same way at the box's
+  origin.
 - Shadow items are drawn from textures that `WebWidgetShadows` fills as WebKit's
   `ShadowBlur` fills them in an unaccelerated context, keeping the 32 drawn most recently. The
   blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point. A box

@@ -223,25 +223,30 @@ final class WebWidgetGradients {
 
   /// A conic gradient's pixels, drawn in a context whose device pixels are the target's from its
   /// left edge to its bottom, Core Graphics' device origin, and cut out at the texture (H125).
-  /// Translucent stops are drawn as two opaque gradients, of the stops' premultiplied colors and
-  /// of their alpha, whose pixels make the premultiplied ones: interpolating them interpolates the
-  /// stops premultiplied, as WebKit's private option does (H130).
   private func conicPixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]?
   {
-    guard key.targetHeight - Int(key.origin.y) >= key.height, key.line.w > 0 else { return nil }
-    let locations = stops.map { min(max($0.location, 0), 1) }
-    func opaque(_ color: (SIMD4<Float>) -> SIMD3<Float>) -> [UInt8]? {
-      let colors = stops.map { SIMD4(color($0.color), 1) }
-      guard
-        let gradient = Self.gradient(
-          zip(colors, locations).map { (color: $0, location: $1) }, locations: locations,
-          space: Self.space)
-      else { return nil }
-      return conicPixels(key, gradient: gradient)
-    }
-    if stops.allSatisfy({ $0.color.w >= 1 }) { return opaque { SIMD3($0.x, $0.y, $0.z) } }
-    guard let colors = opaque({ SIMD3($0.x, $0.y, $0.z) * $0.w }),
-      let alphas = opaque({ SIMD3(repeating: $0.w) })
+    guard key.targetHeight - Int(key.origin.y) >= key.height, key.line.w > 0,
+      stops.allSatisfy({ $0.color.w >= 1 }),
+      let gradient = Self.gradient(
+        stops, locations: stops.map { min(max($0.location, 0), 1) }, space: Self.space)
+    else { return nil }
+    return conicPixels(key, gradient: gradient)
+  }
+
+  /// A conic gradient of translucent stops drawn as two of opaque stops, of the stops'
+  /// premultiplied colors and of their alpha, whose pixels make the premultiplied ones:
+  /// interpolating them interpolates the stops premultiplied, as WebKit's private option does
+  /// (H130), wherever `draw` draws them (H131).
+  private static func twoPasses(
+    _ stops: [(color: SIMD4<Float>, location: Float)],
+    draw: ([(color: SIMD4<Float>, location: Float)]) -> [UInt8]?
+  ) -> [UInt8]? {
+    guard
+      let colors = draw(
+        stops.map {
+          (SIMD4(SIMD3($0.color.x, $0.color.y, $0.color.z) * $0.color.w, 1), $0.location)
+        }),
+      let alphas = draw(stops.map { (SIMD4(SIMD3(repeating: $0.color.w), 1), $0.location) })
     else { return nil }
     var pixels = colors
     for index in stride(from: 0, to: pixels.count, by: 4) {
@@ -298,6 +303,9 @@ final class WebWidgetGradients {
   private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
   private func pixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]? {
+    if key.conic, !stops.allSatisfy({ $0.color.w >= 1 }) {
+      return Self.twoPasses(stops) { pixels(key, stops: $0) }
+    }
     if let strip = key.strip { return tiledPixels(key, strip: strip, stops: stops) }
     if key.targetHeight > 0 { return conicPixels(key, stops: stops) }
     let width = key.width
@@ -323,7 +331,7 @@ final class WebWidgetGradients {
       }
       // A conic gradient off whole target pixels is drawn as WebKit draws it, a quarter turn
       // back about its center, in the context scaled to its box's aspect (H125). Translucent
-      // stops aren't drawn here (H130).
+      // stops come here as two passes of opaque ones (H131).
       if key.conic {
         let center = CGPoint(x: CGFloat(key.line.x), y: CGFloat(key.line.y))
         guard key.line.w > 0, stops.allSatisfy({ $0.color.w >= 1 }),
