@@ -478,8 +478,11 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   a translation whose sides are solid, inset or outset, square or rounded with one circular
   radius, an inset or outset side shaded as WebKit shades it in single precision; any other
   draws in its top side's color. Rounded sides are split by their corners' diagonals,
-  antialiased only where neighbors differ in color. Groove and ridge borders
-  are drawn solid.
+  antialiased only where neighbors differ in color. A square, opaque groove or ridge border of
+  one width under a translation is drawn as two seamed mitered borders, its outer half as deep
+  as half its width rounded up to device pixels and its inner half, shaded as inset and outset
+  sides the opposite ways round and antialiased along every corner's diagonal; other groove and
+  ridge borders are drawn solid.
 - Of `mix-blend-mode`, only `multiply` is drawn, and only on a lone box of an opaque color without
   a border, a shadow, opacity, a filter or content, multiplied with the canvas under it in 8-bit
   steps. Other blend modes and other multiplied elements are drawn as if they blended normally.

@@ -8606,6 +8606,50 @@ ridge borders from H147's shading, the grayscale filter and the screen blend as 
 like H150's multiply, and square markers from H144's disc. Background images and masks need a
 tiled or masked image item; SVG, small capitals and vertical text are larger.
 
+### H175: groove and ridge borders as two seamed halves
+
+**Hypothesis.** H174 found a groove border drawn in its color, 84 levels from WebKit. WebKit's
+`drawLineForBoxSide` paints a groove side as two quads, its outer half shaded as an inset side
+and its inner half as an outset one, and a ridge the other way round. H147's shading, sent as
+two mitered borders, would match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| step | survey-border-groove | border-ridge (new) |
+|---|---|---|
+| solid, as before | 84, 2176 | |
+| the full border, then its inner half over it | 63, 24 | 56, 30 |
+| the outer and inner halves, seamed at every corner | 0, 0 | 0, 0 |
+
+The second step left only the corners' diagonals. WebKit's diagonals were lighter there even
+where both sides share a color: each half of each side is its own quad, antialiased along its
+diagonals, so every corner pixel on a diagonal is two half-covered sides over the background,
+and the halves don't overlap. The outer half is as deep as half the width rounded up to device
+pixels (`ceilToDevicePixel` of the midpoint). Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A square, opaque groove or ridge border of one width under a translation is sent
+  as two mitered boxes with side colors: the background and the outer half, then a transparent
+  box inset by the outer half's depth, carrying the rest. Both are marked seamed.
+- **Wire.** Flag bit 7, conic for a gradient, marks a seamed box; the version stays 15. Items gain
+  a `seamed` byte, in the C struct and the shader's alike.
+- **Renderer.** A seamed mitered border keeps the seam where neighbors share a color, as a double
+  border's rings already do (H120).
+- **Not covered.** Rounded groove and ridge borders, translucent ones, and ones of several widths
+  or colors.
+
+**Change.**
+
+- The capture sends groove and ridge borders as two seamed halves, and the renderer seams them.
+- A capture test checks both halves' colors, boxes and seams.
+- survey-border-groove leaves the baselines, and the yardstick gains border-ridge, exact.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The other one-formula features of H174: the grayscale
+filter, the screen blend and square list markers.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
