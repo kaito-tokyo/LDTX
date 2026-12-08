@@ -10135,7 +10135,7 @@ survey-gradient-hint, 255 at 8400 pixels before, matches exactly.
 
 **Formal check.** The capture reads a bare length or percentage among the stops as a hint, and
 places it among the other stops as before. It accepts a hint only between two colors, and
-computes the new colors with H128's float interpolation between opaque `rgb()` stops, sending
+computes the new colors with H129's float interpolation between opaque `rgb()` stops, sending
 nothing otherwise. A capture test checks that a hint at 30% gives eleven stops and one at 50%
 two.
 
