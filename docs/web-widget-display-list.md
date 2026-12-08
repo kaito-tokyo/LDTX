@@ -9682,6 +9682,49 @@ Every other row was unchanged.
 **Concern for the next iteration.** Background tiles (background-checker, 2, 2296), which WebKit
 fills through a pattern.
 
+### H200: background tiles filled through Core Graphics's tiling
+
+**Hypothesis.** H181 sends a tiled background as one image item a tile, each resampled on its
+own, and background-checker (2, 2296) and background-checker-small (1, 1800) differ by a level or
+two inside the interpolated texels, not only at the seams. WebKit fills a background through a
+pattern, `CGContextDrawTiledImage`, whose resampling might round differently. One image item over
+the box, marked tiled with its first tile, filled by `CGContext.draw(_:in:byTiling:)`, would
+match, and would send one item where H181 sends up to 256.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | a tile an image | tiling |
+|---|---|---|
+| background-checker | 2, 2296 | 2, 2296 |
+| background-checker-small | 1, 1800 | 1, 1800 |
+
+The pixels were the same as before. An offline probe drew the 4 × 4 checker into bitmap contexts
+at every interpolation quality, tile by tile, by tiling and through a `CGPattern` with the scale
+in its matrix, and from the image converted to 16-bit, half and full float pixels in sRGB,
+extended sRGB and Display P3 first: every one gave LDTX's pixels, (2, 2296) against WebKit's.
+WebKit draws into IOSurface-backed contexts, which only a private Core Graphics function makes;
+the probe's attempt there was misaligned and not pursued, as LDTX could not use it.
+
+**Formal check.** Filling the box by tiling is the same resampling as drawing each tile alone: a
+tile's edge texels are interpolated against its own clamped edge either way, as the identical
+pixels show.
+
+**Change.**
+
+- The capture sends an untransformed tiled background as one image item over the box, marked
+  tiled with its first tile's rect; under a transform it still sends a tile an item.
+- On the wire, an image's flag bit 5 marks it tiled, and the first tile's rect follows its
+  radius; a tile of no size is rejected.
+- The resampler fills a tiled image's box by Core Graphics's tiling, and the renderer draws it as
+  a texture on whole target pixels.
+- The capture test checks the single item, a wire test the tile.
+
+**Result.** Refuted as to the pixels, which are unchanged: the difference lies outside Core
+Graphics's bitmap drawing. The single item is kept, for its cost.
+
+**Concern for the next iteration.** The blurred shadows (inset-shadow-blur-offset, 3, 3184) and
+color glyphs under rotation (xf-emoji-rotate, 38, 168).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

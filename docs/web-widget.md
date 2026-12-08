@@ -502,9 +502,11 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   sides the opposite ways round and antialiased along every corner's diagonal; other groove and
   ridge borders are drawn solid.
 - A `url()` background image repeated at a size in pixels from the padding box's corner, over a
-  square box without a border that its tiles cover exactly, is sent as image items, one a tile,
-  drawn as images are; WebKit fills the tiles through a pattern, which resamples their edges
-  within two levels of them. Other background images are not drawn.
+  square box without a border that its tiles cover exactly, is sent, without a transform, as one
+  image item over the box marked tiled with its first tile, which LDTX fills with Core Graphics's
+  tiling, and under a transform as image items, one a tile, drawn as images are. Either way the
+  interpolated pixels are within two levels of WebKit's, which no Core Graphics bitmap drawing
+  reproduces. Other background images are not drawn.
 - A border image of one linear gradient along an axis, sliced at a number without `fill`,
   stretched over the border widths without outset, on a box without a background image, is sent
   as the box without its border and a gradient item for each of the eight regions the image
