@@ -7530,6 +7530,62 @@ blurred ones within 2 levels.
 **Concern for the next iteration.** Of H146's rows, side colors on rounded borders, blurred
 inset shadows, text strokes and wavy underlines remain.
 
+### H152: blurred inset shadows
+
+**Hypothesis.** H146 found a blurred inset box shadow not drawn (survey-inset-shadow-blur, 174,
+3264). WebKit draws one with `ShadowBlur::drawInsetShadow`, clipped to the padding box: the
+area outside the hole, the padding box moved by the offset and shrunk by the spread, filled and
+blurred as an outer shadow is (H114), masking the shadow's color. It tiles a blurred template
+of the hole's edges when the template fits in the hole, and otherwise blurs a layer of the hole
+grown by the blur's edge.
+
+**Measurement.** Two rows were added: a translucent red shadow with an offset and a spread over
+a light background, and a black one of 12 pixels' blur inside a bordered transparent box. As
+largest difference and pixels that differ:
+
+| step | survey-inset-shadow-blur | inset-shadow-blur-offset | inset-shadow-blur-border |
+|---|---|---|---|
+| before | 174, 3264 | not measured | not measured |
+| a blurred layer, its color in the texture | 1, 1932 | 3, 3180 | 0, 0 |
+| the color filled through the mask in the shader | 1, 1664 | 3, 3180 | 0, 0 |
+| the template tiled where it fits | 1, 1652 | 3, 3184 | 0, 0 |
+| the colored template composited as a layer | 3, 1964 | 3, 3209 | 0, 0 |
+
+Every other row was unchanged. The bordered row's template doesn't fit its hole, and it matches
+exactly. The others differ by a level, three in the translucent shadow's red, from one target
+pixel to the next within a CSS pixel, where Core Graphics scales the CSS pixel template or layer
+to the target. Compositing the colored template as a layer instead was worse. The rounding of
+that scaled drawing stays unexplained, and filling through the mask is kept.
+
+**Formal check.**
+
+- **Capture.** An inset shadow with a blur, in a square padding box, is sent as a shadow item
+  over the padding box with its color, blur, offset and spread, and marked inner. Inset shadows
+  without blur are sent as before (H89).
+- **Wire.** Version 15 keeps its number. A shadow's flag bit 6 means inner, decoded into the
+  item's new `inner` field from the struct's padding.
+- **Renderer.** An inner shadow's texture spans the padding box and holds its mask: full outside
+  the hole grown by the blur's edge, and inside it the tiled template or the blurred layer, an
+  inverted copy of the outer shadow's, whose center isn't drawn. A mask pipeline fills the
+  item's color through it over the canvas pixel, as Core Graphics fills a path (H51).
+- **Not covered.** Rounded padding boxes, shadows under a transform other than a translation
+  and scale, and the scaled template's rounding.
+
+**Change.**
+
+- The capture sends blurred inset shadows; the wire carries the inner bit; the shadow
+  rasterizer draws inner masks, tiled or from a layer, and the renderer fills them in a new
+  mask pipeline.
+- A wire test decodes the bit, a capture test checks a shadow's box and values, and a renderer
+  test checks the fade inside the box. Two comparison rows are added, one at a baseline, and
+  survey-inset-shadow-blur's baseline drops.
+
+**Result.** Partly confirmed: a shadow whose template doesn't fit matches WebKit exactly, and
+the others are within 3 levels.
+
+**Concern for the next iteration.** Of H146's rows, side colors on rounded borders, text strokes
+and wavy underlines remain, with the scaled template's rounding.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
