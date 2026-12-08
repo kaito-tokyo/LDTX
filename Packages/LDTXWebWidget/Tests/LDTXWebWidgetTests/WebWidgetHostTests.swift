@@ -621,6 +621,32 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(!list.items.contains { list.string($0.fill) == "rgb(2, 0, 0)" })
   }
 
+  @Test func insetAndOutsetBordersAreSentShaded() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;
+        border:4px inset rgb(0,120,200)"></div>
+      <div style="position:absolute;left:80px;top:10px;width:40px;height:20px;
+        border:4px outset rgb(0,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    // An inset border's top and left sides are darkened and its bottom and right lightened, an
+    // outset one's the other way round, except that black is not darkened (H147).
+    let colors = boxes.filter { $0.mitered == 1 }.map {
+      [$0.border, $0.sideColors.0, $0.sideColors.1, $0.sideColors.2].map { list.string($0) }
+    }
+    #expect(
+      colors == [
+        ["rgb(0, 70, 116)", "rgb(0, 153, 255)", "rgb(0, 153, 255)", "rgb(0, 70, 116)"],
+        ["rgb(84, 84, 84)", "rgb(0, 0, 0)", "rgb(0, 0, 0)", "rgb(84, 84, 84)"],
+      ])
+  }
+
   @Test func discMarkersAreSentAsCircles() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

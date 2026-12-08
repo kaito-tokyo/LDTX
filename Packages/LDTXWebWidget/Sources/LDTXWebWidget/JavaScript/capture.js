@@ -1181,19 +1181,42 @@ const sideBorders = cs => {
 // corners' diagonals (H140); null otherwise.
 const sideColors = (cs, m) => {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  const colors = sides.map(s => cs[`border${s}Color`]);
-  if (colors.every(c => c === colors[0])) return null;
   if (!(m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1)) return null;
   const width = px(cs.borderTopWidth);
   if (!(width > 0)) return null;
   for (const s of sides) {
-    if (cs[`border${s}Style`] !== 'solid' || px(cs[`border${s}Width`]) !== width
+    if (!/^(solid|inset|outset)$/.test(cs[`border${s}Style`]) || px(cs[`border${s}Width`]) !== width
       || !/^rgb\(/.test(cs[`border${s}Color`])) return null;
   }
   for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
     if (cs[`border${corner}Radius`] !== '0px') return null;
   }
+  // An inset side is darkened on the top and left and lightened on the bottom and right, an
+  // outset one the other way round (H147).
+  const colors = sides.map((s, i) => {
+    const style = cs[`border${s}Style`], color = cs[`border${s}Color`];
+    return style === 'solid' ? color : shadedBorder(color, (i === 0 || i === 3) === (style === 'inset'));
+  });
+  if (colors.every(c => c === colors[0])) return null;
   return colors;
+};
+
+// An `rgb()` border color as WebKit shades an inset or outset side (H147): darkened, unless
+// nearly black, by scaling each channel by (v - 0.33) / v, or lightened, unless nearly white, by
+// min(1, v + 0.33) / v, where v is its largest channel, rounded to 8 bits.
+const shadedBorder = (color, darken) => {
+  const c = color.match(/[\d.]+/g).slice(0, 3).map(v => parseFloat(v) / 255);
+  const linear = v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]);
+  const v = Math.max(...c);
+  let scale = 1;
+  if (darken && luminance > 0.014443844) scale = Math.max(0, (v - 0.33) / v);
+  else if (!darken && luminance < 0.83077) {
+    if (v === 0) return 'rgb(84, 84, 84)';
+    scale = Math.min(1, v + 0.33) / v;
+  }
+  const [r, g, b] = c.map(x => Math.round(Math.min(1, x * scale) * 255));
+  return `rgb(${r}, ${g}, ${b})`;
 };
 
 // The size of an element's border box from its computed style, or null for boxes without one

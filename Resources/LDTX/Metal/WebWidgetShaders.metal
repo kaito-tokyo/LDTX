@@ -645,6 +645,14 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         borderColor = horizontal ? level : ((left || right) ? vertical : level);
         seamColors[0] = level;
         seamColors[1] = vertical;
+        // Adjacent sides of one color join without a seam, as WebKit joins them, unless all four
+        // are one color: a double border's rings, whose sides WebKit paints apart (H120, H147).
+        bool oneColor = all(color.border == color.right) && all(color.border == color.bottom)
+            && all(color.border == color.left);
+        if (seam && all(level == vertical) && !oneColor) {
+            seam = false;
+            borderColor = level;
+        }
     }
     if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255 || seam) {
         float4 d = rint(destination * 255);

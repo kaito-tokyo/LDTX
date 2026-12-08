@@ -107,7 +107,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "filter-blur-offset": (1, 208),
     // CSS the capture doesn't send yet, from a second survey (H146).
     "survey-after-text": (255, 515), "survey-list-decimal": (255, 147),
-    "survey-border-inset": (84, 2176), "survey-border-round-colors": (255, 1422),
+    "survey-border-round-colors": (255, 1422),
     "survey-drop-shadow": (119, 2144), "survey-inset-shadow-blur": (174, 3264),
     "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
     "survey-blend-multiply": (255, 3200),
@@ -1264,6 +1264,22 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-blend-multiply",
         "width:80px;height:40px;margin-top:8px;background:rgb(0,200,255)",
         "<div style='width:40px;height:20px;mix-blend-mode:multiply;background:rgb(255,140,0)'></div>"
+      ),
+      // Inset and outset borders, their sides shaded as WebKit shades them (H147).
+      (
+        "border-outset",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:5px outset rgb(180,60,20);background:rgb(240,240,240)'></div>"
+      ),
+      (
+        "border-inset-dark",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:3px inset rgb(40,40,40)'></div>"
+      ),
+      (
+        "border-outset-light",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
       ),
       // Inline ::before text (H142).
       (

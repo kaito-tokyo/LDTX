@@ -1915,6 +1915,28 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(pixel(11, 9) == [255, 0, 0] && pixel(9, 11) == [255, 220, 0])
   }
 
+  @Test("LUB-1072: Web Widget joins a mitered border's adjacent sides of one color")
+  func miteredSidesOfOneColorJoin() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Red top and left sides, blue right and bottom ones, as an inset border sends them: the
+    // red corner and the blue one are filled without a seam, as WebKit joins sides of one color
+    // (H147), while the corners between red and blue keep theirs.
+    var mitered = Self.box(4, 4, 40, 30, fill: Self.white, border: Self.red, borderWidth: 3)
+    mitered.mitered = 1
+    mitered.sideColors = (Self.blue, Self.blue, Self.red)
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 48, 40, fill: Self.white), mitered], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [Int] {
+      (0..<3).map { Int(canvas[(y * 96 + x) * 4 + $0]) }
+    }
+    #expect(pixel(10, 10) == [255, 0, 0])
+    #expect(pixel(85, 65) == [0, 0, 255])
+    #expect(pixel(85, 10) != [255, 0, 0] && pixel(85, 10) != [0, 0, 255])
+  }
+
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
   func nestedGroupsFoldIntoTheirItems() {
     let items = [
