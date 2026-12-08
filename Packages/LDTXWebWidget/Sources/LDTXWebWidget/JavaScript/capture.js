@@ -2076,9 +2076,10 @@ const extract = () => {
           ellipses = truncated.get(block);
         }
         // An underline over glyphs that may reach it is sent marked to skip their ink, which the
-        // renderer cuts from the glyphs' outlines, when it is solid and without a transform (H156).
+        // renderer cuts from the glyphs' outlines, when it is solid or double and without a
+        // transform (H156, H159).
         const untransformed = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && !m[4] && !m[5];
-        const inked = d => d.skip && d.line === 'underline' && d.style === 'solid' && untransformed
+        const inked = d => d.skip && d.line === 'underline' && /^(solid|double)$/.test(d.style) && untransformed
           && descending.test(n.data);
         // WebKit strokes a wavy underline whole, without skipping ink, under the glyphs (H157).
         const drawn = decorations.filter(d => !d.skip || inked(d) || (d.line === 'underline' && d.style === 'wavy')
@@ -2121,7 +2122,11 @@ const extract = () => {
             }
             return box;
           };
-          if (d.style === 'double') return [item(top), item(top + 2 * height)];
+          // Both lines of a double underline skip the first line's crossings with the ink (H159).
+          if (d.style === 'double') {
+            const lines = [item(top), item(top + 2 * height)];
+            return inked(d) ? lines.map(it => ({ ...it, skipsInk: true })) : lines;
+          }
           if (d.style === 'wavy') {
             // A wavy underline as WebKit strokes it: Bézier waves of a step of a 4.5th of the font
             // size, their control points 1.5 / 16 of it above and below the line (H155).

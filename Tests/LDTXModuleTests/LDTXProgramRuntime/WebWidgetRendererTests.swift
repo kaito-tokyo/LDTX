@@ -2104,6 +2104,19 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(parts.map(\.skipsInk) == [4, 6, 2])
     #expect(parts.first?.x == 4 && parts.last.map { $0.x + $0.w } == 76)
     #expect(parts.reduce(0) { $0 + $1.w } < 60)
+
+    // A double underline's second line is cut where the first is, though it lies below the
+    // descenders (H159).
+    var second = Self.box(4, 34, 72, 2, fill: Self.red)
+    second.skipsInk = 1
+    let double = WebWidgetDisplayList(
+      items: [underline, second, text], glyphs: glyphs, strings: Self.strings + ["g-g"])
+    let lines = renderer.skippingInk(of: double, scale: 2).items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
+    }
+    #expect(lines.count == 6)
+    #expect(lines[3...].map(\.x) == parts.map(\.x) && lines[3...].map(\.w) == parts.map(\.w))
+    #expect(lines[3...].allSatisfy { $0.y == 34 })
   }
 
   @Test("LUB-1072: Web Widget paints a rounded border's sides in their colors")

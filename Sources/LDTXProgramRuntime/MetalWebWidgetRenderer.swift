@@ -545,31 +545,43 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
   }
 
-  /// `list` with each text item under a pure translation moved vertically by whole target
-  /// pixels. WebKit keeps such a line's horizontal fraction as a subpixel phase, which the line's
-  /// phase models, but lands its baseline on whole device pixels after the translation (H70).
   /// `list` with each box marked to skip ink cut where the next text item's glyph outlines cross
-  /// it, each crossing widened by the box's height, as WebKit skips ink under an underline
-  /// (H156): the box's parts between the crossings, none shorter than nothing.
+  /// it, each crossing widened as WebKit skips ink under an underline (H156, H158). The second
+  /// line of a double underline, a marked box of the same size right after the first, is cut
+  /// where the first is, as WebKit cuts both by the first's crossings (H159).
   func skippingInk(of list: WebWidgetDisplayList, scale: Float) -> WebWidgetDisplayList {
     guard list.items.contains(where: { $0.skipsInk != 0 }) else { return list }
     var items: [LDTXWebWidgetItem] = []
     items.reserveCapacity(list.items.count)
-    for (index, item) in list.items.enumerated() {
+    var index = list.items.startIndex
+    while index < list.items.endIndex {
+      let item = list.items[index]
+      index += 1
       guard item.skipsInk != 0 else {
         items.append(item)
         continue
       }
-      var box = item
-      box.skipsInk = 0
-      let following = list.items[(index + 1)...]
+      var boxes = [item]
+      if index < list.items.endIndex {
+        let next = list.items[index]
+        if next.skipsInk != 0, next.x == item.x, next.w == item.w, next.h == item.h,
+          next.m == item.m, next.y > item.y
+        {
+          boxes.append(next)
+          index += 1
+        }
+      }
+      let following = list.items[index...]
       guard
         let line = following.first(where: { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }),
         let ink = text.inkRanges(
           for: line, in: list, top: item.m.5 + item.y, bottom: item.m.5 + item.y + item.h,
           targetScale: scale)
       else {
-        items.append(box)
+        for var box in boxes {
+          box.skipsInk = 0
+          items.append(box)
+        }
         continue
       }
       let start = item.m.4 + item.x
@@ -582,31 +594,36 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       // The parts between the gaps, as WebKit's `differenceWithDilation` keeps them: those no
       // longer than the dilation are dropped. Each part's ends at gaps are marked to stay
       // unsnapped: bit 1 its left, bit 2 its right.
+      var parts: [(x: Float, w: Float, skipsInk: UInt8)] = []
       var previous: Float = 0
       var leftAtGap = false
       for (low, high) in gaps where previous < item.w && low < item.w {
         if low - previous > dilation {
-          var part = box
-          part.x = item.x + previous
-          part.w = low - previous
-          part.skipsInk = (leftAtGap ? 2 : 0) | 4
-          items.append(part)
+          parts.append((previous, low - previous, (leftAtGap ? 2 : 0) | 4))
         }
         previous = max(previous, high)
         leftAtGap = true
       }
       if item.w - previous > dilation {
-        var part = box
-        part.x = item.x + previous
-        part.w = item.w - previous
-        part.skipsInk = leftAtGap ? 2 : 0
-        items.append(part)
+        parts.append((previous, item.w - previous, leftAtGap ? 2 : 0))
+      }
+      for box in boxes {
+        for (x, w, skipsInk) in parts {
+          var part = box
+          part.x = box.x + x
+          part.w = w
+          part.skipsInk = skipsInk
+          items.append(part)
+        }
       }
     }
     return WebWidgetDisplayList(
       items: items, glyphs: list.glyphs, strings: list.strings, canvasColor: list.canvasColor)
   }
 
+  /// `list` with each text item under a pure translation moved vertically by whole target
+  /// pixels. WebKit keeps such a line's horizontal fraction as a subpixel phase, which the line's
+  /// phase models, but lands its baseline on whole device pixels after the translation (H70).
   static func snappingTextTranslations(of list: WebWidgetDisplayList, scale: Float)
     -> WebWidgetDisplayList
   {

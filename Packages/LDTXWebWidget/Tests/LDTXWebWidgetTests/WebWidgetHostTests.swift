@@ -845,6 +845,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       <div style="text-decoration:underline;color:rgb(1,0,0)">gypsy</div>
       <div style="text-decoration:underline;color:rgb(2,0,0)">ACE</div>
       <div style="text-decoration:underline dotted;color:rgb(3,0,0)">gypsy</div>
+      <div style="text-decoration:underline double;color:rgb(4,0,0)">gypsy</div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
@@ -856,6 +857,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       boxes.first { list.string($0.fill) == fill }?.skipsInk
     }
     #expect(marks == [1, 0, nil])
+    // Both lines of a double one are marked (H159).
+    #expect(boxes.filter { list.string($0.fill) == "rgb(4, 0, 0)" }.map(\.skipsInk) == [1, 1])
   }
 
   @Test func discMarkersAreSentAsCircles() async throws {
