@@ -63,7 +63,10 @@ WebKit spaces in ways CoreText is not told about (justification, font features a
 transforms, preserved white space, right-to-left text, vertical writing modes, and CJK where `text-autospace` is set) is
 still read a cluster at a time with each cluster's position. Under `text-transform`, the capture
 sends the text with the case WebKit draws, including where capitalize continues a word from
-text before the node.
+text before the node. In a vertical writing mode under the default text orientation, a kana or
+Han cluster, which WebKit sets upright, is sent alone and marked upright: LDTX draws it as WebKit
+does, from its line's ideographic baseline, the center of its rect across, at its top, moved by
+the glyph's vertical translation from Core Text. Other vertical text is drawn across.
 
 A rect of part of a text node costs WebKit a measure of the node's whole run, so a text node's
 lines are kept from one capture to the next and reused while its text, the style properties that

@@ -9126,6 +9126,55 @@ shape's box, at the origin of its own map, was outside the SVG's.
 **Concern for the next iteration.** Vertical text, the last survey row that spills into its
 neighbor, or small caps.
 
+### H187: upright vertical text from its ideographic baseline
+
+**Hypothesis.** survey-vertical-text (255, 1614), three kana and kanji in `vertical-rl`, is drawn
+three device pixels above and one left of WebKit's glyphs, which also makes the 23 pixels H184
+left in survey-svg-circle above it. Each upright cluster already arrives alone at its rect, but
+it is drawn as horizontal text, its baseline the font's descent (3 pixels for Hiragino) above the
+rect's bottom and its origin at the rect's left. WebKit draws an upright glyph
+(`fillVectorWithVerticalGlyphPositions`) from the line's ideographic baseline, at half the font's
+height, which is the rect's center across, moved by the glyph's vertical translation from
+`CTFontGetVerticalTranslationsForGlyphs`: for Hiragino Sans at 14 pixels, (−7, −12.32), half the
+advance left and 12.32 pixels down from the rect's top.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | drawn as horizontal text | upright from the ideographic baseline |
+|---|---|---|
+| survey-vertical-text | 255, 1614 | 128, 882 |
+| survey-svg-circle | 255, 23 | 0, 0 |
+
+Every other row was unchanged. The glyphs' rows now match WebKit's. Across, every stroke's edges
+are half a device pixel right of WebKit's, by the same amount on both sides, so the whole column
+is placed half a device pixel off.
+
+**Formal check.**
+
+- **Capture.** A line of one cluster, a kana or a Han ideograph, in `vertical-rl` or
+  `vertical-lr` under `text-orientation: mixed` is sent marked upright, with its rect.
+- **Wire.** Text style bit 6 marks an upright cluster, and bit 7 is rejected. The item's tail
+  padding gives one byte to `upright`, so the item stays without tail padding.
+- **Renderer.** An upright line is laid out with its clusters moved right by half the item's width
+  plus the first glyph's horizontal translation, and with the descent that puts its baseline the
+  translation's height below the item's top.
+- **Not covered.** Punctuation, which WebKit draws in its vertical forms, Latin set sideways,
+  `text-orientation: upright` and `sideways`, color glyphs, and how WebKit places the column
+  across within a device pixel.
+
+**Change.**
+
+- The capture marks upright clusters, the wire carries the mark, and the rasterizer places them as
+  WebKit does.
+- A capture test checks which clusters are marked and a wire test the style bit; survey-svg-circle
+  leaves the baselines and survey-vertical-text's drops to the column's half pixel.
+
+**Result.** Confirmed down the column. Across it, the column is half a device pixel right of
+WebKit's.
+
+**Concern for the next iteration.** Where WebKit places the column across, probed by moving the
+column by fractions of a pixel.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
