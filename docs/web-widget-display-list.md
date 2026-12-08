@@ -9562,6 +9562,53 @@ matched. Every other row was unchanged.
 snapped to device pixels, which LDTX draws over the boxes as captured: a gradient on a box of
 fractional width would show it.
 
+### H197: gradients laid out over boxes snapped to device pixels
+
+**Hypothesis.** H196's concern: WebKit laid gradient text out over the element's box snapped to
+device pixels, and other gradients may be laid out the same way, where LDTX draws them over the
+boxes as captured. A box of fractional width shows it.
+
+**Measurement.** Two rows were added: a horizontal gradient on an element shrink-wrapped to its
+text, and a 170° gradient on a box 97.3 by 21.7 pixels at a fractional offset. As largest
+difference and pixels that differ:
+
+| row | captured box | snapped in the renderer | snapped in the capture |
+|---|---|---|---|
+| gradient-fractional-box | 47, 2352 | 0, 0 | 0, 0 |
+| gradient-fractional-inner | 104, 5798 | 3, 595 | 0, 0 |
+
+Over the captured box, LDTX covered the fractional edge column in part, where WebKit fills whole
+device pixels, and its colors inside were a level or more off. In the renderer, the box was
+snapped to whole target pixels and the gradient stretched over it as an image, its vector mapped
+by the stretch's inverse; the angled row stayed off. Laying the gradient out again over the
+snapped box, as the capture does, matched both: WebKit computes the gradient's line from the
+snapped size rather than stretching an image of the exact one. A translated gradient
+(gradient-translate) went from (0, 0) to (128, 7197) while the renderer snapped boxes under a
+translation, so the capture snaps only untransformed ones. Every other row was unchanged.
+
+**Formal check.**
+
+- **Snap.** Each edge is rounded to the nearest device pixel, as `snapRectToDevicePixels` rounds
+  a rect's corners, and the gradient's line and stops are computed over the snapped box as over
+  any other. An edge already on a device pixel is unchanged, so boxes of whole and half pixels
+  are drawn as before.
+- **Scope.** Untransformed smooth gradients over the padding box, radial and conic ones
+  included, which go through the same layout, and gradients clipped to text, which H196 already
+  snapped; only linear ones were measured on fractional boxes. Gradients under a transform, hard-stop gradients sent as boxes,
+  gradient masks and border image regions are as before.
+
+**Change.**
+
+- The capture lays an untransformed linear, radial or conic gradient background out over its box
+  snapped to device pixels, through a helper shared with gradient text.
+- A capture test checks a fractional box's gradient lies on device pixels; the yardstick gains
+  gradient-fractional-box and gradient-fractional-inner, which match.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** Radial and conic gradients, hard-stop gradients and
+background tiles on fractional boxes, which this snapping covers only in part or not at all.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

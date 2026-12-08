@@ -194,7 +194,9 @@ and script errors private.
   angle or toward a side, with the default size, position, repeat and boxes, and square corners or circular ones that fit the box without a border,
   is sent as a gradient item: the padding box, the gradient line through its center, and the
   stops with their locations along the line, marked tiled when the box has a border, where
-  WebKit paints it through a pattern of the padding box as the tile. A repeating linear gradient
+  WebKit paints it through a pattern of the padding box as the tile. Without a transform, the
+  box is first snapped to device pixels, each edge rounded to the nearest, as WebKit snaps a
+  background's area and lays its gradient out over the snapped box. A repeating linear gradient
   is sent as a linear one whose stops repeat back past the line's start and on past its end, as
   WebKit's style code repeats them before painting one ordinary gradient; a period of no length,
   or one that would need more than 1024 repeated stops, sends none. A repeating radial gradient
@@ -510,7 +512,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   stretched. Other border images are not drawn, and their boxes draw their borders.
 - A linear gradient background clipped to the text of an element holding only a text node,
   without a border, rounded corners, opacity or overflow clips, is sent as WebKit paints it: a
-  group of the text in black, then the gradient over the element's box snapped to device pixels,
+  group of the text in black, then the gradient over the element's snapped box,
   marked to be composited source in, into the group's layer, which is composited over what lies
   under it. Other backgrounds clipped to text are not drawn.
 - A lone square box of an opaque color without a border, a background image, a shadow, a filter,
