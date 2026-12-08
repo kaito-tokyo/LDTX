@@ -6392,6 +6392,51 @@ Core Graphics doesn't make public.
 xf-emoji-rotate (38), xf-text-scale (12) and xf-decorations-scale (11). Of the gradients the
 capture drops, there remain repeating gradients and conic gradients of translucent stops.
 
+### H127: repeating gradients as their stops repeated
+
+**Hypothesis.** The capture drops repeating linear gradients. WebKit's `Gradient::paint` has a
+repeat spread for Core Graphics that draws each period of the line on its own, without
+extending, in a context turned to the line. Sending one period and a byte that marks it
+repeating, and drawing it that way, would match WebKit.
+
+**Measurement.** Three new rows of 70 × 34 CSS pixels: 45deg from rgb(255,220,0) to
+rgb(0,0,255) at 10px; 90deg through three colors at 10%, 20% and 30%; and −30deg from
+rgba(0,0,255,0.6) to rgba(255,0,0,0.2) at 7px on white. The largest difference and the
+number of values that differ:
+
+| row | periods drawn on their own | stops repeated in the capture |
+|---|---|---|
+| gradient-repeating | 251, 9307 | 0, 0 |
+| gradient-repeating-axis | 14, 9138 | 0, 0 |
+| gradient-repeating-translucent | 150, 8972 | 1, 1 |
+
+Drawn by periods, WebKit's seams took the period's end color where the renderer's took its
+start, and WebKit's ramp moved in steps of about two device pixels where the renderer's moved
+every pixel.
+
+**Formal check.** WebKit doesn't reach the repeat spread for CSS. Its `StyleGradient` repeats a
+repeating gradient's stops, in floats, over the whole line before painting: copies of the
+stops before the first one back past 0, and after the last on past 1, the last stop's color
+again where the first begins and the first's where the last ends. The line is then lengthened
+to the outer stops, and one ordinary gradient is painted with many stops. The seam falls
+between two stops at one location, and the steps come from Core Graphics' sampling of a
+gradient of many stops. Neither needs anything of the renderer: a linear gradient whose stops
+lie outside 0 to 1 is already lengthened to them (H113).
+
+**Change.** The capture accepts `repeating-linear-gradient(` and sends it as a linear gradient
+whose stops are repeated as WebKit repeats them, with `Math.fround` where WebKit computes in
+floats. A period of no length, a solid color in WebKit, and one that would need more than 1024
+repeated stops send nothing. The wire format, the renderer and the version are unchanged; the
+byte and the drawing by periods of the first attempt were dropped.
+
+**Result.** Confirmed for the second hypothesis, refuted for the first. The two opaque rows
+match exactly and the translucent one differs by a level in one value. gradient-conic-scale,
+untouched by this change, also matched exactly in three runs, and its baseline was tightened.
+
+**Concern for the next iteration.** Repeating radial and conic gradients are still dropped;
+WebKit repeats a radial one's stops out to the box's farthest corner. Conic gradients of
+translucent stops are dropped too. The other rows are as H126 left them.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
