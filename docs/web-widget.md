@@ -190,7 +190,10 @@ and script errors private.
   that box, its radius shrunk by the inset, under the border on a transparent box marked
   layered. A square dashed or dotted border of one width and opaque color is sent as the background and the
   rectangles WebKit draws: a square at each end of each side, and dashes or square dots balanced
-  between them. Where only some sides have a width, only they are sent, each its full length. Double, dashed and dotted outlines are sent the same way around the outline box.
+  between them. Where only some sides have a width, only they are sent, each its full length. Where
+  every side differs in color from both its neighbors, each side is clipped to its quad between
+  the outer and inner corners, and its corner squares, cut along the diagonals, are sent as
+  polygons of its color. Double, dashed and dotted outlines are sent the same way around the outline box.
   A linear gradient along an axis whose colors change only at hard stops, all opaque, is sent as
   its constant segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
   angle or toward a side, with the default size, position, repeat and boxes, and square corners or circular ones that fit the box without a border,

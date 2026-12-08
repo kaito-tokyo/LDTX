@@ -10430,6 +10430,34 @@ sides differ in color, and superscript and subscript.
 
 **Concern for the next iteration.** The dashed border of two colors.
 
+### H226: dashed sides of other colors, clipped at their corners
+
+**Hypothesis.** H225's dashed border with red top and bottom and blue left and right is sent as a
+solid border of the top color: the capture takes a dashed border only in one color. At a device
+scale of 2, WebKit antialiases border lines, so it allows no overdraw. Each dashed side whose
+neighbors differ in color is mitered at both ends: clipped to its quad between the outer and
+inner corners, antialiased, then drawn as the side's line of corner squares and dashes (H92).
+Clipping each side's rects to its quad, sending the cut corner squares as polygon path items
+(H207), may match.
+
+**Measurement.** survey-dashed-colors differs by 255 at 936 pixels before the change and matches
+exactly after it. No other row changes.
+
+**Formal check.** The capture takes all four sides visible, of one dashed or dotted style and
+one width, each an opaque color other than both its neighbors', on an untransformed square
+box. Each side's rects are clipped to its quad. A rect the clip doesn't change stays a box,
+and one it cuts becomes the polygon left, filled by Core Graphics with antialiased edges as
+WebKit's clip leaves them. Borders where only some neighbors differ, whose quads WebKit splits
+into aliased and antialiased halves, aren't sent this way.
+
+**Change.** The capture clips such sides and sends their cut corners as polygons. A capture
+test checks the corner polygons and their colors, and the yardstick's survey-dashed-colors row
+drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H225's blurred shadow with negative spread.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
