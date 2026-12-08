@@ -52,6 +52,13 @@ final class WebWidgetGradients {
     /// A box of one opaque color, its first stop's, filled once through `transform` as WebKit
     /// fills a rotated box (H170).
     var solid = false
+    /// A solid box's square border: its width in the item's units, snapped to target pixels,
+    /// and its straight color (H172).
+    var borderWidth: Float = 0
+    var borderColor = SIMD4<Float>.zero
+    /// A target pixel in the item's units, by which a rounded background shrinks under an opaque
+    /// border (H172).
+    var pixel: Float = 0
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -172,6 +179,19 @@ final class WebWidgetGradients {
           (pointwiseMax(radii, .zero) * 64).rounded(.down) / 64,
           SIMD4(repeating: min(item.w, item.h) / 2))
         key.cornerScale = (high - low) / SIMD2(item.w, item.h)
+        // A square border, its width snapped to target pixels as the box shader snaps it (H172).
+        if item.borderWidth > 0, let border = list.string(item.border) {
+          let premultiplied = color(border)
+          key.borderWidth =
+            (item.borderWidth * scale).rounded(.toNearestOrAwayFromZero) / scale
+          key.pixel = 1 / scale
+          key.borderColor =
+            premultiplied.alpha > 0
+            ? SIMD4(
+              premultiplied.red / premultiplied.alpha, premultiplied.green / premultiplied.alpha,
+              premultiplied.blue / premultiplied.alpha,
+              (premultiplied.alpha * 255).rounded() / 255) : .zero
+        }
       }
       rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     }
@@ -535,7 +555,33 @@ final class WebWidgetGradients {
         x: CGFloat(key.box.x), y: CGFloat(key.box.y), width: CGFloat(key.box.z - key.box.x),
         height: CGFloat(key.box.w - key.box.y))
       if key.corners == .zero {
-        context.fill(rect)
+        if color.w > 0 { context.fill(rect) }
+        // A square border over the background: an opaque one as four sides overlapping at the
+        // corners, a translucent one as the ring between its edges (H63, H64, H172).
+        let width = CGFloat(key.borderWidth)
+        if width > 0, key.borderColor.w > 0 {
+          let border = key.borderColor
+          context.setFillColor(
+            CGColor(
+              srgbRed: CGFloat(border.x), green: CGFloat(border.y), blue: CGFloat(border.z),
+              alpha: CGFloat(border.w)))
+          let inner = rect.insetBy(dx: width, dy: width)
+          if border.w >= 1 {
+            // Each side in a fill of its own, so their overlapping edges are covered again.
+            for side in [
+              CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: width),
+              CGRect(x: rect.maxX - width, y: rect.minY, width: width, height: rect.height),
+              CGRect(x: rect.minX, y: rect.maxY - width, width: rect.width, height: width),
+              CGRect(x: rect.minX, y: rect.minY, width: width, height: rect.height),
+            ] {
+              context.fill(side)
+            }
+          } else {
+            context.addRect(rect)
+            if inner.width > 0, inner.height > 0 { context.addRect(inner) }
+            context.fillPath(using: .evenOdd)
+          }
+        }
         return true
       }
       // A rounded box's path, made in the item's units and scaled to the snapped box (H171).
@@ -545,10 +591,49 @@ final class WebWidgetGradients {
       let local = CGRect(
         x: 0, y: 0, width: rect.width / CGFloat(key.cornerScale.x),
         height: rect.height / CGFloat(key.cornerScale.y))
-      var path = WebWidgetShadows.roundedPath(local, radii: key.corners)
-      if let scaled = path.copy(using: [scale]) { path = scaled }
-      context.addPath(path)
-      context.fillPath()
+      func rounded(_ inset: SIMD2<Float>, keepingRadii: Bool = false) -> CGPath {
+        let path = WebWidgetShadows.roundedPath(
+          local.insetBy(dx: CGFloat(inset.x), dy: CGFloat(inset.y)),
+          radii: keepingRadii ? key.corners : pointwiseMax(key.corners - inset.x, .zero))
+        return path.copy(using: [scale]) ?? path
+      }
+      let width = key.borderWidth / key.cornerScale
+      let border = key.borderColor
+      guard key.borderWidth > 0, border.w > 0 else {
+        if color.w > 0 {
+          context.addPath(rounded(.zero))
+          context.fillPath()
+        }
+        return true
+      }
+      let borderColor = CGColor(
+        srgbRed: CGFloat(border.x), green: CGFloat(border.y), blue: CGFloat(border.z),
+        alpha: CGFloat(border.w))
+      func ring() {
+        context.setFillColor(borderColor)
+        context.addPath(rounded(.zero))
+        context.addPath(rounded(width))
+        context.fillPath(using: .evenOdd)
+      }
+      if border.w >= 1 {
+        // Under an opaque border WebKit shrinks the background by a device pixel, keeping its
+        // radii, and fills the ring over it (H50, H66, H172).
+        if color.w > 0 {
+          context.addPath(
+            rounded(SIMD2(repeating: key.pixel) / key.cornerScale, keepingRadii: true))
+          context.fillPath()
+        }
+        ring()
+      } else {
+        // A translucent border is painted with its unclipped background into a layer clipped
+        // to the rounded box (H53, H66, H172).
+        context.addPath(rounded(.zero))
+        context.clip()
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        if color.w > 0 { context.fill(rect) }
+        ring()
+        context.endTransparencyLayer()
+      }
       return true
     }
     return drawn ? pixels : nil

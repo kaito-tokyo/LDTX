@@ -51,8 +51,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A rotated box, filled by Core Graphics, whose top edge WebKit covers a level more at a
     // dozen pixels (H170).
     "xf-rotate-box": (1, 12),
-    "xf-rotate-border": (4, 331), "xf-rotate-border-translucent": (3, 321),
-    "xf-rotate-round-border": (4, 343), "xf-rotate-round-border-translucent": (4, 352),
+    // Rotated borders filled by Core Graphics: an opaque square one's outer edge a few levels
+    // lighter, composited from a texture, and a rounded one's a level off at a pixel or two
+    // (H172).
+    "xf-rotate-border": (3, 331),
+    "xf-rotate-round-border": (1, 2), "xf-rotate-round-border-translucent": (1, 1),
     // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
     "xf-img-rotate": (1, 83), "xf-img-round-rotate": (4, 228),
     // Text under a scale or rotation, rasterized under its transform (H71, H72, H73).

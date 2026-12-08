@@ -490,11 +490,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   }
 
   /// The quad the box and image shaders draw for `item`, grown as they grow it for the edge.
-  /// Whether a box is a plain fill under a rotation or skew, square or rounded: no border, clip,
-  /// opacity or blending, which Core Graphics fills as WebKit does (H170, H171).
+  /// Whether a box is a plain fill under a rotation or skew, square or rounded, with or without
+  /// a border of one color: no clip, opacity or blending, which Core Graphics fills as WebKit
+  /// does (H170, H171, H172).
   static func isSolidRotatedBox(_ item: LDTXWebWidgetItem) -> Bool {
     item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) && (item.m.1 != 0 || item.m.2 != 0)
-      && item.borderWidth == 0 && item.opacity >= 1 && item.hasClip == 0 && item.blend == 0
+      && (item.borderWidth == 0 || item.mitered == 0)
+      && item.opacity >= 1 && item.hasClip == 0 && item.blend == 0
       && item.layered == 0 && item.w > 0 && item.h > 0
   }
 
@@ -825,7 +827,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         flushBoxes(upTo: index)
         if let end = groupEnds[index] { group = (end, item.opacity) }
       case UInt8(LDTXWebWidgetItemKindBox.rawValue)
-      where Self.isSolidRotatedBox(item) && self.color(list.string(item.fill) ?? "").alpha >= 1:
+      where Self.isSolidRotatedBox(item)
+        && (self.color(list.string(item.fill) ?? "").alpha >= 1
+          || (item.borderWidth > 0 && self.color(list.string(item.fill) ?? "").alpha == 0)):
         // A rotated or skewed plain box, filled by Core Graphics as WebKit fills it (H170).
         flushBoxes(upTo: index)
         if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }

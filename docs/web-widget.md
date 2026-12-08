@@ -230,17 +230,18 @@ and script errors private.
   translucent one as their union, and a rounded one
   reads masks of its fill and border ring filled at its offset within its edge pixels and its
   scale. An image there covers its edge pixels by the same rectangle coverage, times the mask
-  of its rounded clip, within a level of WebKit. A borderless opaque box under a rotation or skew,
-  square or rounded, without opacity, a clip or blending, is filled by Core Graphics through its
-  map into a texture of the target pixels it touches, its local box snapped to target pixels as
-  WebKit snaps it and its radii scaled with it, and drawn on them: within a level of WebKit,
-  rounded ones exactly. A translucent borderless one covers each pixel by its area inside the
-  box, with a rounded one's arcs flattened into 32 segments. A bordered square-cornered one there
-  covers its background by its area and its border by the areas of its four sides, opaque, or of the
-  ring between them, translucent, within four. A bordered rounded one there covers its ring and
-  its background, shrunk by a target pixel under an opaque border, by their areas with arcs
-  flattened, and a translucent border and its unclipped background are painted into a layer
-  covered by the rounded box's area, within four. An image there ramps its edges linearly over
+  of its rounded clip, within a level of WebKit. A box under a rotation or skew, square or rounded,
+  with an opaque or transparent background and a border of one color or none, without opacity, a
+  clip or blending, is filled by Core Graphics through its map into a texture of the target
+  pixels it touches, and drawn on them. Its local box is snapped to target pixels as WebKit snaps
+  it and its radii scaled with it. A square border is filled over the background as four sides
+  in fills of their own, opaque, or as the even-odd ring, translucent; under a rounded opaque
+  border the background shrinks by a target pixel and the ring is filled over it, and a
+  rounded translucent border is painted with its unclipped background into a layer clipped to
+  the rounded box. These are within a level of WebKit, but for an opaque square border's outer
+  edge, three levels lighter as the texture's 8-bit edges are composited. A box with a
+  translucent background covers each pixel by its area inside the box, with a rounded one's arcs
+  flattened into 32 segments. An image there ramps its edges linearly over
   a target pixel, multiplied at the corners, times the flattened area of its rounded clip,
   within four. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of

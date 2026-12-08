@@ -2710,12 +2710,12 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 0)
   }
 
-  @Test("LUB-1072: Web Widget covers rotated square borders within four levels of Core Graphics")
+  @Test("LUB-1072: Web Widget fills rotated square borders within three levels of Core Graphics")
   func rotatedSquareBordersMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
-    // An opaque border is filled as four side rectangles that overlap at the corners and a
-    // translucent one as the even-odd ring, each covering about its exact area.
+    // Core Graphics fills an opaque border as four side rectangles that overlap at the corners
+    // and a translucent one as the even-odd ring, into a texture composited onto the page (H172).
     let angle: Float = 10 * .pi / 180
     let (c, s) = (cos(angle), sin(angle))
     let list = WebWidgetDisplayList(
@@ -2764,12 +2764,11 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    // One channel value in 256 × 160 pixels reaches four levels, at a corner of the translucent
-    // box.
-    #expect(largest <= 4)
+    // The texture's 8-bit premultiplied edges, composited onto the page, reach three levels.
+    #expect(largest <= 3)
   }
 
-  @Test("LUB-1072: Web Widget covers rotated rounded borders within five levels of Core Graphics")
+  @Test("LUB-1072: Web Widget fills rotated rounded borders within two levels of Core Graphics")
   func rotatedRoundedBordersMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
@@ -2835,8 +2834,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    // Three channel values in 256 × 160 pixels reach five levels, along both boxes' edges.
-    #expect(largest <= 5)
+    // Filled by Core Graphics into a texture composited onto the page, within two levels (H172).
+    #expect(largest <= 2)
   }
 
   @Test("LUB-1072: Web Widget fills rotated rounded boxes as Core Graphics does")
