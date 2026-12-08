@@ -9756,6 +9756,38 @@ path; the last levels lie elsewhere.
 
 **Concern for the next iteration.** The blurred shadows (inset-shadow-blur-offset, 3, 3184).
 
+### H202: the 21-pixel system font's disc marker
+
+**Hypothesis.** list-disc-sys-21 (4, 45) is the one disc marker row left off WebKit; H195's line
+top moved it from (7, 52). The disc's top comes from its first line's float bottom less the
+font's descent, where WebKit places the marker box in layout units, and either placing its
+baseline at the line's top and ascent in layout units, or its top on the 64ths of a layout unit,
+would match.
+
+**Measurement.** The disc's ink is the same in both images, 42056 and 42053 levels, and WebKit's
+centroid lies 0.013 device pixels lower, 0.0067 CSS pixels. As largest difference and pixels
+that differ:
+
+| row | float baseline | layout-unit baseline | top up to a 64th |
+|---|---|---|---|
+| list-disc-sys-21 | 4, 45 | 11, 55 | 3, 46 |
+| list-disc-helvetica | 0, 0 | 3, 25 | 3, 24 |
+
+Every other row was unchanged.
+
+**Formal check.** Both changes move Helvetica's disc, which already matches, so its top lies
+neither at the layout-unit baseline nor on the 64ths; the float baseline that places it exactly
+is right there. The system font's disc is off by less than a 64th, which the arithmetic of the
+font's ascent and descent in floats, read from the canvas at a thousand times the size, can't
+resolve.
+
+**Change.** None.
+
+**Result.** Refuted.
+
+**Concern for the next iteration.** Whether the system font's ascent, which the canvas rounds and
+H169 takes in 2048ths of the em where it can, is the one WebKit paints the disc from.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
