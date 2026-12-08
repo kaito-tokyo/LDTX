@@ -754,6 +754,49 @@ const smoothGradient = (cs, x, y, w, h) => {
   return { x: px0, y: py0, w: pw, h: ph, line, stops: spread.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
 };
 
+// A view of computed style `cs` with some properties replaced.
+const styleWith = (cs, overrides) => new Proxy(cs, { get: (target, key) => key in overrides ? overrides[key]
+  : typeof target[key] === 'function' ? target[key].bind(target) : target[key] });
+
+// A border image of one linear gradient along an axis, sliced at a number with no fill,
+// stretched over the border widths without outset, as a gradient item for each of the eight
+// regions it paints (H194): each region stretches its slice of the image, the gradient over the
+// border box, by an axis-aligned map, which keeps a gradient along an axis linear. Null for other
+// border images and for boxes with a background image.
+const borderImageGradients = (cs, x, y, w, h) => {
+  const source = cs.borderImageSource;
+  if (!source?.startsWith('linear-gradient(') || cs.backgroundImage !== 'none') return null;
+  const slice = /^([\d.]+)$/.exec(cs.borderImageSlice);
+  if (!slice || cs.borderImageWidth !== '1' || !/^0(px)?$/.test(cs.borderImageOutset)
+    || cs.borderImageRepeat !== 'stretch') return null;
+  const s = parseFloat(slice[1]);
+  const [L, T, R, B] = ['Left', 'Top', 'Right', 'Bottom'].map(side =>
+    cs[`border${side}Style`] === 'none' ? 0 : px(cs[`border${side}Width`]));
+  if (!(s > 0 && 2 * s < w && 2 * s < h)) return null;
+  const image = smoothGradient(styleWith(cs, { backgroundImage: source, backgroundSize: 'auto',
+    backgroundRepeat: 'repeat', backgroundPosition: '0% 0%', backgroundClip: 'border-box',
+    backgroundOrigin: 'padding-box', borderTopStyle: 'none', borderRightStyle: 'none', borderBottomStyle: 'none',
+    borderLeftStyle: 'none', borderTopLeftRadius: '0px', borderTopRightRadius: '0px',
+    borderBottomRightRadius: '0px', borderBottomLeftRadius: '0px' }), 0, 0, w, h);
+  if (!image || image.radial || image.conic) return null;
+  const [x0, y0, x1, y1] = image.line;
+  if (Math.abs(x0 - x1) > 1e-9 && Math.abs(y0 - y1) > 1e-9) return null;
+  // Each axis's three spans, in the image and on the box.
+  const across = [[0, s, x, L], [s, w - 2 * s, x + L, w - L - R], [w - s, s, x + w - R, R]];
+  const down = [[0, s, y, T], [s, h - 2 * s, y + T, h - T - B], [h - s, s, y + h - B, B]];
+  const regions = [];
+  for (const [ix, iw, dx, dw] of across) {
+    for (const [iy, ih, dy, dh] of down) {
+      if (iw === w - 2 * s && ih === h - 2 * s) continue;
+      if (!(dw > 0 && dh > 0)) continue;
+      const mapX = v => dx + (v - ix) * dw / iw, mapY = v => dy + (v - iy) * dh / ih;
+      regions.push({ x: dx, y: dy, w: dw, h: dh, line: [mapX(x0), mapY(y0), mapX(x1), mapY(y1)],
+        stops: image.stops, radius: 0 });
+    }
+  }
+  return regions;
+};
+
 // A gradient's stops as [color, location] along a line of `length` pixels, unplaced ones spread
 // between placed ones and none before the one ahead of it, or null (H113).
 const gradientStops = (args, length) => {
@@ -2104,6 +2147,7 @@ const extract = () => {
       const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
       const shape = svgShape(el, cs);
+      const outerStyle = cs;
       if (shape) {
         // A filled SVG circle or rectangle as a box (H184, H185). WebKit doesn't snap an SVG
         // shape's edges, so an untransformed one moves by a translation instead, which the
@@ -2117,6 +2161,11 @@ const extract = () => {
         record.background.push({ ...base, ...exact, w: shape.w, h: shape.h, kind: 0, fill: shape.fill,
           radius: shape.radius, borderWidth: shape.borderWidth, border: shape.border });
       } else if (!isRoot && w > 0 && h > 0) {
+        // A gradient border image takes the border's place: the box is drawn without its border,
+        // then the image's regions (H194).
+        const imageBorder = borderImageGradients(outerStyle, x, y, w, h);
+        const cs = imageBorder ? styleWith(outerStyle, { borderTopStyle: 'none', borderRightStyle: 'none',
+          borderBottomStyle: 'none', borderLeftStyle: 'none' }) : outerStyle;
         // Shadows without blur: each a box grown by its spread and moved by its offset, the last
         // listed painted first (H79). WebKit paints none under the border box, so where the box
         // doesn't cover it, the shadow is sent as the parts of that box around it (H88).
@@ -2247,6 +2296,7 @@ const extract = () => {
           record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial && !smooth.conic ? { tiled: true } : {}),
             ...(ownCorners.some(v => v > 0) ? { radii: ownCorners } : {}) });
         }
+        for (const region of imageBorder ?? []) record.background.push({ ...base, kind: 4, ...region });
         // A background image repeated over the box as image items, one a tile (H181).
         const tiled = backgroundTiles(cs, x, y, w, h);
         if (tiled) {

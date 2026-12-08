@@ -1603,6 +1603,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(list.string(boxes[0].fill) == "rgb(200, 40, 40)")
   }
 
+  @Test func gradientBorderImagesAreSentAsGradientRegions() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:20px;height:10px;border:5px solid rgb(0,0,0);
+      border-image:linear-gradient(rgb(255,0,0),rgb(0,0,255)) 2"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The box without its border, then eight regions of the gradient, each with its slice's
+    // line stretched over it (H194): the top left corner stretches the image's top 2 pixels
+    // of 20 over 5.
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    #expect(boxes.allSatisfy { $0.borderWidth == 0 })
+    let regions = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    try #require(regions.count == 8)
+    let corner = regions[0]
+    #expect([corner.x, corner.y, corner.w, corner.h] == [0, 0, 5, 5])
+    #expect(abs(corner.gradient.1) < 1e-4 && abs(corner.gradient.3 - 50) < 1e-4)
+    #expect(list.string(corner.source) == "rgb(255, 0, 0) 0;rgb(0, 0, 255) 1")
+  }
+
   @Test func filledSVGEllipsesAreSentAsScaledCircles() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
