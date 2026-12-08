@@ -137,6 +137,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Rounded dotted borders, edge pixels a level off where the stroke's texture is composited
     // over the page rather than blended into it (H209).
     "dotted-radius": (1, 8), "dotted-radius-wide": (1, 1),
+    // A sixth survey's features the capture doesn't send yet (H210).
+    "survey-font-light": (255, 1931), "survey-shadow-elliptical": (96, 4348),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).
@@ -1578,6 +1580,47 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-italic-synthesized",
         "font:italic 400 20px \"Hiragino Sans\";color:rgb(0,0,0)",
         "斜体のテキスト"
+      ),
+      // A sixth survey of CSS the yardstick didn't cover (H210).
+      (
+        "survey-text-uppercase",
+        "font:400 18px system-ui;color:rgb(0,0,0);text-transform:uppercase",
+        "Upper case"
+      ),
+      (
+        "survey-text-justify",
+        "font:400 14px system-ui;color:rgb(0,0,0);width:150px;text-align:justify",
+        "Justified text spreads its words across the line"
+      ),
+      (
+        "survey-shadow-elliptical",
+        "width:100px;height:50px;margin-top:8px",
+        "<div style='margin:10px;width:70px;height:26px;background:rgb(255,255,255);border-radius:30px / 12px;box-shadow:0 2px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "survey-opacity-group",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='opacity:0.5;position:relative;width:60px;height:30px'><div style='position:absolute;left:0;top:0;width:40px;height:30px;background:rgb(200,0,0)'></div><div style='position:absolute;left:20px;top:0;width:40px;height:30px;background:rgb(0,0,200)'></div></div>"
+      ),
+      (
+        "survey-gradient-transparent",
+        "width:80px;height:40px;margin-top:8px;background:rgb(255,255,255)",
+        "<div style='width:70px;height:30px;background:linear-gradient(to right,transparent,rgb(0,120,0))'></div>"
+      ),
+      (
+        "survey-skew-box",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='margin-left:10px;width:50px;height:30px;background:rgb(0,100,200);transform:skewX(20deg)'></div>"
+      ),
+      (
+        "survey-font-light",
+        "font:300 20px system-ui;color:rgb(0,0,0)",
+        "Light weight"
+      ),
+      (
+        "survey-inline-background",
+        "font:400 14px system-ui;color:rgb(0,0,0);width:120px",
+        "Some <span style='background:rgb(255,220,120)'>highlighted words wrap here</span> too"
       ),
       // Radial, conic and hard-stop gradients on fractional boxes (H198).
       (
