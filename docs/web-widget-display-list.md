@@ -8420,6 +8420,44 @@ thousand fewer pixels.
 **Concern for the next iteration.** Rotated borders and rounded boxes, which keep the shader's
 areas at 3 to 4 levels, might take Core Graphics' coverage the same way.
 
+### H171: rotated rounded boxes filled by Core Graphics
+
+**Hypothesis.** H62 covers a rotated rounded box by its area with its arcs flattened into 32
+segments, 3 levels from WebKit at 199 pixels of xf-rotate-round. H170 filled plain rotated
+boxes with Core Graphics. If WebKit fills a rotated rounded box as Core Graphics fills its
+rounded path through the map, the same texture with the path would match.
+
+**Measurement.** The texture fills the box's rounded path, made in the item's units with its
+radii kept in 64ths of a CSS pixel and shrunk to fit, as the box shader keeps them, and scaled
+to the snapped local box on each axis. As largest difference and pixels that differ:
+
+| row | the flattened area, as H62 | filled by Core Graphics |
+|---|---|---|
+| xf-rotate-round | 3, 199 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture and wire.** Unchanged.
+- **Renderer.** A rotated or skewed box with no border, clip, opacity, blending or layer, and an
+  opaque fill, square or rounded, is drawn from H170's texture. A rounded one fills
+  `WebWidgetShadows.roundedPath` of its radii, or of its one radius on every corner, in the
+  item's units, scaled to its snapped local box.
+- **Not covered.** Rotated boxes with borders or translucent fills, which keep the shader's
+  areas.
+
+**Change.**
+
+- The renderer fills plain rotated rounded boxes with Core Graphics.
+- The module test that compared a rotated rounded box with Core Graphics within four levels now
+  expects it exactly, and xf-rotate-round leaves the baselines.
+
+**Result.** Confirmed: the rotated rounded box matches WebKit exactly.
+
+**Concern for the next iteration.** Rotated borders, square and rounded, 3 to 4 levels off, and
+rotated images.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
