@@ -571,41 +571,58 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           index += 1
         }
       }
+      // The dashes of a dotted or dashed underline: marked boxes of one row and height, each
+      // starting past the last (H160). The line runs from the first's start to the last's end,
+      // which the capture sends at the line's, its dash as long as the first.
+      var dash: Float?
+      var end = item.x + item.w
+      if boxes.count == 1 {
+        while index < list.items.endIndex {
+          let next = list.items[index]
+          guard next.skipsInk != 0, next.y == item.y, next.h == item.h, next.m == item.m,
+            next.x > end - 1e-3
+          else { break }
+          dash = item.w
+          end = next.x + next.w
+          index += 1
+        }
+      }
+      let width = end - item.x
       let following = list.items[index...]
-      guard
-        let line = following.first(where: { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }),
+      // Without a text item or its ink, the line is drawn whole.
+      var parts: [(x: Float, w: Float, skipsInk: UInt8)] = [(0, width, 0)]
+      if let line = following.first(where: { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+      ),
         let ink = text.inkRanges(
           for: line, in: list, top: item.m.5 + item.y, bottom: item.m.5 + item.y + item.h,
           targetScale: scale)
-      else {
-        for var box in boxes {
-          box.skipsInk = 0
-          items.append(box)
+      {
+        let start = item.m.4 + item.x
+        // WebKit dilates each range by the line's height, up to a fifth of the font's height.
+        let dilation = min(item.h, ink.fontHeight / 5)
+        var gaps = ink.ranges.map {
+          ($0.lowerBound - dilation - start, $0.upperBound + dilation - start)
         }
-        continue
-      }
-      let start = item.m.4 + item.x
-      // WebKit dilates each range by the line's height, up to a fifth of the font's height.
-      let dilation = min(item.h, ink.fontHeight / 5)
-      var gaps = ink.ranges.map {
-        ($0.lowerBound - dilation - start, $0.upperBound + dilation - start)
-      }
-      gaps.sort { $0.0 < $1.0 }
-      // The parts between the gaps, as WebKit's `differenceWithDilation` keeps them: those no
-      // longer than the dilation are dropped. Each part's ends at gaps are marked to stay
-      // unsnapped: bit 1 its left, bit 2 its right.
-      var parts: [(x: Float, w: Float, skipsInk: UInt8)] = []
-      var previous: Float = 0
-      var leftAtGap = false
-      for (low, high) in gaps where previous < item.w && low < item.w {
-        if low - previous > dilation {
-          parts.append((previous, low - previous, (leftAtGap ? 2 : 0) | 4))
+        gaps.sort { $0.0 < $1.0 }
+        // The parts between the gaps, as WebKit's `differenceWithDilation` keeps them: those no
+        // longer than the dilation are dropped. Each part's ends at gaps are marked to stay
+        // unsnapped: bit 1 its left, bit 2 its right.
+        parts = []
+        var previous: Float = 0
+        var leftAtGap = false
+        for (low, high) in gaps where previous < width && low < width {
+          if low - previous > dilation {
+            parts.append((previous, low - previous, (leftAtGap ? 2 : 0) | 4))
+          }
+          previous = max(previous, high)
+          leftAtGap = true
         }
-        previous = max(previous, high)
-        leftAtGap = true
+        if width - previous > dilation {
+          parts.append((previous, width - previous, leftAtGap ? 2 : 0))
+        }
       }
-      if item.w - previous > dilation {
-        parts.append((previous, item.w - previous, leftAtGap ? 2 : 0))
+      if let dash {
+        parts = Self.dashes(in: parts, dash: dash)
       }
       for box in boxes {
         for (x, w, skipsInk) in parts {
@@ -619,6 +636,43 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     }
     return WebWidgetDisplayList(
       items: items, glyphs: list.glyphs, strings: list.strings, canvasColor: list.canvasColor)
+  }
+
+  /// The dashes WebKit's `computeRectsAndStrokeColorForLinesForText` fills in each part of a
+  /// dotted or dashed line, on a grid of twice `dash` from the line's start: each part's dashes
+  /// from the grid's, its first cut by the part's offset into a period when shorter than a dash,
+  /// and its last cut at the part's end. An end the part cuts stays unsnapped (H160).
+  static func dashes(in parts: [(x: Float, w: Float, skipsInk: UInt8)], dash: Float)
+    -> [(x: Float, w: Float, skipsInk: UInt8)]
+  {
+    let period = 2 * dash
+    var dashes: [(x: Float, w: Float, skipsInk: UInt8)] = []
+    for part in parts {
+      let left = part.x
+      let startOffset = left - Float(Int32(left / period)) * period
+      let first = Int(((left + startOffset) / period).rounded(.down))
+      let last = Int(((left + part.w) / period).rounded(.up))
+      guard first < last else { continue }
+      for j in first..<last {
+        var width = dash
+        var start = Float(j) * period
+        var marks: UInt8 = 0
+        if j == first, startOffset > 0, startOffset < dash {
+          width -= startOffset
+          start += startOffset
+          marks |= part.skipsInk & 2
+        }
+        if j == last - 1 {
+          let remaining = left + part.w - Float(j) * period
+          if remaining < dash {
+            width = remaining
+            marks |= part.skipsInk & 4
+          }
+        }
+        dashes.append((start, width, marks))
+      }
+    }
+    return dashes
   }
 
   /// `list` with each text item under a pure translation moved vertically by whole target

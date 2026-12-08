@@ -851,12 +851,14 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
-    // A solid underline over descenders is sent marked to skip their ink (H156); one over no
-    // descenders is sent as before, and a dotted one over descenders is still left out.
+    // A solid underline over descenders is sent marked to skip their ink (H156), as is every
+    // dash of a dotted one (H160); one over no descenders is sent as before.
     let marks = ["rgb(1, 0, 0)", "rgb(2, 0, 0)", "rgb(3, 0, 0)"].map { fill in
       boxes.first { list.string($0.fill) == fill }?.skipsInk
     }
-    #expect(marks == [1, 0, nil])
+    #expect(marks == [1, 0, 1])
+    let dots = boxes.filter { list.string($0.fill) == "rgb(3, 0, 0)" }
+    #expect(dots.count > 1 && dots.allSatisfy { $0.skipsInk == 1 })
     // Both lines of a double one are marked (H159).
     #expect(boxes.filter { list.string($0.fill) == "rgb(4, 0, 0)" }.map(\.skipsInk) == [1, 1])
   }

@@ -2076,10 +2076,10 @@ const extract = () => {
           ellipses = truncated.get(block);
         }
         // An underline over glyphs that may reach it is sent marked to skip their ink, which the
-        // renderer cuts from the glyphs' outlines, when it is solid or double and without a
-        // transform (H156, H159).
+        // renderer cuts from the glyphs' outlines, when it is without a transform (H156, H159,
+        // H160).
         const untransformed = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && !m[4] && !m[5];
-        const inked = d => d.skip && d.line === 'underline' && /^(solid|double)$/.test(d.style) && untransformed
+        const inked = d => d.skip && d.line === 'underline' && /^(solid|double|dotted|dashed)$/.test(d.style) && untransformed
           && descending.test(n.data);
         // WebKit strokes a wavy underline whole, without skipping ink, under the glyphs (H157).
         const drawn = decorations.filter(d => !d.skip || inked(d) || (d.line === 'underline' && d.style === 'wavy')
@@ -2137,7 +2137,11 @@ const extract = () => {
           if (d.style === 'solid') return [inked(d) ? { ...item(top), skipsInk: true } : item(top)];
           const dash = d.style === 'dotted' ? height : 2 * height, parts = [];
           for (let x = left; x < end; x += 2 * dash) parts.push(item(top, x, Math.min(dash, end - x)));
-          return parts;
+          // Every dash of a dotted or dashed one is marked, for the renderer to lay them out again
+          // between the gaps as WebKit does, the last of several reaching the line's end (H160).
+          if (!inked(d)) return parts;
+          if (parts.length > 1) parts[parts.length - 1].w = end - parts[parts.length - 1].x;
+          return parts.map(it => ({ ...it, skipsInk: true }));
         };
         for (const line of lines) {
           // Each line's shadows, the last listed first, as copies under it (H86), blurred ones

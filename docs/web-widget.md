@@ -440,14 +440,15 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   client rect rounds to a LayoutUnit. Under a transform a line's origin is snapped through its
   map in device pixels, as WebKit's graphics context snaps it; under a scale or a rotation it
   goes into the map's translation, where the renderer doesn't snap it again. Rotated lines differ
-  slightly at their edges. A solid or double underline without a transform over characters
-  that may reach it is sent marked, and the renderer cuts it around the glyph outlines' ink as
-  WebKit skips it; other lines whose characters may reach an underline or overline get none.
-  Decorations are placed from the font's rounded raised ascent. A wavy underline without a
-  transform is sent as a wave item: the renderer strokes WebKit's cubic Bézier waves, a 4.5th of
-  the font size long with control points 1.5 / 16 of it above and below, a CSS pixel below a
-  solid underline's place, clipped with its ends on target pixels, and fills the color through
-  that mask, whole over descenders, as WebKit strokes it. Other wavy decorations get none.
+  slightly at their edges. A solid, double, dotted or dashed underline without a transform over
+  characters that may reach it is sent marked, and the renderer cuts it around the glyph
+  outlines' ink as WebKit skips it, laying dashes out again in each part; other lines whose
+  characters may reach an underline or overline get none. Decorations are placed from the
+  font's rounded raised ascent. A wavy underline without a transform is sent as a wave item: the
+  renderer strokes WebKit's cubic Bézier waves, a 4.5th of the font size long with control
+  points 1.5 / 16 of it above and below, a CSS pixel below a solid underline's place, clipped
+  with its ends on target pixels, and fills the color through that mask, whole over descenders,
+  as WebKit strokes it. Other wavy decorations get none.
 - Per-cluster text measurement, still used for specially spaced text, dominates capture time on
   pages with such text whenever its line boxes change.
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)

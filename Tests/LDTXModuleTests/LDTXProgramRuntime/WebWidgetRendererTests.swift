@@ -2119,6 +2119,18 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(lines[3...].allSatisfy { $0.y == 34 })
   }
 
+  @Test("LUB-1072: Web Widget lays a dotted line's dashes out between gaps as WebKit does")
+  func dashesAreLaidOutBetweenGaps() {
+    // Dashes of 2 on a period of 4 from the line's start. A part from 5 to 14.5 starts a
+    // period's dash 1 in and cuts it, leaving that end unsnapped, and keeps the grid's whole
+    // dashes after it. A part from 18.5, past a dash's end, starts at the next period, as
+    // WebKit's doubled offset carries it there (H160).
+    let dashes = MetalWebWidgetRenderer.dashes(in: [(5, 9.5, 6), (18.5, 5.5, 2)], dash: 2)
+    #expect(dashes.map(\.x) == [5, 8, 12, 20])
+    #expect(dashes.map(\.w) == [1, 2, 2, 2])
+    #expect(dashes.map(\.skipsInk) == [2, 0, 0, 0])
+  }
+
   @Test("LUB-1072: Web Widget paints a rounded border's sides in their colors")
   func roundedSidesTakeTheirColors() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

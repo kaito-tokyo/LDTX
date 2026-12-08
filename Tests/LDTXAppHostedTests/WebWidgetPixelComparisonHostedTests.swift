@@ -112,6 +112,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Underlines skipping descenders' ink, a level off at the gaps' edges (H156).
     "underline-skip-helvetica": (1, 42), "underline-skip-times": (1, 48),
     "underline-skip-times-thin": (1, 36), "underline-skip-double": (1, 72),
+    "underline-skip-dotted": (1, 20), "underline-skip-dashed": (1, 24),
     // Wavy underlines, a level off at a few pixels (H155).
     "wavy-underline-20": (1, 4), "wavy-underline-32": (1, 5),
     // Rounded borders of four colors, a level off at a pixel or three (H154).
@@ -1318,6 +1319,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "underline-skip-double",
         "font:400 20px Helvetica;color:rgb(0,0,0);text-decoration:underline double rgb(200,0,0)",
         "gypsy jumpy"
+      ),
+      // Dotted and dashed underlines, whose dashes WebKit lays out again between gaps (H160).
+      (
+        "underline-skip-dotted",
+        "font:400 20px Helvetica;color:rgb(0,0,0);text-decoration:underline dotted 2px rgb(200,0,0)",
+        "gypsy jumpy"
+      ),
+      (
+        "underline-skip-dashed",
+        "font:400 24px Times;color:rgb(0,0,120);text-decoration:underline dashed rgb(0,120,0)",
+        "Typography gap"
       ),
       // A Times underline over no descenders, placed from the rounded raised ascent.
       (
