@@ -24,7 +24,9 @@
 //            of its box as a tile, as WebKit paints one under a border), bit 6 radial (a
 //            gradient's line is its center and horizontal and vertical radii), bit 7 conic (a
 //            gradient's line is its center, its starting angle in radians and 0)
-//     box    u32 fill, f32 radius, f32 borderWidth, u32 border
+//     box    u32 fill, f32 radius, f32 borderWidth, u32 border, [u32 right, bottom, left]
+//            with flag bit 3 (mitered), the right, bottom and left sides' border colors follow;
+//            `border` is the top side's
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
 //            f32 wordSpacing, [f32 blur], u32 fill, u32 source, u32 glyphCount,
@@ -120,6 +122,9 @@ typedef struct {
   uint32_t glyphStart;
   /// Text: the number of glyphs. Group: the number of items that follow in the group.
   uint32_t glyphCount;
+  /// Box: when mitered, the right, bottom and left sides' border colors; `border` is the top
+  /// side's.
+  uint32_t sideColors[3];
   uint16_t fontWeight;
   uint8_t kind;
   uint8_t italic;

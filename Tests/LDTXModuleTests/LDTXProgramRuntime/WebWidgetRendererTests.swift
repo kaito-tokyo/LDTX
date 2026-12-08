@@ -57,6 +57,9 @@ struct WebWidgetRendererIntegrationTestSuite {
     item.border = border
     item.source = LDTX_WEB_WIDGET_NO_STRING
     item.fontFamily = LDTX_WEB_WIDGET_NO_STRING
+    item.sideColors = (
+      LDTX_WEB_WIDGET_NO_STRING, LDTX_WEB_WIDGET_NO_STRING, LDTX_WEB_WIDGET_NO_STRING
+    )
     if let clip {
       item.hasClip = 1
       item.clip = clip
@@ -1853,6 +1856,37 @@ struct WebWidgetRendererIntegrationTestSuite {
       #expect(red(87 - k, 8 + k) == 63)
     }
     #expect(red(9, 8) == 0 && red(8, 9) == 0)
+  }
+
+  @Test("LUB-1072: Web Widget paints a mitered border's sides in their own colors")
+  func miteredBordersPaintEachSideInItsColor() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // A white box with a 3px border, red on top, green on the right, blue at the bottom and
+    // yellow on the left, as WebKit paints one: top and bottom first, then left and right (H140).
+    var mitered = Self.box(4, 4, 40, 30, fill: Self.white, border: Self.red, borderWidth: 3)
+    mitered.mitered = 1
+    mitered.sideColors = (Self.green, Self.blue, 8)
+    let list = WebWidgetDisplayList(
+      items: [Self.box(0, 0, 48, 40, fill: Self.white), mitered], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [Int] {
+      (0..<3).map { Int(canvas[(y * 96 + x) * 4 + $0]) }
+    }
+    #expect(pixel(40, 9) == [255, 0, 0])
+    #expect(pixel(85, 36) == [0, 255, 0])
+    #expect(pixel(40, 66) == [0, 0, 255])
+    #expect(pixel(9, 36) == [255, 220, 0])
+    // On a diagonal, the horizontal side covers half, then the vertical side half over it.
+    for (seam, expected) in [
+      (pixel(10, 10), [255, 174, 64]), (pixel(85, 10), [128, 191, 64]),
+      (pixel(10, 65), [191, 174, 128]), (pixel(85, 65), [64, 191, 128]),
+    ] {
+      #expect(zip(seam, expected).allSatisfy { abs($0 - $1) <= 1 }, "\(seam)")
+    }
+    // Off it, in the corner square, the side the pixel lies in.
+    #expect(pixel(11, 9) == [255, 0, 0] && pixel(9, 11) == [255, 220, 0])
   }
 
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")

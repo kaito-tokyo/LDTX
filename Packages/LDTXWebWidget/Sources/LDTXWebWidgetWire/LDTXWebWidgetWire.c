@@ -172,6 +172,7 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     LDTXWebWidgetItem *it = &items[i];
     memset(it, 0, sizeof *it);
     it->fill = it->border = it->source = it->fontFamily = LDTX_WEB_WIDGET_NO_STRING;
+    it->sideColors[0] = it->sideColors[1] = it->sideColors[2] = LDTX_WEB_WIDGET_NO_STRING;
     it->kind = u8(&r);
     matrix(&r, it->m);
     it->x = f32(&r);
@@ -214,6 +215,12 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       it->radius = f32(&r);
       it->borderWidth = f32(&r);
       it->border = string(&r, stringCount);
+      if (it->mitered)
+        for (int k = 0; k < 3; k++) {
+          it->sideColors[k] = string(&r, stringCount);
+          if (it->sideColors[k] == LDTX_WEB_WIDGET_NO_STRING)
+            return -1;
+        }
       break;
     case LDTXWebWidgetItemKindImage:
       it->source = string(&r, stringCount);
@@ -346,8 +353,9 @@ void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const L
     }
     memcpy(it->clip, clip, sizeof clip);
     it->hasClip = 1;
-    uint32_t *strings[4] = {&it->fill, &it->border, &it->source, &it->fontFamily};
-    for (int k = 0; k < 4; k++)
+    uint32_t *strings[7] = {&it->fill,          &it->border,        &it->source,       &it->fontFamily,
+                            &it->sideColors[0], &it->sideColors[1], &it->sideColors[2]};
+    for (int k = 0; k < 7; k++)
       if (*strings[k] != LDTX_WEB_WIDGET_NO_STRING)
         *strings[k] += stringBase;
     it->glyphStart += glyphBase;

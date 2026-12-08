@@ -102,7 +102,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
     // CSS the capture doesn't send yet, from a survey (H138).
     "survey-before-text": (255, 411), "survey-before-box": (255, 400),
-    "survey-list-marker": (255, 120), "survey-border-colors": (255, 1480),
+    "survey-list-marker": (255, 120),
     "survey-filter-blur": (177, 3808),
     "survey-clip-path": (255, 2452),
   ]

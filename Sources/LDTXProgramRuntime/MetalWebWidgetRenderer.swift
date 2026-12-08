@@ -45,7 +45,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
 
   private struct ItemColors {
     var fill: SIMD4<Float>
+    /// The top side's border color, and the right, bottom and left sides' (H140).
     var border: SIMD4<Float>
+    var right: SIMD4<Float> = .zero
+    var bottom: SIMD4<Float> = .zero
+    var left: SIMD4<Float> = .zero
   }
 
   private struct Quad {
@@ -589,10 +593,19 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         return ItemColors(fill: .zero, border: .zero)
       }
       let fill = color(list.string(item.fill))
-      let border = color(list.string(item.border))
+      func vector(_ string: UInt32) -> SIMD4<Float> {
+        let color = color(list.string(string))
+        return SIMD4(color.red, color.green, color.blue, color.alpha)
+      }
+      let border = vector(item.border)
+      // A mitered border's sides may each have their own color.
+      func side(_ string: UInt32) -> SIMD4<Float> {
+        item.mitered != 0 && string != LDTX_WEB_WIDGET_NO_STRING ? vector(string) : border
+      }
       return ItemColors(
-        fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha),
-        border: SIMD4(border.red, border.green, border.blue, border.alpha))
+        fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha), border: border,
+        right: side(item.sideColors.0), bottom: side(item.sideColors.1),
+        left: side(item.sideColors.2))
     }
     // Rounded boxes and images that are drawn read their coverage from Core Graphics masks (H49,
     // H50, H53).

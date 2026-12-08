@@ -288,10 +288,33 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       w.f32(0)
       w.f32(2)
       w.u32(0)
+      // A mitered border's right, bottom and left colors (H140).
+      if flags == 8 { for color: UInt32 in [1, 2, 0] { w.u32(color) } }
     }
-    let capture = try decode(w, ["blue"])
+    let capture = try decode(w, ["blue", "red", "green"])
     #expect(capture.list.items.map(\.mitered) == [1, 0, 0])
     #expect(capture.list.items.map(\.layered) == [0, 1, 0])
+    let sides = capture.list.items[0].sideColors
+    #expect([sides.0, sides.1, sides.2] == [1, 2, 0])
+    let none = capture.list.items[1].sideColors
+    #expect([none.0, none.1, none.2] == Array(repeating: LDTX_WEB_WIDGET_NO_STRING, count: 3))
+
+    // A mitered border without its side colors, or with a missing one, is malformed.
+    for sides: [UInt32] in [[], [1, 2, LDTX_WEB_WIDGET_NO_STRING]] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
+      bad.geometry(x: 0, y: 0, w: 60, h: 40)
+      bad.u8(8)
+      bad.u32(0)
+      bad.f32(0)
+      bad.f32(2)
+      bad.u32(0)
+      for color in sides { bad.u32(color) }
+      #expect(throws: WebWidgetWireError.malformedPayload) {
+        try decode(bad, ["blue", "red", "green"])
+      }
+    }
   }
 
   @Test func decodesGroups() throws {

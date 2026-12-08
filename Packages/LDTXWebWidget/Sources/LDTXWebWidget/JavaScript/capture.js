@@ -991,6 +991,26 @@ const sideBorders = cs => {
   return /^rgb\(/.test(cs.borderTopColor) ? widths : null;
 };
 
+// A square, solid, opaque border of one width whose sides differ in color, as its top, right,
+// bottom and left colors under a translation, which WebKit paints as four sides meeting on their
+// corners' diagonals (H140); null otherwise.
+const sideColors = (cs, m) => {
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  const colors = sides.map(s => cs[`border${s}Color`]);
+  if (colors.every(c => c === colors[0])) return null;
+  if (!(m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1)) return null;
+  const width = px(cs.borderTopWidth);
+  if (!(width > 0)) return null;
+  for (const s of sides) {
+    if (cs[`border${s}Style`] !== 'solid' || px(cs[`border${s}Width`]) !== width
+      || !/^rgb\(/.test(cs[`border${s}Color`])) return null;
+  }
+  for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
+    if (cs[`border${corner}Radius`] !== '0px') return null;
+  }
+  return colors;
+};
+
 // The size of an element's border box from its computed style, or null for boxes without one
 // there (non-replaced inline boxes, SVG shapes).
 const borderBoxSize = cs => {
@@ -1527,8 +1547,12 @@ const extract = () => {
               radius: covered && radius > 0 ? Math.max(0, radius + spread) : 0, borderWidth: 0, border: color });
           }
         }
-        const sides = sideBorders(cs);
-        if (dashedBorder(cs)) {
+        const sides = sideBorders(cs), colors = sideColors(cs, m);
+        if (colors) {
+          // Sides of different colors, sent as a mitered border with each side's color (H140).
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0,
+            borderWidth: px(cs.borderTopWidth), border: colors[0], mitered: true, sides: colors.slice(1) });
+        } else if (dashedBorder(cs)) {
           // A square dashed or dotted border as WebKit draws it: the background, then each side's
           // corner squares and dashes as rectangles (H92, H93).
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
@@ -1975,7 +1999,11 @@ const encode = list => {
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     // An item's own corners of different radii (H112).
     if (it.radii) for (const v of it.radii) f32(v);
-    if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
+    if (it.kind === 0) {
+      u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border));
+      // A mitered border's right, bottom and left colors (H140).
+      if (it.mitered) for (const c of it.sides ?? [it.border, it.border, it.border]) u32(string(c));
+    }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);
     else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); }

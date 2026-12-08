@@ -199,9 +199,11 @@ and script errors private.
   sent only under a translation, where the renderer draws Core Graphics' shadow of the glyphs,
   a run at a time, without the glyphs, as WebKit draws it. A double border or outline is
   sent as two borders a third of its width each, the inner one inset by two thirds. A square,
-  opaque one is marked mitered: WebKit paints it as four sides, each antialiased along its
-  corners' diagonals, so the renderer covers the pixels those diagonals bisect with the border
-  twice at half coverage, as the two sides leave them.
+  opaque one is marked mitered, as is a square, solid, opaque border of one width whose sides
+  differ in color under a translation, sent with each side's color: WebKit paints it as four
+  sides, top and bottom first, each antialiased along its corners' diagonals, so the renderer
+  covers the pixels those diagonals bisect with the horizontal side, then the vertical one, at
+  half coverage each, as the two sides leave them.
 - The capture sends items in WebKit's stacking order. Each layer (the root, a positioned element,
   or a stacking context: a transformed, translucent, isolated, fixed or sticky element, or a
   flex or grid item with a z-index) paints its background, its stacking contexts with
@@ -436,8 +438,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
-- List markers, a border's per-side colors (drawn in the top side's color), blurred text
-  shadows under a scale, rotation or skew, filters and clip paths are not drawn.
+- List markers, blurred text shadows under a scale, rotation or skew, filters and clip paths
+  are not drawn. A border's side colors are drawn only on a square, solid, opaque border of one
+  width under a translation; any other draws in its top side's color.
 
 ## Verification
 

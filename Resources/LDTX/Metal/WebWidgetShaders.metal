@@ -26,6 +26,7 @@ struct WebWidgetItem {
     uint fontFamily;
     uint glyphStart;
     uint glyphCount;
+    uint sideColors[3];
     ushort fontWeight;
     uchar kind;
     uchar italic;
@@ -59,7 +60,11 @@ static WebWidgetTarget webWidgetTarget(float4 color) {
 // Premultiplied colors resolved from an item's string table entries.
 struct WebWidgetItemColors {
     float4 fill;
+    // The top side's border color, and the right, bottom and left sides' (H140).
     float4 border;
+    float4 right;
+    float4 bottom;
+    float4 left;
 };
 
 struct WebWidgetUniforms {
@@ -616,8 +621,12 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         && (color.fill.a < 1 || color.border.a < 1);
     // A mitered border without a transform is painted as four sides, each antialiased along its
     // corners' diagonals, which bisect the pixels whose centers lie on them; two sides cover
-    // each of those pixels by half (H120).
+    // each of those pixels by half (H120). WebKit paints the top and bottom sides before the
+    // left and right ones, each in its own color, so a pixel off a diagonal takes its side's
+    // color and one on it the horizontal side's, then the vertical side's (H140).
     bool seam = false;
+    float4 borderColor = color.border;
+    float4 seamColors[2] = {color.border, color.border};
     if (item.mitered != 0 && radius == 0 && input.snapped.x <= input.snapped.z && ring > 0) {
         float2 q = input.position.xy;
         float4 o = input.snapped;
@@ -627,6 +636,15 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         bool left = q.x < i.x, right = q.x > i.z, top = q.y < i.y, bottom = q.y > i.w;
         seam = (left && top && near.x == near.y) || (right && top && far.x == near.y)
             || (right && bottom && far.x == far.y) || (left && bottom && near.x == far.y);
+        // The side a pixel lies in: in a corner, by its diagonal.
+        float across = left ? near.x : far.x;
+        float down = top ? near.y : far.y;
+        bool horizontal = (top || bottom) && (!(left || right) || down < across);
+        float4 vertical = left ? color.left : color.right;
+        float4 level = top ? color.border : color.bottom;
+        borderColor = horizontal ? level : ((left || right) ? vertical : level);
+        seamColors[0] = level;
+        seamColors[1] = vertical;
     }
     if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255 || seam) {
         float4 d = rint(destination * 255);
@@ -666,10 +684,10 @@ fragment WebWidgetTarget webWidgetBoxFragment(
                 }
             } else if (seam) {
                 for (int side = 0; side < 2; side++) {
-                    target = webWidgetCompositeFill(target, color.border, webWidgetClipped(128, clip));
+                    target = webWidgetCompositeFill(target, seamColors[side], webWidgetClipped(128, clip));
                 }
             } else {
-                target = webWidgetCompositeFill(target, color.border, webWidgetClipped(rint(ring * 255), clip));
+                target = webWidgetCompositeFill(target, borderColor, webWidgetClipped(rint(ring * 255), clip));
             }
         }
         if (coverage < 1) {
@@ -680,7 +698,7 @@ fragment WebWidgetTarget webWidgetBoxFragment(
     }
     // The background extends under the border, which is painted over it.
     float4 result = color.fill * outerCoverage;
-    result = color.border * ring + result * (1 - color.border.a * ring);
+    result = borderColor * ring + result * (1 - borderColor.a * ring);
     // Blending is the shader's: source over.
     return webWidgetTarget(result + destination * (1 - result.a));
 }
