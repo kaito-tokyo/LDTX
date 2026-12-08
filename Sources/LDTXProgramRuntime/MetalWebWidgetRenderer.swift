@@ -490,6 +490,15 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   }
 
   /// The quad the box and image shaders draw for `item`, grown as they grow it for the edge.
+  /// Whether a box is a plain fill under a rotation or skew: no border, corners, clip, opacity
+  /// or blending, which Core Graphics fills as WebKit does (H170).
+  static func isSolidRotatedBox(_ item: LDTXWebWidgetItem) -> Bool {
+    item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) && (item.m.1 != 0 || item.m.2 != 0)
+      && item.borderWidth == 0 && item.radius == 0
+      && item.radii == (0, 0, 0, 0) && item.opacity >= 1 && item.hasClip == 0 && item.blend == 0
+      && item.layered == 0 && item.w > 0 && item.h > 0
+  }
+
   private static func boxExtent(of item: LDTXWebWidgetItem, scale: Float) -> Extent {
     let pixels =
       max(
@@ -816,6 +825,23 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       case UInt8(LDTXWebWidgetItemKindGroup.rawValue):
         flushBoxes(upTo: index)
         if let end = groupEnds[index] { group = (end, item.opacity) }
+      case UInt8(LDTXWebWidgetItemKindBox.rawValue)
+      where Self.isSolidRotatedBox(item) && self.color(list.string(item.fill) ?? "").alpha >= 1:
+        // A rotated or skewed plain box, filled by Core Graphics as WebKit fills it (H170).
+        flushBoxes(upTo: index)
+        if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
+        guard let fill = list.string(item.fill),
+          let drawing = gradients.drawing(
+            for: item, in: list, scale: scale, solid: fill, color: { self.color($0) }),
+          let rect = drawing.rect
+        else { continue }
+        // Drawn on whole target pixels, without the item's transform.
+        var quad = Quad(rect: rect, item: UInt32(index), untransformed: 1)
+        encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setRenderPipelineState(texturePipeline[layered])
+        encoder.setFragmentTexture(drawing.texture, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       case UInt8(LDTXWebWidgetItemKindBox.rawValue):
         if boxStart == nil { boxStart = index }
         if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }

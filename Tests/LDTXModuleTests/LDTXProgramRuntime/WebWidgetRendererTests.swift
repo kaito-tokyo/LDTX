@@ -2672,11 +2672,11 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 4)
   }
 
-  @Test("LUB-1072: Web Widget covers rotated boxes within two levels of Core Graphics")
+  @Test("LUB-1072: Web Widget fills rotated boxes as Core Graphics does")
   func rotatedBoxesMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
-    // Core Graphics covers a pixel of a rotated rectangle by about its exact area.
+    // A plain rotated box is filled by Core Graphics through its map, as WebKit fills it (H170).
     let angle: Float = 10 * .pi / 180
     let (c, s) = (cos(angle), sin(angle))
     let list = WebWidgetDisplayList(
@@ -2707,7 +2707,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    #expect(largest <= 2)
+    #expect(largest <= 0)
   }
 
   @Test("LUB-1072: Web Widget covers rotated square borders within four levels of Core Graphics")

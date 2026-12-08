@@ -48,7 +48,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // that differs between left and bottom edges and isn't modeled yet (H60).
     "xf-img-translate": (1, 121), "xf-img-scale": (1, 227), "xf-img-round-translate": (1, 149),
     "xf-img-round-scale": (1, 152),
-    "xf-rotate-box": (2, 188), "xf-rotate-round": (3, 199),
+    // A rotated box, filled by Core Graphics, whose top edge WebKit covers a level more at a
+    // dozen pixels (H170).
+    "xf-rotate-box": (1, 12), "xf-rotate-round": (3, 199),
     "xf-rotate-border": (4, 331), "xf-rotate-border-translucent": (3, 321),
     "xf-rotate-round-border": (4, 343), "xf-rotate-round-border-translucent": (4, 352),
     // Images under a rotation, whose edges are ramps and rounded clips areas (H67).
@@ -60,7 +62,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-emoji-rotate": (38, 174),
     // An overflow clip under a rotation, cut in the item's own coordinates, at the rotated box's
     // edges (H96).
-    "xf-clip-rotate": (5, 185),
+    "xf-clip-rotate": (5, 39),
     // Double borders as two borders (H87); square ones match once their seams are painted as
     // WebKit's mitered sides leave them (H120).
     "css-double-round": (1, 5),
@@ -91,8 +93,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Blurred shadows mixed with ones without blur (H119).
     "shadow-mixed": (1, 200), "shadow-round-mixed": (1, 184),
     // Decorations under a scale or a rotation, whose lines match once their origins go into the
-    // map (H117, H122), leaving the scaled text's edges and the rotated lines' edges.
-    "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
+    // map (H117, H122) and rotated lines are filled by Core Graphics (H170), leaving the scaled
+    // text's edges and a level on the rotated text.
+    "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (1, 51),
     // A disc list marker in the system font at 21 pixels, within a 64th of a pixel of WebKit's
     // (H144, H169).
     "list-disc-sys-21": (7, 52),

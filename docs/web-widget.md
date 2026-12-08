@@ -230,9 +230,10 @@ and script errors private.
   translucent one as their union, and a rounded one
   reads masks of its fill and border ring filled at its offset within its edge pixels and its
   scale. An image there covers its edge pixels by the same rectangle coverage, times the mask
-  of its rounded clip, within a level of WebKit. A borderless square-cornered box under a
-  rotation covers each pixel by about its exact area, clipped from the rotated box, within two
-  levels of WebKit, and a borderless rounded one by its area inside the box with its arcs
+  of its rounded clip, within a level of WebKit. A borderless square-cornered opaque box under a
+  rotation or skew, without opacity, a clip or blending, is filled by Core Graphics through its
+  map into a texture of the target pixels it touches, its local box snapped to target pixels as
+  WebKit snaps it, and drawn on them: within a level of WebKit. A borderless rounded one by its area inside the box with its arcs
   flattened into 32 segments, within three. A bordered square-cornered one there covers its
   background by the same area and its border by the areas of its four sides, opaque, or of the
   ring between them, translucent, within four. A bordered rounded one there covers its ring and

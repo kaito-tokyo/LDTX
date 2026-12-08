@@ -49,6 +49,9 @@ final class WebWidgetGradients {
     /// (H135).
     var corners = SIMD4<Float>.zero
     var cornerScale = SIMD2<Float>(1, 1)
+    /// A box of one opaque color, its first stop's, filled once through `transform` as WebKit
+    /// fills a rotated box (H170).
+    var solid = false
   }
 
   /// A gradient's texture, and the canvas rectangle of whole target pixels it covers when it is
@@ -74,9 +77,11 @@ final class WebWidgetGradients {
   /// it lies in a target `targetHeight` pixels high (H125).
   func drawing(
     for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float,
-    targetHeight: Int = 0, color: (String) -> WebWidgetColor
+    targetHeight: Int = 0, solid: String? = nil, color: (String) -> WebWidgetColor
   ) -> Drawing? {
-    guard let stops = list.string(item.source), item.w > 0, item.h > 0 else { return nil }
+    guard let stops = solid.map({ "\($0) 0;\($0) 1" }) ?? list.string(item.source), item.w > 0,
+      item.h > 0
+    else { return nil }
     var key: Key
     var rect: SIMD4<Float>?
     if item.m.1 == 0, item.m.2 == 0, item.m.0 > 0, item.m.3 > 0 {
@@ -147,7 +152,19 @@ final class WebWidgetGradients {
         box: SIMD4(item.x, item.y, item.x + item.w, item.y + item.h), radial: item.radial != 0,
         conic: item.conic != 0, origin: item.conic != 0 ? SIMD2(x0, y0) : .zero,
         targetHeight: item.conic != 0 ? max(targetHeight, Int(y1)) : 0,
-        transform: linear, offset: shift - SIMD2(x0, y0), corners: Self.corners(of: item))
+        transform: linear, offset: shift - SIMD2(x0, y0), corners: Self.corners(of: item),
+        solid: solid != nil)
+      if solid != nil {
+        // A box is filled snapped to target pixels in its own coordinates, as the box shader
+        // snaps it, but for an underline part's ends at a gap (H61, H156).
+        var low = (SIMD2(item.x, item.y) * scale).rounded(.toNearestOrAwayFromZero) / scale
+        var high =
+          (SIMD2(item.x + item.w, item.y + item.h) * scale).rounded(.toNearestOrAwayFromZero)
+          / scale
+        if item.skipsInk & 2 != 0 { low.x = item.x }
+        if item.skipsInk & 4 != 0 { high.x = item.x + item.w }
+        key.box = SIMD4(low.x, low.y, high.x, high.y)
+      }
       rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     }
     if let texture = textures[key] {
@@ -382,6 +399,7 @@ final class WebWidgetGradients {
   }
 
   private func pixels(_ key: Key, stops: [(color: SIMD4<Float>, location: Float)]) -> [UInt8]? {
+    if key.solid { return solidPixels(key, color: stops[0].color) }
     if key.conic, !stops.allSatisfy({ $0.color.w >= 1 }) {
       return Self.twoPasses(stops) { pixels(key, stops: $0) }
     }
@@ -476,6 +494,39 @@ final class WebWidgetGradients {
         }
         context.drawShading(shading)
       }
+      return true
+    }
+    return drawn ? pixels : nil
+  }
+
+  /// A rotated or skewed box of one opaque color, filled once through its map as WebKit fills it,
+  /// whose edges Core Graphics covers otherwise than by their exact area (H170).
+  private func solidPixels(_ key: Key, color: SIMD4<Float>) -> [UInt8]? {
+    guard let m = key.transform else { return nil }
+    let width = key.width
+    let height = key.height
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+          bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            | CGBitmapInfo.byteOrder32Big.rawValue)
+      else { return false }
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: 1, y: -1)
+      context.concatenate(
+        CGAffineTransform(
+          a: CGFloat(m.x), b: CGFloat(m.y), c: CGFloat(m.z), d: CGFloat(m.w),
+          tx: CGFloat(key.offset.x), ty: CGFloat(key.offset.y)))
+      context.setFillColor(
+        CGColor(
+          srgbRed: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1))
+      context.fill(
+        CGRect(
+          x: CGFloat(key.box.x), y: CGFloat(key.box.y), width: CGFloat(key.box.z - key.box.x),
+          height: CGFloat(key.box.w - key.box.y)))
       return true
     }
     return drawn ? pixels : nil
