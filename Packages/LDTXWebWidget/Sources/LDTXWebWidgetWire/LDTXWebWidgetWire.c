@@ -211,6 +211,10 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       it->radial = 0;
     }
     it->conic = (flags >> 7) & 1;
+    if (it->kind == LDTXWebWidgetItemKindBox) {
+      it->seamed = it->conic;
+      it->conic = 0;
+    }
     if (flags & 4) {
       for (int k = 0; k < 4; k++) {
         it->radii[k] = f32(&r);

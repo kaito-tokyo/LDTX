@@ -674,6 +674,41 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func grooveAndRidgeBordersAreSentAsTwoShadedBorders() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;
+        border:4px groove rgb(0,120,200)"></div>
+      <div style="position:absolute;left:80px;top:10px;width:40px;height:20px;
+        border:5px ridge rgb(0,120,200)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let borders = list.items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) && $0.mitered == 1
+    }
+    // The outer half shaded as an inset side for a groove and an outset one for a ridge, then
+    // the inner half the other way round, each half as deep as half the width rounded up to
+    // device pixels, and both seamed at every corner (H175).
+    let (dark, light) = ("rgb(0, 70, 116)", "rgb(0, 153, 255)")
+    #expect(
+      borders.map {
+        [$0.border, $0.sideColors.0, $0.sideColors.1, $0.sideColors.2].map { list.string($0) }
+      }
+        == [
+          [dark, light, light, dark], [light, dark, dark, light],
+          [light, dark, dark, light], [dark, light, light, dark],
+        ])
+    #expect(
+      borders.map { [$0.x, $0.y, $0.w, $0.h, $0.borderWidth] } == [
+        [10, 10, 48, 28, 2], [12, 12, 44, 24, 2], [80, 10, 50, 30, 2.5], [82.5, 12.5, 45, 25, 2.5],
+      ])
+    #expect(borders.allSatisfy { $0.seamed == 1 })
+  }
+
   @Test func wavyUnderlinesAreSentAsWaves() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

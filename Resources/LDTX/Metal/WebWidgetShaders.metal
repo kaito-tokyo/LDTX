@@ -42,6 +42,7 @@ struct WebWidgetItem {
     uchar inner;
     uchar unsmoothed;
     uchar skipsInk;
+    uchar seamed;
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the
@@ -719,7 +720,7 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         // are one color: a double border's rings, whose sides WebKit paints apart (H120, H147).
         bool oneColor = all(color.border == color.right) && all(color.border == color.bottom)
             && all(color.border == color.left);
-        if (seam && all(level == vertical) && !oneColor) {
+        if (seam && all(level == vertical) && !oneColor && item.seamed == 0) {
             seam = false;
             borderColor = level;
         }

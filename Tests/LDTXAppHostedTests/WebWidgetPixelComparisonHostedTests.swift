@@ -128,7 +128,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A third survey's features the capture doesn't send yet (H174).
     "survey-filter-grayscale": (153, 3200), "survey-blend-screen": (160, 3200),
     "survey-background-image": (215, 7200), "survey-small-caps": (255, 1723),
-    "survey-list-square": (255, 144), "survey-border-groove": (84, 2176),
+    "survey-list-square": (255, 144),
     "survey-mask-gradient": (254, 7200), "survey-svg-circle": (255, 3347),
     "survey-vertical-text": (255, 1614),
   ]
@@ -1363,6 +1363,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Ridge borders, the full border and its inner half shaded apart (H175).
+      (
+        "border-ridge",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:5px ridge rgb(180,60,20);background:rgb(240,240,240)'></div>"
       ),
       // Underlines skipping the ink of descenders (H156).
       (

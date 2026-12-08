@@ -1321,6 +1321,27 @@ const sideColors = (cs, m) => {
   return colors;
 };
 
+// A square, opaque groove or ridge border of one width under a translation, as the colors of
+// its outer and inner halves: WebKit paints each side's outer half shaded as an inset side for
+// a groove and as an outset one for a ridge, and its inner half the other way round, each half
+// of each side a quad antialiased along its corners' diagonals (H175); null otherwise.
+const grooveColors = (cs, m) => {
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  if (!(m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1)) return null;
+  const width = px(cs.borderTopWidth);
+  if (!(width > 0)) return null;
+  for (const s of sides) {
+    if (!/^(groove|ridge)$/.test(cs[`border${s}Style`]) || px(cs[`border${s}Width`]) !== width
+      || !/^rgb\(/.test(cs[`border${s}Color`])) return null;
+  }
+  if (['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].some(c => cs[`border${c}Radius`] !== '0px')) return null;
+  // The outer pass darkens a groove's top and left as an inset side does; the inner one
+  // lightens them as an outset side does.
+  const shade = outer => sides.map((s, i) => shadedBorder(cs[`border${s}Color`],
+    (i === 0 || i === 3) === ((cs[`border${s}Style`] === 'groove') === outer)));
+  return { outer: shade(true), inner: shade(false) };
+};
+
 // An `rgb()` border color as WebKit shades an inset or outset side (H147): darkened, unless
 // nearly black, by scaling each channel by (v - 0.33) / v, or lightened, unless nearly white, by
 // min(1, v + 0.33) / v, where v is its largest channel, rounded to 8 bits. WebKit computes the
@@ -1898,6 +1919,17 @@ const extract = () => {
         } else if (blur) {
           // A box alone under a blur filter, which LDTX blurs as WebKit does (H145).
           record.background.push({ ...base, kind: 6, fill: cs.backgroundColor, blur });
+        } else if (grooveColors(cs, m)) {
+          // A groove or ridge border as two seamed mitered borders: its outer half, as deep as
+          // half the width rounded up to device pixels, then its inner half on a transparent
+          // box inset by as much (H175).
+          const { outer, inner } = grooveColors(cs, m), width = px(cs.borderTopWidth);
+          const half = Math.ceil(width / 2 * devicePixelRatio) / devicePixelRatio;
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: half,
+            border: outer[0], mitered: true, seamed: true, sides: outer.slice(1) });
+          record.background.push({ ...base, kind: 0, x: x + half, y: y + half, w: w - 2 * half, h: h - 2 * half,
+            fill: 'rgba(0, 0, 0, 0)', radius: 0, borderWidth: width - half, border: inner[0], mitered: true,
+            seamed: true, sides: inner.slice(1) });
         } else if (colors) {
           // Sides of different colors, sent as a mitered border with each side's color (H140).
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
@@ -2416,7 +2448,7 @@ const encode = list => {
     // An overflow clip in canvas pixels (H108).
     u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
       | (it.tiled || it.skipsInk ? 32 : 0) | (it.radial || it.multiply || it.inner ? 64 : 0)
-      | (it.conic ? 128 : 0));
+      | (it.conic || it.seamed ? 128 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
     // An item's own corners of different radii (H112).

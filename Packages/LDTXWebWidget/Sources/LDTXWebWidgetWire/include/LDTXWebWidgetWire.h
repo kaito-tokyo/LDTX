@@ -26,7 +26,9 @@
 //            gradient's line is its center and horizontal and vertical radii) or, for a box,
 //            multiply (its opaque fill blends with what lies under it by multiplying), or, for a
 //            shadow, inner (an inset shadow inside the item's box, its padding box), bit 7
-//            conic (a gradient's line is its center, its starting angle in radians and 0)
+//            conic (a gradient's line is its center, its starting angle in radians and 0) or,
+//            for a box, seamed (its mitered border's sides are painted apart, every corner
+//            antialiased along its diagonal); bits 6 and 7 are never both set
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border, [u32 right, bottom, left]
 //            with flag bit 3 (mitered), the right, bottom and left sides' border colors follow;
 //            `border` is the top side's
@@ -175,6 +177,10 @@ typedef struct {
   uint8_t unsmoothed;
   /// Box: nonzero when it is an underline that skips the next text item's ink (H156).
   uint8_t skipsInk;
+  /// Box: nonzero when its mitered border's sides are painted apart, each antialiased along its
+  /// corners' diagonals even where neighbors share a color, as WebKit paints each half of a
+  /// groove or ridge border (H175).
+  uint8_t seamed;
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units
