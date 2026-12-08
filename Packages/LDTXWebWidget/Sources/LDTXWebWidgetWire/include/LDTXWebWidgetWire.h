@@ -181,6 +181,9 @@ typedef struct {
   /// corners' diagonals even where neighbors share a color, as WebKit paints each half of a
   /// groove or ridge border (H175).
   uint8_t seamed;
+  /// Zero. Named so that an item has no tail padding: the renderer compares items by their
+  /// bytes, and padding left by a copy may differ between items that draw the same.
+  uint8_t reserved[3];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units
