@@ -484,6 +484,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   as half its width rounded up to device pixels and its inner half, shaded as inset and outset
   sides the opposite ways round and antialiased along every corner's diagonal; other groove and
   ridge borders are drawn solid.
+- A `url()` background image repeated at a size in pixels from the padding box's corner, over a
+  square box without a border that its tiles cover exactly, is sent as image items, one a tile,
+  drawn as images are; WebKit fills the tiles through a pattern, which resamples their edges
+  within two levels of them. Other background images are not drawn.
 - A lone opaque box without a border, a shadow, opacity, blending or content under a
   `grayscale()`, `sepia()`, `saturate()`, `hue-rotate()`, `invert()`, `brightness()` or
   `contrast()` filter, or a list of them, is sent in its filtered color, each function applied to

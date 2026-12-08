@@ -8881,6 +8881,48 @@ a level off each.
 
 **Concern for the next iteration.** Background images and masks, the largest survey rows left.
 
+### H181: background images as tiles
+
+**Hypothesis.** H174 found a `url()` background image not drawn (survey-background-image, 215,
+7200). Repeated at a size in pixels, its tiles are images at known places, so the capture can
+send each as an image item.
+
+**Measurement.** Two rows of a 4×4 checkered image were added, tiled at 16 pixels over 64 × 32
+and at 6 × 5 over 60 × 30. As largest difference and pixels that differ:
+
+| row | not drawn | tiles as image items |
+|---|---|---|
+| survey-background-image | 215, 7200 | 0, 0 |
+| background-checker | | 2, 2296 |
+| background-checker-small | | 1, 1800 |
+
+Every other row was unchanged. The solid image matches exactly. The checkered ones differ only
+on the pixels where a tile's colors meet, inside tiles and at their joins alike, by a level or
+two: the tiles are where WebKit puts them, and only their resampling differs. WebKit fills a
+repeated background through a pattern of the image, which Core Graphics resamples otherwise than
+the image drawn on its own that the renderer copies (H47).
+
+**Formal check.**
+
+- **Capture.** A box whose background is one `url()` image, repeated at a size in pixels from
+  the padding box's corner, scrolling, clipped to the border box, with square corners and no
+  border, whose width and height are whole numbers of tiles, at most 256, sends each tile as an
+  image item after its background color, row by row.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Tiles a box cuts, other positions and sizes, `no-repeat`, `cover` and
+  `contain`, several images, bordered or rounded boxes, and the pattern's resampling.
+
+**Change.**
+
+- The capture sends repeated background images as tiles.
+- A capture test checks the tiles sent and a box they don't cover exactly; the yardstick gains
+  the two rows at the baselines above, and survey-background-image leaves the baselines.
+
+**Result.** Confirmed for placement. The resampling is two levels off where colors meet.
+
+**Concern for the next iteration.** How Core Graphics resamples a pattern's tiles, probed
+offline against background-checker's pixels, and tiles a box cuts.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
