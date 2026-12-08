@@ -495,6 +495,11 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   square box without a border that its tiles cover exactly, is sent as image items, one a tile,
   drawn as images are; WebKit fills the tiles through a pattern, which resamples their edges
   within two levels of them. Other background images are not drawn.
+- A border image of one linear gradient along an axis, sliced at a number without `fill`,
+  stretched over the border widths without outset, on a box without a background image, is sent
+  as the box without its border and a gradient item for each of the eight regions the image
+  paints, the gradient's line mapped from the border box to the region as the region's slice is
+  stretched. Other border images are not drawn, and their boxes draw their borders.
 - A lone square box of an opaque color without a border, a background image, a shadow, a filter,
   blending or content, under one `linear-gradient()` mask sized, placed and repeated by default,
   is sent as the gradient of its color that the mask's stops give, each stop's color the box's at

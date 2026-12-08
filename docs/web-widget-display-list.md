@@ -9405,6 +9405,47 @@ Every other row was unchanged.
 
 **Concern for the next iteration.** Emphasis dots, gradient text or the border image.
 
+### H194: gradient border images as gradient regions
+
+**Hypothesis.** H190's border image (survey-border-image, 200, 3456) is drawn as a plain black
+border. A border image sliced at a number and stretched paints eight regions, each its slice of
+the image stretched along both axes. The image of a linear gradient is the gradient over the
+border box, and a gradient along an axis stays linear under such a stretch, with its line mapped
+by it. Each region is then one gradient item.
+
+**Measurement.** A row was added: a horizontal gradient sliced at 2 over 5-pixel borders, and a
+vertical one sliced at 4 over borders 3 pixels deep and 6 wide. As largest difference and pixels
+that differ:
+
+| row | a plain border | gradient regions |
+|---|---|---|
+| survey-border-image | 200, 3456 | 0, 0 |
+| border-image-gradients | | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A box whose `border-image-source` is one `linear-gradient()` whose line is
+  horizontal or vertical, with a numeric slice under half each side and no `fill`, a width of 1,
+  no outset and `stretch`, and no background image, is drawn without its border. Each of the
+  eight regions between the borders and the slices, of a positive size, is sent as a gradient item
+  with the gradient's stops and its line, worked out over the border box, mapped as the region's
+  slice is stretched over it.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Angled gradients, other images, slices in percentages or per side, `fill`,
+  widths and outsets, `repeat`, `round` and `space`, and boxes with a background image.
+
+**Change.**
+
+- The capture sends gradient border images as gradient regions.
+- A capture test checks the regions and a corner's line; the yardstick gains
+  border-image-gradients, which matches, and survey-border-image leaves the baselines.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** Emphasis dots and gradient text, H190's last two features.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
