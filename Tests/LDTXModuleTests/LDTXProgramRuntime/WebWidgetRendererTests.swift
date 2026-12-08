@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 @testable import LDTXProgramRuntime
@@ -2117,6 +2118,49 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(lines.count == 6)
     #expect(lines[3...].map(\.x) == parts.map(\.x) && lines[3...].map(\.w) == parts.map(\.w))
     #expect(lines[3...].allSatisfy { $0.y == 34 })
+  }
+
+  @Test("LUB-1072: Web Widget starts a tabular marker its advance snapped to pixels before its end")
+  func tabularMarkersStartBySnappedAdvance() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device)
+    let strings = Self.strings + ["9. ", "Helvetica"]
+    let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
+    let line = CTLineCreateWithAttributedString(
+      NSAttributedString(string: "9. ", attributes: [.font: font]))
+    let width = Float(CTLineGetTypographicBounds(line, nil, nil, nil))
+    func marker(x: Float, tabular: Bool) -> LDTXWebWidgetItem {
+      var item = LDTXWebWidgetItem()
+      item.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      item.m = Self.identity
+      (item.x, item.y, item.w, item.h) = (x, 4, width, 18)
+      item.opacity = 1
+      item.fontSize = 14
+      item.fontWeight = 400
+      item.fill = Self.red
+      item.source = UInt32(strings.count - 2)
+      item.fontFamily = UInt32(strings.count - 1)
+      item.border = LDTX_WEB_WIDGET_NO_STRING
+      item.glyphStart = 0
+      item.glyphCount = 3
+      item.typeset = 1
+      item.tabular = tabular ? 1 : 0
+      return item
+    }
+    func alpha(_ item: LDTXWebWidgetItem) throws -> [UInt8] {
+      var glyph = LDTXWebWidgetGlyph()
+      glyph.x = item.x
+      glyph.length = 1
+      let list = WebWidgetDisplayList(
+        items: [item], glyphs: Array(repeating: glyph, count: 3), strings: strings)
+      let output = try #require(try renderer.render(list, width: 48, height: 24, scale: 2))
+      return try read(output, device: device).alpha
+    }
+    // A marker ending at 40 starts its advance, about 15.57 pixels, snapped to 15.5 before
+    // there, as WebKit places it by its box snapped to device pixels (H165).
+    #expect(abs(width - 15.57) < 0.05)
+    #expect(
+      try alpha(marker(x: 40 - width, tabular: true)) == alpha(marker(x: 24.5, tabular: false)))
   }
 
   @Test("LUB-1072: Web Widget joins a rounded border's neighboring sides of one color")

@@ -105,10 +105,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Boxes under a blur filter, a level or two of whose blurred edges differ (H145).
     "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
     "filter-blur-offset": (1, 208),
-    // CSS the capture doesn't send yet, from a second survey (H146).
-    // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
-    // right, as it does markers of three digits but not of two (H149).
-    "list-decimal-helvetica": (137, 167),
     // Underlines skipping descenders' ink, a level off at the gaps' edges (H156).
     "underline-skip-helvetica": (1, 42), "underline-skip-times": (1, 48),
     "underline-skip-times-thin": (1, 36), "underline-skip-double": (1, 72),

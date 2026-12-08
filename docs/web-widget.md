@@ -461,7 +461,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   background, sent as a box on the text's baseline. Of list markers, only an outside disc or decimal
   number in the item's font, before text at the item's content edge, is drawn: a disc as a circle
   where WebKit fills it, a number of an ordered list counted from its start as text in tabular
-  figures ending at the content edge.
+  figures starting its advance, snapped to device pixels, before the content edge.
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
   blur or a drop shadow of a lone box, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of

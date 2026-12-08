@@ -414,9 +414,12 @@ final class WebWidgetTextRasterizer {
       lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
     if key.tabular, key.offsets == nil {
-      // A tabular line ends where the capture measured it to end (H149).
+      // A tabular line ends where the capture measured it to end (H149), less its advance
+      // snapped to raster pixels: WebKit places a marker by its box's width, which it snaps to
+      // device pixels, and draws the text from the box's start (H165).
       let advance = Float(CTLineGetTypographicBounds(whole, nil, nil, nil))
-      let shift = Float(bitPattern: key.tabularWidthBits) - advance
+      let scale = Float(pow(2, Double(key.scaleExponent)))
+      let shift = Float(bitPattern: key.tabularWidthBits) - (advance * scale).rounded() / scale
       offsets = offsets.map { $0 + shift }
     }
     // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
