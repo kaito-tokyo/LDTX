@@ -134,6 +134,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A rounded dashed border's corner pixels that two sides' strokes share, accumulated in one
     // texture before it is composited rather than blended over the page in turn (H208).
     "survey-dashed-radius": (1, 4),
+    // Rounded dotted borders, edge pixels a level off where the stroke's texture is composited
+    // over the page rather than blended into it (H209).
+    "dotted-radius": (1, 8), "dotted-radius-wide": (1, 1),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).
@@ -1549,6 +1552,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-dashed-radius",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:26px;border:2px dashed rgb(0,0,160);border-radius:8px'></div>"
+      ),
+      // A rounded dotted border, stroked as a dashed one with dashes one width long (H209).
+      (
+        "dotted-radius",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:26px;border:2px dotted rgb(160,0,0);border-radius:8px'></div>"
+      ),
+      (
+        "dotted-radius-wide",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:58px;height:24px;border:3px dotted rgb(0,100,0);border-radius:12px;background:rgb(240,240,200)'></div>"
       ),
       (
         "survey-gradient-center",

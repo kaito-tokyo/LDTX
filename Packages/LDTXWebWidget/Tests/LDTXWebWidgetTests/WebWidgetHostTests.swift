@@ -1579,6 +1579,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       """
       <body style="margin:0">
       <div style="width:60px;height:26px;border:2px dashed rgb(0,0,160);border-radius:8px"></div>
+      <div style="width:60px;height:26px;border:2px dotted rgb(0,0,160);border-radius:8px;\
+      background:rgb(240,240,200)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
@@ -1587,7 +1589,11 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let borders = list.items.filter {
       $0.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue)
     }
-    #expect(borders.count == 1)
+    // A dotted one too, marked dotted (H209).
+    #expect(borders.map(\.dotted) == [0, 1])
+    // The second's background travels with it, painted in its layer; the first has none.
+    #expect(borders.map { list.string($0.border) } == [nil, "rgb(240, 240, 200)"])
+    #expect(!list.items.contains { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) })
     #expect(
       borders.first.map { [$0.x, $0.y, $0.w, $0.h, $0.radius, $0.borderWidth] } == [
         0, 0, 64, 30, 8, 2,

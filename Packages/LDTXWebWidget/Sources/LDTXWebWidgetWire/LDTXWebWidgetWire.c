@@ -342,9 +342,11 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       break;
     case LDTXWebWidgetItemKindDashedBorder:
       it->fill = string(&r, stringCount);
+      it->border = string(&r, stringCount);
       it->radius = f32(&r);
       it->borderWidth = f32(&r);
-      if (it->fill == LDTX_WEB_WIDGET_NO_STRING ||
+      it->dotted = u8(&r);
+      if (it->fill == LDTX_WEB_WIDGET_NO_STRING || it->dotted > 1 ||
           !(it->borderWidth > 0 && it->radius > it->borderWidth && it->radius <= 10000))
         return -1;
       break;

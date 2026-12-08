@@ -77,9 +77,14 @@
 //     path   u32 fill, u32 points: a polygon filled with `fill` under the nonzero rule, as WebKit
 //            fills a box clipped to a `polygon()` clip path, its vertices the string's
 //            space-separated x and y in the frame's untransformed CSS pixels (H207)
-//     dashed border  u32 color, f32 radius, f32 borderWidth: a dashed border of `borderWidth` on
-//            every side of the item's box, its corners of `radius`, wider than the border, as
-//            WebKit strokes a rounded dashed border's outer path in each side's quad (H208)
+//     dashed border  u32 color, u32 background, f32 radius, f32 borderWidth, u8 dotted: a
+//            background, if any, filling the box and the dashed border over it, in a layer clipped
+//            to the rounded box as WebKit paints a background under a border it doesn't hide
+//            (H209), the border a dashed one of
+//            `borderWidth` on every side of the item's box, its corners of `radius`, wider than
+//            the border, as WebKit strokes a rounded dashed border's outer path in each side's
+//            quad (H208); dotted (1) its dashes one width long instead of three, dashed (0)
+//            otherwise (H209)
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -220,6 +225,8 @@ typedef struct {
   /// over that cluster's glyph's in the font at twice the size, from the glyph's x, as WebKit
   /// centers emphasis marks (H195).
   uint8_t emphasis;
+  /// Dashed border: nonzero when it is dotted, its dashes one width long (H209).
+  uint8_t dotted;
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

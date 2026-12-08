@@ -470,12 +470,15 @@ const dashedBorder = cs => {
     && ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
 };
 
-// The radius of an element's dashed border, when every side is dashed in one width and one opaque
+// The radius of an element's dashed or dotted border, when every side is dashed, or every side
+// dotted (H209), in one width and one opaque
 // color and every corner has one circular radius in pixels wider than the border, so the inner
 // edge arcs too; null otherwise (H208).
 const roundedDashedRadius = cs => {
   const sides = ['Top', 'Right', 'Bottom', 'Left'];
-  if (!sides.every(s => cs[`border${s}Style`] === 'dashed' && cs[`border${s}Width`] === cs.borderTopWidth
+  const style = cs.borderTopStyle;
+  if (style !== 'dashed' && style !== 'dotted') return null;
+  if (!sides.every(s => cs[`border${s}Style`] === style && cs[`border${s}Width`] === cs.borderTopWidth
     && cs[`border${s}Color`] === cs.borderTopColor) || !/^rgb\(/.test(cs.borderTopColor)) return null;
   const radius = cs.borderTopLeftRadius;
   if (!/^[\d.]+px$/.test(radius)
@@ -2347,15 +2350,16 @@ const extract = () => {
               radius: 0, borderWidth: 0, border: cs.borderTopColor });
           }
         } else if (roundedDashedRadius(cs) && m.every((v, i) => v === identity[i])
+          && (/^rgb\(/.test(cs.backgroundColor) || cs.backgroundColor === 'rgba(0, 0, 0, 0)')
           && Math.min(...snapBox(x, y, w, h).slice(2)) > 2 * roundedDashedRadius(cs)) {
-          // A rounded dashed border, untransformed, as WebKit strokes it: the background in the
-          // rounded box, then the dashed border item over the snapped box (H208).
+          // A rounded dashed or dotted border, untransformed, as WebKit strokes it, over the
+          // snapped box (H208), with an opaque background, which WebKit paints with the border in
+          // a layer clipped to the rounded box (H209), or none.
           const radius = roundedDashedRadius(cs);
-          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius, borderWidth: 0,
-            border: cs.backgroundColor });
+          const background = /^rgb\(/.test(cs.backgroundColor) ? cs.backgroundColor : null;
           const [sx, sy, sw, sh] = snapBox(x, y, w, h);
           record.background.push({ ...base, kind: 9, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor, radius,
-            borderWidth: px(cs.borderTopWidth) });
+            borderWidth: px(cs.borderTopWidth), dotted: cs.borderTopStyle === 'dotted', background });
         } else if (sides) {
           // Square-cornered borders of one opaque color but different widths: the background,
           // then each side as its own rectangle, as WebKit paints them (H63, H77).
@@ -2968,7 +2972,7 @@ const encode = list => {
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }
     else if (it.kind === 8) { u32(string(it.fill)); u32(string(it.points.join(' '))); }
-    else if (it.kind === 9) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); }
+    else if (it.kind === 9) { u32(string(it.fill)); u32(string(it.background)); f32(it.radius); f32(it.borderWidth); u8(it.dotted ? 1 : 0); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)

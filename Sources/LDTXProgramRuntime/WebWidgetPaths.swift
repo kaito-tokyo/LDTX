@@ -49,13 +49,17 @@ final class WebWidgetPaths {
       return nil
     }
     let dashed = item.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue)
+    // A dashed border's background, opaque, or none (H209).
+    let background = dashed ? list.string(item.border).map(color) : nil
     guard
       let points = dashed
-        ? "\(item.x) \(item.y) \(item.w) \(item.h) \(item.radius) \(item.borderWidth)"
+        ? "\(item.x) \(item.y) \(item.w) \(item.h) \(item.radius) \(item.borderWidth) \(item.dotted)"
+          + " \(list.string(item.border) ?? "none")"
         : list.string(item.source)
     else { return nil }
     let values = points.split(separator: " ").compactMap { Float($0) }
-    guard values.count >= 6, values.count % 2 == 0, values.allSatisfy(\.isFinite) else {
+    guard dashed || (values.count >= 6 && values.count % 2 == 0), values.allSatisfy(\.isFinite)
+    else {
       return nil
     }
     let premultiplied = color(fill)
@@ -101,7 +105,14 @@ final class WebWidgetPaths {
           context,
           box: CGRect(
             x: CGFloat(item.x), y: CGFloat(item.y), width: CGFloat(item.w), height: CGFloat(item.h)),
-          radius: CGFloat(item.radius), width: CGFloat(item.borderWidth), color: color)
+          radius: CGFloat(item.radius), width: CGFloat(item.borderWidth), dotted: item.dotted != 0,
+          color: color,
+          background: background.flatMap {
+            $0.alpha > 0
+              ? CGColor(
+                srgbRed: CGFloat($0.red / $0.alpha), green: CGFloat($0.green / $0.alpha),
+                blue: CGFloat($0.blue / $0.alpha), alpha: CGFloat($0.alpha)) : nil
+          })
         return true
       }
       context.setFillColor(color)
@@ -139,7 +150,8 @@ final class WebWidgetPaths {
   /// box's corners cross. Where the path holds an odd, fractional number of dashes, each gap
   /// grows by a dash over half that number; under four dashes it is solid.
   private static func strokeDashedBorder(
-    _ context: CGContext, box: CGRect, radius: CGFloat, width: CGFloat, color: CGColor
+    _ context: CGContext, box: CGRect, radius: CGFloat, width: CGFloat, dotted: Bool,
+    color: CGColor, background: CGColor?
   ) {
     let inner = box.insetBy(dx: width, dy: width)
     guard inner.width > 0, inner.height > 0 else { return }
@@ -149,10 +161,19 @@ final class WebWidgetPaths {
       roundedRect: inner, cornerWidth: radius - width, cornerHeight: radius - width, transform: nil)
     context.addPath(outerPath)
     context.clip()
+    // A background, with the border, in a layer clipped to the rounded box, as WebKit avoids
+    // its bleeding past a border that doesn't hide its edge (H209).
+    if let background {
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      context.setFillColor(background)
+      context.fill(box)
+    }
+    defer { if background != nil { context.endTransparencyLayer() } }
     context.addRect(box.insetBy(dx: -1, dy: -1))
     context.addPath(innerPath)
     context.clip(using: .evenOdd)
-    let dash = width * 3
+    // A dotted border's dashes are one width long, still butt-capped (H209).
+    let dash = width * (dotted ? 1 : 3)
     var gap = dash
     let count = length(of: outerPath) / dash
     if count >= 4, Int(count) % 2 != 0, count != count.rounded(.down) { gap += dash / (count / 2) }

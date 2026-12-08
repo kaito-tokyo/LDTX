@@ -449,21 +449,27 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     w.u8(UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue))
     w.itemGeometry(x: 0, y: 0, w: 64, h: 30)
     w.u32(0)
+    w.u32(1)
     w.f32(8)
     w.f32(2)
-    let border = try decode(w, ["blue"]).list.items[0]
+    w.u8(1)
+    let capture = try decode(w, ["blue", "rgb(240, 240, 200)"])
+    let border = capture.list.items[0]
+    #expect(capture.list.string(border.border) == "rgb(240, 240, 200)")
     #expect(border.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue))
-    #expect(border.radius == 8 && border.borderWidth == 2)
+    #expect(border.radius == 8 && border.borderWidth == 2 && border.dotted == 1)
 
-    // A radius no wider than the border, or no border, is malformed.
-    for (radius, width): (Float, Float) in [(2, 2), (8, 0)] {
+    // A radius no wider than the border, no border, or another style is malformed.
+    for (radius, width, style): (Float, Float, UInt8) in [(2, 2, 0), (8, 0, 0), (8, 2, 2)] {
       var bad = WireWriter()
       bad.header(items: 1, glyphs: 0, frames: 0)
       bad.u8(UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue))
       bad.itemGeometry(x: 0, y: 0, w: 64, h: 30)
       bad.u32(0)
+      bad.u32(LDTX_WEB_WIDGET_NO_STRING)
       bad.f32(radius)
       bad.f32(width)
+      bad.u8(style)
       #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["blue"]) }
     }
   }
