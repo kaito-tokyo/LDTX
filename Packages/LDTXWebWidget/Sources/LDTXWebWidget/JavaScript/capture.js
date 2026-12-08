@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Display list capture for a web widget frame. It runs in an isolated content world of every
-// frame, so the page cannot see or replace it, and encodes the frame's DOM into the wire format
-// described in LDTXWebWidgetWire.h. The world's globals are its own, so the script declares its
+// frame, so the page cannot see or replace it, and encodes the frame's DOM into version 16 of the
+// wire format (docs/web-widget-wire-format.md). The world's globals are its own, so the script declares its
 // helpers at top level. They are all lexical: if the script were evaluated again in the same
 // world, the redeclarations would stop it before it runs, leaving the first definitions.
 const px = v => parseFloat(v) || 0;
@@ -106,8 +106,6 @@ const forEachIframe = (root, body) => {
   const walker = elements(root);
   for (let el = root; el; el = walker.nextNode()) if (el.localName === 'iframe') body(el);
 };
-
-const hiddenFrame = { m: [1, 0, 0, 1, 0, 0], x: 0, y: 0, w: 0, h: 0, opacity: 0, visible: false };
 
 // Positions are read without taking transforms off. Every API that returns a position gives the
 // bounding box of the transformed geometry, so each element's untransformed layout position is
@@ -523,14 +521,15 @@ const extract = () => {
     overrides.push(a);
   }
   // Each element visited gets a record for partial frames (see partialFrame): its parent's
-  // record, its own transform placed at its position (null without one), its geometry, its own
-  // opacity, and where its items start. An element's items are contiguous and in DOM order.
-  const items = [], frames = [], state = new Map(), records = [];
+  // record, its own transform placed at its position (null without one), its geometry and its
+  // own opacity. Content records name the element record that places them.
+  const content = [], state = new Map(), records = [];
+  let frameCount = 0;
   let depth = false;
   try {
     for (const [el, b] of before) {
       if (!b) {
-        frames.push(hiddenFrame);
+        frameCount++;
         continue;
       }
       const parent = el.parentElement ? state.get(el.parentElement) : null;
@@ -576,7 +575,7 @@ const extract = () => {
       [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
-        m, opacity, itemStart: items.length, itemEnd: 0, frame: -1 };
+        m, opacity, transform: 0, ownsTransform: false, placement: -1 };
       records.push(record);
       state.set(el, { m, g, opacity, record });
       const paddingLeft = truncate64(px(cs.paddingLeft)), paddingTop = truncate64(px(cs.paddingTop));
@@ -585,23 +584,26 @@ const extract = () => {
       const contentWidth = w - insetLeft - px(cs.borderRightWidth) - truncate64(px(cs.paddingRight));
       const contentHeight = h - insetTop - px(cs.borderBottomWidth) - truncate64(px(cs.paddingBottom));
       if (el.localName === 'iframe') {
-        record.frame = frames.length;
-        frames.push({ m, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight, opacity,
-          visible: cs.visibility === 'visible' });
+        content.push({ tag: TAG.frameEmbed, r: record, x: x + insetLeft, y: y + insetTop, w: contentWidth,
+          h: contentHeight, frame: frameCount++, visible: cs.visibility === 'visible' });
       }
       if (cs.visibility !== 'visible') continue;
-      const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
       if (!isRoot && w > 0 && h > 0) {
-        items.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
-          borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
+        const background = rgba(cs.backgroundColor), radius = px(cs.borderTopLeftRadius);
+        const width = cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth);
+        const color = width > 0 ? rgba(cs.borderTopColor) : 0;
+        if (color >>> 24) content.push({ tag: TAG.border, r: record, x, y, w, h, radius, width, color, background });
+        else if (background >>> 24) content.push({ tag: TAG.fill, r: record, x, y, w, h, radius, color: background });
       }
       if (el.localName === 'img' && el.complete) {
-        items.push({ ...base, kind: 1, x: x + insetLeft, y: y + insetTop, w: contentWidth, h: contentHeight,
-          source: el.currentSrc, radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
+        content.push({ tag: TAG.image, r: record, x: x + insetLeft, y: y + insetTop, w: contentWidth,
+          h: contentHeight, source: el.currentSrc,
+          radius: Math.max(0, px(cs.borderTopLeftRadius) - px(cs.borderTopWidth)) });
       }
       const font = { family: cs.fontFamily, size: px(cs.fontSize), weight: parseInt(cs.fontWeight) || 400,
-        italic: cs.fontStyle !== 'normal', letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing),
+        style: cs.fontStyle !== 'normal' ? 1 : 0 };
+      const spacing = { letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing),
         wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
@@ -618,7 +620,8 @@ const extract = () => {
         const context = mapping?.kind === 'capitalize' ? capitalizeContext(n) : null;
         const nodeMapping = context === null ? mapping : { ...mapping, context };
         for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
-          items.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset });
+          content.push({ tag: TAG.textLine, r: record, ...line, ...spacing, font, color: rgba(cs.color),
+            mode: typeset ? 1 : 0 });
         }
       }
     }
@@ -627,9 +630,8 @@ const extract = () => {
   }
   const transparent = c => c === 'rgba(0, 0, 0, 0)' || c === 'transparent';
   const rootColor = root ? getComputedStyle(root).backgroundColor : 'transparent';
-  const canvasColor = transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor;
-  for (let i = 0; i < records.length; i++) records[i].itemEnd = i + 1 < records.length ? records[i + 1].itemStart : items.length;
-  return { items, frames, canvasColor, records, depth };
+  const canvasColor = rgba(transparent(rootColor) && document.body ? getComputedStyle(document.body).backgroundColor : rootColor);
+  return { content, frameCount, canvasColor, records, depth };
 };
 
 // Partial frames (docs/web-widget-display-list.md, H7b): when nothing changed since the last
@@ -701,8 +703,8 @@ const animatedRecords = () => {
   return targets;
 };
 
-// Updates `last` for animated records and returns the indices of the items and frames that
-// changed, or null if an animated element now has a transform with depth.
+// Updates `last` for animated records and returns the records whose transform or opacity was
+// recomposed, in document order, or null if an animated element now has a transform with depth.
 const partialFrame = targets => {
   const styles = [];
   for (const r of targets) {
@@ -716,25 +718,16 @@ const partialFrame = targets => {
     r.ownOpacity = parseFloat(cs.opacity);
     dirty.add(r);
   }
-  const { items, frames, records } = last;
-  const changedItems = [], changedFrames = [];
-  for (const r of records) {
+  const changed = [];
+  for (const r of last.records) {
     const p = r.parent;
     if (!dirty.has(r) && !(p && dirty.has(p))) continue;
     dirty.add(r);
     r.m = r.local ? multiply(p ? p.m : identity, r.local) : p ? p.m : identity;
     r.opacity = (p ? p.opacity : 1) * r.ownOpacity;
-    for (let i = r.itemStart; i < r.itemEnd; i++) {
-      items[i].m = r.m;
-      items[i].opacity = r.opacity;
-      changedItems.push(i);
-    }
-    if (r.frame >= 0) {
-      frames[r.frame] = { ...frames[r.frame], m: r.m, opacity: r.opacity };
-      changedFrames.push(r.frame);
-    }
+    changed.push(r);
   }
-  return { changedItems, changedFrames };
+  return changed;
 };
 
 // The current list, and what changed since the last one if only maps and opacity did. `whole`
@@ -755,70 +748,208 @@ const captureList = whole => {
   return { list: last, delta: null };
 };
 
-const MAGIC = 0x3157574c, DELTA_MAGIC = 0x3144574c, VERSION = 4, NO_STRING = 0xffffffff;
 // The bytes travel as a string of UTF-16 code units, the cheapest binary-safe value that
-// callAsyncJavaScript returns. An odd length is padded with one zero byte.
+// callAsyncJavaScript returns. A message is a whole number of 4-byte words, two code units each.
 const packBytes = (buffer, length) => {
-  const units = new Uint16Array(buffer, 0, (length + 1) >> 1);
+  const units = new Uint16Array(buffer, 0, length >> 1);
   let payload = '';
   for (let i = 0; i < units.length; i += 8192) payload += String.fromCharCode.apply(null, units.subarray(i, i + 8192));
   return payload;
 };
-const encode = list => {
-  const strings = [], index = new Map();
-  const string = s => {
-    if (s == null) return NO_STRING;
-    let i = index.get(s);
-    if (i === undefined) { i = strings.length; strings.push(s); index.set(s, i); }
-    return i;
-  };
-  let glyphCount = 0, capacity = 24 + list.frames.length * 45;
-  for (const it of list.items) {
-    capacity += 80;
-    if (it.glyphs) { glyphCount += it.glyphs.length; capacity += it.glyphs.length * 5; }
+
+// Computed colors as the wire's 32-bit RGBA, red in the lowest byte, straight 8-bit sRGB. WebKit
+// computes rgb(), rgba() and color(srgb | display-p3 …); other syntax is sent transparent.
+const number = (t, percent) => (t === 'none' ? 0 : t.endsWith('%') ? (parseFloat(t) / 100) * percent : parseFloat(t));
+const colorByte = v => (Number.isFinite(v) ? Math.round(Math.min(Math.max(v, 0), 1) * 255) : 0);
+// Gamma-encoded Display P3 to gamma-encoded sRGB, out-of-gamut values clipped.
+const p3ToSRGB = ([r, g, b]) => {
+  const linear = v => Math.sign(v) * (Math.abs(v) <= 0.04045 ? Math.abs(v) / 12.92 : ((Math.abs(v) + 0.055) / 1.055) ** 2.4);
+  const encoded = v => Math.sign(v) * (Math.abs(v) <= 0.0031308 ? Math.abs(v) * 12.92 : 1.055 * Math.abs(v) ** (1 / 2.4) - 0.055);
+  const [lr, lg, lb] = [r, g, b].map(linear);
+  return [1.2249401 * lr - 0.2249404 * lg, -0.0420569 * lr + 1.0420571 * lg, -0.0196376 * lr - 0.0786361 * lg + 1.0982735 * lb]
+    .map(encoded);
+};
+const parseColor = css => {
+  const m = /^(rgba?|color)\(([^()]*)\)$/.exec(css.trim().toLowerCase());
+  if (!m) return 0;
+  let tokens, alpha;
+  if (m[2].includes(',')) {
+    tokens = m[2].split(',').map(t => t.trim());
+    alpha = tokens[3];
+    tokens = tokens.slice(0, 3);
+  } else {
+    const [channels, a] = m[2].split('/');
+    tokens = channels.trim().split(/\s+/);
+    alpha = a?.trim();
   }
-  const buffer = new ArrayBuffer(capacity + (capacity & 1)), view = new DataView(buffer);
-  let o = 0;
-  const f32 = v => { view.setFloat32(o, finite(v), true); o += 4; };
-  const u32 = v => { view.setUint32(o, v, true); o += 4; };
-  const u16 = v => { view.setUint16(o, v, true); o += 2; };
-  const u8 = v => { view.setUint8(o, v); o += 1; };
-  const box = e => { for (let k = 0; k < 6; k++) f32(e.m[k]); f32(e.x); f32(e.y); f32(e.w); f32(e.h); f32(e.opacity); };
-  u32(MAGIC); u32(VERSION); u32(list.items.length); u32(glyphCount); u32(list.frames.length);
-  u32(string(list.canvasColor));
-  for (const e of list.frames) { box(e); u8(e.visible ? 1 : 0); }
-  for (const it of list.items) {
-    u8(it.kind);
-    box(it);
-    if (it.kind === 0) { u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border)); }
-    else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
-    else {
-      u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
-      u32(string(it.fill));
-      let text = '';
-      for (const g of it.glyphs) text += g.c;
-      u32(string(text)); u32(it.glyphs.length);
-      for (const g of it.glyphs) { f32(g.x); u8(g.c.length); }
-    }
+  let rgb;
+  if (m[1] === 'color') {
+    const space = tokens.shift();
+    rgb = tokens.map(t => number(t, 1));
+    if (space === 'display-p3') rgb = p3ToSRGB(rgb);
+    else if (space !== 'srgb') return 0;
+  } else rgb = tokens.map(t => number(t, 255) / 255);
+  if (rgb.length !== 3) return 0;
+  const [r, g, b, a] = [...rgb, alpha === undefined ? 1 : number(alpha, 1)].map(colorByte);
+  return (r | (g << 8) | (b << 16) | (a << 24)) >>> 0;
+};
+const colors = new Map();
+const rgba = css => {
+  let color = colors.get(css);
+  if (color === undefined) {
+    if (colors.size >= 4096) colors.clear();
+    colors.set(css, (color = parseColor(css)));
   }
-  return [packBytes(buffer, o), o, strings];
+  return color;
 };
 
-// A delta against the last list (LDTXWebWidgetWire.h): new maps and opacity of changed items
-// and frames.
-const encodeDelta = (list, { changedItems, changedFrames }) => {
-  const length = 24 + (changedItems.length + changedFrames.length) * 32;
-  const buffer = new ArrayBuffer(length), view = new DataView(buffer);
+// Version 16 (docs/web-widget-wire-format.md): typed tables of fixed-size records and an Order of
+// runs. Every element with content has a placement, its transform and its opacity, unless it
+// has neither and neither it nor an ancestor is animated, and every transformed element its own
+// transform record, so that a partial frame patches those records by index.
+const MAGIC = 0x3257574c, VERSION = 16, PATCH = 0x8000, AFFINE_REF = 1 << 28;
+const TAG = {
+  translate: 0x01, affine: 0x02, radii: 0x05, placement: 0x06, font: 0x07, glyphs: 0x0a,
+  fill: 0x10, border: 0x12, image: 0x16, textLine: 0x17, frameEmbed: 0x20, order: 0x30,
+};
+const place = (w, it) => { w.u32(it.r.placement); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h); };
+// Each tag's record size and writer.
+const RECORDS = {
+  [TAG.translate]: [8, (w, m) => { w.f32(m[4]); w.f32(m[5]); }],
+  [TAG.affine]: [24, (w, m) => { for (let k = 0; k < 6; k++) w.f32(m[k]); }],
+  [TAG.radii]: [32, (w, radius) => { for (let k = 0; k < 8; k++) w.f32(radius); }],
+  [TAG.placement]: [12, (w, r) => { w.u32(r.transform); w.u32(0); w.f32(r.opacity); }],
+  [TAG.font]: [12, (w, f) => { w.u32(f.family); w.f32(f.size); w.u16(Math.min(0xffff, Math.max(0, f.weight))); w.u8(f.style); w.u8(0); }],
+  [TAG.glyphs]: [8, (w, g) => { w.f32(g.x); w.u8(g.c.length); w.u8(0); w.u16(0); }],
+  [TAG.fill]: [28, (w, it) => { place(w, it); w.u32(it.color); w.u32(it.radii); }],
+  [TAG.border]: [40, (w, it) => {
+    place(w, it); w.u32(it.radii); w.f32(it.width); w.u32(it.color); w.u32(it.background); w.u32(0);
+  }],
+  [TAG.image]: [44, (w, it) => {
+    place(w, it); w.u32(it.sourceIndex); w.u32(it.radii); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h);
+  }],
+  [TAG.textLine]: [56, (w, it) => {
+    place(w, it); w.u32(it.fontIndex); w.u32(it.color); w.u32(it.text); w.u32(it.glyphFirst); w.u32(it.glyphs.length);
+    w.f32(it.letterSpacing); w.f32(it.wordSpacing); w.f32(0); w.u32(it.mode);
+  }],
+  [TAG.frameEmbed]: [28, (w, it) => { place(w, it); w.u32(it.frame); w.u32(it.visible ? 1 : 0); }],
+  [TAG.order]: [12, (w, run) => { w.u8(0); w.u8(run.tag); w.u16(0); w.u32(run.first); w.u32(run.count); }],
+};
+
+// Writes a message: `sections` maps a tag to [index, record] pairs and to the table's length
+// after the message; a delta's sections are patches, every record preceded by its index.
+const writeMessage = (list, sections, delta, generation, base) => {
+  let size = 28;
+  for (const [tag, { rows }] of sections) size += 12 + rows.length * (RECORDS[tag][0] + (delta ? 4 : 0));
+  const buffer = new ArrayBuffer(size), view = new DataView(buffer);
   let o = 0;
-  const f32 = v => { view.setFloat32(o, finite(v), true); o += 4; };
-  const u32 = v => { view.setUint32(o, v, true); o += 4; };
-  u32(DELTA_MAGIC); u32(VERSION); u32(list.items.length); u32(list.frames.length);
-  u32(changedItems.length); u32(changedFrames.length);
-  const entry = (i, e) => { u32(i); for (let k = 0; k < 6; k++) f32(e.m[k]); f32(e.opacity); };
-  for (const i of changedItems) entry(i, list.items[i]);
-  for (const i of changedFrames) entry(i, list.frames[i]);
-  return [packBytes(buffer, o), o, []];
+  const w = {
+    f32: v => { view.setFloat32(o, finite(v), true); o += 4; },
+    u32: v => { view.setUint32(o, v, true); o += 4; },
+    u16: v => { view.setUint16(o, v, true); o += 2; },
+    u8: v => { view.setUint8(o, v); o += 1; },
+  };
+  w.u32(MAGIC); w.u16(VERSION); w.u16(delta ? 1 : 0); w.u32(list.canvasColor); w.u32(list.frameCount);
+  w.u32(generation); w.u32(base); w.u32(sections.size);
+  for (const [tag, { rows, length }] of sections) {
+    const [recordSize, write] = RECORDS[tag];
+    const patch = delta && tag !== TAG.order;
+    w.u16(patch ? tag | PATCH : tag); w.u16(recordSize + (patch ? 4 : 0)); w.u32(rows.length); w.u32(length);
+    for (const [index, row] of rows) {
+      if (patch) w.u32(index);
+      write(w, row);
+    }
+  }
+  return packBytes(buffer, o);
+};
+
+const isTranslation = m => m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
+
+// The whole list. Returns [payload, strings].
+const encode = (list, generation) => {
+  const strings = [], stringIndex = new Map();
+  const string = s => {
+    let i = stringIndex.get(s);
+    if (i === undefined) { i = strings.length; strings.push(s); stringIndex.set(s, i); }
+    return i;
+  };
+  const sections = new Map();
+  const add = (tag, row) => {
+    let section = sections.get(tag);
+    if (!section) sections.set(tag, (section = { rows: [], length: 1 }));
+    section.rows.push([section.length, row]);
+    return section.length++;
+  };
+  const byValue = new Map();
+  const shared = (tag, key, row) => {
+    let i = byValue.get(key);
+    if (i === undefined) byValue.set(key, (i = add(tag, row)));
+    return i;
+  };
+  const animated = new Set(lastAnimations.values());
+  for (const r of list.records) {
+    r.animated = animated.has(r.el) || !!r.parent?.animated;
+    r.ownsTransform = !!r.local;
+    r.transform = !r.local ? (r.parent ? r.parent.transform : 0)
+      : isTranslation(r.m) ? add(TAG.translate, r.m) : (AFFINE_REF | add(TAG.affine, r.m)) >>> 0;
+    r.placement = -1;
+  }
+  let run = null;
+  for (const it of list.content) {
+    const r = it.r;
+    if (r.placement < 0) r.placement = r.transform === 0 && r.opacity === 1 && !r.animated ? 0 : add(TAG.placement, r);
+    it.radii = it.radius > 0 ? shared(TAG.radii, `r${it.radius}`, it.radius) : 0;
+    if (it.tag === TAG.image) it.sourceIndex = string(it.source);
+    if (it.tag === TAG.textLine) {
+      const f = { ...it.font, family: string(it.font.family) };
+      it.fontIndex = shared(TAG.font, `f${f.family}|${f.size}|${f.weight}|${f.style}`, f);
+      it.text = string(it.glyphs.map(g => g.c).join(''));
+      it.glyphFirst = sections.get(TAG.glyphs)?.length ?? 1;
+      for (const g of it.glyphs) add(TAG.glyphs, g);
+    }
+    const index = add(it.tag, it);
+    if (run && run.tag === it.tag && run.first + run.count === index) run.count++;
+    else add(TAG.order, (run = { tag: it.tag, first: index, count: 1 }));
+  }
+  list.lengths = {};
+  for (const tag of [TAG.translate, TAG.affine, TAG.placement]) list.lengths[tag] = sections.get(tag)?.length ?? 1;
+  return [writeMessage(list, sections, false, generation, 0), strings];
+};
+
+// A delta that patches the transforms and placements of `changed` records, or null when one of
+// them now needs a placement it was not given.
+const encodeDelta = (list, changed, generation, base) => {
+  const lengths = { ...list.lengths }, sections = new Map();
+  const patch = (tag, index, row) => {
+    let section = sections.get(tag);
+    if (!section) sections.set(tag, (section = { rows: [] }));
+    section.rows.push([index, row]);
+  };
+  for (const r of changed) {
+    if (!r.local) {
+      r.transform = r.parent ? r.parent.transform : 0;
+      r.ownsTransform = false;
+    } else {
+      const tag = isTranslation(r.m) ? TAG.translate : TAG.affine;
+      const ref = tag === TAG.affine ? AFFINE_REF : 0;
+      if (r.ownsTransform && r.transform !== 0 && (r.transform & AFFINE_REF) === ref) {
+        patch(tag, r.transform & ~AFFINE_REF, r.m);
+      } else {
+        const index = lengths[tag]++;
+        patch(tag, index, r.m);
+        r.transform = (ref | index) >>> 0;
+        r.ownsTransform = true;
+      }
+    }
+    if (r.placement > 0) patch(TAG.placement, r.placement, r);
+    else if (r.placement === 0 && (r.transform !== 0 || r.opacity !== 1)) return null;
+  }
+  for (const [tag, section] of sections) {
+    section.rows.sort((a, b) => a[0] - b[0]);
+    section.length = lengths[tag];
+  }
+  list.lengths = lengths;
+  return [writeMessage(list, sections, true, generation, base), []];
 };
 
 // Each capture is named by a generation unique to this world. The host passes the generation of
@@ -854,16 +985,20 @@ Object.defineProperty(window, '__ldtxAdvance', {
   value: async t => [await tickPage(t), frameHandles()],
 });
 
-// Returns [payload, byteLength, strings, frameHandles, generation, base]. The payload is a whole
-// list when `base` is empty and a delta against generation `base` otherwise. frameHandles is
-// empty without iframes. `whole` makes a full capture, for tests.
+// Returns [payload, strings, frameHandles, generation, base]. The payload is a whole list when
+// `base` is empty and a delta against generation `base` otherwise; its strings are appended to
+// those the host holds. frameHandles is empty without iframes. `whole` makes a full capture, for
+// tests.
 const capture = (held, whole) => {
   const { list, delta } = captureList(whole);
-  const base = delta && held === sentGeneration ? sentGeneration : '';
-  const result = base ? encodeDelta(list, delta) : encode(list);
-  sentGeneration = `${session}:${++generation}`;
-  result.push(list.frames.length ? frameHandles() : [], sentGeneration, base);
-  return result;
+  const next = generation + 1;
+  let result = delta && held === sentGeneration ? encodeDelta(list, delta, next, generation) : null;
+  const base = result ? sentGeneration : '';
+  result ??= encode(list, next);
+  generation = next;
+  sentGeneration = `${session}:${generation}`;
+  const [payload, strings] = result;
+  return [payload, strings, list.frameCount ? frameHandles() : [], sentGeneration, base];
 };
 Object.defineProperty(window, '__ldtxCapture', { configurable: false, writable: false, value: capture });
 

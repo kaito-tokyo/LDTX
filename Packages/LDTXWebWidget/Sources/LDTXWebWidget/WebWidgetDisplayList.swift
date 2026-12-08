@@ -8,12 +8,12 @@ public import LDTXWebWidgetWire
 /// One output frame of a web widget: flat item and glyph arrays in canvas pixels, ready to copy
 /// into GPU buffers, and the string table their indices refer to.
 public struct WebWidgetDisplayList: Sendable {
-  /// Items in paint order, child frames' items after their parent's.
+  /// Items in paint order, each child frame's items where its iframe is.
   public internal(set) var items: [LDTXWebWidgetItem] = []
   public internal(set) var glyphs: [LDTXWebWidgetGlyph] = []
   public internal(set) var strings: [String] = []
-  /// The top frame's canvas background as a CSS color, if any.
-  public internal(set) var canvasColor: String?
+  /// The top frame's canvas background, RGBA as the wire sends colors.
+  public internal(set) var canvasColor: UInt32 = 0
   /// The size of `strings` in bytes, counted as two bytes per UTF-16 code unit.
   public internal(set) var stringTableByteCount = 0
 
@@ -23,7 +23,7 @@ public struct WebWidgetDisplayList: Sendable {
   /// valid for `strings`, and glyph ranges for `glyphs`.
   public init(
     items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], strings: [String] = [],
-    canvasColor: String? = nil
+    canvasColor: UInt32 = 0
   ) {
     self.items = items
     self.glyphs = glyphs
@@ -37,18 +37,33 @@ public struct WebWidgetDisplayList: Sendable {
     index == LDTX_WEB_WIDGET_NO_STRING ? nil : strings[Int(index)]
   }
 
-  /// Appends a child frame's list in the space of its iframe in this list's frame.
-  mutating func embed(_ child: WebWidgetDisplayList, at embedding: LDTXWebWidgetFrameEmbedding) {
-    var childItems = child.items
-    var embedding = embedding
-    childItems.withUnsafeMutableBufferPointer { buffer in
-      ldtx_web_widget_items_embed(
-        buffer.baseAddress, buffer.count, &embedding, UInt32(strings.count), UInt32(glyphs.count))
+  /// This list with each item of kind frame replaced by the list of its frame in `children`, in
+  /// the space of its iframe, or removed where `children` has none.
+  func composed(_ children: [Int: WebWidgetDisplayList]) -> WebWidgetDisplayList {
+    guard items.contains(where: { $0.kind == UInt8(LDTXWebWidgetItemKindFrame.rawValue) }) else {
+      return self
     }
-    items += childItems
-    glyphs += child.glyphs
-    strings += child.strings
-    stringTableByteCount += child.stringTableByteCount
+    var result = self
+    result.items = []
+    for item in items {
+      guard item.kind == UInt8(LDTXWebWidgetItemKindFrame.rawValue) else {
+        result.items.append(item)
+        continue
+      }
+      guard let child = children[Int(item.source)] else { continue }
+      var childItems = child.items
+      var frame = item
+      childItems.withUnsafeMutableBufferPointer { buffer in
+        ldtx_web_widget_items_embed(
+          buffer.baseAddress, buffer.count, &frame, UInt32(result.strings.count),
+          UInt32(result.glyphs.count))
+      }
+      result.items += childItems
+      result.glyphs += child.glyphs
+      result.strings += child.strings
+      result.stringTableByteCount += child.stringTableByteCount
+    }
+    return result
   }
 
   /// Throws `captureTooLarge` if this list exceeds `limits`.
@@ -95,118 +110,172 @@ public struct WebWidgetCaptureLimits: Sendable, Equatable {
 
 enum WebWidgetWireError: Error, Equatable {
   case malformedPayload
-  case glyphsExceedLine(item: Int)
+  case glyphsExceedLine(index: Int)
 }
 
-/// A decoded frame capture: the frame's own display list and where each of its iframes sits.
-struct WebWidgetFrameCapture {
-  var list: WebWidgetDisplayList
-  var frames: [LDTXWebWidgetFrameEmbedding]
+/// The tables of one frame's list as LDTX holds them (LDTXWebWidgetTables.h), which each message
+/// replaces or patches.
+final class WebWidgetTables {
+  private(set) var raw = LDTXWebWidgetTables()
 
-  /// Decodes a capture.js payload: `byteLength` bytes packed into UTF-16 code units.
-  /// The string table is checked against `limits` before the payload is copied.
-  init(
-    payload: String, byteLength: Int, strings: [String],
-    limits: WebWidgetCaptureLimits = .init()
-  ) throws {
-    let stringBytes = WebWidgetCaptureLimits.byteCount(of: strings)
-    guard stringBytes <= limits.maximumStringTableByteCount else {
-      throw WebWidgetError.captureTooLarge
-    }
-    try self.init(
-      bytes: Self.bytes(payload: payload, byteLength: byteLength), strings: strings,
-      limits: limits, stringBytes: stringBytes)
+  init() {
+    for t in 0..<Int(LDTXWebWidgetTableCount.rawValue) { reserve(table: t, length: 1) }
   }
 
-  /// The `byteLength` bytes packed into a capture.js payload's UTF-16 code units.
-  static func bytes(payload: String, byteLength: Int) throws -> ArraySlice<UInt8> {
-    let units = payload.utf16.count
-    guard byteLength >= 0, byteLength <= units * 2, byteLength + 1 >= units * 2 else {
-      throw WebWidgetWireError.malformedPayload
+  deinit {
+    withUnsafeMutableBytes(of: &raw.tables) { tables in
+      for storage in tables.bindMemory(to: LDTXWebWidgetTableStorage.self) {
+        free(storage.records)
+      }
     }
+  }
+
+  /// The records of `table` as `T`, record 0 its default.
+  func records<T>(_ table: LDTXWebWidgetTable, as type: T.Type) -> UnsafeBufferPointer<T> {
+    let storage = self.storage(Int(table.rawValue))
+    return UnsafeBufferPointer(
+      start: storage.records?.assumingMemoryBound(to: T.self), count: Int(storage.length))
+  }
+
+  private func storage(_ table: Int) -> LDTXWebWidgetTableStorage {
+    withUnsafeBytes(of: raw.tables) {
+      $0.load(
+        fromByteOffset: table * MemoryLayout<LDTXWebWidgetTableStorage>.stride,
+        as: LDTXWebWidgetTableStorage.self)
+    }
+  }
+
+  private func reserve(table: Int, length: UInt32) {
+    var storage = storage(table)
+    guard storage.records == nil || storage.capacity < length else { return }
+    let capacity = max(length, storage.capacity * 2, 1)
+    let size = Int(ldtx_web_widget_tables_record_size(Self.tag(of: table)))
+    guard let records = realloc(storage.records, Int(capacity) * size) else { fatalError() }
+    storage.records = records
+    storage.capacity = capacity
+    withUnsafeMutableBytes(of: &raw.tables) {
+      $0.storeBytes(
+        of: storage, toByteOffset: table * MemoryLayout<LDTXWebWidgetTableStorage>.stride,
+        as: LDTXWebWidgetTableStorage.self)
+    }
+  }
+
+  /// The tag of dense table number `table`.
+  private static let tags: [UInt32] = (0..<0x31).reduce(
+    into: Array(repeating: 0, count: Int(LDTXWebWidgetTableCount.rawValue))
+  ) { tags, tag in
+    let table = Int(ldtx_web_widget_tables_table(UInt32(tag)).rawValue)
+    if table < tags.count { tags[table] = UInt32(tag) }
+  }
+
+  private static func tag(of table: Int) -> UInt32 { tags[table] }
+
+  /// Validates and applies a message whose strings bring the string table to `stringCount`.
+  /// On malformed input the tables are unchanged.
+  func apply(_ bytes: [UInt8], stringCount: Int, limits: WebWidgetCaptureLimits) throws {
+    let tablesLimits = LDTXWebWidgetTablesLimits(
+      maximumItemCount: UInt32(clamping: limits.maximumItemCount),
+      maximumGlyphCount: UInt32(clamping: limits.maximumGlyphCount))
+    var measure = LDTXWebWidgetTablesMeasure()
+    func measures(_ limits: LDTXWebWidgetTablesLimits) -> Bool {
+      bytes.withUnsafeBufferPointer {
+        ldtx_web_widget_tables_measure($0.baseAddress, $0.count, &raw, limits, &measure)
+      } == 0
+    }
+    guard measures(tablesLimits) else {
+      // A message that is only too large is told apart, before anything is allocated for it.
+      let unlimited = LDTXWebWidgetTablesLimits(maximumItemCount: .max, maximumGlyphCount: .max)
+      throw measures(unlimited)
+        ? WebWidgetError.captureTooLarge : WebWidgetWireError.malformedPayload
+    }
+    withUnsafeBytes(of: measure.lengths) { lengths in
+      for (table, length) in lengths.bindMemory(to: UInt32.self).enumerated() {
+        reserve(table: table, length: length)
+      }
+    }
+    guard
+      bytes.withUnsafeBufferPointer({
+        ldtx_web_widget_tables_apply(
+          $0.baseAddress, $0.count, UInt32(clamping: stringCount), tablesLimits, &raw)
+      }) == 0
+    else { throw WebWidgetWireError.malformedPayload }
+  }
+}
+
+/// One frame's capture: its tables and strings as the last message left them, and its own list,
+/// in which each iframe is an item of kind frame.
+struct WebWidgetFrameCapture {
+  let tables = WebWidgetTables()
+  private(set) var list = WebWidgetDisplayList()
+
+  /// The bytes of a capture.js payload, two per UTF-16 code unit.
+  static func bytes(payload: String) -> [UInt8] {
+    let units = payload.utf16.count
     var bytes = [UInt8](repeating: 0, count: units * 2)
     bytes.withUnsafeMutableBytes { raw in
+      guard units > 0 else { return }
       (payload as NSString).getCharacters(
         raw.baseAddress!.assumingMemoryBound(to: unichar.self),
         range: NSRange(location: 0, length: units))
     }
-    return bytes[0..<byteLength]
+    return bytes
   }
 
-  /// Whether `bytes` is a delta rather than a whole list.
-  static func isDelta(_ bytes: ArraySlice<UInt8>) -> Bool {
-    bytes.withUnsafeBufferPointer { ldtx_web_widget_wire_is_delta($0.baseAddress, $0.count) != 0 }
-  }
-
-  /// Applies a delta made against this capture: new maps and opacity for some items and
-  /// frames. On malformed input nothing changes.
-  mutating func apply(delta bytes: ArraySlice<UInt8>) throws {
-    let status = bytes.withUnsafeBufferPointer { b in
-      list.items.withUnsafeMutableBufferPointer { i in
-        frames.withUnsafeMutableBufferPointer { f in
-          ldtx_web_widget_wire_apply_delta(
-            b.baseAddress, b.count, i.baseAddress, i.count, f.baseAddress, f.count)
-        }
-      }
-    }
-    guard status == 0 else { throw WebWidgetWireError.malformedPayload }
-  }
-
-  /// Decodes a wire payload. Header counts and the string table are checked against `limits`
-  /// before any array is allocated for them.
-  init(
-    bytes: ArraySlice<UInt8>, strings: [String], limits: WebWidgetCaptureLimits = .init(),
-    stringBytes: Int? = nil
+  /// Applies a capture.js payload: a whole list, whose strings replace those held, or a delta,
+  /// whose strings are appended. The string table is checked against `limits` before the payload
+  /// is read. A capture that throws is to be discarded.
+  mutating func apply(
+    payload: String, strings: [String], limits: WebWidgetCaptureLimits = .init()
   ) throws {
-    let stringBytes = stringBytes ?? WebWidgetCaptureLimits.byteCount(of: strings)
-    var header = LDTXWebWidgetWireHeader()
-    let status = bytes.withUnsafeBufferPointer { b in
-      ldtx_web_widget_wire_read_header(b.baseAddress, b.count, &header)
+    var strings = strings
+    var stringBytes = WebWidgetCaptureLimits.byteCount(of: strings)
+    let bytes = Self.bytes(payload: payload)
+    if bytes.count >= 8, bytes[6] & UInt8(LDTX_WEB_WIDGET_TABLES_FLAG_DELTA) != 0 {
+      strings = list.strings + strings
+      stringBytes += list.stringTableByteCount
     }
-    guard status == 0, strings.count < Int(LDTX_WEB_WIDGET_NO_STRING) else {
-      throw WebWidgetWireError.malformedPayload
+    guard stringBytes <= limits.maximumStringTableByteCount else {
+      throw WebWidgetError.captureTooLarge
     }
-    guard
-      limits.admits(
-        itemCount: Int(header.itemCount), glyphCount: Int(header.glyphCount),
-        stringTableByteCount: stringBytes)
-    else { throw WebWidgetError.captureTooLarge }
-    var items = [LDTXWebWidgetItem](repeating: .init(), count: Int(header.itemCount))
-    var glyphs = [LDTXWebWidgetGlyph](repeating: .init(), count: Int(header.glyphCount))
-    var frames = [LDTXWebWidgetFrameEmbedding](repeating: .init(), count: Int(header.frameCount))
-    let decoded = bytes.withUnsafeBufferPointer { b in
-      items.withUnsafeMutableBufferPointer { i in
-        glyphs.withUnsafeMutableBufferPointer { g in
-          frames.withUnsafeMutableBufferPointer { f in
-            ldtx_web_widget_wire_decode(
-              b.baseAddress, b.count, UInt32(strings.count), i.baseAddress, i.count, g.baseAddress,
-              g.count, f.baseAddress, f.count)
-          }
-        }
-      }
-    }
-    guard decoded == 0 else { throw WebWidgetWireError.malformedPayload }
+    try tables.apply(bytes, stringCount: strings.count, limits: limits)
+    try resolve(strings: strings, stringBytes: stringBytes)
+  }
+
+  /// Resolves the tables into this frame's own list.
+  private mutating func resolve(strings: [String], stringBytes: Int) throws {
     // Renderers slice each line's text by glyph lengths, so the lengths must fit the line.
-    for (index, item) in items.enumerated()
-    where item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) {
-      let units =
-        item.source == LDTX_WEB_WIDGET_NO_STRING
-        ? 0 : strings[Int(item.source)].utf16.count
+    let glyphs = tables.records(LDTXWebWidgetTableGlyphs, as: LDTXWebWidgetGlyph.self)
+    let lines = tables.records(LDTXWebWidgetTableTextLine, as: LDTXWebWidgetTextLine.self)
+    for (index, line) in lines.enumerated().dropFirst() {
+      let units = strings[Int(line.text)].utf16.count
       var total = 0
-      for glyph in glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)] {
+      for glyph in glyphs[Int(line.glyphFirst)..<Int(line.glyphFirst + line.glyphCount)] {
         total += Int(glyph.length)
       }
-      guard total <= units else { throw WebWidgetWireError.glyphsExceedLine(item: index) }
+      guard total <= units else { throw WebWidgetWireError.glyphsExceedLine(index: index) }
     }
-    var list = WebWidgetDisplayList()
+    var raw = tables.raw
+    let count = ldtx_web_widget_tables_flatten(&raw, nil, 0)
+    var items = [LDTXWebWidgetItem](repeating: .init(), count: count)
+    items.withUnsafeMutableBufferPointer {
+      _ = ldtx_web_widget_tables_flatten(&raw, $0.baseAddress, $0.count)
+    }
+    list = WebWidgetDisplayList()
     list.items = items
-    list.glyphs = glyphs
+    list.glyphs = Array(glyphs)
     list.strings = strings
     list.stringTableByteCount = stringBytes
-    list.canvasColor =
-      header.canvasColor == LDTX_WEB_WIDGET_NO_STRING
-      ? nil : strings[Int(header.canvasColor)]
-    self.list = list
-    self.frames = frames
+    list.canvasColor = raw.canvasColor
+  }
+
+  /// The number of iframe elements in the frame, hidden ones included.
+  var frameCount: Int { Int(tables.raw.frameCount) }
+
+  /// The frames whose iframe is visible, by index.
+  var visibleFrames: Set<Int> {
+    Set(
+      list.items.lazy.filter {
+        $0.kind == UInt8(LDTXWebWidgetItemKindFrame.rawValue) && $0.visible != 0
+      }.map { Int($0.source) })
   }
 }

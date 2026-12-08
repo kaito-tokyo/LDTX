@@ -7,12 +7,12 @@ import LDTXWebWidgetWire
 import Testing
 
 /// The bytes of a record as it travels: the C structure as it is in memory.
-private func bytes<T>(_ record: T) -> [UInt8] {
+func bytes<T>(_ record: T) -> [UInt8] {
   withUnsafeBytes(of: record) { Array($0) }
 }
 
 /// One section of a message.
-private struct Section {
+struct Section {
   var tag: LDTXWebWidgetTag
   var records: [[UInt8]]
   /// For a patch section, the index of each record.
@@ -23,7 +23,7 @@ private struct Section {
 }
 
 /// Builds a message as the capture would.
-private struct Message {
+struct Message {
   var flags: UInt16 = 0
   var canvasColor: UInt32 = 0xFFFF_FFFF
   var frameCount: UInt32 = 0

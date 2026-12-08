@@ -182,15 +182,15 @@ public final class WebWidgetHost {
     frame: WKFrameInfo?, path: [Int], time: Double, captured: inout Set<[Int]>
   ) async throws -> WebWidgetDisplayList {
     let depth = path.count
-    let own = try await captureOwnList(frame: frame, path: path, time: time)
-    var capture = own.0
-    let handles = own.1
+    let (capture, handles) = try await captureOwnList(frame: frame, path: path, time: time)
     captured.insert(path)
-    guard !capture.frames.isEmpty, depth < maximumFrameDepth else { return capture.list }
+    guard capture.frameCount > 0, depth < maximumFrameDepth else { return capture.list }
 
-    for (index, embedding) in capture.frames.enumerated() where index < handles.count {
+    let visible = capture.visibleFrames
+    var children: [Int: WebWidgetDisplayList] = [:]
+    for index in 0..<min(capture.frameCount, handles.count) {
       // Hidden iframes are not captured, but their page time still advances.
-      guard embedding.visible != 0 else {
+      guard visible.contains(index) else {
         try await advanceChild(handles[index], time: time, depth: depth + 1)
         continue
       }
@@ -199,8 +199,8 @@ public final class WebWidgetHost {
       do {
         let list = try await self.capture(
           frame: child, path: path + [index], time: time, captured: &captured)
-        capture.list.embed(list, at: embedding)
-        try capture.list.check(captureLimits)
+        try list.check(captureLimits)
+        children[index] = list
       } catch let error as WebWidgetError {
         throw error
       } catch {
@@ -210,7 +210,9 @@ public final class WebWidgetHost {
         )
       }
     }
-    return capture.list
+    let list = capture.list.composed(children)
+    try list.check(captureLimits)
+    return list
   }
 
   /// Ticks `frame` to `time` and captures its own list in one call, as a delta against the list
@@ -231,29 +233,31 @@ public final class WebWidgetHost {
           ? "return await window.__ldtxTickAndCapture(t, held, whole)"
           : "return window.__ldtxCapture(held, whole)",
         arguments: arguments, in: frame, contentWorld: captureWorld)
-      if attempt == 0, let parts = result as? [Any], parts.count == 7 {
-        logCallbackErrors(parts[6])
+      if attempt == 0, let parts = result as? [Any], parts.count == 6 {
+        logCallbackErrors(parts[5])
       }
-      guard let parts = result as? [Any], parts.count == 6 + (attempt == 0 ? 1 : 0),
-        let payload = parts[0] as? String,
-        let byteLength = (parts[1] as? NSNumber)?.intValue, let strings = parts[2] as? [String],
-        let generation = parts[4] as? String, let base = parts[5] as? String
+      guard let parts = result as? [Any], parts.count == 5 + (attempt == 0 ? 1 : 0),
+        let payload = parts[0] as? String, let strings = parts[1] as? [String],
+        let generation = parts[3] as? String, let base = parts[4] as? String
       else { throw WebWidgetError.malformedCapture }
-      let handles = parts[3] as? [Any] ?? []
-      let bytes = try WebWidgetFrameCapture.bytes(payload: payload, byteLength: byteLength)
+      let handles = parts[2] as? [Any] ?? []
       var capture: WebWidgetFrameCapture
-      if WebWidgetFrameCapture.isDelta(bytes) {
-        guard !base.isEmpty, let state = frameStates[path], state.generation == base else {
+      if !base.isEmpty {
+        guard let state = frameStates[path], state.generation == base else {
           held = nil
           continue
         }
         capture = state.capture
-        try capture.apply(delta: bytes)
         deltaCount += 1
       } else {
-        guard base.isEmpty else { throw WebWidgetError.malformedCapture }
-        capture = try WebWidgetFrameCapture(
-          payload: payload, byteLength: byteLength, strings: strings, limits: captureLimits)
+        capture = WebWidgetFrameCapture()
+      }
+      do {
+        try capture.apply(payload: payload, strings: strings, limits: captureLimits)
+      } catch {
+        // The held tables may no longer match what the frame sent, so the next capture is whole.
+        frameStates[path] = nil
+        throw error
       }
       frameStates[path] = FrameState(generation: generation, capture: capture)
       return (capture, handles)

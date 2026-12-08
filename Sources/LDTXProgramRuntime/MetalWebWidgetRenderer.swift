@@ -6,7 +6,6 @@ import Foundation
 import LDTXWebWidget
 import LDTXWebWidgetWire
 import Metal
-import OSLog
 
 enum MetalWebWidgetRendererError: Error, Equatable {
   case commandQueueCreationFailed
@@ -118,8 +117,6 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private var last: (frame: Frame, output: ClockOverlayTexture)?
   /// The part of the target that the last render drew, or nil if it drew all of it, for tests.
   private(set) var lastDamage: MTLScissorRect?
-  private var colorCache: [String: WebWidgetColor] = [:]
-  private var unsupportedColorLogged = false
 
   init(
     device: MTLDevice, imageLimits: WebWidgetImageCache.Limits = .init(),
@@ -191,27 +188,6 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     descriptor.colorAttachments[2].writeMask = []
   }
 
-  /// The premultiplied color of a CSS color string. Unsupported syntax is transparent and is
-  /// logged once per renderer.
-  func color(_ css: String?) -> WebWidgetColor {
-    guard let css else { return .transparent }
-    if let color = colorCache[css] { return color }
-    let color: WebWidgetColor
-    if let parsed = WebWidgetColor(css: css) {
-      color = parsed
-    } else {
-      color = .transparent
-      if !unsupportedColorLogged {
-        unsupportedColorLogged = true
-        Logger(subsystem: "tokyo.kaito.ldtx", category: "web-widget").info(
-          "Web widget color syntax is unsupported and drawn transparent: \(css, privacy: .private)")
-      }
-    }
-    if colorCache.count > 4_096 { colorCache.removeAll() }
-    colorCache[css] = color
-    return color
-  }
-
   /// Draws `list` for a viewport of `width` × `height` CSS pixels at `scale` target pixels per CSS
   /// pixel. Returns nil when every output texture is still referenced; the caller keeps showing
   /// the previous texture.
@@ -280,7 +256,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       throw MetalWebWidgetRendererError.commandEncodingFailed
     }
 
-    let background = color(list.canvasColor)
+    let background = WebWidgetColor(rgba: list.canvasColor)
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = canvas
     pass.colorAttachments[0].loadAction = .clear
@@ -347,8 +323,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   ) -> Bool {
     var x = a.items[index]
     var y = b.items[index]
-    guard a.string(x.fill) == b.string(y.fill), a.string(x.border) == b.string(y.border),
-      a.string(x.source) == b.string(y.source), a.string(x.fontFamily) == b.string(y.fontFamily),
+    guard a.string(x.source) == b.string(y.source),
+      a.string(x.fontFamily) == b.string(y.fontFamily),
       x.glyphCount == y.glyphCount
     else { return false }
     let glyphsEqual = a.glyphs.withUnsafeBufferPointer { g in
@@ -360,13 +336,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       }
     }
     guard glyphsEqual else { return false }
-    x.fill = 0
-    x.border = 0
     x.source = 0
     x.fontFamily = 0
     x.glyphStart = 0
-    y.fill = 0
-    y.border = 0
     y.source = 0
     y.fontFamily = 0
     y.glyphStart = 0
@@ -457,15 +429,15 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     let items = list.items
     let colors = items.map { item -> ItemColors in
       if item.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) {
-        let fill = color(list.string(item.fill))
+        let fill = WebWidgetColor(rgba: item.fill)
         return ItemColors(
           fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha), border: .zero)
       }
       guard item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) else {
         return ItemColors(fill: .zero, border: .zero)
       }
-      let fill = color(list.string(item.fill))
-      let border = color(list.string(item.border))
+      let fill = WebWidgetColor(rgba: item.fill)
+      let border = WebWidgetColor(rgba: item.border)
       return ItemColors(
         fill: SIMD4(fill.red, fill.green, fill.blue, fill.alpha),
         border: SIMD4(border.red, border.green, border.blue, border.alpha))

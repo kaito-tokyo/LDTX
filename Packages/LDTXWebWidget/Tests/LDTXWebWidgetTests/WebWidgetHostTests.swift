@@ -146,10 +146,13 @@ private func expectClose(
 }
 
 @MainActor
-private func boxes(_ list: WebWidgetDisplayList, fill: String) -> [LDTXWebWidgetItem] {
-  list.items.filter {
-    $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) && list.string($0.fill) == fill
-  }
+private func boxes(_ list: WebWidgetDisplayList, fill: UInt32) -> [LDTXWebWidgetItem] {
+  list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) && $0.fill == fill }
+}
+
+/// An opaque color as the wire sends it.
+private func rgb(_ red: UInt32, _ green: UInt32, _ blue: UInt32) -> UInt32 {
+  red | green << 8 | blue << 16 | 0xFF00_0000
 }
 
 @MainActor
@@ -168,22 +171,22 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await Task.sleep(for: .milliseconds(500))
 
     var list = try await host.renderFrame(at: 0)
-    #expect(list.canvasColor == "rgb(17, 34, 51)")
-    let start = try #require(boxes(list, fill: "rgb(255, 0, 0)").first)
+    #expect(list.canvasColor == rgb(17, 34, 51))
+    let start = try #require(boxes(list, fill: rgb(255, 0, 0)).first)
     #expect(start.m.4 == 0)
     #expect(lines(list).contains("t0"))
 
     // Frames at 60 fps up to 500 ms.
     for frame in 1...30 { list = try await host.renderFrame(at: Double(frame) * 1000 / 60) }
-    let slide = try #require(boxes(list, fill: "rgb(255, 0, 0)").first)
+    let slide = try #require(boxes(list, fill: rgb(255, 0, 0)).first)
     #expect(abs(slide.m.4 - 100) < 0.5)
-    let bar = try #require(boxes(list, fill: "rgb(0, 255, 0)").first)
+    let bar = try #require(boxes(list, fill: rgb(0, 255, 0)).first)
     #expect(abs(bar.w - 60) < 0.5)
     #expect(lines(list).contains("tick2"))
 
     // The card faded in from 100 ms to 300 ms; transitionend started the 200 ms slide, which
     // ended at 500 ms and rewrote the text.
-    let card = try #require(boxes(list, fill: "rgb(0, 0, 255)").first)
+    let card = try #require(boxes(list, fill: rgb(0, 0, 255)).first)
     #expect(card.hasClip == 1)
     #expect([card.clip.0, card.clip.1, card.clip.2, card.clip.3] == [50, 200, 300, 200])
     #expect(abs(card.m.4 - (50 + 80)) < 0.5 && card.m.5 == 200)
@@ -194,7 +197,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await Task.sleep(for: .milliseconds(300))
     let again = try await host.renderFrame(at: 500)
     #expect(lines(again) == lines(list))
-    #expect(boxes(again, fill: "rgb(255, 0, 0)").first?.m.4 == slide.m.4)
+    #expect(boxes(again, fill: rgb(255, 0, 0)).first?.m.4 == slide.m.4)
   }
 
   @Test func advanceMovesPageTimeWithoutCapturing() async throws {
