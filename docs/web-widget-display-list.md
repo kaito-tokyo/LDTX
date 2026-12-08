@@ -10408,6 +10408,28 @@ test checks both families, and the yardstick gains the two rows, which match exa
 
 **Concern for the next iteration.** A ninth survey.
 
+### H225: a ninth survey
+
+**Hypothesis.** CSS the yardstick doesn't cover yet may show what the capture misses. Eight rows
+are added: right-aligned text, a tall line height, a radial gradient at a corner, bold italic
+system text, a blurred shadow with negative spread, 45° repeating stripes, a dashed border whose
+sides differ in color, and superscript and subscript.
+
+**Measurement.** Six rows match exactly. Two differ:
+
+| Row | Max | Pixels | Cause |
+|---|---|---|---|
+| survey-dashed-colors | 255 | 936 | sent as a solid mitered border of its side colors, not dashed |
+| survey-shadow-negative-spread | 1 | 208 | a level of tail in the shadow's two bottom rows that WebKit's lacks |
+
+**Formal check.** None; this iteration only measures.
+
+**Change.** The yardstick gains the eight rows, the two that differ with their baselines.
+
+**Result.** Two gaps found.
+
+**Concern for the next iteration.** The dashed border of two colors.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
