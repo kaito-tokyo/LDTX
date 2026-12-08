@@ -7890,6 +7890,42 @@ and inset-shadow-blur-offset, which moved within its baseline.
 scaled inset shadow template's rounding, and rounded borders whose neighboring sides share a
 color remain.
 
+### H159: double underlines skipping ink
+
+**Hypothesis.** The capture still leaves out double underlines over descenders. WebKit finds the
+ink crossings with `computeUnderlineBoundsForText`, the first line's bounds alone, and
+`computeRectsAndStrokeColorForLinesForText` fills the same segments for the second line two
+thicknesses lower. Both lines can be sent marked, and the renderer can cut the second where it
+cuts the first.
+
+**Measurement.** A row was added: Helvetica at 20 pixels over "gypsy jumpy" with a double
+underline. Before the change the capture left its lines out. With both lines sent and cut by
+the first line's crossings, it was 1, 72 as largest difference and pixels that differ, a level
+at the gaps' edges. Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A double underline without a transform over text that may descend is sent as two
+  marked boxes.
+- **Wire.** Unchanged.
+- **Renderer.** A marked box followed directly by a marked box of the same size and map, lower
+  down, is taken as a double underline: the crossings and dilation come from the first, and both
+  are cut into the same parts.
+- **Not covered.** Dotted and dashed underlines over descenders, whose dashes WebKit lays on a
+  grid per segment, still left out.
+
+**Change.**
+
+- The capture marks both lines of such double underlines, and the renderer cuts them together.
+- The capture test checks that both lines are marked, the renderer test that the second is cut
+  as the first, and a comparison row is added at its baseline.
+
+**Result.** Confirmed within a level.
+
+**Concern for the next iteration.** Dotted and dashed underlines over descenders, the scaled
+inset shadow template's rounding, and rounded borders whose neighboring sides share a color
+remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
