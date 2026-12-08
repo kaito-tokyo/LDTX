@@ -143,6 +143,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A rounded border with only a left side, its fringe where the inner and outer corners
     // meet stronger than WebKit's (H217).
     "survey-border-left-round": (35, 68),
+    // An eighth survey's features the capture doesn't send yet, or sends apart from WebKit (H218).
+    "survey-dashed-bottom": (240, 256), "survey-filter-opacity": (153, 7200),
+    "survey-font-monospace": (255, 2383), "survey-outline-dashed-round": (255, 680),
+    "survey-ring-two-sides": (58, 121),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).
@@ -1666,6 +1670,47 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-rgba-border-round",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:56px;height:26px;background:rgb(255,240,200);border:3px solid rgba(0,0,200,0.5);border-radius:10px'></div>"
+      ),
+      // An eighth survey of CSS the yardstick didn't cover (H218).
+      (
+        "survey-dashed-bottom",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:26px;background:rgb(240,240,240);border-bottom:2px dashed rgb(0,0,160)'></div>"
+      ),
+      (
+        "survey-rotate-text",
+        "font:400 16px system-ui;color:rgb(0,0,0);width:120px;height:40px;padding-top:8px",
+        "<div style='transform:rotate(-8deg);width:100px'>Tilted text</div>"
+      ),
+      (
+        "survey-overline",
+        "font:400 16px system-ui;color:rgb(0,0,0)",
+        "<span style='text-decoration:overline'>Overlined words</span>"
+      ),
+      (
+        "survey-ring-two-sides",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:26px;background:rgb(240,240,240);border-top:6px solid rgb(0,120,0);border-left:2px solid rgb(0,120,0);border-radius:10px'></div>"
+      ),
+      (
+        "survey-inset-shadow-spread-round",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(255,255,255);border-radius:12px;box-shadow:inset 0 0 4px 3px rgba(0,0,160,0.6)'></div>"
+      ),
+      (
+        "survey-font-monospace",
+        "font:400 14px ui-monospace;color:rgb(0,0,0)",
+        "mono 0123 {x}"
+      ),
+      (
+        "survey-filter-opacity",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(200,0,0);filter:opacity(0.4)'></div>"
+      ),
+      (
+        "survey-outline-dashed-round",
+        "width:80px;height:40px;margin-top:8px;padding:6px",
+        "<div style='width:50px;height:20px;background:rgb(240,240,240);outline:2px dashed rgb(0,0,160);outline-offset:2px;border-radius:6px'></div>"
       ),
       // Radial, conic and hard-stop gradients on fractional boxes (H198).
       (
