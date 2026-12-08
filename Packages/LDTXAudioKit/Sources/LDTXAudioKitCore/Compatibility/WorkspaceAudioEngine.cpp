@@ -38,6 +38,9 @@ struct Bus {
   LDTXAudioMixEngine master{1};
   float peak = 0;
   uint64_t start = 0, deadline = 0, rendered = 0;
+  // A removed bus keeps rendering while a mixed subscription still reads it,
+  // so a subscriber whose switch arrives after the removal loses no block.
+  bool removed = false;
   Bus() = default;
 };
 struct Subscription {
@@ -565,6 +568,12 @@ struct LDTXWorkspaceAudioEngine {
       reportPhase("Monitor", memFullErr);
     }
   }
+  bool isSubscribed(LDTXAudioID bus) const {
+    for (auto &[key, s] : subscriptions)
+      if (s->active && !s->raw && s->source == bus)
+        return true;
+    return false;
+  }
   void publish(LDTXAudioID id, bool raw, CMSampleBufferRef sample) {
     if (!sample) {
       reportPhase("SampleBuffer", memFullErr);
@@ -710,6 +719,8 @@ struct LDTXWorkspaceAudioEngine {
         }
       }
     drain();
+    for (auto it = buses.begin(); it != buses.end();)
+      it = it->second.removed && !isSubscribed(it->first) ? buses.erase(it) : std::next(it);
     for (auto &[id, b] : buses) {
       if (!b.deadline) {
         b.start = mixAnchor;
@@ -922,7 +933,15 @@ void LDTXAudioConfigureBus(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, const LD
   });
 }
 void LDTXAudioRemoveBus(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
-  e->post([=] { e->buses.erase(id); });
+  e->post([=] {
+    auto it = e->buses.find(id);
+    if (it == e->buses.end())
+      return;
+    if (e->isSubscribed(id))
+      it->second.removed = true;
+    else
+      e->buses.erase(it);
+  });
 }
 void LDTXAudioUpdateMonitorValues(LDTXWorkspaceAudioEngine *e, const LDTXAudioRoute *routes, uint32_t count,
                                   float master) {
