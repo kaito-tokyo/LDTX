@@ -926,19 +926,36 @@ const beforeText = (el, cs, first, g, x, insetLeft) => {
 const filterBlur = (el, cs, m) => {
   const match = /^blur\(([\d.]+)px\)$/.exec(cs.filter);
   const blur = match ? parseFloat(match[1]) : 0;
-  if (!(blur > 0 && blur <= 1000) || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
-    || cs.boxShadow !== 'none' || m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1) return 0;
+  if (!(blur > 0 && blur <= 1000) || !filteredBox(el, cs, m)) return 0;
+  return filterDeviation(blur);
+};
+
+// The deviation WebKit blurs by for a filter's deviation, in CSS pixels.
+const filterDeviation = blur => Math.max(2, Math.floor(blur * 3 * Math.sqrt(2 * Math.PI) / 4 + 0.5)) / 2;
+
+// Whether an element is a square box of an opaque color without a border, a shadow or content,
+// under a translation, which a filter can be drawn on as LDTX draws it (H145, H151).
+const filteredBox = (el, cs, m) => {
+  if (!/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
+    || cs.boxShadow !== 'none' || m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1) return false;
   for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
-    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return 0;
+    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return false;
   }
   for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
-    if (cs[`border${corner}Radius`] !== '0px') return 0;
+    if (cs[`border${corner}Radius`] !== '0px') return false;
   }
-  if (el.firstElementChild || el.textContent.trim()) return 0;
-  for (const pseudo of ['::before', '::after']) {
-    if (getComputedStyle(el, pseudo).content !== 'none') return 0;
-  }
-  return Math.max(2, Math.floor(blur * 3 * Math.sqrt(2 * Math.PI) / 4 + 0.5)) / 2;
+  if (el.firstElementChild || el.textContent.trim()) return false;
+  return ['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none');
+};
+
+// An element's drop shadow filter as [color, dx, dy, deviation], when the filter is one drop
+// shadow and the element a box a filter can be drawn on (H151); null otherwise.
+const filterDropShadow = (el, cs, m) => {
+  const match = /^drop-shadow\((rgba?\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px\)$/.exec(cs.filter);
+  if (!match || !filteredBox(el, cs, m)) return null;
+  const blur = parseFloat(match[4]);
+  if (!(blur <= 1000)) return null;
+  return [match[1], parseFloat(match[2]), parseFloat(match[3]), blur > 0 ? filterDeviation(blur) : 0];
 };
 
 // Whether an element blends by multiplying, when it is a box of an opaque color alone, without a
@@ -1845,7 +1862,17 @@ const extract = () => {
           }
         }
         const sides = sideBorders(cs), colors = sideColors(cs, m), blur = filterBlur(el, cs, m);
-        if (blur) {
+        const drop = blur ? null : filterDropShadow(el, cs, m);
+        if (drop) {
+          // A box alone under a drop shadow filter: its shadow, blurred as WebKit blurs it, then
+          // the box (H151).
+          const [color, dx, dy, deviation] = drop;
+          record.background.push(deviation
+            ? { ...base, kind: 6, x: x + dx, y: y + dy, fill: color, blur: deviation }
+            : { ...base, kind: 0, x: x + dx, y: y + dy, fill: color, radius: 0, borderWidth: 0, border: color });
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0,
+            border: cs.backgroundColor });
+        } else if (blur) {
           // A box alone under a blur filter, which LDTX blurs as WebKit does (H145).
           record.background.push({ ...base, kind: 6, fill: cs.backgroundColor, blur });
         } else if (colors) {

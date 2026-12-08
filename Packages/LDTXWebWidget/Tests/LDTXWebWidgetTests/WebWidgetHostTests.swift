@@ -701,6 +701,35 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text[1].tabular == 0)
   }
 
+  @Test func boxesUnderADropShadowFilterAreSentWithTheirShadow() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:10px;width:40px;height:20px;filter:drop-shadow(5px 4px 6px rgb(0,0,160));background:rgb(1,0,0)"></div>
+      <div style="margin:10px;width:40px;height:20px;filter:drop-shadow(4px 4px 0 rgb(0,0,0));background:rgb(2,0,0)"></div>
+      <div style="margin:10px;width:40px;height:20px;filter:drop-shadow(4px 4px 2px rgb(0,0,0));background:rgb(3,0,0)">Text</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A lone box's shadow is sent before it, offset, and blurred as H145 blurs a box, or sharp
+    // without a blur (H151); a box with content is sent without its shadow.
+    let blurred = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindBlur.rawValue) })
+    #expect(list.string(blurred.fill) == "rgb(0, 0, 160)")
+    #expect(blurred.x == 15 && blurred.y == 14 && blurred.w == 40 && blurred.h == 20)
+    #expect(
+      blurred.shadow.0 == Float(
+        max(2, (6 * 3 * (2 * Float.pi).squareRoot() / 4 + 0.5).rounded(.down))) / 2)
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    let sharp = try #require(boxes.first { list.string($0.fill) == "rgb(0, 0, 0)" })
+    #expect(sharp.x == 14 && sharp.y == 44)
+    let order = boxes.map { list.string($0.fill) }
+    #expect(order.prefix(3) == ["rgb(1, 0, 0)", "rgb(0, 0, 0)", "rgb(2, 0, 0)"])
+    #expect(boxes.filter { list.string($0.fill) == "rgb(0, 0, 0)" }.count == 1)
+  }
+
   @Test func boxesBlendingByMultiplyingAreMarked() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

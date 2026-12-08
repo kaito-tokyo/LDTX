@@ -109,8 +109,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
     // right, as it does markers of three digits but not of two (H149).
     "list-decimal-helvetica": (137, 167),
+    // The Gaussian fit of H145 under a drop shadow (H151).
+    "drop-shadow-large": (2, 4388), "drop-shadow-small": (1, 163),
     "survey-border-round-colors": (255, 1422),
-    "survey-drop-shadow": (119, 2144), "survey-inset-shadow-blur": (174, 3264),
+    "survey-drop-shadow": (1, 244), "survey-inset-shadow-blur": (174, 3264),
     "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
   ]
 
@@ -1281,6 +1283,25 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Boxes under a drop shadow filter (H151).
+      (
+        "drop-shadow-large",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:8px;width:40px;height:20px;filter:drop-shadow(5px 4px 6px rgb(0,0,160));"
+          + "background:rgb(255,220,0)'></div>"
+      ),
+      (
+        "drop-shadow-small",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:8px;width:40px;height:20px;filter:drop-shadow(-2px 3px 1px rgba(200,0,0,0.6));"
+          + "background:rgb(0,160,0)'></div>"
+      ),
+      (
+        "drop-shadow-sharp",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:8px;width:40px;height:20px;filter:drop-shadow(4px 4px 0 rgb(0,0,0));"
+          + "background:rgb(0,160,0)'></div>"
       ),
       // Boxes blending by multiplying (H150).
       (

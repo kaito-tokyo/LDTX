@@ -450,7 +450,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   where WebKit fills it, a number of an ordered list counted from its start as text in tabular
   figures ending at the content edge.
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
-  blur of a lone box, and clip paths
+  blur or a drop shadow of a lone box, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
   the element and its descendants, are not drawn. A border's side colors are drawn only on a square, opaque border of one
   width under a translation whose sides are solid, inset or outset, an inset or outset side
