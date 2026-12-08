@@ -8686,6 +8686,43 @@ Every other row was unchanged.
 grayscale filter, whose gray (153 for rgb(255, 140, 0)) fits neither the sRGB nor the linear
 luminance formula.
 
+### H177: boxes blending by screening
+
+**Hypothesis.** H174 found a screened box drawn as a plain one (survey-blend-screen, 160,
+3200). WebKit's pixel there, rgb(255, 167, 160) for rgb(255, 140, 0) over rgb(0, 60, 160), is the
+sRGB screen formula, the two colors added less their product. H150's multiplied box, given a
+mode, would match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| step | survey-blend-screen |
+|---|---|
+| drawn as a plain box | 160, 3200 |
+| screened in 8-bit steps | 0, 0 |
+
+Every other row was unchanged, the multiplied ones among them.
+
+**Formal check.**
+
+- **Capture.** A lone opaque box under `screen` passes H150's conditions and is sent with blend
+  mode 2; `multiply` sends 1.
+- **Wire.** A box's flag bit 6 now says that a byte naming its blend mode follows its border's
+  colors, 1 multiply and 2 screen; any other mode is refused. The version stays 15.
+- **Renderer.** A screened opaque fill takes the fill plus the premultiplied color under it, less
+  their product, rounded to 8 bits, before it is composited like any fill.
+- **Not covered.** Other blend modes, and blending boxes with borders, content or opacity.
+
+**Change.**
+
+- The capture sends screened boxes, the wire names a box's blend mode, and the shader screens.
+- The wire, capture and renderer tests check screening; survey-blend-screen leaves the
+  baselines.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The grayscale filter's gray, and the larger survey rows:
+background images and masks.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

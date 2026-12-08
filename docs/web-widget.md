@@ -484,9 +484,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   as half its width rounded up to device pixels and its inner half, shaded as inset and outset
   sides the opposite ways round and antialiased along every corner's diagonal; other groove and
   ridge borders are drawn solid.
-- Of `mix-blend-mode`, only `multiply` is drawn, and only on a lone box of an opaque color without
-  a border, a shadow, opacity, a filter or content, multiplied with the canvas under it in 8-bit
-  steps. Other blend modes and other multiplied elements are drawn as if they blended normally.
+- Of `mix-blend-mode`, only `multiply` and `screen` are drawn, and only on a lone box of an opaque
+  color without a border, a shadow, opacity, a filter or content, multiplied with the canvas under
+  it or screened over it, the two added less their product, in 8-bit steps. Other blend modes and
+  other blending elements are drawn as if they blended normally.
 
 ## Verification
 
