@@ -9725,6 +9725,37 @@ Graphics's bitmap drawing. The single item is kept, for its cost.
 **Concern for the next iteration.** The blurred shadows (inset-shadow-blur-offset, 3, 3184) and
 color glyphs under rotation (xf-emoji-rotate, 38, 168).
 
+### H201: image resampling in an IOSurface-backed context
+
+**Hypothesis.** H200 left background tiles a level or two off WebKit's, and H75 and H76 left
+rotated emoji within 38 levels, both images resampled by Core Graphics, which LDTX draws into
+bitmap contexts. WebKit's backing stores are IOSurfaces, and a Core Graphics context drawing into
+one might resample images in another way that explains both.
+
+**Measurement.** An offline probe, using the private `CGIOSurfaceContextCreate` that only a
+scratchpad probe may call, drew the 4 × 4 checker tiled at 8 times its size into an IOSurface
+context and compared it with WebKit's background-checker pixels. As largest difference and pixels
+that differ, over the 128 × 64 tiles:
+
+| context | result |
+|---|---|
+| bitmap, any quality (H200) | 2, 2296 |
+| IOSurface, low to high | 46, 3504 |
+
+The IOSurface context interpolated each texel edge linearly over its eight pixels at every
+interpolation quality, where WebKit's and the bitmap context's edges are steeper, as a
+higher-order filter makes them.
+
+**Formal check.** WebKit's tiles are far closer to the bitmap context's resampling than to the
+IOSurface context's, so WebKit does not draw them through a plain IOSurface context's default
+path; the last levels lie elsewhere.
+
+**Change.** None.
+
+**Result.** Refuted.
+
+**Concern for the next iteration.** The blurred shadows (inset-shadow-blur-offset, 3, 3184).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
