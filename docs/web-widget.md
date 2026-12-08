@@ -179,7 +179,10 @@ and script errors private.
   WebKit paints it through a pattern of the padding box as the tile. A repeating linear gradient
   is sent as a linear one whose stops repeat back past the line's start and on past its end, as
   WebKit's style code repeats them before painting one ordinary gradient; a period of no length,
-  or one that would need more than 1024 repeated stops, sends none. A radial gradient of a
+  or one that would need more than 1024 repeated stops, sends none. A repeating radial gradient
+  is sent the same way, its stops repeated out to the box's farthest corner and those before
+  the center moved to it in the color there, which must lie between opaque `rgb()` stops. A
+  radial gradient of a
   circle or an ellipse, sized by lengths or an extent keyword and centered at pixels,
   percentages or `calc(100% - pixels)`, is sent as one marked radial, with its center and radii,
   as WebKit sizes it, and its stops along the horizontal radius. A conic gradient of opaque

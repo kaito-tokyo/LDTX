@@ -552,20 +552,21 @@ const hardGradient = (cs, x, y, w, h) => {
 
 // The stops of a repeating linear gradient as WebKit's StyleGradient spreads them over the line:
 // copies before the first stop back past 0 and after the last on past 1, a copy of the last
-// stop where the first begins and of the first where the last ends. A period too short or too
-// many stops sends nothing.
-const repeatStops = stops => {
+// stop where the first begins and of the first where the last ends. A radial gradient's go on
+// past `extent`, the farthest corner over its radius (H128). A period too short or too many
+// stops sends nothing.
+const repeatStops = (stops, extent = 1) => {
   const n = stops.length, f = Math.fround, at = stops.map(([, t]) => f(t));
-  if (n < 2 || !(f(at[n - 1] - at[0]) >= 1 / (2 << 15))) return null;
+  if (n < 2 || !(f(f(at[n - 1] - at[0]) / extent) >= 1 / (2 << 15))) return null;
   const before = [], after = [];
   for (let t = at[0], k = n - 1; at[0] > 0 && before.length <= 1024; k = (k + n - 1) % n) {
     before.push([stops[k][0], t]);
     if (t < 0) break;
     if (k) t = f(t - f(at[k] - at[k - 1]));
   }
-  for (let t = at[n - 1], k = 0; at[n - 1] < 1 && after.length <= 1024; k = (k + 1) % n) {
+  for (let t = at[n - 1], k = 0; at[n - 1] < extent && after.length <= 1024; k = (k + 1) % n) {
     after.push([stops[k][0], t]);
-    if (t > 1) break;
+    if (t > extent) break;
     if (k < n - 1) t = f(t + f(at[k + 1] - at[k]));
   }
   if (before.length + after.length > 1024) return null;
@@ -582,9 +583,9 @@ const repeatStops = stops => {
 // stops repeated past both ends of the line (H127). Null otherwise.
 const smoothGradient = (cs, x, y, w, h) => {
   const image = cs.backgroundImage;
-  const radial = image.startsWith('radial-gradient('), conic = image.startsWith('conic-gradient(');
-  const repeating = image.startsWith('repeating-linear-gradient(');
-  if (!(radial || conic || repeating || image.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
+  const repeating = image.startsWith('repeating-'), name = repeating ? image.slice(10) : image;
+  const radial = name.startsWith('radial-gradient('), conic = name.startsWith('conic-gradient(');
+  if (!(radial || (conic && !repeating) || name.startsWith('linear-gradient(')) || !image.endsWith(')')) return null;
   if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
   if (!/^(auto|auto auto)$/.test(cs.backgroundSize) || cs.backgroundRepeat !== 'repeat'
     || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition) || cs.backgroundClip !== 'border-box'
@@ -593,7 +594,7 @@ const smoothGradient = (cs, x, y, w, h) => {
   const widths = sides.map(s => (cs[`border${s}Style`] === 'none' ? 0 : px(cs[`border${s}Width`])));
   if (widths.some((v, i) => v > 0 && !/^rgb\(/.test(cs[`border${sides[i]}Color`]))) return null;
   const args = image.slice(image.indexOf('(') + 1, -1).split(/,(?![^(]*\))/).map(a => a.trim());
-  if (radial) return radialGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3]);
+  if (radial) return radialGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3], repeating);
   if (conic) return conicGradient(args, x + widths[0], y + widths[1], w - widths[0] - widths[2], h - widths[1] - widths[3]);
   const sideAngles = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270 };
   let angle = 180;
@@ -648,6 +649,24 @@ const gradientStops = (args, length) => {
   return stops;
 };
 
+// Repeated radial stops with those before 0 moved to it, in the color between the last of them
+// and the first after, as WebKit interpolates it in floats, unless that one lies at 0; or null
+// if the color isn't between opaque rgb() stops.
+const cutStops = stops => {
+  if (!stops) return null;
+  const i = stops.findIndex(([, t]) => t >= 0);
+  if (i <= 0) return i === 0 ? stops : null;
+  let color = null;
+  if (stops[i][1] > 0) {
+    const f = Math.fround, rgb = c => /^rgb\((\d+), (\d+), (\d+)\)$/.exec(c)?.slice(1).map(v => f(v / 255));
+    const [a, b] = [rgb(stops[i - 1][0]), rgb(stops[i][0])];
+    if (!a || !b) return null;
+    const [t0, t1] = [stops[i - 1][1], stops[i][1]], p = f(-t0 / f(t1 - t0));
+    color = `color(srgb ${a.map((v, k) => f(f(v * f(1 - p)) + f(b[k] * p))).join(' ')})`;
+  }
+  return stops.map(([c, t], k) => (k < i ? [color ?? c, 0] : [c, t]));
+};
+
 // A gradient position's offset of pixels, percentages of `extent` or calc(100% - pixels), or null.
 const offset = (v, extent) => {
   let m;
@@ -693,8 +712,10 @@ const conicGradient = (args, px0, py0, pw, ph) => {
 // center by default. Its ending shape is a circle or an ellipse, of lengths or an extent keyword,
 // farthest-corner by default; an ellipse's corner keywords keep the aspect ratio of the matching
 // side keyword, as WebKit sizes them. Stops in pixels are along the horizontal radius, and stops
-// past it lengthen both radii, as WebKit scales its end radius.
-const radialGradient = (args, px0, py0, pw, ph) => {
+// past it lengthen both radii, as WebKit scales its end radius. A repeating one's stops repeat out
+// to the farthest corner, and those before the center are cut to the color at it, as WebKit's
+// StyleGradient cuts them (H128).
+const radialGradient = (args, px0, py0, pw, ph, repeating = false) => {
   if (!(pw > 0 && ph > 0)) return null;
   let shape = 'ellipse', size = ['farthest-corner'], position = ['50%', '50%'];
   if (!/^rgba?\(/.test(args[0])) {
@@ -730,7 +751,8 @@ const radialGradient = (args, px0, py0, pw, ph) => {
     [rx, ry] = [offset(size[0], pw), offset(size[1], ph)];
   } else return null;
   if (!(rx > 0 && ry > 0 && Number.isFinite(rx) && Number.isFinite(ry))) return null;
-  const stops = gradientStops(args, rx);
+  let stops = gradientStops(args, rx);
+  if (stops && repeating) stops = cutStops(repeatStops(stops, Math.max(1, Math.fround(Math.fround(Math.hypot(...far)) / Math.fround(rx)))));
   if (!stops || stops[0][1] < 0) return null;
   const last = stops[stops.length - 1][1];
   if (last > 1) {

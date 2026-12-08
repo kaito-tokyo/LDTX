@@ -1019,6 +1019,26 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "<div style='width:70px;height:34px;background:repeating-linear-gradient(-30deg,"
           + "rgba(0,0,255,0.6),rgba(255,0,0,0.2) 7px)'></div>"
       ),
+      // Repeating radial gradients, their stops repeated out to the farthest corner and cut at
+      // the center (H128).
+      (
+        "gradient-repeating-radial",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-radial-gradient(circle at 30% 40%,"
+          + "rgb(255,220,0),rgb(0,0,255) 8px)'></div>"
+      ),
+      (
+        "gradient-repeating-ellipse",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-radial-gradient("
+          + "rgb(220,20,60) 10%,rgb(255,255,255) 20%,rgb(0,160,0) 30%)'></div>"
+      ),
+      (
+        "gradient-repeating-radial-cut",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:repeating-radial-gradient(circle 12px at 20px 10px,"
+          + "rgb(255,220,0) 4px,rgb(0,0,255) 10px)'></div>"
+      ),
       // Rounded overflow clips (H110).
       (
         "clip-round-child",

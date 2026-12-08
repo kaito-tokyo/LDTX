@@ -1063,6 +1063,36 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(stops.last?.hasPrefix(blue) == true)
   }
 
+  @Test func repeatingRadialGradientsRepeatToTheFarthestCorner() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:20px;background:repeating-radial-gradient(circle 10px at 0px 0px,rgb(255,0,0) 4px,rgb(0,0,255) 10px)"></div>
+      <div style="width:60px;height:20px;background:repeating-radial-gradient(circle 10px at 0px 0px,rgba(255,0,0,0.5) 4px,rgb(0,0,255) 10px)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    // A translucent stop cut at the center isn't sent.
+    try #require(gradients.count == 1)
+    let item = gradients[0]
+    #expect(item.radial == 1)
+    // The stops reach past the farthest corner, 63.2 pixels away, and the radii grow to them.
+    #expect(item.gradient.2 > 63.2)
+    #expect(item.gradient.2 == item.gradient.3)
+    // The copy of the last stop before the first, cut at the center, takes the color a third of
+    // the way from red to blue.
+    let stops = try #require(list.string(item.source)).split(separator: ";")
+    #expect(stops.first?.hasPrefix("color(srgb 0.666") == true)
+    #expect(stops.first?.hasSuffix(" 0") == true)
+    // Then the copy of the last stop and the first stop at 4 pixels, of 64 once lengthened.
+    #expect(stops[1].hasPrefix("rgb(0, 0, 255) 0.0625"))
+    #expect(stops[2].hasPrefix("rgb(255, 0, 0) 0.0625"))
+    #expect(abs(item.gradient.2 - 64) < 1e-4)
+  }
+
   @Test func blurredShadowsAreSentAsShadowItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
