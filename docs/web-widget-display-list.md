@@ -9820,6 +9820,35 @@ gradient falls back to its background color alone.
 **Concern for the next iteration.** The sized and repeated gradient, which H123's tiling and
 H181's tiles come closest to.
 
+### H204: a sized, repeated gradient sent as one gradient a tile
+
+**Hypothesis.** H203's sized gradient falls back to its background color. WebKit paints a
+gradient sized `16px 16px` and repeated as a pattern of one tile, so a gradient item for each
+tile, laid out over the tile, may come within the few levels H123's tiled strips miss by.
+
+**Measurement.** Before the change, survey-gradient-size differs by 255 at 8192 pixels. After
+it, the gradient's geometry matches everywhere and its colors differ by up to 4 levels at 7728
+pixels: WebKit's tile is dithered otherwise than LDTX's gradient. Offline probes drew the tile
+in Core Graphics contexts. An sRGB bitmap context reproduces LDTX's pixels exactly and differs
+from WebKit by 4 levels at 966 of 1024 pixels. A context over an IOSurface, flipped as WebKit's
+are, comes within 2 levels at 276 pixels, and a 128-pixel surface with the tile at its corner
+within 1 level at 165 pixels. That context is the accelerated one WebKit draws its pattern
+tiles into, but it is reached only through private API, which product code doesn't use.
+
+**Formal check.** The capture sends the tiles only for a gradient without hard stops that isn't
+already sent smooth, under no transform, as the sole background image, where the tiles H181
+lays out for a `url()` image cover the box exactly; each tile's gradient is laid out by the
+default rules over the tile alone.
+
+**Change.** The capture sends such a background as one gradient item a tile. The yardstick's
+survey-gradient-size row tightens to its new difference, and a capture test checks that a
+gradient sized `16px 16px` over a 64 by 32 box arrives as eight 16-pixel gradient items.
+
+**Result.** Partly confirmed: the sized gradient's shape matches, and its colors lie within 4
+levels, the residual of WebKit's accelerated pattern dither, which H123 also met.
+
+**Concern for the next iteration.** H203's sized and centered radial gradient over a color.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

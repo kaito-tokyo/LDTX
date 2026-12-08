@@ -506,7 +506,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   image item over the box marked tiled with its first tile, which LDTX fills with Core Graphics's
   tiling, and under a transform as image items, one a tile, drawn as images are. Either way the
   interpolated pixels are within two levels of WebKit's, which no Core Graphics bitmap drawing
-  reproduces. Other background images are not drawn.
+  reproduces. A gradient sized, placed and repeated the same way is sent, without a transform,
+  as a gradient item for each tile, laid out over the tile; WebKit dithers the tiles of its
+  pattern otherwise than Core Graphics dithers a gradient, by up to 4 levels. Other background
+  images are not drawn.
 - A border image of one linear gradient along an axis, sliced at a number without `fill`,
   stretched over the border widths without outset, on a box without a background image, is sent
   as the box without its border and a gradient item for each of the eight regions the image
