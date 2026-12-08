@@ -424,7 +424,8 @@ and script errors private.
   within a level of WebKit's.
 - Shadow items are drawn from textures that `WebWidgetShadows` fills as WebKit's
   `ShadowBlur` fills them in an unaccelerated context, keeping the 32 drawn most recently. The
-  blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point. A box
+  blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point, which
+  leave a layer's last row unblurred down the column as WebKit's do. A box
   at least as wide and high as its template, four blur edges plus the larger corner radius on
   each side plus one pixel, is drawn from that template blurred and colored, whose eight pieces
   Core Graphics scales around a center filled with the color. A smaller one blurs a layer of its

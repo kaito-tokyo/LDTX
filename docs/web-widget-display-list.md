@@ -10499,6 +10499,49 @@ for one yardstick row, each read for every element.
 slower, and whether the narrow branches behind them can be merged into general paths or left
 out, with residuals of a level or two accepted.
 
+### H228: the blur's last row, left as WebKit's write span leaves it
+
+**Hypothesis.** H225's shadow with negative spread is a level darker than WebKit in the bottom
+two device rows of its tail, where its layer, too small for the template, is blurred whole. In
+`ShadowBlur::blurLayerImage`, each box writes a pixel only while the span past it holds a whole
+stride. Down a column, the last row's span is shorter than a row, so the vertical pass never
+writes it: the row keeps its horizontal blur, which is empty below a shadow, and its
+intermediate channels stand in for the edge pixels of later boxes. Porting the loop with those
+spans, the tail may match.
+
+**Measurement.** The comparison with the port against H227's:
+
+| Row | before | after |
+| --- | --- | --- |
+| survey-shadow-negative-spread | (1, 208) | exact |
+| shadow-small, shadow-hole, shadow-translate, shadow-mixed | (1, 80 to 208) | exact |
+| shadow-round, shadow-round-corners, shadow-round-small, shadow-round-hole, shadow-round-mixed | (1 to 2, 64 to 204) | exact |
+| survey-shadow-elliptical | (1, 104) | exact |
+| css-shadow | (2, 771) | (2, 743) |
+| shadow-multiple | (3, 929) | (3, 729) |
+
+No other row changes. Drawing the untiled layer as a colored image instead of a mask, tried
+first, was worse in every shadow row (shadow-hole (2, 2332)) and was dropped.
+
+**Formal check.** The port runs WebKit's three channel hops (alpha to red, red to green, green to
+alpha) over an RGBA buffer, with each span measured from its offset to the buffer's end, and the
+same three write loops and their guards. The last row matters to every blurred shadow, not
+only to H225's: a template's last row lies in its padding and isn't drawn, but its intermediate
+values set the edge pixels of the rows above, which likely is why the tiled rows also match
+now. The
+horizontal pass skips only the last pixel's later channels, which a shadow's empty edge makes
+zero either way.
+
+**Change.** `WebWidgetShadows.blur` is the port. A renderer test checks that the last row stays
+unblurred while the row above holds the tail, and fails without the port. The yardstick drops
+the baselines of the ten rows that now match and tightens two.
+
+**Result.** Confirmed: ten rows match exactly and two improve. This is a general change to the
+blur, the one stage every blurred shadow goes through, rather than a branch for one row.
+
+**Concern for the next iteration.** H227's: which per-element checks make the capture of boxes
+four times slower than on `main`.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
