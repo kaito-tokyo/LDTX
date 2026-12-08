@@ -126,7 +126,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
     // A third survey's features the capture doesn't send yet (H174).
-    "survey-filter-grayscale": (153, 3200), "survey-blend-screen": (160, 3200),
+    "survey-filter-grayscale": (153, 3200),
     "survey-background-image": (215, 7200), "survey-small-caps": (255, 1723),
     "survey-mask-gradient": (254, 7200), "survey-svg-circle": (255, 3347),
     "survey-vertical-text": (255, 1614),

@@ -881,12 +881,12 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
-    // A lone box that multiplies is marked to blend so (H150); another mode, or a box with
-    // content, is sent as before.
+    // A lone box that multiplies or screens is marked to blend so (H150, H177); a box with
+    // content is sent as before.
     let blends = ["rgb(1, 0, 0)", "rgb(2, 0, 0)", "rgb(3, 0, 0)"].map { fill in
       boxes.first { list.string($0.fill) == fill }?.blend
     }
-    #expect(blends == [1, 0, 0])
+    #expect(blends == [1, 2, 0])
   }
 
   @Test func underlinesOverDescendersSkipInk() async throws {

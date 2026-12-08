@@ -234,6 +234,12 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
           if (it->sideColors[k] == LDTX_WEB_WIDGET_NO_STRING)
             return -1;
         }
+      // A box that blends names its mode: 1 multiply, 2 screen.
+      if (it->blend) {
+        it->blend = u8(&r);
+        if (it->blend < 1 || it->blend > 2)
+          return -1;
+      }
       break;
     case LDTXWebWidgetItemKindImage:
       it->source = string(&r, stringCount);

@@ -966,16 +966,17 @@ const filterDropShadow = (el, cs, m) => {
   return [match[1], parseFloat(match[2]), parseFloat(match[3]), blur > 0 ? filterDeviation(blur) : 0];
 };
 
-// Whether an element blends by multiplying, when it is a box of an opaque color alone, without a
-// border, a shadow, opacity, a filter or content (H150).
-const blendsByMultiplying = (el, cs) => {
-  if (cs.mixBlendMode !== 'multiply' || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
-    || cs.boxShadow !== 'none' || cs.opacity !== '1' || cs.filter !== 'none') return false;
+// How an element blends, 1 multiplying (H150) or 2 screening (H177), when it is a box of an
+// opaque color alone, without a border, a shadow, opacity, a filter or content; 0 otherwise.
+const boxBlend = (el, cs) => {
+  const mode = { multiply: 1, screen: 2 }[cs.mixBlendMode];
+  if (!mode || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none'
+    || cs.boxShadow !== 'none' || cs.opacity !== '1' || cs.filter !== 'none') return 0;
   for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
-    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return false;
+    if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return 0;
   }
-  if (el.firstElementChild || el.textContent.trim()) return false;
-  return ['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none');
+  if (el.firstElementChild || el.textContent.trim()) return 0;
+  return ['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none') ? mode : 0;
 };
 
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.
@@ -1985,7 +1986,7 @@ const extract = () => {
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
           record.background.push({ ...base, kind: 0, fill: cs.backgroundColor,
-            ...(blendsByMultiplying(el, cs) ? { multiply: true } : {}),
+            ...(boxBlend(el, cs) ? { blend: boxBlend(el, cs) } : {}),
             radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         }
@@ -2449,7 +2450,7 @@ const encode = list => {
     box(it);
     // An overflow clip in canvas pixels (H108).
     u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
-      | (it.tiled || it.skipsInk ? 32 : 0) | (it.radial || it.multiply || it.inner ? 64 : 0)
+      | (it.tiled || it.skipsInk ? 32 : 0) | (it.radial || it.blend || it.inner ? 64 : 0)
       | (it.conic || it.seamed ? 128 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
@@ -2459,6 +2460,8 @@ const encode = list => {
       u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border));
       // A mitered border's right, bottom and left colors (H140).
       if (it.mitered) for (const c of it.sides ?? [it.border, it.border, it.border]) u32(string(c));
+      // A blending box's mode (H150, H177).
+      if (it.blend) u8(it.blend);
     }
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
     else if (it.kind === 3) u32(it.count);

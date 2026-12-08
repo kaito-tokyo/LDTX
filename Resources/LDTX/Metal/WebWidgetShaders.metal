@@ -649,6 +649,12 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         float3 under = rint(destination.rgb * 255);
         float3 fill = rint(color.fill.rgb * 255);
         color.fill.rgb = rint(fill * (255 - rint(destination.a * 255)) / 255 + fill * under / 255) / 255;
+    } else if (item.blend == 2 && color.fill.a >= 1) {
+        // A screened opaque fill: the fill plus what lies under it, premultiplied, less their
+        // product, in 8-bit steps (H177).
+        float3 under = rint(destination.rgb * 255);
+        float3 fill = rint(color.fill.rgb * 255);
+        color.fill.rgb = rint(fill + under - fill * under / 255) / 255;
     }
     float coverage = webWidgetCoverage(item, input.canvas);
     float clip = coverage > 0 ? webWidgetRoundedClip(item, input.canvas, input.position.xy, masks[input.item], clipAtlas) : 0;

@@ -24,14 +24,16 @@
 //            of its box as a tile, as WebKit paints one under a border) or, for a box, skips ink
 //            (an underline cut where the next text item's glyphs cross it), bit 6 radial (a
 //            gradient's line is its center and horizontal and vertical radii) or, for a box,
-//            multiply (its opaque fill blends with what lies under it by multiplying), or, for a
+//            blends (its opaque fill blends with what lies under it in a mode that follows), or, for a
 //            shadow, inner (an inset shadow inside the item's box, its padding box), bit 7
 //            conic (a gradient's line is its center, its starting angle in radians and 0) or,
 //            for a box, seamed (its mitered border's sides are painted apart, every corner
 //            antialiased along its diagonal); bits 6 and 7 are never both set
-//     box    u32 fill, f32 radius, f32 borderWidth, u32 border, [u32 right, bottom, left]
+//     box    u32 fill, f32 radius, f32 borderWidth, u32 border, [u32 right, bottom, left],
+//            [u8 blend]
 //            with flag bit 3 (mitered), the right, bottom and left sides' border colors follow;
-//            `border` is the top side's
+//            `border` is the top side's; with flag bit 6 (blends), its blend mode follows: 1
+//            multiply, 2 screen
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
 //            f32 wordSpacing, [f32 blur], [f32 stroke], u32 fill, u32 source, u32 glyphCount,
@@ -169,7 +171,7 @@ typedef struct {
   uint8_t conic;
   /// Text: nonzero when its digits take the font's tabular figures.
   uint8_t tabular;
-  /// Box: 1 when its fill blends with what lies under it by multiplying, 0 for source over.
+  /// Box: how its fill blends with what lies under it: 1 multiplying, 2 screening, 0 source over.
   uint8_t blend;
   /// Shadow: 1 when it is an inset shadow inside the item's box, 0 for an outer shadow.
   uint8_t inner;

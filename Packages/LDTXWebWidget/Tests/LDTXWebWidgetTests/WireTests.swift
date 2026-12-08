@@ -51,7 +51,8 @@ private struct WireWriter {
   }
 
   mutating func box(
-    x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING, flags: UInt8 = 0
+    x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING, flags: UInt8 = 0,
+    blend: UInt8 = 1
   ) {
     u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
     itemGeometry(x: x, y: y, w: 10, h: 20, flags: flags)
@@ -59,6 +60,7 @@ private struct WireWriter {
     f32(4)
     f32(1)
     u32(border)
+    if flags & 64 != 0 { u8(blend) }
   }
 
   mutating func group(count: UInt32, opacity: Float = 0.5) {
@@ -371,14 +373,21 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
   @Test func decodesMultipliedBoxes() throws {
     var w = WireWriter()
-    w.header(items: 3, glyphs: 0, frames: 0)
-    // Bit 6 marks a box that blends by multiplying (H150), and a gradient that is radial.
+    w.header(items: 4, glyphs: 0, frames: 0)
+    // Bit 6 marks a box that blends in the mode that follows it, multiplying (H150) or
+    // screening (H177), and a gradient that is radial.
     w.box(x: 0, y: 0, fill: 0, flags: 64)
+    w.box(x: 0, y: 0, fill: 0, flags: 64, blend: 2)
     w.box(x: 0, y: 0, fill: 0)
     w.gradient(stops: 1, line: [20, 10, 30, 15], flags: 64)
     let items = try decode(w, ["rgb(255, 0, 0)", "rgb(0, 0, 255) 0;rgb(255, 220, 0) 1"]).list.items
-    #expect(items.map(\.blend) == [1, 0, 0])
-    #expect(items.map(\.radial) == [0, 0, 1])
+    #expect(items.map(\.blend) == [1, 2, 0, 0])
+    #expect(items.map(\.radial) == [0, 0, 0, 1])
+    // Any other mode is refused.
+    var bad = WireWriter()
+    bad.header(items: 1, glyphs: 0, frames: 0)
+    bad.box(x: 0, y: 0, fill: 0, flags: 64, blend: 3)
+    #expect(throws: (any Error).self) { try decode(bad, ["rgb(255, 0, 0)"]) }
   }
 
   @Test func decodesBoxesSkippingInk() throws {
