@@ -6437,6 +6437,46 @@ untouched by this change, also matched exactly in three runs, and its baseline w
 WebKit repeats a radial one's stops out to the box's farthest corner. Conic gradients of
 translucent stops are dropped too. The other rows are as H126 left them.
 
+### H128: repeating radial gradients cut at the center
+
+**Hypothesis.** WebKit's `StyleGradient` repeats a repeating radial gradient's stops as it
+repeats a linear one's (H127), with two differences. The stops go on past the distance to the
+box's farthest corner over the horizontal radius, not past 1. Then the stops before 0 are moved
+to 0 in the color between the last of them and the first stop after, and both radii are
+multiplied by the last stop's location. Doing the same in the capture, and sending the result
+as an ordinary radial gradient (H124), would match WebKit.
+
+**Formal check.** The distance is Euclidean from the center, whatever the ellipse's ratio, so
+an ellipse is padded with its last color beyond the corner only where WebKit pads it too. The
+color at 0 is interpolated in floats; when the first stop at or after 0 lies exactly at 0,
+WebKit keeps the earlier stops' colors and only moves them. The renderer's color parser accepts
+`color(srgb r g b)` with fractional channels, so the interpolated color travels exactly. The
+radial path already lengthens the radii to a last stop past 1 and rejects a stop below 0, and
+the expanded stops satisfy both.
+
+**Change.** The capture accepts `repeating-radial-gradient(`. Its stops are repeated as in
+H127 out to the farthest corner, with `Math.fround` where WebKit computes in floats, and the
+stops before the center are cut to it. A cut that needs a color between translucent stops sends
+nothing. Repeating conic gradients are still dropped. The wire format and the renderer are
+unchanged.
+
+**Measurement.** Three new rows of 70 × 34 CSS pixels: a circle at 30% 40% from
+rgb(255,220,0) to rgb(0,0,255) at 8px; the default ellipse through three colors at 10%, 20% and
+30%, whose first stop lies past the center; and a 12px circle at 20px 10px from 4px to 10px. The
+capture dropped all three before this change, leaving their boxes blank; no measurement of that
+was taken.
+
+| row | largest difference, values that differ |
+|---|---|
+| gradient-repeating-radial | 0, 0 |
+| gradient-repeating-ellipse | 0, 0 |
+| gradient-repeating-radial-cut | 0, 0 |
+
+**Result.** Confirmed. All three rows match WebKit exactly.
+
+**Concern for the next iteration.** The capture still drops repeating conic gradients and
+conic gradients of translucent stops. The other rows are as H126 left them.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
