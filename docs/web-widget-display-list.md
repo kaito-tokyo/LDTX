@@ -8652,6 +8652,40 @@ pixels (`ceilToDevicePixel` of the midpoint). Every other row was unchanged.
 **Concern for the next iteration.** The other one-formula features of H174: the grayscale
 filter, the screen blend and square list markers.
 
+### H176: square list markers
+
+**Hypothesis.** H174 found a square list marker not drawn (survey-list-square, 255, 144). WebKit
+fills a square marker's rectangle where it fills a disc's ellipse, so H144's disc, sent as a unit
+square instead of a unit circle under the same map, would match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| step | survey-list-square |
+|---|---|
+| not drawn | 255, 144 |
+| the disc's rectangle as a unit square under its map | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A list item with an outside square marker passes the disc's conditions and sends
+  the disc's box with no radius.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Circle markers, which WebKit strokes, and the disc's other limits.
+
+**Change.**
+
+- The capture sends square list markers.
+- The disc marker's capture test also checks a square marker, and survey-list-square leaves the
+  baselines.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The screen blend, one formula like H150's multiply, and the
+grayscale filter, whose gray (153 for rgb(255, 140, 0)) fits neither the sRGB nor the linear
+luminance formula.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
