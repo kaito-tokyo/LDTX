@@ -774,13 +774,13 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let lines = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
-    // The stroked text is filled without smoothing, then copied stroked in the stroke's color;
-    // other text is sent as before (H153).
+    // The stroked text is filled without smoothing, with the stroke's width it is filled under,
+    // then copied stroked in the stroke's color; other text is sent as before (H153, H166).
     #expect(lines.map { list.string($0.source) } == ["Stroke", "Stroke", "Plain"])
     #expect(
       lines.map { list.string($0.fill) } == ["rgb(0, 0, 160)", "rgb(200, 0, 0)", "rgb(0, 160, 0)"])
     #expect(lines.map(\.unsmoothed) == [1, 0, 0])
-    #expect(lines.map(\.shadow.1) == [0, 1.5, 0])
+    #expect(lines.map(\.shadow.1) == [1.5, 1.5, 0])
     #expect(lines[0].x == lines[1].x && lines[0].y == lines[1].y)
   }
 

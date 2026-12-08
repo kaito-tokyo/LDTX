@@ -116,7 +116,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Rounded borders whose neighbors share a color, a level off at a pixel or three (H161).
     "border-round-shared": (1, 3), "border-round-inset": (1, 1),
     // Stroked text, a few levels off where a thin stroke's sides meet (H153).
-    "text-stroke-wide": (2, 56), "text-stroke-thin": (18, 444),
+    "text-stroke-wide": (2, 56), "text-stroke-thin": (1, 244),
     // Blurred inset shadows over a background, a level or three off where the template is
     // scaled (H152).
     "inset-shadow-blur-offset": (3, 3184), "survey-inset-shadow-blur": (1, 1652),
@@ -124,7 +124,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "drop-shadow-large": (2, 4388), "drop-shadow-small": (1, 163),
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
-    "survey-text-stroke": (2, 38),
+    "survey-text-stroke": (1, 119),
   ]
 
   struct Row {

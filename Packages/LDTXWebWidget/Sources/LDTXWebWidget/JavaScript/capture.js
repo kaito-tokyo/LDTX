@@ -2157,12 +2157,13 @@ const extract = () => {
           // with the thickness rounded up to a device pixel, as WebKit paints them (H98, H100).
           for (const d of drawn) if (d.line !== 'line-through') list.push(...boxes(line, d));
           // A text stroke, sent as a copy of the line stroked with its width over it, the line
-          // itself filled without font smoothing, as WebKit fills stroked text (H153).
+          // itself filled without font smoothing, as WebKit fills stroked text (H153), and with
+          // the stroke's width, which WebKit fills and strokes in one call (H166).
           const stroke = px(cs.webkitTextStrokeWidth);
           const stroked = line.glyphs.length && stroke > 0 && stroke <= 1000
             && /^rgba?\(/.test(cs.webkitTextStrokeColor);
           if (line.glyphs.length) {
-            list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset, ...(stroked ? { unsmoothed: true } : {}) });
+            list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset, ...(stroked ? { unsmoothed: true, stroke } : {}) });
           }
           if (stroked) list.push({ ...base, kind: 2, ...line, font, fill: cs.webkitTextStrokeColor, typeset, stroke });
           for (const d of drawn) if (d.line === 'line-through') list.push(...boxes(line, d));

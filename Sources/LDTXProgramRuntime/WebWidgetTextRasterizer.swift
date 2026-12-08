@@ -1492,7 +1492,8 @@ final class WebWidgetTextRasterizer {
     /// Whether glyph origins are quantized to subpixel positions, as WebKit draws text without
     /// a rotation or skew (H71).
     var quantizes = true
-    /// The width glyphs are stroked with in user space, or zero to fill them (H153).
+    /// The width glyphs are stroked with in user space, or zero to fill them (H153). Without
+    /// font smoothing, the fill under a stroke of that width instead (H166).
     var strokeWidth: CGFloat = 0
     /// Whether glyphs are drawn with font smoothing (H153).
     var smooths = true
@@ -1707,6 +1708,24 @@ final class WebWidgetTextRasterizer {
       guard let data = scratch.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
       let width = x1 - x0
       let height = y1 - y0
+      if strokeWidth > 0, !smooths {
+        // WebKit fills and strokes a glyph in one call, where Core Graphics covers a pixel by
+        // the stroke and gives the fill only what the two together cover beyond it: the fill
+        // under a stroke s, of the union u, is (u - s) / (1 - s), rounded up, as WebKit's pixels
+        // measured (H166).
+        let stroke = Array(UnsafeBufferPointer(start: data, count: width * height))
+        data.update(repeating: 0, count: width * height)
+        scratch.setTextDrawingMode(.fillStroke)
+        CTFontDrawGlyphs(font, &glyph, &position, 1, scratch)
+        let union = UnsafeBufferPointer(start: data, count: width * height)
+        let bytes = (0..<(width * height)).map { i -> UInt8 in
+          let s = Int(stroke[i])
+          let u = max(Int(union[i]), s)
+          guard s < 255 else { return 0 }
+          return UInt8((Double((u - s) * 255) / Double(255 - s)).rounded(.up))
+        }
+        return GlyphRasters.Raster(x: x0, y: y0, width: width, height: height, bytes: bytes)
+      }
       return GlyphRasters.Raster(
         x: x0, y: y0, width: width, height: height,
         bytes: Array(UnsafeBufferPointer(start: data, count: width * height)))
