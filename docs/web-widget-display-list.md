@@ -8723,6 +8723,62 @@ Every other row was unchanged, the multiplied ones among them.
 **Concern for the next iteration.** The grayscale filter's gray, and the larger survey rows:
 background images and masks.
 
+### H178: grayscale filters as WebKit's 8-bit matrix
+
+**Hypothesis.** H174 found a box under `filter: grayscale(1)` drawn unfiltered (153, 3200).
+WebKit's gray, 153 for rgb(255, 140, 0), fits neither the sRGB luminance (154.3) nor the linear
+one (169.8). WebKit's software applier runs `vImageMatrixMultiply_ARGB8888` with the matrix in
+256ths. Reading its weights from boxes of pure colors would give the exact rule, and a lone box
+can then be sent in its filtered color.
+
+**Measurement.** Five rows were added. WebKit's colors were:
+
+| row | box | WebKit | sRGB matrix |
+|---|---|---|---|
+| grayscale-red | rgb(255, 0, 0) | 53 | 54.2 |
+| grayscale-green | rgb(0, 255, 0) | 182 | 182.4 |
+| grayscale-blue | rgb(0, 0, 255) | 17 | 18.4 |
+| grayscale-mid | rgb(100, 100, 100) | 99 | 100 |
+| grayscale-half | rgb(255, 140, 0) at 0.5 | 204, 146, 76 | 204.7, 147.2, 77.2 |
+
+Each entry floored to a 256th (54, 183, 18 at full strength) and the sum floored after dividing
+by 256 reproduce all of them. The source rounds the entries with `roundf`, which gives 220 for
+the half's 219.55 and predicts 147 and 77 for its green and blue; WebKit's 146 and 76 need the
+floor. As largest difference and pixels that differ:
+
+| row | unfiltered | filtered color sent |
+|---|---|---|
+| survey-filter-grayscale | 153, 3200 | 0, 0 |
+| grayscale-red | 202, 3200 | 0, 0 |
+| grayscale-green | 182, 3200 | 0, 0 |
+| grayscale-blue | 238, 3200 | 0, 0 |
+| grayscale-mid | 1, 3200 | 0, 0 |
+| grayscale-half | 76, 3200 | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A lone box of an opaque color, without a border, a shadow, opacity, blending or
+  content, under a single `grayscale()` filter, is sent in the color the matrix gives, computed
+  in single precision with WebKit's constants.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Other color filters (sepia, saturate, hue-rotate, invert, brightness,
+  contrast), filter lists, and filtered boxes with borders or content, whose antialiased edges
+  and glyphs the matrix would also change.
+
+**Change.**
+
+- The capture sends a lone box under a grayscale filter in its filtered color.
+- A capture test checks full and half strength and a box with content; the yardstick gains the
+  five rows, and survey-filter-grayscale leaves the baselines.
+
+**Result.** Confirmed. Where `roundf` and the floor disagree, WebKit's pixels follow the floor;
+why is not settled, but the rule holds for every row.
+
+**Concern for the next iteration.** The other color matrix filters may follow the same rule; the
+larger survey rows are background images and masks.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

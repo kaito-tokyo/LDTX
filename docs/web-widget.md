@@ -473,7 +473,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   filled, a number of an ordered list counted from its start as text in tabular
   figures starting its advance, snapped to device pixels, before the content edge.
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
-  blur or a drop shadow of a lone box, and clip paths
+  blur, a drop shadow or a grayscale of a lone box, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
   the element and its descendants, are not drawn. A border's side colors are drawn only on an opaque border of one width under
   a translation whose sides are solid, inset or outset, square or rounded with one circular
@@ -484,6 +484,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   as half its width rounded up to device pixels and its inner half, shaded as inset and outset
   sides the opposite ways round and antialiased along every corner's diagonal; other groove and
   ridge borders are drawn solid.
+- A lone opaque box without a border, a shadow, opacity, blending or content under a lone
+  `grayscale()` filter is sent in its filtered color, as WebKit's vImage applier computes it: the
+  filter's single-precision matrix with each entry floored to a 256th, the weighted sum of the
+  8-bit color floored after dividing by 256.
 - Of `mix-blend-mode`, only `multiply` and `screen` are drawn, and only on a lone box of an opaque
   color without a border, a shadow, opacity, a filter or content, multiplied with the canvas under
   it or screened over it, the two added less their product, in 8-bit steps. Other blend modes and
