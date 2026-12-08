@@ -8123,6 +8123,48 @@ which copies it to a native image; how that copy is drawn, for instance as a sub
 whole buffer, rounded up to 32 pixels, is the step left to probe. The one-digit Helvetica
 marker's quarter pixel and thin stroked text remain.
 
+### H165: a marker's box snapped to device pixels
+
+**Hypothesis.** H149 left one- and three-digit decimal markers in Helvetica a quarter pixel right
+of a line ending at the content edge, and two-digit ones exactly there. In WebKit's
+`RenderListItem`, an outside marker is a block placed `-marker.logicalWidth()` from the line's
+start, and its text is drawn from that block's start. If the block's width is its text's advance
+snapped to device pixels, the text ends where the advance overshoots or falls short of the
+snapped width. In Helvetica at 14 pixels the advance of "9. " is 15.57, of "10. " 23.35 and of
+"100. " 31.14, which snap at two device pixels per CSS pixel to 15.5, 23.5 and 31: right by
+0.07, left by 0.15 and right by 0.14, the pattern measured, by an amount the glyphs' subpixel
+positions round to.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| step | list-decimal-helvetica | survey-list-decimal |
+|---|---|---|
+| ending at the content edge, as H149 | 137, 167 | 0, 0 |
+| starting the canvas width, snapped, before it, in the capture | 0, 0 | 128, 97 |
+| starting the tabular advance, snapped, before it, in the renderer | 0, 0 | 0, 0 |
+
+The canvas width is wrong for the system font, whose tabular "1" the canvas doesn't measure, so
+the snap belongs in the renderer, which lays the tabular line out. Every other row was
+unchanged.
+
+**Formal check.**
+
+- **Capture and wire.** Unchanged.
+- **Renderer.** A tabular line starts its advance, snapped to its raster's pixels, before the
+  end the capture measured, rather than ending there.
+- **Not covered.** Markers under a scale, whose raster pixels aren't the page's device pixels.
+
+**Change.**
+
+- The renderer snaps a tabular line's advance before placing it.
+- A renderer test checks that a Helvetica marker ending at 40 is drawn as a line starting at
+  24.5, and list-decimal-helvetica leaves the baselines.
+
+**Result.** Confirmed: the Helvetica row matches exactly.
+
+**Concern for the next iteration.** The blurred shadows' resampling residual and thin stroked
+text remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
