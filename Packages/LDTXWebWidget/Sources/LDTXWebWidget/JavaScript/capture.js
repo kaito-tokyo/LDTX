@@ -842,13 +842,11 @@ const pathClip = (cs, x, y, w, h) => {
   return null;
 };
 
-// An element's inline `::before` text as a typeset line ending where `first`, the line of its
-// first text, starts, when the pseudo-element draws only a string in the element's font on that
-// line (H142); null otherwise. WebKit lays the string out before the text, so its line starts at
-// the element's content edge, and the text after it by the string's advance.
 let generatedContext;
-const beforeText = (el, cs, first, g, x, insetLeft) => {
-  const ps = getComputedStyle(el, '::before');
+
+// The string of an element's inline pseudo-element that draws only a string in the element's
+// font, without a box of its own; null otherwise (H142, H148).
+const generatedString = (cs, ps) => {
   const match = /^"((?:[^"\\]|\\.)*)"$/.exec(ps.content);
   if (!match || !match[1].trim() || /\\/.test(match[1])) return null;
   if (ps.display !== 'inline' || ps.position !== 'static' || ps.float !== 'none') return null;
@@ -858,6 +856,49 @@ const beforeText = (el, cs, first, g, x, insetLeft) => {
     if (px(ps[`margin${side}`]) || px(ps[`padding${side}`]) || px(ps[`border${side}Width`])) return null;
   }
   if (ps.backgroundColor !== 'rgba(0, 0, 0, 0)' || ps.backgroundImage !== 'none') return null;
+  // Shadows and decorations would paint the string too, which isn't sent with them.
+  if ([cs, ps].some(s => s.textShadow !== 'none' || s.textDecorationLine !== 'none')) return null;
+  return match[1].replace(/\s+/g, ' ');
+};
+
+// An element's inline `::after` text as a typeset line starting where `last`, the line of its
+// last text, ends, when the pseudo-element draws only a string in the element's font that fits
+// on that line before the element's content edge (H148); null otherwise.
+const afterText = (el, cs, last, g, x, w, insetRight) => {
+  if (cs.direction !== 'ltr' || cs.whiteSpace.startsWith('pre')) return null;
+  const ps = getComputedStyle(el, '::after');
+  const text = generatedString(cs, ps);
+  if (text === null) return null;
+  generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const width = generatedContext.measureText(text).width;
+  const start = last.x + last.w;
+  // The content edge the string must end before: an inline element's last box, or a block's.
+  let right;
+  if (cs.display === 'inline') {
+    const rects = el.getClientRects();
+    if (!rects.length) return null;
+    const rect = invertRect(g, rects[rects.length - 1]);
+    right = rect.x + rect.w - px(cs.borderRightWidth) - px(cs.paddingRight);
+    // The string ends where the element's last box ends, within a pixel.
+    if (!(Math.abs(start + width - right) <= 1)) return null;
+  } else {
+    if (!/^(start|left|-webkit-auto)$/.test(cs.textAlign)) return null;
+    right = x + w - insetRight;
+    if (!(start + width <= right)) return null;
+  }
+  const glyphs = [...text].map(c => ({ c, x: start }));
+  return { kind: 2, x: start, y: last.y, w: width, h: last.h, glyphs, fill: ps.color };
+};
+
+// An element's inline `::before` text as a typeset line ending where `first`, the line of its
+// first text, starts, when the pseudo-element draws only a string in the element's font on that
+// line (H142); null otherwise. WebKit lays the string out before the text, so its line starts at
+// the element's content edge, and the text after it by the string's advance.
+const beforeText = (el, cs, first, g, x, insetLeft) => {
+  const ps = getComputedStyle(el, '::before');
+  const text = generatedString(cs, ps);
+  if (text === null) return null;
   // The content edge where the string starts: an inline element's first box, or a block's.
   let left;
   if (cs.display === 'inline') {
@@ -870,7 +911,6 @@ const beforeText = (el, cs, first, g, x, insetLeft) => {
   }
   generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
   generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-  const text = match[1].replace(/\s+/g, ' ');
   const width = generatedContext.measureText(text).width;
   // The string ends where the text starts, within a pixel.
   if (!(Math.abs(left + width - first.x) <= 1)) return null;
@@ -2014,6 +2054,14 @@ const extract = () => {
           }
           ellipses?.push({ list, items: list.slice(start), x: line.x, cut: !!line.ellipsis });
         }
+      }
+      // Inline `::after` text after the element's last text, which starts where that text
+      // ends (H148).
+      const lines = record.text?.get(null);
+      const last = lines?.[lines.length - 1];
+      if (last?.kind === 2 && !last.blur && el.lastChild?.nodeType === 3) {
+        const after = afterText(el, cs, last, g, x, w, w - insetLeft - contentWidth);
+        if (after) lines.push({ ...base, ...after, font, typeset: true });
       }
       // Inline `::before` text in the element's font, before its first text, which ends where
       // that text starts (H142).

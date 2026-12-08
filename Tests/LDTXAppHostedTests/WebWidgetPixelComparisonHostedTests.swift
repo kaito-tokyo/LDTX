@@ -106,7 +106,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
     "filter-blur-offset": (1, 208),
     // CSS the capture doesn't send yet, from a second survey (H146).
-    "survey-after-text": (255, 515), "survey-list-decimal": (255, 147),
+    "survey-list-decimal": (255, 147),
     "survey-border-round-colors": (255, 1422),
     "survey-drop-shadow": (119, 2144), "survey-inset-shadow-blur": (174, 3264),
     "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
@@ -1280,6 +1280,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Inline ::after text, after the element's last text (H148).
+      (
+        "after-text-block",
+        "font:400 16px Helvetica;color:rgb(0,0,0)",
+        "<style>.atb::after{content:' (new)';color:rgb(200,0,0)}</style><div class=atb>Read me</div>"
+      ),
+      (
+        "after-text-times",
+        "font:italic 400 20px Times;color:rgb(0,0,0)",
+        "<style>.att::after{content:' \u{2014} end';color:rgb(0,0,180)}</style><span class=att>Chapter</span>"
       ),
       // Inline ::before text (H142).
       (

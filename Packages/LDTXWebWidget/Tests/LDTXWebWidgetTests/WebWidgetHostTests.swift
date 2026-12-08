@@ -590,6 +590,32 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(abs(text[0].x + text[0].w - text[1].x) <= 1)
   }
 
+  @Test func afterTextIsSentAsALineAfterTheText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <style>
+      .a::after { content: ' ok'; color: rgb(1, 0, 0) }
+      .b::after { content: ' no'; color: rgb(2, 0, 0) }
+      .c::after { content: ' wide'; color: rgb(3, 0, 0) }
+      </style>
+      <body style="margin:0;font:16px Helvetica;color:rgb(0,0,0)">
+      <div><span class="a">done</span></div>
+      <div><span class="b" style="text-decoration:underline">lined</span></div>
+      <div class="c" style="width:44px">clipped</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // The string in the element's font is sent as a typeset line in its color, starting where
+    // the text before it ends (H148); one under a decoration, or one past the content edge, is
+    // not sent.
+    #expect(text.map { list.string($0.source) } == ["done", " ok", "lined", "clipped"])
+    #expect(list.string(text[1].fill) == "rgb(1, 0, 0)" && text[1].typeset == 1)
+    #expect(text[1].x == text[0].x + text[0].w && text[1].y == text[0].y)
+  }
+
   @Test func beforeBoxesAreSentOnTheBaseline() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

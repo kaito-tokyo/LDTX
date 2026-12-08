@@ -442,7 +442,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured, except, before an element's
   first text, an inline `::before` string in the element's own font, sent as a typeset line that
-  ends where that text starts, and an empty inline-block `::before` with a size and an opaque
+  ends where that text starts, after its last text, an inline `::after` string in its font, sent
+  as a typeset line from where that text ends when it fits before the content edge, either only
+  without text shadows or decorations, and an empty inline-block `::before` with a size and an opaque
   background, sent as a box on the text's baseline. Of list markers, only an outside disc in the
   item's font, before text at the item's content edge, is drawn, as a circle where WebKit fills it.
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
