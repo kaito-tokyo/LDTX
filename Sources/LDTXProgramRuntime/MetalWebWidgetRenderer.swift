@@ -574,7 +574,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     switch item.kind {
     case UInt8(LDTXWebWidgetItemKindBox.rawValue), UInt8(LDTXWebWidgetItemKindImage.rawValue),
       UInt8(LDTXWebWidgetItemKindGradient.rawValue), UInt8(LDTXWebWidgetItemKindPath.rawValue),
-      UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue):
+      UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue), UInt8(LDTXWebWidgetItemKindRing.rawValue):
       return Self.boxExtent(of: item, scale: scale)
     case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue),
       UInt8(LDTXWebWidgetItemKindWave.rawValue):
@@ -974,7 +974,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(drawing.texture, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       case UInt8(LDTXWebWidgetItemKindPath.rawValue),
-        UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue):
+        UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue),
+        UInt8(LDTXWebWidgetItemKindRing.rawValue):
         // A polygon filled by Core Graphics, as WebKit fills a box under a polygon clip path
         // (H207), or a rounded dashed border stroked as WebKit strokes it (H208), on whole
         // target pixels without the item's transform.

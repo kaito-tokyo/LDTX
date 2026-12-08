@@ -477,6 +477,35 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     }
   }
 
+  @Test func decodesRings() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    // A rounded border's color, background and side widths, kept in the shadow (H217).
+    w.u8(UInt8(LDTXWebWidgetItemKindRing.rawValue))
+    w.itemGeometry(x: 0, y: 0, w: 64, h: 30)
+    w.u32(0)
+    w.u32(1)
+    for width: Float in [0, 0, 0, 4] { w.f32(width) }
+    let capture = try decode(w, ["red", "rgb(240, 240, 240)"])
+    let ring = capture.list.items[0]
+    #expect(ring.kind == UInt8(LDTXWebWidgetItemKindRing.rawValue))
+    #expect(capture.list.string(ring.fill) == "red")
+    #expect(capture.list.string(ring.border) == "rgb(240, 240, 240)")
+    #expect([ring.shadow.0, ring.shadow.1, ring.shadow.2, ring.shadow.3] == [0, 0, 0, 4])
+
+    // A negative width or no color is malformed.
+    for (fill, width): (UInt32, Float) in [(0, -1), (LDTX_WEB_WIDGET_NO_STRING, 4)] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.u8(UInt8(LDTXWebWidgetItemKindRing.rawValue))
+      bad.itemGeometry(x: 0, y: 0, w: 64, h: 30)
+      bad.u32(fill)
+      bad.u32(LDTX_WEB_WIDGET_NO_STRING)
+      for side: Float in [0, 0, 0, width] { bad.f32(side) }
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["red"]) }
+    }
+  }
+
   @Test func decodesPaths() throws {
     var w = WireWriter()
     w.header(items: 1, glyphs: 0, frames: 0)

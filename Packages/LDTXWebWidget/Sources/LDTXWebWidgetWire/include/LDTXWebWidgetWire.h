@@ -87,6 +87,13 @@
 //            the border, as WebKit strokes a rounded dashed border's outer path in each side's
 //            quad (H208); dotted (1) its dashes one width long instead of three, dashed (0)
 //            otherwise (H209)
+//     ring   u32 color, u32 background, f32 top, f32 right, f32 bottom, f32 left: a background,
+//            if any, filling the box, and over it a solid border of those side widths, kept in
+//            `shadow`, around the item's box with its corners' radii, in a layer clipped to the
+//            rounded box as WebKit paints a background under a border that doesn't hide its edge;
+//            the border painted as WebKit paints the sides of a rounded border of one color:
+//            clipped out of the inner rounded box, whose radii are the outer ones less the
+//            adjacent widths, each visible side filling its quad (H217)
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -128,6 +135,7 @@ typedef enum {
   LDTXWebWidgetItemKindWave = 7,
   LDTXWebWidgetItemKindPath = 8,
   LDTXWebWidgetItemKindDashedBorder = 9,
+  LDTXWebWidgetItemKindRing = 10,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is

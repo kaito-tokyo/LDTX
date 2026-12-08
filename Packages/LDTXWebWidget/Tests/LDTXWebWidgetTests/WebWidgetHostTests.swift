@@ -1630,6 +1630,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(shadows.first.map { [$0.radii.0, $0.radii.2, $0.radiusY] } == [30, 30, 12])
   }
 
+  @Test func roundedBordersOfUnevenSidesAreSentAsRings() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:30px;background:rgb(240,240,240);\
+      border-left:4px solid rgb(200,0,0);border-radius:6px 6px 6px 3px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The border and the background travel as one ring over the box, its corners' radii and
+    // its sides' widths with it (H217).
+    let rings = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindRing.rawValue) }
+    #expect(rings.count == 1)
+    #expect(!list.items.contains { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) })
+    let ring = try #require(rings.first)
+    #expect(list.string(ring.fill) == "rgb(200, 0, 0)")
+    #expect(list.string(ring.border) == "rgb(240, 240, 240)")
+    #expect([ring.x, ring.y, ring.w, ring.h] == [0, 0, 64, 30])
+    #expect([ring.radii.0, ring.radii.1, ring.radii.2, ring.radii.3] == [6, 6, 6, 3])
+    #expect([ring.shadow.0, ring.shadow.1, ring.shadow.2, ring.shadow.3] == [0, 0, 0, 4])
+  }
+
   @Test func roundedInsetShadowsSendThePaddingBoxRadii() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

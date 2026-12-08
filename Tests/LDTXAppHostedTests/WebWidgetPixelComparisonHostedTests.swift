@@ -140,8 +140,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A blurred shadow under elliptical corners, its tail a level off as circular ones' are
     // (H210, H212).
     "survey-shadow-elliptical": (1, 104),
-    // A seventh survey's features the capture doesn't send yet (H213).
-    "survey-border-left-round": (240, 502),
+    // A rounded border with only a left side, its fringe where the inner and outer corners
+    // meet stronger than WebKit's (H217).
+    "survey-border-left-round": (35, 68),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).

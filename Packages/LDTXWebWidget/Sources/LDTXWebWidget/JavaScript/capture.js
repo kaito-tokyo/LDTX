@@ -1757,6 +1757,25 @@ const sideBorders = cs => {
   return /^rgb\(/.test(cs.borderTopColor) ? widths : null;
 };
 
+// A rounded element's border of solid sides, those with a width of one opaque color, whose
+// widths differ, as { color, widths } (top, right, bottom, left); null where a corner isn't one
+// radius in pixels or the radii don't fit the box (H217).
+const roundedSides = (cs, w, h) => {
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  const widths = sides.map(s => cs[`border${s}Style`] === 'none' ? 0 : px(cs[`border${s}Width`]));
+  if (widths.every(v => v === widths[0])) return null;
+  const visible = sides.filter((s, i) => widths[i] > 0);
+  if (!visible.length) return null;
+  const color = cs[`border${visible[0]}Color`];
+  if (!/^rgb\(/.test(color) || visible.some(s => cs[`border${s}Style`] !== 'solid' || cs[`border${s}Color`] !== color)) return null;
+  const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'];
+  if (!corners.every(c => /^[\d.]+px$/.test(cs[`border${c}Radius`]))) return null;
+  const [tl, tr, br, bl] = corners.map(c => px(cs[`border${c}Radius`]));
+  if (!(tl + tr || br + bl || tl + bl || tr + br)) return null;
+  if (tl + tr > w || bl + br > w || tl + bl > h || tr + br > h) return null;
+  return { color, widths };
+};
+
 // A square, solid, opaque border of one width whose sides differ in color, as its top, right,
 // bottom and left colors under a translation, which WebKit paints as four sides meeting on their
 // corners' diagonals (H140); null otherwise.
@@ -2449,6 +2468,18 @@ const extract = () => {
           const [sx, sy, sw, sh] = snapBox(x, y, w, h);
           record.background.push({ ...base, kind: 9, x: sx, y: sy, w: sw, h: sh, fill: cs.borderTopColor, radius,
             borderWidth: px(cs.borderTopWidth), dotted: cs.borderTopStyle === 'dotted', background });
+        } else if (roundedSides(cs, w, h) && m.every((v, i) => v === identity[i])
+          && (/^rgb\(/.test(cs.backgroundColor) || cs.backgroundColor === 'rgba(0, 0, 0, 0)')) {
+          // A rounded solid border of one opaque color whose sides differ in width, untransformed,
+          // over the snapped box, as WebKit paints it side by side, with an opaque background,
+          // which WebKit paints with the border in a layer clipped to the rounded box, or none
+          // (H217).
+          const [sx, sy, sw, sh] = snapBox(x, y, w, h);
+          const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
+          const { color, widths } = roundedSides(cs, w, h);
+          const background = /^rgb\(/.test(cs.backgroundColor) ? cs.backgroundColor : null;
+          record.background.push({ ...base, kind: 10, x: sx, y: sy, w: sw, h: sh, fill: color, radii: corners,
+            widths, background });
         } else if (sides) {
           // Square-cornered borders of one opaque color but different widths: the background,
           // then each side as its own rectangle, as WebKit paints them (H63, H77).
@@ -3072,6 +3103,7 @@ const encode = list => {
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }
     else if (it.kind === 8) { u32(string(it.fill)); u32(string(it.points.join(' '))); }
+    else if (it.kind === 10) { u32(string(it.fill)); u32(string(it.background)); for (const v of it.widths) f32(v); }
     else if (it.kind === 9) { u32(string(it.fill)); u32(string(it.background)); f32(it.radius); f32(it.borderWidth); u8(it.dotted ? 1 : 0); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));

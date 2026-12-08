@@ -8,8 +8,9 @@ import LDTXWebWidgetWire
 import Metal
 
 /// Polygons filled by Core Graphics, as WebKit fills a box clipped to a `polygon()` clip path
-/// (H207), and rounded dashed borders stroked as WebKit strokes them (H208), into textures of the
-/// target pixels their boxes cover. Textures are kept for the paths drawn most recently.
+/// (H207), rounded dashed borders stroked as WebKit strokes them (H208), and rounded borders of
+/// uneven sides filled as WebKit fills them (H217), into textures of the target pixels their boxes
+/// cover. Textures are kept for the paths drawn most recently.
 final class WebWidgetPaths {
   /// The most path textures kept.
   static let capacity = 32
@@ -49,16 +50,23 @@ final class WebWidgetPaths {
       return nil
     }
     let dashed = item.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue)
-    // A dashed border's background, opaque, or none (H209).
-    let background = dashed ? list.string(item.border).map(color) : nil
+    let ring = item.kind == UInt8(LDTXWebWidgetItemKindRing.rawValue)
+    let radii = SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3)
+    let widths = SIMD4(item.shadow.0, item.shadow.1, item.shadow.2, item.shadow.3)
+    // A dashed border's or a ring's background, opaque, or none (H209, H217).
+    let background = dashed || ring ? list.string(item.border).map(color) : nil
     guard
-      let points = dashed
-        ? "\(item.x) \(item.y) \(item.w) \(item.h) \(item.radius) \(item.borderWidth) \(item.dotted)"
+      let points = ring
+        ? "ring \(item.x) \(item.y) \(item.w) \(item.h) \(radii) \(widths)"
           + " \(list.string(item.border) ?? "none")"
-        : list.string(item.source)
+        : dashed
+          ? "\(item.x) \(item.y) \(item.w) \(item.h) \(item.radius) \(item.borderWidth) \(item.dotted)"
+            + " \(list.string(item.border) ?? "none")"
+          : list.string(item.source)
     else { return nil }
     let values = points.split(separator: " ").compactMap { Float($0) }
-    guard dashed || (values.count >= 6 && values.count % 2 == 0), values.allSatisfy(\.isFinite)
+    guard dashed || ring || (values.count >= 6 && values.count % 2 == 0),
+      values.allSatisfy(\.isFinite)
     else {
       return nil
     }
@@ -100,6 +108,20 @@ final class WebWidgetPaths {
       let color = CGColor(
         srgbRed: CGFloat(key.color.x / a), green: CGFloat(key.color.y / a),
         blue: CGFloat(key.color.z / a), alpha: CGFloat(a))
+      if ring {
+        Self.fillRing(
+          context,
+          box: CGRect(
+            x: CGFloat(item.x), y: CGFloat(item.y), width: CGFloat(item.w), height: CGFloat(item.h)),
+          radii: radii, widths: widths, color: color,
+          background: background.flatMap {
+            $0.alpha > 0
+              ? CGColor(
+                srgbRed: CGFloat($0.red / $0.alpha), green: CGFloat($0.green / $0.alpha),
+                blue: CGFloat($0.blue / $0.alpha), alpha: CGFloat($0.alpha)) : nil
+          })
+        return true
+      }
       if dashed {
         Self.strokeDashedBorder(
           context,
@@ -214,6 +236,175 @@ final class WebWidgetPaths {
       context.strokePath()
       context.restoreGState()
     }
+  }
+
+  /// A rounded solid border of one color as WebKit paints its sides (H217): clipped to the outer
+  /// rounded box and out of the inner one, whose corners' radii are the outer ones less the
+  /// adjacent widths, at least 0. With every side visible the ring is filled at once; otherwise
+  /// each visible side fills the box within its quad, from the outer box's corners to the inner
+  /// box's, moved where an inner corner is rounded to where its diagonal crosses the inner box's
+  /// other one, the quad antialiased toward a side that doesn't match it and aliased toward one
+  /// that does.
+  private static func fillRing(
+    _ context: CGContext, box: CGRect, radii: SIMD4<Float>, widths: SIMD4<Float>, color: CGColor,
+    background: CGColor?
+  ) {
+    let (top, right, bottom, left) = (
+      CGFloat(widths.x), CGFloat(widths.y), CGFloat(widths.z), CGFloat(widths.w)
+    )
+    let inner = CGRect(
+      x: box.minX + left, y: box.minY + top, width: box.width - left - right,
+      height: box.height - top - bottom)
+    guard inner.width >= 0, inner.height >= 0 else { return }
+    let r = (0..<4).map { CGFloat(radii[$0]) }
+    // Inner radii (horizontal, vertical) of the top left, top right, bottom right and bottom left
+    // corners.
+    let innerRadii = [
+      CGSize(width: max(0, r[0] - left), height: max(0, r[0] - top)),
+      CGSize(width: max(0, r[1] - right), height: max(0, r[1] - top)),
+      CGSize(width: max(0, r[2] - right), height: max(0, r[2] - bottom)),
+      CGSize(width: max(0, r[3] - left), height: max(0, r[3] - bottom)),
+    ]
+    context.addPath(WebWidgetShadows.roundedPath(box, radii: radii))
+    context.clip()
+    // A background, with the border, in a layer clipped to the rounded box, as WebKit avoids
+    // its bleeding past a border that doesn't hide its edge.
+    if let background {
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      context.setFillColor(background)
+      context.fill(box)
+    }
+    defer { if background != nil { context.endTransparencyLayer() } }
+    context.addRect(box.insetBy(dx: -1, dy: -1))
+    context.addPath(roundedRect(inner, radii: innerRadii))
+    context.clip(using: .evenOdd)
+    context.setFillColor(color)
+    let visible = [top > 0, right > 0, bottom > 0, left > 0]
+    guard visible.contains(false) else {
+      context.fill(box)
+      return
+    }
+    func crossing(_ a: CGPoint, _ b: CGPoint, _ p: CGPoint, _ q: CGPoint) -> CGPoint? {
+      let d = (a.x - b.x) * (p.y - q.y) - (a.y - b.y) * (p.x - q.x)
+      guard d != 0 else { return nil }
+      let t = ((a.x - p.x) * (p.y - q.y) - (a.y - p.y) * (p.x - q.x)) / d
+      return CGPoint(x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y))
+    }
+    let (o, i) = (box, inner)
+    let oTL = CGPoint(x: o.minX, y: o.minY)
+    let oTR = CGPoint(x: o.maxX, y: o.minY)
+    let oBR = CGPoint(x: o.maxX, y: o.maxY)
+    let oBL = CGPoint(x: o.minX, y: o.maxY)
+    let iTL = CGPoint(x: i.minX, y: i.minY)
+    let iTR = CGPoint(x: i.maxX, y: i.minY)
+    let iBR = CGPoint(x: i.maxX, y: i.maxY)
+    let iBL = CGPoint(x: i.minX, y: i.maxY)
+    let rounded = innerRadii.map { $0.width > 0 || $0.height > 0 }
+    // Top, bottom, left and right, in WebKit's order: (side, quad, horizontal, adjacent sides).
+    let sides: [(Int, [CGPoint], Bool, (Int, Int))] = [
+      (
+        0,
+        [
+          oTL, rounded[0] ? crossing(oTL, iTL, iBL, iTR) ?? iTL : iTL,
+          rounded[1] ? crossing(oTR, iTR, iTL, iBR) ?? iTR : iTR, oTR,
+        ], true, (3, 1)
+      ),
+      (
+        2,
+        [
+          oBL, rounded[3] ? crossing(oBL, iBL, iTL, iBR) ?? iBL : iBL,
+          rounded[2] ? crossing(oBR, iBR, iTR, iBL) ?? iBR : iBR, oBR,
+        ], true, (3, 1)
+      ),
+      (
+        3,
+        [
+          oTL, rounded[0] ? crossing(oTL, iTL, iBL, iTR) ?? iTL : iTL,
+          rounded[3] ? crossing(oBL, iBL, iTL, iBR) ?? iBL : iBL, oBL,
+        ], false, (0, 2)
+      ),
+      (
+        1,
+        [
+          oTR, rounded[1] ? crossing(oTR, iTR, iTL, iBR) ?? iTR : iTR,
+          rounded[2] ? crossing(oBR, iBR, iTR, iBL) ?? iBR : iBR, oBR,
+        ], false, (0, 2)
+      ),
+    ]
+    for (side, q, horizontal, adjacent) in sides where visible[side] {
+      // A neighbor matches when it is visible too, of the one color.
+      let (first, second) = (visible[adjacent.0], visible[adjacent.1])
+      context.saveGState()
+      if first == second {
+        context.setShouldAntialias(!first)
+        context.addLines(between: q)
+        context.closePath()
+        context.clip()
+      } else {
+        context.setShouldAntialias(!first)
+        context.addLines(between: [
+          q[0], q[1], q[2],
+          horizontal ? CGPoint(x: q[3].x, y: q[2].y) : CGPoint(x: q[2].x, y: q[3].y), q[3],
+        ])
+        context.closePath()
+        context.clip()
+        context.setShouldAntialias(!second)
+        context.addLines(between: [
+          q[0], horizontal ? CGPoint(x: q[0].x, y: q[1].y) : CGPoint(x: q[1].x, y: q[0].y), q[1],
+          q[2], q[3],
+        ])
+        context.closePath()
+        context.clip()
+      }
+      context.setShouldAntialias(true)
+      context.fill(box)
+      context.restoreGState()
+    }
+  }
+
+  /// A rectangle with a horizontal and a vertical radius per corner (top left, top right, bottom
+  /// right and bottom left): Core Graphics' own when they're all one circular radius, WebKit's
+  /// Bézier corners otherwise, their control points 0.447715 of each radius from the corner's
+  /// ends.
+  private static func roundedRect(_ rect: CGRect, radii: [CGSize]) -> CGPath {
+    if radii.allSatisfy({ $0 == radii[0] }), radii[0].width == radii[0].height {
+      let radius = min(radii[0].width, rect.width / 2, rect.height / 2)
+      return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+    let k: CGFloat = 0.447715
+    let (tl, tr, br, bl) = (radii[0], radii[1], radii[2], radii[3])
+    let path = CGMutablePath()
+    path.move(to: CGPoint(x: rect.minX + tl.width, y: rect.minY))
+    path.addLine(to: CGPoint(x: rect.maxX - tr.width, y: rect.minY))
+    if tr.width > 0, tr.height > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.maxX, y: rect.minY + tr.height),
+        control1: CGPoint(x: rect.maxX - tr.width * k, y: rect.minY),
+        control2: CGPoint(x: rect.maxX, y: rect.minY + tr.height * k))
+    }
+    path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br.height))
+    if br.width > 0, br.height > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.maxX - br.width, y: rect.maxY),
+        control1: CGPoint(x: rect.maxX, y: rect.maxY - br.height * k),
+        control2: CGPoint(x: rect.maxX - br.width * k, y: rect.maxY))
+    }
+    path.addLine(to: CGPoint(x: rect.minX + bl.width, y: rect.maxY))
+    if bl.width > 0, bl.height > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.minX, y: rect.maxY - bl.height),
+        control1: CGPoint(x: rect.minX + bl.width * k, y: rect.maxY),
+        control2: CGPoint(x: rect.minX, y: rect.maxY - bl.height * k))
+    }
+    path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl.height))
+    if tl.width > 0, tl.height > 0 {
+      path.addCurve(
+        to: CGPoint(x: rect.minX + tl.width, y: rect.minY),
+        control1: CGPoint(x: rect.minX, y: rect.minY + tl.height * k),
+        control2: CGPoint(x: rect.minX + tl.width * k, y: rect.minY))
+    }
+    path.closeSubpath()
+    return path
   }
 
   /// A path's length, its curves measured along a thousand chords each.
