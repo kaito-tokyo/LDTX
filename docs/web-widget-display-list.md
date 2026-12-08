@@ -8833,6 +8833,54 @@ Every other row was unchanged.
 **Concern for the next iteration.** Filter lists, which may apply each function to an 8-bit
 result in turn, and the larger survey rows: background images and masks.
 
+### H180: color filter lists, and intercepts in single precision
+
+**Hypothesis.** WebKit applies a filter list's functions one after another, each to the 8-bit
+result of the one before, so H179's rule applied in turn would match lists.
+
+**Measurement.** Three list rows were added over rgb(255, 140, 0). Applied in turn,
+`grayscale(0.5) sepia(0.5)` and `invert(1) hue-rotate(45deg)` matched exactly, and
+`brightness(0.8) contrast(1.2)` was a level off: WebKit's 218, 108, 0 against 217, 107, 0, where
+the contrast's intercept, −25.5, had been rounded to −26. Rounding intercepts up instead fixed
+that row, and a fourth row, `contrast(0.3)`, refuted it: WebKit's 166, 131, 89 is neither the
+rule with the intercept rounded up, 165, 131, 90, nor rounded, 165, 130, 89.
+
+WebKit's software applier explains it: `vImageMatrixMultiply_ARGB8888` takes no intercepts, so
+a matrix with any falls back to single-precision arithmetic, each result stored in a clamped
+byte, rounded to the nearest, halves to even. Contrast and invert take that path; the other
+five functions take vImage. With it, as largest difference and pixels that differ:
+
+| row | not filtered | in turn, H179's rule | in turn, intercepts in floats |
+|---|---|---|---|
+| filter-list-gray-sepia | | 0, 0 | 0, 0 |
+| filter-list-invert-hue | | 0, 0 | 0, 0 |
+| filter-list-bright-contrast | | 1, 3200 | 0, 0 |
+| filter-contrast-low | | 1, 3200 (intercept up) | 0, 0 |
+| filter-contrast | 64, 3200 | 0, 0 | 0, 0 |
+
+Every other row was unchanged, but for the wavy underlines, which moved as they have from run to
+run: wavy-underline-20 between 1 and 4 pixels and wavy-underline-descenders between none and 3,
+a level off each.
+
+**Formal check.**
+
+- **Capture.** The filter may be a list of the seven functions. Each is applied in turn: a matrix
+  without intercepts by H178's integer rule, one with intercepts in single precision, rounded
+  halves to even and clamped.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Lists with other functions, and filtered boxes with borders or content.
+
+**Change.**
+
+- The capture applies filter lists in turn and computes contrast and invert in floats.
+- The yardstick gains the four rows, exact. wavy-underline-20's baseline widens to 1, 4 and
+  wavy-underline-descenders gains one of 1, 3, the most each has moved.
+
+**Result.** Confirmed. The vImage path's entries still fit truncation rather than the source's
+`roundf`.
+
+**Concern for the next iteration.** Background images and masks, the largest survey rows left.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

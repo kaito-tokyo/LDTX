@@ -484,12 +484,13 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   as half its width rounded up to device pixels and its inner half, shaded as inset and outset
   sides the opposite ways round and antialiased along every corner's diagonal; other groove and
   ridge borders are drawn solid.
-- A lone opaque box without a border, a shadow, opacity, blending or content under a single
+- A lone opaque box without a border, a shadow, opacity, blending or content under a
   `grayscale()`, `sepia()`, `saturate()`, `hue-rotate()`, `invert()`, `brightness()` or
-  `contrast()` filter is sent in its filtered color, as WebKit's pixels show it: the filter's
-  single-precision matrix with each entry truncated toward zero to a 256th, the weighted sum of
-  the 8-bit color floored after dividing by 256, and the intercept in 8-bit steps rounded and
-  added, clamped.
+  `contrast()` filter, or a list of them, is sent in its filtered color, each function applied to
+  the 8-bit result of the one before, as WebKit's software applier does: a matrix without
+  intercepts as vImage multiplies it, each entry truncated toward zero to a 256th and the
+  weighted sum floored after dividing by 256, and one with intercepts (invert and contrast) in
+  single precision, rounded to the nearest byte, halves to even, and clamped.
 - Of `mix-blend-mode`, only `multiply` and `screen` are drawn, and only on a lone box of an opaque
   color without a border, a shadow, opacity, a filter or content, multiplied with the canvas under
   it or screened over it, the two added less their product, in 8-bit steps. Other blend modes and
