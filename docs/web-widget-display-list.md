@@ -8268,6 +8268,46 @@ where WebKit dithers green, which made the row worse.
 gradient-radial-border), dithered through a pattern, and the blurred shadows remain the largest
 counts.
 
+### H168: the bordered gradient's tile in other buffers
+
+**Hypothesis.** H126 found that WebKit's dither inside a border doesn't come from where the tile
+lies in a bitmap context. If WebKit fills the tile in another buffer, either in another color
+space whose conversion to sRGB adds the noise, or at a higher depth that Core Graphics dithers
+only as the tile is drawn into the 8-bit page, an offline fill in that buffer would reproduce
+WebKit's pixels.
+
+**Measurement.** Offline, gradient-border's tile of 128 × 56 device pixels was filled in each of
+sRGB, Display P3, extended sRGB, linear sRGB, device RGB, generic linear RGB and ITU-R 709, in
+8-bit RGBA, 8-bit BGRA and half float, and with the gradient in sRGB or the buffer's own space.
+Each was then drawn into an sRGB bitmap. The half-float tiles were also drawn into 8-bit pages
+of 256 × 128 to 1280 × 1024 at the box's place. Of WebKit's 7168 padding box pixels:
+
+| tile | pixels that match | largest difference |
+|---|---|---|
+| the renderer | 728 | 2 |
+| 8-bit sRGB, RGBA or BGRA | 671 | 3 |
+| 8-bit Display P3 | 354 | 6 |
+| half float, any space, or drawn into a page anywhere | 812 to 1092 | 2 (48 in generic RGB) |
+
+Core Graphics didn't dither half-float tiles as they were drawn into 8-bit pages: the page's
+size and the tile's place changed nothing. WebKit's pixels repeat every two device rows, the
+strip one CSS pixel deep that H123 found, and are identical across runs. Their difference from
+an undithered gradient is −2 to 2 in each channel, with no period along the strip up to 100
+pixels.
+
+**Formal check.** WebKit's dither is deterministic and confined to the strip, but no bitmap
+Core Graphics makes reproduces it. That fits H126's conclusion: it comes from a rasterizer the
+offline probes can't reach.
+
+**Change.** None.
+
+**Result.** Refuted. Neither the tile's color space, its depth nor its draw into the page gives
+WebKit's dither.
+
+**Concern for the next iteration.** Gradients under a border stay at their baselines. The
+blurred shadows and the rotated rows (xf-emoji-rotate at 38 levels, the rotated borders at 4)
+remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
