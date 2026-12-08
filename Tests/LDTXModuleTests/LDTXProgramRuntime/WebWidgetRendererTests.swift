@@ -2839,11 +2839,12 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(largest <= 5)
   }
 
-  @Test("LUB-1072: Web Widget covers rotated rounded boxes within four levels of Core Graphics")
+  @Test("LUB-1072: Web Widget fills rotated rounded boxes as Core Graphics does")
   func rotatedRoundedBoxesMatchCoreGraphics() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
-    // Core Graphics covers a pixel of a rotated rounded rectangle by about its exact area.
+    // A plain rotated rounded box is filled by Core Graphics through its map, as WebKit fills
+    // it (H171).
     let angle: Float = 10 * .pi / 180
     let (c, s) = (cos(angle), sin(angle))
     let list = WebWidgetDisplayList(
@@ -2878,8 +2879,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     for index in 0..<width * height * 4 {
       largest = max(largest, abs(Int(canvas[index]) - Int(expected[index])))
     }
-    // Its arcs are flattened into 32 segments, as Core Graphics flattens them some other way.
-    #expect(largest <= 4)
+    #expect(largest <= 0)
   }
 
   @Test("LUB-1072: Web Widget composites images under opacity as Core Graphics layers")

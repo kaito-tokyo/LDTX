@@ -490,12 +490,11 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   }
 
   /// The quad the box and image shaders draw for `item`, grown as they grow it for the edge.
-  /// Whether a box is a plain fill under a rotation or skew: no border, corners, clip, opacity
-  /// or blending, which Core Graphics fills as WebKit does (H170).
+  /// Whether a box is a plain fill under a rotation or skew, square or rounded: no border, clip,
+  /// opacity or blending, which Core Graphics fills as WebKit does (H170, H171).
   static func isSolidRotatedBox(_ item: LDTXWebWidgetItem) -> Bool {
     item.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) && (item.m.1 != 0 || item.m.2 != 0)
-      && item.borderWidth == 0 && item.radius == 0
-      && item.radii == (0, 0, 0, 0) && item.opacity >= 1 && item.hasClip == 0 && item.blend == 0
+      && item.borderWidth == 0 && item.opacity >= 1 && item.hasClip == 0 && item.blend == 0
       && item.layered == 0 && item.w > 0 && item.h > 0
   }
 

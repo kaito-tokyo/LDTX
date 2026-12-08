@@ -164,6 +164,14 @@ final class WebWidgetGradients {
         if item.skipsInk & 2 != 0 { low.x = item.x }
         if item.skipsInk & 4 != 0 { high.x = item.x + item.w }
         key.box = SIMD4(low.x, low.y, high.x, high.y)
+        // A rounded one keeps its radii in 64ths of a CSS pixel, shrunk to fit, and scales them
+        // with the snapped box on each axis, as the box shader does (H49, H171).
+        let radii =
+          Self.corners(of: item) == .zero ? SIMD4(repeating: item.radius) : Self.corners(of: item)
+        key.corners = pointwiseMin(
+          (pointwiseMax(radii, .zero) * 64).rounded(.down) / 64,
+          SIMD4(repeating: min(item.w, item.h) / 2))
+        key.cornerScale = (high - low) / SIMD2(item.w, item.h)
       }
       rect = SIMD4(x0, y0, x1 - x0, y1 - y0) / scale
     }
@@ -523,10 +531,24 @@ final class WebWidgetGradients {
       context.setFillColor(
         CGColor(
           srgbRed: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1))
-      context.fill(
-        CGRect(
-          x: CGFloat(key.box.x), y: CGFloat(key.box.y), width: CGFloat(key.box.z - key.box.x),
-          height: CGFloat(key.box.w - key.box.y)))
+      let rect = CGRect(
+        x: CGFloat(key.box.x), y: CGFloat(key.box.y), width: CGFloat(key.box.z - key.box.x),
+        height: CGFloat(key.box.w - key.box.y))
+      if key.corners == .zero {
+        context.fill(rect)
+        return true
+      }
+      // A rounded box's path, made in the item's units and scaled to the snapped box (H171).
+      let scale = CGAffineTransform(
+        a: CGFloat(key.cornerScale.x), b: 0, c: 0, d: CGFloat(key.cornerScale.y),
+        tx: rect.minX, ty: rect.minY)
+      let local = CGRect(
+        x: 0, y: 0, width: rect.width / CGFloat(key.cornerScale.x),
+        height: rect.height / CGFloat(key.cornerScale.y))
+      var path = WebWidgetShadows.roundedPath(local, radii: key.corners)
+      if let scaled = path.copy(using: [scale]) { path = scaled }
+      context.addPath(path)
+      context.fillPath()
       return true
     }
     return drawn ? pixels : nil
