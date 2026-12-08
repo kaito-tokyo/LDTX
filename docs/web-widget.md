@@ -488,6 +488,12 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   square box without a border that its tiles cover exactly, is sent as image items, one a tile,
   drawn as images are; WebKit fills the tiles through a pattern, which resamples their edges
   within two levels of them. Other background images are not drawn.
+- A lone square box of an opaque color without a border, a background image, a shadow, a filter,
+  blending or content, under one `linear-gradient()` mask sized, placed and repeated by default,
+  is sent as the gradient of its color that the mask's stops give, each stop's color the box's at
+  the stop's alpha, and drawn as gradients are; under translucent stops it is a level off
+  WebKit's. Other masks are not drawn, and their
+  boxes are drawn unmasked.
 - A lone opaque box without a border, a shadow, opacity, blending or content under a
   `grayscale()`, `sepia()`, `saturate()`, `hue-rotate()`, `invert()`, `brightness()` or
   `contrast()` filter, or a list of them, is sent in its filtered color, each function applied to

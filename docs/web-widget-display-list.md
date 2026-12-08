@@ -8958,6 +8958,50 @@ how WebKit's pattern rounds its resampled values, which none of the probes repro
 **Concern for the next iteration.** Gradient masks, the largest survey row left after background
 images, and tiles a box cuts.
 
+### H183: gradient masks as gradients of the box's color
+
+**Hypothesis.** H174 found a box under a gradient mask drawn unmasked (survey-mask-gradient,
+254, 7200). A solid box masked by a linear gradient is the gradient of the box's color whose
+stops carry the mask's alphas, which H113's gradients already draw, so the capture can send it as
+one.
+
+**Measurement.** A row was added: a red box masked by a vertical gradient of three translucent
+stops. As largest difference and pixels that differ:
+
+| row | drawn unmasked | as a gradient of its color |
+|---|---|---|
+| survey-mask-gradient | 254, 7200 | 0, 0 |
+| mask-gradient-vertical | | 1, 3555 |
+
+Every other row was unchanged. The horizontal mask from black to transparent matches exactly.
+The vertical one with translucent stops is a level off on about every other pixel, above and
+below alike. A likely cause, not yet checked, is that WebKit draws the box and then multiplies
+it by an 8-bit mask of the gradient's alphas, rounding twice where the renderer interpolates the
+premultiplied color once.
+
+**Formal check.**
+
+- **Capture.** A lone box of an opaque color with square corners, no border, background image,
+  shadow, filter, blending, children, text or generated content, whose mask is one
+  `linear-gradient()` of `rgb()` and `rgba()` stops sized, placed, repeated, clipped and composited
+  by default, is sent as a gradient item over the box in place of the box: each stop's color is
+  replaced by the box's color at the stop's alpha, and the line and offsets are the mask's, worked
+  out as a background gradient's are.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Radial, conic and repeating masks, image masks, sized or placed masks, masks
+  over borders, rounded corners, text or children, and the rounding of WebKit's 8-bit mask.
+
+**Change.**
+
+- The capture sends a box under a linear gradient mask as the gradient of its color.
+- A capture test checks the stops sent and that no box is drawn under them; the yardstick gains
+  mask-gradient-vertical at the baseline above, and survey-mask-gradient leaves the baselines.
+
+**Result.** Confirmed. Where the mask's stops are translucent, the result is a level off, likely from the mask's own rounding.
+
+**Concern for the next iteration.** Tiles a box cuts, or the survey's small caps, SVG circle and
+vertical text.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
