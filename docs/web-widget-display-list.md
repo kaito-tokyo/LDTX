@@ -10386,6 +10386,28 @@ family and its bold weight, and the yardstick's survey-font-monospace row drops 
 **Concern for the next iteration.** `ui-serif` and `ui-rounded` as their system designs,
 measured first.
 
+### H224: `ui-serif` and `ui-rounded` as the system font's designs
+
+**Hypothesis.** H223 left `ui-serif` mapped to Times and `ui-rounded` to the plain system font,
+though WebKit's `createSystemDesignFont` makes them the system font's serif and rounded designs.
+Two new yardstick rows measure them first; resolving them through
+`NSFontDescriptor.withDesign` as H223 resolves `ui-monospace` may match.
+
+**Measurement.** Before the change, font-ui-serif differs by 255 at 3477 pixels and
+font-ui-rounded, at weight 600, by 255 at 4567. Both match exactly after it. No other row
+changes, but for svg-rect's known one-pixel noise.
+
+**Formal check.** Both families go the path H223 added: the designed descriptor keeps its design
+trait among the weight and slant traits, and the weight axis is set as for the system font.
+`serif` still maps to Times, as WebKit's default family for it does.
+
+**Change.** `ui-serif` and `ui-rounded` resolve to the serif and rounded system designs. A font
+test checks both families, and the yardstick gains the two rows, which match exactly.
+
+**Result.** Confirmed: exact matches.
+
+**Concern for the next iteration.** A ninth survey.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
