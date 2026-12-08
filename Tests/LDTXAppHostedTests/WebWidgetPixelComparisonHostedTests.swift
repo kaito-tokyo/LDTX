@@ -140,6 +140,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A blurred shadow under elliptical corners, its tail a level off as circular ones' are
     // (H210, H212).
     "survey-shadow-elliptical": (1, 104),
+    // A seventh survey's features the capture doesn't send yet (H213).
+    "survey-gradient-hint": (255, 8400), "survey-two-backgrounds": (254, 8400),
+    "survey-inset-shadow-round": (99, 3516), "survey-border-left-round": (240, 502),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).
@@ -1622,6 +1625,47 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-inline-background",
         "font:400 14px system-ui;color:rgb(0,0,0);width:120px",
         "Some <span style='background:rgb(255,220,120)'>highlighted words wrap here</span> too"
+      ),
+      // A seventh survey of CSS the yardstick didn't cover (H213).
+      (
+        "survey-inset-shadow-round",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(255,255,255);border-radius:10px;box-shadow:inset 0 2px 6px rgba(0,0,0,0.5)'></div>"
+      ),
+      (
+        "survey-gradient-hint",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:30px;background:linear-gradient(to right,rgb(200,0,0),30%,rgb(0,0,200))'></div>"
+      ),
+      (
+        "survey-two-backgrounds",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:30px;background:linear-gradient(rgba(255,255,255,0.5),rgba(255,255,255,0)),linear-gradient(to right,rgb(0,120,200),rgb(0,200,120))'></div>"
+      ),
+      (
+        "survey-italic-system",
+        "font:italic 400 18px system-ui;color:rgb(0,0,0)",
+        "Italic system text"
+      ),
+      (
+        "survey-border-left-round",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(240,240,240);border-left:4px solid rgb(200,0,0);border-radius:6px'></div>"
+      ),
+      (
+        "survey-text-indent",
+        "font:400 14px system-ui;color:rgb(0,0,0);width:140px;text-indent:20px",
+        "An indented paragraph wraps onto a second line"
+      ),
+      (
+        "survey-scale-text",
+        "width:120px;height:40px;margin-top:8px",
+        "<div style='font:400 14px system-ui;color:rgb(0,0,0);transform:scale(1.5);transform-origin:0 0'>Scaled text</div>"
+      ),
+      (
+        "survey-rgba-border-round",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:56px;height:26px;background:rgb(255,240,200);border:3px solid rgba(0,0,200,0.5);border-radius:10px'></div>"
       ),
       // Radial, conic and hard-stop gradients on fractional boxes (H198).
       (
