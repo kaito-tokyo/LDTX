@@ -6680,6 +6680,41 @@ for a level in one value, and the translucent one within a level, as it is unrot
 **Concern for the next iteration.** The rows left are at most 5 levels apart, except
 xf-emoji-rotate (38), xf-text-scale (12) and xf-decorations-scale (11).
 
+### H134: the scaled rows' glyph bottoms
+
+**Hypothesis.** xf-text-scale (12 levels, 16 values) and xf-decorations-scale (11, 12) share
+their stray pixels; the decorations themselves match. Nearly all lie on the bottom rows of flat
+glyph bottoms, where LDTX covers a pixel about 9/255 more than WebKit and the pixel above fully
+where WebKit leaves 1/255, as if the baseline were a few hundredths of a device pixel lower.
+Two causes were tried:
+
+1. Each glyph is rasterized on its own, moved by whole device pixels (H71). If Core Graphics
+   quantized a glyph's origin in text space under a non-uniform scale, the move would change
+   its phase. Rasterizing the scaled rows' glyphs unmoved would then remove the strays.
+2. The capture resolves the transform origin against the border box snapped to device pixels.
+   If WebKit resolved it against the box in layout units, the scaled baseline would sit a
+   fraction of a pixel off. Resolving it against the unsnapped box would remove the strays.
+
+**Measurement.**
+
+| experiment | xf-text-scale | xf-decorations-scale | other rows |
+|---|---|---|---|
+| none | 12, 16 | 11, 12 | |
+| glyphs unmoved | 12, 16 | 11, 12 | unchanged |
+| unsnapped reference box | 12, 16 | 11, 12 | xf-text-rotate 2, 148 → 5, 1232; xf-decorations-rotate 8, 730 → 8, 1333; xf-text-rotate-opacity 2, 134 → 3, 1085 |
+
+**Formal check.** Unmoved rasters change no pixel, so Core Graphics quantizes in device space
+and the move keeps the phase. The scaled rows' boxes are already whole device pixels, so the
+reference box doesn't move them, while the rotated rows show that WebKit does snap it. With H74,
+which found the baseline already on a whole pixel, neither the glyphs' phase nor their place
+explains the strays; what remains is how Core Graphics scales the outlines vertically.
+
+**Change.** None.
+
+**Result.** Refuted, both.
+
+**Concern for the next iteration.** xf-emoji-rotate (38) remains the largest difference.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
