@@ -127,7 +127,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-text-stroke": (1, 119),
     // A third survey's features the capture doesn't send yet (H174).
     "survey-small-caps": (255, 1723),
-    "survey-svg-circle": (255, 3347), "survey-vertical-text": (255, 1614),
+    "survey-vertical-text": (255, 1614),
+    // The circle matches since H184; what differs is survey-vertical-text below it, drawn across
+    // and reaching up into its band.
+    "survey-svg-circle": (255, 23),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
@@ -1455,6 +1458,13 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "background-checker-small",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:30px;background:url(\(Self.checker)) 0 0/6px 5px'></div>"
+      ),
+      // Filled SVG circles, sent as boxes rounded to circles (H184).
+      (
+        "svg-circle-small",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='40' height='40'><circle cx='12.5' cy='14' r='7' fill='rgb(200,40,40)'/>"
+          + "<circle cx='30' cy='26' r='9.5' fill='rgb(20,20,160)'/></svg>"
       ),
       // Boxes under gradient masks, sent as gradients of their color (H183).
       (

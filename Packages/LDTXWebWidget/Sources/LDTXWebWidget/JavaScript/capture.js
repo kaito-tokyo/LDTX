@@ -539,6 +539,22 @@ const maskedGradient = (el, cs, x, y, w, h) => {
   return smoothGradient(view, x, y, w, h);
 };
 
+// An SVG circle filled with one opaque color, without a stroke, a transform, a view box or a
+// filter on it or the SVG elements around it, as a box whose radius is half its side (H184): its
+// fill and radius, or null for other elements.
+const svgCircle = (el, cs) => {
+  if (el.localName !== 'circle' || !(el instanceof SVGCircleElement)) return null;
+  if (!/^rgb\(/.test(cs.fill) || cs.stroke !== 'none' || parseFloat(cs.fillOpacity) !== 1) return null;
+  for (let e = el; e instanceof SVGElement; e = e.parentElement) {
+    const s = getComputedStyle(e);
+    if (s.transform !== 'none' || s.filter !== 'none' || s.clipPath !== 'none' || s.maskImage !== 'none') return null;
+    if (e.hasAttribute('transform') || (e.localName === 'svg' && e.hasAttribute('viewBox'))) return null;
+    if (e.localName === 'svg') break;
+  }
+  const r = el.r.baseVal.value;
+  return r > 0 ? { fill: cs.fill, radius: r } : null;
+};
+
 // An element's background image as its URL and tiles, [x, y, w, h] each, when it is one `url()`
 // image repeated at a size in pixels from the padding box's corner, over a square box without a
 // border, whose tiles cover it exactly (H181); null otherwise.
@@ -2026,7 +2042,12 @@ const extract = () => {
       if (cs.visibility !== 'visible') continue;
       const base = { m, x, y, w, h, opacity };
       const isRoot = el === document.documentElement || el === document.body;
-      if (!isRoot && w > 0 && h > 0) {
+      const circle = svgCircle(el, cs);
+      if (circle) {
+        // A filled SVG circle as a box rounded to a circle (H184).
+        record.background.push({ ...base, kind: 0, fill: circle.fill, radius: circle.radius, borderWidth: 0,
+          border: circle.fill });
+      } else if (!isRoot && w > 0 && h > 0) {
         // Shadows without blur: each a box grown by its spread and moved by its offset, the last
         // listed painted first (H79). WebKit paints none under the border box, so where the box
         // doesn't cover it, the shadow is sent as the parts of that box around it (H88).

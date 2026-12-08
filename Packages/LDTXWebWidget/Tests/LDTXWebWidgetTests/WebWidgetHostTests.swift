@@ -1513,6 +1513,31 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(gradients.map(\.tiled) == [1, 0])
   }
 
+  @Test func filledSVGCirclesAreSentAsRoundBoxes() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <svg width="40" height="40" style="display:block"><circle cx="12.5" cy="14" r="7" fill="rgb(200,40,40)"/>
+      <circle cx="30" cy="26" r="9" fill="rgb(0,0,200)" stroke="black"/></svg>
+      <svg width="40" height="40" viewBox="0 0 20 20" style="display:block">
+      <circle cx="10" cy="10" r="5" fill="rgb(0,0,200)"/></svg>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
+        && list.string($0.fill) != "rgba(0, 0, 0, 0)"
+    }
+    // The filled circle as a box around it rounded to a circle; the stroked one and the one under
+    // a view box aren't sent.
+    try #require(boxes.count == 1)
+    #expect(
+      [boxes[0].x, boxes[0].y, boxes[0].w, boxes[0].h, boxes[0].radius] == [5.5, 7, 14, 14, 7])
+    #expect(list.string(boxes[0].fill) == "rgb(200, 40, 40)")
+  }
+
   @Test func boxesUnderAGradientMaskAreSentAsGradientsOfTheirColor() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
