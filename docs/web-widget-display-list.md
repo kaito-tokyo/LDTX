@@ -7238,6 +7238,54 @@ still differed by 2 levels in their fits, which the comparison rows don't reach.
 differences are rotated emoji (xf-emoji-rotate), scaled text (xf-text-scale) and scaled
 decorations (xf-decorations-scale).
 
+### H146: a second survey of common CSS
+
+**Hypothesis.** H138's seven rows are all drawn now (H139 to H145), and the largest remaining
+differences, rotated emoji and scaled glyph bottoms, were refuted in H137 and H134 as sharp
+edges that hundredths of a pixel decide. More common CSS that no row draws may hide larger gaps:
+`::after`, numbered markers, three-dimensional border styles, side colors on rounded borders,
+the drop shadow filter, blurred inset shadows, text strokes, wavy underlines and blend modes.
+
+**Measurement.** Nine rows were added. As largest difference and pixels that differ:
+
+| row | CSS | result |
+|---|---|---|
+| survey-after-text | `::after { content: ' ok' }` in green | 255, 515 |
+| survey-list-decimal | an `ol` item's number | 255, 147 |
+| survey-border-inset | `border: 4px inset` | 84, 2176 |
+| survey-border-round-colors | four side colors on an 8-pixel radius | 255, 1422 |
+| survey-drop-shadow | `filter: drop-shadow(3px 3px 2px)` | 119, 2144 |
+| survey-inset-shadow-blur | `box-shadow: inset 0 0 6px` | 174, 3264 |
+| survey-text-stroke | `-webkit-text-stroke: 1px` | 255, 2538 |
+| survey-wavy-underline | `text-decoration: underline wavy` | 255, 686 |
+| survey-blend-multiply | `mix-blend-mode: multiply` | 255, 3200 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Generated content and markers.** H142 to H144 send only `::before` and disc markers; an
+  `::after` string and a decimal marker are not drawn.
+- **Borders.** An inset border is drawn in its color, rgb(0, 120, 200), while WebKit draws its
+  top and left sides darker, rgb(0, 70, 116), and its bottom and right lighter, rgb(0, 153,
+  255). Side colors are sent only for a square border (H140); a rounded one is drawn in the
+  top side's color.
+- **Shadows and filters.** A blurred inset shadow and a drop shadow filter are not drawn; the
+  box under the drop shadow is.
+- **Text.** The stroke is not drawn around the glyphs, and a wavy underline is not drawn
+  (H117's limitation).
+- **Blending.** The box is drawn over the background without multiplying.
+
+**Change.** The yardstick gains the nine rows at the baselines above. No other code changed.
+
+**Result.** Confirmed: each feature is drawn differently from WebKit, and each difference is
+larger than those of the rows compared before.
+
+**Concern for the next iteration.** `::after` text can follow H142's `::before` text from the
+end of the element's last line, and a decimal marker H144's disc, as text ending before the
+content edge. The blend mode, an inset border and a drop shadow are each one formula or one
+shadow item away.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
