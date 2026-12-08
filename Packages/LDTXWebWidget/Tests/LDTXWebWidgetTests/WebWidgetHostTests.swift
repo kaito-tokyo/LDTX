@@ -1573,6 +1573,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func gradientColorHintsBecomeNineStops() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:70px;height:30px;\
+      background:linear-gradient(to right,rgb(200,0,0),30%,rgb(0,0,200))"></div>
+      <div style="width:70px;height:30px;\
+      background:linear-gradient(to right,rgb(200,0,0),50%,rgb(0,0,200))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    try #require(gradients.count == 2)
+    let stops = gradients.map { list.string($0.source)?.split(separator: ";") ?? [] }
+    // A hint at 30% becomes nine stops between the two colors, two before it; one midway is
+    // dropped (H214).
+    #expect(stops.map(\.count) == [11, 2])
+    #expect(stops[0][3].hasSuffix(" 0.3") || stops[0][3].hasSuffix(" 0.30000001192092896"))
+  }
+
   @Test func ellipticalShadowsSendTheirVerticalRadius() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

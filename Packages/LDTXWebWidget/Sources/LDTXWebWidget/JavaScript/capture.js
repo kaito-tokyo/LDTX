@@ -898,16 +898,21 @@ const borderImageGradients = (cs, x, y, w, h) => {
 };
 
 // A gradient's stops as [color, location] along a line of `length` pixels, unplaced ones spread
-// between placed ones and none before the one ahead of it, or null (H113).
+// between placed ones and none before the one ahead of it, or null (H113). A color hint between
+// two opaque rgb() stops becomes the nine stops WebKit's StyleGradient puts in its place (H214).
 const gradientStops = (args, length) => {
   const stops = [];
   for (const arg of args) {
-    const match = /^(rgba?\([^)]*\))(?:\s+(-?[\d.]+)(px|%))?$/.exec(arg);
+    const hint = /^(-?[\d.]+)(px|%)$/.exec(arg);
+    const match = hint ? [arg, null, hint[1], hint[2]] : /^(rgba?\([^)]*\))(?:\s+(-?[\d.]+)(px|%))?$/.exec(arg);
     if (!match) return null;
     stops.push([match[1], match[2] === undefined ? null
       : match[3] === '%' ? parseFloat(match[2]) / 100 : parseFloat(match[2]) / length]);
   }
   if (stops.length < 2 || !(length > 0)) return null;
+  // A hint lies between two colors, neither of them a hint.
+  if (stops.some(([c], i) => c === null && (i === 0 || i === stops.length - 1 || stops[i - 1][0] === null
+    || stops[i + 1][0] === null))) return null;
   if (stops[0][1] === null) stops[0][1] = 0;
   if (stops[stops.length - 1][1] === null) stops[stops.length - 1][1] = 1;
   for (let i = 1; i < stops.length; i++) {
@@ -918,6 +923,44 @@ const gradientStops = (args, length) => {
       const [from, to] = [stops[i - 1][1], Math.max(stops[j][1], stops[i - 1][1])];
       for (let k = i; k < j; k++) stops[k][1] = from + (to - from) * (k - i + 1) / (j - i + 1);
     }
+  }
+  return expandHints(stops);
+};
+
+// Each color hint among `stops` as WebKit's StyleGradient resolves it, in floats: dropped
+// midway between its colors, made the next color's or the previous one's where it meets either,
+// and otherwise replaced by nine stops, more of them on the hint's longer side, whose colors
+// follow t^(log 0.5 / log m) for the hint's fraction m of the way; null if a color needed isn't
+// between opaque rgb() stops (H214).
+const expandHints = stops => {
+  const f = Math.fround;
+  stops = stops.map(([c, t]) => [c, t]);
+  for (let x = 1; x < stops.length - 1;) {
+    if (stops[x][0] !== null) { x++; continue; }
+    const [color1, offset1] = stops[x - 1], [color2, offset2] = stops[x + 1];
+    const offset = stops[x][1];
+    if (f(offset - offset1) === f(offset2 - offset)) { stops.splice(x, 1); continue; }
+    if (offset1 === offset) { stops[x][0] = color2; continue; }
+    if (offset2 === offset) { stops[x][0] = color1; continue; }
+    const midpoint = f(f(offset - offset1) / f(offset2 - offset1));
+    const at = [];
+    if (midpoint > 0.5) {
+      for (let y = 0; y < 6; y++) at.push(f(offset1 + f(f(offset - offset1) * (7 + y)) / 13));
+      at.push(offset, f(offset + f(offset2 - offset) / 3), f(offset + f(f(offset2 - offset) * 2) / 3));
+    } else {
+      at.push(f(offset1 + f(offset - offset1) / 3), f(offset1 + f(f(offset - offset1) * 2) / 3), offset);
+      for (let y = 1; y < 7; y++) at.push(f(offset + f(f(offset2 - offset) * y) / 13));
+    }
+    const added = [];
+    for (const t of at) {
+      const relative = f(f(t - offset1) / f(offset2 - offset1));
+      const multiplier = f(Math.pow(relative, f(f(Math.log(0.5)) / f(Math.log(midpoint)))));
+      const color = blendColors(color1, color2, multiplier);
+      if (!color) return null;
+      added.push([color, t]);
+    }
+    stops.splice(x, 1, ...added);
+    x += 9;
   }
   return stops;
 };
