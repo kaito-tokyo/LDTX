@@ -673,6 +673,34 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func decimalMarkersAreSentAsTabularText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:16px Helvetica">
+      <ol style="margin:0;padding-left:40px" start="9">
+      <li style="color:rgb(3,0,0)">Nine</li>
+      <li style="color:rgb(4,0,0)">Ten</li>
+      </ol>
+      <ol style="margin:0;padding-left:40px" reversed>
+      <li style="color:rgb(5,0,0)">Back</li>
+      </ol>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // Each item's number and suffix are sent before its text as a typeset line in tabular
+    // figures, in the marker's color, ending at the content edge (H149); a reversed list's
+    // marker is not sent.
+    #expect(text.map { list.string($0.source) } == ["9. ", "Nine", "10. ", "Ten", "Back"])
+    let markers = [text[0], text[2]]
+    #expect(markers.map { list.string($0.fill) } == ["rgb(3, 0, 0)", "rgb(4, 0, 0)"])
+    #expect(
+      markers.allSatisfy { $0.typeset == 1 && $0.tabular == 1 && abs($0.x + $0.w - 40) < 0.01 })
+    #expect(text[1].tabular == 0)
+  }
+
   @Test func discMarkersAreSentAsCircles() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

@@ -445,8 +445,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   ends where that text starts, after its last text, an inline `::after` string in its font, sent
   as a typeset line from where that text ends when it fits before the content edge, either only
   without text shadows or decorations, and an empty inline-block `::before` with a size and an opaque
-  background, sent as a box on the text's baseline. Of list markers, only an outside disc in the
-  item's font, before text at the item's content edge, is drawn, as a circle where WebKit fills it.
+  background, sent as a box on the text's baseline. Of list markers, only an outside disc or decimal
+  number in the item's font, before text at the item's content edge, is drawn: a disc as a circle
+  where WebKit fills it, a number of an ordered list counted from its start as text in tabular
+  figures ending at the content edge.
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
   blur of a lone box, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of

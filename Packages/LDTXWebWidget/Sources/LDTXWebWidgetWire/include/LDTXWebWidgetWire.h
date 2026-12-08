@@ -33,7 +33,8 @@
 //            glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
 //            the line out itself), bit 2 blurred (the line is a text shadow blurred by `blur`
-//            CSS pixels, which follows, drawn without its glyphs), other bits zero
+//            CSS pixels, which follows, drawn without its glyphs), bit 3 tabular (digits take
+//            the font's tabular figures, as WebKit draws a list marker), other bits zero
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
@@ -151,7 +152,8 @@ typedef struct {
   /// Gradient: nonzero when it is conic, its `gradient` its center and its starting angle in
   /// radians.
   uint8_t conic;
-  uint8_t reserved[1];
+  /// Text: nonzero when its digits take the font's tabular figures.
+  uint8_t tabular;
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

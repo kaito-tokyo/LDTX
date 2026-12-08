@@ -106,7 +106,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
     "filter-blur-offset": (1, 208),
     // CSS the capture doesn't send yet, from a second survey (H146).
-    "survey-list-decimal": (255, 147),
+    // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
+    // right, as it does markers of three digits but not of two (H149).
+    "list-decimal-helvetica": (137, 167),
     "survey-border-round-colors": (255, 1422),
     "survey-drop-shadow": (119, 2144), "survey-inset-shadow-blur": (174, 3264),
     "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
@@ -1280,6 +1282,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Decimal list markers, as text before the item's content edge (H149).
+      (
+        "list-decimal-helvetica",
+        "font:400 14px Helvetica;color:rgb(0,0,0)",
+        "<ol style='margin:0;padding-left:30px' start=9><li>Ninth</li><li style='color:rgb(0,0,180)'>Tenth</li></ol>"
+      ),
+      (
+        "list-decimal-times",
+        "font:400 20px Times;color:rgb(0,0,0)",
+        "<ol style='margin:0;padding-left:40px'><li>One</li></ol>"
       ),
       // Inline ::after text, after the element's last text (H148).
       (

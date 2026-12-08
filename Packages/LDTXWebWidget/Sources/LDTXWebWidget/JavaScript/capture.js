@@ -1000,6 +1000,36 @@ const listMarker = (el, cs, first, g, x, insetLeft) => {
     borderWidth: 0, border: ms.color };
 };
 
+// A list item's decimal marker outside it as a typeset line ending at its content edge, when
+// the item is in an ordered list counted from its start and its first text starts at that edge
+// (H149); null otherwise.
+const decimalMarker = (el, cs, first, g, x, insetLeft) => {
+  if (cs.display !== 'list-item' || cs.listStylePosition !== 'outside' || cs.listStyleImage !== 'none'
+    || cs.listStyleType !== 'decimal' || cs.direction !== 'ltr') return null;
+  const list = el.parentElement;
+  if (list?.tagName !== 'OL' || list.reversed || cs.counterReset !== 'none' || cs.counterIncrement !== 'none'
+    || getComputedStyle(list).counterReset !== 'list-item 0' && getComputedStyle(list).counterReset !== 'none')
+    return null;
+  let index = list.start;
+  for (const sibling of list.children) {
+    if (sibling.hasAttribute('value')) return null;
+    if (sibling === el) break;
+    if (getComputedStyle(sibling).display === 'list-item') index++;
+  }
+  const ms = getComputedStyle(el, '::marker');
+  if (['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch'].some(k => ms[k] !== cs[k])
+    || !/^rgb\(/.test(ms.color)) return null;
+  const left = x + insetLeft;
+  if (!(Math.abs(left - first.x) <= 1)) return null;
+  const text = `${index}. `;
+  generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const width = generatedContext.measureText(text).width;
+  const start = left - width;
+  return { kind: 2, x: start, y: first.y, w: width, h: first.h, glyphs: [...text].map(c => ({ c, x: start })),
+    fill: ms.color };
+};
+
 // The content edge where an element's generated content starts: an inline element's first box
 // after its border and padding, or a block's content box when its text starts there; null
 // otherwise.
@@ -2077,6 +2107,8 @@ const extract = () => {
         // as it fills a box under a transform, so it is sent as a unit circle under a map that
         // scales it to the disc and moves it into place.
         const marker = listMarker(el, cs, generated, g, x, insetLeft);
+        const decimal = marker ? null : decimalMarker(el, cs, generated, g, x, insetLeft);
+        if (decimal) record.text.get(null).unshift({ ...base, ...decimal, font, typeset: true, tabular: true });
         if (marker) {
           const [a, b, c, d, e, f] = m, s = marker.w;
           record.text.get(null).unshift({ ...base, ...marker, x: 0, y: 0, w: 1, h: 1, radius: 0.5,
@@ -2297,7 +2329,7 @@ const encode = list => {
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0));
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0));
       f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
       if (it.blur) f32(it.blur);
       u32(string(it.fill));

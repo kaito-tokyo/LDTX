@@ -93,6 +93,11 @@ final class WebWidgetTextRasterizer {
     var device: [UInt32]? = nil
     /// For a text shadow, the bit pattern of its blur in CSS pixels; zero for text (H139).
     var blurBits: UInt32 = 0
+    /// Whether digits take the font's tabular figures, as WebKit draws a list marker (H149).
+    var tabular = false
+    /// For a tabular line, the bit pattern of its width, at whose end the line ends: the capture
+    /// measures it without tabular figures, which the canvas lacks (H149).
+    var tabularWidthBits: UInt32 = 0
   }
 
   private struct FontKey: Hashable {
@@ -279,7 +284,9 @@ final class WebWidgetTextRasterizer {
         && Self.isPixelAligned(
           item: item, scale: pow(2, Float(exponent)), targetScale: targetScale),
       device: device,
-      blurBits: blur.bitPattern
+      blurBits: blur.bitPattern,
+      tabular: item.tabular != 0,
+      tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
@@ -362,7 +369,18 @@ final class WebWidgetTextRasterizer {
       FontKey(
         family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
         italic: key.italic), size: CGFloat(item.fontSize))
-    let font = resolved.font
+    // Tabular figures through the font's own feature, as WebKit applies
+    // `font-variant-numeric: tabular-nums` (H149).
+    let font =
+      key.tabular
+      ? CTFontCreateCopyWithAttributes(
+        resolved.font, 0, nil,
+        CTFontDescriptorCreateWithAttributes(
+          [
+            kCTFontFeatureSettingsAttribute: [
+              [kCTFontOpenTypeFeatureTag: "tnum", kCTFontOpenTypeFeatureValue: 1]
+            ]
+          ] as CFDictionary)) : resolved.font
     // The font stays at the CSS size and the layers are scaled, as WebKit draws on a device
     // scaled context: a variable font such as the system font picks its optical size and
     // tracking by point size, so a font made at the raster size would draw other glyphs.
@@ -383,11 +401,17 @@ final class WebWidgetTextRasterizer {
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
     let units = Array(key.text.utf16)
-    let (offsets, ligated, whole) = Self.clusterLayout(
+    var (offsets, ligated, whole) = Self.clusterLayout(
       text: key.text, attributes: attributes, letterSpacing: letterSpacing,
       wordSpacing: CGFloat(Float(bitPattern: key.wordSpacingBits)),
       lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
+    if key.tabular, key.offsets == nil {
+      // A tabular line ends where the capture measured it to end (H149).
+      let advance = Float(CTLineGetTypographicBounds(whole, nil, nil, nil))
+      let shift = Float(bitPattern: key.tabularWidthBits) - advance
+      offsets = offsets.map { $0 + shift }
+    }
     // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
     // before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
     var pieces: [(offset: Float, range: Range<Int>)] = []

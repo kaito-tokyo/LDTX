@@ -506,19 +506,21 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
   @Test func decodesTextStyleBits() throws {
     var w = WireWriter()
-    w.header(items: 3, glyphs: 0, frames: 0)
+    w.header(items: 4, glyphs: 0, frames: 0)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 1)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 2)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3, letterSpacing: -1.5, wordSpacing: 4)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 10)
     let items = try decode(w, ["x"]).list.items
-    #expect(items.map(\.italic) == [1, 0, 1])
-    #expect(items.map(\.typeset) == [0, 1, 1])
-    #expect(items.map(\.letterSpacing) == [0, 0, -1.5])
-    #expect(items.map(\.wordSpacing) == [0, 0, 4])
+    #expect(items.map(\.italic) == [1, 0, 1, 0])
+    #expect(items.map(\.typeset) == [0, 1, 1, 1])
+    #expect(items.map(\.tabular) == [0, 0, 0, 1])
+    #expect(items.map(\.letterSpacing) == [0, 0, -1.5, 0])
+    #expect(items.map(\.wordSpacing) == [0, 0, 4, 0])
 
     var unknown = WireWriter()
     unknown.header(items: 1, glyphs: 0, frames: 0)
-    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 8)
+    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 16)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
   }
 
