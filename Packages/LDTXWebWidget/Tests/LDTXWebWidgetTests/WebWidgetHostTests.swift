@@ -1104,6 +1104,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
         background:linear-gradient(to left, rgb(1,0,0) 15px, rgb(2,0,0) 15px, rgb(2,0,0) 50%, rgb(3,0,0) 50%)"></div>
       <div style="position:absolute;left:100px;top:20px;width:60px;height:30px;
         background:linear-gradient(90deg, rgb(4,0,0), rgb(5,0,0))"></div>
+      <div style="position:absolute;left:200px;top:20px;width:60px;height:30px;
+        background:linear-gradient(90deg, rgb(6,0,0) 50%, rgba(7,0,0,0.5) 50%)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
@@ -1115,6 +1117,12 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(rects.prefix(3) == [[57, 22, 15, 30], [42, 22, 15, 30], [12, 22, 30, 30]])
     // A smooth gradient is not sent.
     #expect(!list.items.contains { list.string($0.fill) == "rgb(4, 0, 0)" })
+    // A translucent segment is sent as a gradient, which Core Graphics dithers (H167).
+    #expect(!list.items.contains { list.string($0.fill) == "rgb(6, 0, 0)" })
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    #expect(
+      gradients.map { list.string($0.source) }.contains(
+        "rgb(6, 0, 0) 0.5;rgba(7, 0, 0, 0.5) 0.5"))
   }
 
   @Test func overflowClipsCutSquareBoxes() async throws {

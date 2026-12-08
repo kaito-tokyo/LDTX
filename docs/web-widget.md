@@ -174,8 +174,8 @@ and script errors private.
   layered. A square dashed or dotted border of one width and opaque color is sent as the background and the
   rectangles WebKit draws: a square at each end of each side, and dashes or square dots balanced
   between them. Double, dashed and dotted outlines are sent the same way around the outline box.
-  A linear gradient along an axis whose colors change only at hard stops is sent as its constant
-  segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
+  A linear gradient along an axis whose colors change only at hard stops, all opaque, is sent as
+  its constant segments over the padding box. Any other linear gradient of `rgb()` and `rgba()` stops at an
   angle or toward a side, with the default size, position, repeat and boxes, and square corners or circular ones that fit the box without a border,
   is sent as a gradient item: the padding box, the gradient line through its center, and the
   stops with their locations along the line, marked tiled when the box has a border, where
@@ -358,7 +358,7 @@ and script errors private.
 - Gradient items are drawn from textures that `WebWidgetGradients` fills with Core Graphics, as
   WebKit fills them, keeping the 32 drawn most recently. Opaque stops are a Core Graphics
   gradient. Translucent stops are a shading whose function interpolates them premultiplied, as
-  WebKit does. Under a translation and scale, the texture covers the target pixels the box
+  WebKit does, with their alpha in 8 bits, as WebKit keeps an `rgba()` color's. Under a translation and scale, the texture covers the target pixels the box
   touches, with the box clipped at its place among them, and it is drawn on them without the
   item's transform. Under a rotation or skew it covers the target pixels the rotated box
   touches, and the gradient is drawn there through the item's map, clipped to the box twice as

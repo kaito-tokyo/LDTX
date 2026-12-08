@@ -547,6 +547,8 @@ const hardGradient = (cs, x, y, w, h) => {
     segments.push([c0, p0, p1]);
   }
   segments.push([stops[stops.length - 1][0], stops[stops.length - 1][1], Infinity]);
+  // A translucent segment is left to the smooth gradient, which Core Graphics dithers (H167).
+  if (segments.some(([color]) => color.startsWith('rgba(') && color !== 'rgba(0, 0, 0, 0)')) return [];
   const rects = [];
   for (const [color, from, to] of segments) {
     const a = Math.max(0, from), b = Math.min(length, to);

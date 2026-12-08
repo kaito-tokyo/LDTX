@@ -191,10 +191,13 @@ final class WebWidgetGradients {
       else { return nil }
       let premultiplied = color(String(part[..<space]))
       let alpha = premultiplied.alpha
+      // WebKit keeps an rgba() color's alpha in 8 bits, so a stop at half alpha draws at 128,
+      // which Core Graphics doesn't dither (H167).
       let straight =
         alpha > 0
         ? SIMD4(
-          premultiplied.red / alpha, premultiplied.green / alpha, premultiplied.blue / alpha, alpha)
+          premultiplied.red / alpha, premultiplied.green / alpha, premultiplied.blue / alpha,
+          (alpha * 255).rounded() / 255)
         : .zero
       result.append((straight, location))
     }

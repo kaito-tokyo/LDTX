@@ -2120,6 +2120,18 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(lines[3...].allSatisfy { $0.y == 34 })
   }
 
+  @Test("LUB-1072: Web Widget keeps a gradient stop's alpha in 8 bits, as WebKit's color does")
+  func gradientStopAlphaIsEightBit() throws {
+    let stops = try #require(
+      WebWidgetGradients.stops(
+        "rgba(0, 160, 0, 0.5) 0;rgb(0, 0, 255) 1",
+        color: { WebWidgetColor(css: $0) ?? .transparent }))
+    // Half alpha is 128 of 255, which Core Graphics composites without dithering (H167).
+    #expect(stops[0].color.w == Float(128) / 255)
+    #expect(abs(stops[0].color.y - Float(160) / 255) < 1e-6)
+    #expect(stops[1].color.w == 1)
+  }
+
   @Test("LUB-1072: Web Widget starts a tabular marker its advance snapped to pixels before its end")
   func tabularMarkersStartBySnappedAdvance() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

@@ -64,8 +64,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Double borders as two borders (H87); square ones match once their seams are painted as
     // WebKit's mitered sides leave them (H120).
     "css-double-round": (1, 5),
-    // A hard-stop gradient's translucent segment, which Core Graphics dithers a level (H95).
-    "css-gradient-stops": (1, 697),
     // A smooth gradient inside a border, which WebKit paints through a pattern of a strip one CSS
     // pixel deep, dithered otherwise than Core Graphics dithers it (H113, H123).
     "gradient-border": (2, 6440),
@@ -74,16 +72,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "gradient-radial-border": (3, 5863),
     // A conic gradient, a pixel of whose seam differs by a level (H125).
     "gradient-conic-from": (1, 1),
-    // A conic gradient of translucent stops on white, much of which is a level lighter than
-    // WebKit's (H130).
-    "gradient-conic-translucent": (1, 5329),
-    // Conic gradients under rotation, drawn in the target's pixels, a pixel of one at a level
-    // and many of the translucent one's (H133).
-    "gradient-conic-rotate": (1, 1), "gradient-conic-translucent-rotate": (1, 3121),
-    // Gradients of translucent stops under a scale, rounded or not, many values of which
-    // differ by a level, and a rotated rounded gradient a few of whose edge values do (H135).
-    "gradient-translucent-scale": (1, 3780), "gradient-round-scale": (1, 3660),
-    "gradient-round-scale-xy": (1, 3492), "gradient-round-rotate": (1, 33),
+    // Conic gradients under rotation, drawn in the target's pixels, a pixel of each at a level
+    // (H133, H167).
+    "gradient-conic-rotate": (1, 1), "gradient-conic-translucent-rotate": (1, 1),
+    // A rotated rounded gradient, a few of whose edge values differ by a level (H135).
+    "gradient-round-rotate": (1, 33),
     // A repeating conic gradient, two scattered values of which differ by a level (H129).
     "gradient-repeating-conic": (1, 2),
     // A repeating gradient of translucent stops, a value of which differs by a level (H127).
