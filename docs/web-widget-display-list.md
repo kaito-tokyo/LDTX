@@ -10033,6 +10033,33 @@ lies outside what the text rasterizer resolves: the glyphs differ throughout the
 
 **Concern for the next iteration.** The light system font, whose glyphs differ everywhere.
 
+### H211: the system font's weight axis set to the CSS weight
+
+**Hypothesis.** H210's system-ui line at `font-weight: 300` differs throughout. LDTX and WebKit
+both resolve weight 300 to the system font's Light instance by its weight trait, -0.4. An offline
+probe confirmed both paths give `.SFNS-Light` with its `wght` axis at 274.3. Yet LDTX's
+glyphs after the first lie about a device pixel left of WebKit's, and its horizontal strokes are
+lighter, as if WebKit's font were a little heavier and wider.
+
+**Measurement.** WebKit's `UnrealizedCoreTextFont::modifyFromContext`, which
+`preparePlatformFont` runs for the system font too, sets the `wght` axis to the CSS weight when
+traits variations apply, the default. So WebKit draws the system font at weight 300 with `wght`
+300. With LDTX setting the axis to the CSS weight, survey-font-light matches exactly, and no
+other row changes. At 400 and 700 the axis already sits at the CSS weight, Core Text leaving it
+out of the variation at regular's default.
+
+**Formal check.** The rasterizer applies the variation only to the generic system families and
+only where the font has a `wght` axis, after matching the traits as before, so the cascade, the
+optical size and fonts without the axis are untouched. A module test checks the axis at 300,
+400 and 700.
+
+**Change.** The text rasterizer sets the system font's weight axis to the CSS weight. The
+yardstick's survey-font-light row drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H210's shadow under elliptical corners.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
