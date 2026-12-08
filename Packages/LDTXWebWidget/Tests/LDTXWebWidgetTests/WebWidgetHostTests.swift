@@ -1573,6 +1573,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func roundedDashedBordersAreSentAsDashedBorderItems() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:26px;border:2px dashed rgb(0,0,160);border-radius:8px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The rounded background, then the border over the border box (H208).
+    let borders = list.items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue)
+    }
+    #expect(borders.count == 1)
+    #expect(
+      borders.first.map { [$0.x, $0.y, $0.w, $0.h, $0.radius, $0.borderWidth] } == [
+        0, 0, 64, 30, 8, 2,
+      ])
+    #expect(borders.first.flatMap { list.string($0.fill) } == "rgb(0, 0, 160)")
+  }
+
   @Test func polygonClippedBoxesAreSentAsPaths() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

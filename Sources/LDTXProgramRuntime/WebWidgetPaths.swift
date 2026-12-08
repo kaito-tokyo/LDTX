@@ -7,9 +7,9 @@ import LDTXWebWidget
 import LDTXWebWidgetWire
 import Metal
 
-/// Polygons filled by Core Graphics, as WebKit fills a box clipped to a `polygon()` clip path,
-/// into textures of the target pixels their boxes cover (H207). Textures are kept for the
-/// polygons drawn most recently.
+/// Polygons filled by Core Graphics, as WebKit fills a box clipped to a `polygon()` clip path
+/// (H207), and rounded dashed borders stroked as WebKit strokes them (H208), into textures of the
+/// target pixels their boxes cover. Textures are kept for the paths drawn most recently.
 final class WebWidgetPaths {
   /// The most path textures kept.
   static let capacity = 32
@@ -17,6 +17,7 @@ final class WebWidgetPaths {
   static let maximumSide = 4_096
 
   struct Key: Hashable {
+    /// A polygon's vertices, or for a dashed border its box, radius and width.
     var points: String
     var color: SIMD4<Float>
     var scale: Float
@@ -44,8 +45,14 @@ final class WebWidgetPaths {
     for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float,
     color: (String) -> WebWidgetColor
   ) -> Drawing? {
-    guard item.m == (1, 0, 0, 1, 0, 0), scale > 0, let points = list.string(item.source),
-      let fill = list.string(item.fill)
+    guard item.m == (1, 0, 0, 1, 0, 0), scale > 0, let fill = list.string(item.fill) else {
+      return nil
+    }
+    let dashed = item.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue)
+    guard
+      let points = dashed
+        ? "\(item.x) \(item.y) \(item.w) \(item.h) \(item.radius) \(item.borderWidth)"
+        : list.string(item.source)
     else { return nil }
     let values = points.split(separator: " ").compactMap { Float($0) }
     guard values.count >= 6, values.count % 2 == 0, values.allSatisfy(\.isFinite) else {
@@ -86,10 +93,18 @@ final class WebWidgetPaths {
       context.translateBy(x: CGFloat(-origin.x), y: CGFloat(-origin.y))
       context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
       let a = key.color.w
-      context.setFillColor(
-        CGColor(
-          srgbRed: CGFloat(key.color.x / a), green: CGFloat(key.color.y / a),
-          blue: CGFloat(key.color.z / a), alpha: CGFloat(a)))
+      let color = CGColor(
+        srgbRed: CGFloat(key.color.x / a), green: CGFloat(key.color.y / a),
+        blue: CGFloat(key.color.z / a), alpha: CGFloat(a))
+      if dashed {
+        Self.strokeDashedBorder(
+          context,
+          box: CGRect(
+            x: CGFloat(item.x), y: CGFloat(item.y), width: CGFloat(item.w), height: CGFloat(item.h)),
+          radius: CGFloat(item.radius), width: CGFloat(item.borderWidth), color: color)
+        return true
+      }
+      context.setFillColor(color)
       context.move(to: CGPoint(x: CGFloat(values[0]), y: CGFloat(values[1])))
       for i in stride(from: 2, to: values.count, by: 2) {
         context.addLine(to: CGPoint(x: CGFloat(values[i]), y: CGFloat(values[i + 1])))
@@ -115,5 +130,118 @@ final class WebWidgetPaths {
     textures[key] = texture
     order.append(key)
     return Drawing(texture: texture, rect: rect)
+  }
+
+  /// A rounded dashed border as WebKit strokes it (H208): clipped to the ring between the outer
+  /// rounded rectangle and the inner one, whose radius is less by the width, each side strokes
+  /// the outer path twice the width and a tenth wide, dashed three widths long, within an
+  /// unantialiased quad from the outer box's corners to where the diagonals through the inner
+  /// box's corners cross. Where the path holds an odd, fractional number of dashes, each gap
+  /// grows by a dash over half that number; under four dashes it is solid.
+  private static func strokeDashedBorder(
+    _ context: CGContext, box: CGRect, radius: CGFloat, width: CGFloat, color: CGColor
+  ) {
+    let inner = box.insetBy(dx: width, dy: width)
+    guard inner.width > 0, inner.height > 0 else { return }
+    let outerPath = CGPath(
+      roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    let innerPath = CGPath(
+      roundedRect: inner, cornerWidth: radius - width, cornerHeight: radius - width, transform: nil)
+    context.addPath(outerPath)
+    context.clip()
+    context.addRect(box.insetBy(dx: -1, dy: -1))
+    context.addPath(innerPath)
+    context.clip(using: .evenOdd)
+    let dash = width * 3
+    var gap = dash
+    let count = length(of: outerPath) / dash
+    if count >= 4, Int(count) % 2 != 0, count != count.rounded(.down) { gap += dash / (count / 2) }
+    func crossing(_ a: CGPoint, _ b: CGPoint, _ p: CGPoint, _ q: CGPoint) -> CGPoint {
+      let d = (a.x - b.x) * (p.y - q.y) - (a.y - b.y) * (p.x - q.x)
+      guard d != 0 else { return b }
+      let t = ((a.x - p.x) * (p.y - q.y) - (a.y - p.y) * (p.x - q.x)) / d
+      return CGPoint(x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y))
+    }
+    let (o, i) = (box, inner)
+    let outerCorners = [
+      CGPoint(x: o.minX, y: o.minY), CGPoint(x: o.maxX, y: o.minY), CGPoint(x: o.maxX, y: o.maxY),
+      CGPoint(x: o.minX, y: o.maxY),
+    ]
+    let innerCorners = [
+      CGPoint(x: i.minX, y: i.minY), CGPoint(x: i.maxX, y: i.minY), CGPoint(x: i.maxX, y: i.maxY),
+      CGPoint(x: i.minX, y: i.maxY),
+    ]
+    // Each inner corner moved along its diagonal to the other diagonal of the inner box.
+    let corners = (0..<4).map {
+      crossing(
+        outerCorners[$0], innerCorners[$0], innerCorners[($0 + 3) % 4], innerCorners[($0 + 1) % 4])
+    }
+    // Top, bottom, left and right, in WebKit's order.
+    for (first, second) in [(0, 1), (3, 2), (0, 3), (1, 2)] {
+      context.saveGState()
+      context.setShouldAntialias(false)
+      context.addLines(between: [
+        outerCorners[first], corners[first], corners[second], outerCorners[second],
+      ])
+      context.closePath()
+      context.clip()
+      context.setShouldAntialias(true)
+      context.setStrokeColor(color)
+      context.setLineWidth(width * 2 * 1.1)
+      if count >= 4 { context.setLineDash(phase: dash, lengths: [dash, gap]) }
+      context.addPath(outerPath)
+      context.strokePath()
+      context.restoreGState()
+    }
+  }
+
+  /// A path's length, its curves measured along a thousand chords each.
+  private static func length(of path: CGPath) -> CGFloat {
+    var total: CGFloat = 0
+    var current = CGPoint.zero
+    var start = CGPoint.zero
+    path.applyWithBlock { pointer in
+      let element = pointer.pointee
+      switch element.type {
+      case .moveToPoint:
+        current = element.points[0]
+        start = current
+      case .addLineToPoint:
+        total += hypot(element.points[0].x - current.x, element.points[0].y - current.y)
+        current = element.points[0]
+      case .addQuadCurveToPoint:
+        let (p0, p1, p2) = (current, element.points[0], element.points[1])
+        var previous = p0
+        for step in 1...1000 {
+          let t = CGFloat(step) / 1000
+          let u = 1 - t
+          let point = CGPoint(
+            x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+            y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y)
+          total += hypot(point.x - previous.x, point.y - previous.y)
+          previous = point
+        }
+        current = p2
+      case .addCurveToPoint:
+        let (p0, p1, p2, p3) = (current, element.points[0], element.points[1], element.points[2])
+        var previous = p0
+        for step in 1...1000 {
+          let t = CGFloat(step) / 1000
+          let u = 1 - t
+          let point = CGPoint(
+            x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+            y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y)
+          total += hypot(point.x - previous.x, point.y - previous.y)
+          previous = point
+        }
+        current = p3
+      case .closeSubpath:
+        total += hypot(start.x - current.x, start.y - current.y)
+        current = start
+      @unknown default:
+        break
+      }
+    }
+    return total
   }
 }

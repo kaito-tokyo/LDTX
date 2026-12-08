@@ -442,6 +442,32 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(throws: (any Error).self) { try decode(bad, ["rgb(255, 0, 0)"]) }
   }
 
+  @Test func decodesDashedBorders() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    // A rounded dashed border's color, radius and width (H208).
+    w.u8(UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue))
+    w.itemGeometry(x: 0, y: 0, w: 64, h: 30)
+    w.u32(0)
+    w.f32(8)
+    w.f32(2)
+    let border = try decode(w, ["blue"]).list.items[0]
+    #expect(border.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue))
+    #expect(border.radius == 8 && border.borderWidth == 2)
+
+    // A radius no wider than the border, or no border, is malformed.
+    for (radius, width): (Float, Float) in [(2, 2), (8, 0)] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.u8(UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue))
+      bad.itemGeometry(x: 0, y: 0, w: 64, h: 30)
+      bad.u32(0)
+      bad.f32(radius)
+      bad.f32(width)
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["blue"]) }
+    }
+  }
+
   @Test func decodesPaths() throws {
     var w = WireWriter()
     w.header(items: 1, glyphs: 0, frames: 0)
