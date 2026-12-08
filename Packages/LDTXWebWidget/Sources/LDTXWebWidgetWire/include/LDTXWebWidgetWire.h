@@ -29,8 +29,10 @@
 //            conic (a gradient's line is its center, its starting angle in radians and 0) or,
 //            for a box, seamed (its mitered border's sides are painted apart, every corner
 //            antialiased along its diagonal); bits 6 and 7 are never both set
-//     box    u32 fill, f32 radius, f32 borderWidth, u32 border, [u32 right, bottom, left],
-//            [u8 blend]
+//     box    u32 fill, f32 radius, f32 radiusY, f32 borderWidth, u32 border,
+//            [u32 right, bottom, left], [u8 blend]
+//            `radiusY` is every corner's vertical radius when it differs from `radius`, the
+//            horizontal one, and 0 for circular corners (H206)
 //            with flag bit 3 (mitered), the right, bottom and left sides' border colors follow;
 //            `border` is the top side's; with flag bit 6 (blends), its blend mode follows: 1
 //            multiply, 2 screen
@@ -120,6 +122,9 @@ typedef struct {
   float x, y, w, h;
   float opacity;
   float radius;
+  /// Box: every corner's vertical radius in the frame's untransformed CSS pixels when the corners
+  /// are elliptical, `radius` being the horizontal one; zero for circular corners (H206).
+  float radiusY;
   float borderWidth;
   float fontSize;
   /// Text: CSS letter-spacing in the frame's untransformed CSS pixels.

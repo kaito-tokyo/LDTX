@@ -226,6 +226,9 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     case LDTXWebWidgetItemKindBox:
       it->fill = string(&r, stringCount);
       it->radius = f32(&r);
+      it->radiusY = f32(&r);
+      if (!(it->radiusY >= 0))
+        return -1;
       it->borderWidth = f32(&r);
       it->border = string(&r, stringCount);
       if (it->mitered)

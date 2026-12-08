@@ -1573,6 +1573,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func ellipticalCornersSendTheirVerticalRadius() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:70px;height:30px;background:rgb(0,120,200);border-radius:30px / 12px"></div>
+      <div style="width:70px;height:30px;background:rgb(0,120,200);border-radius:12px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    // Elliptical corners send their vertical radius; circular ones send none (H206).
+    #expect(boxes.map(\.radius) == [30, 12])
+    #expect(boxes.map(\.radiusY) == [12, 0])
+  }
+
   @Test func placedGradientsAreSentOverTheirTiles() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

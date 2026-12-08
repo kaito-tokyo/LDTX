@@ -52,12 +52,13 @@ private struct WireWriter {
 
   mutating func box(
     x: Float, y: Float, fill: UInt32, border: UInt32 = LDTX_WEB_WIDGET_NO_STRING, flags: UInt8 = 0,
-    blend: UInt8 = 1
+    blend: UInt8 = 1, radiusY: Float = 0
   ) {
     u8(UInt8(LDTXWebWidgetItemKindBox.rawValue))
     itemGeometry(x: x, y: y, w: 10, h: 20, flags: flags)
     u32(fill)
     f32(4)
+    f32(radiusY)
     f32(1)
     u32(border)
     if flags & 64 != 0 { u8(blend) }
@@ -260,6 +261,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       bad.u32(0)
       bad.f32(0)
       bad.f32(0)
+      bad.f32(0)
       bad.u32(0)
       #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["red"]) }
     }
@@ -276,6 +278,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     w.itemGeometry(x: 3, y: 4, w: 10, h: 20, corners: [0, 12, 4, 8])
     w.u32(1)
     w.f32(12)
+    w.f32(0)
     w.f32(0)
     w.u32(LDTX_WEB_WIDGET_NO_STRING)
     let capture = try decode(w, ["https://widget.invalid/a.png", "red"])
@@ -303,6 +306,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       w.u8(flags)
       w.u32(0)
       w.f32(0)
+      w.f32(0)
       w.f32(2)
       w.u32(0)
       // A mitered border's right, bottom and left colors (H140).
@@ -324,6 +328,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       bad.geometry(x: 0, y: 0, w: 60, h: 40)
       bad.u8(8)
       bad.u32(0)
+      bad.f32(0)
       bad.f32(0)
       bad.f32(2)
       bad.u32(0)
@@ -435,6 +440,21 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     bad.header(items: 1, glyphs: 0, frames: 0)
     bad.box(x: 0, y: 0, fill: 0, flags: 64, blend: 3)
     #expect(throws: (any Error).self) { try decode(bad, ["rgb(255, 0, 0)"]) }
+  }
+
+  @Test func decodesEllipticalCorners() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    // Every corner's vertical radius beside the horizontal one (H206).
+    w.box(x: 0, y: 0, fill: 0, radiusY: 1.5)
+    let box = try decode(w, ["red"]).list.items[0]
+    #expect(box.radius == 4 && box.radiusY == 1.5)
+
+    // A negative vertical radius is malformed.
+    var bad = WireWriter()
+    bad.header(items: 1, glyphs: 0, frames: 0)
+    bad.box(x: 0, y: 0, fill: 0, radiusY: -1)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["red"]) }
   }
 
   @Test func decodesBoxesSkippingInk() throws {

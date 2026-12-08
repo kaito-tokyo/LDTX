@@ -90,8 +90,10 @@ final class WebWidgetCornerMasks {
       let width = right - left
       let height = bottom - top
       var factor: Float = 1
-      for (a, b, side) in [(radii.x, radii.y, width), (radii.w, radii.z, width),
-        (radii.x, radii.w, height), (radii.y, radii.z, height)] where a + b > 0 {
+      for (a, b, side) in [
+        (radii.x, radii.y, width), (radii.w, radii.z, width),
+        (radii.x, radii.w, height), (radii.y, radii.z, height),
+      ] where a + b > 0 {
         factor = min(factor, side / ((a + b) * scale))
       }
       key.radius = SIMD2(repeating: radii.max() * scale * factor)
@@ -135,7 +137,12 @@ final class WebWidgetCornerMasks {
     let height = ((item.y + item.h) * scale).rounded() - top
     guard width >= 1, height >= 1 else { return nil }
     // WebKit keeps a radius in layout units of 1/64 CSS pixel, and shrinks one that doesn't fit.
-    let css = min((item.radius * 64).rounded(.down) / 64, item.w / 2, item.h / 2)
+    // Elliptical corners shrink both radii by one factor, as CSS scales overlapping ones (H206).
+    var css = SIMD2(repeating: min((item.radius * 64).rounded(.down) / 64, item.w / 2, item.h / 2))
+    if box, item.radiusY > 0 {
+      let layout = (SIMD2(item.radius, item.radiusY) * 64).rounded(.down) / 64
+      css = layout * min(1, item.w / 2 / layout.x, item.h / 2 / layout.y)
+    }
     // Target pixels per CSS pixel of the box on each axis, once snapped.
     let stretch = SIMD2(width / item.w, height / item.h)
     let radius = css * stretch
@@ -145,7 +152,8 @@ final class WebWidgetCornerMasks {
     if borderWidth > 0, border == 0 { return nil }
     guard identity else {
       // Corners of different radii under a transform keep the distance field.
-      guard border == 0 || borderAlpha > 0, item.radii.0 + item.radii.1 + item.radii.2 + item.radii.3 == 0
+      guard border == 0 || borderAlpha > 0,
+        item.radii.0 + item.radii.1 + item.radii.2 + item.radii.3 == 0
       else { return nil }
       return aligned(
         item, left: left, top: top, width: width, height: height, radius: radius, border: border,

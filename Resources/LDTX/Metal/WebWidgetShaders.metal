@@ -11,6 +11,7 @@ struct WebWidgetItem {
     float x, y, w, h;
     float opacity;
     float radius;
+    float radiusY;
     float borderWidth;
     float fontSize;
     float letterSpacing;

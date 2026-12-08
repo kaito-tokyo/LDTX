@@ -2352,6 +2352,14 @@ const extract = () => {
           const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
+          // Corners alike and elliptical, on an untransformed box without a border, send their
+          // vertical radius beside the horizontal one, up to radii the renderer's masks hold
+          // (H206).
+          const ellipse = /^([\d.]+)px ([\d.]+)px$/.exec(cs.borderTopLeftRadius);
+          const elliptical = borderless && ellipse && m.every((v, i) => v === identity[i])
+            && ['TopRight', 'BottomRight', 'BottomLeft'].every(c => cs[`border${c}Radius`] === cs.borderTopLeftRadius)
+            && Math.min(parseFloat(ellipse[1]), parseFloat(ellipse[2])) > 0
+            && Math.max(parseFloat(ellipse[1]), parseFloat(ellipse[2])) <= 60;
           // A lone box under a gradient mask is sent as the gradient of its color (H183).
           // As WebKit paints it, the box in a layer and the mask composited into it destination in
           // (H199), where the box is drawn alone in its own layer.
@@ -2367,6 +2375,7 @@ const extract = () => {
           else record.background.push({ ...base, kind: 0, fill: colorFilterFill(el, cs) ?? cs.backgroundColor,
             ...(boxBlend(el, cs) ? { blend: boxBlend(el, cs) } : {}),
             radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
+            ...(elliptical ? { radius: parseFloat(ellipse[1]), radiusY: parseFloat(ellipse[2]) } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
         }
         // A linear gradient whose colors change only at hard stops, along an axis: its constant
@@ -2898,7 +2907,7 @@ const encode = list => {
     // An item's own corners of different radii (H112).
     if (it.radii) for (const v of it.radii) f32(v);
     if (it.kind === 0) {
-      u32(string(it.fill)); f32(it.radius); f32(it.borderWidth); u32(string(it.border));
+      u32(string(it.fill)); f32(it.radius); f32(it.radiusY ?? 0); f32(it.borderWidth); u32(string(it.border));
       // A mitered border's right, bottom and left colors (H140).
       if (it.mitered) for (const c of it.sides ?? [it.border, it.border, it.border]) u32(string(c));
       // A blending box's mode (H150, H177).
