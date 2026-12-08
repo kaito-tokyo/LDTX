@@ -10090,6 +10090,36 @@ survey-shadow-elliptical row tightens to (1, 104), and wire and capture tests ch
 
 **Concern for the next iteration.** A seventh survey of CSS the yardstick doesn't cover.
 
+### H213: a seventh survey of CSS the yardstick didn't cover
+
+**Hypothesis.** Six surveys found gaps that later iterations closed. Common CSS still not
+compared may hide more.
+
+**Measurement.** Eight rows were added. As largest difference and pixels that differ:
+
+| row | result |
+|---|---|
+| an inset blurred shadow in a box with 10-pixel corners | 99, 3516 |
+| a linear gradient with a color hint at 30% | 255, 8400 |
+| two linear gradients layered as backgrounds | 254, 8400 |
+| italic system-ui | 0, 0 |
+| a left border only, on a box with 6-pixel corners | 240, 502 |
+| `text-indent` over two lines | 0, 0 |
+| text under `scale(1.5)` | 0, 0 |
+| a translucent border on a box with 10-pixel corners | 0, 0 |
+
+**Formal check.** Each gap lies outside what the capture sends. Inset shadows require square
+corners (H152). Gradient stops must each be a color with an optional position, so a hint drops
+the gradient. Only one background image is sent. A rounded box's border is sent with one width,
+so sides of different widths with rounded corners fall back.
+
+**Change.** The yardstick gains the eight rows, four of them at baselines.
+
+**Result.** Four gaps found; four features already match.
+
+**Concern for the next iteration.** The color hint, which CSS defines as a curve between two
+stops that WebKit draws as extra stops.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
