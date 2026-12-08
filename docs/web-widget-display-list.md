@@ -9085,6 +9085,47 @@ antialiases.
 **Concern for the next iteration.** Boxes that are not snapped: SVG shapes need their exact
 edges covered, as the renderer covers transformed boxes.
 
+### H186: SVG shapes placed by a translation, unsnapped
+
+**Hypothesis.** H185's rectangles are snapped to whole target pixels where WebKit antialiases
+their fractional edges. The renderer snaps only boxes without a transform; under one, it covers
+the box's exact edges (H58). An untransformed SVG shape sent at the origin of a translation to its
+place would be drawn unsnapped.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | snapped | placed by a translation |
+|---|---|---|
+| svg-rect | 128, 121 | 1, 1 |
+| svg-circle-small | 0, 0 | 0, 0 |
+| survey-svg-circle | 255, 23 | 255, 23 |
+
+Every other row was unchanged. The rectangle a quarter pixel off the grid now has WebKit's half
+covered rows, and one pixel of its corner is a level off. A first run drew no shape at all: the
+capture's overflow clips (H96) drop an item outside them in the record's coordinates, and the
+shape's box, at the origin of its own map, was outside the SVG's.
+
+**Formal check.**
+
+- **Capture.** An SVG shape under H184 and H185's conditions whose map is the identity is sent
+  with a translation to its bounding box's corner as its map, at 0, 0. The overflow clips drop or
+  cut only items under their record's own map. Others, such as these shapes, carry the clip in
+  canvas pixels when it may cut them, as items under transforms of their own already did.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** CSS boxes, which WebKit snaps, and shapes under other maps, which were never
+  snapped.
+
+**Change.**
+
+- The capture places untransformed SVG shapes by a translation, and the overflow clips leave
+  items under maps of their own to their carried clip.
+- The capture tests check the translation; svg-rect's baseline drops to the pixel above.
+
+**Result.** Confirmed: the fractional edges match.
+
+**Concern for the next iteration.** Vertical text, the last survey row that spills into its
+neighbor, or small caps.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

@@ -497,8 +497,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - An SVG `<circle>`, or a `<rect>` whose corners are circular, filled with one opaque color,
   without a stroke, and without a transform, a view box, a filter, a clip or a mask on it or the
   SVG elements around it, is sent as a box with its corner radius, a circle's half its side, and
-  filled as boxes are. Its edges are snapped to whole target pixels as a CSS box's are, where
-  WebKit antialiases an SVG shape's fractional edges. Other SVG content is not drawn.
+  filled as boxes are. Untransformed, it is placed by a translation, so that its edges are
+  covered where they fall rather than snapped to whole target pixels as a CSS box's are, as WebKit
+  fills SVG shapes. Other SVG content is not drawn.
 - A lone opaque box without a border, a shadow, opacity, blending or content under a
   `grayscale()`, `sepia()`, `saturate()`, `hue-rotate()`, `invert()`, `brightness()` or
   `contrast()` filter, or a list of them, is sent in its filtered color, each function applied to
