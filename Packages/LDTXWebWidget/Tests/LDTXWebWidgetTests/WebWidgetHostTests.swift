@@ -903,7 +903,9 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let disc = list.items[discIndex]
     #expect([disc.x, disc.y, disc.w, disc.h, disc.radius] == [0, 0, 1, 1, 0.5])
     #expect(disc.m.0 == disc.m.3 && disc.m.1 == 0 && disc.m.2 == 0)
-    #expect(disc.m.0 > 3 && disc.m.0 < 6)
+    // Its diameter is a third of Helvetica's ascent, 1577 of its 2048 units to the em raised by
+    // 2 pixels, plus a half, in floats rather than layout units (H169).
+    #expect(disc.m.0 == (16 * 1577 / 2048 + 2) / 3 + 0.5)
     #expect(disc.m.4 + disc.m.0 < 32 && disc.m.4 > 20)
     #expect(discIndex < textIndex)
     #expect(!list.items.contains { $0.kind == 0 && list.string($0.fill) == "rgb(4, 0, 0)" })

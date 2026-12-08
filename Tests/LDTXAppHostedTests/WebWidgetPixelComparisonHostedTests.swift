@@ -93,8 +93,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Decorations under a scale or a rotation, whose lines match once their origins go into the
     // map (H117, H122), leaving the scaled text's edges and the rotated lines' edges.
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
-    // Disc list markers, whose circles lie within a 64th of a pixel of WebKit's (H144).
-    "list-disc-helvetica": (7, 27), "list-disc-times": (10, 51), "list-disc-sys-21": (11, 53),
+    // A disc list marker in the system font at 21 pixels, within a 64th of a pixel of WebKit's
+    // (H144, H169).
+    "list-disc-sys-21": (7, 52),
     // Boxes under a blur filter, a level or two of whose blurred edges differ (H145).
     "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
     "filter-blur-offset": (1, 208),

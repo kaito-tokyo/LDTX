@@ -463,7 +463,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   without text shadows or decorations, and an empty inline-block `::before` with a size and an opaque
   background, sent as a box on the text's baseline. Of list markers, only an outside disc or decimal
   number in the item's font, before text at the item's content edge, is drawn: a disc as a circle
-  where WebKit fills it, a number of an ordered list counted from its start as text in tabular
+  where WebKit fills it, sized and placed from the font's ascent in floats, the ascent taken in
+  2048ths of the em where the canvas's measure allows, a number of an ordered list counted from its start as text in tabular
   figures starting its advance, snapped to device pixels, before the content edge.
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
   blur or a drop shadow of a lone box, and clip paths

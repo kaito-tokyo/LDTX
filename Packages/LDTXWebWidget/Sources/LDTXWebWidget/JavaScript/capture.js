@@ -995,11 +995,20 @@ const fontAscent = cs => {
   // The canvas rounds its metrics to whole pixels, so the large size is a thousand times the
   // element's.
   const size = px(cs.fontSize), large = measure(size * 1000);
-  const ascent = large.fontBoundingBoxAscent / size / 1000;
-  const descent = large.fontBoundingBoxDescent / size / 1000;
-  const raised = 0.15 * ((ascent - 0.15 * descent) / 1.15 + descent);
+  // The canvas rounds the large metrics to whole pixels, within a few hundred-thousandths of the
+  // em of fonts whose metrics are in units of 2048 to the em, as Times, Helvetica and the system
+  // font's are; such values are taken in those units (H169).
+  const em = v => {
+    const units = Math.round(v * 2048) / 2048;
+    return Math.abs(units - v) <= 0.6 / size / 1000 ? units : v;
+  };
+  const descent = em(large.fontBoundingBoxDescent / size / 1000);
+  const measured = large.fontBoundingBoxAscent / size / 1000;
+  const base = em((measured - 0.15 * descent) / 1.15);
+  const raised = 0.15 * (base + descent);
+  const ascent = em(measured);
   const plain = s => ascent * s;
-  const adjusted = s => (ascent - raised) * s + Math.round(raised * s);
+  const adjusted = s => base * s + Math.round(raised * s);
   let [isPlain, isAdjusted] = [true, true];
   for (let s = 9; s <= 40; s += 1) {
     const reported = measure(s).fontBoundingBoxAscent;
@@ -1030,10 +1039,12 @@ const listMarker = (el, cs, first, g, x, insetLeft) => {
   if (!metrics) return null;
   const { ascent: exact, descent } = metrics;
   const ascent = layoutUnit(exact);
-  const third = layoutUnit(ascent * 2 / 3);
-  const d = layoutUnit((third + 1) / 2);
-  const top = first.y + first.h - descent - ascent + layoutUnit(3 * (ascent - third) / 2);
-  return { kind: 0, x: left - Math.floor(third) - 7, y: top, w: d, h: d, fill: ms.color, radius: d / 2,
+  // WebKit paints the disc from the font's ascent in single precision, not in layout units
+  // (H169).
+  const f = Math.fround, a = f(exact), third = f(f(a * 2) / 3);
+  const d = f(f(third + 1) / 2);
+  const top = first.y + first.h - descent - a + f(f(3 * f(a - third)) / 2);
+  return { kind: 0, x: left - Math.floor(layoutUnit(ascent * 2 / 3)) - 7, y: top, w: d, h: d, fill: ms.color, radius: d / 2,
     borderWidth: 0, border: ms.color };
 };
 
