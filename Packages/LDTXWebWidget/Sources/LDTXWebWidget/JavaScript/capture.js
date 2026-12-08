@@ -878,6 +878,46 @@ const beforeText = (el, cs, first, g, x, insetLeft) => {
   return { kind: 2, x: left, y: first.y, w: width, h: first.h, glyphs, fill: ps.color };
 };
 
+// The content edge where an element's generated content starts: an inline element's first box
+// after its border and padding, or a block's content box when its text starts there; null
+// otherwise.
+const generatedLeft = (el, cs, g, x, insetLeft) => {
+  if (cs.display === 'inline') {
+    const rect = el.getClientRects()[0];
+    return rect ? invertRect(g, rect).x + px(cs.borderLeftWidth) + px(cs.paddingLeft) : null;
+  }
+  if (!/^(start|left|-webkit-auto)$/.test(cs.textAlign) || cs.direction !== 'ltr' || px(cs.textIndent)) return null;
+  return x + insetLeft;
+};
+
+// An element's `::before` as a box item, when it is an empty inline-block of a pixel size with
+// an opaque background and no border, on the baseline of `first`, the line of its first text
+// (H143); null otherwise. Its bottom margin edge sits on the baseline, which lies the font's
+// descent above the text's bottom, and the text starts after its right margin.
+const beforeBox = (el, cs, first, g, x, insetLeft) => {
+  const ps = getComputedStyle(el, '::before');
+  if (ps.content !== '""' || ps.display !== 'inline-block' || ps.position !== 'static' || ps.float !== 'none'
+    || ps.verticalAlign !== 'baseline' || !/^rgb\(/.test(ps.backgroundColor) || ps.backgroundImage !== 'none'
+    || !ps.width.endsWith('px') || !ps.height.endsWith('px') || ps.transform !== 'none') return null;
+  for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+    if (px(ps[`border${side}Width`]) || px(ps[`padding${side}`])) return null;
+  }
+  for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
+    if (ps[`border${corner}Radius`] !== '0px') return null;
+  }
+  const left = generatedLeft(el, cs, g, x, insetLeft);
+  if (left === null) return null;
+  const w = px(ps.width), h = px(ps.height);
+  const start = left + px(ps.marginLeft);
+  if (!(Math.abs(start + w + px(ps.marginRight) - first.x) <= 1)) return null;
+  generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${px(cs.fontSize) * 1000}px ${cs.fontFamily}`;
+  const descent = generatedContext.measureText('H').fontBoundingBoxDescent / 1000;
+  const y = first.y + first.h - descent - px(ps.marginBottom) - h;
+  return { kind: 0, x: start, y, w, h, fill: ps.backgroundColor, radius: 0, borderWidth: 0,
+    border: ps.backgroundColor };
+};
+
 // Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
 // its own map is dropped, and a square box without a border is cut to the clips. Other items
 // that a clip cuts, and items under another map, are sent whole.
@@ -1873,6 +1913,9 @@ const extract = () => {
       if (generated?.kind === 2 && el.firstChild?.nodeType === 3) {
         const before = beforeText(el, cs, generated, g, x, insetLeft);
         if (before) record.text.get(null).unshift({ ...base, ...before, font, typeset: true });
+        // An empty inline-block `::before` box with a background, before the text (H143).
+        const box = before ? null : beforeBox(el, cs, generated, g, x, insetLeft);
+        if (box) record.text.get(null).unshift({ ...base, ...box });
       }
     }
   } finally {

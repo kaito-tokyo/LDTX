@@ -101,7 +101,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // map (H117, H122), leaving the scaled text's edges and the rotated lines' edges.
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (8, 730),
     // CSS the capture doesn't send yet, from a survey (H138).
-    "survey-before-box": (255, 400),
     "survey-list-marker": (255, 120),
     "survey-filter-blur": (177, 3808),
   ]
@@ -1220,6 +1219,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "before-text-arrow",
         "font:700 18px system-ui;color:rgb(0,0,0)",
         "<style>.bta::before{content:'\\2192  ';color:rgb(0,140,0)}</style><span class=bta>Next</span>"
+      ),
+      // Inline-block ::before boxes on the baseline (H143).
+      (
+        "before-box-helvetica",
+        "font:400 16px Helvetica;color:rgb(0,0,0)",
+        "<style>.bbh::before{content:'';display:inline-block;width:7px;height:7px;margin:0 6px 2px 3px;"
+          + "background:rgb(220,20,60)}</style><div class=bbh>Bullet</div>"
+      ),
+      (
+        "before-box-times",
+        "font:400 22px Times;color:rgb(0,0,0)",
+        "<style>.bbt::before{content:'';display:inline-block;width:12px;height:4px;margin-right:5px;"
+          + "background:rgb(0,160,0)}</style><span class=bbt>Dash</span>"
       ),
       // Clip paths as rounded clips (H141).
       (

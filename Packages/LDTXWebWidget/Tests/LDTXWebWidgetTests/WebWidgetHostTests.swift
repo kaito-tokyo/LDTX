@@ -590,6 +590,37 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(abs(text[0].x + text[0].w - text[1].x) <= 1)
   }
 
+  @Test func beforeBoxesAreSentOnTheBaseline() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <style>
+      .a::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 4px;
+        background: rgb(1, 0, 0) }
+      .b::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 4px;
+        background: rgb(2, 0, 0); border-radius: 5px }
+      </style>
+      <body style="margin:0;font:16px Helvetica;color:rgb(0,0,0)">
+      <div class="a">Dot</div>
+      <div class="b">Round</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A square box is sent before the text, at the content edge, its bottom on the baseline, and
+    // the text starts after its margin (H143); a rounded one is not sent.
+    let boxIndex = try #require(list.items.firstIndex { list.string($0.fill) == "rgb(1, 0, 0)" })
+    let textIndex = try #require(
+      list.items.firstIndex { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) })
+    let box = list.items[boxIndex]
+    let text = list.items[textIndex]
+    #expect([box.x, box.w, box.h] == [0, 10, 10])
+    #expect(abs(text.x - 14) <= 1)
+    #expect(box.y + box.h > text.y && box.y + box.h < text.y + text.h)
+    #expect(boxIndex < textIndex)
+    #expect(!list.items.contains { list.string($0.fill) == "rgb(2, 0, 0)" })
+  }
+
   @Test func doubleBordersAreSentAsTwoBorders() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
     host.loadHTMLString(
