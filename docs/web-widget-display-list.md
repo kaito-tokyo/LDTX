@@ -10328,6 +10328,40 @@ box and radius, and the yardstick's survey-outline-dashed-round row tightens its
 
 **Concern for the next iteration.** H218's rounded border of two uneven sides.
 
+### H222: the ring's fringe and seam, probed offline
+
+**Hypothesis.** H218's rounded border of two uneven sides (a 6-pixel top and a 2-pixel left of one
+color) differs by 58 at 121 pixels. Its differences fall into two kinds. One is the antialiased
+fringe where the inner and outer corners nearly coincide, the same fringe H217 left; there
+LDTX's is stronger. The other is two pixels on the diagonal where the top and left sides meet.
+WebKit adds an uneven-cornered rounded rectangle through a private Core Graphics call instead
+of Bézier corners, so its curves, or the context it rasterizes in, may account for both.
+
+**Measurement.** Offline probes only, against the yardstick's captures:
+
+- A probe running the renderer's own ring code in a bitmap context reproduces LDTX exactly, so
+  the Metal compositing adds nothing.
+- The private uneven-corner call builds the same cubic curves as LDTX's Bézier corners, with
+  control points 0.447715 of each radius from the corner. The paths aren't the difference.
+- Clipping each side's quad antialiased, aliased, or not at all (filling the ring at once)
+  leaves 58 at 119 to 126 pixels, so the quad rules aren't it either.
+- Drawn in an IOSurface-backed Core Graphics context (the private `CGIOSurfaceContextCreate`),
+  H217's ring rasterizes differently from a bitmap context but further from WebKit (75 at 110
+  against 35 at 68).
+
+The two seam pixels lie exactly on the line where both sides' aliased quads meet, one more
+covered in WebKit and one less, which points at the tie rule for pixels centered on a shared
+aliased clip edge.
+
+**Formal check.** None; nothing changes.
+
+**Change.** None. The record keeps the probes' findings: the curves and the quad rules match
+WebKit's, and the fringe and the seam come from how the clips combine when rasterized.
+
+**Result.** Not confirmed; the baseline stays at (58, 121).
+
+**Concern for the next iteration.** H218's `ui-monospace` text.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
