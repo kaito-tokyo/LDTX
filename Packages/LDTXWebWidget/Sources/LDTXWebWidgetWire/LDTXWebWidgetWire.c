@@ -244,6 +244,12 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     case LDTXWebWidgetItemKindImage:
       it->source = string(&r, stringCount);
       it->radius = f32(&r);
+      if (it->tiled) {
+        for (int k = 0; k < 4; k++)
+          it->gradient[k] = f32(&r);
+        if (!(it->gradient[2] > 0 && it->gradient[3] > 0))
+          return -1;
+      }
       break;
     case LDTXWebWidgetItemKindText: {
       it->fontFamily = string(&r, stringCount);

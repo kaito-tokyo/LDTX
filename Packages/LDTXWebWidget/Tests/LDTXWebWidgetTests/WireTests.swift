@@ -361,6 +361,30 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(item.blend == 0)
   }
 
+  @Test func decodesTiledImages() throws {
+    // Flag bit 5 on an image: its box filled in tiles, the first tile's rect following (H200).
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    w.u8(UInt8(LDTXWebWidgetItemKindImage.rawValue))
+    w.itemGeometry(x: 0, y: 0, w: 60, h: 40, flags: 32)
+    w.u32(0)
+    w.f32(0)
+    for v: Float in [0, 0, 20, 10] { w.f32(v) }
+    let item = try decode(w, ["a.png"]).list.items[0]
+    #expect(item.tiled == 1)
+    #expect(
+      [item.gradient.0, item.gradient.1, item.gradient.2, item.gradient.3] == [0, 0, 20, 10])
+    // A tile of no size is rejected.
+    var bad = WireWriter()
+    bad.header(items: 1, glyphs: 0, frames: 0)
+    bad.u8(UInt8(LDTXWebWidgetItemKindImage.rawValue))
+    bad.itemGeometry(x: 0, y: 0, w: 60, h: 40, flags: 32)
+    bad.u32(0)
+    bad.f32(0)
+    for v: Float in [0, 0, 0, 10] { bad.f32(v) }
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["a.png"]) }
+  }
+
   @Test func decodesSourceInGradients() throws {
     // A composite byte of 1 draws the gradient source in, into its group's layer (H196).
     var w = WireWriter()

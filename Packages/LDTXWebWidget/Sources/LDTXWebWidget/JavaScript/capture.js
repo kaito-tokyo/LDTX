@@ -2384,7 +2384,13 @@ const extract = () => {
         }
         // A background image repeated over the box as image items, one a tile (H181).
         const tiled = backgroundTiles(cs, x, y, w, h);
-        if (tiled) {
+        if (tiled && untransformed) {
+          // One image item over the tiles, marked tiled with its first tile, which the renderer
+          // fills through Core Graphics's tiling as WebKit fills a background pattern (H200).
+          const [tx, ty, tw, th] = tiled.tiles[0];
+          record.background.push({ ...base, kind: 1, x, y, w, h, source: tiled.url, radius: 0, tiled: true,
+            tile: [tx, ty, tw, th] });
+        } else if (tiled) {
           for (const [tx, ty, tw, th] of tiled.tiles) {
             record.background.push({ ...base, kind: 1, x: tx, y: ty, w: tw, h: th, source: tiled.url, radius: 0 });
           }
@@ -2862,7 +2868,7 @@ const encode = list => {
       // A blending box's mode (H150, H177).
       if (it.blend) u8(it.blend);
     }
-    else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); }
+    else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); if (it.tiled) for (const v of it.tile) f32(v); }
     else if (it.kind === 3) u32(it.count);
     else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); u8(it.composite === 2 ? 2 : it.composite ? 1 : 0); }
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }

@@ -125,7 +125,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
-    // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
+    // Background images in tiles, a level or two off WebKit's resampling, which no Core Graphics
+    // bitmap drawing reproduces, tiled or not (H181, H200).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),

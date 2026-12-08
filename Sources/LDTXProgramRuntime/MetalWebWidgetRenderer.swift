@@ -978,6 +978,19 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           drewEveryImage = false
           continue
         }
+        // A tiled background image filled by Core Graphics's tiling, as WebKit fills it (H200).
+        if item.tiled != 0 {
+          guard let drawn = resampler.tiledTexture(texture, item: item, scale: scale) else {
+            continue
+          }
+          var quad = Quad(rect: drawn.rect, item: UInt32(index), untransformed: 1)
+          encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+          encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+          encoder.setRenderPipelineState(texturePipeline[layered])
+          encoder.setFragmentTexture(drawn.texture, index: 0)
+          encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+          continue
+        }
         // An image under a rotation or skew, square or rounded, without a border, clip, opacity
         // or blending, is drawn by Core Graphics through its map as WebKit draws it (H173).
         if item.m.1 != 0 || item.m.2 != 0, item.opacity >= 1, item.hasClip == 0,

@@ -394,6 +394,57 @@ final class WebWidgetImageResampler {
     return (drawn, rect)
   }
 
+  /// A tiled image's box filled with its tiles by Core Graphics, as WebKit fills a background
+  /// image through `CGContextDrawTiledImage` (H200): a texture of the box's target pixels, which
+  /// must be whole, and its canvas rectangle. Nil when it can't be.
+  func tiledTexture(_ texture: MTLTexture, item: LDTXWebWidgetItem, scale: Float)
+    -> (texture: MTLTexture, rect: SIMD4<Float>)?
+  {
+    guard item.m == (1, 0, 0, 1, 0, 0), let pixels = Self.devicePixels(of: item, scale: scale)
+    else { return nil }
+    let key = RotatedKey(
+      texture: ObjectIdentifier(texture),
+      map: [
+        item.x, item.y, item.w, item.h, item.gradient.0, item.gradient.1, item.gradient.2,
+        item.gradient.3, scale, -1,
+      ])
+    if let entry = rotated[key], entry.source === texture { return (entry.drawn, entry.rect) }
+    let (width, height) = pixels
+    guard let image = Self.image(of: texture),
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          | CGBitmapInfo.byteOrder32Big.rawValue),
+      let data = context.data
+    else { return nil }
+    context.interpolationQuality = .high
+    // The first tile in the box's target pixels, y up, from the box's bottom left.
+    let left = (item.gradient.0 - item.x) * scale
+    let tileWidth = item.gradient.2 * scale
+    let tileHeight = item.gradient.3 * scale
+    let bottom = Float(height) - (item.gradient.1 - item.y) * scale - tileHeight
+    context.draw(
+      image,
+      in: CGRect(
+        x: CGFloat(left), y: CGFloat(bottom), width: CGFloat(tileWidth),
+        height: CGFloat(tileHeight)), byTiling: true)
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
+    descriptor.usage = .shaderRead
+    descriptor.storageMode = .shared
+    guard let drawn = device.makeTexture(descriptor: descriptor) else { return nil }
+    drawn.replace(
+      region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: data,
+      bytesPerRow: width * 4)
+    let rect =
+      SIMD4(
+        (item.x * scale).rounded(), (item.y * scale).rounded(), Float(width), Float(height)) / scale
+    if rotated.count >= 32 { rotated.removeAll() }
+    rotated[key] = (texture, drawn, rect)
+    return (drawn, rect)
+  }
+
   /// `texture`, a premultiplied sRGB RGBA8 image, resampled to `width` by `height`; nil when it
   /// can't be.
   func texture(_ texture: MTLTexture, width: Int, height: Int) -> MTLTexture? {

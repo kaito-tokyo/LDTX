@@ -34,7 +34,9 @@
 //            with flag bit 3 (mitered), the right, bottom and left sides' border colors follow;
 //            `border` is the top side's; with flag bit 6 (blends), its blend mode follows: 1
 //            multiply, 2 screen
-//     image  u32 source, f32 radius
+//     image  u32 source, f32 radius, [f32 tile x, y, w, h]: with flag bit 5 (tiled), the image
+//            fills the item's box in tiles, the first at the rect that follows, as WebKit fills a
+//            background image through a pattern (H200)
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, u8 marks, f32 letterSpacing,
 //            f32 wordSpacing, [f32 blur], [f32 stroke], u32 fill, u32 source, u32 glyphCount,
 //            glyphCount × { f32 x, u8 length }
@@ -134,7 +136,8 @@ typedef struct {
   /// right, bottom right, bottom left) when they differ; zero otherwise.
   float radii[4];
   /// Gradient: the gradient line's start and end in the frame's untransformed CSS pixels, or a
-  /// radial one's center and horizontal and vertical radii.
+  /// radial one's center and horizontal and vertical radii. Tiled image: its first tile's rect,
+  /// x, y, width and height (H200).
   float gradient[4];
   /// Shadow: its blur, x and y offsets and spread in the frame's untransformed CSS pixels.
   /// Text: a text shadow's blur in `shadow[0]`, zero for the text itself, and a stroked line's

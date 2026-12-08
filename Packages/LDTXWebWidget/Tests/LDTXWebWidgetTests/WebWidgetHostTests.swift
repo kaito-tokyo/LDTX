@@ -927,11 +927,13 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let images = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindImage.rawValue) }
-    // Tiles that cover their box exactly are sent as images, one a tile, row by row (H181); a
-    // box they don't cover exactly sends none.
+    // Tiles that cover their box exactly are sent as one image over the box, marked tiled with
+    // its first tile (H181, H200); a box they don't cover exactly sends none.
+    #expect(images.map { [$0.x, $0.y, $0.w, $0.h] } == [[10, 10, 40, 20]])
+    #expect(images.map(\.tiled) == [1])
     #expect(
-      images.map { [$0.x, $0.y, $0.w, $0.h] } == [
-        [10, 10, 20, 10], [30, 10, 20, 10], [10, 20, 20, 10], [30, 20, 20, 10],
+      images.map { [$0.gradient.0, $0.gradient.1, $0.gradient.2, $0.gradient.3] } == [
+        [10, 10, 20, 10]
       ])
     #expect(images.allSatisfy { list.string($0.source) == source })
   }
