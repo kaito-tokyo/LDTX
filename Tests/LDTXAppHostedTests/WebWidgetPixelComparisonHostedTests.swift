@@ -127,10 +127,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-text-stroke": (1, 119),
     // A third survey's features the capture doesn't send yet (H174).
     "survey-small-caps": (255, 1723),
-    "survey-mask-gradient": (254, 7200), "survey-svg-circle": (255, 3347),
-    "survey-vertical-text": (255, 1614),
+    "survey-svg-circle": (255, 3347), "survey-vertical-text": (255, 1614),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
+    // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
+    // alpha after drawing the box (H183).
+    "mask-gradient-vertical": (1, 3555),
   ]
 
   struct Row {
@@ -1453,6 +1455,13 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "background-checker-small",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:30px;background:url(\(Self.checker)) 0 0/6px 5px'></div>"
+      ),
+      // Boxes under gradient masks, sent as gradients of their color (H183).
+      (
+        "mask-gradient-vertical",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(200,30,60);"
+          + "mask-image:linear-gradient(rgba(0,0,0,0.9),rgba(0,0,0,0.2) 70%,transparent)'></div>"
       ),
       // Ridge borders, the full border and its inner half shaded apart (H175).
       (

@@ -1513,6 +1513,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(gradients.map(\.tiled) == [1, 0])
   }
 
+  @Test func boxesUnderAGradientMaskAreSentAsGradientsOfTheirColor() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:30px;background:rgb(0,0,255);
+      mask-image:linear-gradient(to right,black,rgba(0,0,0,0.25) 40%,transparent)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
+    try #require(gradients.count == 1)
+    // The box's color at each of the mask's alphas, and no box drawn under it.
+    let masked = gradients[0]
+    #expect([masked.x, masked.y, masked.w, masked.h] == [0, 0, 60, 30])
+    #expect(
+      list.string(masked.source)
+        == "rgb(0, 0, 255) 0;rgba(0, 0, 255, 0.25) 0.4;rgba(0, 0, 255, 0) 1")
+    #expect(list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }.isEmpty)
+  }
+
   @Test func radialGradientsAreSentWithTheirCenterAndRadii() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 300))
     host.loadHTMLString(

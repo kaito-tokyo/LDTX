@@ -506,6 +506,39 @@ const dashedSides = (x, y, w, h, t, dotted) => {
   return rects;
 };
 
+// A lone opaque box masked by one linear gradient, as the gradient of its color that the mask's
+// alpha gives, which H113 draws (H183): each stop takes the box's color at the stop's alpha.
+// Null for other elements and masks; the mask must be sized, placed and repeated by default.
+const maskedGradient = (el, cs, x, y, w, h) => {
+  const mask = cs.maskImage ?? cs.webkitMaskImage;
+  if (!mask || !mask.startsWith('linear-gradient(')) return null;
+  if (!/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none'
+    || cs.filter !== 'none' || cs.mixBlendMode !== 'normal') return null;
+  if (!/^(auto|auto auto)$/.test(cs.maskSize ?? 'auto') || !/^(repeat|repeat repeat)$/.test(cs.maskRepeat ?? 'repeat')
+    || !/^(0% 0%|0px 0px)$/.test(cs.maskPosition ?? '0% 0%') || (cs.maskClip ?? 'border-box') !== 'border-box'
+    || (cs.maskOrigin ?? 'border-box') !== 'border-box' || (cs.maskComposite ?? 'add') !== 'add'
+    || !/^(match-source|alpha)$/.test(cs.maskMode ?? 'match-source')) return null;
+  if (['Top', 'Right', 'Bottom', 'Left'].some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0)) {
+    return null;
+  }
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
+  if (el.firstElementChild || el.textContent.trim()) return null;
+  if (!['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none')) return null;
+  const [r, g, b] = cs.backgroundColor.match(/[\d.]+/g).slice(0, 3);
+  let failed = false;
+  // Each stop's color becomes the box's at the stop's alpha.
+  const image = mask.replace(/rgba?\(([^)]*)\)/g, (_, inner) => {
+    const parts = inner.split(',').map(s => s.trim());
+    if (parts.length !== 3 && parts.length !== 4) failed = true;
+    const alpha = parts.length === 4 ? parseFloat(parts[3]) : 1;
+    return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  });
+  if (failed || /color\(|hsl|oklab|oklch|lab\(|lch\(/.test(image)) return null;
+  const view = new Proxy(cs, { get: (target, key) => key === 'backgroundImage' ? image
+    : typeof target[key] === 'function' ? target[key].bind(target) : target[key] });
+  return smoothGradient(view, x, y, w, h);
+};
+
 // An element's background image as its URL and tiles, [x, y, w, h] each, when it is one `url()`
 // image repeated at a size in pixels from the padding box's corner, over a square box without a
 // border, whose tiles cover it exactly (H181); null otherwise.
@@ -2095,8 +2128,11 @@ const extract = () => {
           const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
+          // A lone box under a gradient mask is sent as the gradient of its color (H183).
+          const masked = maskedGradient(el, cs, x, y, w, h);
+          if (masked) record.background.push({ ...base, kind: 4, ...masked });
           // A lone box under a color filter takes the filtered color (H178, H179).
-          record.background.push({ ...base, kind: 0, fill: colorFilterFill(el, cs) ?? cs.backgroundColor,
+          else record.background.push({ ...base, kind: 0, fill: colorFilterFill(el, cs) ?? cs.backgroundColor,
             ...(boxBlend(el, cs) ? { blend: boxBlend(el, cs) } : {}),
             radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });
