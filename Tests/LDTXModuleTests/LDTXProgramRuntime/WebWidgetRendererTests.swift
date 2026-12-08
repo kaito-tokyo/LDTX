@@ -2036,6 +2036,31 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(pixel(85, 10) != [255, 0, 0] && pixel(85, 10) != [0, 0, 255])
   }
 
+  @Test("LUB-1072: Web Widget paints a rounded border's sides in their colors")
+  func roundedSidesTakeTheirColors() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device, keepsCanvas: true)
+    // Red, green, blue and white sides around rounded corners: each side's middle takes its
+    // color, and a corner's diagonal splits its pixels between two sides (H154).
+    var mitered = Self.box(
+      4, 4, 40, 30, fill: Self.white, border: Self.red, radius: 8, borderWidth: 4)
+    mitered.mitered = 1
+    mitered.sideColors = (Self.green, Self.blue, Self.white)
+    let list = WebWidgetDisplayList(items: [mitered], strings: Self.strings)
+    _ = try #require(try renderer.render(list, width: 48, height: 40, scale: 2))
+    let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+    func pixel(_ x: Int, _ y: Int) -> [Int] {
+      (0..<4).map { Int(canvas[(y * 96 + x) * 4 + $0]) }
+    }
+    #expect(pixel(48, 10) == [255, 0, 0, 255])
+    #expect(pixel(85, 38) == [0, 255, 0, 255])
+    #expect(pixel(48, 65) == [0, 0, 255, 255])
+    #expect(pixel(10, 38) == [255, 255, 255, 255])
+    // The top left corner's diagonal pixels on the ring are covered by red, then white, each by
+    // half, over the clear canvas.
+    #expect((14..<18).map { pixel($0, $0) } == Array(repeating: [255, 191, 191, 255], count: 4))
+  }
+
   @Test("LUB-1072: Web Widget folds a nested group's opacity into its items")
   func nestedGroupsFoldIntoTheirItems() {
     let items = [

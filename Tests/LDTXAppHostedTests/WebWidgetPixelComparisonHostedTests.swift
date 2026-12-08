@@ -109,6 +109,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A decimal marker of one digit in Helvetica, which WebKit places a quarter pixel further
     // right, as it does markers of three digits but not of two (H149).
     "list-decimal-helvetica": (137, 167),
+    // Rounded borders of four colors, a level off at a pixel or three (H154).
+    "border-round-colors-wide": (1, 3), "border-round-colors-thin": (1, 1),
     // Stroked text, a few levels off where a thin stroke's sides meet (H153).
     "text-stroke-wide": (2, 54), "text-stroke-thin": (18, 444),
     // Blurred inset shadows over a background, a level or three off where the template is
@@ -116,7 +118,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "inset-shadow-blur-offset": (3, 3184), "survey-inset-shadow-blur": (1, 1652),
     // The Gaussian fit of H145 under a drop shadow (H151).
     "drop-shadow-large": (2, 4388), "drop-shadow-small": (1, 163),
-    "survey-border-round-colors": (255, 1422),
+    "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (2, 38), "survey-wavy-underline": (255, 686),
   ]
@@ -1288,6 +1290,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "border-outset-light",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;border:4px outset rgb(230,230,250)'></div>"
+      ),
+      // Rounded borders whose sides differ in color (H154).
+      (
+        "border-round-colors-wide",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:4px;width:50px;height:24px;border:7px solid;border-radius:14px;background:rgb(250,250,210);"
+          + "border-color:rgb(0,0,160) rgb(230,120,0) rgb(0,140,70) rgb(150,0,150)'></div>"
+      ),
+      (
+        "border-round-colors-thin",
+        "width:100px;height:50px;margin-top:4px",
+        "<div style='margin:4px;width:60px;height:30px;border:2px solid;border-radius:6px;"
+          + "border-color:rgb(200,0,0) rgb(0,0,0) rgb(0,0,255) rgb(0,160,0)'></div>"
       ),
       // Stroked text (H153).
       (

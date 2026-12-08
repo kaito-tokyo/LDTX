@@ -458,8 +458,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Other list markers, blurred text shadows under a scale, rotation or skew, filters other than a
   blur or a drop shadow of a lone box, and clip paths
   other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
-  the element and its descendants, are not drawn. A border's side colors are drawn only on a square, opaque border of one
-  width under a translation whose sides are solid, inset or outset, an inset or outset side
+  the element and its descendants, are not drawn. A border's side colors are drawn only on an opaque border of one width under
+  a translation whose sides are solid, inset or outset, square or, when all four colors differ,
+  rounded with one circular radius, an inset or outset side
   shaded as WebKit shades it; any other draws in its top side's color. Groove and ridge borders
   are drawn solid.
 - Of `mix-blend-mode`, only `multiply` is drawn, and only on a lone box of an opaque color without

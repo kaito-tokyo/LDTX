@@ -1288,9 +1288,10 @@ const sideColors = (cs, m) => {
     if (!/^(solid|inset|outset)$/.test(cs[`border${s}Style`]) || px(cs[`border${s}Width`]) !== width
       || !/^rgb\(/.test(cs[`border${s}Color`])) return null;
   }
-  for (const corner of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
-    if (cs[`border${corner}Radius`] !== '0px') return null;
-  }
+  // Rounded corners of one circular radius, when every side differs in color (H154).
+  const radii = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => cs[`border${c}Radius`]);
+  const rounded = radii[0] !== '0px';
+  if (rounded && (!/^[\d.]+px$/.test(radii[0]) || radii.some(r => r !== radii[0]))) return null;
   // An inset side is darkened on the top and left and lightened on the bottom and right, an
   // outset one the other way round (H147).
   const colors = sides.map((s, i) => {
@@ -1298,6 +1299,7 @@ const sideColors = (cs, m) => {
     return style === 'solid' ? color : shadedBorder(color, (i === 0 || i === 3) === (style === 'inset'));
   });
   if (colors.every(c => c === colors[0])) return null;
+  if (rounded && new Set(colors).size !== 4) return null;
   return colors;
 };
 
@@ -1878,7 +1880,7 @@ const extract = () => {
           record.background.push({ ...base, kind: 6, fill: cs.backgroundColor, blur });
         } else if (colors) {
           // Sides of different colors, sent as a mitered border with each side's color (H140).
-          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: 0,
+          record.background.push({ ...base, kind: 0, fill: cs.backgroundColor, radius: px(cs.borderTopLeftRadius),
             borderWidth: px(cs.borderTopWidth), border: colors[0], mitered: true, sides: colors.slice(1) });
         } else if (dashedBorder(cs)) {
           // A square dashed or dotted border as WebKit draws it: the background, then each side's

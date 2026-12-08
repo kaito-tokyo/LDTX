@@ -673,6 +673,29 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       ])
   }
 
+  @Test func roundedBordersOfFourColorsAreSentMitered() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;border:4px solid;
+        border-radius:8px;border-color:rgb(1,0,0) rgb(2,0,0) rgb(3,0,0) rgb(4,0,0)"></div>
+      <div style="position:absolute;left:80px;top:10px;width:40px;height:20px;border:4px solid;
+        border-radius:8px;border-color:rgb(5,0,0) rgb(6,0,0) rgb(5,0,0) rgb(6,0,0)"></div>
+      <div style="position:absolute;left:150px;top:10px;width:40px;height:20px;border:4px solid;
+        border-radius:8px 4px;border-color:rgb(7,0,0) rgb(8,0,0) rgb(9,0,0) rgb(10,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // Rounded corners of one radius are sent mitered with their radius when all four sides
+    // differ; others draw in their top side's color, as before (H154).
+    let mitered = list.items.filter { $0.mitered == 1 }
+    #expect(mitered.count == 1)
+    #expect(mitered.first?.radius == 8)
+    #expect(mitered.first.map { list.string($0.border) } == "rgb(1, 0, 0)")
+  }
+
   @Test func decimalMarkersAreSentAsTabularText() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

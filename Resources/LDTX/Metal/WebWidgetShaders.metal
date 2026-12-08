@@ -464,6 +464,18 @@ static float4 webWidgetCompositeFill(float4 d, float4 color, float a) {
     return result;
 }
 
+// The area of a pixel on the positive side of a 45° diagonal, from s, the difference of the
+// pixel center's offsets across and along it, which runs from -1 to 1 over the pixel (H154).
+static float webWidgetDiagonalArea(float s) {
+    if (s >= 1) {
+        return 1;
+    }
+    if (s <= -1) {
+        return 0;
+    }
+    return s >= 0 ? 1 - (1 - s) * (1 - s) / 2 : (1 + s) * (1 + s) / 2;
+}
+
 // Composites a premultiplied layer (0 to 255) through coverage a over the premultiplied
 // destination d, in 8-bit steps as Core Graphics ends a transparency layer under a clip (H53).
 static float4 webWidgetCompositeLayer(float4 d, float4 layer, float a) {
@@ -638,6 +650,33 @@ fragment WebWidgetTarget webWidgetBoxFragment(
     // color and one on it the horizontal side's, then the vertical side's (H140).
     bool seam = false;
     float4 borderColor = color.border;
+    // A rounded one is painted as each side's ring through its polygon, whose edges are its
+    // corners' diagonals, antialiased where its neighbors differ in color: a pixel's coverage of
+    // a side is the ring's times the pixel's area on the side's side of each diagonal (H154).
+    bool roundedSides = item.mitered != 0 && radius > 0 && input.snapped.x <= input.snapped.z
+        && ring > 0;
+    float sideCoverage[4] = {0, 0, 0, 0};
+    if (roundedSides) {
+        float2 q = input.position.xy;
+        float4 o = input.snapped;
+        float topLeft = (q.x - o.x) - (q.y - o.y);
+        float topRight = (o.z - q.x) - (q.y - o.y);
+        float bottomLeft = (q.x - o.x) - (o.w - q.y);
+        float bottomRight = (o.z - q.x) - (o.w - q.y);
+        sideCoverage[0] = webWidgetDiagonalArea(topLeft) * webWidgetDiagonalArea(topRight);
+        sideCoverage[1] = webWidgetDiagonalArea(bottomLeft) * webWidgetDiagonalArea(bottomRight);
+        sideCoverage[2] = webWidgetDiagonalArea(-topLeft) * webWidgetDiagonalArea(-bottomLeft);
+        sideCoverage[3] = webWidgetDiagonalArea(-topRight) * webWidgetDiagonalArea(-bottomRight);
+        // Each polygon ends where its diagonals meet the line through the inner corners'
+        // tangent points, half the inner radius inside the inner edge.
+        float4 i = input.snappedInner;
+        float inner = max(radius - borderWidth, 0.0) * (o.z - o.x) / item.w / 2;
+        float4 bounds = float4(i.x + inner, i.y + inner, i.z - inner, i.w - inner);
+        sideCoverage[0] *= q.y < bounds.y ? 1 : 0;
+        sideCoverage[1] *= q.y > bounds.w ? 1 : 0;
+        sideCoverage[2] *= q.x < bounds.x ? 1 : 0;
+        sideCoverage[3] *= q.x > bounds.z ? 1 : 0;
+    }
     float4 seamColors[2] = {color.border, color.border};
     if (item.mitered != 0 && radius == 0 && input.snapped.x <= input.snapped.z && ring > 0) {
         float2 q = input.position.xy;
@@ -666,7 +705,8 @@ fragment WebWidgetTarget webWidgetBoxFragment(
             borderColor = level;
         }
     }
-    if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255 || seam) {
+    if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255 || seam
+        || roundedSides) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if ((masked && mask.inset.y != 0) || (rotatedRoundedBorder && translucentBorder)) {
@@ -701,6 +741,13 @@ fragment WebWidgetTarget webWidgetBoxFragment(
                                                      input.shiftRadius.xy)
                         : webWidgetArea(input.position.xy, sides[side]);
                     target = webWidgetCompositeFill(target, color.border, webWidgetClipped(rint(area * 255), clip));
+                }
+            } else if (roundedSides) {
+                float4 sideColors[4] = {color.border, color.bottom, color.left, color.right};
+                float ring8 = rint(ring * 255);
+                for (int side = 0; side < 4; side++) {
+                    float a = rint(ring8 * rint(sideCoverage[side] * 255) / 255);
+                    target = webWidgetCompositeFill(target, sideColors[side], webWidgetClipped(a, clip));
                 }
             } else if (seam) {
                 for (int side = 0; side < 2; side++) {
