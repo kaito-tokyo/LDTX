@@ -125,6 +125,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-round-colors": (1, 1),
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
+    // A third survey's features the capture doesn't send yet (H174).
+    "survey-filter-grayscale": (153, 3200), "survey-blend-screen": (160, 3200),
+    "survey-background-image": (215, 7200), "survey-small-caps": (255, 1723),
+    "survey-list-square": (255, 144), "survey-border-groove": (84, 2176),
+    "survey-mask-gradient": (254, 7200), "survey-svg-circle": (255, 3347),
+    "survey-vertical-text": (255, 1614),
   ]
 
   struct Row {
@@ -1278,6 +1284,69 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-blend-multiply",
         "width:80px;height:40px;margin-top:8px;background:rgb(0,200,255)",
         "<div style='width:40px;height:20px;mix-blend-mode:multiply;background:rgb(255,140,0)'></div>"
+      ),
+      // A third survey of common CSS the yardstick didn't cover (H174).
+      (
+        "survey-filter-grayscale",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(1);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "survey-blend-screen",
+        "width:80px;height:40px;margin-top:8px;background:rgb(0,60,160)",
+        "<div style='width:40px;height:20px;mix-blend-mode:screen;background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "survey-background-image",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:url(\(Self.image)) 0 0/20px 15px'></div>"
+      ),
+      (
+        "survey-object-fit",
+        "width:80px;height:40px;margin-top:8px",
+        "<img src='\(Self.image)' style='display:block;width:30px;height:40px;object-fit:cover'>"
+      ),
+      (
+        "survey-small-caps",
+        "font:400 18px system-ui;color:rgb(0,0,0);font-variant:small-caps",
+        "Small Caps"
+      ),
+      (
+        "survey-list-square",
+        "font:400 16px system-ui;color:rgb(0,0,0)",
+        "<ul style='margin:0;padding-left:24px;list-style-type:square'><li>Item</li></ul>"
+      ),
+      (
+        "survey-decoration-color",
+        "font:400 20px system-ui;color:rgb(0,0,0);text-decoration:underline 3px rgb(200,0,0)",
+        "Underline"
+      ),
+      (
+        "survey-border-groove",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:4px groove rgb(0,120,200)'></div>"
+      ),
+      (
+        "survey-mask-gradient",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:rgb(0,0,255);"
+          + "mask-image:linear-gradient(to right,black,transparent)'></div>"
+      ),
+      (
+        "survey-svg-circle",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='40' height='40'><circle cx='20' cy='20' r='16' fill='rgb(0,160,0)'/></svg>"
+      ),
+      (
+        "survey-vertical-text",
+        "font:400 14px \"Hiragino Sans\";color:rgb(0,0,0);writing-mode:vertical-rl;height:56px",
+        "縦書き"
+      ),
+      (
+        "survey-outline-offset",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;margin:6px;outline:2px solid rgb(200,0,0);"
+          + "outline-offset:3px'></div>"
       ),
       // Inset and outset borders, their sides shaded as WebKit shades them (H147).
       (
