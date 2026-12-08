@@ -909,6 +909,13 @@ fragment WebWidgetTarget webWidgetImageFragment(
             float clip = min(floor(area * 256), 255.0);
             mask = rint(mask * 255 * clip / 255) / 255;
         }
+        // WebKit clips a gradient to its box's path and fills that path with it, so Core
+        // Graphics covers its edges by their area twice, the fill's through the clip's (H65,
+        // H132).
+        if (item.kind == 4 && radius == 0) {
+            float area = rint(webWidgetLocalRectCoverage(input.position.xy, input.localBox, linear, shift) * 255);
+            mask = webWidgetClipped(area, area) / 255;
+        }
     }
     float2 uv = (input.local - float2(item.x, item.y)) / float2(item.w, item.h);
     float4 color = texture.sample(linearClamp, uv);

@@ -344,7 +344,10 @@ and script errors private.
   gradient. Translucent stops are a shading whose function interpolates them premultiplied, as
   WebKit does. Under a translation and scale, the texture covers the target pixels the box
   touches, with the box clipped at its place among them, and it is drawn on them without the
-  item's transform. Under other transforms it is the box at its scale. Core Graphics dithers a
+  item's transform. Under other transforms it is the box at its scale, drawn with the item's
+  transform; WebKit clips a gradient to its box and fills the box with it, so its edges are
+  covered by their area twice, the fill's through the clip's, and are within a few levels of
+  WebKit's, its inside within one or two. Core Graphics dithers a
   gradient the same wherever the box lies, so these match WebKit exactly, except inside a
   border. There WebKit fills a tile along an axis only one CSS pixel deep and repeats it, and a
   tiled item's texture repeats such a strip the same way, but WebKit's strip is dithered
