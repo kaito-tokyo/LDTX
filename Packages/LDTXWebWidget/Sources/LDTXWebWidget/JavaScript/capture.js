@@ -2413,7 +2413,10 @@ const extract = () => {
             && /^rgba?\(/.test(cs.webkitTextStrokeColor);
           // One upright cluster of vertical text, which the renderer draws from the line's center
           // as WebKit draws it (H187).
-          const upright = uprightCluster(cs, line) ? { upright: true } : {};
+          // Its line's over side, the right in vertical-rl, is floored to a device pixel (H188).
+          const over = Math.floor((line.x + line.w) * devicePixelRatio) / devicePixelRatio - line.w - line.x;
+          const upright = !uprightCluster(cs, line) ? {}
+            : { upright: true, ...shiftLines([line], over, 0)[0] };
           if (line.glyphs.length) {
             list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset, ...upright,
               ...(stroked ? { unsmoothed: true, stroke } : {}) });

@@ -1529,6 +1529,9 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     // Kana and ideographs, one cluster each; punctuation, Latin and horizontal text aren't.
     #expect(upright.map { list.string($0.source) } == ["縦", "書", "き"])
     #expect(upright.map(\.y) == [0, 14, 28])
+    // The column's right side on a device pixel, the left of where it lies, as WebKit draws it
+    // (H188).
+    #expect(upright.allSatisfy { (($0.x + $0.w) * 2).rounded(.down) == ($0.x + $0.w) * 2 })
     #expect(text.contains { list.string($0.source) == "横" && $0.upright == 0 })
   }
 

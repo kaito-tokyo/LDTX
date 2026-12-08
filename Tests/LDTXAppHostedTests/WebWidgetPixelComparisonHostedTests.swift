@@ -127,8 +127,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-text-stroke": (1, 119),
     // A third survey's features the capture doesn't send yet (H174).
     "survey-small-caps": (255, 1723),
-    // Upright vertical text in its rows, half a device pixel right of WebKit's column (H187).
-    "survey-vertical-text": (128, 882),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
@@ -1458,6 +1456,25 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "background-checker-small",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:30px;background:url(\(Self.checker)) 0 0/6px 5px'></div>"
+      ),
+      // Upright vertical text moved across by fractions of a pixel (H188).
+      (
+        "vertical-text-quarter",
+        "font:400 14px \"Hiragino Sans\";color:rgb(0,0,0);writing-mode:vertical-rl;height:56px;"
+          + "margin-left:0.25px",
+        "縦書き"
+      ),
+      (
+        "vertical-text-half",
+        "font:400 14px \"Hiragino Sans\";color:rgb(0,0,0);writing-mode:vertical-rl;height:56px;"
+          + "margin-left:0.5px",
+        "縦書き"
+      ),
+      (
+        "vertical-text-three-quarters",
+        "font:400 14px \"Hiragino Sans\";color:rgb(0,0,0);writing-mode:vertical-rl;height:56px;"
+          + "margin-left:0.75px",
+        "縦書き"
       ),
       // Filled SVG circles, sent as boxes rounded to circles (H184).
       (
