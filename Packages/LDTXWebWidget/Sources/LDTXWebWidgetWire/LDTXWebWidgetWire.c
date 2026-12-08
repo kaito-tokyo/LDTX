@@ -256,6 +256,10 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       it->unsmoothed = (style >> 5) & 1;
       it->upright = (style >> 6) & 1;
       it->smallCaps = (style >> 7) & 1;
+      uint8_t marks = u8(&r);
+      if (marks > 1)
+        return -1;
+      it->emphasis = marks;
       it->letterSpacing = f32(&r);
       it->wordSpacing = f32(&r);
       if (style & 4) {

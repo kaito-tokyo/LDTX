@@ -108,6 +108,8 @@ final class WebWidgetTextRasterizer {
     /// For one upright cluster of vertical text, the bit pattern of its line's width, across
     /// whose center it is drawn; zero otherwise (H187).
     var uprightWidthBits: UInt32 = 0
+    /// Whether the line is an emphasis mark whose source ends with the cluster it marks (H195).
+    var emphasis = false
   }
 
   private struct FontKey: Hashable {
@@ -300,7 +302,8 @@ final class WebWidgetTextRasterizer {
       strokeBits: item.shadow.1.bitPattern,
       unsmoothed: item.unsmoothed != 0,
       smallCaps: item.smallCaps != 0,
-      uprightWidthBits: item.upright != 0 ? item.w.bitPattern : 0
+      uprightWidthBits: item.upright != 0 ? item.w.bitPattern : 0,
+      emphasis: item.emphasis != 0
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
@@ -416,9 +419,13 @@ final class WebWidgetTextRasterizer {
     }
     let synthesis = Synthesis(
       weight: key.fontWeight, italic: key.italic, systemCascade: resolved.systemCascade)
-    let units = Array(key.text.utf16)
+    // An emphasis mark's source ends with the cluster it marks, which is not drawn (H195).
+    let markLength = glyphs.reduce(0) { $0 + Int($1.length) }
+    let marked = key.emphasis ? Array(key.text.utf16.dropFirst(markLength)) : []
+    let units = Array(key.text.utf16.prefix(key.emphasis ? markLength : Int.max))
+    let text = key.emphasis ? String(decoding: units, as: UTF16.self) : key.text
     var (offsets, ligated, whole) = Self.clusterLayout(
-      text: key.text, attributes: attributes, letterSpacing: letterSpacing,
+      text: text, attributes: attributes, letterSpacing: letterSpacing,
       wordSpacing: CGFloat(Float(bitPattern: key.wordSpacingBits)),
       lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
@@ -447,6 +454,18 @@ final class WebWidgetTextRasterizer {
         offsets = offsets.map { $0 + shift }
         descent = CGFloat(Float(bitPattern: key.heightBits)) + translation.height
       }
+    }
+    // An emphasis mark, as WebKit centers one (FontCascade::drawEmphasisMarks): the middle of
+    // its glyph's bounds over the middle of its cluster's glyph's in the text's font, twice the
+    // mark's size, from the cluster's start.
+    if key.emphasis, !marked.isEmpty {
+      let base = self.font(
+        FontKey(
+          family: key.fontFamily, sizeBits: key.fontSizeBits, weight: key.fontWeight,
+          italic: key.italic), size: CGFloat(item.fontSize) * 2
+      ).font
+      let shift = Self.glyphMiddle(of: marked, in: base) - Self.glyphMiddle(of: units, in: font)
+      offsets = offsets.map { $0 + Float(shift) }
     }
     // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
     // before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
@@ -1232,6 +1251,19 @@ final class WebWidgetTextRasterizer {
   /// The descent WebKit gives `font` (`Font::platformInit`): CoreText's, or the OS/2 typo
   /// descender for a font with a MATH table; Hiragino fonts whose descent is under 3 pixels
   /// with a line gap of at least 3 get a descent of 3, to leave room for underlines.
+  /// The horizontal middle of the bounds of the first glyph of `units` from its origin, in the
+  /// font that draws it: `font`, or the one CoreText falls back to.
+  static func glyphMiddle(of units: [UInt16], in font: CTFont) -> CGFloat {
+    let string = String(decoding: units, as: UTF16.self) as CFString
+    let drawing = CTFontCreateForString(font, string, CFRange(location: 0, length: units.count))
+    var characters = Array(units.prefix(units.count > 1 && UTF16.isLeadSurrogate(units[0]) ? 2 : 1))
+    var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+    guard CTFontGetGlyphsForCharacters(drawing, &characters, &glyphs, characters.count) else {
+      return 0
+    }
+    return CTFontGetBoundingRectsForGlyphs(drawing, .horizontal, glyphs, nil, 1).midX
+  }
+
   static func descent(of font: CTFont) -> CGFloat {
     var descent = CTFontGetDescent(font)
     var lineGap = CTFontGetLeading(font)

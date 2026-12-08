@@ -35,7 +35,7 @@
 //            `border` is the top side's; with flag bit 6 (blends), its blend mode follows: 1
 //            multiply, 2 screen
 //     image  u32 source, f32 radius
-//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
+//     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, u8 marks, f32 letterSpacing,
 //            f32 wordSpacing, [f32 blur], [f32 stroke], u32 fill, u32 source, u32 glyphCount,
 //            glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
@@ -47,6 +47,8 @@
 //            fills stroked text), bit 6 upright (one upright cluster of vertical text, drawn
 //            from the item's center by the glyph's vertical translation), bit 7 small caps
 //            (lowercase letters take the font's small capitals)
+//            marks: 0, or 1 for an emphasis mark (the source's first glyph is the mark, the rest
+//            the cluster it is centered over)
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
@@ -192,9 +194,11 @@ typedef struct {
   /// Text: nonzero when its lowercase letters take the font's small capitals, as WebKit draws
   /// `font-variant-caps: small-caps` (H189).
   uint8_t smallCaps;
-  /// Zero. Named so that an item has no tail padding: the renderer compares items by their
-  /// bytes, and padding left by a copy may differ between items that draw the same.
-  uint8_t reserved[1];
+  /// Text: nonzero when it is an emphasis mark: its one glyph is the mark, drawn in the item's
+  /// font, and the rest of its source is the cluster it marks, the mark's glyph bounds centered
+  /// over that cluster's glyph's in the font at twice the size, from the glyph's x, as WebKit
+  /// centers emphasis marks (H195).
+  uint8_t emphasis;
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

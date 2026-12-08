@@ -60,9 +60,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-img-rotate": (1, 1),
     // Text under a scale or rotation, rasterized under its transform (H71, H72, H73).
     // Their phase in 1/1024 target pixels lands a skewed line exactly (H115).
-    "xf-text-scale": (12, 16), "xf-text-rotate": (2, 148), "xf-text-rotate-opacity": (2, 134),
+    "xf-text-scale": (12, 16),
     // Color glyphs under a rotation, whose bitmaps Core Graphics resamples differently (H75).
-    "xf-emoji-rotate": (38, 174),
+    "xf-emoji-rotate": (38, 168),
     // An overflow clip under a rotation, cut in the item's own coordinates, at the rotated box's
     // edges (H96).
     "xf-clip-rotate": (5, 39),
@@ -101,7 +101,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "xf-decorations-scale": (11, 12), "xf-decorations-rotate": (1, 51),
     // A disc list marker in the system font at 21 pixels, within a 64th of a pixel of WebKit's
     // (H144, H169).
-    "list-disc-sys-21": (7, 52),
+    "list-disc-sys-21": (4, 45),
     // Boxes under a blur filter, a level or two of whose blurred edges differ (H145).
     "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
     "filter-blur-offset": (1, 208),
@@ -127,7 +127,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-text-stroke": (1, 119),
     // A fourth survey's features the capture doesn't send yet (H190).
     "survey-background-clip-text": (255, 3842),
-    "survey-text-emphasis": (255, 1887),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
@@ -1514,6 +1513,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "list-alpha",
         "font:400 18px system-ui;color:rgb(0,0,0)",
         "<ol style='margin:0;padding-left:40px;list-style:lower-alpha' start='28'><li>Letters</li></ol>"
+      ),
+      // Emphasis marks over CJK text (H195).
+      (
+        "emphasis-open-circle",
+        "font:400 22px \"Hiragino Sans\";color:rgb(0,0,0);text-emphasis:open circle rgb(0,0,160)",
+        "日本語の文"
       ),
       // Gradient border images, a region each (H194).
       (

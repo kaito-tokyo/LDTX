@@ -1551,6 +1551,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text.map(\.smallCaps) == [1, 0])
   }
 
+  @Test func emphasisMarksAreSentAsHalfSizeText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="font:400 20px 'Hiragino Sans';text-emphasis:dot rgb(200,0,0)">強、調</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    let marks = text.filter { $0.emphasis != 0 }
+    // One mark over each ideograph, none over the comma, at half the text's size above it, each
+    // carrying the cluster it marks, over whose glyph LDTX centers it (H195).
+    #expect(marks.map { list.string($0.source) } == ["\u{2022}強", "\u{2022}調"])
+    #expect(marks.map(\.glyphCount) == [1, 1])
+    #expect(marks.allSatisfy { $0.fontSize == 10 })
+    let body = try #require(text.first { $0.emphasis == 0 })
+    #expect(marks.allSatisfy { $0.y + $0.h <= body.y + 1 })
+  }
+
   @Test func uprightClustersOfVerticalTextAreMarked() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

@@ -539,6 +539,53 @@ const maskedGradient = (el, cs, x, y, w, h) => {
   return smoothGradient(view, x, y, w, h);
 };
 
+// The emphasis marks over horizontal `line`, as text items, when the element's emphasis is a
+// filled or open dot or circle over the text (H195); empty otherwise. WebKit draws each mark in
+// the text's font at half its size (FontCascade::drawEmphasisMarks), the middle of the mark's
+// glyph bounds over the middle of its cluster's glyph's, which LDTX reads from Core Text: each
+// item is placed at its cluster's start and carries the cluster. The marks' baseline lies the
+// text font's ascent and the mark font's whole descent above the text's, which Core Graphics
+// moves down to a device pixel. Spaces and punctuation take no mark.
+const emphasisMarks = (cs, line, font, typeset) => {
+  const style = cs.textEmphasisStyle ?? cs.webkitTextEmphasisStyle;
+  const marks = { 'filled dot': '\u2022', dot: '\u2022', 'open dot': '\u25E6', 'filled circle': '\u25CF',
+    circle: '\u25CF', 'open circle': '\u25CB' };
+  const mark = marks[style];
+  const position = cs.textEmphasisPosition ?? cs.webkitTextEmphasisPosition ?? 'over right';
+  if (!mark || !position.startsWith('over') || cs.writingMode !== 'horizontal-tb' || !line.glyphs.length
+    || font.letterSpacing || font.wordSpacing) return [];
+  const color = cs.textEmphasisColor ?? cs.webkitTextEmphasisColor;
+  if (!/^rgba?\(/.test(color)) return [];
+  generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+  const shape = size => `${font.italic ? 'italic' : 'normal'} ${font.weight} ${size}px ${font.family}`;
+  generatedContext.font = shape(font.size);
+  const text = generatedContext.measureText(line.glyphs.map(g => g.c).join(''));
+  // The line's height is the font's ascent and descent in floats, where the canvas rounds them.
+  const baseline = line.y + line.h - text.fontBoundingBoxDescent;
+  const ascent = line.h - text.fontBoundingBoxDescent;
+  const markSize = font.size / 2;
+  generatedContext.font = shape(markSize);
+  const m = generatedContext.measureText(mark);
+  const markAscent = m.fontBoundingBoxAscent, markDescent = m.fontBoundingBoxDescent;
+  // WebKit adds the offset to the text's baseline, already on the nearest device pixel, and Core
+  // Graphics floors the sum in its bottom-up context: down the page, the next device pixel.
+  const dpr = devicePixelRatio;
+  const markBaseline = Math.ceil(Math.round(baseline * dpr) - (ascent + Math.round(markDescent)) * dpr - 1e-6) / dpr;
+  const items = [];
+  let before = '';
+  generatedContext.font = shape(font.size);
+  for (const glyph of line.glyphs) {
+    // A typeset line's clusters start where the text before them ends.
+    const start = typeset ? line.x + generatedContext.measureText(before).width : glyph.x;
+    before += glyph.c;
+    if (/^[\s\p{P}]+$/u.test(glyph.c)) continue;
+    items.push({ kind: 2, x: start, y: markBaseline - markAscent, w: generatedContext.measureText(glyph.c).width,
+      h: markAscent + markDescent, glyphs: [{ c: mark, x: start }], marks: glyph.c,
+      font: { ...font, size: markSize, smallCaps: undefined }, fill: color, typeset: true });
+  }
+  return items;
+};
+
 // Whether `line` of an element in vertical writing is one cluster that WebKit sets upright under
 // the default text orientation: a kana or a Han ideograph, whose vertical forms are the glyphs
 // themselves (H187). Punctuation, which takes vertical forms, and other scripts, set sideways,
@@ -1737,7 +1784,12 @@ const typesetLines = (n, g, height, range, fragments, mapping) => {
     const unsnapped = rows[row].x > first.x && rows[row].x < first.x + 1;
     const x = glyphs[0]?.c === ' ' || unsnapped ? rows[row].x : first.x;
     for (const glyph of glyphs) glyph.x = x;
-    lines.push({ x, y: first.y, w: rows[row].x + rows[row].w - x, h: first.h, glyphs });
+    // A cluster's rect is floored to a 64th of a pixel where the row's keeps WebKit's float, from
+    // which it paints: where the two agree that closely, the row's top and height are taken
+    // (H195).
+    const exact = Math.abs(rows[row].y - first.y) < 1 / 64 && Math.abs(rows[row].h - first.h) < 1 / 32;
+    lines.push({ x, y: exact ? rows[row].y : first.y, w: rows[row].x + rows[row].w - x,
+      h: exact ? rows[row].h : first.h, glyphs });
   }
   return lines;
 };
@@ -2518,6 +2570,7 @@ const extract = () => {
               ...(stroked ? { unsmoothed: true, stroke } : {}) });
           }
           if (stroked) list.push({ ...base, kind: 2, ...line, font, fill: cs.webkitTextStrokeColor, typeset, stroke, ...upright });
+          for (const mark of emphasisMarks(cs, line, font, typeset)) list.push({ ...base, ...mark });
           for (const d of drawn) if (d.line === 'line-through') list.push(...boxes(line, d));
           if (line.ellipsis) {
             const { x: ex, w: ew } = line.ellipsis;
@@ -2778,13 +2831,15 @@ const encode = list => {
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)
         | (it.stroke ? 16 : 0) | (it.unsmoothed ? 32 : 0) | (it.upright ? 64 : 0)
         | (it.font.smallCaps ? 128 : 0));
+      u8(it.marks === undefined ? 0 : 1);
       f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
       if (it.blur) f32(it.blur);
       if (it.stroke) f32(it.stroke);
       u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;
-      u32(string(text)); u32(it.glyphs.length);
+      // An emphasis mark's source ends with the cluster it marks (H195).
+      u32(string(text + (it.marks ?? ''))); u32(it.glyphs.length);
       for (const g of it.glyphs) { f32(g.x); u8(g.c.length); }
     }
   }

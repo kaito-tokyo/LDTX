@@ -95,7 +95,8 @@ private struct WireWriter {
 
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
-    letterSpacing: Float = 0, wordSpacing: Float = 0, blur: Float? = nil, stroke: Float? = nil
+    marks: UInt8 = 0, letterSpacing: Float = 0, wordSpacing: Float = 0, blur: Float? = nil,
+    stroke: Float? = nil
   ) {
     u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
     itemGeometry(x: 1, y: 2, w: 30, h: 16)
@@ -103,6 +104,7 @@ private struct WireWriter {
     f32(16)
     u16(700)
     u8(style)
+    u8(marks)
     f32(letterSpacing)
     f32(wordSpacing)
     if let blur { f32(blur) }
@@ -617,6 +619,16 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     let smallItems = try decode(small, ["x"]).list.items
     #expect(smallItems.map(\.smallCaps) == [1])
     #expect(smallItems.map(\.upright) == [0])
+
+    // A marks byte of 1 makes an emphasis mark (H195); others are rejected.
+    var mark = WireWriter()
+    mark.header(items: 1, glyphs: 0, frames: 0)
+    mark.text(family: 0, fill: 0, line: 0, glyphs: [], marks: 1)
+    #expect(try decode(mark, ["x"]).list.items.map(\.emphasis) == [1])
+    var badMark = WireWriter()
+    badMark.header(items: 1, glyphs: 0, frames: 0)
+    badMark.text(family: 0, fill: 0, line: 0, glyphs: [], marks: 2)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(badMark, ["x"]) }
   }
 
   @Test func decodesTextShadowBlur() throws {
