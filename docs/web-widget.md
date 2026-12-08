@@ -508,8 +508,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   interpolated pixels are within two levels of WebKit's, which no Core Graphics bitmap drawing
   reproduces. A gradient sized, placed and repeated the same way is sent, without a transform,
   as a gradient item for each tile, laid out over the tile; WebKit dithers the tiles of its
-  pattern otherwise than Core Graphics dithers a gradient, by up to 4 levels. Other background
-  images are not drawn.
+  pattern otherwise than Core Graphics dithers a gradient, by up to 4 levels. One sized in
+  pixels and not repeated, placed at pixels or percentages so that its tile lies inside such a
+  box, is sent as one gradient item over the tile, which matches WebKit exactly. Other
+  background images are not drawn.
 - A border image of one linear gradient along an axis, sliced at a number without `fill`,
   stretched over the border widths without outset, on a box without a background image, is sent
   as the box without its border and a gradient item for each of the eight regions the image

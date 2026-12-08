@@ -9849,6 +9849,31 @@ levels, the residual of WebKit's accelerated pattern dither, which H123 also met
 
 **Concern for the next iteration.** H203's sized and centered radial gradient over a color.
 
+### H205: a sized gradient, not repeated, sent over its placed tile
+
+**Hypothesis.** H203's radial gradient sized `30px 20px`, centered and not repeated over a
+background color, falls back to the color alone. WebKit paints one tile at the position, so a
+gradient item laid out over that tile, above the color, may match.
+
+**Measurement.** survey-gradient-center differs by 255 at 2400 pixels before the change and
+matches exactly after it.
+
+**Formal check.** The capture places the tile only for a gradient without hard stops that isn't
+already sent smooth or tiled, under no transform, sized in pixels, not repeated, positioned at
+pixels or percentages from the padding box's corner, with the default boxes, over a square box
+without a border, and only when the tile lies inside the box, so nothing of it is clipped. A
+percentage places the tile at that fraction of the room the box leaves around it, as CSS
+defines. The gradient is then laid out by the default rules over the tile alone.
+
+**Change.** The capture sends such a background as one gradient item over its tile. The
+yardstick's survey-gradient-center row drops its baseline, and a capture test checks that the
+centered tile arrives at its place.
+
+**Result.** Confirmed: an exact match. Unlike H204's tiles, a single gradient is drawn into the
+canvas directly in WebKit, not through a pattern, so its dither is Core Graphics's own.
+
+**Concern for the next iteration.** H203's dashed border with rounded corners.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
