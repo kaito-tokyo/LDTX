@@ -9256,6 +9256,40 @@ Every other row was unchanged.
 **Concern for the next iteration.** With every survey row drawn, a fourth survey of features
 not yet tried.
 
+### H190: a fourth survey
+
+**Hypothesis.** With H189, every row of H174's survey is drawn. More features that widgets use may
+still go undrawn, and a fourth survey would find them.
+
+**Measurement.** Eight rows were added, each a feature no row had covered. As largest difference
+and pixels that differ:
+
+| row | feature | result |
+|---|---|---|
+| survey-svg-ellipse | a filled SVG ellipse | 255, 3736 |
+| survey-svg-stroke | an SVG circle with a stroke | 255, 3120 |
+| survey-border-image | a border image of a gradient, sliced at 1 | 200, 3456 |
+| survey-background-clip-text | a gradient clipped to its text | 255, 3842 |
+| survey-underline-offset | `text-underline-offset` | 0, 0 |
+| survey-list-roman | a lower roman list marker | 255, 327 |
+| survey-text-emphasis | `text-emphasis` dots over CJK | 255, 1887 |
+| survey-letter-spacing-negative | negative letter-spacing | 0, 0 |
+
+Every other row was unchanged. The underline offset and negative letter-spacing already match.
+The six others are not drawn: the ellipse, which H184 and H185 don't send because its corners are
+elliptical, the stroked circle, which they leave out, the border image, drawn as a black border,
+the gradient text, drawn transparent, the roman numeral, which H149 doesn't draw, and the
+emphasis dots.
+
+**Formal check.** Not reached: the survey changes only the yardstick.
+
+**Change.** The yardstick gains the eight rows, with the six that differ at the baselines above.
+
+**Result.** Six features are found to be undrawn.
+
+**Concern for the next iteration.** The stroked circle, a box with a border centered on the
+circle, which the renderer already draws.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
