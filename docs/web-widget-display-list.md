@@ -10005,6 +10005,34 @@ wire and capture tests check the fields.
 
 **Concern for the next iteration.** A sixth survey of CSS the yardstick doesn't cover.
 
+### H210: a sixth survey of CSS the yardstick didn't cover
+
+**Hypothesis.** Five surveys found gaps that later iterations closed. Common CSS still not
+compared may hide more.
+
+**Measurement.** Eight rows were added. As largest difference and pixels that differ:
+
+| row | result |
+|---|---|
+| `text-transform: uppercase` | 0, 0 |
+| justified text over two lines | 0, 0 |
+| a blurred shadow under elliptical corners, `30px / 12px` | 96, 4348 |
+| two overlapping children under a parent's `opacity: 0.5` | 0, 0 |
+| a linear gradient from `transparent` over white | 0, 0 |
+| `skewX(20deg)` on a box | 0, 0 |
+| system-ui at `font-weight: 300` | 255, 1931 |
+| an inline background wrapping over two lines | 0, 0 |
+
+**Formal check.** The shadow's corners are elliptical, which shadow items don't carry: H114's
+shadows send circular radii only, and H206 sent the vertical radius on boxes alone. Weight 300
+lies outside what the text rasterizer resolves: the glyphs differ throughout the line.
+
+**Change.** The yardstick gains the eight rows, two of them at baselines.
+
+**Result.** Two gaps found; six features already match.
+
+**Concern for the next iteration.** The light system font, whose glyphs differ everywhere.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
