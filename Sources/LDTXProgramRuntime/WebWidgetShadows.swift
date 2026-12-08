@@ -107,7 +107,8 @@ final class WebWidgetShadows {
   static func shadowRadii(of item: LDTXWebWidgetItem) -> SIMD4<Float>? {
     let radii = SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3)
     guard radii != .zero else { return .zero }
-    let spread = item.shadow.3
+    // An inset shadow's hole shrinks by the spread (H216).
+    let spread = item.inner == 1 ? -item.shadow.3 : item.shadow.3
     let grow =
       spread < 0 ? SIMD2(max(spread, -item.w / 2), max(spread, -item.h / 2)) : SIMD2(spread, spread)
     guard grow.x == grow.y else { return nil }
@@ -158,7 +159,8 @@ final class WebWidgetShadows {
     guard inner || (rect.z > 0 && rect.w > 0), let radii = Self.shadowRadii(of: item) else {
       return nil
     }
-    guard !inner || radii == .zero else { return nil }
+    // A rounded inset shadow's corners alike and circular (H216).
+    guard !inner || radii == .zero || item.radiusY == 0 else { return nil }
     let reach = Self.reach(of: item, scale: scale)
     let factor = SIMD2(item.m.0, item.m.3) * scale
     let translation = SIMD2(item.m.4, item.m.5) * scale
@@ -387,7 +389,13 @@ final class WebWidgetShadows {
       let hole = CGRect(
         x: CGFloat(key.shadow.x), y: CGFloat(key.shadow.y), width: CGFloat(max(key.shadow.z, 0)),
         height: CGFloat(max(key.shadow.w, 0)))
-      context.clip(to: box)
+      // Clipped to the padding box, rounded as the inner border shape (H216).
+      if key.holeRadii == .zero {
+        context.clip(to: box)
+      } else {
+        context.addPath(Self.roundedPath(box, radii: key.holeRadii))
+        context.clip()
+      }
       context.setFillColor(color)
       let edge = CGFloat(Self.edge(blur: key.blur))
       guard hole.width > 0, hole.height > 0 else {
@@ -400,13 +408,13 @@ final class WebWidgetShadows {
       context.fillPath(using: .evenOdd)
       // WebKit tiles a template of the hole's edges where it fits in the hole, as
       // `ShadowBlur::drawInsetShadowWithTiling`.
-      let slices = Self.slices(edge: Int(edge), radii: .zero)
+      let slices = Self.slices(edge: Int(edge), radii: key.radii)
       let size = SIMD2(1 + slices.x + slices.y, 1 + slices.z + slices.w)
       if CGFloat(size.x) <= hole.width, CGFloat(size.y) <= hole.height,
         CGFloat(size.x * size.y) <= hole.width * hole.height
       {
         return Self.drawTiled(
-          into: context, bounds: bounds, edge: Int(edge), slices: slices, radii: .zero,
+          into: context, bounds: bounds, edge: Int(edge), slices: slices, radii: key.radii,
           blur: key.blur, color: color, inner: true)
       }
       let layerWidth = Int(bounds.width.rounded(.up))
@@ -422,7 +430,10 @@ final class WebWidgetShadows {
         layer.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
         layer.fill(CGRect(x: 0, y: 0, width: layerWidth, height: layerHeight))
         layer.setBlendMode(.clear)
-        layer.fill(CGRect(x: edge, y: edge, width: hole.width, height: hole.height))
+        layer.addPath(
+          Self.roundedPath(
+            CGRect(x: edge, y: edge, width: hole.width, height: hole.height), radii: key.radii))
+        layer.fillPath()
         return true
       }
       guard filled else { return false }
@@ -622,7 +633,6 @@ final class WebWidgetShadows {
         for x in edge..<(width - edge) { alpha[y * width + x] = inner ? 0 : 255 }
       }
     } else {
-      guard !inner else { return false }
       var pixels = [UInt8](repeating: 0, count: width * height * 4)
       let filled = pixels.withUnsafeMutableBytes { buffer -> Bool in
         guard let template = Self.context(buffer.baseAddress, width: width, height: height) else {
@@ -631,12 +641,14 @@ final class WebWidgetShadows {
         template.translateBy(x: 0, y: CGFloat(height))
         template.scaleBy(x: 1, y: -1)
         template.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        // An inset shadow's template is filled but for its rounded hole (H216).
+        if inner { template.addRect(CGRect(x: 0, y: 0, width: width, height: height)) }
         template.addPath(
           roundedPath(
             CGRect(
               x: edge, y: edge, width: width - 2 * edge, height: height - 2 * edge), radii: radii,
             ellipse: ellipse))
-        template.fillPath()
+        template.fillPath(using: .evenOdd)
         return true
       }
       guard filled else { return false }

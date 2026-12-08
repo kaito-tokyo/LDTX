@@ -1630,6 +1630,30 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(shadows.first.map { [$0.radii.0, $0.radii.2, $0.radiusY] } == [30, 30, 12])
   }
 
+  @Test func roundedInsetShadowsSendThePaddingBoxRadii() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:10px;width:60px;height:30px;background:rgb(255,255,255);\
+      border:2px solid rgb(0,0,0);border-radius:10px 6px 1px 0;\
+      box-shadow:inset 0 2px 6px rgba(0,0,0,0.5)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // A blurred inset shadow in a rounded box carries the padding box's radii, each the
+    // border's less the border width, at least 0 (H216).
+    let shadows = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) }
+    #expect(shadows.count == 1)
+    #expect(shadows.first?.inner == 1)
+    #expect(
+      shadows.first.map {
+        [$0.x, $0.y, $0.w, $0.h, $0.radii.0, $0.radii.1, $0.radii.2, $0.radii.3]
+      }
+        == [12, 12, 60, 30, 8, 4, 0, 0])
+  }
+
   @Test func roundedDashedBordersAreSentAsDashedBorderItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

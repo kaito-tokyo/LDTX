@@ -354,19 +354,34 @@ const blurredShadows = (cs, w, h) => {
   return shadows;
 };
 
-// A square-cornered element's inset box shadows as [color, x, y, spread, blur] (H89, H152);
-// empty otherwise.
+// An element's inset box shadows as [color, x, y, spread, blur] (H89, H152); empty otherwise.
+// A rounded one's corners must be circular, its borders alike, and its shadows blurred (H216).
 const insetShadows = cs => {
   if (!/inset/.test(cs.boxShadow)) return [];
-  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return [];
+  const rounded = !['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0);
+  if (rounded && insetRadii(cs) === null) return [];
   const shadows = [];
   const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px(?:\s+(-?[\d.]+)px)?\s+inset/g;
   for (const match of cs.boxShadow.matchAll(pattern)) {
     const blur = parseFloat(match[4]);
-    if (!(blur >= 0)) return [];
+    if (!(blur >= 0) || (rounded && !(blur > 0))) return [];
     shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), parseFloat(match[5] || '0'), blur]);
   }
   return shadows;
+};
+
+// A rounded element's padding box corner radii, top left first, as WebKit's inner border shape
+// shrinks them: each circular corner less the border width, which all sides share; null when
+// a corner isn't circular in pixels or the sides' widths differ (H216).
+const insetRadii = cs => {
+  const widths = ['Top', 'Right', 'Bottom', 'Left'].map(s => px(cs[`border${s}Width`]));
+  if (widths.some(v => v !== widths[0])) return null;
+  const radii = [];
+  for (const c of ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft']) {
+    if (!/^[\d.]+px$/.test(cs[`border${c}Radius`])) return null;
+    radii.push(Math.max(0, px(cs[`border${c}Radius`]) - widths[0]));
+  }
+  return radii;
 };
 
 // The parts of rect a outside rect b, as up to four rects: the bands above and below b, then
@@ -2585,8 +2600,10 @@ const extract = () => {
             if (blur > 0) {
               // A blurred one, which LDTX blurs as WebKit blurs it, inside the padding box (H152).
               const [px0, py0, pw, ph] = padding;
+              const radii = insetRadii(cs);
               record.background.push({ ...base, kind: 5, x: px0, y: py0, w: pw, h: ph, fill: color,
-                border: cs.backgroundColor, shadow: [blur, dx, dy, spread], inner: true });
+                border: cs.backgroundColor, shadow: [blur, dx, dy, spread], inner: true,
+                ...(radii?.some(r => r > 0) ? { radii } : {}) });
               continue;
             }
             const hole = [padding[0] + dx + spread, padding[1] + dy + spread, padding[2] - 2 * spread,
