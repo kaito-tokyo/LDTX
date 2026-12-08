@@ -105,6 +105,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Boxes under a blur filter, a level or two of whose blurred edges differ (H145).
     "survey-filter-blur": (1, 36), "filter-blur-small": (1, 412), "filter-blur-large": (2, 1962),
     "filter-blur-offset": (1, 208),
+    // CSS the capture doesn't send yet, from a second survey (H146).
+    "survey-after-text": (255, 515), "survey-list-decimal": (255, 147),
+    "survey-border-inset": (84, 2176), "survey-border-round-colors": (255, 1422),
+    "survey-drop-shadow": (119, 2144), "survey-inset-shadow-blur": (174, 3264),
+    "survey-text-stroke": (255, 2538), "survey-wavy-underline": (255, 686),
+    "survey-blend-multiply": (255, 3200),
   ]
 
   struct Row {
@@ -1210,6 +1216,54 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-clip-path",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:30px;clip-path:circle(14px);background:rgb(0,0,255)'></div>"
+      ),
+      // A second survey of common CSS the yardstick didn't cover (H146).
+      (
+        "survey-after-text",
+        "font:400 18px system-ui;color:rgb(0,0,0)",
+        "<style>.sat::after{content:' ok';color:rgb(0,140,0)}</style><span class=sat>Done</span>"
+      ),
+      (
+        "survey-list-decimal",
+        "font:400 16px system-ui;color:rgb(0,0,0)",
+        "<ol style='margin:0;padding-left:28px'><li>First</li></ol>"
+      ),
+      (
+        "survey-border-inset",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:4px inset rgb(0,120,200)'></div>"
+      ),
+      (
+        "survey-border-round-colors",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;border:4px solid;border-radius:8px;"
+          + "border-color:rgb(200,0,0) rgb(0,160,0) rgb(0,0,255) rgb(255,220,0)'></div>"
+      ),
+      (
+        "survey-drop-shadow",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:drop-shadow(3px 3px 2px rgba(0,0,0,0.5));"
+          + "background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "survey-inset-shadow-blur",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:50px;height:30px;box-shadow:inset 0 0 6px rgb(0,0,160);background:rgb(255,255,200)'></div>"
+      ),
+      (
+        "survey-text-stroke",
+        "font:700 24px system-ui;color:rgb(255,220,0);-webkit-text-stroke:1px rgb(0,0,0)",
+        "Stroke"
+      ),
+      (
+        "survey-wavy-underline",
+        "font:400 20px system-ui;color:rgb(0,0,0);text-decoration:underline wavy rgb(200,0,0)",
+        "Wavy line"
+      ),
+      (
+        "survey-blend-multiply",
+        "width:80px;height:40px;margin-top:8px;background:rgb(0,200,255)",
+        "<div style='width:40px;height:20px;mix-blend-mode:multiply;background:rgb(255,140,0)'></div>"
       ),
       // Inline ::before text (H142).
       (
