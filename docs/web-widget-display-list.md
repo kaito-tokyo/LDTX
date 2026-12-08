@@ -9506,6 +9506,62 @@ to (38, 168). Every other row was unchanged.
 **Concern for the next iteration.** Gradient text, H190's last feature
 (survey-background-clip-text, 255, 3842).
 
+### H196: gradient text as black text and a source-in gradient in a layer
+
+**Hypothesis.** H190's gradient text (survey-background-clip-text, 255, 3842) is not drawn. WebKit
+paints a background clipped to text (BackgroundPainter, FillBox::Text) by beginning a
+transparency layer, drawing the element's text into it in black, then drawing the background in a
+second layer composited into the first source in, and the first over the page. LDTX's layered
+groups can hold the text, and a gradient drawn with a destination-alpha blend into the group's
+layer composites it source in.
+
+**Measurement.** A second row was added: a vertical gradient over 28-pixel CJK text. As largest
+difference and pixels that differ:
+
+| row | not drawn | gradient over the box | over the snapped box |
+|---|---|---|---|
+| survey-background-clip-text | 255, 3842 | 1, 392 | 0, 0 |
+| gradient-text-vertical | | 0, 0 | 0, 0 |
+
+The survey row's element is shrink-wrapped to its text, so its width is fractional. Over the
+captured box, its horizontal gradient was a level off in red and blue at a few columns, the same
+on every row. Drawing the gradient texture from a corner one CSS pixel up and left, where
+WebKit's layer starts, changed nothing, so the difference was not Core Graphics's dither. The
+gradient's box snapped to device pixels, over which WebKit stretches the gradient's image,
+matched. Every other row was unchanged.
+
+**Formal check.**
+
+- **Order.** WebKit paints the background, and so the layer, before the element's text, which
+  under a transparent color draws nothing. The group is sent before the element's text items, and
+  an element holding only a text node has nothing painted between its background and its text.
+- **Layer.** The group's text is the element's lines in black. The gradient's blend takes the
+  source times the layer's alpha and drops the layer's color, so the layer holds the gradient
+  where the text covers it, and is transparent outside the gradient's box, as WebKit's is outside
+  the clip. The group's opacity is 1, so the layer is composited as it is.
+- **Wire.** Gradient items gain a `composite` byte after their line: 0 source over, 1 source in,
+  decoded as `blend` 3; others are rejected. The renderer draws such a gradient on whole target
+  pixels with a pipeline that writes only the group layer, blending by the layer's alpha.
+- **Not covered.** Elements with child elements, borders, rounded corners, opacity, transforms
+  that need the gradient drawn through its map, or overflow clips, radial and conic gradients,
+  images, and backgrounds clipped to `border-area`.
+
+**Change.**
+
+- The capture sends a linear gradient background clipped to an element's text as a group of the
+  text in black and the gradient over the element's box snapped to device pixels, composited
+  source in.
+- The wire carries the composite byte, and the renderer composites such gradients into the group
+  layer.
+- A capture test checks the group, a wire test the byte; the yardstick gains
+  gradient-text-vertical, which matches, and survey-background-clip-text leaves the baselines.
+
+**Result.** Confirmed. With it, every feature of H190's survey is drawn.
+
+**Concern for the next iteration.** Whether WebKit stretches other gradients over their boxes
+snapped to device pixels, which LDTX draws over the boxes as captured: a gradient on a box of
+fractional width would show it.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

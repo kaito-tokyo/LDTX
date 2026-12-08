@@ -508,6 +508,11 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   as the box without its border and a gradient item for each of the eight regions the image
   paints, the gradient's line mapped from the border box to the region as the region's slice is
   stretched. Other border images are not drawn, and their boxes draw their borders.
+- A linear gradient background clipped to the text of an element holding only a text node,
+  without a border, rounded corners, opacity or overflow clips, is sent as WebKit paints it: a
+  group of the text in black, then the gradient over the element's box snapped to device pixels,
+  marked to be composited source in, into the group's layer, which is composited over what lies
+  under it. Other backgrounds clipped to text are not drawn.
 - A lone square box of an opaque color without a border, a background image, a shadow, a filter,
   blending or content, under one `linear-gradient()` mask sized, placed and repeated by default,
   is sent as the gradient of its color that the mask's stops give, each stop's color the box's at
