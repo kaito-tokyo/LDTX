@@ -73,7 +73,8 @@ Index 0 of every table is reserved and never sent.
 
 - In Translate, it is the identity transform; in Clip, no clip; in Placement, the identity
   transform, no clip and opacity 1; in Radii, square corners. These four tables are the ones
-  whose index 0 a record may name.
+  whose index 0 a record may name. LDTX holds each table's default as its record 0, except that
+  clip 0 is held as zeros and is tested by its index, never read as a rectangle.
 - In every other table, a reference to index 0 is an error. A pool run of no records is
   `first = 0, count = 0`.
 
@@ -286,8 +287,8 @@ any failure. For a delta, it first computes every table's length after the delta
 section headers, then validates every record of the delta against those lengths, and only then
 applies it. It checks:
 
-- the magic, version, flags and `generation`; for a delta, `base` against the held generation
-  and `frameCount` against the held one;
+- the magic, version, flags and `generation`; for a delta, `base` against the held generation,
+  `generation` other than `base`, and `frameCount` against the held one;
 - every tag known and its table at most once; every `recordSize` the version's; every `count`
   and `length` consistent with the bytes, with the section's kind, and for a delta with the held
   lengths; patch indices increasing, and in a pool not below the held length;
@@ -298,16 +299,17 @@ applies it. It checks:
   every pool run inside its pool; every string below the string count; every frame below
   `frameCount`;
 - clip chains no deeper than 32, walked again after a delta that patches the Clip table;
-- gradients with at least one stop and offsets that do not decrease, and polygons with at least
-  3 points;
+- gradients with at least one stop and offsets that do not decrease, radial gradients with radii
+  that are not negative, and polygons with at least 3 points;
+- every text shadow placed under a Translate transform, checked again after a delta that patches
+  placements;
 - the Order: ops and content tags known, Draw runs inside their tables, groups balanced and
   nested at most 64 deep, `composite` 1 and 2 only inside a group;
 - the limits: content records against `maximumItemCount`, glyphs against `maximumGlyphCount`,
-  every other table and pool against `maximumItemCount`, the Order against three times it, and
-  strings against `maximumStringTableByteCount`.
+  every other table and pool against `maximumItemCount`, and the Order against three times it.
 
-Glyph lengths against each line's text are checked by the caller, which holds the strings, as
-today.
+The caller, which holds the strings, checks them against `maximumStringTableByteCount` and glyph
+lengths against each line's text, as today.
 
 ## Decoder
 

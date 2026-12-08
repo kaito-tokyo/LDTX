@@ -159,6 +159,8 @@ typedef struct {
   float m[16];
 } LDTXWebWidgetProjective;
 
+/// Clip 0 is no clip. Its record is zero, a rectangle of no size, so a reader tests a clip's index
+/// for 0 instead of reading clip 0 as a rectangle.
 typedef struct {
   uint32_t transform;
   uint32_t parent;

@@ -31,41 +31,45 @@
 typedef struct {
   uint32_t tag;
   const char *words;
+  uint32_t size;
 } TableInfo;
 
+// A table's tag and descriptor, and its record size, 4 bytes per word of the descriptor.
+#define TABLE(tag, words) {tag, words, (sizeof(words) - 1) * 4}
+
 static const TableInfo kTables[LDTXWebWidgetTableCount] = {
-    [LDTXWebWidgetTableTranslate] = {LDTXWebWidgetTagTranslate, "ff"},
-    [LDTXWebWidgetTableAffine] = {LDTXWebWidgetTagAffine, "ffffff"},
-    [LDTXWebWidgetTableProjective] = {LDTXWebWidgetTagProjective, "ffffffffffffffff"},
-    [LDTXWebWidgetTableClip] = {LDTXWebWidgetTagClip, "TCffnnR"},
-    [LDTXWebWidgetTableRadii] = {LDTXWebWidgetTagRadii, "nnnnnnnn"},
-    [LDTXWebWidgetTablePlacement] = {LDTXWebWidgetTagPlacement, "TCo"},
-    [LDTXWebWidgetTableFont] = {LDTXWebWidgetTagFont, "Snw"},
-    [LDTXWebWidgetTableStops] = {LDTXWebWidgetTagStops, "cf"},
-    [LDTXWebWidgetTablePoints] = {LDTXWebWidgetTagPoints, "ff"},
-    [LDTXWebWidgetTableGlyphs] = {LDTXWebWidgetTagGlyphs, "fl"},
-    [LDTXWebWidgetTableFill] = {LDTXWebWidgetTagFill, PLACE "cR"},
-    [LDTXWebWidgetTableInkSkippingLine] = {LDTXWebWidgetTagInkSkippingLine, PLACE "cL"},
-    [LDTXWebWidgetTableBorder] = {LDTXWebWidgetTagBorder, PLACE "Rncc1"},
-    [LDTXWebWidgetTableDashedBorder] = {LDTXWebWidgetTagDashedBorder, PLACE "Rncc1"},
-    [LDTXWebWidgetTableSideBorder] = {LDTXWebWidgetTagSideBorder, PLACE "Rnnnnccccc1"},
-    [LDTXWebWidgetTableRing] = {LDTXWebWidgetTagRing, PLACE "Rnnnncc"},
-    [LDTXWebWidgetTableImage] = {LDTXWebWidgetTagImage, PLACE "SRffnn"},
-    [LDTXWebWidgetTableTextLine] = {LDTXWebWidgetTagTextLine, PLACE "FcSGgffn7"},
-    [LDTXWebWidgetTableTextShadow] = {LDTXWebWidgetTagTextShadow, PLACE "FcSGgffn7"},
-    [LDTXWebWidgetTableEmphasisMark] = {LDTXWebWidgetTagEmphasisMark, PLACE "FcSS"},
-    [LDTXWebWidgetTableGradient] = {LDTXWebWidgetTagGradient, PLACE "ffffKkr"},
-    [LDTXWebWidgetTableShadow] = {LDTXWebWidgetTagShadow, PLACE "ccnfffR"},
-    [LDTXWebWidgetTableInsetShadow] = {LDTXWebWidgetTagInsetShadow, PLACE "cnfffR"},
-    [LDTXWebWidgetTableBlurredFill] = {LDTXWebWidgetTagBlurredFill, PLACE "cn"},
-    [LDTXWebWidgetTableWave] = {LDTXWebWidgetTagWave, PLACE "cnn"},
-    [LDTXWebWidgetTablePolygon] = {LDTXWebWidgetTagPolygon, PLACE "cQq"},
-    [LDTXWebWidgetTableFrameEmbed] = {LDTXWebWidgetTagFrameEmbed, PLACE "x1"},
-    [LDTXWebWidgetTableOrder] = {LDTXWebWidgetTagOrder, "ccc"},
+    [LDTXWebWidgetTableTranslate] = TABLE(LDTXWebWidgetTagTranslate, "ff"),
+    [LDTXWebWidgetTableAffine] = TABLE(LDTXWebWidgetTagAffine, "ffffff"),
+    [LDTXWebWidgetTableProjective] = TABLE(LDTXWebWidgetTagProjective, "ffffffffffffffff"),
+    [LDTXWebWidgetTableClip] = TABLE(LDTXWebWidgetTagClip, "TCffnnR"),
+    [LDTXWebWidgetTableRadii] = TABLE(LDTXWebWidgetTagRadii, "nnnnnnnn"),
+    [LDTXWebWidgetTablePlacement] = TABLE(LDTXWebWidgetTagPlacement, "TCo"),
+    [LDTXWebWidgetTableFont] = TABLE(LDTXWebWidgetTagFont, "Snw"),
+    [LDTXWebWidgetTableStops] = TABLE(LDTXWebWidgetTagStops, "cf"),
+    [LDTXWebWidgetTablePoints] = TABLE(LDTXWebWidgetTagPoints, "ff"),
+    [LDTXWebWidgetTableGlyphs] = TABLE(LDTXWebWidgetTagGlyphs, "fl"),
+    [LDTXWebWidgetTableFill] = TABLE(LDTXWebWidgetTagFill, PLACE "cR"),
+    [LDTXWebWidgetTableInkSkippingLine] = TABLE(LDTXWebWidgetTagInkSkippingLine, PLACE "cL"),
+    [LDTXWebWidgetTableBorder] = TABLE(LDTXWebWidgetTagBorder, PLACE "Rncc1"),
+    [LDTXWebWidgetTableDashedBorder] = TABLE(LDTXWebWidgetTagDashedBorder, PLACE "Rncc1"),
+    [LDTXWebWidgetTableSideBorder] = TABLE(LDTXWebWidgetTagSideBorder, PLACE "Rnnnnccccc1"),
+    [LDTXWebWidgetTableRing] = TABLE(LDTXWebWidgetTagRing, PLACE "Rnnnncc"),
+    [LDTXWebWidgetTableImage] = TABLE(LDTXWebWidgetTagImage, PLACE "SRffnn"),
+    [LDTXWebWidgetTableTextLine] = TABLE(LDTXWebWidgetTagTextLine, PLACE "FcSGgffn7"),
+    [LDTXWebWidgetTableTextShadow] = TABLE(LDTXWebWidgetTagTextShadow, PLACE "FcSGgffn7"),
+    [LDTXWebWidgetTableEmphasisMark] = TABLE(LDTXWebWidgetTagEmphasisMark, PLACE "FcSS"),
+    [LDTXWebWidgetTableGradient] = TABLE(LDTXWebWidgetTagGradient, PLACE "ffffKkr"),
+    [LDTXWebWidgetTableShadow] = TABLE(LDTXWebWidgetTagShadow, PLACE "ccnfffR"),
+    [LDTXWebWidgetTableInsetShadow] = TABLE(LDTXWebWidgetTagInsetShadow, PLACE "cnfffR"),
+    [LDTXWebWidgetTableBlurredFill] = TABLE(LDTXWebWidgetTagBlurredFill, PLACE "cn"),
+    [LDTXWebWidgetTableWave] = TABLE(LDTXWebWidgetTagWave, PLACE "cnn"),
+    [LDTXWebWidgetTablePolygon] = TABLE(LDTXWebWidgetTagPolygon, PLACE "cQq"),
+    [LDTXWebWidgetTableFrameEmbed] = TABLE(LDTXWebWidgetTagFrameEmbed, PLACE "x1"),
+    [LDTXWebWidgetTableOrder] = TABLE(LDTXWebWidgetTagOrder, "ccc"),
 };
 
 // The structures are the sizes the descriptors give; WireTablesTests checks both against the
-// sizes of the specification.
+// sizes of the specification, and reads back a record of every content type.
 _Static_assert(sizeof(LDTXWebWidgetTranslate) == 8, "Translate");
 _Static_assert(sizeof(LDTXWebWidgetAffine) == 24, "Affine");
 _Static_assert(sizeof(LDTXWebWidgetProjective) == 64, "Projective");
@@ -112,7 +116,7 @@ LDTXWebWidgetTable ldtx_web_widget_tables_table(uint32_t tag) {
 
 uint32_t ldtx_web_widget_tables_record_size(uint32_t tag) {
   LDTXWebWidgetTable table = ldtx_web_widget_tables_table(tag);
-  return table == LDTXWebWidgetTableCount ? 0 : (uint32_t)strlen(kTables[table].words) * 4;
+  return table == LDTXWebWidgetTableCount ? 0 : kTables[table].size;
 }
 
 static inline uint32_t u32_at(const uint8_t *p) {
@@ -150,7 +154,7 @@ static const void *default_record(LDTXWebWidgetTable table) {
   return table == LDTXWebWidgetTablePlacement ? (const void *)&kDefaultPlacement : kZeros;
 }
 
-static uint32_t record_size(LDTXWebWidgetTable table) { return (uint32_t)strlen(kTables[table].words) * 4; }
+static uint32_t record_size(LDTXWebWidgetTable table) { return kTables[table].size; }
 
 // The record at `index` of `table` as it will be after the message, or NULL if there is none.
 static const uint8_t *lookup(const Message *m, LDTXWebWidgetTable table, uint32_t index) {
@@ -196,7 +200,8 @@ static int read_header(const uint8_t *data, size_t length, const LDTXWebWidgetTa
       (measure->flags & ~LDTX_WEB_WIDGET_TABLES_FLAG_DELTA) || measure->generation == 0)
     return -1;
   if (delta) {
-    if (!held || held->generation == 0 || measure->base != held->generation || measure->frameCount != held->frameCount)
+    if (!held || held->generation == 0 || measure->base != held->generation || measure->generation == measure->base ||
+        measure->frameCount != held->frameCount)
       return -1;
     m->held = held;
   } else if (measure->base != 0) {
@@ -418,6 +423,28 @@ static int order_valid(const Message *m) {
   return depth == 0;
 }
 
+// Checks what a record's descriptor cannot: a radial gradient's radii are not negative.
+static int type_valid(LDTXWebWidgetTable table, const uint8_t *r) {
+  if (table != LDTXWebWidgetTableGradient)
+    return 1;
+  LDTXWebWidgetGradient g;
+  memcpy(&g, r, sizeof g);
+  return g.shape != LDTXWebWidgetGradientRadial || (g.geometry[2] >= 0 && g.geometry[3] >= 0);
+}
+
+// Every text shadow is placed under a translation (H139). A patched placement can break it for a
+// text shadow the message does not send, so every text shadow is checked.
+static int text_shadows_valid(const Message *m) {
+  uint32_t length = m->measure.lengths[LDTXWebWidgetTableTextShadow];
+  for (uint32_t i = 1; i < length; i++) {
+    const uint8_t *shadow = lookup(m, LDTXWebWidgetTableTextShadow, i);
+    const uint8_t *placement = shadow ? lookup(m, LDTXWebWidgetTablePlacement, u32_at(shadow)) : NULL;
+    if (!placement || u32_at(placement) >> LDTX_WEB_WIDGET_TRANSFORM_TYPE_SHIFT != LDTXWebWidgetTransformTranslate)
+      return 0;
+  }
+  return 1;
+}
+
 static int clips_valid(const Message *m) {
   uint32_t length = m->measure.lengths[LDTXWebWidgetTableClip];
   for (uint32_t i = 1; i < length; i++) {
@@ -458,12 +485,16 @@ int ldtx_web_widget_tables_apply(const uint8_t *data, size_t length, uint32_t st
       continue;
     uint32_t skip = s->patch ? 4 : 0;
     for (uint32_t i = 0; i < s->count; i++)
-      if (!record_valid(&m, kTables[t].words, s->records + (size_t)i * s->entrySize + skip))
+      if (!record_valid(&m, kTables[t].words, s->records + (size_t)i * s->entrySize + skip) ||
+          !type_valid((LDTXWebWidgetTable)t, s->records + (size_t)i * s->entrySize + skip))
         return -1;
   }
   if (m.sections[LDTXWebWidgetTableClip].present && !clips_valid(&m))
     return -1;
   if (m.sections[LDTXWebWidgetTableOrder].present && !order_valid(&m))
+    return -1;
+  if ((m.sections[LDTXWebWidgetTableTextShadow].present || m.sections[LDTXWebWidgetTablePlacement].present) &&
+      !text_shadows_valid(&m))
     return -1;
 
   for (int t = 0; t < LDTXWebWidgetTableCount; t++) {

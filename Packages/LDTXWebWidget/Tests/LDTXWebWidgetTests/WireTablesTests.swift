@@ -415,6 +415,9 @@ private func twoFills() -> Message {
       tag: LDTXWebWidgetTagTranslate, records: [translate(9, 9)], indices: [1], length: 2)
     #expect(!held.apply(delta([patch], base: 7)), "another base")
     #expect(!held.apply(delta([patch], frameCount: 1)), "another frame count")
+    var same = delta([patch])
+    same.generation = 1
+    #expect(!held.apply(same), "the base's generation")
     #expect(
       !held.apply(delta([Section(tag: LDTXWebWidgetTagTranslate, records: [translate(9, 9)])])),
       "a plain section other than the Order")
@@ -556,6 +559,237 @@ private func twoFills() -> Message {
         Section(tag: LDTXWebWidgetTagClip, records: [clip(parent: 2)], indices: [1], length: 3)
       ])
     #expect(!held.apply(cycle))
+  }
+
+  @Test func readsBackEveryContentType() {
+    var font = LDTXWebWidgetFont()
+    font.family = 0
+    font.size = 12
+    var radii = LDTXWebWidgetRadii()
+    radii.r = (1, 2, 3, 4, 5, 6, 7, 8)
+    func placed<T>(_ record: inout T, _ x: Float) {
+      withUnsafeMutableBytes(of: &record) {
+        $0.storeBytes(of: place(x: x), as: LDTXWebWidgetPlace.self)
+      }
+    }
+    var fill = LDTXWebWidgetFill()
+    placed(&fill, 1)
+    fill.color = 0x0101_0101
+    fill.radii = 1
+    var line = LDTXWebWidgetInkSkippingLine()
+    placed(&line, 2)
+    line.color = 0x0202_0202
+    line.textLine = 1
+    var border = LDTXWebWidgetBorder()
+    placed(&border, 3)
+    border.radii = 1
+    border.width = 3.5
+    border.color = 0x0303_0303
+    border.background = 0x0404_0404
+    border.layered = 1
+    var dashed = LDTXWebWidgetDashedBorder()
+    placed(&dashed, 4)
+    dashed.width = 4.5
+    dashed.color = 0x0505_0505
+    dashed.background = 0x0606_0606
+    dashed.dotted = 1
+    var sides = LDTXWebWidgetSideBorder()
+    placed(&sides, 5)
+    sides.radii = 1
+    sides.widths = (1, 2, 3, 4)
+    sides.colors = (11, 12, 13, 14)
+    sides.background = 15
+    sides.seamed = 1
+    var ring = LDTXWebWidgetRing()
+    placed(&ring, 6)
+    ring.widths = (5, 6, 7, 8)
+    ring.color = 21
+    ring.background = 22
+    var image = LDTXWebWidgetImage()
+    placed(&image, 7)
+    image.source = 2
+    image.radii = 1
+    image.tile = (-1, -2, 30, 40)
+    var text = LDTXWebWidgetTextLine()
+    placed(&text, 8)
+    text.font = 1
+    text.color = 31
+    text.text = 1
+    text.glyphFirst = 1
+    text.glyphCount = 1
+    text.letterSpacing = -0.5
+    text.wordSpacing = 2
+    text.strokeOrBlur = 1.5
+    text.mode = UInt8(LDTXWebWidgetTextUnsmoothed | LDTXWebWidgetTextUpright)
+    var textShadow = text
+    placed(&textShadow, 9)
+    textShadow.strokeOrBlur = 3
+    textShadow.mode = 0
+    var mark = LDTXWebWidgetEmphasisMark()
+    placed(&mark, 10)
+    mark.font = 1
+    mark.color = 41
+    mark.mark = 3
+    mark.cluster = 1
+    var gradient = LDTXWebWidgetGradient()
+    placed(&gradient, 11)
+    gradient.geometry = (5, 6, 7, 8)
+    gradient.stopFirst = 1
+    gradient.stopCount = 2
+    gradient.shape = UInt8(LDTXWebWidgetGradientRadial.rawValue)
+    gradient.tiled = 1
+    var shadow = LDTXWebWidgetShadow()
+    placed(&shadow, 12)
+    shadow.color = 51
+    shadow.background = 52
+    shadow.blur = 4
+    shadow.dx = -3
+    shadow.dy = -2
+    shadow.spread = -1
+    shadow.radii = 1
+    var inset = LDTXWebWidgetInsetShadow()
+    placed(&inset, 13)
+    inset.color = 61
+    inset.blur = 5
+    inset.dx = -4
+    inset.dy = 3
+    inset.spread = -2
+    inset.radii = 1
+    var blurred = LDTXWebWidgetBlurredFill()
+    placed(&blurred, 14)
+    blurred.color = 71
+    blurred.deviation = 6
+    var wave = LDTXWebWidgetWave()
+    placed(&wave, 15)
+    wave.color = 81
+    wave.step = 7
+    wave.amplitude = 8
+    var polygon = LDTXWebWidgetPolygon()
+    placed(&polygon, 16)
+    polygon.color = 91
+    polygon.pointFirst = 1
+    polygon.pointCount = 3
+    var embed = LDTXWebWidgetFrameEmbed()
+    placed(&embed, 17)
+    embed.frame = 1
+    embed.visible = 1
+    let point = bytes(LDTXWebWidgetPoint(x: -1, y: 1))
+    var message = Message(frameCount: 2)
+    message.sections = [
+      Section(tag: LDTXWebWidgetTagFont, records: [bytes(font)]),
+      Section(tag: LDTXWebWidgetTagRadii, records: [bytes(radii)]),
+      Section(
+        tag: LDTXWebWidgetTagStops,
+        records: [
+          bytes(LDTXWebWidgetStop(color: 1, offset: 0)),
+          bytes(LDTXWebWidgetStop(color: 2, offset: 1)),
+        ]),
+      Section(tag: LDTXWebWidgetTagPoints, records: [point, point, point]),
+      Section(
+        tag: LDTXWebWidgetTagGlyphs,
+        records: [bytes(LDTXWebWidgetGlyph(x: 0, length: 1, reserved: (0, 0, 0)))]),
+      Section(tag: LDTXWebWidgetTagFill, records: [bytes(fill)]),
+      Section(tag: LDTXWebWidgetTagInkSkippingLine, records: [bytes(line)]),
+      Section(tag: LDTXWebWidgetTagBorder, records: [bytes(border)]),
+      Section(tag: LDTXWebWidgetTagDashedBorder, records: [bytes(dashed)]),
+      Section(tag: LDTXWebWidgetTagSideBorder, records: [bytes(sides)]),
+      Section(tag: LDTXWebWidgetTagRing, records: [bytes(ring)]),
+      Section(tag: LDTXWebWidgetTagImage, records: [bytes(image)]),
+      Section(tag: LDTXWebWidgetTagTextLine, records: [bytes(text)]),
+      Section(tag: LDTXWebWidgetTagTextShadow, records: [bytes(textShadow)]),
+      Section(tag: LDTXWebWidgetTagEmphasisMark, records: [bytes(mark)]),
+      Section(tag: LDTXWebWidgetTagGradient, records: [bytes(gradient)]),
+      Section(tag: LDTXWebWidgetTagShadow, records: [bytes(shadow)]),
+      Section(tag: LDTXWebWidgetTagInsetShadow, records: [bytes(inset)]),
+      Section(tag: LDTXWebWidgetTagBlurredFill, records: [bytes(blurred)]),
+      Section(tag: LDTXWebWidgetTagWave, records: [bytes(wave)]),
+      Section(tag: LDTXWebWidgetTagPolygon, records: [bytes(polygon)]),
+      Section(tag: LDTXWebWidgetTagFrameEmbed, records: [bytes(embed)]),
+    ]
+    let held = Held()
+    #expect(held.apply(message, strings: 4))
+    func read<T>(_ table: LDTXWebWidgetTable, _: T.Type) -> T { held.record(table, 1, as: T.self) }
+    func x<T>(_ record: T) -> Float {
+      withUnsafeBytes(of: record) { $0.load(as: LDTXWebWidgetPlace.self).x }
+    }
+    let f = read(LDTXWebWidgetTableFill, LDTXWebWidgetFill.self)
+    #expect(x(f) == 1 && f.color == 0x0101_0101 && f.radii == 1)
+    let l = read(LDTXWebWidgetTableInkSkippingLine, LDTXWebWidgetInkSkippingLine.self)
+    #expect(x(l) == 2 && l.color == 0x0202_0202 && l.textLine == 1)
+    let b = read(LDTXWebWidgetTableBorder, LDTXWebWidgetBorder.self)
+    #expect(x(b) == 3 && b.radii == 1 && b.width == 3.5 && b.color == 0x0303_0303)
+    #expect(b.background == 0x0404_0404 && b.layered == 1)
+    let d = read(LDTXWebWidgetTableDashedBorder, LDTXWebWidgetDashedBorder.self)
+    #expect(x(d) == 4 && d.width == 4.5 && d.color == 0x0505_0505)
+    #expect(d.background == 0x0606_0606 && d.dotted == 1)
+    let sb = read(LDTXWebWidgetTableSideBorder, LDTXWebWidgetSideBorder.self)
+    #expect(x(sb) == 5 && sb.radii == 1 && sb.widths == (1, 2, 3, 4))
+    #expect(sb.colors == (11, 12, 13, 14) && sb.background == 15 && sb.seamed == 1)
+    let r = read(LDTXWebWidgetTableRing, LDTXWebWidgetRing.self)
+    #expect(x(r) == 6 && r.widths == (5, 6, 7, 8) && r.color == 21 && r.background == 22)
+    let i = read(LDTXWebWidgetTableImage, LDTXWebWidgetImage.self)
+    #expect(x(i) == 7 && i.source == 2 && i.radii == 1 && i.tile == (-1, -2, 30, 40))
+    let t = read(LDTXWebWidgetTableTextLine, LDTXWebWidgetTextLine.self)
+    #expect(x(t) == 8 && t.font == 1 && t.color == 31 && t.text == 1 && t.glyphCount == 1)
+    #expect(t.letterSpacing == -0.5 && t.wordSpacing == 2 && t.strokeOrBlur == 1.5 && t.mode == 6)
+    let ts = read(LDTXWebWidgetTableTextShadow, LDTXWebWidgetTextLine.self)
+    #expect(x(ts) == 9 && ts.strokeOrBlur == 3 && ts.mode == 0)
+    let e = read(LDTXWebWidgetTableEmphasisMark, LDTXWebWidgetEmphasisMark.self)
+    #expect(x(e) == 10 && e.font == 1 && e.color == 41 && e.mark == 3 && e.cluster == 1)
+    let g = read(LDTXWebWidgetTableGradient, LDTXWebWidgetGradient.self)
+    #expect(x(g) == 11 && g.geometry == (5, 6, 7, 8) && g.stopFirst == 1 && g.stopCount == 2)
+    #expect(g.shape == 1 && g.tiled == 1)
+    let sh = read(LDTXWebWidgetTableShadow, LDTXWebWidgetShadow.self)
+    #expect(x(sh) == 12 && sh.color == 51 && sh.background == 52 && sh.blur == 4)
+    #expect(sh.dx == -3 && sh.dy == -2 && sh.spread == -1 && sh.radii == 1)
+    let ins = read(LDTXWebWidgetTableInsetShadow, LDTXWebWidgetInsetShadow.self)
+    #expect(x(ins) == 13 && ins.color == 61 && ins.blur == 5 && ins.dx == -4)
+    #expect(ins.dy == 3 && ins.spread == -2 && ins.radii == 1)
+    let bf = read(LDTXWebWidgetTableBlurredFill, LDTXWebWidgetBlurredFill.self)
+    #expect(x(bf) == 14 && bf.color == 71 && bf.deviation == 6)
+    let w = read(LDTXWebWidgetTableWave, LDTXWebWidgetWave.self)
+    #expect(x(w) == 15 && w.color == 81 && w.step == 7 && w.amplitude == 8)
+    let p = read(LDTXWebWidgetTablePolygon, LDTXWebWidgetPolygon.self)
+    #expect(x(p) == 16 && p.color == 91 && p.pointFirst == 1 && p.pointCount == 3)
+    let fe = read(LDTXWebWidgetTableFrameEmbed, LDTXWebWidgetFrameEmbed.self)
+    #expect(x(fe) == 17 && fe.frame == 1 && fe.visible == 1)
+    #expect(held.record(LDTXWebWidgetTableRadii, 1, as: LDTXWebWidgetRadii.self).r.7 == 8)
+
+    // A radial gradient's radii are not negative.
+    gradient.geometry = (5, 6, -7, 8)
+    message.sections[15] = Section(tag: LDTXWebWidgetTagGradient, records: [bytes(gradient)])
+    #expect(!Held().apply(message, strings: 4))
+  }
+
+  @Test func placesTextShadowsUnderTranslationsOnly() {
+    var font = LDTXWebWidgetFont()
+    font.size = 12
+    var shadow = LDTXWebWidgetTextLine()
+    shadow.place = place(1)
+    shadow.font = 1
+    shadow.strokeOrBlur = 2
+    let affine = bytes(LDTXWebWidgetAffine(a: 0, b: 1, c: -1, d: 0, e: 0, f: 0))
+    func message(transform: UInt32) -> Message {
+      Message(sections: [
+        Section(tag: LDTXWebWidgetTagAffine, records: [affine]),
+        Section(tag: LDTXWebWidgetTagPlacement, records: [placement(transform: transform)]),
+        Section(tag: LDTXWebWidgetTagFont, records: [bytes(font)]),
+        Section(tag: LDTXWebWidgetTagTextShadow, records: [bytes(shadow)]),
+      ])
+    }
+    #expect(!Held().apply(message(transform: 1 << 28), strings: 1))
+    let held = Held()
+    #expect(held.apply(message(transform: 0), strings: 1))
+    // A delta that only patches the placement is checked against the shadow it does not send.
+    let rotate = Message(
+      flags: UInt16(LDTX_WEB_WIDGET_TABLES_FLAG_DELTA), generation: 2, base: 1,
+      sections: [
+        Section(
+          tag: LDTXWebWidgetTagPlacement, records: [placement(transform: 1 << 28)], indices: [1],
+          length: 2)
+      ])
+    #expect(!held.apply(rotate, strings: 1))
+    #expect(held.tables.generation == 1)
   }
 
   @Test func checksLimitsAndCapacity() {
