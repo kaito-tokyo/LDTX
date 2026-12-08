@@ -8633,7 +8633,9 @@ pixels (`ceilToDevicePixel` of the midpoint). Every other row was unchanged.
   as two mitered boxes with side colors: the background and the outer half, then a transparent
   box inset by the outer half's depth, carrying the rest. Both are marked seamed.
 - **Wire.** Flag bit 7, conic for a gradient, marks a seamed box; the version stays 15. Items gain
-  a `seamed` byte, in the C struct and the shader's alike.
+  a `seamed` byte, in the C struct and the shader's alike, and three reserved bytes after it:
+  left as tail padding, they made unchanged items compare unequal by their bytes, and the
+  damage test drew in full frames it should have drawn in part, until they were named.
 - **Renderer.** A seamed mitered border keeps the seam where neighbors share a color, as a double
   border's rings already do (H120).
 - **Not covered.** Rounded groove and ridge borders, translucent ones, and ones of several widths
