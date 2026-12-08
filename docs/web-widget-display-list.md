@@ -6310,9 +6310,9 @@ Every other row was unchanged. Along the way:
   center rounded to a quarter target pixel, then to an eighth of a CSS pixel, moved the seam
   closer but explained neither.
 - Offline, the same conic drawn into contexts of other sizes changed its pixels. It kept them
-  while the box kept its distance from the context's left and bottom edges. The difference grew
-  steadily with that distance, by about a level every 5 pixels across and 10 down, with no
-  period. Core Graphics' angles therefore depend on where the pixels lie among the context's
+  while the box kept its distance from the context's left and bottom edges. The seam's largest
+  difference grew steadily with that distance, by about 10 levels every 5 pixels across and
+  every 10 down, with no period. Core Graphics' angles therefore depend on where the pixels lie among the context's
   device pixels, counted from its bottom left, its device origin.
 - Drawn in a context whose device pixels are the target's, the rows matched WebKit's within a
   level on one pixel, without any rounding of the center. WebKit draws the gradient in its
