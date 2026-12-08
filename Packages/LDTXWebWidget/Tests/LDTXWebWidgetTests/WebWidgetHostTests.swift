@@ -1513,6 +1513,25 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(gradients.map(\.tiled) == [1, 0])
   }
 
+  @Test func uprightClustersOfVerticalTextAreMarked() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="height:120px;font:400 14px 'Hiragino Sans';writing-mode:vertical-rl">縦書き、AB</div>
+      <div style="font:400 14px 'Hiragino Sans'">横</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    let upright = text.filter { $0.upright != 0 }
+    // Kana and ideographs, one cluster each; punctuation, Latin and horizontal text aren't.
+    #expect(upright.map { list.string($0.source) } == ["縦", "書", "き"])
+    #expect(upright.map(\.y) == [0, 14, 28])
+    #expect(text.contains { list.string($0.source) == "横" && $0.upright == 0 })
+  }
+
   @Test func filledSVGCirclesAreSentAsRoundBoxes() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

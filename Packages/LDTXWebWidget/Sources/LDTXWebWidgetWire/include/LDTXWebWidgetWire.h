@@ -44,7 +44,8 @@
 //            the font's tabular figures, as WebKit draws a list marker), bit 4 stroked (the line's
 //            glyphs are stroked `stroke` CSS pixels wide, which follows, in its color, as WebKit
 //            draws a text stroke), bit 5 unsmoothed (drawn without font smoothing, as WebKit
-//            fills stroked text), other bits zero
+//            fills stroked text), bit 6 upright (one upright cluster of vertical text, drawn
+//            from the item's center by the glyph's vertical translation), bit 7 zero
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
@@ -183,9 +184,13 @@ typedef struct {
   /// corners' diagonals even where neighbors share a color, as WebKit paints each half of a
   /// groove or ridge border (H175).
   uint8_t seamed;
+  /// Text: nonzero when it is one upright cluster of vertical text, drawn as WebKit draws one:
+  /// from the item's horizontal center and top, moved by the glyph's vertical translation
+  /// (H187).
+  uint8_t upright;
   /// Zero. Named so that an item has no tail padding: the renderer compares items by their
   /// bytes, and padding left by a copy may differ between items that draw the same.
-  uint8_t reserved[3];
+  uint8_t reserved[2];
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

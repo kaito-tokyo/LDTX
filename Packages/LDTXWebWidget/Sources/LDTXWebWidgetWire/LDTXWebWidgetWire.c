@@ -250,12 +250,13 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       it->fontSize = f32(&r);
       it->fontWeight = u16(&r);
       uint8_t style = u8(&r);
-      if (style > 63)
+      if (style > 127)
         return -1;
       it->italic = style & 1;
       it->typeset = (style >> 1) & 1;
       it->tabular = (style >> 3) & 1;
       it->unsmoothed = (style >> 5) & 1;
+      it->upright = (style >> 6) & 1;
       it->letterSpacing = f32(&r);
       it->wordSpacing = f32(&r);
       if (style & 4) {

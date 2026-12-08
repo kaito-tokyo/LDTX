@@ -43,8 +43,9 @@ struct WebWidgetItem {
     uchar unsmoothed;
     uchar skipsInk;
     uchar seamed;
+    uchar upright;
     // Zero, as in the C struct, which names its tail padding.
-    uchar reserved[3];
+    uchar reserved[2];
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the

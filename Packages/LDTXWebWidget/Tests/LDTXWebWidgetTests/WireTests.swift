@@ -583,7 +583,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
   @Test func decodesTextStyleBits() throws {
     var w = WireWriter()
-    w.header(items: 6, glyphs: 0, frames: 0)
+    w.header(items: 7, glyphs: 0, frames: 0)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 1)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 2)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 3, letterSpacing: -1.5, wordSpacing: 4)
@@ -591,14 +591,17 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     // Bit 4 strokes the line by the width that follows, bit 5 fills it without smoothing (H153).
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 18, stroke: 0.5)
     w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 34)
+    // Bit 6 sets an upright cluster of vertical text (H187).
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 66)
     let items = try decode(w, ["x"]).list.items
-    #expect(items.map(\.italic) == [1, 0, 1, 0, 0, 0])
-    #expect(items.map(\.typeset) == [0, 1, 1, 1, 1, 1])
-    #expect(items.map(\.tabular) == [0, 0, 0, 1, 0, 0])
-    #expect(items.map(\.shadow.1) == [0, 0, 0, 0, 0.5, 0])
-    #expect(items.map(\.unsmoothed) == [0, 0, 0, 0, 0, 1])
-    #expect(items.map(\.letterSpacing) == [0, 0, -1.5, 0, 0, 0])
-    #expect(items.map(\.wordSpacing) == [0, 0, 4, 0, 0, 0])
+    #expect(items.map(\.italic) == [1, 0, 1, 0, 0, 0, 0])
+    #expect(items.map(\.typeset) == [0, 1, 1, 1, 1, 1, 1])
+    #expect(items.map(\.tabular) == [0, 0, 0, 1, 0, 0, 0])
+    #expect(items.map(\.shadow.1) == [0, 0, 0, 0, 0.5, 0, 0])
+    #expect(items.map(\.unsmoothed) == [0, 0, 0, 0, 0, 1, 0])
+    #expect(items.map(\.upright) == [0, 0, 0, 0, 0, 0, 1])
+    #expect(items.map(\.letterSpacing) == [0, 0, -1.5, 0, 0, 0, 0])
+    #expect(items.map(\.wordSpacing) == [0, 0, 4, 0, 0, 0, 0])
 
     for stroke: Float in [0, -1, .nan, 1001] {
       var bad = WireWriter()
@@ -609,7 +612,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
     var unknown = WireWriter()
     unknown.header(items: 1, glyphs: 0, frames: 0)
-    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 64)
+    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 128)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
   }
 

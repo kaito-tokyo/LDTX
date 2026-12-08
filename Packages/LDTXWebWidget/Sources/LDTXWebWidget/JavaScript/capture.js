@@ -539,6 +539,13 @@ const maskedGradient = (el, cs, x, y, w, h) => {
   return smoothGradient(view, x, y, w, h);
 };
 
+// Whether `line` of an element in vertical writing is one cluster that WebKit sets upright under
+// the default text orientation: a kana or a Han ideograph, whose vertical forms are the glyphs
+// themselves (H187). Punctuation, which takes vertical forms, and other scripts, set sideways,
+// are not.
+const uprightCluster = (cs, line) => /^vertical-(rl|lr)$/.test(cs.writingMode) && cs.textOrientation === 'mixed'
+  && line.glyphs.length === 1 && /^[\u3041-\u3096\u30A1-\u30FA\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]$/.test(line.glyphs[0].c);
+
 // An SVG circle or rectangle filled with one opaque color, without a stroke, a transform, a view
 // box or a filter on it or the SVG elements around it, as a box: a circle's radius is half its
 // side (H184), a rectangle's its corners' when they are circular (H185). Its fill and radius, or
@@ -2404,10 +2411,14 @@ const extract = () => {
           const stroke = px(cs.webkitTextStrokeWidth);
           const stroked = line.glyphs.length && stroke > 0 && stroke <= 1000
             && /^rgba?\(/.test(cs.webkitTextStrokeColor);
+          // One upright cluster of vertical text, which the renderer draws from the line's center
+          // as WebKit draws it (H187).
+          const upright = uprightCluster(cs, line) ? { upright: true } : {};
           if (line.glyphs.length) {
-            list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset, ...(stroked ? { unsmoothed: true, stroke } : {}) });
+            list.push({ ...base, kind: 2, ...line, font, fill: cs.color, typeset, ...upright,
+              ...(stroked ? { unsmoothed: true, stroke } : {}) });
           }
-          if (stroked) list.push({ ...base, kind: 2, ...line, font, fill: cs.webkitTextStrokeColor, typeset, stroke });
+          if (stroked) list.push({ ...base, kind: 2, ...line, font, fill: cs.webkitTextStrokeColor, typeset, stroke, ...upright });
           for (const d of drawn) if (d.line === 'line-through') list.push(...boxes(line, d));
           if (line.ellipsis) {
             const { x: ex, w: ew } = line.ellipsis;
@@ -2666,7 +2677,7 @@ const encode = list => {
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)
-        | (it.stroke ? 16 : 0) | (it.unsmoothed ? 32 : 0));
+        | (it.stroke ? 16 : 0) | (it.unsmoothed ? 32 : 0) | (it.upright ? 64 : 0));
       f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
       if (it.blur) f32(it.blur);
       if (it.stroke) f32(it.stroke);

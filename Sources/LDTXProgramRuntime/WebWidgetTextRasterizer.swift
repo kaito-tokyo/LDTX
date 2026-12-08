@@ -103,6 +103,9 @@ final class WebWidgetTextRasterizer {
     var strokeBits: UInt32 = 0
     /// Whether the line is drawn without font smoothing, as WebKit fills stroked text (H153).
     var unsmoothed = false
+    /// For one upright cluster of vertical text, the bit pattern of its line's width, across
+    /// whose center it is drawn; zero otherwise (H187).
+    var uprightWidthBits: UInt32 = 0
   }
 
   private struct FontKey: Hashable {
@@ -293,7 +296,8 @@ final class WebWidgetTextRasterizer {
       tabular: item.tabular != 0,
       tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0,
       strokeBits: item.shadow.1.bitPattern,
-      unsmoothed: item.unsmoothed != 0
+      unsmoothed: item.unsmoothed != 0,
+      uprightWidthBits: item.upright != 0 ? item.w.bitPattern : 0
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
@@ -422,6 +426,23 @@ final class WebWidgetTextRasterizer {
       let shift = Float(bitPattern: key.tabularWidthBits) - (advance * scale).rounded() / scale
       offsets = offsets.map { $0 + shift }
     }
+    // An upright cluster of vertical text, as WebKit draws one (FontCascadeCoreText's
+    // fillVectorWithVerticalGlyphPositions, H187): its pen sits on the line's ideographic
+    // baseline, the center of its width, at the item's top, and its glyph is moved from there by
+    // its vertical translation, which runs from the vertical origin to the horizontal one in the
+    // font's y-up units. The descent is the one that puts the baseline there.
+    var descent = Self.descent(of: font)
+    if key.uprightWidthBits != 0 {
+      var characters = Array(key.text.utf16.prefix(2))
+      var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+      if CTFontGetGlyphsForCharacters(font, &characters, &glyphs, characters.count) {
+        var translation = CGSize.zero
+        CTFontGetVerticalTranslationsForGlyphs(font, &glyphs, &translation, 1)
+        let shift = Float(bitPattern: key.uprightWidthBits) / 2 + Float(translation.width)
+        offsets = offsets.map { $0 + shift }
+        descent = CGFloat(Float(bitPattern: key.heightBits)) + translation.height
+      }
+    }
     // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
     // before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
     var pieces: [(offset: Float, range: Range<Int>)] = []
@@ -443,7 +464,7 @@ final class WebWidgetTextRasterizer {
       // them as a layout of each cluster alone would (H33).
       let ranges = pieces.map(\.range)
       layout = Layout(
-        font: resolved, fill: opaque, descent: Self.descent(of: font),
+        font: resolved, fill: opaque, descent: descent,
         whole: (whole, ranges, pieces.map(\.offset), synthesis)
       ) {
         let runs = Self.clusterRuns(of: whole, ranges: ranges, synthesis: synthesis)
@@ -460,7 +481,7 @@ final class WebWidgetTextRasterizer {
                 attributes: attributes)),
             synthesis: synthesis))
       }
-      layout = Layout(font: resolved, fill: opaque, descent: Self.descent(of: font)) { clusters }
+      layout = Layout(font: resolved, fill: opaque, descent: descent) { clusters }
     }
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
     layouts[layoutKey] = layout
@@ -2363,7 +2384,8 @@ extension WebWidgetTextRasterizer {
       offsets: item.typeset != 0
         ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
       heightBits: item.h.bitPattern, phaseX: 0, phaseY: 0, aligned: false,
-      tabular: item.tabular != 0, tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0)
+      tabular: item.tabular != 0, tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0,
+      uprightWidthBits: item.upright != 0 ? item.w.bitPattern : 0)
     let layout = layout(key: key, item: item, glyphs: glyphs, color: color)
     // The baseline on the nearest whole target pixel, as the line is drawn.
     let baseline =
