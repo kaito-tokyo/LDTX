@@ -7338,6 +7338,50 @@ four are one color, as a double border's rings are sent and as H120 found WebKit
 follow H142 and H144; side colors on rounded borders, the drop shadow, blurred inset shadows,
 text strokes, wavy underlines and the multiply blend mode remain.
 
+### H148: inline ::after text
+
+**Hypothesis.** H146 found an `::after` string not drawn (survey-after-text, 255, 515). WebKit
+lays an inline `::after` string out right after the element's last text, so it can be sent as
+H142 sends a `::before` string: a typeset line in the element's font, starting where the line
+of the last text ends.
+
+**Measurement.** Two rows were added: " (new)" in red after a Helvetica block, and " — end" in
+blue after an italic Times span. As largest difference and pixels that differ:
+
+| step | survey-after-text | after-text-block | after-text-times |
+|---|---|---|---|
+| none | 255, 515 | 255, 927 | 255, 818 |
+| only after text not typeset | 255, 515 | 255, 927 | 255, 818 |
+| after any text line | 0, 0 | 0, 0 | 0, 0 |
+
+Every other row was unchanged. The first variant sent nothing, because the capture marks plain
+lines typeset too; the check was meant only to skip generated lines, which come later.
+
+**Formal check.**
+
+- **Capture.** An element whose last child is text, and whose `::after` draws only a string in
+  its font, as H142 requires of a `::before`, sends the string as a typeset line in the
+  pseudo-element's color. It starts at the end of the element's last line of text, on that
+  line, in left-to-right text that doesn't preserve white space. An inline element's last box
+  must end, less its right border and padding, within a pixel of the string's end; a block
+  must align its text left and keep the string before its content edge. Neither string is
+  sent when the element or the pseudo-element has a text shadow or a decoration, which would
+  paint the string too.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** `::after` strings that wrap, follow an element child, are centered or right
+  aligned, or carry their own font, box or decorations.
+
+**Change.**
+
+- The capture sends inline `::after` strings, sharing H142's checks.
+- A capture test checks the line sent and that a decorated or overflowing one is not. Two
+  comparison rows are added, and survey-after-text leaves the baselines.
+
+**Result.** Confirmed. Inline `::after` strings match WebKit exactly.
+
+**Concern for the next iteration.** Of H146's rows, the decimal marker can follow H144 as text
+ending before the content edge.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
