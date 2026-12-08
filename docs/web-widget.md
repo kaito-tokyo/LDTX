@@ -185,12 +185,11 @@ and script errors private.
   radial gradient of a
   circle or an ellipse, sized by lengths or an extent keyword and centered at pixels,
   percentages or `calc(100% - pixels)`, is sent as one marked radial, with its center and radii,
-  as WebKit sizes it, and its stops along the horizontal radius. A conic gradient of opaque
-  `rgb()` stops in degrees or percent, from an angle in degrees and centered as a radial one, is
+  as WebKit sizes it, and its stops along the horizontal radius. A conic gradient of `rgb()` or
+  `rgba()` stops in degrees or percent, from an angle in degrees and centered as a radial one, is
   sent marked conic with its center and starting angle, its stops outside a turn, and a
-  repeating one's stops repeated over it, cut to the turn's ends in the colors there; translucent
-  stops, which WebKit
-  interpolates premultiplied through an option Core Graphics doesn't publish, send none. An
+  repeating one's stops repeated over it, cut to the turn's ends in the colors there, where
+  the cut lies between opaque stops. An
   element whose corners are square or circular and
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
@@ -356,7 +355,11 @@ and script errors private.
   WebKit draws it. The angles Core Graphics gives its pixels depend on where they lie among the
   context's device pixels, counted from its bottom left, so under a translation and scale it is
   drawn in a context whose device pixels are the target's and cut out at its box, as WebKit
-  draws it in its layer. Under other transforms it is drawn at the box's origin.
+  draws it in its layer. Under other transforms it is drawn at the box's origin. WebKit
+  interpolates translucent stops premultiplied, through an option Core Graphics doesn't publish,
+  so under a translation and scale they are drawn as two opaque conic gradients, of the stops'
+  premultiplied colors and of their alpha, whose pixels make the premultiplied ones; they are
+  within a level of WebKit's. Under other transforms translucent stops aren't drawn.
 - Shadow items are drawn from textures that `WebWidgetShadows` fills as WebKit's
   `ShadowBlur` fills them in an unaccelerated context, keeping the 32 drawn most recently. The
   blur runs in CSS pixels at any scale, as three box blurs per axis in 8-bit fixed point. A box

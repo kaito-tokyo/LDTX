@@ -700,10 +700,10 @@ const offset = (v, extent) => {
 
 // A conic gradient's fields over the padding box (px, py, pw, ph) from its arguments, or null
 // (H125): `line` its center, the angle it starts from in radians and 0, with `conic` set, and
-// its stops' locations fractions of a turn. Its center is as a radial gradient's. Only opaque
-// stops are sent: WebKit interpolates translucent ones premultiplied through an option Core
-// Graphics doesn't publish. Stops outside a turn, and a repeating one's stops repeated over it,
-// are cut to its ends as WebKit cuts them (H129).
+// its stops' locations fractions of a turn. Its center is as a radial gradient's. Translucent
+// stops are sent too, which the renderer interpolates premultiplied as WebKit does (H130).
+// Stops outside a turn, and a repeating one's stops repeated over it, are cut to its ends as
+// WebKit cuts them (H129), between opaque stops only.
 const conicGradient = (args, px0, py0, pw, ph, repeating = false) => {
   if (!(pw > 0 && ph > 0)) return null;
   let from = 0, position = ['50%', '50%'];
@@ -727,7 +727,7 @@ const conicGradient = (args, px0, py0, pw, ph, repeating = false) => {
   let stops = gradientStops(args.map(a => a.replace(/(-?[\d.]+)deg$/, (_, d) => `${parseFloat(d) / 3.6}%`)), 1);
   if (stops && repeating) stops = repeatStops(stops);
   if (stops && (stops[0][1] < 0 || stops[stops.length - 1][1] > 1)) stops = cutStops(stops, true);
-  if (!stops || stops.some(([c, at]) => !/^(rgb\(|color\(srgb )/.test(c) || at < 0 || at > 1)) return null;
+  if (!stops || stops.some(([c, at]) => !/^(rgba?\(|color\(srgb )/.test(c) || at < 0 || at > 1)) return null;
   return { x: px0, y: py0, w: pw, h: ph, line: [px0 + cx, py0 + cy, from * Math.PI / 180, 0], conic: true,
     stops: stops.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
 };

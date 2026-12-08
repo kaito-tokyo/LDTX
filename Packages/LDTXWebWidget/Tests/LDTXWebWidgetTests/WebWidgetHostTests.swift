@@ -1016,8 +1016,9 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let gradients = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) }
-    // Translucent stops, which WebKit interpolates through a private option, aren't sent.
-    try #require(gradients.count == 2)
+    // Translucent stops are sent too, for the renderer to interpolate premultiplied (H130).
+    try #require(gradients.count == 3)
+    #expect(list.string(gradients[2].source) == "rgba(255, 0, 0, 0.5) 0;rgb(0, 0, 255) 1")
     #expect(gradients.allSatisfy { $0.conic == 1 && $0.radial == 0 })
     #expect(
       [gradients[0].gradient.0, gradients[0].gradient.1, gradients[0].gradient.2] == [30, 10, 0])

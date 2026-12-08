@@ -74,6 +74,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "gradient-radial-border": (3, 5863),
     // A conic gradient, a pixel of whose seam differs by a level (H125).
     "gradient-conic-from": (1, 1),
+    // A conic gradient of translucent stops on white, much of which is a level lighter than
+    // WebKit's (H130).
+    "gradient-conic-translucent": (1, 5329),
     // A repeating conic gradient, two scattered values of which differ by a level (H129).
     "gradient-repeating-conic": (1, 2),
     // A repeating gradient of translucent stops, a value of which differs by a level (H127).
@@ -1059,6 +1062,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:70px;height:34px;background:conic-gradient("
           + "rgb(255,220,0) -40deg,rgb(0,0,255) 200deg,rgb(220,20,60) 420deg)'></div>"
+      ),
+      // Conic gradients of translucent stops, interpolated premultiplied (H130).
+      (
+        "gradient-conic-translucent",
+        "width:80px;height:40px;margin-top:8px;background:rgb(255,255,255)",
+        "<div style='width:70px;height:34px;background:conic-gradient(from 30deg at 40% 45%,"
+          + "rgba(0,0,255,0.7),rgba(255,0,0,0.1) 40%,rgb(0,160,0) 70%,rgba(0,0,255,0.7))'></div>"
+      ),
+      (
+        "gradient-conic-transparent",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:34px;background:conic-gradient("
+          + "rgba(255,220,0,0),rgb(220,20,60) 50%,rgba(0,0,255,0.4))'></div>"
       ),
       // Rounded overflow clips (H110).
       (
