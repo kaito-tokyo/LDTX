@@ -10060,6 +10060,36 @@ yardstick's survey-font-light row drops its baseline.
 
 **Concern for the next iteration.** H210's shadow under elliptical corners.
 
+### H212: a blurred shadow under elliptical corners
+
+**Hypothesis.** H210's shadow under `border-radius: 30px / 12px` is missing in LDTX: the
+capture sends blurred shadows only for circular corners. With H206's vertical radius carried on
+the shadow item too, the shadow's rounded shape may be drawn as WebKit draws it.
+
+**Measurement.** survey-shadow-elliptical differs by 96 at 4348 pixels before the change, all
+of the shadow missing. A first change carried the vertical radius but left the capture's check
+on the corners, and nothing changed. Once the check also let four alike elliptical corners
+through, the row came to 1 level at 104 pixels, all in the shadow's two bottom rows. Taking the
+template's top and bottom slices from the horizontal radii instead changed nothing, as this
+shadow is drawn through the layer path, not the tiled template. Circular rounded shadows already
+differ by a level in their tails, shadow-round by 1 at 184 pixels, so this is read as the same
+residual.
+
+**Formal check.** A shadow item now carries `radiusY`, the corners' vertical radius, 0 for
+circular ones, which the decoder requires to be finite and not negative. The capture sends it
+only when the four corners share one elliptical radius pair that fits the box and the shadow has
+no spread, as the spread grows radii otherwise. The renderer uses it only when the horizontal
+radii are alike, as the ratio of vertical to horizontal radius. It draws the rounded box with
+both radii, shrunk by one factor where they overlap, in the shadow's shape and its hole, and
+takes the tiled template's top and bottom slices from the vertical radius.
+
+**Change.** The wire format, capture and shadow drawing carry elliptical corners. The yardstick's
+survey-shadow-elliptical row tightens to (1, 104), and wire and capture tests check the field.
+
+**Result.** Confirmed within a level.
+
+**Concern for the next iteration.** A seventh survey of CSS the yardstick doesn't cover.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

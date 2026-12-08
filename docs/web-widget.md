@@ -213,6 +213,8 @@ and script errors private.
   element whose corners are square or circular and
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
+  Four alike elliptical corners that fit the box send their vertical radius too, which a
+  shadow without spread draws its rounded shape with.
   Blurred shadows and those without blur are sent together in their order, the last listed
   first, or none when one of them can't be. A square box of one opaque color, without a border,
   a shadow or content, under a translation and a filter that is a blur alone, is sent as a
