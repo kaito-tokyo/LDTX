@@ -577,6 +577,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   intercepts as vImage multiplies it, each entry truncated toward zero to a 256th and the
   weighted sum floored after dividing by 256, and one with intercepts (invert and contrast) in
   single precision, rounded to the nearest byte, halves to even, and clamped.
+- A filter of one `opacity()` function, a number or a percentage, multiplies the element's
+  opacity, which LDTX composites as it does `opacity`; a box under it matches WebKit exactly.
 - Of `mix-blend-mode`, only `multiply` and `screen` are drawn, and only on a lone box of an opaque
   color without a border, a shadow, opacity, a filter or content, multiplied with the canvas under
   it or screened over it, the two added less their product, in 8-bit steps. Other blend modes and

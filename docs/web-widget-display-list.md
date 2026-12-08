@@ -10259,6 +10259,28 @@ shadow with spread (H216). The others differ:
 
 **Concern for the next iteration.** `filter: opacity()`, then the others.
 
+### H219: an opacity filter, folded into opacity
+
+**Hypothesis.** H218's box under `filter: opacity(0.4)` is sent opaque: the capture ignores the
+filter. WebKit's pixels are the box at 40% over white, as `opacity: 0.4` would paint it. Folding a
+filter of one `opacity()` function into the element's own opacity may match.
+
+**Measurement.** survey-filter-opacity differs by 153 at 7200 pixels before the change and matches
+exactly after it. No other row changes.
+
+**Formal check.** Only a filter that is exactly one `opacity()` function, of a number or a
+percentage, is folded in, clamped to 1, and multiplied with the `opacity` property. The capture
+reads the element's own opacity this way both when it records the element and when it
+updates opacities in a delta, so groups form as they do for the property. Filter lists that
+mix `opacity()` with other functions are left as before.
+
+**Change.** The capture folds the filter into opacity. A capture test checks a filter alone and
+one with the property, and the yardstick's survey-filter-opacity row drops its baseline.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H218's dashed bottom border.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
