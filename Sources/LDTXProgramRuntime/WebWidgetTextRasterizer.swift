@@ -1981,14 +1981,18 @@ final class WebWidgetTextRasterizer {
   private static func genericFont(
     _ name: String, size: CGFloat, weight: UInt16, italic: Bool
   ) -> ResolvedFont? {
-    // `ui-monospace` is the system font in its monospaced design, as WebKit's
-    // `createSystemDesignFont` makes it (H223).
+    // `ui-monospace`, `ui-serif` and `ui-rounded` are the system font in its monospaced, serif
+    // and rounded designs, as WebKit's `createSystemDesignFont` makes them (H223, H224).
     let design: NSFontDescriptor.SystemDesign?
     switch name.lowercased() {
-    case "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded":
+    case "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif":
       design = nil
     case "ui-monospace":
       design = .monospaced
+    case "ui-serif":
+      design = .serif
+    case "ui-rounded":
+      design = .rounded
     default:
       guard let family = defaultFamilies[name.lowercased()] else { return nil }
       return installedFont(family, size: size, weight: weight, italic: italic).map {
@@ -2024,7 +2028,7 @@ final class WebWidgetTextRasterizer {
 
   /// WebKit's default families on macOS for the other generic families.
   private static let defaultFamilies = [
-    "sans-serif": "Helvetica", "serif": "Times", "ui-serif": "Times", "monospace": "Courier",
+    "sans-serif": "Helvetica", "serif": "Times", "monospace": "Courier",
     "cursive": "Apple Chancery", "fantasy": "Papyrus", "emoji": "Apple Color Emoji",
   ]
 

@@ -1673,6 +1673,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:56px;height:26px;background:rgb(255,240,200);border:3px solid rgba(0,0,200,0.5);border-radius:10px'></div>"
       ),
+      // The system font's serif and rounded designs (H224).
+      (
+        "font-ui-serif",
+        "font:400 16px ui-serif;color:rgb(0,0,0)",
+        "Serif design 0123"
+      ),
+      (
+        "font-ui-rounded",
+        "font:600 16px ui-rounded;color:rgb(0,0,0)",
+        "Rounded design 0123"
+      ),
       // An eighth survey of CSS the yardstick didn't cover (H218).
       (
         "survey-dashed-bottom",
