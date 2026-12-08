@@ -2686,6 +2686,16 @@ const extract = () => {
             record.outline.push({ ...base, kind: 0, x: sx, y: sy, w: sw, h: sh, fill: color, radius: 0, borderWidth: 0,
               border: color });
           }
+        } else if ((style === 'dashed' || style === 'dotted') && outer > width && /^rgb\(/.test(color)
+          && m.every((v, i) => v === identity[i])
+          && ['TopRight', 'BottomRight', 'BottomLeft'].every(c => cs[`border${c}Radius`] === cs.borderTopLeftRadius)
+          && /^[\d.]+px$/.test(cs.borderTopLeftRadius) && Math.min(...snapBox(ox, oy, ow, oh).slice(2)) > 2 * outer) {
+          // A rounded one, its corners alike, as a dashed border item around the outline box,
+          // its radius grown by the offset and the width, as WebKit strokes it with the border's
+          // procedure (H221).
+          const [sx, sy, sw, sh] = snapBox(ox, oy, ow, oh);
+          record.outline.push({ ...base, kind: 9, x: sx, y: sy, w: sw, h: sh, fill: color, radius: outer,
+            borderWidth: width, dotted: style === 'dotted', background: null });
         }
       }
       if (el.localName === 'img' && el.complete) {

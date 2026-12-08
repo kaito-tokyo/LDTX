@@ -145,8 +145,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-border-left-round": (35, 68),
     // An eighth survey's features the capture doesn't send yet, or sends apart from WebKit (H218).
 
-    "survey-font-monospace": (255, 2383), "survey-outline-dashed-round": (255, 680),
+    "survey-font-monospace": (255, 2383),
     "survey-ring-two-sides": (58, 121),
+    // A rounded dashed outline, within a level of WebKit at edge pixels as a dashed border is
+    // (H208, H221).
+    "survey-outline-dashed-round": (1, 6),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).

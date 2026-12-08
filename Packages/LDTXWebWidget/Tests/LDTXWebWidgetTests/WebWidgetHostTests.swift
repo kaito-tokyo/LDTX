@@ -1630,6 +1630,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(shadows.first.map { [$0.radii.0, $0.radii.2, $0.radiusY] } == [30, 30, 12])
   }
 
+  @Test func roundedDashedOutlinesAreSentAsDashedBorderItems() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;padding:10px">
+      <div style="width:50px;height:20px;outline:2px dashed rgb(0,0,160);outline-offset:2px;\
+      border-radius:6px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // Around the outline box, the radius grown by the offset and the width (H221).
+    let borders = list.items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindDashedBorder.rawValue)
+    }
+    #expect(
+      borders.map { [$0.x, $0.y, $0.w, $0.h, $0.radius, $0.borderWidth] } == [
+        [6, 6, 58, 28, 10, 2]
+      ])
+    #expect(borders.map { list.string($0.border) } == [nil])
+  }
+
   @Test func oneSidedDashedBordersSendOnlyThatSide() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
