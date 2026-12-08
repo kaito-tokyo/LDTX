@@ -7586,6 +7586,62 @@ the others are within 3 levels.
 **Concern for the next iteration.** Of H146's rows, side colors on rounded borders, text strokes
 and wavy underlines remain, with the scaled template's rounding.
 
+### H153: stroked text
+
+**Hypothesis.** H146 found `-webkit-text-stroke` not drawn (survey-text-stroke, 255, 2538).
+WebKit draws stroked text in Core Graphics' fill and stroke mode: the glyphs filled in the text
+color, then stroked with the stroke's width in its color. So the line can be sent twice, filled
+and then stroked, and the rasterizer can stroke glyphs as Core Graphics does.
+
+**Measurement.** Two rows were added: white Times at 32 pixels with a red stroke of 2, and blue
+Helvetica at 18 with a black stroke of a half pixel. As largest difference and pixels that
+differ:
+
+| step | survey-text-stroke | text-stroke-wide | text-stroke-thin |
+|---|---|---|---|
+| before | 255, 2538 | not measured | not measured |
+| the line, then a stroked copy | 137, 461 | 2, 54 | 193, 1109 |
+| the line filled without font smoothing | 64, 324 | 2, 54 | 150, 720 |
+| both at their exact subpixel positions | 2, 38 | 2, 54 | 18, 444 |
+
+Every other row was unchanged. Where a stroke's edge crossed a stem, WebKit's pixels showed the
+stroke alone over the page, without the fill's color: its fill was thinner, and half a device
+pixel off ours. Without font smoothing, which smoothing thickens by the color, and without
+subpixel quantization, the fill lands where WebKit's does. Core Graphics' fill and stroke mode
+seems to draw the glyphs' outlines as paths. In the thin row, a few levels remain where the
+stroke's sides meet inside narrow stems.
+
+**Formal check.**
+
+- **Capture.** A text line whose element has a stroke width above 0 and up to 1000 pixels and an
+  `rgb()` or `rgba()` stroke color is sent marked unsmoothed, then copied over it marked stroked,
+  in the stroke's color, with the stroke's width. Inline `::after` text isn't sent after a
+  stroked copy.
+- **Wire.** Version 15 keeps its number. A text item's style gains bit 4, stroked, whose width
+  follows the blur and is decoded into `shadow[1]` in (0, 1000], and bit 5, unsmoothed, decoded
+  into the item's new `unsmoothed` field; a style above 63 is malformed.
+- **Renderer.** A stroked or unsmoothed line is keyed by its stroke width and smoothing, kept off
+  the atlas, and rasterized glyph by glyph without the raster cache and without subpixel
+  quantization: a stroked one in Core Graphics' stroke mode with the width in CSS pixels, an
+  unsmoothed one without font smoothing.
+- **Not covered.** Stroke colors other than `rgb()` and `rgba()`, `-webkit-text-fill-color`,
+  strokes on text shadows, decorations and generated text, and the stems of thin strokes.
+
+**Change.**
+
+- The capture sends stroked text as two lines, the wire carries both bits, and the text
+  rasterizer strokes and unsmooths lines.
+- A wire test decodes the bits and rejects bad widths and the next bit, a capture test checks
+  the two lines, and a renderer test checks that a stroke reaches past the fill and that an
+  unsmoothed line draws. Two comparison rows are added at baselines, and survey-text-stroke's baseline
+  drops.
+
+**Result.** Confirmed within a few levels: wide strokes and the system font's are within 2, and
+a half-pixel stroke within 18 where its sides meet.
+
+**Concern for the next iteration.** Of H146's rows, side colors on rounded borders and wavy
+underlines remain, with the scaled inset shadow template's rounding.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
