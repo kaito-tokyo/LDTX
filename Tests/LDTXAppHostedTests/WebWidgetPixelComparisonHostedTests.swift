@@ -1388,6 +1388,37 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;filter:grayscale(0.5);background:rgb(255,140,0)'></div>"
       ),
+      // Boxes under other color filters, colored through the same matrix rule (H179).
+      (
+        "filter-sepia",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:sepia(1);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-saturate",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:saturate(0.3);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-hue-rotate",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:hue-rotate(90deg);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-invert",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:invert(1);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-brightness",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:brightness(0.5);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-contrast",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:contrast(0.5);background:rgb(255,140,0)'></div>"
+      ),
       // Ridge borders, the full border and its inner half shaded apart (H175).
       (
         "border-ridge",

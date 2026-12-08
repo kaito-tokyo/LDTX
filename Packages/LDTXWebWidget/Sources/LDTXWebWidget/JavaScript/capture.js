@@ -979,27 +979,78 @@ const boxBlend = (el, cs) => {
   return ['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none') ? mode : 0;
 };
 
-// A lone opaque box's color under a `grayscale()` filter, as WebKit draws it (H178): the filter's
-// matrix with each entry floored to a 256th, applied to the 8-bit color and the sum floored
-// after dividing by 256; null for other elements and filters. The box may have no border, shadow,
-// opacity, blending or content.
-const grayscaleFill = (el, cs) => {
-  const match = /^grayscale\(([\d.]+)\)$/.exec(cs.filter);
-  if (!match || !/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none'
+// The single-precision matrix (3 × 3) and intercepts of a CSS color filter function as WebKit
+// builds it, or null for other functions (H178, H179).
+const colorFilterMatrix = (name, value) => {
+  const f = Math.fround, v = f(value);
+  const clamp01 = x => f(Math.min(1, Math.max(0, x)));
+  const k = clamp01(f(1 - v));
+  // The matrices with a weight and its complement on the diagonal, from `amount`'s complement.
+  const toward = (w, rest, m) => [0, 1, 2].map(i => [0, 1, 2].map(j => i === j
+    ? f(f(w[i][j]) + f(f(rest[i]) * m)) : f(f(w[i][j]) - f(f(w[i][j]) * m))));
+  const zero = [0, 0, 0];
+  switch (name) {
+    case 'grayscale': {
+      const row = [0.2126, 0.7152, 0.0722];
+      return { m: toward([row, row, row], [0.7874, 0.2848, 0.9278], k), b: zero };
+    }
+    case 'sepia':
+      return { m: toward([[0.393, 0.769, 0.189], [0.349, 0.686, 0.168], [0.272, 0.534, 0.131]],
+        [0.607, 0.314, 0.869], k), b: zero };
+    case 'saturate': {
+      const row = [0.213, 0.715, 0.072];
+      return { m: [0, 1, 2].map(i => [0, 1, 2].map(j => i === j
+        ? f(f(row[j]) + f(f([0.787, 0.285, 0.928][j]) * v)) : f(f(row[j]) - f(f(row[j]) * v)))), b: zero };
+    }
+    case 'hue-rotate': {
+      const a = f(v * Math.PI / 180), c = f(Math.cos(a)), s = f(Math.sin(a));
+      const t = (p, q, r) => f(f(f(p) + f(c * f(q))) + f(s * f(r)));
+      return { m: [
+        [t(0.213, 0.787, -0.213), t(0.715, -0.715, -0.715), t(0.072, -0.072, 0.928)],
+        [t(0.213, -0.213, 0.143), t(0.715, 0.285, 0.140), t(0.072, -0.072, -0.283)],
+        [t(0.213, -0.213, -0.787), t(0.715, -0.715, 0.715), t(0.072, 0.928, 0.072)],
+      ], b: zero };
+    }
+    case 'invert': {
+      const amount = clamp01(v), d = f(1 - f(amount * 2));
+      return { m: [[d, 0, 0], [0, d, 0], [0, 0, d]], b: [amount, amount, amount] };
+    }
+    case 'brightness': {
+      const amount = f(Math.max(v, 0));
+      return { m: [[amount, 0, 0], [0, amount, 0], [0, 0, amount]], b: zero };
+    }
+    case 'contrast': {
+      const amount = f(Math.max(v, 0)), b = f(f(-0.5 * amount) + 0.5);
+      return { m: [[amount, 0, 0], [0, amount, 0], [0, 0, amount]], b: [b, b, b] };
+    }
+    default: return null;
+  }
+};
+
+// A lone opaque box's color under a single color filter function (grayscale, sepia, saturate,
+// hue-rotate, invert, brightness or contrast), as WebKit draws it (H178, H179): each matrix
+// entry truncated toward zero to a 256th, applied to the 8-bit color, the sum floored after
+// dividing by 256, then the intercept in 8-bit steps, rounded, added and the result clamped;
+// null for other elements and filters. The box may have no border, shadow, opacity, blending or
+// content.
+const colorFilterFill = (el, cs) => {
+  const match = /^(grayscale|sepia|saturate|hue-rotate|invert|brightness|contrast)\((-?[\d.]+)(deg)?\)$/
+    .exec(cs.filter);
+  if (!match || (match[1] === 'hue-rotate') !== (match[3] === 'deg')) return null;
+  if (!/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none'
     || cs.opacity !== '1' || cs.mixBlendMode !== 'normal') return null;
   for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
     if (cs[`border${side}Style`] !== 'none' && px(cs[`border${side}Width`]) > 0) return null;
   }
   if (el.firstElementChild || el.textContent.trim()) return null;
   if (!['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none')) return null;
-  const f = Math.fround, k = f(Math.min(1, Math.max(0, f(1 - parseFloat(match[1])))));
-  // WebKit's single-precision matrix, with its constants for the diagonal's complements.
-  const w = [f(0.2126), f(0.7152), f(0.0722)], rest = [f(0.7874), f(0.2848), f(0.9278)];
+  const { m, b } = colorFilterMatrix(match[1], parseFloat(match[2]));
   const c = cs.backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
-  const rows = [0, 1, 2].map(i => w.map((v, j) =>
-    Math.floor(f(f(i === j ? f(v + f(rest[j] * k)) : f(v - f(v * k))) * 256))));
-  const [r, g, b] = rows.map(row => Math.min(255, Math.floor((row[0] * c[0] + row[1] * c[1] + row[2] * c[2]) / 256)));
-  return `rgb(${r}, ${g}, ${b})`;
+  const [r, g, bl] = m.map((row, i) => {
+    const sum = row.reduce((acc, w, j) => acc + Math.trunc(Math.fround(w * 256)) * c[j], 0);
+    return Math.min(255, Math.max(0, Math.floor(sum / 256) + Math.round(b[i] * 255)));
+  });
+  return `rgb(${r}, ${g}, ${bl})`;
 };
 
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.
@@ -2008,8 +2059,8 @@ const extract = () => {
           const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
           const borderless = cs.borderTopStyle === 'none' || !(px(cs.borderTopWidth) > 0);
           const differ = borderless && corners.some(v => v !== corners[0]);
-          // A lone box under a grayscale filter takes the filtered color (H178).
-          record.background.push({ ...base, kind: 0, fill: grayscaleFill(el, cs) ?? cs.backgroundColor,
+          // A lone box under a color filter takes the filtered color (H178, H179).
+          record.background.push({ ...base, kind: 0, fill: colorFilterFill(el, cs) ?? cs.backgroundColor,
             ...(boxBlend(el, cs) ? { blend: boxBlend(el, cs) } : {}),
             radius: differ ? Math.max(...corners) : corners[0], ...(differ ? { radii: corners } : {}),
             borderWidth: cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth), border: cs.borderTopColor });

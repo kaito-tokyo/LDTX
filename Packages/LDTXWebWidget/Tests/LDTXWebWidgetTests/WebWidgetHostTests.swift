@@ -889,7 +889,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(blends == [1, 2, 0])
   }
 
-  @Test func boxesUnderAGrayscaleFilterAreSentFiltered() async throws {
+  @Test func boxesUnderAColorFilterAreSentFiltered() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(
       """
@@ -897,17 +897,21 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       <div style="width:40px;height:20px;filter:grayscale(1);background:rgb(255,140,0)"></div>
       <div style="width:40px;height:20px;filter:grayscale(0.5);background:rgb(255,140,0)"></div>
       <div style="width:40px;height:20px;filter:grayscale(1);background:rgb(255,0,1)">Text</div>
+      <div style="width:40px;height:20px;filter:hue-rotate(90deg);background:rgb(255,140,0)"></div>
+      <div style="width:40px;height:20px;filter:contrast(0.5);background:rgb(255,140,0)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let fills = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
       .map { list.string($0.fill) }
-    // A lone box takes its color through WebKit's matrix in 256ths, floored (H178); a box with
-    // content is sent unfiltered.
+    // A lone box takes its color through WebKit's matrix in 256ths, truncated, its sum floored
+    // and its intercept rounded (H178, H179); a box with content is sent unfiltered.
     #expect(fills.contains("rgb(153, 153, 153)"))
     #expect(fills.contains("rgb(204, 146, 76)"))
     #expect(fills.contains("rgb(255, 0, 1)"))
+    #expect(fills.contains("rgb(0, 209, 54)"))
+    #expect(fills.contains("rgb(191, 134, 64)"))
   }
 
   @Test func underlinesOverDescendersSkipInk() async throws {
