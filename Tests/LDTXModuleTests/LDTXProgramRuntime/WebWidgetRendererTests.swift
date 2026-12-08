@@ -225,6 +225,52 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(outside == 0)
   }
 
+  @Test("LUB-1072: Web Widget blurs a text shadow's glyphs and draws them only under a translation")
+  func textShadowsAreBlurred() throws {
+    func line(blur: Float, rotated: Bool = false) -> LDTXWebWidgetItem {
+      var text = LDTXWebWidgetItem()
+      text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+      text.m = rotated ? (0.8, 0.6, -0.6, 0.8, 0, 0) : Self.identity
+      (text.x, text.y, text.w, text.h) = (8, 16, 56, 32)
+      text.opacity = 1
+      text.fontSize = 24
+      text.fontWeight = 700
+      text.fill = Self.white
+      text.source = 4
+      text.fontFamily = 5
+      text.border = LDTX_WEB_WIDGET_NO_STRING
+      text.glyphStart = 0
+      text.glyphCount = 5
+      text.shadow.0 = blur
+      return text
+    }
+    let glyphs = (0..<5).map { index -> LDTXWebWidgetGlyph in
+      var glyph = LDTXWebWidgetGlyph()
+      glyph.x = 8 + Float(index) * 11
+      glyph.length = 1
+      return glyph
+    }
+    func measure(_ item: LDTXWebWidgetItem) throws -> (soft: Int, drawn: Int) {
+      let image = try render([item], glyphs: glyphs, width: 80, height: 64)
+      var soft = 0
+      var drawn = 0
+      for y in 0..<image.height {
+        for x in 0..<image.width {
+          let alpha = image.pixel(x, y).alpha
+          if alpha > 0.01 { drawn += 1 }
+          if alpha > 0.05, alpha < 0.95 { soft += 1 }
+        }
+      }
+      return (soft, drawn)
+    }
+    let sharp = try measure(line(blur: 0))
+    let blurred = try measure(line(blur: 3))
+    // Blurred, the glyphs spread past their ink and are soft nearly everywhere.
+    #expect(blurred.drawn > sharp.drawn * 3 / 2)
+    #expect(blurred.soft > sharp.soft * 2)
+    #expect(try measure(line(blur: 3, rotated: true)).drawn == 0)
+  }
+
   @Test("LUB-1072: Web Widget draws one cached line at each of its positions")
   func cachedLineDrawsAtEachPosition() throws {
     var line = LDTXWebWidgetItem()

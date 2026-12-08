@@ -91,6 +91,8 @@ final class WebWidgetTextRasterizer {
     /// linear part and the target scale; the phases are then those of the item's origin in
     /// target pixels (H71).
     var device: [UInt32]? = nil
+    /// For a text shadow, the bit pattern of its blur in CSS pixels; zero for text (H139).
+    var blurBits: UInt32 = 0
   }
 
   private struct FontKey: Hashable {
@@ -244,6 +246,11 @@ final class WebWidgetTextRasterizer {
       let colorString = list.string(item.fill),
       let color = color(colorString), color.alpha > 0
     else { return nil }
+    // A blurred text shadow is sent only under a translation (H139).
+    let blur = item.shadow.0
+    guard
+      blur == 0 || (blur > 0 && item.m.0 == 1 && item.m.1 == 0 && item.m.2 == 0 && item.m.3 == 1)
+    else { return nil }
     let glyphs = list.glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)]
     let exponent = Self.scaleExponent(
       m: (item.m.0, item.m.1, item.m.2, item.m.3), targetScale: targetScale)
@@ -268,10 +275,11 @@ final class WebWidgetTextRasterizer {
       heightBits: item.h.bitPattern, phaseX: phase.x, phaseY: phase.y,
       // A line under opacity is composited whole, as WebKit composites its layer, so it is
       // drawn from a texture rather than glyph by glyph from the atlas (H54).
-      aligned: item.opacity >= 1
+      aligned: blur == 0 && item.opacity >= 1
         && Self.isPixelAligned(
           item: item, scale: pow(2, Float(exponent)), targetScale: targetScale),
-      device: device
+      device: device,
+      blurBits: blur.bitPattern
     )
     // A line too wide for a texture at its raster scale is drawn at the scale it fits (H44).
     var key = lowered[requested] ?? requested
@@ -796,9 +804,12 @@ final class WebWidgetTextRasterizer {
         color: color, tooWide: &tooWide)
     }
     let scale = Float(pow(2.0, Double(key.scaleExponent)))
+    // A text shadow's blur in raster pixels, and how far beyond the glyphs it reaches.
+    let blur = Float(bitPattern: key.blurBits) * scale
+    let reach = (blur * Self.shadowReach).rounded(.up)
     // Room for overhangs: italics, descenders and glyphs taller than the line box, in whole
     // raster pixels. The item's origin sits `phase` into the first pixel after the padding.
-    let padding = (item.fontSize * 0.5 * scale).rounded(.up)
+    let padding = (item.fontSize * 0.5 * scale).rounded(.up) + reach
     let phaseX = Float(key.phaseX) / Self.phaseSteps
     let phaseY = Float(key.phaseY) / Self.phaseSteps
     var width = Int((item.w * scale + 2 * padding).rounded(.up)) + 1
@@ -856,9 +867,11 @@ final class WebWidgetTextRasterizer {
     // short text, or one wider than a texture can be, is drawn (H43). The columns move by whole
     // pixels, which moves every glyph by whole pixels and draws it the same.
     guard let ink = Self.inkExtent(of: layout.clusters) else { return nil }
-    let left = max(Int(((ink.lowerBound + CGFloat(shift)) * CGFloat(scale)).rounded(.down)) - 4, 0)
+    let left = max(
+      Int(((ink.lowerBound + CGFloat(shift)) * CGFloat(scale)).rounded(.down)) - 4 - Int(reach), 0)
     let right = min(
-      Int(((ink.upperBound + CGFloat(shift)) * CGFloat(scale)).rounded(.up)) + 4, width - 1)
+      Int(((ink.upperBound + CGFloat(shift)) * CGFloat(scale)).rounded(.up)) + 4 + Int(reach),
+      width - 1)
     guard left <= right else { return nil }
     width = right - left + 1
     shift -= Float(left) / scale
@@ -870,6 +883,11 @@ final class WebWidgetTextRasterizer {
       tooWide = true
       return nil
     }
+    if blur > 0 {
+      return shadowLine(
+        layout: layout, blur: blur, shift: shift, baseline: baseline, width: width, height: height,
+        rect: rect, scale: scale)
+    }
     let layers = Layers(
       width: width, height: height, transform: transform, fill: opaque, rasters: glyphRasters)
     for cluster in layout.clusters {
@@ -879,12 +897,76 @@ final class WebWidgetTextRasterizer {
     return texturedLine(layers: layers, width: width, height: height, rect: rect, scale: scale)
   }
 
+  /// How far a Core Graphics shadow reaches beyond its shape, in multiples of its blur.
+  static let shadowReach: Float = 2
+
+  /// A text shadow blurred by `blur` raster pixels, drawn as WebKit draws one: Core Graphics'
+  /// shadow of the line's glyphs in the opaque shadow color, without the glyphs themselves,
+  /// which are drawn out of the texture with the shadow moved back onto it (H139).
+  private func shadowLine(
+    layout: Layout, blur: Float, shift: Float, baseline: CGFloat, width: Int, height: Int,
+    rect: SIMD4<Float>, scale: Float
+  ) -> Line? {
+    guard
+      let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
+    else { return nil }
+    context.setShouldAntialias(true)
+    context.setShouldSubpixelPositionFonts(true)
+    context.setAllowsFontSubpixelPositioning(true)
+    let away = CGFloat(width + height) + 4 * CGFloat(blur)
+    context.setShadow(
+      offset: CGSize(width: -away, height: 0), blur: CGFloat(blur * Self.shadowBlurScale),
+      color: layout.fill)
+    context.setFillColor(layout.fill)
+    context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+    // WebKit draws a run of glyphs in one font with one call, and Core Graphics blurs the
+    // shadow of each call's glyphs together, so the clusters' glyphs are drawn in such runs.
+    let moved = away / CGFloat(scale)
+    var runs: [Run] = []
+    for cluster in layout.clusters {
+      let x = CGFloat(cluster.offset + shift) + moved
+      for run in cluster.runs {
+        var run = run
+        run.positions = run.positions.map { CGPoint(x: $0.x + x, y: $0.y) }
+        if let last = runs.last, CFEqual(last.font, run.font), last.skew == run.skew,
+          last.impressions == run.impressions
+        {
+          runs[runs.count - 1].glyphs += run.glyphs
+          runs[runs.count - 1].positions += run.positions
+        } else {
+          runs.append(run)
+        }
+      }
+    }
+    Self.draw(runs, in: context, at: CGPoint(x: 0, y: baseline))
+    guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+    let slice = Array(UnsafeBufferPointer(start: data, count: width * height))
+    return texturedLine(
+      slices: [slice], colorLayer: nil, width: width, height: height, rect: rect, scale: scale)
+  }
+
+  /// The factor from a CSS blur to Core Graphics' shadow blur.
+  static let shadowBlurScale: Float = 1
+
   /// The line drawn in `layers`, `width` × `height` raster pixels covering `rect` at `scale`
   /// raster pixels per unit of `rect`, as textures cropped to its ink.
   private func texturedLine(
     layers: Layers, width: Int, height: Int, rect: SIMD4<Float>, scale: Float
   ) -> Line? {
-    let slices = layers.coverage()
+    texturedLine(
+      slices: layers.coverage(), colorLayer: layers.color, width: width, height: height,
+      rect: rect, scale: scale)
+  }
+
+  /// The line of coverage `slices` and color glyphs in `colorLayer`, `width` × `height` raster
+  /// pixels covering `rect` at `scale` raster pixels per unit of `rect`, as textures cropped to
+  /// its ink.
+  private func texturedLine(
+    slices: [[UInt8]], colorLayer: CGContext?, width: Int, height: Int, rect: SIMD4<Float>,
+    scale: Float
+  ) -> Line? {
 
     var line = Line(rect: rect, byteCount: 0)
     // Each layer is cropped to its nonzero pixels and a zero pixel around them, which the
@@ -937,7 +1019,7 @@ final class WebWidgetTextRasterizer {
       line.coverageRect = area.rect
       line.byteCount += area.width * area.height * slices.count
     }
-    if let data = layers.color?.data?.assumingMemoryBound(to: UInt8.self),
+    if let data = colorLayer?.data?.assumingMemoryBound(to: UInt8.self),
       let bounds = Self.nonzeroBounds(of: data + 3, width: width, height: height, stride: 4)
     {
       let area = crop(bounds)
@@ -1180,6 +1262,12 @@ final class WebWidgetTextRasterizer {
   /// colors into the color layer, other glyphs into the coverage.
   static func draw(_ line: CTLine, in layers: Layers, at origin: CGPoint, synthesis: Synthesis) {
     draw(runs(of: line, synthesis: synthesis), in: layers, at: origin)
+  }
+
+  /// Draws laid out `runs` with their baseline origin at `origin` into `context`, color glyphs
+  /// and others alike, in the context's fill color.
+  static func draw(_ runs: [Run], in context: CGContext, at origin: CGPoint) {
+    draw(runs, at: origin) { _, _, offsets in offsets.map { ($0, .context(context)) } }
   }
 
   /// Draws laid out `runs` with their baseline origin at `origin` into `layers`.

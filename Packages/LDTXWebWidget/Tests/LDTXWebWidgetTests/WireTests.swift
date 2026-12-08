@@ -84,7 +84,7 @@ private struct WireWriter {
 
   mutating func text(
     family: UInt32, fill: UInt32, line: UInt32, glyphs: [(Float, UInt8)], style: UInt8 = 0,
-    letterSpacing: Float = 0, wordSpacing: Float = 0
+    letterSpacing: Float = 0, wordSpacing: Float = 0, blur: Float? = nil
   ) {
     u8(UInt8(LDTXWebWidgetItemKindText.rawValue))
     itemGeometry(x: 1, y: 2, w: 30, h: 16)
@@ -94,6 +94,7 @@ private struct WireWriter {
     u8(style)
     f32(letterSpacing)
     f32(wordSpacing)
+    if let blur { f32(blur) }
     u32(fill)
     u32(line)
     u32(UInt32(glyphs.count))
@@ -467,8 +468,26 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
 
     var unknown = WireWriter()
     unknown.header(items: 1, glyphs: 0, frames: 0)
-    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 4)
+    unknown.text(family: 0, fill: 0, line: 0, glyphs: [], style: 8)
     #expect(throws: WebWidgetWireError.malformedPayload) { try decode(unknown, ["x"]) }
+  }
+
+  @Test func decodesTextShadowBlur() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 0, frames: 0)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 4, wordSpacing: 2, blur: 3.5)
+    w.text(family: 0, fill: 0, line: 0, glyphs: [], style: 0)
+    let items = try decode(w, ["x"]).list.items
+    #expect(items.map(\.shadow.0) == [3.5, 0])
+    #expect(items.map(\.wordSpacing) == [2, 0])
+    #expect(items[0].fill == 0 && items[0].source == 0)
+
+    for blur: Float in [0, -1, .nan, 1001] {
+      var bad = WireWriter()
+      bad.header(items: 1, glyphs: 0, frames: 0)
+      bad.text(family: 0, fill: 0, line: 0, glyphs: [], style: 4, blur: blur)
+      #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["x"]) }
+    }
   }
 
   @Test func defaultLimits() {

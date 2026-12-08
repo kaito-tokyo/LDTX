@@ -27,9 +27,11 @@
 //     box    u32 fill, f32 radius, f32 borderWidth, u32 border
 //     image  u32 source, f32 radius
 //     text   u32 fontFamily, f32 fontSize, u16 fontWeight, u8 style, f32 letterSpacing,
-//            f32 wordSpacing, u32 fill, u32 source, u32 glyphCount, glyphCount × { f32 x, u8 length }
+//            f32 wordSpacing, [f32 blur], u32 fill, u32 source, u32 glyphCount,
+//            glyphCount × { f32 x, u8 length }
 //            style: bit 0 italic, bit 1 typeset (glyph x are not WebKit's positions; LDTX lays
-//            the line out itself), other bits zero
+//            the line out itself), bit 2 blurred (the line is a text shadow blurred by `blur`
+//            CSS pixels, which follows, drawn without its glyphs), other bits zero
 //     gradient u32 stops, f32 line x0, y0, x1, y1: a linear gradient over the item's box, along
 //            the line from (x0, y0) to (x1, y1) in the frame's untransformed CSS pixels; stops is
 //            "color location" pairs joined by ";", locations from 0 to 1 along the line; with
@@ -106,6 +108,7 @@ typedef struct {
   /// radial one's center and horizontal and vertical radii.
   float gradient[4];
   /// Shadow: its blur, x and y offsets and spread in the frame's untransformed CSS pixels.
+  /// Text: a text shadow's blur in `shadow[0]`, zero for the text itself.
   float shadow[4];
   /// Box: background color. Text: text color. Shadow: its color.
   uint32_t fill;

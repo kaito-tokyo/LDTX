@@ -378,14 +378,17 @@ const rectMinus = ([ax, ay, aw, ah], [bx, by, bw, bh]) => {
   return parts;
 };
 
-// An element's text shadows as [color, x, y] when none is blurred; empty otherwise (H86).
-const hardTextShadows = cs => {
+// An element's text shadows as [color, x, y, blur] (H86). Blurred ones are sent only under a
+// translation, where the renderer blurs them as WebKit does (H139); otherwise none are.
+const textShadows = (cs, m) => {
   if (cs.textShadow === 'none') return [];
   const shadows = [];
+  const translated = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
   const pattern = /(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+(-?[\d.]+)px/g;
   for (const match of cs.textShadow.matchAll(pattern)) {
-    if (parseFloat(match[4]) !== 0) return [];
-    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3])]);
+    const blur = parseFloat(match[4]);
+    if (blur !== 0 && (!translated || !(blur > 0 && blur <= 1000))) return [];
+    shadows.push([match[1], parseFloat(match[2]), parseFloat(match[3]), blur]);
   }
   return shadows.length === cs.textShadow.split(/,(?![^(]*\))/).length ? shadows : [];
 };
@@ -1655,7 +1658,7 @@ const extract = () => {
           typesettable = typesetStyle(cs);
           mapping = caseMapping(cs, el);
           style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
-          shadows = hardTextShadows(cs).reverse();
+          shadows = textShadows(cs, m).reverse();
           decorations = cs.textDecorationLine === 'none' && cs.display !== 'inline' ? [] : null;
           if (decorations === null) {
             ascentContext ??= new OffscreenCanvas(1, 1).getContext('2d');
@@ -1749,10 +1752,12 @@ const extract = () => {
           return parts;
         };
         for (const line of lines) {
-          // Each line's shadows without blur, the last listed first, as copies under it (H86).
+          // Each line's shadows, the last listed first, as copies under it (H86), blurred ones
+          // with their blur (H139).
           const start = list.length;
-          for (const [color, dx, dy] of shadows) {
-            list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset });
+          for (const [color, dx, dy, blur] of shadows) {
+            list.push({ ...base, kind: 2, ...shiftLines([line], dx, dy)[0], font, fill: color, typeset,
+              ...(blur > 0 ? { blur } : {}) });
           }
           // Underlines and overlines under the text and line-throughs over it, from the box top
           // with the thickness rounded up to a device pixel, as WebKit paints them (H98, H100).
@@ -1977,7 +1982,9 @@ const encode = list => {
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
-      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0)); f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
+      u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0));
+      f32(it.font.letterSpacing || 0); f32(it.font.wordSpacing || 0);
+      if (it.blur) f32(it.blur);
       u32(string(it.fill));
       let text = '';
       for (const g of it.glyphs) text += g.c;

@@ -470,23 +470,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(order == ["a", "rgb(1, 0, 0)", "b", "c", "d", "rgb(2, 0, 0)", "e", "f"])
   }
 
-  @Test func hardTextShadowsAreSentAsText() async throws {
+  @Test func textShadowsAreSentAsText() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(
       """
       <body style="margin:0;font:16px Helvetica">
       <div style="color:rgb(0,0,0);text-shadow:2px 1px 0 rgb(1,0,0),-1px -2px 0 rgb(2,0,0)">ab</div>
       <div style="color:rgb(0,0,0);text-shadow:2px 1px 3px rgb(3,0,0)">cd</div>
+      <div style="color:rgb(0,0,0);text-shadow:2px 1px 3px rgb(4,0,0);transform:rotate(5deg)">ef</div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
     let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
-    // The last shadow first, each a copy of the line moved by its offset, then the line.
+    // The last shadow first, each a copy of the line moved by its offset, then the line. A
+    // blurred shadow carries its blur, and is sent only under a translation (H139).
     #expect(
       text.map { list.string($0.fill) } == [
-        "rgb(2, 0, 0)", "rgb(1, 0, 0)", "rgb(0, 0, 0)", "rgb(0, 0, 0)",
+        "rgb(2, 0, 0)", "rgb(1, 0, 0)", "rgb(0, 0, 0)", "rgb(3, 0, 0)", "rgb(0, 0, 0)",
+        "rgb(0, 0, 0)",
       ])
+    #expect(text.map(\.shadow.0) == [0, 0, 0, 3, 0, 0])
+    #expect(text[3].x == text[4].x + 2 && text[3].y == text[4].y + 1)
     #expect(text[0].x == text[2].x - 1 && text[0].y == text[2].y - 2)
     #expect(text[1].x == text[2].x + 2 && text[1].y == text[2].y + 1)
     let glyphs = { (item: LDTXWebWidgetItem) -> [Float] in

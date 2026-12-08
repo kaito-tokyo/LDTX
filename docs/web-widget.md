@@ -194,8 +194,10 @@ and script errors private.
   fit its box sends each blurred outer shadow as a shadow item of its border box, with the
   shadow's color, blur, offset and spread, the box's background color and its corner radii.
   Blurred shadows and those without blur are sent together in their order, the last listed
-  first, or none when one of them can't be. Each text shadow without blur is sent as a copy of the
-  line in the shadow's color, moved by its offset, under the line. A double border or outline is
+  first, or none when one of them can't be. Each text shadow is sent as a copy of the line in the
+  shadow's color, moved by its offset, under the line; a blurred one carries its blur, and is
+  sent only under a translation, where the renderer draws Core Graphics' shadow of the glyphs,
+  a run at a time, without the glyphs, as WebKit draws it. A double border or outline is
   sent as two borders a third of its width each, the inner one inset by two thirds. A square,
   opaque one is marked mitered: WebKit paints it as four sides, each antialiased along its
   corners' diagonals, so the renderer covers the pixels those diagonals bisect with the border
@@ -435,7 +437,7 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
 - List markers, a border's per-side colors (drawn in the top side's color), blurred text
-  shadows, filters and clip paths are not drawn.
+  shadows under a scale, rotation or skew, filters and clip paths are not drawn.
 
 ## Verification
 
