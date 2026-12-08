@@ -6983,6 +6983,49 @@ exactly.
 **Concern for the next iteration.** Of H138's rows, generated content (`::before` text and
 boxes, list markers) and filters and clip paths remain.
 
+### H141: clip paths as rounded clips
+
+**Hypothesis.** H138 found `clip-path: circle(14px)` not applied at all (survey-clip-path, 255,
+2452). WebKit clips to a basic shape's path as it clips to a rounded overflow box, through Core
+Graphics' clip, and a circle or an inset rectangle with one corner radius is such a box. Sent as
+a rounded clip in the element's coordinates, which the renderer already draws (H108, H110), it
+would match, for the element's own items and its descendants alike.
+
+**Measurement.** Two rows were added: an inset with a radius over a child that overflows it, and
+an off-center circle given in percentages over white text. As largest difference and pixels that
+differ:
+
+| row | before | after |
+|---|---|---|
+| survey-clip-path | 255, 2452 | 0, 0 |
+| clip-path-inset | | 0, 0 |
+| clip-path-circle-at | | 0, 0 |
+
+Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture.** A computed `circle(r px at x y)`, its center in pixels or percentages of the
+  border box and its center by default, or `inset(...)` of one to four pixel lengths with an
+  optional single `round` radius, shrunk to fit, becomes a clip entry in the element's
+  coordinates. It joins both the clips of the element's own items and those of its
+  descendants, so the existing clip code cuts or carries them. Other shapes are ignored.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Ellipses, polygons, paths, per-corner or elliptical inset radii, reference
+  boxes other than the border box, and clip paths under a rotation or skew, where clips are
+  sent only as their bounding boxes.
+
+**Change.**
+
+- The capture sends circle and inset clip paths as rounded clips.
+- A capture test checks the clips sent for a circle, an inset and its child, and none for a
+  polygon. Two comparison rows are added, and survey-clip-path leaves the baselines.
+
+**Result.** Confirmed. Circle and inset clip paths match WebKit exactly.
+
+**Concern for the next iteration.** Of H138's rows, generated content (`::before` text and
+boxes, list markers) and the blur filter remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
