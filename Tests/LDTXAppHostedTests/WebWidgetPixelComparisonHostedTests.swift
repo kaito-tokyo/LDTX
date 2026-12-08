@@ -128,7 +128,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A fourth survey's features the capture doesn't send yet (H190).
     "survey-svg-ellipse": (255, 3736),
     "survey-border-image": (200, 3456), "survey-background-clip-text": (255, 3842),
-    "survey-list-roman": (255, 327), "survey-text-emphasis": (255, 1887),
+    "survey-text-emphasis": (255, 1887),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
     "background-checker": (2, 2296), "background-checker-small": (1, 1800),
     // A gradient mask over a vertical gradient, a level off where WebKit applies the mask's
@@ -1504,6 +1504,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "background-checker-small",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:30px;background:url(\(Self.checker)) 0 0/6px 5px'></div>"
+      ),
+      // Roman and alphabetic list markers (H192).
+      (
+        "list-roman-upper",
+        "font:400 18px system-ui;color:rgb(0,0,0)",
+        "<ol style='margin:0;padding-left:56px;list-style:upper-roman' start='14'><li>Fourteen</li></ol>"
+      ),
+      (
+        "list-alpha",
+        "font:400 18px system-ui;color:rgb(0,0,0)",
+        "<ol style='margin:0;padding-left:40px;list-style:lower-alpha' start='28'><li>Letters</li></ol>"
       ),
       // Stroked SVG shapes, as boxes with borders (H191).
       (

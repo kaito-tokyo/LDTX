@@ -1239,12 +1239,33 @@ const listMarker = (el, cs, first, g, x, insetLeft) => {
     radius: square ? 0 : d / 2, borderWidth: 0, border: ms.color };
 };
 
-// A list item's decimal marker outside it as a typeset line ending at its content edge, when
-// the item is in an ordered list counted from its start and its first text starts at that edge
-// (H149); null otherwise.
+// A counter as the CSS counter styles write it: decimal, roman numerals from 1 to 3999, and
+// alphabetic letters from 1 (H192); null where the style has no form for it.
+const counterText = (style, n) => {
+  if (style === 'decimal') return String(n);
+  if (/^(lower|upper)-roman$/.test(style)) {
+    if (!(n >= 1 && n <= 3999)) return null;
+    const digits = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'],
+      [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+    let text = '';
+    for (const [value, letters] of digits) while (n >= value) { text += letters; n -= value; }
+    return style === 'upper-roman' ? text.toUpperCase() : text;
+  }
+  if (/^(lower|upper)-(alpha|latin)$/.test(style)) {
+    if (!(n >= 1)) return null;
+    let text = '';
+    for (; n > 0; n = Math.floor((n - 1) / 26)) text = String.fromCharCode(97 + (n - 1) % 26) + text;
+    return style.startsWith('upper') ? text.toUpperCase() : text;
+  }
+  return null;
+};
+
+// A list item's decimal, roman or alphabetic marker outside it as a typeset line ending at its
+// content edge, when the item is in an ordered list counted from its start and its first text
+// starts at that edge (H149, H192); null otherwise.
 const decimalMarker = (el, cs, first, g, x, insetLeft) => {
   if (cs.display !== 'list-item' || cs.listStylePosition !== 'outside' || cs.listStyleImage !== 'none'
-    || cs.listStyleType !== 'decimal' || cs.direction !== 'ltr') return null;
+    || counterText(cs.listStyleType, 1) === null || cs.direction !== 'ltr') return null;
   const list = el.parentElement;
   if (list?.tagName !== 'OL' || list.reversed || cs.counterReset !== 'none' || cs.counterIncrement !== 'none'
     || getComputedStyle(list).counterReset !== 'list-item 0' && getComputedStyle(list).counterReset !== 'none')
@@ -1260,7 +1281,9 @@ const decimalMarker = (el, cs, first, g, x, insetLeft) => {
     || !/^rgb\(/.test(ms.color)) return null;
   const left = x + insetLeft;
   if (!(Math.abs(left - first.x) <= 1)) return null;
-  const text = `${index}. `;
+  const counter = counterText(cs.listStyleType, index);
+  if (counter === null) return null;
+  const text = `${counter}. `;
   generatedContext ??= new OffscreenCanvas(1, 1).getContext('2d');
   generatedContext.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   const width = generatedContext.measureText(text).width;

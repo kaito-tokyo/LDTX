@@ -797,6 +797,28 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text[1].tabular == 0)
   }
 
+  @Test func romanAndAlphabeticMarkersAreSentAsText() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:16px Helvetica">
+      <ol style="margin:0;padding-left:56px;list-style:lower-roman" start="1994"><li>A</li></ol>
+      <ol style="margin:0;padding-left:40px;list-style:upper-roman" start="4"><li>B</li></ol>
+      <ol style="margin:0;padding-left:40px;list-style:lower-alpha" start="27"><li>C</li></ol>
+      <ol style="margin:0;padding-left:40px;list-style:upper-latin" start="2"><li>D</li></ol>
+      <ol style="margin:0;padding-left:40px;list-style:lower-greek"><li>E</li></ol>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let text = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }
+    // Roman numerals and letters as the counter styles write them (H192); Greek isn't sent.
+    #expect(
+      text.map { list.string($0.source) } == [
+        "mcmxciv. ", "A", "IV. ", "B", "aa. ", "C", "B. ", "D", "E",
+      ])
+  }
+
   @Test func strokedTextIsSentAsAStrokedCopyOverTheUnsmoothedText() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(
