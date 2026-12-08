@@ -7489,6 +7489,47 @@ gives WebKit's result.
 **Concern for the next iteration.** Of H146's rows, side colors on rounded borders, the drop
 shadow, blurred inset shadows, text strokes and wavy underlines remain.
 
+### H151: drop shadow filters
+
+**Hypothesis.** H146 found a box's `filter: drop-shadow()` not drawn (survey-drop-shadow, 119,
+2144). WebKit draws a drop shadow as the element's alpha offset, filled with the shadow's color
+and blurred as its blur filter blurs. For a lone opaque square box, that's the box offset and
+filled with the color, which H145's blurred box already draws, under the box itself.
+
+**Measurement.** Three rows were added: a box with a shadow of 6 pixels' blur in blue, one of 1
+pixel in translucent red offset left, and one without blur. As largest difference and pixels
+that differ:
+
+| step | survey-drop-shadow | drop-shadow-large | drop-shadow-small | drop-shadow-sharp |
+|---|---|---|---|---|
+| before | 119, 2144 | not measured | not measured | not measured |
+| the shadow sent as H145's blurred box | 1, 244 | 2, 4388 | 1, 163 | 0, 0 |
+
+Every other row was unchanged. The blur's length is used as H145 uses a blur filter's, and the
+differences left are of the size H145's Gaussian fit leaves on its rows.
+
+**Formal check.**
+
+- **Capture.** A box that H145 can blur, whose filter is one drop shadow instead, is sent as its
+  shadow, then itself: a blurred box at the shadow's offset in its color, with the deviation H145
+  derives from the shadow's blur, or a plain box when the shadow has no blur.
+- **Wire.** Unchanged.
+- **Renderer.** Unchanged; the shadow is drawn as any blurred box.
+- **Not covered.** Drop shadows of anything but a lone opaque square box, several shadows, and a
+  drop shadow combined with another filter.
+
+**Change.**
+
+- The capture shares H145's check for a box a filter can be drawn on, and sends drop shadows.
+- A capture test checks a blurred and a sharp shadow and that a box with content gets none.
+  Three comparison rows are added, two at baselines, and survey-drop-shadow's baseline drops.
+
+**Result.** Confirmed within H145's Gaussian fit: the sharp shadow matches WebKit exactly, the
+blurred ones within 2 levels.
+
+**Concern for the next iteration.** Of H146's rows, side colors on rounded borders, blurred
+inset shadows, text strokes and wavy underlines remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
