@@ -8515,6 +8515,48 @@ levels lighter at 331 pixels.
 **Concern for the next iteration.** Rotated images (xf-img-round-rotate, 4 levels) and the
 opaque square border's composite.
 
+### H173: rotated images drawn by Core Graphics
+
+**Hypothesis.** H67 ramps a rotated image's edges linearly over a target pixel and multiplies
+them by its rounded clip's flattened area, 1 and 4 levels from WebKit at 83 and 228 pixels.
+H170 to H172 matched rotated boxes and borders by letting Core Graphics fill them into a
+texture. Drawing the decoded image through its map the same way would match too.
+
+**Measurement.** The texture covers the target pixels the mapped image touches. Its context
+takes the item's map times the scale, the image's local box snapped to target pixels as WebKit
+snaps it, high-quality interpolation, and, for a rounded image, a clip to its rounded box with
+the radius scaled as the box was. As largest difference and pixels that differ:
+
+| step | xf-img-rotate | xf-img-round-rotate |
+|---|---|---|
+| ramps and areas, as H67 | 1, 83 | 4, 228 |
+| square image also clipped to its box | 55, 398 | 0, 0 |
+| square image unclipped | 1, 1 | 0, 0 |
+
+Clipping a square image to its own box antialiased the clip's edge under the image's own,
+darkening the edge twice; without the clip the image's edge is Core Graphics' interpolated one,
+as WebKit's. Every other row was unchanged.
+
+**Formal check.**
+
+- **Capture and wire.** Unchanged.
+- **Renderer.** A rotated or skewed image without a border, clip, opacity, blending or corners
+  of several radii is drawn from a texture the resampler caches by texture, box, radius and scale,
+  sharing the 32 entries' clearing rule of H47's copies; others keep H67.
+- **Not covered.** Rotated images with a border, clip or opacity, and the 8-bit composite of the
+  texture onto the page, which leaves xf-img-rotate a level off at a pixel.
+
+**Change.**
+
+- The renderer draws rotated images with Core Graphics.
+- The module test of rotated images tightens from four levels of Core Graphics to one.
+- xf-img-round-rotate leaves the baselines and xf-img-rotate's falls to 1, 1.
+
+**Result.** Confirmed.
+
+**Concern for the next iteration.** The opaque square border's composite (H172) and the
+remaining outline rows under a scale.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

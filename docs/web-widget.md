@@ -241,9 +241,11 @@ and script errors private.
   the rounded box. These are within a level of WebKit, but for an opaque square border's outer
   edge, three levels lighter as the texture's 8-bit edges are composited. A box with a
   translucent background covers each pixel by its area inside the box, with a rounded one's arcs
-  flattened into 32 segments. An image there ramps its edges linearly over
-  a target pixel, multiplied at the corners, times the flattened area of its rounded clip,
-  within four. A rounded box or image without a transform takes its coverage
+  flattened into 32 segments. An image there without a border, clip, opacity or blending is
+  drawn by Core Graphics through its map into a texture of the pixels it touches, high-quality
+  interpolated and clipped to its rounded box when it has a radius, within a level of WebKit;
+  other images ramp their edges linearly over a target pixel, multiplied at the corners, times
+  the flattened area of their rounded clip, within four. A rounded box or image without a transform takes its coverage
   from masks that Core Graphics fills, as WebKit fills its snapped path: a rounded rectangle of
   its radii, each scaled by how much snapping resized the box on its axis, at most two radii and
   two pixels wide, whose corners and middle row and column
