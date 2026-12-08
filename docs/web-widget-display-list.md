@@ -6163,6 +6163,66 @@ differ slightly.
 then xf-text-scale (12) and xf-decorations-scale (11), which share stray pixels on the scaled
 glyphs' bottom edges.
 
+### H123: gradients under a border tiled from a strip
+
+**Hypothesis.** gradient-border differs by up to 3 levels on 6497 pixels, nearly all of its
+padding box. With the default boxes, WebKit paints the background over the border box with the
+padding box as the tile, so the tile doesn't cover what it paints and the gradient goes through
+a pattern. For a line along an axis WebKit shrinks that tile to one CSS pixel deep, so it fills
+and dithers only a strip and repeats it. In WebKit's image every row of the padding box equals
+the row two device pixels below it; in the renderer's, none does. Marking such a gradient as
+tiled and filling its texture from a strip one CSS pixel deep would match.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | after |
+|---|---|---|
+| gradient-border | 3, 6497 | 2, 6440 |
+
+Every other row was unchanged. The renderer's rows now repeat every two device pixels, as
+WebKit's do, but the strip's colors still differ by up to 2 levels. Their mean differs by less
+than 0.15 levels per channel, so the gradient is the same and only its dither differs. Offline,
+a Core Graphics gradient filled into a strip of 128 × 2 pixels gave the same pixels whatever the
+following:
+
+- the context's pixel format: RGBA, BGRA, without alpha, 16-bit, half and full float;
+- its flip, its scale, a clip, and the line's offset and direction;
+- the strip's place in a larger buffer.
+
+Each matched 26 to 37 of WebKit's 256 pixels. Round trips through Display P3, Adobe RGB,
+BT.709 or linear spaces matched fewer, and WebKit's strip is no smoother than Core Graphics',
+so it isn't resampled.
+
+**Formal check.**
+
+- **Wire.** Version 13 adds bit 5 to an item's flags, tiled: a gradient that WebKit paints
+  through a pattern of its box as the tile. It decodes into `tiled`, a new byte followed by
+  three reserved ones in the item, mirrored in the Metal structure.
+- **Capture.** A smooth gradient is marked when any side of its box has a border. Its size,
+  position, repeat and boxes are already the defaults, so the tile is the padding box and the
+  painted area the border box.
+- **Renderer.** Under a translation and scale, a tiled gradient whose line is horizontal or
+  vertical and whose box lies on whole target pixels fills a strip of the box's width or height
+  and one CSS pixel deep, with the line moved to the strip's origin. The texture repeats it from
+  the box's top or left edge. Other gradients are filled as before.
+- **Not covered.** Tiled gradients under a rotation or skew, at an angle, or on a box off whole
+  pixels; and the strip's dither.
+
+**Change.**
+
+- The wire format, capture and gradient textures carry and draw tiled gradients.
+- A wire test decodes the flag. The capture test checks it on the bordered gradient and its
+  absence on the other. A renderer test checks that a tiled gradient's rows repeat every two
+  pixels.
+- gradient-border's baseline drops to (2, 6440).
+
+**Result.** Partly confirmed. WebKit tiles the strip as the hypothesis says, but its strip's
+dither, which Core Graphics doesn't reproduce in any buffer tried, still differs.
+
+**Concern for the next iteration.** xf-emoji-rotate (38 levels), xf-text-scale (12) and
+xf-decorations-scale (11) remain the largest differences, and earlier iterations found no cause
+in the renderer for them (H74, H75).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
