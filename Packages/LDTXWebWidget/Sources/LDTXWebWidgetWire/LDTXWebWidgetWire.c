@@ -334,6 +334,12 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
       if (!(it->shadow[0] > 0 && it->shadow[0] <= 1000))
         return -1;
       break;
+    case LDTXWebWidgetItemKindPath:
+      it->fill = string(&r, stringCount);
+      it->source = string(&r, stringCount);
+      if (it->fill == LDTX_WEB_WIDGET_NO_STRING || it->source == LDTX_WEB_WIDGET_NO_STRING)
+        return -1;
+      break;
     case LDTXWebWidgetItemKindGroup: {
       uint32_t n = u32(&r);
       uint64_t end = (uint64_t)i + 1 + n;

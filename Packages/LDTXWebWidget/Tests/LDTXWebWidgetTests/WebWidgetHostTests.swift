@@ -1573,6 +1573,24 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func polygonClippedBoxesAreSentAsPaths() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="width:60px;height:30px;background:rgb(200,60,0);\
+      clip-path:polygon(0 0,100% 50%,0 100%)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The triangle's vertices in canvas pixels, in place of the box (H207).
+    let paths = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindPath.rawValue) }
+    #expect(paths.count == 1)
+    #expect(paths.first.flatMap { list.string($0.source) } == "0 0 60 15 0 30")
+    #expect(!list.items.contains { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) })
+  }
+
   @Test func ellipticalCornersSendTheirVerticalRadius() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

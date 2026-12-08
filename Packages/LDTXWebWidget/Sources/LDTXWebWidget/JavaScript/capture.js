@@ -1077,6 +1077,24 @@ const pathClip = (cs, x, y, w, h) => {
   return null;
 };
 
+// An element's `clip-path` as its polygon's vertices in canvas pixels, [x, y, ...], when it is
+// a `polygon()` under the nonzero rule of points in pixels or percentages of its border box, all
+// inside the box; null otherwise (H207).
+const polygonPath = (cs, x, y, w, h) => {
+  const match = /^polygon\((.*)\)$/.exec(cs.clipPath ?? '');
+  if (!match) return null;
+  const points = [];
+  for (const pair of match[1].split(',').map(p => p.trim())) {
+    const xy = /^(-?[\d.]+)(px|%) (-?[\d.]+)(px|%)$/.exec(pair);
+    if (!xy) return null;
+    const px0 = xy[2] === '%' ? w * parseFloat(xy[1]) / 100 : parseFloat(xy[1]);
+    const py0 = xy[4] === '%' ? h * parseFloat(xy[3]) / 100 : parseFloat(xy[3]);
+    if (!(px0 >= 0 && px0 <= w && py0 >= 0 && py0 <= h)) return null;
+    points.push(x + px0, y + py0);
+  }
+  return points.length >= 6 ? points : null;
+};
+
 let generatedContext;
 
 // The string of an element's inline pseudo-element that draws only a string in the element's
@@ -2366,7 +2384,13 @@ const extract = () => {
           const ownMask = record.opacity === 1 && !record.clips.length
             && maskedGradient(el, cs, ...snapBox(x, y, w, h), true);
           const masked = !ownMask && maskedGradient(el, cs, x, y, w, h);
-          if (ownMask) {
+          // A plain opaque box under a polygon clip path, with no content of its own, as the
+          // polygon filled with its color (H207).
+          const polygon = borderless && corners.every(v => v === 0) && m.every((v, i) => v === identity[i])
+            && record.opacity === 1 && !record.clips.length && cs.backgroundImage === 'none'
+            && /^rgb\(/.test(cs.backgroundColor) && !el.firstChild && polygonPath(cs, x, y, w, h);
+          if (polygon) record.background.push({ ...base, kind: 8, fill: cs.backgroundColor, points: polygon });
+          else if (ownMask) {
             record.background.push({ ...base, kind: 3, m: identity, x: 0, y: 0, w: 0, h: 0, count: 2, opacity: 1 },
               { ...base, kind: 0, fill: cs.backgroundColor, radius: 0, borderWidth: 0, border: cs.backgroundColor },
               { ...base, kind: 4, ...ownMask, composite: 2 });
@@ -2919,6 +2943,7 @@ const encode = list => {
     else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }
+    else if (it.kind === 8) { u32(string(it.fill)); u32(string(it.points.join(' '))); }
     else {
       u32(string(it.font.family)); f32(it.font.size); u16(Math.min(0xffff, Math.max(0, it.font.weight)));
       u8((it.font.italic ? 1 : 0) | (it.typeset ? 2 : 0) | (it.blur ? 4 : 0) | (it.tabular ? 8 : 0)

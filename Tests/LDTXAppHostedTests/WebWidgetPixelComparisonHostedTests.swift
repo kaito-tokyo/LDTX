@@ -131,7 +131,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A fifth survey's features the capture doesn't send yet (H203); the sized gradient is sent a
     // tile an item, whose dither differs from WebKit's tile, drawn in an IOSurface (H204).
     "survey-gradient-size": (4, 7728),
-    "survey-clip-polygon": (255, 3720), "survey-dashed-radius": (255, 849),
+    "survey-dashed-radius": (255, 849),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).

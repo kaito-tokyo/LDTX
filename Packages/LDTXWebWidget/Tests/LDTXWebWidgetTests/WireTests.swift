@@ -442,6 +442,30 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(throws: (any Error).self) { try decode(bad, ["rgb(255, 0, 0)"]) }
   }
 
+  @Test func decodesPaths() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    // A polygon's fill and vertices (H207).
+    w.u8(UInt8(LDTXWebWidgetItemKindPath.rawValue))
+    w.itemGeometry(x: 0, y: 0, w: 60, h: 30)
+    w.u32(0)
+    w.u32(1)
+    let capture = try decode(w, ["red", "0 0 60 15 0 30"])
+    let path = capture.list.items[0]
+    #expect(path.kind == UInt8(LDTXWebWidgetItemKindPath.rawValue))
+    #expect(capture.list.string(path.fill) == "red")
+    #expect(capture.list.string(path.source) == "0 0 60 15 0 30")
+
+    // A path without its vertices is malformed.
+    var bad = WireWriter()
+    bad.header(items: 1, glyphs: 0, frames: 0)
+    bad.u8(UInt8(LDTXWebWidgetItemKindPath.rawValue))
+    bad.itemGeometry(x: 0, y: 0, w: 60, h: 30)
+    bad.u32(0)
+    bad.u32(LDTX_WEB_WIDGET_NO_STRING)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["red"]) }
+  }
+
   @Test func decodesEllipticalCorners() throws {
     var w = WireWriter()
     w.header(items: 1, glyphs: 0, frames: 0)

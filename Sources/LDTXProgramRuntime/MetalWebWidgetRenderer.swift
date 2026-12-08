@@ -95,6 +95,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let resampler: WebWidgetImageResampler
   let gradients: WebWidgetGradients
   let shadows: WebWidgetShadows
+  let paths: WebWidgetPaths
   let cornerMasks: WebWidgetCornerMasks
   /// Whether the canvas is stored after each frame, for tests that read it back.
   private let keepsCanvas: Bool
@@ -166,6 +167,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     resampler = WebWidgetImageResampler(device: device)
     gradients = WebWidgetGradients(device: device)
     shadows = WebWidgetShadows(device: device)
+    paths = WebWidgetPaths(device: device)
     cornerMasks = WebWidgetCornerMasks(device: device)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String, layered: Bool = false) throws -> MTLFunction {
@@ -571,7 +573,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   {
     switch item.kind {
     case UInt8(LDTXWebWidgetItemKindBox.rawValue), UInt8(LDTXWebWidgetItemKindImage.rawValue),
-      UInt8(LDTXWebWidgetItemKindGradient.rawValue):
+      UInt8(LDTXWebWidgetItemKindGradient.rawValue), UInt8(LDTXWebWidgetItemKindPath.rawValue):
       return Self.boxExtent(of: item, scale: scale)
     case UInt8(LDTXWebWidgetItemKindShadow.rawValue), UInt8(LDTXWebWidgetItemKindBlur.rawValue),
       UInt8(LDTXWebWidgetItemKindWave.rawValue):
@@ -968,6 +970,20 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setRenderPipelineState(
           item.inner == 1 || item.kind == UInt8(LDTXWebWidgetItemKindWave.rawValue)
             ? maskPipeline[layered] : texturePipeline[layered])
+        encoder.setFragmentTexture(drawing.texture, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+      case UInt8(LDTXWebWidgetItemKindPath.rawValue):
+        // A polygon filled by Core Graphics, as WebKit fills a box under a polygon clip path,
+        // on whole target pixels without the item's transform (H207).
+        flushBoxes(upTo: index)
+        if included == nil { extents[index] = Self.boxExtent(of: item, scale: scale) }
+        guard
+          let drawing = paths.drawing(for: item, in: list, scale: scale, color: { self.color($0) })
+        else { continue }
+        var quad = Quad(rect: drawing.rect, item: UInt32(index), untransformed: 1)
+        encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setRenderPipelineState(texturePipeline[layered])
         encoder.setFragmentTexture(drawing.texture, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       case UInt8(LDTXWebWidgetItemKindImage.rawValue):

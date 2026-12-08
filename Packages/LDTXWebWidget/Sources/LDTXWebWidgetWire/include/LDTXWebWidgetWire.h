@@ -74,6 +74,9 @@
 //            item's box its line, `h` thick, stroked in `fill` along Bézier waves `step` CSS
 //            pixels long whose control points lie `amplitude` CSS pixels above and below it,
 //            clipped to the box grown by `amplitude` above and below
+//     path   u32 fill, u32 points: a polygon filled with `fill` under the nonzero rule, as WebKit
+//            fills a box clipped to a `polygon()` clip path, its vertices the string's
+//            space-separated x and y in the frame's untransformed CSS pixels (H207)
 //     group  u32 count: the next count items are drawn into a transparent layer composited at
 //            the group's opacity; their opacity is relative to it. A nested group ends within the
 //            group holding it.
@@ -113,6 +116,7 @@ typedef enum {
   LDTXWebWidgetItemKindShadow = 5,
   LDTXWebWidgetItemKindBlur = 6,
   LDTXWebWidgetItemKindWave = 7,
+  LDTXWebWidgetItemKindPath = 8,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
