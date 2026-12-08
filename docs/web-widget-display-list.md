@@ -8059,6 +8059,30 @@ shadow-spread offline, sample it at the destination WebKit uses, and compare it 
 pixels, varying the template's blur and the pieces' phase. The one-digit Helvetica marker's
 quarter pixel and thin stroked text remain.
 
+### H163: the shadow template's interpolation
+
+**Hypothesis.** After H162, the blurred shadows' residual lies in the template's values or in
+how Core Graphics samples it. The renderer draws the template's pieces with the default
+interpolation quality. WebKit draws its scratch buffer through `drawImageBuffer`, whose
+interpolation may differ, and the alternating pattern along the edges fits a change of
+resampling filter.
+
+**Measurement.** The whole comparison ran with the shadow context's interpolation quality set
+to low and then to high, against the default. Every row, among them shadow-spread at 3, 1601,
+css-shadow at 2, 771 and drop-shadow-large at 2, 4388, was unchanged in both runs.
+
+**Formal check.** Not reached: no change was kept.
+
+**Change.** None; the record only.
+
+**Result.** Refuted: the interpolation quality doesn't touch the residual, so Core Graphics
+resamples these pieces alike at every quality, or the pieces aren't resampled where they
+differ.
+
+**Concern for the next iteration.** The template's values are left: an offline probe should
+compare the renderer's blurred template with WebKit's `blurLayerImage` run on the same rectangle
+at the same radius. The one-digit Helvetica marker's quarter pixel and thin stroked text remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
