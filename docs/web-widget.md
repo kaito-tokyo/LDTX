@@ -269,7 +269,8 @@ and script errors private.
   stretch over the box, packed into a 1024² R8 atlas that is replaced when full. A borderless
   box whose corners differ is filled with each corner's radius and WebKit's Bézier corners;
   under a transform it keeps the distance field of its largest radius, and a bordered one its top
-  left radius. An opaque border
+  left radius. A borderless untransformed box whose four corners share elliptical radii up to 60
+  pixels sends the vertical radius too, and its mask is filled with both. An opaque border
   is the even-odd fill of the outer and inner rounded rectangles, whose radii are the outer ones
   less the border, and the background under it is shrunk by a target pixel, as WebKit avoids
   bleeding. A translucent border over a background is painted with the background into a layer

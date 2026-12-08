@@ -9874,6 +9874,33 @@ canvas directly in WebKit, not through a pattern, so its dither is Core Graphics
 
 **Concern for the next iteration.** H203's dashed border with rounded corners.
 
+### H206: elliptical corners sent with their vertical radius
+
+**Hypothesis.** H203's box with `border-radius: 30px / 12px` is sent with circular 30-pixel
+corners, as the capture reads only a corner's first radius. The corner masks already hold a
+horizontal and a vertical radius, filled by Core Graphics as WebKit fills its path, so sending
+the vertical radius may match.
+
+**Measurement.** survey-radius-elliptical differs by 255 at 800 pixels before the change and
+matches exactly after it. The module suite's renderer tests pass with the item grown by a
+float.
+
+**Formal check.** A box item now carries `radiusY`, every corner's vertical radius, 0 for
+circular corners, which the decoder requires to be finite and not negative. The capture sends it
+only when all four corners have the same two radii in pixels, both greater than 0 and at most
+60, on an untransformed box without a border: the renderer's distance field, used under a
+transform, for a border or past the masks' 256 target pixels, is circular. The corner masks keep
+both radii in layout units of 1/64 pixel and, where they overlap the box, shrink them by one
+factor, as CSS scales overlapping radii.
+
+**Change.** The wire format, the shaders' mirror of the item and the corner masks carry the
+vertical radius, and the capture sends it. The yardstick's survey-radius-elliptical row drops its
+baseline, and wire and capture tests check the field.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H203's dashed border with rounded corners.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
