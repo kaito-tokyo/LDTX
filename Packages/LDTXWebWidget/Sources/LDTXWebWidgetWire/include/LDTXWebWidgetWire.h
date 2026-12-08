@@ -62,7 +62,9 @@
 //            composite: 0 source over, 1 source in, into the layer of the group it is drawn in,
 //            as WebKit composites a background clipped to text into its text (H196), 2
 //            destination in, its alpha multiplying that layer, as WebKit applies a mask (H199)
-//     shadow u32 color, u32 background, f32 blur, dx, dy, spread: an outer box shadow of the
+//     shadow u32 color, u32 background, f32 blur, dx, dy, spread, f32 radiusY: an outer box
+//            shadow, its corners elliptical with the vertical radius `radiusY` when it is nonzero,
+//            every corner's horizontal radius the same (H212); the shadow is that of the
 //            item's box, a border box whose background color is `background` and whose
 //            circular corner radii are the item's corner radii, if sent, blurred by `blur` CSS
 //            pixels as WebKit blurs it, moved by (dx, dy) and grown by `spread`, its rounded
@@ -136,7 +138,8 @@ typedef struct {
   float opacity;
   float radius;
   /// Box: every corner's vertical radius in the frame's untransformed CSS pixels when the corners
-  /// are elliptical, `radius` being the horizontal one; zero for circular corners (H206).
+  /// are elliptical, `radius` being the horizontal one; zero for circular corners (H206). Shadow:
+  /// the same for its box, whose horizontal radius is each of `radii` (H212).
   float radiusY;
   float borderWidth;
   float fontSize;

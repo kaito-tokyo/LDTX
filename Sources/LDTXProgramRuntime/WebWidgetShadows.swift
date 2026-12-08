@@ -34,6 +34,9 @@ final class WebWidgetShadows {
     var radii: SIMD4<Float>
     /// The box's corner radii in CSS pixels.
     var holeRadii: SIMD4<Float>
+    /// Elliptical corners' vertical radius over their horizontal one, which `radii` and
+    /// `holeRadii` give; 1 for circular corners (H212).
+    var ellipse: Float = 1
     /// Target pixels per CSS pixel along each axis.
     var scale: SIMD2<Float>
     /// Whether the hole is a layout unit inside the box, as WebKit cuts it under an opaque
@@ -113,11 +116,13 @@ final class WebWidgetShadows {
 
   /// WebKit's template slices for a blur edge and corner radii: twice the edge plus the larger
   /// radius on each side, in whole pixels (left, right, top, bottom).
-  static func slices(edge: Int, radii: SIMD4<Float>) -> SIMD4<Int> {
+  static func slices(edge: Int, radii: SIMD4<Float>, ellipse: Float = 1) -> SIMD4<Int> {
     let twice = Float(2 * edge)
+    // The top and bottom slices take the corners' vertical radii (H212).
+    let vertical = radii * ellipse
     return SIMD4(
       Int(twice + max(radii.x, radii.w)), Int(twice + max(radii.y, radii.z)),
-      Int(twice + max(radii.x, radii.y)), Int(twice + max(radii.w, radii.z)))
+      Int(twice + max(vertical.x, vertical.y)), Int(twice + max(vertical.w, vertical.z)))
   }
 
   /// The rectangle a shadow item can draw over, in its own CSS pixels.
@@ -179,6 +184,10 @@ final class WebWidgetShadows {
       holeRadii: SIMD4(item.radii.0, item.radii.1, item.radii.2, item.radii.3), scale: factor,
       inset: parse(list.string(item.border) ?? "").alpha >= 1 && factor != SIMD2(1, 1),
       width: Int(size.x), height: Int(size.y))
+    // Corners alike and elliptical, under a shadow without spread (H212).
+    if item.radiusY > 0, radii.x > 0, radii == SIMD4(repeating: radii.x), item.shadow.3 == 0 {
+      key.ellipse = item.radiusY / radii.x
+    }
     if filter {
       key.blur = min(item.shadow.0, 512)
       key.hole = .zero
@@ -316,7 +325,8 @@ final class WebWidgetShadows {
           Self.roundedPath(
             hole,
             radii: key.holeRadii.replacing(
-              with: pointwiseMax(key.holeRadii - Float(inset), .zero), where: key.holeRadii .> 0)))
+              with: pointwiseMax(key.holeRadii - Float(inset), .zero), where: key.holeRadii .> 0),
+            ellipse: key.ellipse))
       } else {
         context.addRect(hole)
       }
@@ -327,7 +337,7 @@ final class WebWidgetShadows {
         x: CGFloat(key.shadow.x), y: CGFloat(key.shadow.y), width: CGFloat(key.shadow.z),
         height: CGFloat(key.shadow.w))
       let edge = CGFloat(Self.edge(blur: key.blur))
-      let slices = Self.slices(edge: Int(edge), radii: key.radii)
+      let slices = Self.slices(edge: Int(edge), radii: key.radii, ellipse: key.ellipse)
       let size = SIMD2(1 + slices.x + slices.y, 1 + slices.z + slices.w)
       let bounds = shadow.insetBy(dx: -edge, dy: -edge)
       if CGFloat(size.x) <= shadow.width, CGFloat(size.y) <= shadow.height,
@@ -335,11 +345,11 @@ final class WebWidgetShadows {
       {
         return Self.drawTiled(
           into: context, bounds: bounds, edge: Int(edge), slices: slices, radii: key.radii,
-          blur: key.blur, color: color)
+          ellipse: key.ellipse, blur: key.blur, color: color)
       }
       return Self.drawLayer(
         into: context, shadow: shadow, bounds: bounds, edge: edge, radii: key.radii,
-        blur: key.blur, color: color)
+        ellipse: key.ellipse, blur: key.blur, color: color)
     }
     guard drawn else { return nil }
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -580,7 +590,15 @@ final class WebWidgetShadows {
 
   /// A rounded rectangle as WebKit's path adds it: Core Graphics' own when its radii are equal,
   /// Bézier corners otherwise.
-  static func roundedPath(_ rect: CGRect, radii: SIMD4<Float>) -> CGPath {
+  static func roundedPath(_ rect: CGRect, radii: SIMD4<Float>, ellipse: Float = 1) -> CGPath {
+    if radii == SIMD4(repeating: radii.x), ellipse != 1, radii.x > 0 {
+      // Elliptical corners, both radii shrunk by one factor where they overlap (H212).
+      let (width, height) = (CGFloat(radii.x), CGFloat(radii.x * ellipse))
+      let factor = min(1, rect.width / 2 / width, rect.height / 2 / height)
+      return CGPath(
+        roundedRect: rect, cornerWidth: width * factor, cornerHeight: height * factor,
+        transform: nil)
+    }
     if radii == SIMD4(repeating: radii.x) {
       let radius = min(CGFloat(radii.x), rect.width / 2, rect.height / 2)
       return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -593,7 +611,7 @@ final class WebWidgetShadows {
   /// around a center filled with the color.
   private static func drawTiled(
     into context: CGContext, bounds: CGRect, edge: Int, slices: SIMD4<Int>, radii: SIMD4<Float>,
-    blur: Float, color: CGColor, inner: Bool = false
+    ellipse: Float = 1, blur: Float, color: CGColor, inner: Bool = false
   ) -> Bool {
     let width = 1 + slices.x + slices.y
     let height = 1 + slices.z + slices.w
@@ -616,7 +634,8 @@ final class WebWidgetShadows {
         template.addPath(
           roundedPath(
             CGRect(
-              x: edge, y: edge, width: width - 2 * edge, height: height - 2 * edge), radii: radii))
+              x: edge, y: edge, width: width - 2 * edge, height: height - 2 * edge), radii: radii,
+            ellipse: ellipse))
         template.fillPath()
         return true
       }
@@ -696,7 +715,7 @@ final class WebWidgetShadows {
   /// the rectangle filled black and blurred, masking the color.
   private static func drawLayer(
     into context: CGContext, shadow: CGRect, bounds: CGRect, edge: CGFloat, radii: SIMD4<Float>,
-    blur: Float, color: CGColor
+    ellipse: Float = 1, blur: Float, color: CGColor
   ) -> Bool {
     let width = Int(bounds.width.rounded(.up))
     let height = Int(bounds.height.rounded(.up))
@@ -713,7 +732,7 @@ final class WebWidgetShadows {
       if radii == .zero {
         layer.fill(rect)
       } else {
-        layer.addPath(roundedPath(rect, radii: radii))
+        layer.addPath(roundedPath(rect, radii: radii, ellipse: ellipse))
         layer.fillPath()
       }
       return true

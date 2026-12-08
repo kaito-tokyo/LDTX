@@ -82,12 +82,15 @@ private struct WireWriter {
     u8(composite)
   }
 
-  mutating func shadow(color: UInt32, background: UInt32 = 0, values: [Float] = [6, 4, 4, 0]) {
+  mutating func shadow(
+    color: UInt32, background: UInt32 = 0, values: [Float] = [6, 4, 4, 0], radiusY: Float = 0
+  ) {
     u8(UInt8(LDTXWebWidgetItemKindShadow.rawValue))
     itemGeometry(x: 8, y: 8, w: 60, h: 30)
     u32(color)
     u32(background)
     for v in values { f32(v) }
+    f32(radiusY)
   }
 
   mutating func blurredBox(fill: UInt32, deviation: Float) {
@@ -549,6 +552,19 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     }
   }
 
+  @Test func decodesEllipticalShadows() throws {
+    var w = WireWriter()
+    w.header(items: 1, glyphs: 0, frames: 0)
+    // A shadow's vertical corner radius (H212).
+    w.shadow(color: 0, radiusY: 12)
+    #expect(try decode(w, ["black"]).list.items[0].radiusY == 12)
+
+    var bad = WireWriter()
+    bad.header(items: 1, glyphs: 0, frames: 0)
+    bad.shadow(color: 0, radiusY: -1)
+    #expect(throws: WebWidgetWireError.malformedPayload) { try decode(bad, ["black"]) }
+  }
+
   @Test func decodesInsetShadows() throws {
     var w = WireWriter()
     w.header(items: 2, glyphs: 0, frames: 0)
@@ -559,6 +575,7 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
       w.u32(0)
       w.u32(1)
       for v: Float in [6, 1, 2, 3] { w.f32(v) }
+      w.f32(0)
     }
     let items = try decode(w, ["rgb(0, 0, 160)", "rgb(255, 255, 200)"]).list.items
     #expect(items.map(\.inner) == [1, 0])

@@ -137,8 +137,9 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // Rounded dotted borders, edge pixels a level off where the stroke's texture is composited
     // over the page rather than blended into it (H209).
     "dotted-radius": (1, 8), "dotted-radius-wide": (1, 1),
-    // A sixth survey's features the capture doesn't send yet (H210).
-    "survey-shadow-elliptical": (96, 4348),
+    // A blurred shadow under elliptical corners, its tail a level off as circular ones' are
+    // (H210, H212).
+    "survey-shadow-elliptical": (1, 104),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
     // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).

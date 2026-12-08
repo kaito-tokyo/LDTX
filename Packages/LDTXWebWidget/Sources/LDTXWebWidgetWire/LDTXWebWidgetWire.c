@@ -314,7 +314,8 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
         return -1;
       for (int k = 0; k < 4; k++)
         it->shadow[k] = f32(&r);
-      if (!(it->shadow[0] >= 0))
+      it->radiusY = f32(&r);
+      if (!(it->shadow[0] >= 0) || !(it->radiusY >= 0))
         return -1;
       break;
     case LDTXWebWidgetItemKindWave:

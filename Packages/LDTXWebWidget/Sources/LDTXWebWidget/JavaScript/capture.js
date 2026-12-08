@@ -333,12 +333,15 @@ const hardShadows = cs => {
 
 // An element's blurred outer box shadows as [index, color, x, y, blur, spread], each sent as a
 // shadow item that LDTX blurs as WebKit does (H114), when its corners are circular and fit the
-// box, w × h (H118); null when one can't be sent.
+// box, w × h (H118), or all one ellipse that fits it (H212); null when one can't be sent.
 const blurredShadows = (cs, w, h) => {
   const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => cs[`border${c}Radius`]);
   const [tl, tr, br, bl] = corners.map(px);
+  const ellipse = /^([\d.]+)px ([\d.]+)px$/.exec(corners[0]);
   const fits = corners.every(c => /^[\d.]+px$/.test(c))
-    && tl + tr <= w && bl + br <= w && tl + bl <= h && tr + br <= h;
+    ? tl + tr <= w && bl + br <= w && tl + bl <= h && tr + br <= h
+    : !!ellipse && corners.every(c => c === corners[0])
+      && 2 * parseFloat(ellipse[1]) <= w && 2 * parseFloat(ellipse[2]) <= h;
   const shadows = [];
   let index = 0;
   for (const match of cs.boxShadow.matchAll(shadowPattern)) {
@@ -2295,11 +2298,18 @@ const extract = () => {
         // Blurred outer shadows are sent with the box's corner radii where it is rounded (H114,
         // H118), mixed with the others in their order (H119).
         const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map(c => px(cs[`border${c}Radius`]));
+        // Corners alike and elliptical send their vertical radius under a shadow without spread
+        // (H212).
+        const ellipse = /^([\d.]+)px ([\d.]+)px$/.exec(cs.borderTopLeftRadius);
+        const radiusY = ellipse && parseFloat(ellipse[2]) > 0
+          && ['TopRight', 'BottomRight', 'BottomLeft'].every(c => cs[`border${c}Radius`] === cs.borderTopLeftRadius)
+          ? parseFloat(ellipse[2]) : 0;
         for (const [, blurred, ...shadow] of outerShadows(cs, w, h)) {
           if (blurred) {
             const [color, dx, dy, blur, spread] = shadow;
             record.background.push({ ...base, kind: 5, fill: color, border: cs.backgroundColor,
-              shadow: [blur, dx, dy, spread], ...(corners.some(r => r > 0) ? { radii: corners } : {}) });
+              shadow: [blur, dx, dy, spread], ...(corners.some(r => r > 0) ? { radii: corners } : {}),
+              ...(radiusY && spread === 0 ? { radiusY } : {}) });
             continue;
           }
           const [color, dx, dy, spread] = shadow;
@@ -2968,7 +2978,7 @@ const encode = list => {
     else if (it.kind === 1) { u32(string(it.source)); f32(it.radius); if (it.tiled) for (const v of it.tile) f32(v); }
     else if (it.kind === 3) u32(it.count);
     else if (it.kind === 4) { u32(string(it.stops)); for (const v of it.line) f32(v); u8(it.composite === 2 ? 2 : it.composite ? 1 : 0); }
-    else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); }
+    else if (it.kind === 5) { u32(string(it.fill)); u32(string(it.border)); for (const v of it.shadow) f32(v); f32(it.radiusY ?? 0); }
     else if (it.kind === 6) { u32(string(it.fill)); f32(it.blur); }
     else if (it.kind === 7) { u32(string(it.fill)); f32(it.wave[0]); f32(it.wave[1]); }
     else if (it.kind === 8) { u32(string(it.fill)); u32(string(it.points.join(' '))); }

@@ -1573,6 +1573,23 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(Set(gradients.map { $0.gradient.2 - $0.x }).count == 1)
   }
 
+  @Test func ellipticalShadowsSendTheirVerticalRadius() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:10px;width:70px;height:26px;background:rgb(255,255,255);\
+      border-radius:30px / 12px;box-shadow:0 2px 6px rgba(0,0,0,0.5)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    // The shadow carries the box's horizontal radii and its vertical one (H212).
+    let shadows = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) }
+    #expect(shadows.count == 1)
+    #expect(shadows.first.map { [$0.radii.0, $0.radii.2, $0.radiusY] } == [30, 30, 12])
+  }
+
   @Test func roundedDashedBordersAreSentAsDashedBorderItems() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(
@@ -2079,8 +2096,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let list = try await host.renderFrame(at: 0)
     let shadows = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindShadow.rawValue) }
     // The square box's two, the last listed first, at its border box; the rounded box's one
-    // with its corner radii (H118); the elliptical box's none.
-    try #require(shadows.count == 3)
+    // with its corner radii (H118); the elliptical box's with its vertical radius too (H212).
+    try #require(shadows.count == 4)
     #expect(
       shadows[..<2].allSatisfy {
         [$0.x, $0.y, $0.w, $0.h] == [10, 10, 60, 30] && list.string($0.border) == "rgb(0, 0, 255)"
@@ -2089,6 +2106,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let rounded = shadows[2]
     #expect([rounded.x, rounded.y, rounded.w, rounded.h] == [10, 50, 60, 30])
     #expect([rounded.radii.0, rounded.radii.1, rounded.radii.2, rounded.radii.3] == [4, 4, 4, 4])
+    #expect(rounded.radiusY == 0)
+    #expect(shadows[3].radii.0 == 8 && shadows[3].radiusY == 4)
     #expect(list.string(shadows[0].fill) == "rgb(0, 160, 0)")
     let values0 = shadows[0].shadow
     #expect([values0.0, values0.1, values0.2, values0.3] == [3, -2, 1, 2])
