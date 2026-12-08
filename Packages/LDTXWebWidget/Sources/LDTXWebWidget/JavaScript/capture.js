@@ -815,6 +815,33 @@ const paintedBox = item => {
   return [item.x + dx - reach, item.y + dy - reach, item.w + 2 * reach, item.h + 2 * reach];
 };
 
+// An element's `clip-path` as a clip of its border box's coordinates, when it is a circle or an
+// inset rectangle with one corner radius in pixels, as { rect, rounded, radii } (H141); null
+// otherwise. WebKit clips to such a path as it clips to a rounded overflow box.
+const pathClip = (cs, x, y, w, h) => {
+  const v = cs.clipPath;
+  if (!v || v === 'none') return null;
+  const at = (value, unit, size) => (unit === '%' ? size * parseFloat(value) / 100 : parseFloat(value));
+  let match = /^circle\(([\d.]+)px(?: at (-?[\d.]+)(px|%) (-?[\d.]+)(px|%))?\)$/.exec(v);
+  if (match) {
+    const r = parseFloat(match[1]);
+    const cx = match[2] === undefined ? w / 2 : at(match[2], match[3], w);
+    const cy = match[4] === undefined ? h / 2 : at(match[4], match[5], h);
+    return { rect: [x + cx - r, y + cy - r, x + cx + r, y + cy + r], rounded: r > 0, radii: [r, r, r, r] };
+  }
+  match = /^inset\(((?:-?[\d.]+px ?){1,4})(?:round ([\d.]+)px)?\)$/.exec(v);
+  if (match) {
+    const values = match[1].trim().split(' ').map(parseFloat);
+    const [t, r = t, b = t, l = r] = values;
+    const radius = match[2] === undefined ? 0 : parseFloat(match[2]);
+    const rect = [x + l, y + t, x + w - r, y + h - b];
+    if (!(rect[2] > rect[0] && rect[3] > rect[1])) return null;
+    const fit = Math.min(radius, (rect[2] - rect[0]) / 2, (rect[3] - rect[1]) / 2);
+    return { rect, rounded: fit > 0, radii: [fit, fit, fit, fit] };
+  }
+  return null;
+};
+
 // Applies a record's overflow clips to its items (H96): an item wholly outside a clip made under
 // its own map is dropped, and a square box without a border is cut to the clips. Other items
 // that a clip cuts, and items under another map, are sent whole.
@@ -1513,6 +1540,13 @@ const extract = () => {
         });
         const rounded = radii.some(v => v > 0);
         record.childClips = [...clips, { rect, m, depth: record.depth, rounded, radii }];
+      }
+      // A clip path clips the element's own items and its descendants (H141).
+      const path = pathClip(cs, x, y, w, h);
+      if (path) {
+        const own = { ...path, m, depth: record.depth };
+        record.clips = [...record.clips, own];
+        record.childClips = [...record.childClips, own];
       }
       if (el.localName === 'iframe') {
         record.frame = frames.length;

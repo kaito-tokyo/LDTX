@@ -531,6 +531,41 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     }
   }
 
+  @Test func clipPathsAreSentAsRoundedClips() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:10px;width:40px;height:30px;
+        clip-path:circle(14px);background:rgb(1,0,0)"></div>
+      <div style="position:absolute;left:80px;top:10px;width:50px;height:30px;
+        clip-path:inset(3px 5px round 6px);background:rgb(2,0,0)">
+        <div style="width:80px;height:10px;background:rgb(3,0,0)"></div></div>
+      <div style="position:absolute;left:150px;top:10px;width:40px;height:30px;
+        clip-path:polygon(0 0,100% 0,0 100%);background:rgb(4,0,0)"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    func item(_ fill: String) throws -> LDTXWebWidgetItem {
+      try #require(list.items.first { list.string($0.fill) == fill })
+    }
+    // A circle clips its own box as a rounded clip of its radius about the box's center, and an
+    // inset one clips the box and its children to the inset rectangle (H141).
+    let circle = try item("rgb(1, 0, 0)")
+    #expect(circle.hasClip == 1)
+    #expect([circle.clip.0, circle.clip.1, circle.clip.2, circle.clip.3] == [16, 11, 28, 28])
+    #expect([circle.clipRadii.0, circle.clipRadii.2] == [14, 14])
+    for fill in ["rgb(2, 0, 0)", "rgb(3, 0, 0)"] {
+      let inset = try item(fill)
+      #expect(inset.hasClip == 1)
+      #expect([inset.clip.0, inset.clip.1, inset.clip.2, inset.clip.3] == [85, 13, 40, 24])
+      #expect([inset.clipRadii.0, inset.clipRadii.3] == [6, 6])
+    }
+    // Other shapes are not sent as clips.
+    #expect(try item("rgb(4, 0, 0)").hasClip == 0)
+  }
+
   @Test func doubleBordersAreSentAsTwoBorders() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
     host.loadHTMLString(

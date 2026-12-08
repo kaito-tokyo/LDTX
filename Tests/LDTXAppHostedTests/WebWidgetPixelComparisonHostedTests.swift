@@ -104,7 +104,6 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-before-text": (255, 411), "survey-before-box": (255, 400),
     "survey-list-marker": (255, 120),
     "survey-filter-blur": (177, 3808),
-    "survey-clip-path": (255, 2452),
   ]
 
   struct Row {
@@ -1210,6 +1209,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-clip-path",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:30px;clip-path:circle(14px);background:rgb(0,0,255)'></div>"
+      ),
+      // Clip paths as rounded clips (H141).
+      (
+        "clip-path-inset",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:50px;height:30px;clip-path:inset(3px 5px round 6px);background:rgb(255,220,0)'>"
+          + "<div style='margin:-4px 0 0 20px;width:40px;height:20px;background:rgb(0,0,255)'></div></div>"
+      ),
+      (
+        "clip-path-circle-at",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:50px;height:30px;clip-path:circle(11px at 30% 40%);background:rgb(220,20,60);"
+          + "font:700 18px system-ui;color:rgb(255,255,255)'>Hi</div>"
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))

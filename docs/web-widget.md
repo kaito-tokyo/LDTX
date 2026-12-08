@@ -438,8 +438,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
-- List markers, blurred text shadows under a scale, rotation or skew, filters and clip paths
-  are not drawn. A border's side colors are drawn only on a square, solid, opaque border of one
+- List markers, blurred text shadows under a scale, rotation or skew, filters, and clip paths
+  other than a circle or an inset rectangle with one radius, which are sent as rounded clips of
+  the element and its descendants, are not drawn. A border's side colors are drawn only on a square, solid, opaque border of one
   width under a translation; any other draws in its top side's color.
 
 ## Verification
