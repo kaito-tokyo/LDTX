@@ -889,6 +889,31 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(blends == [1, 2, 0])
   }
 
+  @Test func backgroundImagesAreSentAsTiles() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    let source =
+      "data:image/gif;base64,R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;
+        background:url(\(source)) 0 0/20px 10px"></div>
+      <div style="position:absolute;left:60px;top:10px;width:30px;height:20px;
+        background:url(\(source)) 0 0/20px 10px"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let images = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindImage.rawValue) }
+    // Tiles that cover their box exactly are sent as images, one a tile, row by row (H181); a
+    // box they don't cover exactly sends none.
+    #expect(
+      images.map { [$0.x, $0.y, $0.w, $0.h] } == [
+        [10, 10, 20, 10], [30, 10, 20, 10], [10, 20, 20, 10], [30, 20, 20, 10],
+      ])
+    #expect(images.allSatisfy { list.string($0.source) == source })
+  }
+
   @Test func boxesUnderAColorFilterAreSentFiltered() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(

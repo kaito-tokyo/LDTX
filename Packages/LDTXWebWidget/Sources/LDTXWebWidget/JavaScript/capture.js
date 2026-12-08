@@ -506,6 +506,26 @@ const dashedSides = (x, y, w, h, t, dotted) => {
   return rects;
 };
 
+// An element's background image as its URL and tiles, [x, y, w, h] each, when it is one `url()`
+// image repeated at a size in pixels from the padding box's corner, over a square box without a
+// border, whose tiles cover it exactly (H181); null otherwise.
+const backgroundTiles = (cs, x, y, w, h) => {
+  const url = /^url\("([^"]*)"\)$/.exec(cs.backgroundImage);
+  const size = /^([\d.]+)px ([\d.]+)px$/.exec(cs.backgroundSize);
+  if (!url || !size || cs.backgroundRepeat !== 'repeat' || !/^0(%|px) 0(%|px)$/.test(cs.backgroundPosition)
+    || cs.backgroundOrigin !== 'padding-box' || cs.backgroundClip !== 'border-box'
+    || cs.backgroundAttachment !== 'scroll') return null;
+  if (!['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(c => px(cs[`border${c}Radius`]) === 0)) return null;
+  if (['Top', 'Right', 'Bottom', 'Left'].some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0)) {
+    return null;
+  }
+  const [tw, th] = [parseFloat(size[1]), parseFloat(size[2])];
+  if (!(tw > 0 && th > 0) || !Number.isInteger(w / tw) || !Number.isInteger(h / th) || w / tw * (h / th) > 256) return null;
+  const tiles = [];
+  for (let ty = 0; ty < h; ty += th) for (let tx = 0; tx < w; tx += tw) tiles.push([x + tx, y + ty, tw, th]);
+  return { url: url[1], tiles };
+};
+
 // The constant segments of an element's background image as [x, y, w, h, color] rectangles, when
 // it is one linear gradient along an axis whose stops all have positions and whose colors change
 // only where two stops meet, over a square padding box with default sizing and no translucent
@@ -2100,6 +2120,13 @@ const extract = () => {
         if (smooth) {
           record.background.push({ ...base, kind: 4, ...smooth, ...(bordered && !smooth.radial && !smooth.conic ? { tiled: true } : {}),
             ...(ownCorners.some(v => v > 0) ? { radii: ownCorners } : {}) });
+        }
+        // A background image repeated over the box as image items, one a tile (H181).
+        const tiled = backgroundTiles(cs, x, y, w, h);
+        if (tiled) {
+          for (const [tx, ty, tw, th] of tiled.tiles) {
+            record.background.push({ ...base, kind: 1, x: tx, y: ty, w: tw, h: th, source: tiled.url, radius: 0 });
+          }
         }
         // Inset shadows without blur in a square padding box: the parts of it outside the box
         // moved by the offset and shrunk by the spread, the last listed painted first (H89).

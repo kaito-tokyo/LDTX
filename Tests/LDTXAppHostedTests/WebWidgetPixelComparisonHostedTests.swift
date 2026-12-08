@@ -126,9 +126,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
     // A third survey's features the capture doesn't send yet (H174).
-    "survey-background-image": (215, 7200), "survey-small-caps": (255, 1723),
+    "survey-small-caps": (255, 1723),
     "survey-mask-gradient": (254, 7200), "survey-svg-circle": (255, 3347),
     "survey-vertical-text": (255, 1614),
+    // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
+    "background-checker": (2, 2296), "background-checker-small": (1, 1800),
   ]
 
   struct Row {
@@ -1441,6 +1443,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;filter:invert(1) hue-rotate(45deg);background:rgb(255,140,0)'></div>"
       ),
+      // Background images repeated over the box as tiles (H181).
+      (
+        "background-checker",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:64px;height:32px;background:url(\(Self.checker)) 0 0/16px 16px'></div>"
+      ),
+      (
+        "background-checker-small",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:30px;background:url(\(Self.checker)) 0 0/6px 5px'></div>"
+      ),
       // Ridge borders, the full border and its inner half shaded apart (H175).
       (
         "border-ridge",
@@ -1687,6 +1700,24 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
     return rows
+  }
+
+  /// A 4×4 opaque PNG as a data URL, its 2×2 quarters blue and orange alternately.
+  static var checker: String {
+    let context = CGContext(
+      data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(srgbRed: 40 / 255, green: 120 / 255, blue: 200 / 255, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+    context.setFillColor(CGColor(srgbRed: 1, green: 140 / 255, blue: 0, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+    context.fill(CGRect(x: 2, y: 2, width: 2, height: 2))
+    let data = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    CGImageDestinationFinalize(destination)
+    return "data:image/png;base64," + (data as Data).base64EncodedString()
   }
 
   /// A 4×4 opaque blue PNG as a data URL.
