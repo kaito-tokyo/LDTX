@@ -513,6 +513,10 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   pixels and not repeated, placed at pixels or percentages so that its tile lies inside such a
   box, is sent as one gradient item over the tile, which matches WebKit exactly. Other
   background images are not drawn.
+- An untransformed, opaque, borderless square box of an `rgb()` color without children, under a
+  `polygon()` clip path whose points lie inside its border box, is sent as a path item: the
+  polygon's vertices and the color, filled by Core Graphics under the nonzero rule on whole
+  target pixels, which matches WebKit exactly.
 - A border image of one linear gradient along an axis, sliced at a number without `fill`,
   stretched over the border widths without outset, on a box without a background image, is sent
   as the box without its border and a gradient item for each of the eight regions the image

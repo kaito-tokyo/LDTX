@@ -9901,6 +9901,32 @@ baseline, and wire and capture tests check the field.
 
 **Concern for the next iteration.** H203's dashed border with rounded corners.
 
+### H207: a polygon clip path sent as a filled polygon
+
+**Hypothesis.** H203's box under `clip-path: polygon()` is drawn whole, as the capture clips only
+to circles and inset rectangles. For a plain box, WebKit's result is the box's color filled
+through the polygon, so a path item that Core Graphics fills with the color may match.
+
+**Measurement.** survey-clip-polygon differs by 255 at 3720 pixels before the change and
+matches exactly after it: Core Graphics's antialiased polygon fill covers each pixel as
+WebKit's clip of the box to the path does.
+
+**Formal check.** A new item kind, path, carries a fill color and its vertices as a string of
+coordinates in the frame's untransformed CSS pixels, both required by the decoder. The capture
+sends it only for an untransformed, opaque, borderless square box with an `rgb()` background,
+no background image, no children, no opacity or clips, whose clip path is a nonzero
+`polygon()` of at least three points in pixels or percentages of its border box, all inside
+the box, so the box bounds the texture. The renderer fills the polygon under the nonzero rule
+in an sRGB bitmap over the target pixels the box covers, cached by vertices, color, scale and
+origin, and draws it as a texture on whole target pixels.
+
+**Change.** The wire format, decoder, capture and renderer gain the path item. The yardstick's
+survey-clip-polygon row drops its baseline, and wire and capture tests check the item.
+
+**Result.** Confirmed: an exact match.
+
+**Concern for the next iteration.** H203's last gap, the dashed border with rounded corners.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
