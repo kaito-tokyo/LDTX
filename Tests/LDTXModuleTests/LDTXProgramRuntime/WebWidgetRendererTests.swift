@@ -2068,6 +2068,44 @@ struct WebWidgetRendererIntegrationTestSuite {
     #expect(rows.count >= 6)
   }
 
+  @Test("LUB-1072: Web Widget cuts an underline around the ink of the text over it")
+  func underlinesSkipInk() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device)
+    var text = LDTXWebWidgetItem()
+    text.kind = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    text.m = Self.identity
+    (text.x, text.y, text.w, text.h) = (4, 0, 80, 32)
+    text.opacity = 1
+    text.fontSize = 24
+    text.fontWeight = 400
+    text.fill = Self.red
+    text.source = UInt32(Self.strings.count)
+    text.fontFamily = 5
+    text.border = LDTX_WEB_WIDGET_NO_STRING
+    text.glyphStart = 0
+    text.glyphCount = 3
+    let glyphs = (0..<3).map { index -> LDTXWebWidgetGlyph in
+      var glyph = LDTXWebWidgetGlyph()
+      glyph.x = 14 + Float(index) * 20
+      glyph.length = 1
+      return glyph
+    }
+    var underline = Self.box(4, 28, 72, 2, fill: Self.red)
+    underline.skipsInk = 1
+    let list = WebWidgetDisplayList(
+      items: [underline, text], glyphs: glyphs, strings: Self.strings + ["g-g"])
+    let parts = renderer.skippingInk(of: list, scale: 2).items.filter {
+      $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
+    }
+    // The underline is cut around each descender, dilated by its height, into parts whose
+    // ends at gaps are marked to stay unsnapped (H156).
+    #expect(parts.count == 3)
+    #expect(parts.map(\.skipsInk) == [4, 6, 2])
+    #expect(parts.first?.x == 4 && parts.last.map { $0.x + $0.w } == 76)
+    #expect(parts.reduce(0) { $0 + $1.w } < 60)
+  }
+
   @Test("LUB-1072: Web Widget paints a rounded border's sides in their colors")
   func roundedSidesTakeTheirColors() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())

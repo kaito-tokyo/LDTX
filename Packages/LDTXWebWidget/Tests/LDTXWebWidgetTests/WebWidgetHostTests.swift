@@ -836,6 +836,27 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(blends == [1, 0, 0])
   }
 
+  @Test func underlinesOverDescendersSkipInk() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
+    host.loadHTMLString(
+      """
+      <body style="margin:0;font:20px Helvetica">
+      <div style="text-decoration:underline;color:rgb(1,0,0)">gypsy</div>
+      <div style="text-decoration:underline;color:rgb(2,0,0)">ACE</div>
+      <div style="text-decoration:underline dotted;color:rgb(3,0,0)">gypsy</div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let boxes = list.items.filter { $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue) }
+    // A solid underline over descenders is sent marked to skip their ink (H156); one over no
+    // descenders is sent as before, and a dotted one over descenders is still left out.
+    let marks = ["rgb(1, 0, 0)", "rgb(2, 0, 0)", "rgb(3, 0, 0)"].map { fill in
+      boxes.first { list.string($0.fill) == fill }?.skipsInk
+    }
+    #expect(marks == [1, 0, nil])
+  }
+
   @Test func discMarkersAreSentAsCircles() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 300, height: 100))
     host.loadHTMLString(
@@ -1118,9 +1139,10 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let list = try await host.renderFrame(at: 0)
     let kinds = list.items.map(\.kind)
     let underlines = list.items.enumerated().filter { $0.element.kind == 0 && $0.element.h < 3 }
-    // One under the block's text and one under the span's; a line whose glyphs may descend
-    // through its underline, where WebKit skips ink, gets none.
-    #expect(underlines.count == 2)
+    // One under the block's text, one under the span's, and one under the line whose glyphs
+    // may descend through it, marked for the renderer to skip their ink (H156).
+    #expect(underlines.count == 3)
+    #expect(underlines.map(\.element.skipsInk) == [0, 0, 1])
     for (index, box) in underlines {
       // Each is painted just before its line, below the baseline by the auto offset of 1px.
       #expect(kinds[index + 1] == UInt8(LDTXWebWidgetItemKindText.rawValue))

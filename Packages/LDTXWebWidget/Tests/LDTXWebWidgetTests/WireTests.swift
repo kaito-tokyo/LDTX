@@ -381,6 +381,17 @@ private func decode(_ w: WireWriter, _ strings: [String]) throws -> WebWidgetFra
     #expect(items.map(\.radial) == [0, 0, 1])
   }
 
+  @Test func decodesBoxesSkippingInk() throws {
+    var w = WireWriter()
+    w.header(items: 2, glyphs: 0, frames: 0)
+    // Bit 5 marks a box that is an underline skipping the next text item's ink (H156).
+    w.box(x: 0, y: 0, fill: 0, flags: 32)
+    w.box(x: 0, y: 0, fill: 0)
+    let items = try decode(w, ["rgb(255, 0, 0)"]).list.items
+    #expect(items.map(\.skipsInk) == [1, 0])
+    #expect(items.map(\.tiled) == [0, 0])
+  }
+
   @Test func decodesWaves() throws {
     var w = WireWriter()
     w.header(items: 1, glyphs: 0, frames: 0)

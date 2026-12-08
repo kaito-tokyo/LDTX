@@ -288,7 +288,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   func render(
     _ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float
   ) throws -> ClockOverlayTexture? {
-    let list = Self.snappingTextTranslations(of: list, scale: scale)
+    let list = skippingInk(of: Self.snappingTextTranslations(of: list, scale: scale), scale: scale)
     // A frame drawn from the same list at the same size, with every image already drawn, has
     // the same pixels, so the last output is returned again. Kept outputs are never reused for
     // another frame while they are kept.
@@ -548,6 +548,64 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// `list` with each text item under a pure translation moved vertically by whole target
   /// pixels. WebKit keeps such a line's horizontal fraction as a subpixel phase, which the line's
   /// phase models, but lands its baseline on whole device pixels after the translation (H70).
+  /// `list` with each box marked to skip ink cut where the next text item's glyph outlines cross
+  /// it, each crossing widened by the box's height, as WebKit skips ink under an underline
+  /// (H156): the box's parts between the crossings, none shorter than nothing.
+  func skippingInk(of list: WebWidgetDisplayList, scale: Float) -> WebWidgetDisplayList {
+    guard list.items.contains(where: { $0.skipsInk != 0 }) else { return list }
+    var items: [LDTXWebWidgetItem] = []
+    items.reserveCapacity(list.items.count)
+    for (index, item) in list.items.enumerated() {
+      guard item.skipsInk != 0 else {
+        items.append(item)
+        continue
+      }
+      var box = item
+      box.skipsInk = 0
+      let following = list.items[(index + 1)...]
+      guard
+        let line = following.first(where: { $0.kind == UInt8(LDTXWebWidgetItemKindText.rawValue) }),
+        let ranges = text.inkRanges(
+          for: line, in: list, top: item.m.5 + item.y, bottom: item.m.5 + item.y + item.h,
+          targetScale: scale)
+      else {
+        items.append(box)
+        continue
+      }
+      let start = item.m.4 + item.x
+      let dilation = item.h
+      var gaps = ranges.map { ($0.lowerBound - dilation - start, $0.upperBound + dilation - start) }
+      gaps.sort { $0.0 < $1.0 }
+      // Each part's ends at gaps are marked to stay unsnapped: bit 1 its left, bit 2 its right.
+      var previous: Float = 0
+      var leftAtGap = false
+      for (low, high) in gaps {
+        if low > previous {
+          var part = box
+          part.x = item.x + previous
+          part.w = min(low, item.w) - previous
+          part.skipsInk = (leftAtGap ? 2 : 0) | (low < item.w ? 4 : 0)
+          // A part left of every gap and right of none is told apart from an unsplit box.
+          if part.skipsInk == 0 { part.skipsInk = 4 }
+          if part.w > 0 { items.append(part) }
+        }
+        if high > previous {
+          previous = high
+          leftAtGap = true
+        }
+      }
+      if previous < item.w {
+        var part = box
+        part.x = item.x + previous
+        part.w = item.w - previous
+        part.skipsInk = leftAtGap ? 2 : 0
+        items.append(part)
+      }
+    }
+    return WebWidgetDisplayList(
+      items: items, glyphs: list.glyphs, strings: list.strings, canvasColor: list.canvasColor)
+  }
+
   static func snappingTextTranslations(of list: WebWidgetDisplayList, scale: Float)
     -> WebWidgetDisplayList
   {

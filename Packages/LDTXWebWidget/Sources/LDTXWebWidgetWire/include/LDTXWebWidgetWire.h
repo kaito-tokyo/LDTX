@@ -21,7 +21,8 @@
 //            corners' diagonals, as WebKit paints a double border), bit 4 layered (a box's
 //            translucent border is painted in a layer clipped to its path, as WebKit paints it
 //            over a background sent apart), bit 5 tiled (a gradient is painted through a pattern
-//            of its box as a tile, as WebKit paints one under a border), bit 6 radial (a
+//            of its box as a tile, as WebKit paints one under a border) or, for a box, skips ink
+//            (an underline cut where the next text item's glyphs cross it), bit 6 radial (a
 //            gradient's line is its center and horizontal and vertical radii) or, for a box,
 //            multiply (its opaque fill blends with what lies under it by multiplying), or, for a
 //            shadow, inner (an inset shadow inside the item's box, its padding box), bit 7
@@ -172,7 +173,8 @@ typedef struct {
   uint8_t inner;
   /// Text: nonzero when it is drawn without font smoothing, as WebKit fills stroked text.
   uint8_t unsmoothed;
-  uint8_t reserved[1];
+  /// Box: nonzero when it is an underline that skips the next text item's ink (H156).
+  uint8_t skipsInk;
 } LDTXWebWidgetItem;
 
 /// A glyph's left edge in the frame's untransformed CSS pixels, and how many UTF-16 code units

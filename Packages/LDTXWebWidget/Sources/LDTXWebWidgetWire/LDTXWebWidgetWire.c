@@ -204,6 +204,8 @@ int ldtx_web_widget_wire_decode(const uint8_t *data, size_t length, uint32_t str
     if (it->kind == LDTXWebWidgetItemKindBox) {
       it->blend = it->radial;
       it->radial = 0;
+      it->skipsInk = it->tiled;
+      it->tiled = 0;
     } else if (it->kind == LDTXWebWidgetItemKindShadow) {
       it->inner = it->radial;
       it->radial = 0;

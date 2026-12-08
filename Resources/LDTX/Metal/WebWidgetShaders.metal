@@ -41,7 +41,7 @@ struct WebWidgetItem {
     uchar blend;
     uchar inner;
     uchar unsmoothed;
-    uchar reserved[1];
+    uchar skipsInk;
 };
 
 // Whether a pipeline draws into the layer of the group being drawn (color 3) instead of the
@@ -132,6 +132,14 @@ static WebWidgetVertexOutput webWidgetVertex(constant WebWidgetItem& item, float
         && item.m[4] == 0 && item.m[5] == 0;
     float2 low = round(float2(item.x, item.y) * uniforms.scale);
     float2 high = round(float2(item.x + item.w, item.y + item.h) * uniforms.scale);
+    // A part of an underline skipping ink ends where a gap starts or ends, unsnapped, as WebKit
+    // fills it (H156): bit 1 marks its left end, bit 2 its right.
+    if ((item.skipsInk & 2) != 0) {
+        low.x = item.x * uniforms.scale;
+    }
+    if ((item.skipsInk & 4) != 0) {
+        high.x = (item.x + item.w) * uniforms.scale;
+    }
     float border = round(max(item.borderWidth, 0.0) * uniforms.scale);
     output.snapped = untransformed ? float4(low, high) : float4(1, 0, 0, 0);
     output.snappedInner = float4(low + border, high - border);
@@ -520,7 +528,8 @@ fragment WebWidgetTarget webWidgetBoxFragment(
     // A square-cornered box without a transform has hard edges on whole pixels, as in WebKit
     // (H48).
     if (radius == 0 && input.snapped.x <= input.snapped.z) {
-        outerCoverage = webWidgetInside(input.position.xy, input.snapped);
+        outerCoverage = item.skipsInk >= 2 ? webWidgetArea(input.position.xy, input.snapped)
+            : webWidgetInside(input.position.xy, input.snapped);
         innerCoverage = borderWidth > 0
             ? webWidgetInside(input.position.xy, input.snappedInner) * outerCoverage
             : outerCoverage;
@@ -706,7 +715,7 @@ fragment WebWidgetTarget webWidgetBoxFragment(
         }
     }
     if (masked || aligned || rotated || coverage < 1 || translucentSquare || clip < 255 || seam
-        || roundedSides) {
+        || roundedSides || item.skipsInk >= 2) {
         float4 d = rint(destination * 255);
         float4 target = coverage < 1 ? float4(0) : d;
         if ((masked && mask.inset.y != 0) || (rotatedRoundedBorder && translucentBorder)) {

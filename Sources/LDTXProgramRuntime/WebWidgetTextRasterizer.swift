@@ -2317,3 +2317,87 @@ final class GlyphAtlas {
     return slot
   }
 }
+
+extension WebWidgetTextRasterizer {
+  /// Where the glyph outlines of a text item without a scale, rotation or skew cross the band
+  /// from `top` to `bottom` in canvas pixels, as the x range in canvas pixels of each glyph's
+  /// outline within the band, as WebKit finds where an underline skips ink (H156); nil when the
+  /// line can't be laid out.
+  func inkRanges(
+    for item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, top: Float, bottom: Float,
+    targetScale: Float
+  ) -> [ClosedRange<Float>]? {
+    guard let text = list.string(item.source), !text.isEmpty, item.fontSize.isFinite,
+      item.fontSize > 0, item.w > 0, item.h > 0, item.m.0 == 1, item.m.1 == 0, item.m.2 == 0,
+      item.m.3 == 1, let colorString = list.string(item.fill), let color = color(colorString),
+      color.alpha > 0
+    else { return nil }
+    let glyphs = Array(list.glyphs[Int(item.glyphStart)..<Int(item.glyphStart + item.glyphCount)])
+    let key = Key(
+      text: text, fontFamily: list.string(item.fontFamily) ?? "",
+      fontSizeBits: item.fontSize.bitPattern, fontWeight: item.fontWeight,
+      italic: item.italic != 0, letterSpacingBits: item.letterSpacing.bitPattern,
+      wordSpacingBits: item.wordSpacing.bitPattern, color: colorString, scaleExponent: 0,
+      offsets: item.typeset != 0
+        ? nil : glyphs.map { Int32(((($0.x - item.x) * 64).rounded()).clamped(to: -1e9...1e9)) },
+      heightBits: item.h.bitPattern, phaseX: 0, phaseY: 0, aligned: false,
+      tabular: item.tabular != 0, tabularWidthBits: item.tabular != 0 ? item.w.bitPattern : 0)
+    let layout = layout(key: key, item: item, glyphs: glyphs, color: color)
+    // The baseline on the nearest whole target pixel, as the line is drawn.
+    let baseline =
+      ((item.m.5 + item.y + item.h - Float(layout.descent)) * targetScale).rounded() / targetScale
+    let left = item.m.4 + item.x
+    var ranges: [ClosedRange<Float>] = []
+    for cluster in layout.clusters {
+      for run in cluster.runs where !run.colorGlyphs {
+        for (glyph, position) in zip(run.glyphs, run.positions) {
+          var transform = CGAffineTransform(
+            a: 1, b: 0, c: -run.skew, d: -1,
+            tx: CGFloat(left + cluster.offset) + position.x, ty: CGFloat(baseline))
+          guard let path = CTFontCreatePathForGlyph(run.font, glyph, &transform),
+            let range = Self.band(of: path, top: CGFloat(top), bottom: CGFloat(bottom))
+          else { continue }
+          ranges.append(Float(range.lowerBound)...Float(range.upperBound))
+        }
+      }
+    }
+    return ranges
+  }
+
+  /// The x range of a path's outline between `top` and `bottom`, as WebKit's
+  /// `findPathIntersections` finds it: each element a straight line from its start to its end
+  /// point, whose crossings of the two lines and whose starts between them count; nil when none
+  /// does.
+  static func band(of path: CGPath, top: CGFloat, bottom: CGFloat) -> ClosedRange<CGFloat>? {
+    var low = CGFloat.infinity
+    var high = -CGFloat.infinity
+    var current = CGPoint.zero
+    var start = CGPoint.zero
+    func update(_ x: CGFloat) {
+      low = min(low, x)
+      high = max(high, x)
+    }
+    func line(to point: CGPoint) {
+      for y in [top, bottom]
+      where (current.y < y && point.y > y) || (current.y > y && point.y < y) {
+        update(current.x + (y - current.y) * (point.x - current.x) / (point.y - current.y))
+      }
+      if current.y >= top && current.y <= bottom { update(current.x) }
+      current = point
+    }
+    path.applyWithBlock { element in
+      let e = element.pointee
+      switch e.type {
+      case .moveToPoint:
+        start = e.points[0]
+        current = start
+      case .addLineToPoint: line(to: e.points[0])
+      case .addQuadCurveToPoint: line(to: e.points[1])
+      case .addCurveToPoint: line(to: e.points[2])
+      case .closeSubpath: line(to: start)
+      @unknown default: break
+      }
+    }
+    return low <= high ? low...high : nil
+  }
+}

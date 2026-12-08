@@ -2035,8 +2035,11 @@ const extract = () => {
             const metrics = ascentContext.measureText('H');
             ascent = metrics.fontBoundingBoxAscent / 1000;
             descent = metrics.fontBoundingBoxDescent / 1000;
+            // Times, Helvetica and Courier have their ascent raised by a rounded part, which the
+            // large size leaves unrounded; decorations are placed from the rounded one (H156).
+            const placed = fontAscent(cs)?.ascent ?? ascent;
             const skip = cs.textDecorationSkipInk !== 'none';
-            decorations = decorationLines(el, ascent).map(d => ({ ...d, skip: skip && d.line !== 'line-through' }));
+            decorations = decorationLines(el, placed).map(d => ({ ...d, skip: skip && d.line !== 'line-through' }));
           }
         }
         const typeset = typesetText(n.data, typesettable);
@@ -2072,7 +2075,12 @@ const extract = () => {
           if (!truncated.has(block)) truncated.set(block, []);
           ellipses = truncated.get(block);
         }
-        const drawn = decorations.filter(d => !d.skip
+        // An underline over glyphs that may reach it is sent marked to skip their ink, which the
+        // renderer cuts from the glyphs' outlines, when it is solid and without a transform (H156).
+        const untransformed = m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1 && !m[4] && !m[5];
+        const inked = d => d.skip && d.line === 'underline' && d.style === 'solid' && untransformed
+          && descending.test(n.data);
+        const drawn = decorations.filter(d => !d.skip || inked(d)
           || !(d.line === 'underline' ? descending : ascending).test(n.data));
         const boxes = (line, d) => {
           // WebKit rounds an underline's or overline's origin to a device pixel in the element's
@@ -2120,7 +2128,7 @@ const extract = () => {
             return [{ ...base, kind: 7, x: left, y: top + WAVE_OFFSET, w: line.w, h: height, fill: d.color,
               wave: [d.size / 4.5, d.size * 1.5 / 16] }];
           }
-          if (d.style === 'solid') return [item(top)];
+          if (d.style === 'solid') return [inked(d) ? { ...item(top), skipsInk: true } : item(top)];
           const dash = d.style === 'dotted' ? height : 2 * height, parts = [];
           for (let x = left; x < end; x += 2 * dash) parts.push(item(top, x, Math.min(dash, end - x)));
           return parts;
@@ -2381,7 +2389,7 @@ const encode = list => {
     box(it);
     // An overflow clip in canvas pixels (H108).
     u8((it.clip ? (it.clipRadii ? 3 : 1) : 0) | (it.radii ? 4 : 0) | (it.mitered ? 8 : 0) | (it.layered ? 16 : 0)
-      | (it.tiled ? 32 : 0) | (it.radial || it.multiply || it.inner ? 64 : 0)
+      | (it.tiled || it.skipsInk ? 32 : 0) | (it.radial || it.multiply || it.inner ? 64 : 0)
       | (it.conic ? 128 : 0));
     if (it.clip) for (const v of it.clip) f32(v);
     if (it.clip && it.clipRadii) for (const v of it.clipRadii) f32(v);
