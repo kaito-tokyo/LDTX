@@ -9969,6 +9969,42 @@ item.
 **Concern for the next iteration.** H203's gaps are closed. A sixth survey of CSS the yardstick
 doesn't cover, or rounded dotted borders, which take the same path with round dots.
 
+### H209: rounded dotted borders, and a background in the border's layer
+
+**Hypothesis.** WebKit's `drawBoxSideFromPath` strokes a dotted border as it strokes a dashed
+one, with dashes one width long instead of three. Its `strokePath` in Core Graphics sets no line
+cap for a dotted stroke, so the dots stay butt-capped squares. H208's dashed border item, with
+its dash length switched, may then draw a rounded dotted border too.
+
+**Measurement.** Two rows were added: a 2-pixel dotted border with 8-pixel corners, and a
+3-pixel one with 12-pixel corners over a background color. With the dash switched and the
+background sent as a rounded box under the border, as H208 sent it, the first differs by 1 at 8
+pixels. The second differs by 14 at 487 pixels, along the outer edge, where WebKit's pixels
+hold less of the background. An offline probe tried the background filled in the outer
+rounded path, in the inner one, inset by half and one and a half pixels, and with WebKit's
+Bézier corners; none came within 13 levels. It came within 1 level at 1 pixel when the
+background filled the whole box inside a transparency layer clipped to the outer rounded path,
+with the border drawn into the same layer. That is WebKit's `UseTransparencyLayer` bleed
+avoidance, which it takes for a rounded border that doesn't hide the background's edge. With
+that in LDTX, the rows differ by 1 at 8 pixels and by 1 at 1 pixel.
+
+**Formal check.** The dashed border item gains a `dotted` byte, 0 or 1, which the item and the
+shaders' mirror carry, and a background color string, absent for none. The capture sends dotted
+borders as it sends dashed ones, and sends an opaque `rgb()` background with the item instead
+of as a box; a translucent background keeps the old path. The renderer clips to the outer
+rounded path, opens a transparency layer, fills the box with the background, strokes the border
+as before, and closes the layer. Where no background is sent nothing changes, and
+survey-dashed-radius stays at (1, 4). The edge pixels a level off are likely 8-bit rounding:
+LDTX composites the stroke's texture over the page, while WebKit blends the stroke into it.
+
+**Change.** The wire format, shaders' mirror, capture and renderer carry dotted borders and the
+background. The yardstick gains dotted-radius at (1, 8) and dotted-radius-wide at (1, 1), and
+wire and capture tests check the fields.
+
+**Result.** Confirmed within a level, with WebKit's bleed avoidance layer found along the way.
+
+**Concern for the next iteration.** A sixth survey of CSS the yardstick doesn't cover.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
