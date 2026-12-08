@@ -8215,6 +8215,59 @@ ones.
 **Concern for the next iteration.** The blurred shadows' resampling residual, and the one-level
 compositing residual of stroked text, remain.
 
+### H167: gradient stops' alpha in 8 bits
+
+**Hypothesis.** H95 left a hard-stop gradient's translucent segment a level off at scattered
+pixels, and H130 to H135 left translucent gradients a level off at thousands. In
+css-gradient-stops the segment is rgba(0, 160, 0, 0.5) over rgb(255, 220, 0): WebKit's red was
+127 everywhere and its green 190 or 191 in a 16-pixel pattern, about a third of them 191. That is
+Core Graphics drawing an alpha of exactly 128 and a premultiplied green of 160 × 128 / 255 =
+80.3, dithered, then compositing it. WebKit keeps an `rgba()` color in 8 bits per component, so
+its 0.5 is 128 / 255. The renderer passed 0.5 to the shading, whose alpha of 127.5 Core Graphics
+dithered instead. If gradient stops keep their alpha in 8 bits, the translucent rows match; and
+if a hard-stop gradient with a translucent segment is sent as a gradient, Core Graphics dithers
+it as WebKit's.
+
+**Measurement.** As largest difference and pixels that differ:
+
+| row | before | the segment as a gradient | alpha in 8 bits | both |
+|---|---|---|---|---|
+| css-gradient-stops | 1, 697 | 1, 1802 | 1, 697 | 0, 0 |
+| gradient-conic-translucent | 1, 5329 | 1, 5329 | 0, 0 | 0, 0 |
+| gradient-conic-translucent-rotate | 1, 3121 | 1, 3121 | 1, 1 | 1, 1 |
+| gradient-translucent-scale | 1, 3780 | 1, 3780 | 0, 0 | 0, 0 |
+| gradient-round-scale | 1, 3660 | 1, 3660 | 0, 0 | 0, 0 |
+| gradient-round-scale-xy | 1, 3492 | 1, 3492 | 0, 0 | 0, 0 |
+
+Every other row was unchanged. Sent as a gradient alone, the segment's 0.5 alpha dithered red
+where WebKit dithers green, which made the row worse.
+
+**Formal check.**
+
+- **Capture.** A hard-stop linear gradient along an axis is sent as rectangles only when every
+  segment is opaque or transparent. One with a translucent segment is left to the smooth
+  gradient, which sends its stops as written.
+- **Wire.** Unchanged; version 15 keeps its number.
+- **Renderer.** A gradient's straight stop colors keep their alpha rounded to 8 bits. Opaque and
+  transparent stops are unchanged. The color components are already 8-bit from the CSS.
+- **Not covered.** Colors other than `rgb()` and `rgba()`, whose stops the capture doesn't send.
+
+**Change.**
+
+- The capture sends hard-stop gradients with a translucent segment as gradients, and a capture
+  test checks one.
+- The renderer rounds gradient stops' alpha to 8 bits, and a renderer test checks that half alpha
+  is 128 of 255.
+- css-gradient-stops, gradient-conic-translucent, gradient-translucent-scale,
+  gradient-round-scale and gradient-round-scale-xy leave the baselines, and
+  gradient-conic-translucent-rotate's falls to 1, 1.
+
+**Result.** Confirmed: five rows match exactly, and about 20,000 differing pixels are gone.
+
+**Concern for the next iteration.** Gradients under a border (gradient-border,
+gradient-radial-border), dithered through a pattern, and the blurred shadows remain the largest
+counts.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
