@@ -7745,6 +7745,63 @@ until the clip snapped to target pixels.
 descender leaves its line out, as for other underlines. The scaled inset shadow template's
 rounding, rounded borders whose neighboring sides share a color, and ink skipping remain.
 
+### H156: underlines skipping ink
+
+**Hypothesis.** The capture leaves out an underline over text that may descend through it,
+because WebKit skips the glyphs' ink there. WebKit's `findPathIntersections` walks each glyph
+outline, treating every element as a straight line to its end point, and keeps the x range
+where it crosses or lies between the underline's top and bottom. The ranges are dilated by the
+underline's height, and the line is filled between them. The renderer has the glyph outlines
+from its own layout of the text, so it can cut a marked underline into those parts.
+
+**Measurement.** Two rows were added, Helvetica at 20 pixels with the automatic thickness and
+Times at 24 with 2 pixels, with two Times probes that became rows: one without descenders and
+one with the automatic thickness. As largest difference and pixels that differ:
+
+| step | underline-skip-helvetica | underline-skip-times | underline-skip-times-thin |
+|---|---|---|---|
+| curves flattened, gaps cut, parts snapped as boxes | 168, 45 | 255, 468 | 255, 461 |
+| decorations placed from the rounded raised ascent | 168, 45 | 171, 56 | 255, 45 |
+| parts' ends left unsnapped | 110, 54 | 112, 60 | 130, 51 |
+| each outline element taken as a straight line | 90, 45 | 112, 52 | 112, 42 |
+| only the ends at gaps left unsnapped | 1, 42 | 1, 48 | 1, 36 |
+
+The Times row without descenders, underline-times-plain, was 255, 454 until decorations were
+placed from the rounded raised ascent, which `fontAscent` gives, and then matched exactly: the
+unrounded ascent had placed Times underlines a device row high. Every other row was unchanged
+but wavy-underline-20, which moved from 1, 2 to 1, 4 as the new rows moved it down the page,
+and inset-shadow-blur-offset and text-stroke-wide, which moved within their baselines. The last
+step's differences are a level at the gaps' edges. survey-wavy-underline is still undrawn.
+
+**Formal check.**
+
+- **Capture.** A solid underline without a transform over text that may descend is sent marked
+  to skip ink, and placed from the rounded raised ascent, as all decorations now are. Other
+  styles over such text, and underlines under a transform, are still left out.
+- **Wire.** Version 15 keeps its number. A box's flag bit 5 decodes into the new `skipsInk`
+  field, which takes a reserved byte of the item.
+- **Renderer.** A marked box takes the first text item after it, lays it out at its baseline in
+  target pixels, and finds the ink ranges of its glyph outlines between the box's top and
+  bottom. It is cut into parts between the dilated ranges. A part's ends at gaps are filled by
+  their area without snapping, and its other ends are snapped as a box's. Without a text item or
+  ink, the box is drawn whole.
+- **Not covered.** Overlines, which WebKit also cuts, wavy, dotted, dashed and double lines over
+  such text, and transforms.
+
+**Change.**
+
+- The capture marks such underlines, the wire decodes the mark, and the renderer cuts them
+  around the text's ink.
+- A wire test decodes the mark, capture tests check which underlines are marked, and a
+  renderer test checks the parts around two descenders. Three comparison rows are added at
+  baselines, one exact row is added, and wavy-underline-20's baseline moves.
+
+**Result.** Confirmed within a level at 48 pixels or fewer.
+
+**Concern for the next iteration.** survey-wavy-underline needs a wave cut around ink, and
+overlines over ascenders are still left out. The scaled inset shadow template's rounding and
+rounded borders whose neighboring sides share a color remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
