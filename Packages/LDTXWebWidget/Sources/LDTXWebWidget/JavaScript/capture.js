@@ -1027,16 +1027,18 @@ const colorFilterMatrix = (name, value) => {
   }
 };
 
-// A lone opaque box's color under a single color filter function (grayscale, sepia, saturate,
-// hue-rotate, invert, brightness or contrast), as WebKit draws it (H178, H179): each matrix
-// entry truncated toward zero to a 256th, applied to the 8-bit color, the sum floored after
-// dividing by 256, then the intercept in 8-bit steps, rounded, added and the result clamped;
-// null for other elements and filters. The box may have no border, shadow, opacity, blending or
+// A lone opaque box's color under color filter functions (grayscale, sepia, saturate,
+// hue-rotate, invert, brightness or contrast), each applied to the 8-bit result of the one
+// before, as WebKit draws it (H178 to H180): a matrix without intercepts through vImage, each
+// entry truncated toward zero to a 256th and the sum floored after dividing by 256, and one with
+// intercepts in single precision, rounded; null for other elements and filters. The box may have no border, shadow, opacity, blending or
 // content.
 const colorFilterFill = (el, cs) => {
-  const match = /^(grayscale|sepia|saturate|hue-rotate|invert|brightness|contrast)\((-?[\d.]+)(deg)?\)$/
-    .exec(cs.filter);
-  if (!match || (match[1] === 'hue-rotate') !== (match[3] === 'deg')) return null;
+  // A list of functions, each applied to the 8-bit result of the one before (H180).
+  const pattern = /(grayscale|sepia|saturate|hue-rotate|invert|brightness|contrast)\((-?[\d.]+)(deg)?\)/g;
+  const functions = [...cs.filter.matchAll(pattern)];
+  if (!functions.length || functions.map(m => m[0]).join(' ') !== cs.filter
+    || functions.some(m => (m[1] === 'hue-rotate') !== (m[3] === 'deg'))) return null;
   if (!/^rgb\(/.test(cs.backgroundColor) || cs.backgroundImage !== 'none' || cs.boxShadow !== 'none'
     || cs.opacity !== '1' || cs.mixBlendMode !== 'normal') return null;
   for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
@@ -1044,13 +1046,27 @@ const colorFilterFill = (el, cs) => {
   }
   if (el.firstElementChild || el.textContent.trim()) return null;
   if (!['::before', '::after'].every(p => getComputedStyle(el, p).content === 'none')) return null;
-  const { m, b } = colorFilterMatrix(match[1], parseFloat(match[2]));
-  const c = cs.backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
-  const [r, g, bl] = m.map((row, i) => {
-    const sum = row.reduce((acc, w, j) => acc + Math.trunc(Math.fround(w * 256)) * c[j], 0);
-    return Math.min(255, Math.max(0, Math.floor(sum / 256) + Math.round(b[i] * 255)));
-  });
-  return `rgb(${r}, ${g}, ${bl})`;
+  let c = cs.backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const f = Math.fround;
+  // Rounded to the nearest 8-bit value, halves to even, and clamped, as a clamped byte array
+  // stores a double.
+  const clampedByte = v => {
+    if (!(v > 0)) return 0;
+    if (v >= 255) return 255;
+    const r = Math.floor(v), d = v - r;
+    return d > 0.5 || (d === 0.5 && r % 2 === 1) ? r + 1 : r;
+  };
+  for (const match of functions) {
+    const { m, b } = colorFilterMatrix(match[1], parseFloat(match[2]));
+    c = b.some(v => v !== 0)
+      // With intercepts, WebKit computes in single precision and stores each result rounded.
+      ? m.map((row, i) => clampedByte(f(f(f(f(row[0] * c[0]) + f(row[1] * c[1])) + f(row[2] * c[2])) + f(b[i] * 255))))
+      // Without, vImage multiplies by the entries in 256ths, as its pixels show them truncated,
+      // and floors the sum after dividing by 256.
+      : m.map(row => Math.min(255, Math.max(0, Math.floor(
+        row.reduce((acc, w, j) => acc + Math.trunc(f(w * 256)) * c[j], 0) / 256))));
+  }
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 };
 
 // A value floored to a 64th of a pixel, as WebKit's layout units hold it.

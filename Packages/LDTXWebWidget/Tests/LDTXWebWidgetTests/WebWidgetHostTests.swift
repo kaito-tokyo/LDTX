@@ -899,6 +899,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       <div style="width:40px;height:20px;filter:grayscale(1);background:rgb(255,0,1)">Text</div>
       <div style="width:40px;height:20px;filter:hue-rotate(90deg);background:rgb(255,140,0)"></div>
       <div style="width:40px;height:20px;filter:contrast(0.5);background:rgb(255,140,0)"></div>
+      <div style="width:40px;height:20px;filter:brightness(0.8) contrast(1.2);background:rgb(255,140,0)"></div>
       </body>
       """, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
@@ -912,6 +913,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(fills.contains("rgb(255, 0, 1)"))
     #expect(fills.contains("rgb(0, 209, 54)"))
     #expect(fills.contains("rgb(191, 134, 64)"))
+    // A list applies each function in turn, contrast in floats rounded (H180).
+    #expect(fills.contains("rgb(218, 108, 0)"))
   }
 
   @Test func underlinesOverDescendersSkipInk() async throws {

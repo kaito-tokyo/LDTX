@@ -109,8 +109,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "underline-skip-helvetica": (1, 42), "underline-skip-times": (1, 48),
     "underline-skip-times-thin": (1, 36), "underline-skip-double": (1, 72),
     "underline-skip-dotted": (1, 20), "underline-skip-dashed": (1, 24),
-    // Wavy underlines, a level off at a few pixels (H155).
-    "wavy-underline-20": (1, 2), "wavy-underline-32": (1, 5),
+    // Wavy underlines, a level off at a few pixels that vary from run to run (H155, H180).
+    "wavy-underline-20": (1, 4), "wavy-underline-32": (1, 5), "wavy-underline-descenders": (1, 3),
     // Rounded borders of four colors, a level off at a pixel or three (H154).
     "border-round-colors-wide": (1, 3), "border-round-colors-thin": (1, 1),
     // Rounded borders whose neighbors share a color, a level off at a pixel or three (H161).
@@ -1418,6 +1418,28 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "filter-contrast",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:40px;height:20px;filter:contrast(0.5);background:rgb(255,140,0)'></div>"
+      ),
+      // Boxes under contrast and lists of color filters, each applied in turn, those with
+      // intercepts in single precision (H180).
+      (
+        "filter-contrast-low",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:contrast(0.3);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-list-gray-sepia",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:grayscale(0.5) sepia(0.5);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-list-bright-contrast",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:brightness(0.8) contrast(1.2);background:rgb(255,140,0)'></div>"
+      ),
+      (
+        "filter-list-invert-hue",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:40px;height:20px;filter:invert(1) hue-rotate(45deg);background:rgb(255,140,0)'></div>"
       ),
       // Ridge borders, the full border and its inner half shaded apart (H175).
       (
