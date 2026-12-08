@@ -8359,6 +8359,67 @@ the canvas's error of a 2048th is taken as that 2048th.
 **Concern for the next iteration.** The system font's ascent at sizes where its optical size
 changes, the blurred shadows and the rotated rows remain.
 
+### H170: rotated boxes filled by Core Graphics
+
+**Hypothesis.** H61 covers a rotated box by the exact area of each pixel inside it, which
+missed Core Graphics' coverage by a level at a sixth of the edge pixels, and left xf-rotate-box
+2 levels off at 188 pixels. If Core Graphics, filling the box through its map, reproduces
+WebKit's pixels, drawing such boxes from a Core Graphics texture would match them.
+
+**Measurement.** Offline, Core Graphics filled xf-rotate-box's 120 × 60 device pixel box,
+rotated by 10 degrees, over white at centers on a grid of a 64th of a device pixel. At the
+center (76, 56) it matched WebKit's pixels at all but 12, each a level lighter on the top edge.
+Filling through the context's transform, through a transformed path, or in WebKit's order of
+scale, place and rotation about the origin gave the same pixels, and moving or growing the top
+edge by a 1024th of a pixel didn't remove the 12. Two models of Core Graphics' coverage were
+then tried against its own alpha masks of four rotated rectangles: exact coverage along 4 to
+256 subscanlines, quantized three ways, and a FreeType-style cell rasterizer in 24.8 fixed point.
+Neither matched more than two thirds of the edge pixels at 3 and 10 degrees, so the coverage
+isn't modeled; Core Graphics draws it.
+
+In the renderer, a gradient texture under a rotation already covers the target pixels the box
+touches and is filled through the item's map (H133). A plain box there now takes the same
+texture, filled once with its color, without the gradient's clips. As largest difference and
+pixels that differ:
+
+| step | xf-rotate-box | xf-decorations-rotate | xf-clip-rotate |
+|---|---|---|---|
+| exact area, as H61 | 2, 188 | 8, 730 | 5, 185 |
+| filled by Core Graphics, unsnapped | 1, 12 | 52, 59 | 5, 39 |
+| its local box snapped to target pixels | 1, 12 | 1, 51 | 5, 39 |
+
+Every other row was unchanged. Unsnapped, the rotated lines ran past WebKit's at their right
+ends. The box shader snaps the local box to target pixels before the map, as WebKit snaps a
+rectangle before filling it, and the texture now fills that box, keeping an underline part's
+unsnapped ends at a gap (H156).
+
+**Formal check.**
+
+- **Capture and wire.** Unchanged.
+- **Renderer.** A box under a rotation or skew with no border, radius, corner radii, clip,
+  opacity, blending or layer, whose fill is opaque, is drawn from a texture of the target pixels
+  its rotated box touches. Core Graphics fills its local box, snapped to target pixels, through
+  the item's map scaled to target pixels, and the texture is drawn on those pixels without the
+  transform. Textures share the gradients' cache, keyed apart by a solid flag.
+- **Not covered.** Rotated boxes with borders, corners, translucent fills or clips, which keep
+  the shader's areas, and the dozen top-edge pixels WebKit covers a level more.
+- **Cost.** Each rotated box takes a texture from the gradients' cache of 32, keyed by its
+  geometry, so an animated rotation fills a new one each frame, as rotated gradients already do.
+
+**Change.**
+
+- The renderer fills plain rotated boxes with Core Graphics.
+- The module test that compared a rotated box with Core Graphics within two levels now expects
+  it exactly.
+- xf-rotate-box's baseline falls to 1, 12, xf-decorations-rotate's to 1, 51 and
+  xf-clip-rotate's to 5, 39.
+
+**Result.** Confirmed. Rotated plain boxes and lines are within a level of WebKit, at about a
+thousand fewer pixels.
+
+**Concern for the next iteration.** Rotated borders and rounded boxes, which keep the shader's
+areas at 3 to 4 levels, might take Core Graphics' coverage the same way.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
