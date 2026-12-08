@@ -7382,6 +7382,64 @@ lines typeset too; the check was meant only to skip generated lines, which come 
 **Concern for the next iteration.** Of H146's rows, the decimal marker can follow H144 as text
 ending before the content edge.
 
+### H149: decimal list markers
+
+**Hypothesis.** H146 found an ordered list's number not drawn (survey-list-decimal, 255, 147).
+WebKit draws a decimal marker as the text of the number and its suffix ". " in the item's font.
+So it can be sent as a typeset line ending at the item's content edge, as H142 sends a
+`::before` string ending where the text starts.
+
+**Measurement.** Two rows were added: two items numbered 9 and 10 in Helvetica at 14 pixels,
+the second in blue, and one item in Times at 20. Three temporary rows, lists of three items from
+1, 8 and 98 in Helvetica, located the offsets. As largest difference and pixels that differ:
+
+| step | survey-list-decimal | list-decimal-helvetica | list-decimal-times |
+|---|---|---|---|
+| the text ending at the content edge | 255, 217 | 137, 167 | 0, 0 |
+| in tabular figures | 255, 269 | 137, 167 | 0, 0 |
+| ending where measured | 0, 0 | 137, 167 | 0, 0 |
+
+Every other row was unchanged. In the system font WebKit's "1" was wider than the line's: the
+user agent style gives `::marker` `font-variant-numeric: tabular-nums`, so the marker's digits
+take the font's tabular figures. Helvetica's and Times' figures are tabular already. The canvas
+can't measure tabular figures, so the capture measures the line without them, and the renderer
+moves a tabular line so that it ends where the capture measured it to end.
+
+In Helvetica, WebKit placed every marker of one or three digits a quarter pixel further right
+than the line ending at the content edge, and every marker of two digits exactly there. The
+offset didn't follow the number's value, the item's place in the list or the fraction of the
+line's width. It stays unexplained.
+
+**Formal check.**
+
+- **Capture.** An outside decimal marker of a list item whose first text starts at its content
+  edge, in an `ol` that isn't reversed, sets no `value` on its items, and resets and increments
+  no counter of its own, is sent before the text as a typeset line of the item's ordinal and
+  ". ". Its color is the marker's, and its font the item's, compared as H144 compares it. The
+  line ends at the content edge, measured on a canvas, and is marked tabular.
+- **Wire.** Version 15 keeps its number. A text item's style gains bit 3, tabular, decoded into
+  the item's `tabular` field, which takes the struct's padding byte; a style above 15 is
+  malformed.
+- **Renderer.** A tabular line is laid out with the font's `tnum` feature, keyed by its width,
+  and moved so that its advance ends at its item's right edge.
+- **Not covered.** Other numbering styles, reversed lists, items with values, counters set by
+  CSS, inside markers, and the quarter pixel of one- and three-digit markers in Helvetica.
+
+**Change.**
+
+- The capture sends decimal markers as tabular typeset lines.
+- The wire carries the tabular bit, and the renderer lays tabular lines out with tabular
+  figures, ending where measured.
+- A wire test decodes the bit and rejects the next one; a capture test checks the markers'
+  text, colors and ends and that a reversed list's isn't sent. Two comparison rows are added,
+  list-decimal-helvetica at a baseline, and survey-list-decimal leaves the baselines.
+
+**Result.** Confirmed for the system font and Times, which match WebKit exactly. Partly refuted
+for Helvetica, whose one-digit marker sits a quarter pixel off.
+
+**Concern for the next iteration.** Of H146's rows, side colors on rounded borders, the drop
+shadow, blurred inset shadows, text strokes, wavy underlines and the multiply blend mode remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
