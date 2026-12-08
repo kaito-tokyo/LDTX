@@ -146,6 +146,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A rounded border of two uneven sides, its corner fringe and seam apart from WebKit's
     // (H218, H222).
     "survey-ring-two-sides": (58, 121),
+    // A ninth survey's features drawn apart from WebKit (H225).
+    "survey-dashed-colors": (255, 936), "survey-shadow-negative-spread": (1, 208),
     // A rounded dashed outline, within a level of WebKit at edge pixels as a dashed border is
     // (H208, H221).
     "survey-outline-dashed-round": (1, 6),
@@ -1672,6 +1674,47 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "survey-rgba-border-round",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:56px;height:26px;background:rgb(255,240,200);border:3px solid rgba(0,0,200,0.5);border-radius:10px'></div>"
+      ),
+      // A ninth survey of CSS the yardstick didn't cover (H225).
+      (
+        "survey-text-align-right",
+        "font:400 14px system-ui;color:rgb(0,0,0);width:140px;text-align:right",
+        "Right aligned words wrap here"
+      ),
+      (
+        "survey-line-height",
+        "font:400 14px system-ui;color:rgb(0,0,0);width:120px;line-height:28px",
+        "Tall lines of text wrap onto two"
+      ),
+      (
+        "survey-radial-corner",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:30px;background:radial-gradient(circle at top left,rgb(255,200,0),rgb(0,80,160))'></div>"
+      ),
+      (
+        "survey-bold-italic",
+        "font:italic 700 18px system-ui;color:rgb(0,0,0)",
+        "Bold italic text"
+      ),
+      (
+        "survey-shadow-negative-spread",
+        "width:80px;height:50px;margin-top:8px",
+        "<div style='margin:6px;width:60px;height:26px;background:rgb(255,255,255);box-shadow:0 8px 6px -4px rgba(0,0,0,0.6)'></div>"
+      ),
+      (
+        "survey-stripes",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:70px;height:30px;background:repeating-linear-gradient(45deg,rgb(0,0,0) 0 4px,rgb(255,220,0) 4px 8px)'></div>"
+      ),
+      (
+        "survey-dashed-colors",
+        "width:80px;height:40px;margin-top:8px",
+        "<div style='width:60px;height:26px;border:2px dashed rgb(200,0,0);border-left-color:rgb(0,0,200);border-right-color:rgb(0,0,200)'></div>"
+      ),
+      (
+        "survey-sup-sub",
+        "font:400 16px system-ui;color:rgb(0,0,0)",
+        "x<sup>2</sup> + H<sub>2</sub>O"
       ),
       // The system font's serif and rounded designs (H224).
       (
