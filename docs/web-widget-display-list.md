@@ -6356,6 +6356,42 @@ among the target's device pixels.
 **Concern for the next iteration.** The dither of gradients that WebKit draws through a pattern
 (H123, H124) might likewise depend on where the pattern's tile lies among device pixels.
 
+### H126: the pattern's dither from the tile's place
+
+**Hypothesis.** Inside a border, WebKit draws a gradient through a pattern of its padding box,
+and its pixels differ from Core Graphics' by up to 2 levels for gradient-border (H123) and 3
+for gradient-radial-border (H124). Core Graphics' conic gradients depend on where they lie
+among a context's device pixels (H125). If the tile's gradient did likewise, filling it at
+some place in a larger context would give WebKit's pixels.
+
+**Measurement.** In the padding boxes of the two rows, WebKit's pixels against the renderer's:
+
+| row | mean difference per channel | channel values off by 1 or less | by 2 or 3 |
+|---|---|---|---|
+| gradient-border | −0.13 to −0.06 | 20328 | 1176 |
+| gradient-radial-border | −0.007 to 0.008 | 20288 | 1216 |
+
+Both are noise about the same gradient, and neither is smoother than the other. For the radial
+row, an offline Core Graphics fill of the tile reproduced the renderer's pixels exactly. Of
+WebKit's 7168 pixels it matched at most 1305, wherever the tile lay in contexts of
+128 × 56, 140 × 68, 256 × 64 or 1280 × 112 pixels, at offsets of 0, 6 or 22 pixels, and drawn
+in device or CSS pixels. The renderer's pixels resampled at offsets of a quarter pixel to
+three quarters, in either direction, matched WebKit's worse than unshifted ones, at most 18%.
+
+**Formal check.** Linear gradients' dither didn't depend on the context or place either
+(H123), and both rows' unbordered counterparts match WebKit exactly where they lie. What
+differs is the buffer WebKit fills the tile in. A bitmap context doesn't reproduce it, wherever
+the tile lies, so it is filled by some other rasterizer, such as an accelerated one that
+Core Graphics doesn't make public.
+
+**Change.** None.
+
+**Result.** Refuted. The dither inside a border doesn't come from the tile's place.
+
+**Concern for the next iteration.** The rows left are at most 5 levels apart, except
+xf-emoji-rotate (38), xf-text-scale (12) and xf-decorations-scale (11). Of the gradients the
+capture drops, there remain repeating gradients and conic gradients of translucent stops.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
