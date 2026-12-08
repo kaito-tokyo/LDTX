@@ -6641,6 +6641,45 @@ scale, resampled, where WebKit draws it in device pixels; resampling costs a lev
 around a conic's center more. Drawing it in the target's pixels, as under a translation and
 scale (H125), would avoid that.
 
+### H133: rotated gradients drawn in the target's pixels
+
+**Hypothesis.** Under a rotation or skew, a gradient's texture is its box at its scale, and the
+image pipeline resamples it through the item's transform (H132). WebKit draws it in device
+pixels through the transform instead, and under a translation and scale drawing it in the
+target's pixels matches WebKit exactly (H113, H125). Drawing a rotated gradient the same way,
+through the item's map, would match WebKit inside the box as well as at its edges.
+
+**Formal check.** A texture covering the target pixels the rotated box touches, drawn without
+the item's transform, holds the gradient as Core Graphics draws it in device pixels. Its edges
+come from Core Graphics too: WebKit clips to the background's box and then fills the box
+through a second clip, so clipping the context to the box twice gives the coverage H132
+modeled in the shader. A conic gradient keeps its target-aligned frame (H125), with the map in
+place of its offset.
+
+**Change.** The renderer's key for a gradient under a rotation or skew carries the item's linear
+map in device pixels and its offset in the texture, its line and box in the item's own
+coordinates. Its texture covers the target pixels the transformed box touches, is drawn through
+the map and clipped to the box twice, and is placed without the item's transform, as under a
+translation and scale. The image pipeline's gradient edge coverage of H132 is no longer
+reached and was removed. A renderer test compares a rotated linear gradient with Core Graphics'
+drawing of it through the map.
+
+**Measurement.**
+
+| row | H132 | in the target's pixels |
+|---|---|---|
+| gradient-rotate | 9, 4826 | 0, 0 |
+| gradient-conic-rotate | 43, 5842 | 1, 1 |
+| gradient-conic-translucent-rotate | 31, 5648 | 1, 3121 |
+
+No other row changed.
+
+**Result.** Confirmed. The rotated linear gradient matches WebKit exactly, the rotated conic but
+for a level in one value, and the translucent one within a level, as it is unrotated (H130).
+
+**Concern for the next iteration.** The rows left are at most 5 levels apart, except
+xf-emoji-rotate (38), xf-text-scale (12) and xf-decorations-scale (11).
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
