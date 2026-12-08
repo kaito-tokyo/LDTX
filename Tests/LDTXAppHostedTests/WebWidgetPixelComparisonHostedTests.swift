@@ -126,7 +126,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "survey-drop-shadow": (1, 244),
     "survey-text-stroke": (1, 119),
     // A fourth survey's features the capture doesn't send yet (H190).
-    "survey-svg-ellipse": (255, 3736), "survey-svg-stroke": (255, 3120),
+    "survey-svg-ellipse": (255, 3736),
     "survey-border-image": (200, 3456), "survey-background-clip-text": (255, 3842),
     "survey-list-roman": (255, 327), "survey-text-emphasis": (255, 1887),
     // Background images as tiles, resampled as an image rather than as WebKit's pattern (H181).
@@ -136,6 +136,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "mask-gradient-vertical": (1, 3555),
     // SVG rectangles as boxes, unsnapped by a translation (H185, H186).
     "svg-rect": (1, 1),
+    // SVG strokes as borders, a level off where WebKit fills and then strokes (H191).
+    "survey-svg-stroke": (1, 36), "svg-stroke-shapes": (1, 24),
   ]
 
   struct Row {
@@ -1502,6 +1504,16 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "background-checker-small",
         "width:80px;height:40px;margin-top:8px",
         "<div style='width:60px;height:30px;background:url(\(Self.checker)) 0 0/6px 5px'></div>"
+      ),
+      // Stroked SVG shapes, as boxes with borders (H191).
+      (
+        "svg-stroke-shapes",
+        "width:80px;height:40px;margin-top:8px",
+        "<svg width='80' height='40'><circle cx='12' cy='14' r='8.5' fill='rgb(250,220,0)' "
+          + "stroke='rgb(0,0,0)' stroke-width='2'/><rect x='30.5' y='6' width='18' height='24' "
+          + "fill='rgb(255,255,255)' stroke='rgb(0,140,60)' stroke-width='3'/>"
+          + "<rect x='56' y='8' width='18' height='20' rx='5' fill='rgb(200,60,0)' "
+          + "stroke='rgb(0,0,160)' stroke-width='1.5'/></svg>"
       ),
       // Upright vertical text moved across by fractions of a pixel (H188).
       (

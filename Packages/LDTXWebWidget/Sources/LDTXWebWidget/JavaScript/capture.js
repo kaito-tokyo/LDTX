@@ -546,13 +546,21 @@ const maskedGradient = (el, cs, x, y, w, h) => {
 const uprightCluster = (cs, line) => /^vertical-(rl|lr)$/.test(cs.writingMode) && cs.textOrientation === 'mixed'
   && line.glyphs.length === 1 && /^[\u3041-\u3096\u30A1-\u30FA\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]$/.test(line.glyphs[0].c);
 
-// An SVG circle or rectangle filled with one opaque color, without a stroke, a transform, a view
-// box or a filter on it or the SVG elements around it, as a box: a circle's radius is half its
-// side (H184), a rectangle's its corners' when they are circular (H185). Its fill and radius, or
-// null for other elements.
+// An SVG circle or rectangle filled with one opaque color, without a transform, a view box or a
+// filter on it or the SVG elements around it, as a box: a circle's radius is half its side
+// (H184), a rectangle's its corners' when they are circular (H185). A solid opaque stroke centered
+// on its outline grows the box by half its width and becomes the box's border (H191). Its fill,
+// width and height, radius and border, or null for other elements.
 const svgShape = (el, cs) => {
   if (!(el instanceof SVGCircleElement || el instanceof SVGRectElement)) return null;
-  if (!/^rgb\(/.test(cs.fill) || cs.stroke !== 'none' || parseFloat(cs.fillOpacity) !== 1) return null;
+  if (!/^rgb\(/.test(cs.fill) || parseFloat(cs.fillOpacity) !== 1) return null;
+  const stroked = cs.stroke !== 'none';
+  if (stroked && (!/^rgb\(/.test(cs.stroke) || parseFloat(cs.strokeOpacity) !== 1 || cs.strokeDasharray !== 'none'
+    || !cs.strokeWidth.endsWith('px') || cs.strokeLinejoin !== 'miter' || cs.vectorEffect !== 'none')) return null;
+  const stroke = stroked ? px(cs.strokeWidth) : 0;
+  if (!(stroke >= 0)) return null;
+  const grown = (size, radius) => ({ fill: cs.fill, w: size[0] + stroke, h: size[1] + stroke,
+    radius: radius > 0 ? radius + stroke / 2 : 0, borderWidth: stroke, border: stroked ? cs.stroke : cs.fill });
   for (let e = el; e instanceof SVGElement; e = e.parentElement) {
     const s = getComputedStyle(e);
     if (s.transform !== 'none' || s.filter !== 'none' || s.clipPath !== 'none' || s.maskImage !== 'none') return null;
@@ -561,7 +569,7 @@ const svgShape = (el, cs) => {
   }
   if (el instanceof SVGCircleElement) {
     const r = el.r.baseVal.value;
-    return r > 0 ? { fill: cs.fill, radius: r } : null;
+    return r > 0 && stroke < 2 * r ? grown([2 * r, 2 * r], r) : null;
   }
   // A rectangle's corner radii as SVG resolves them: either one stands for both when the other is
   // auto, and each is clamped to half its side.
@@ -572,7 +580,8 @@ const svgShape = (el, cs) => {
   ry ??= rx;
   rx = Math.min(rx, w / 2);
   ry = Math.min(ry, h / 2);
-  return rx === ry ? { fill: cs.fill, radius: rx } : null;
+  // A stroke as wide as the smaller side would leave no inside, which a border can't draw.
+  return rx === ry && stroke < Math.min(w, h) ? grown([w, h], rx) : null;
 };
 
 // An element's background image as its URL and tiles, [x, y, w, h] each, when it is one `url()`
@@ -2070,9 +2079,12 @@ const extract = () => {
         // A filled SVG circle or rectangle as a box (H184, H185). WebKit doesn't snap an SVG
         // shape's edges, so an untransformed one moves by a translation instead, which the
         // renderer covers exactly rather than snapping (H186).
-        const exact = m.every((v, i) => v === identity[i]) ? { m: [1, 0, 0, 1, x, y], x: 0, y: 0 } : {};
-        record.background.push({ ...base, ...exact, kind: 0, fill: shape.fill, radius: shape.radius, borderWidth: 0,
-          border: shape.fill });
+        // The box is centered where the shape's bounds are, with or without its stroke.
+        const left = x + (w - shape.w) / 2, top = y + (h - shape.h) / 2;
+        const exact = m.every((v, i) => v === identity[i]) ? { m: [1, 0, 0, 1, left, top], x: 0, y: 0 }
+          : { x: left, y: top };
+        record.background.push({ ...base, ...exact, w: shape.w, h: shape.h, kind: 0, fill: shape.fill,
+          radius: shape.radius, borderWidth: shape.borderWidth, border: shape.border });
       } else if (!isRoot && w > 0 && h > 0) {
         // Shadows without blur: each a box grown by its spread and moved by its offset, the last
         // listed painted first (H79). WebKit paints none under the border box, so where the box

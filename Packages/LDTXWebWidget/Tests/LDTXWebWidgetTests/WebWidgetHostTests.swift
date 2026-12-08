@@ -1568,9 +1568,12 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       $0.kind == UInt8(LDTXWebWidgetItemKindBox.rawValue)
         && list.string($0.fill) != "rgba(0, 0, 0, 0)"
     }
-    // The filled circle as a box around it rounded to a circle; the stroked one and the one under
-    // a view box aren't sent.
-    try #require(boxes.count == 1)
+    // The filled circle as a box around it rounded to a circle; the stroked one with its stroke
+    // as a border, grown by half its width (H191); the one under a view box isn't sent.
+    try #require(boxes.count == 2)
+    #expect([boxes[1].m.4, boxes[1].m.5, boxes[1].w, boxes[1].h] == [20.5, 16.5, 19, 19])
+    #expect([boxes[1].radius, boxes[1].borderWidth] == [9.5, 1])
+    #expect(list.string(boxes[1].border) == "rgb(0, 0, 0)")
     // Placed by a translation, which the renderer doesn't snap (H186).
     #expect([boxes[0].m.4, boxes[0].m.5] == [5.5, 7])
     #expect(
