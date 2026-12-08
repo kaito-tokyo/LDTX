@@ -7073,6 +7073,51 @@ Every other row was unchanged.
 **Concern for the next iteration.** Of H138's rows, a `::before` box, list markers and the blur
 filter remain.
 
+### H143: inline-block ::before boxes
+
+**Hypothesis.** H138 found a `::before` inline-block with a size and a background not drawn
+(survey-before-box, 255, 400). An empty inline-block sits with its bottom margin edge on the
+line's baseline and starts at the element's content edge, as a `::before` string does (H142), so
+it can be placed from the line of the element's first text without a DOM node: its left after
+its left margin, and its bottom on the baseline.
+
+**Measurement.** Two rows were added: a 7 × 7 box with margins on all sides before Helvetica in a
+block, and a 12 × 4 box before Times in a span. As largest difference and pixels that differ:
+
+| row | baseline from | result |
+|---|---|---|
+| survey-before-box | the text's top plus its rounded ascent | 255, 40 |
+| survey-before-box | the text's bottom less its descent | 0, 0 |
+| before-box-helvetica | the same | 0, 0 |
+| before-box-times | the same | 0, 0 |
+
+Every other row was unchanged. With the ascent, the box sat a device pixel high in both of its
+rows' edges; the renderer already places text by the descent above its bottom, and so does
+WebKit's baseline.
+
+**Formal check.**
+
+- **Capture.** An element whose first child is text, and whose `::before` has empty content,
+  is an unpositioned, unfloated, untransformed inline-block on the baseline, has a width and
+  height in pixels, an opaque background and no border, padding or radius, is sent as a box
+  before the text. It starts at the content edge, as in H142, after its left margin, and its
+  bottom margin edge lies the font's descent, read on a canvas at a thousand times the size,
+  above the bottom of the text's first line. It is sent only when its right margin ends within
+  a pixel of where the text starts.
+- **Wire and renderer.** Unchanged.
+- **Not covered.** Boxes with borders, radii, images or content, other vertical alignments,
+  boxes taller than the line's ascent, which move the baseline, and `::after`.
+
+**Change.**
+
+- The capture sends inline-block `::before` boxes.
+- A capture test checks the box sent, its order before the text, and that a rounded one is not.
+  Two comparison rows are added, and survey-before-box leaves the baselines.
+
+**Result.** Confirmed. Empty inline-block `::before` boxes match WebKit exactly.
+
+**Concern for the next iteration.** Of H138's rows, list markers and the blur filter remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
