@@ -8923,6 +8923,41 @@ the image drawn on its own that the renderer copies (H47).
 **Concern for the next iteration.** How Core Graphics resamples a pattern's tiles, probed
 offline against background-checker's pixels, and tiles a box cuts.
 
+### H182: a repeated background's resampling, offline
+
+**Hypothesis.** H181's checkered tiles are a level or two from WebKit only where their colors
+meet. WebKit fills a repeated background through a pattern, which Core Graphics may resample
+otherwise than an image drawn on its own.
+
+**Measurement.** An offline probe drew background-checker's 4 × 4 image over its 128 × 64 device
+pixels and compared every pixel with WebKit's, as largest difference and pixels that differ:
+
+| probe | result |
+|---|---|
+| each tile drawn as an image, at default, low, medium or high quality | 2, 2296 |
+| the image tiled by Core Graphics, `draw(_:in:byTiling:)`, at each quality | 2, 2296 |
+| without interpolation | 108, 3192 |
+| the image in BGRA | 2, 2296 |
+| the tiles moved by an eighth to a half of a device pixel | 65 to 164, 3336 or more |
+| drawn into Display P3, then into sRGB | 31, 5696 |
+| drawn in 16 bits per channel, rounded to 8 | 1, 1992 |
+| drawn in 16 bits per channel, floored to 8 | 1, 1056 |
+
+The renderer's pixels equal the first four probes'. Tiling, quality and channel order change
+nothing, and the tiles sit where WebKit's do. Where WebKit differs, its value is a level or two
+below Core Graphics' 8-bit result, and resampling in 16 bits then flooring comes nearest without
+matching.
+
+**Formal check.** Not reached: no change was made.
+
+**Change.** None; the record only.
+
+**Result.** Refuted for patterns, quality, channel order, phase and color space. The residual is
+how WebKit's pattern rounds its resampled values, which none of the probes reproduces.
+
+**Concern for the next iteration.** Gradient masks, the largest survey row left after background
+images, and tiles a box cuts.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
