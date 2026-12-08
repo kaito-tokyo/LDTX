@@ -6878,6 +6878,61 @@ difference than any compared row.
 box shadows' machinery (H114), and the side colors need only the capture and diagonal joins.
 Generated content needs a way to measure text without a DOM node.
 
+### H139: blurred text shadows
+
+**Hypothesis.** H138 found a blurred text shadow not drawn at all (survey-text-shadow-blur,
+137, 5107): the capture sends text shadows only when none is blurred (H86). WebKit paints a
+blurred text shadow as Core Graphics' own shadow of the glyphs, so a copy of the line sent with
+its blur and drawn as that shadow, without the glyphs, would match.
+
+**Measurement.** As largest difference and pixels that differ, survey-text-shadow-blur:
+
+| variant | result |
+|---|---|
+| not drawn | 137, 5107 |
+| Core Graphics shadow, one draw per cluster | 8, 588 |
+| the same, blur × 0.9, or glyphs filled black | 8, 588 |
+| one draw per run of glyphs in one font | 0, 0 |
+
+Every other row was unchanged. An offline probe drew the row in Core Graphics with the shadow
+set and the text drawn once, and matched WebKit exactly; so did a shadow drawn on its own into
+an alpha-only bitmap, composited at the color's alpha, with the glyphs over it. Core Graphics
+quantizes the blur, so 0.9 of it drew the same pixels, and the glyphs' fill doesn't reach the
+shadow. The renderer's remaining differences lay beside the glyphs, where neighboring glyphs'
+shadows overlap: drawn a cluster at a time, each glyph's shadow was blurred on its own and the
+shadows composited over each other, lighter than the blur of the glyphs together.
+
+**Formal check.**
+
+- **Wire.** Version 15 is unchanged in layout. A text item's style gains bit 2, blurred, with
+  the blur in CSS pixels as an f32 after the word spacing, decoded into `shadow[0]` and
+  rejected unless it lies in (0, 1000].
+- **Capture.** Each text shadow is sent as before, the last listed first, moved by its offset,
+  with its blur when it has one. Blurred shadows are sent only under a translation; under any
+  other transform, as before, none of an element's shadows are.
+- **Renderer.** A blurred line is rasterized apart from the glyph atlas into one coverage
+  slice: an alpha-only bitmap padded by twice the blur, its shadow set to the blur in raster
+  pixels, with the glyphs drawn a run at a time, as WebKit draws them, far enough beside the
+  bitmap that only the shadow, moved back by the same distance, falls on it. The line's color
+  is then composited through it as through any coverage. A blurred line under any other
+  transform draws nothing.
+- **Not covered.** Blurred text shadows under a scale, rotation or skew, and lines of several
+  fonts, where WebKit's runs and the renderer's could break differently.
+
+**Change.**
+
+- The wire format, capture and rasterizer carry and draw blurred text shadows.
+- A wire test decodes a blur and rejects out-of-range ones and an unknown style bit. The capture
+  test checks a blurred shadow's blur and offset, and that none is sent under a rotation. A
+  renderer test checks that a blurred line is soft and spreads past its glyphs, and that a
+  rotated one draws nothing.
+- survey-text-shadow-blur leaves the baselines.
+
+**Result.** Confirmed. Blurred text shadows match WebKit exactly.
+
+**Concern for the next iteration.** Of H138's rows, per-side border colors need only the
+capture and diagonal joins; generated content needs text measured without a DOM node.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
