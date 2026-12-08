@@ -9927,6 +9927,48 @@ survey-clip-polygon row drops its baseline, and wire and capture tests check the
 
 **Concern for the next iteration.** H203's last gap, the dashed border with rounded corners.
 
+### H208: a rounded dashed border stroked as WebKit strokes it
+
+**Hypothesis.** H203's dashed border with 8-pixel corners falls back to a solid one, as the
+capture sends dashed borders as rectangles around square corners only. WebKit's border painter
+strokes a rounded dashed border's outer path, so following its procedure in Core Graphics may
+match.
+
+**Measurement.** WebKit's `BorderPainter::drawBoxSideFromPath`, with `paintBorderSides` and
+`clipBorderSidePolygon`, paints the border after clipping to the outer rounded rectangle and
+out of the inner one. Each side, top, bottom, left and right, is clipped to a quad, without
+antialiasing as its neighbors share its color. The quad runs from the outer box's corners to
+where each inner corner's diagonal from the outer one crosses the inner box's other diagonal.
+Within it the side strokes the whole outer path, 2.2 widths wide, so the ring clips it, dashed
+three widths long. Where the path's length holds an odd, fractional number of dashes, each gap
+grows by a dash over half that number, and under four dashes it is solid. An offline probe
+followed this over a 64 by 30 box with a 2-pixel border. With
+`CGPathAddRoundedRect`'s path, the gap grown and the dash phase one dash long, it matched
+WebKit's pixels exactly. With WebKit's Bézier corners, or without the gap grown, it differed
+by 255 at hundreds of pixels. In LDTX, survey-dashed-radius differs by 255 at 849 pixels before
+the change and by 1 at 4 pixels after it.
+
+**Formal check.** A new item kind, dashed border, carries the border's color, its corners'
+radius and its width over the snapped border box. The decoder requires a color, a positive
+width and a radius greater than it, so the inner edge arcs as WebKit's path drawing requires.
+The capture sends it only for an untransformed box whose four sides are dashed in one width
+and one `rgb()` color and whose four corners share one radius in pixels, greater than the width
+and less than half the box's sides, after the background in the rounded box. The renderer
+strokes it into a texture over the target pixels the box covers, as the probe does, and draws
+it on whole target pixels. The four pixels that differ lie at the top right and bottom left
+corners, on the quads' shared diagonals. Our reading, not yet checked, is that both sides
+stroke them: WebKit blends each stroke over the page in turn, while LDTX accumulates both in a
+transparent texture before compositing it, and the 8-bit rounding differs.
+
+**Change.** The wire format, decoder, capture and renderer gain the dashed border item. The
+yardstick's survey-dashed-radius row tightens to (1, 4), and wire and capture tests check the
+item.
+
+**Result.** Confirmed within a level: the dashes' lengths, gaps and phase match WebKit's.
+
+**Concern for the next iteration.** H203's gaps are closed. A sixth survey of CSS the yardstick
+doesn't cover, or rounded dotted borders, which take the same path with round dots.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type

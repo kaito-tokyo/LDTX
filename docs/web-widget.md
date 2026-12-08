@@ -513,6 +513,12 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   pixels and not repeated, placed at pixels or percentages so that its tile lies inside such a
   box, is sent as one gradient item over the tile, which matches WebKit exactly. Other
   background images are not drawn.
+- An untransformed box with a dashed border of one width and one `rgb()` color on every side
+  and one circular corner radius wider than the border is sent as its background in the rounded
+  box and a dashed border item over the snapped box. LDTX strokes it as WebKit does: within the
+  ring, each side strokes the whole outer path in its own quad, dashed three widths long with
+  the gaps grown to even out the dashes. It is within a level of WebKit, at corner pixels both
+  sides cover.
 - An untransformed, opaque, borderless square box of an `rgb()` color without children, under a
   `polygon()` clip path whose points lie inside its border box, is sent as a path item: the
   polygon's vertices and the color, filled by Core Graphics under the nonzero rule on whole
