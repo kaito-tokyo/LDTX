@@ -143,9 +143,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // A rounded border with only a left side, its fringe where the inner and outer corners
     // meet stronger than WebKit's (H217).
     "survey-border-left-round": (35, 68),
-    // An eighth survey's features the capture doesn't send yet, or sends apart from WebKit (H218).
-
-    "survey-font-monospace": (255, 2383),
+    // A rounded border of two uneven sides, its corner fringe and seam apart from WebKit's
+    // (H218, H222).
     "survey-ring-two-sides": (58, 121),
     // A rounded dashed outline, within a level of WebKit at edge pixels as a dashed border is
     // (H208, H221).

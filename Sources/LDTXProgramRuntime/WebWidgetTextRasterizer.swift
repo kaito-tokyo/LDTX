@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import AppKit
 import CoreGraphics
 import CoreText
 import Foundation
@@ -1980,22 +1981,35 @@ final class WebWidgetTextRasterizer {
   private static func genericFont(
     _ name: String, size: CGFloat, weight: UInt16, italic: Bool
   ) -> ResolvedFont? {
-    let systemFont: CTFontUIFontType
+    // `ui-monospace` is the system font in its monospaced design, as WebKit's
+    // `createSystemDesignFont` makes it (H223).
+    let design: NSFontDescriptor.SystemDesign?
     switch name.lowercased() {
     case "system-ui", "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-rounded":
-      systemFont = .system
+      design = nil
     case "ui-monospace":
-      systemFont = .userFixedPitch
+      design = .monospaced
     default:
       guard let family = defaultFamilies[name.lowercased()] else { return nil }
       return installedFont(family, size: size, weight: weight, italic: italic).map {
         ResolvedFont(font: $0)
       }
     }
-    guard let base = CTFontCreateUIFontForLanguage(systemFont, size, nil) else { return nil }
-    var traits: [CFString: Any] = [kCTFontWeightTrait: cssWeight(weight)]
+    guard let base = CTFontCreateUIFontForLanguage(.system, size, nil) else { return nil }
+    var descriptor = CTFontCopyFontDescriptor(base)
+    var traits: [CFString: Any] = [:]
+    if let design {
+      guard let designed = (descriptor as NSFontDescriptor).withDesign(design) else { return nil }
+      descriptor = designed as CTFontDescriptor
+      // The design travels in the traits the weight and slant join.
+      traits =
+        (CTFontDescriptorCopyAttribute(descriptor, kCTFontTraitsAttribute) as? [CFString: Any])
+        ?? [:]
+      traits[kCTFontSymbolicTrait] = nil
+    }
+    traits[kCTFontWeightTrait] = cssWeight(weight)
     if italic { traits[kCTFontSymbolicTrait] = CTFontSymbolicTraits.traitItalic.rawValue }
-    var font = styled(CTFontCopyFontDescriptor(base), traits: traits, size: size)
+    var font = styled(descriptor, traits: traits, size: size)
     // WebKit's `preparePlatformFont` sets a variable system font's weight axis to the CSS weight
     // itself, between the named instances the traits match (H211).
     let wght = 0x7767_6874

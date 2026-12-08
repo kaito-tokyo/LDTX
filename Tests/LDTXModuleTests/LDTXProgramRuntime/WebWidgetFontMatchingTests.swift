@@ -111,6 +111,10 @@ struct WebWidgetFontResolutionIntegrationTestSuite {
     #expect(Self.familyName(Self.resolve("serif")) == "Times")
     #expect(Self.familyName(Self.resolve("monospace")) == "Courier")
     #expect(Self.familyName(Self.resolve("system-ui")).hasPrefix("."))
+    // ui-monospace is the system font's monospaced design, as WebKit makes it (H223).
+    #expect(Self.familyName(Self.resolve("ui-monospace")) == ".AppleSystemUIFontMonospaced")
+    #expect(
+      CTFontGetSymbolicTraits(Self.resolve("ui-monospace", weight: 700)).contains(.traitBold))
     #expect(Self.familyName(Self.resolve("\"No Such Family\", sans-serif")) == "Helvetica")
     // With no installed family and no generic family, the standard family is used.
     #expect(Self.familyName(Self.resolve("\"No Such Family\"")) == "Times")
