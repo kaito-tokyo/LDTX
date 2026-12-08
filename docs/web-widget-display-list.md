@@ -8083,6 +8083,46 @@ differ.
 compare the renderer's blurred template with WebKit's `blurLayerImage` run on the same rectangle
 at the same radius. The one-digit Helvetica marker's quarter pixel and thin stroked text remain.
 
+### H164: the shadow template's resampling, offline
+
+**Hypothesis.** H162 and H163 left the blurred shadows' residual in the template's values or in
+where Core Graphics samples it. An offline probe can rebuild shadow-spread's left edge from
+WebKit's source alone and vary one step at a time: `GraphicsContextCG` draws its own
+`ShadowBlur` only into an unaccelerated context and otherwise sets a native Core Graphics
+shadow, the scratch buffer is BGRA, and the page's backing store may hold more than 8 bits.
+
+**Measurement.** Each probe drew the edge at twice its CSS size over white and read the green
+channel across device pixels 15 to 27, against WebKit's 254, 248, 243, 224, 215, 175, 161, 115,
+102, 62, 51, 32, 28:
+
+| probe | pixels 15 to 27 |
+|---|---|
+| native shadow, `CGStyleCreateShadow2` at a radius of 8 | a smooth ramp twice as wide, no pairs |
+| `ShadowBlur` template, RGBA template and destination | 254, 248, 244, 224, 214, 175, 160, 116, 102, 61, 52, 32, 28 |
+| the same into a BGRA destination | 254, 247, 243, 223, 214, 174, 160, 115, 101, 61, 51, 31, 28 |
+| the same into a half-float destination, before rounding | 254, 248.0, 243.7, 224.3, 214.4, 174.6, 160.5, 115.5, 101.4, 61.6, 51.7, 32.2, 27.8 |
+| the template moved by up to a sixteenth of a CSS pixel | as the RGBA row |
+
+The `ShadowBlur` probe in RGBA reproduces the renderer's row exactly, so the renderer's blur,
+template and colors follow WebKit's source. The native shadow is refuted by its shape: WebKit's
+pairs of device pixels show a template at CSS resolution scaled by two. Core Graphics scales it
+with a kernel that isn't bilinear, the same at low, default and high quality and only nearest
+at none, and it ignores phases up to a sixteenth of a CSS pixel. WebKit's odd pixels round
+neither half-float value consistently: 243.7 to 243 and 214.4 to 215.
+
+**Formal check.** Not reached: no change was made.
+
+**Change.** None; the record only. The probes used Core Graphics' private shadow style offline
+only.
+
+**Result.** Refuted for each variant: none of the destination formats, the native shadow or the
+phase reproduces WebKit's odd pixels.
+
+**Concern for the next iteration.** WebKit draws the scratch buffer through `drawImageBuffer`,
+which copies it to a native image; how that copy is drawn, for instance as a subimage of the
+whole buffer, rounded up to 32 pixels, is the step left to probe. The one-digit Helvetica
+marker's quarter pixel and thin stroked text remain.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
