@@ -532,6 +532,14 @@ the draft [Web Widget Display List](web-widget-display-list.md).
   it fills the box with the background. Then within the ring, each side strokes the whole
   outer path in its own quad, dashed three widths long, or one for dots, with the gaps grown
   to even out the dashes. It is within a level of WebKit, at edge pixels.
+- An untransformed box with a solid border whose visible sides share one `rgb()` color but
+  differ in width, its corners each one radius in pixels that fit the box, without a background
+  or with an opaque `rgb()` one, is sent as a ring item over the snapped box carrying its
+  corners' radii, its sides' widths and that background. LDTX paints it as WebKit does. Inside
+  a layer clipped to the rounded box, it fills the box with the background. Then, clipped out
+  of the inner rounded box, whose radii are the outer ones less the adjacent widths, each
+  visible side fills the box within its quad. Where the inner and outer corners meet, its
+  antialiased fringe is stronger than WebKit's, by up to 35 levels.
 - An untransformed, opaque, borderless square box of an `rgb()` color without children, under a
   `polygon()` clip path whose points lie inside its border box, is sent as a path item: the
   polygon's vertices and the color, filled by Core Graphics under the nonzero rule on whole

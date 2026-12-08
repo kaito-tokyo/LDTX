@@ -10195,6 +10195,44 @@ drops its baseline.
 
 **Concern for the next iteration.** H213's rounded box with only a left border.
 
+### H217: rounded borders of uneven sides, as a ring
+
+**Hypothesis.** H213's rounded box with only a left border sends no border: the capture's
+bordered box takes the top side's width, which is 0. WebKit paints a rounded solid border of one
+color whose sides differ in width side by side. It clips to the outer rounded box and out of the
+inner one, whose radii are the outer ones less the adjacent widths. Each visible side then fills
+the box within its quad, whose inner corners move to where the inner box's diagonals cross
+wherever an inner corner is rounded. Here that quad is the whole box. A ring item drawn this way
+by Core Graphics may match.
+
+**Measurement.** survey-border-left-round differs by 240 at 502 pixels before the change. Drawn
+after the background box, the ring leaves 36 at 102. An offline Core Graphics probe shows that
+WebKit avoids bleeding here with a transparency layer: the border doesn't hide the background's
+edge, so it paints the background and border in one layer clipped to the rounded box. Painted
+that way, the ring leaves 35 at 68, in the probe and the yardstick alike. What remains is the
+antialiased fringe at the right corners, where the inner and outer corners have one radius and
+coincide. Its red is stronger than WebKit's. In the probe, building either corner with Bézier
+curves or arcs, sweeping the inner radius, insetting the inner box, and clipping out from the
+clip's bounding box all leave it.
+
+**Formal check.** The capture sends a ring for an untransformed box whose visible sides are all
+solid and share one `rgb()` color, with at least two widths among the four sides. Each corner
+must be one radius in pixels, they must fit the box, and at least one must be rounded. The
+background must be an opaque `rgb()` color or none. Uniform borders, square corners and other
+styles keep their existing items. The renderer fills the whole ring at once when all four
+sides are visible. Otherwise it clips each visible side's quad as WebKit does: aliased toward
+a visible neighbor, antialiased toward an invisible one, and split in two where the neighbors
+differ.
+
+**Change.** A ring item kind carries the color, the background, the corners' radii and the
+sides' widths. The capture sends it, and the renderer draws it through Core Graphics on whole
+target pixels. Wire and capture tests check it. The yardstick's survey-border-left-round row
+tightens its baseline to (35, 68).
+
+**Result.** Partly confirmed: 240 at 502 pixels becomes 35 at 68, all in the corner fringe.
+
+**Concern for the next iteration.** The ring's corner fringe, or a further survey.
+
 ### H3: one u32 per index, 4 type bits and 28 index bits
 
 **Hypothesis.** Every property and content index is a u32: the top 4 bits are the record type
