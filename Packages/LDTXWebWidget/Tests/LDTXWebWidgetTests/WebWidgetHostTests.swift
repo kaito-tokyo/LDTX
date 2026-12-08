@@ -1551,6 +1551,29 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     #expect(text.map(\.smallCaps) == [1, 0])
   }
 
+  @Test func gradientsAreLaidOutOverTheirBoxesSnappedToDevicePixels() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
+    host.loadHTMLString(
+      """
+      <body style="margin:0">
+      <div style="margin:5.3px 0 0 10.2px;width:97.3px;height:21.7px;\
+      background:linear-gradient(170deg,rgb(0,120,0),rgb(220,200,0))"></div>
+      </body>
+      """, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    let list = try await host.renderFrame(at: 0)
+    let gradient = try #require(
+      list.items.first { $0.kind == UInt8(LDTXWebWidgetItemKindGradient.rawValue) })
+    // Each edge rounded to the nearest device pixel, the line laid out over the snapped box
+    // (H197).
+    let ratio = try await host.webView.evaluateJavaScript("devicePixelRatio") as? Double
+    let scale = Float(try #require(ratio))
+    for edge in [gradient.x, gradient.y, gradient.x + gradient.w, gradient.y + gradient.h] {
+      #expect((edge * scale).rounded() == edge * scale)
+    }
+    #expect(abs(gradient.w - 97.3) <= 0.5 / scale && gradient.w != 97.3)
+  }
+
   @Test func gradientTextIsSentAsALayerOfBlackTextAndASourceInGradient() async throws {
     let host = try WebWidgetHost(viewportSize: CGSize(width: 400, height: 200))
     host.loadHTMLString(

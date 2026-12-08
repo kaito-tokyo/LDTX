@@ -1512,6 +1512,19 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         "font:400 18px system-ui;color:rgb(0,0,0)",
         "<ol style='margin:0;padding-left:40px;list-style:lower-alpha' start='28'><li>Letters</li></ol>"
       ),
+      // Gradients on boxes of fractional width and height (H197).
+      (
+        "gradient-fractional-box",
+        "font:700 24px system-ui;color:rgba(0,0,0,0);"
+          + "background-image:linear-gradient(90deg,rgb(200,0,0),rgb(0,0,200))",
+        "Gradient"
+      ),
+      (
+        "gradient-fractional-inner",
+        "font:400 14px system-ui;color:rgb(0,0,0)",
+        "<div style='width:97.3px;height:21.7px;margin-top:5.4px;"
+          + "background-image:linear-gradient(170deg,rgb(0,120,0),rgb(220,200,0))'></div>"
+      ),
       // A vertical gradient clipped to CJK text (H196).
       (
         "gradient-text-vertical",

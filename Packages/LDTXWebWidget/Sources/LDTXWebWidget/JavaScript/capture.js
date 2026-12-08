@@ -801,6 +801,14 @@ const smoothGradient = (cs, x, y, w, h) => {
   return { x: px0, y: py0, w: pw, h: ph, line, stops: spread.map(([c, at]) => `${c} ${at}`).join(';'), radius: 0 };
 };
 
+// A box snapped to device pixels, its edges rounded to the nearest, as WebKit snaps a
+// background's painting area and lays its gradient out over it (H196, H197).
+const snapBox = (x, y, w, h) => {
+  const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
+  const [sx, sy] = [snap(x), snap(y)];
+  return [sx, sy, snap(x + w) - sx, snap(y + h) - sy];
+};
+
 // A view of computed style `cs` with some properties replaced.
 const styleWith = (cs, overrides) => new Proxy(cs, { get: (target, key) => key in overrides ? overrides[key]
   : typeof target[key] === 'function' ? target[key].bind(target) : target[key] });
@@ -2337,8 +2345,11 @@ const extract = () => {
         }
         // Any other linear gradient over the padding box, which LDTX draws with Core Graphics
         // as WebKit does (H113). Under a border WebKit paints the border box with the padding
-        // box as a tile, through a pattern of a tile one pixel deep along an axis (H123).
-        const smooth = hard.length ? null : smoothGradient(cs, x, y, w, h);
+        // box as a tile, through a pattern of a tile one pixel deep along an axis (H123). An
+        // untransformed one is laid out over its box snapped to device pixels, as WebKit lays
+        // out a background (H197).
+        const untransformed = m.every((v, i) => v === identity[i]);
+        const smooth = hard.length ? null : smoothGradient(cs, ...(untransformed ? snapBox(x, y, w, h) : [x, y, w, h]));
         const bordered = ['Top', 'Right', 'Bottom', 'Left']
           .some(s => cs[`border${s}Style`] !== 'none' && px(cs[`border${s}Width`]) > 0);
         // A rounded one sends its corners, which the renderer clips it to as WebKit clips a
@@ -2354,11 +2365,7 @@ const extract = () => {
         if ((cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text') && !bordered
           && el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE && record.opacity === 1
           && !record.clips.length && circularCorners(cs, w, h)?.every(v => v === 0)) {
-          // WebKit stretches the gradient's image over its box snapped to device pixels.
-          const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
-          const [sx, sy] = [snap(x), snap(y)];
-          const gradient = smoothGradient(styleWith(cs, { backgroundClip: 'border-box' }), sx, sy,
-            snap(x + w) - sx, snap(y + h) - sy);
+          const gradient = smoothGradient(styleWith(cs, { backgroundClip: 'border-box' }), ...snapBox(x, y, w, h));
           if (gradient && !gradient.radial && !gradient.conic) record.textClip = { ...base, kind: 4, ...gradient, composite: true };
         }
         // A background image repeated over the box as image items, one a tile (H181).
