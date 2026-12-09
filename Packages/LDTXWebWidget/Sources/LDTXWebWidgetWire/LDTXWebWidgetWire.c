@@ -202,6 +202,26 @@ static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LD
     item->source = r->frame;
     return 1;
   }
+  case LDTXWebWidgetTagDashedBorder:
+  case LDTXWebWidgetTagSideBorder:
+  case LDTXWebWidgetTagRing:
+  case LDTXWebWidgetTagGradient:
+  case LDTXWebWidgetTagShadow:
+  case LDTXWebWidgetTagInsetShadow:
+  case LDTXWebWidgetTagBlurredFill:
+  case LDTXWebWidgetTagWave:
+  case LDTXWebWidgetTagPolygon: {
+    // Every content record begins with its place.
+    const LDTXWebWidgetTableStorage *table = &t->tables[ldtx_web_widget_tables_table(tag)];
+    const uint8_t *records = table->records;
+    item->kind = LDTXWebWidgetItemKindPaint;
+    item->tag = tag;
+    if (!placed(t, (const LDTXWebWidgetPlace *)(records + (size_t)index * ldtx_web_widget_tables_record_size(tag)),
+                item))
+      return 0;
+    item->source = index;
+    return 1;
+  }
   default:
     return 0;
   }
@@ -230,7 +250,7 @@ size_t ldtx_web_widget_tables_flatten(const LDTXWebWidgetTables *t, LDTXWebWidge
 }
 
 void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const LDTXWebWidgetItem *frame,
-                                 uint32_t stringBase, uint32_t glyphBase) {
+                                 uint32_t stringBase, uint32_t glyphBase, uint32_t paintBase) {
   const float offset[6] = {1, 0, 0, 1, frame->x, frame->y};
   float toParent[6];
   multiply(frame->m, offset, toParent);
@@ -248,7 +268,9 @@ void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const L
     if (it->hasClip)
       cuts[n++] = cut(toParent, it->clip[0], it->clip[1], it->clip[2], it->clip[3], it->clipRadii);
     clip_to(it, cuts, n);
-    if (it->source != LDTX_WEB_WIDGET_NO_STRING)
+    if (it->kind == LDTXWebWidgetItemKindPaint)
+      it->source += paintBase;
+    else if (it->source != LDTX_WEB_WIDGET_NO_STRING)
       it->source += stringBase;
     if (it->fontFamily != LDTX_WEB_WIDGET_NO_STRING)
       it->fontFamily += stringBase;

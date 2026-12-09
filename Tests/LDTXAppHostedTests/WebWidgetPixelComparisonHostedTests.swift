@@ -43,6 +43,17 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "clip-text": (33, 155), "clip-absolute": (32, 154),
     // A fractional box, which WebKit snaps to whole pixels and LDTX doesn't yet.
     "round-frac": (157, 276),
+    // Paintings: where sides meet and at rounded inner edges, Core Graphics antialiases each
+    // side and the background apart, where WebKit paints them together.
+    "border-sides": (56, 64), "border-round-sides": (64, 36), "border-double": (1, 32),
+    "border-groove": (1, 48), "border-inset": (46, 32), "grad-round": (63, 11634),
+    // Shadows blurred by three box blurs that are not WebKit's own, and hard shadows' corners.
+    "shadow-hard": (24, 4), "shadow-blur": (9, 10564), "shadow-round": (41, 8704),
+    "shadow-inset": (18, 6160),
+    // Gradients interpolated in a level or a few apart, and a repeating gradient's hard stops
+    // on pixel centers, which WebKit gives to the stop that ends there.
+    "grad-angle": (6, 8398), "grad-radial": (3, 5329), "grad-conic": (1, 10530),
+    "grad-repeating": (255, 64),
   ]
 
   struct Row {
@@ -237,13 +248,105 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: text))
     }
+    // Paintings that Core Graphics paints into textures: borders other than one solid width
+    // and color, box shadows and gradient backgrounds. The row's own div is the box.
+    let box = "width:100px;height:32px;margin:12px 0 0 12px;"
+    for (name, style) in [
+      (
+        "border-sides",
+        box + "border-style:solid;border-width:2px 4px 6px 8px;"
+          + "border-color:rgb(220,20,60) rgb(0,0,255) rgb(0,128,0) rgb(0,0,0)"
+      ),
+      (
+        "border-round-sides",
+        box + "border:solid rgb(0,0,255);border-width:2px 6px;border-radius:10px"
+      ),
+      ("border-dashed", box + "border:3px dashed rgb(0,0,0)"),
+      ("border-dotted", box + "border:4px dotted rgb(220,20,60)"),
+      ("border-double", box + "border:6px double rgb(0,0,0)"),
+      ("border-groove", box + "border:6px groove rgb(120,160,200)"),
+      ("border-inset", box + "border:4px inset rgb(120,160,200)"),
+      ("shadow-hard", box + "background:rgb(255,220,0);box-shadow:6px 4px 0 rgb(0,0,255)"),
+      ("shadow-blur", box + "background:rgb(255,255,255);box-shadow:0 0 8px rgb(0,0,0)"),
+      (
+        "shadow-round",
+        box
+          + "background:rgb(20,40,120);border-radius:8px;box-shadow:4px 4px 6px 2px rgba(0,0,0,0.5)"
+      ),
+      ("shadow-inset", box + "background:rgb(255,255,255);box-shadow:inset 4px 4px 6px rgb(0,0,0)"),
+      ("grad-linear", box + "background:linear-gradient(to right,rgb(255,0,0),rgb(0,0,255))"),
+      (
+        "grad-angle",
+        box + "background:linear-gradient(30deg,rgb(255,0,0) 20%,rgb(255,220,0),rgb(0,0,255) 80%)"
+      ),
+      (
+        "grad-corner",
+        box + "background:linear-gradient(to bottom right,rgb(0,128,0),rgb(255,255,255))"
+      ),
+      (
+        "grad-radial",
+        box + "background:radial-gradient(circle at 30% 40%,rgb(255,220,0),rgb(220,20,60) 30px)"
+      ),
+      ("grad-ellipse", box + "background:radial-gradient(rgb(255,255,255),rgb(20,40,120))"),
+      (
+        "grad-conic",
+        box
+          + "background:conic-gradient(from 45deg,rgb(255,0,0),rgb(255,220,0),rgb(0,0,255),rgb(255,0,0))"
+      ),
+      (
+        "grad-repeating",
+        box + "background:repeating-linear-gradient(45deg,rgb(255,0,0) 0 6px,rgb(0,0,255) 6px 12px)"
+      ),
+      (
+        "grad-round",
+        box + "background:linear-gradient(rgb(255,220,0),rgb(220,20,60));border-radius:12px;"
+          + "border:3px solid rgb(0,0,0)"
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
+    }
     return rows
   }
+
+  /// The most rows on one page, whose canvas must fit a Metal texture at the 2x scale.
+  nonisolated static let rowsPerPage = 120
 
   func testCanvasMatchesWebKit() async throws {
     guard ProcessInfo.processInfo.environment["LDTX_WEB_WIDGET_PIXEL_COMPARISON"] != nil
     else { throw XCTSkip("Set LDTX_WEB_WIDGET_PIXEL_COMPARISON to compare with WebKit.") }
     let rows = Self.rows
+    func attach(_ data: Data, named name: String) {
+      let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
+      attachment.name = name
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    var compared: [(name: String, maximum: Int, pixels: Int)] = []
+    for (page, start) in stride(from: 0, to: rows.count, by: Self.rowsPerPage).enumerated() {
+      let comparison = try await compare(
+        Array(rows[start..<min(start + Self.rowsPerPage, rows.count)]))
+      attach(Data(comparison.report.utf8), named: "report-\(page).tsv")
+      attach(Data(comparison.diffs.utf8), named: "diffs-\(page).tsv")
+      for (name, (ours, theirs)) in comparison.rgb.sorted(by: { $0.key < $1.key }) {
+        attach(Data(theirs), named: "\(name).webkit.rgb")
+        attach(Data(ours), named: "\(name).ldtx.rgb")
+      }
+      compared += comparison.rows
+    }
+    for row in compared {
+      let allowed = Self.baseline[row.name] ?? (0, 0)
+      XCTAssertLessThanOrEqual(row.maximum, allowed.maximum, "\(row.name): largest difference")
+      XCTAssertLessThanOrEqual(row.pixels, allowed.pixels, "\(row.name): pixels that differ")
+      if row.maximum < allowed.maximum || row.pixels < allowed.pixels {
+        XCTFail(
+          "\(row.name) improved to (\(row.maximum), \(row.pixels)); tighten its baseline")
+      }
+    }
+    XCTAssertEqual(Set(Self.baseline.keys).subtracting(compared.map(\.name)), [])
+  }
+
+  /// Draws `rows` on one page in WebKit and in LDTX and compares them.
+  private func compare(_ rows: [Row]) async throws -> Comparison {
     let height = Self.rowHeight * rows.count
     var html = "<!doctype html><html><body style='margin:0'>"
     for (index, row) in rows.enumerated() {
@@ -282,29 +385,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       try renderer.render(list, width: Self.width, height: height, scale: Float(Self.scale)))
     let canvas = try Self.readBack(try XCTUnwrap(renderer.canvas), device: device)
 
-    let comparison = Self.compare(webKit, canvas, rows: rows)
-    func attach(_ data: Data, named name: String) {
-      let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
-      attachment.name = name
-      attachment.lifetime = .keepAlways
-      add(attachment)
-    }
-    attach(Data(comparison.report.utf8), named: "report.tsv")
-    attach(Data(comparison.diffs.utf8), named: "diffs.tsv")
-    for (name, (ours, theirs)) in comparison.rgb.sorted(by: { $0.key < $1.key }) {
-      attach(Data(theirs), named: "\(name).webkit.rgb")
-      attach(Data(ours), named: "\(name).ldtx.rgb")
-    }
-    for row in comparison.rows {
-      let allowed = Self.baseline[row.name] ?? (0, 0)
-      XCTAssertLessThanOrEqual(row.maximum, allowed.maximum, "\(row.name): largest difference")
-      XCTAssertLessThanOrEqual(row.pixels, allowed.pixels, "\(row.name): pixels that differ")
-      if row.maximum < allowed.maximum || row.pixels < allowed.pixels {
-        XCTFail(
-          "\(row.name) improved to (\(row.maximum), \(row.pixels)); tighten its baseline")
-      }
-    }
-    XCTAssertEqual(Set(Self.baseline.keys).subtracting(comparison.rows.map(\.name)), [])
+    return Self.compare(webKit, canvas, rows: rows)
   }
 
   struct Comparison {

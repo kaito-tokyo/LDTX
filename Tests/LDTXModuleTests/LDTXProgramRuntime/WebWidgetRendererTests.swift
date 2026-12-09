@@ -88,6 +88,40 @@ struct WebWidgetRendererIntegrationTestSuite {
   private static let green = rgba(strings[2])
   private static let white = rgba(strings[3])
 
+  /// An item of kind paint at (x, y) that draws `shape` over a box of w × h.
+  private static func painted(
+    _ x: Float, _ y: Float, _ w: Float, _ h: Float, _ shape: WebWidgetPaint.Shape,
+    m: (Float, Float, Float, Float, Float, Float) = identity, opacity: Float = 1,
+    clip: (Float, Float, Float, Float)? = nil
+  ) -> (LDTXWebWidgetItem, WebWidgetPaint) {
+    var item = box(x, y, w, h, fill: 0, opacity: opacity, m: m, clip: clip)
+    item.kind = UInt8(LDTXWebWidgetItemKindPaint.rawValue)
+    return (item, WebWidgetPaint(shape, width: w, height: h))
+  }
+
+  /// `entries` as items and the paints they draw, each paint at its item's source.
+  private static func list(_ entries: [(LDTXWebWidgetItem, WebWidgetPaint)]) -> WebWidgetDisplayList
+  {
+    var items: [LDTXWebWidgetItem] = []
+    for (index, (item, _)) in entries.enumerated() {
+      var item = item
+      item.source = UInt32(index)
+      items.append(item)
+    }
+    return WebWidgetDisplayList(items: items, strings: strings, paints: entries.map(\.1))
+  }
+
+  private func render(
+    paints entries: [(LDTXWebWidgetItem, WebWidgetPaint)], width: Int = 64, height: Int = 64,
+    scale: Float = 1
+  ) throws -> Image {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let renderer = try MetalWebWidgetRenderer(device: device)
+    let output = try #require(
+      try renderer.render(Self.list(entries), width: width, height: height, scale: scale))
+    return try read(output, device: device)
+  }
+
   private func render(
     _ items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], canvasColor: UInt32 = 0,
     width: Int = 64, height: Int = 64, scale: Float = 1
@@ -203,6 +237,144 @@ struct WebWidgetRendererIntegrationTestSuite {
     expect(image.pixel(32, 32), red: 1, green: 0, blue: 0, alpha: 1)
     expect(image.pixel(62, 1), red: 1, green: 0, blue: 0, alpha: 1)
     expect(image.pixel(1, 62), red: 1, green: 0, blue: 0, alpha: 1)
+  }
+
+  @Test("Web Widget paints borders whose sides differ in width and color")
+  func paintsSideBorders() throws {
+    let image = try render(paints: [
+      Self.painted(
+        0, 0, 64, 64,
+        .sideBorder(
+          radii: Array(repeating: 0, count: 8), widths: [4, 8, 12, 16],
+          colors: [Self.red, Self.green, Self.blue, Self.white], background: 0))
+    ])
+    expect(image.pixel(32, 1), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(60, 32), red: 0, green: 1, blue: 0, alpha: 1)
+    expect(image.pixel(32, 58), red: 0, green: 0, blue: 1, alpha: 1)
+    expect(image.pixel(4, 32), red: 1, green: 1, blue: 1, alpha: 1)
+    expect(image.pixel(32, 32), red: 0, green: 0, blue: 0, alpha: 0)
+    // The top and left sides meet on the diagonal from (0, 0) to (16, 4).
+    expect(image.pixel(14, 1), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(1, 2), red: 1, green: 1, blue: 1, alpha: 1)
+  }
+
+  @Test("Web Widget paints dashed borders with a piece at every corner")
+  func paintsDashedBorders() throws {
+    let image = try render(paints: [
+      Self.painted(
+        0, 0, 64, 64,
+        .dashedBorder(
+          radii: Array(repeating: 0, count: 8), width: 4, color: Self.red, background: Self.blue,
+          dotted: false))
+    ])
+    for (x, y) in [(1, 1), (62, 1), (62, 62), (1, 62)] {
+      expect(image.pixel(x, y), red: 1, green: 0, blue: 0, alpha: 1)
+    }
+    // Corners cover 8 pixels of each side. The 48 between hold two 12-pixel dashes 12 apart,
+    // centered: from 14 to 26 and from 38 to 50.
+    expect(image.pixel(11, 1), red: 0, green: 0, blue: 1, alpha: 1)
+    expect(image.pixel(20, 1), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(32, 1), red: 0, green: 0, blue: 1, alpha: 1)
+    expect(image.pixel(32, 32), red: 0, green: 0, blue: 1, alpha: 1)
+  }
+
+  @Test("Web Widget paints linear, radial and conic gradients")
+  func paintsGradients() throws {
+    let stops = [
+      WebWidgetPaint.Stop(color: Self.red, offset: 0),
+      WebWidgetPaint.Stop(color: Self.blue, offset: 1),
+    ]
+    let image = try render(
+      paints: [
+        Self.painted(
+          0, 0, 64, 16,
+          .gradient(shape: LDTXWebWidgetGradientLinear, geometry: [0, 0, 64, 0], stops: stops)),
+        Self.painted(
+          0, 16, 32, 32,
+          .gradient(shape: LDTXWebWidgetGradientRadial, geometry: [16, 16, 16, 16], stops: stops)),
+        Self.painted(
+          32, 16, 32, 32,
+          .gradient(shape: LDTXWebWidgetGradientConic, geometry: [16, 16, 0, 0], stops: stops)),
+      ], height: 48)
+    expect(image.pixel(0, 8), red: 1, green: 0, blue: 0, alpha: 1, tolerance: 0.06)
+    expect(image.pixel(63, 8), red: 0, green: 0, blue: 1, alpha: 1, tolerance: 0.06)
+    expect(image.pixel(32, 8), red: 0.5, green: 0, blue: 0.5, alpha: 1, tolerance: 0.06)
+    // Red at the radial gradient's center, blue past its radius.
+    expect(image.pixel(16, 32), red: 1, green: 0, blue: 0, alpha: 1, tolerance: 0.1)
+    expect(image.pixel(1, 17), red: 0, green: 0, blue: 1, alpha: 1)
+    // A conic gradient turns clockwise from the top: red just right of it, blue just left.
+    expect(image.pixel(49, 17), red: 1, green: 0, blue: 0, alpha: 1, tolerance: 0.1)
+    expect(image.pixel(46, 17), red: 0, green: 0, blue: 1, alpha: 1, tolerance: 0.1)
+    // A quarter turn, to the right.
+    expect(image.pixel(63, 32), red: 0.75, green: 0, blue: 0.25, alpha: 1, tolerance: 0.1)
+  }
+
+  @Test("Web Widget paints outer and inset shadows outside and inside their box")
+  func paintsShadows() throws {
+    let square = [Float](repeating: 0, count: 8)
+    let image = try render(paints: [
+      Self.painted(
+        8, 8, 16, 16,
+        .shadow(radii: square, color: Self.blue, background: 0, blur: 0, dx: 8, dy: 0, spread: 0)),
+      Self.painted(
+        8, 32, 16, 16,
+        .shadow(
+          radii: square, color: Self.blue, background: Self.red, blur: 8, dx: 0, dy: 0, spread: 0)),
+      Self.painted(
+        40, 8, 16, 16,
+        .insetShadow(radii: square, color: Self.green, blur: 0, dx: 4, dy: 4, spread: 0)),
+    ])
+    expect(image.pixel(28, 16), red: 0, green: 0, blue: 1, alpha: 1)
+    // Not inside its box.
+    expect(image.pixel(20, 16), red: 0, green: 0, blue: 0, alpha: 0)
+    // A blurred shadow fades out from its box, under the box's background.
+    expect(image.pixel(16, 40), red: 1, green: 0, blue: 0, alpha: 1)
+    let near = image.pixel(25, 40).alpha
+    let far = image.pixel(30, 40).alpha
+    #expect(near > far && far > 0 && near < 1, "\(near) \(far)")
+    // An inset shadow moved right and down lines the top and left.
+    expect(image.pixel(42, 16), red: 0, green: 1, blue: 0, alpha: 1)
+    expect(image.pixel(48, 10), red: 0, green: 1, blue: 0, alpha: 1)
+    expect(image.pixel(50, 18), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(58, 16), red: 0, green: 0, blue: 0, alpha: 0)
+  }
+
+  @Test("Web Widget paints follow their item's transform, opacity and clip")
+  func paintsFollowTheirItem() throws {
+    let fill = WebWidgetPaint.Shape.polygon(
+      color: Self.red, points: [SIMD2(0, 0), SIMD2(16, 0), SIMD2(16, 16), SIMD2(0, 16)])
+    let image = try render(
+      paints: [
+        Self.painted(0, 0, 16, 16, fill, m: (2, 0, 0, 2, 4, 4)),
+        Self.painted(0, 0, 16, 16, fill, m: (1, 0, 0, 1, 40, 8), opacity: 0.5),
+        Self.painted(40, 40, 16, 16, fill, clip: (40, 40, 8, 64)),
+      ], scale: 1)
+    expect(image.pixel(5, 5), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(35, 35), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(37, 37), red: 0, green: 0, blue: 0, alpha: 0)
+    expect(image.pixel(48, 16), red: 1, green: 0, blue: 0, alpha: 0.5)
+    expect(image.pixel(44, 44), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(52, 44), red: 0, green: 0, blue: 0, alpha: 0)
+  }
+
+  @Test("Web Widget paints each painting once and keeps it under its byte budget")
+  func paintsAreCached() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let painter = WebWidgetPainter(
+      device: device, limits: .init(maximumCacheByteCount: 64 * 64 * 4 * 2))
+    func paint(_ color: UInt32) -> WebWidgetPaint {
+      WebWidgetPaint(.blurredFill(color: color, deviation: 0), width: 64, height: 64)
+    }
+    let first = try #require(painter.painted(paint(Self.red), scale: 1))
+    #expect(painter.painted(paint(Self.red), scale: 1)?.texture === first.texture)
+    #expect(painter.painted(paint(Self.red), scale: 2)?.texture !== first.texture)
+    _ = painter.painted(paint(Self.blue), scale: 1)
+    _ = painter.painted(paint(Self.green), scale: 1)
+    #expect(painter.cachedByteCount <= 64 * 64 * 4 * 2)
+    #expect(painter.painted(paint(Self.red), scale: 1)?.texture !== first.texture)
+    #expect(WebWidgetPainter.paintScale(for: 1) == 1)
+    #expect(WebWidgetPainter.paintScale(for: 2) == 2)
+    #expect(abs(WebWidgetPainter.paintScale(for: 1.1) - exp2(Float(0.25))) < 1e-5)
   }
 
   @Test("LUB-1072: Web Widget items follow their transform, opacity and clip")

@@ -154,6 +154,16 @@ and script errors private.
 - Boxes are rounded-rectangle distance fields with fill, border and each corner's elliptical
   radii; the item transform is applied in the vertex shader, and opacity and clip in the
   fragment shader. Under an opaque border the background stops at the border's inner edge.
+- Other paintings are painted with Core Graphics into premultiplied RGBA8 textures, cached by
+  painting, power-of-a-quarter-octave scale and pixel phase up to 64 MiB, and drawn as quads in
+  the item's space under its transform, opacity and clip: borders whose sides differ in width,
+  color or style (the sides meeting on their corners' diagonals; double, groove and ridge
+  borders as two bands; inset, outset, groove and ridge sides shaded as WebKit shades them),
+  dashed and dotted borders (fitted between their corners as WebKit fits them), outer and inset
+  box shadows (blurred by three box blurs), and linear, radial and conic gradient backgrounds,
+  repeating ones included. A box paints its outer shadows, its background color, its gradients
+  bottom layer first, its inset shadows and its border, in that order, and a rounded box's
+  gradients are cut by a clip of its own.
 - `overflow` clips are captured as clip records with the padding box's radii, chained through
   the clips around them; an absolutely positioned element escapes the clips inside its
   containing block, and a fixed one those of its untransformed ancestors. A chain is drawn as the
@@ -267,6 +277,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - A change made only through CSSOM (`insertRule`, a rule's declarations, adopted style sheets)
   while transforms animate appears at the next full capture, up to 60 captures later.
 - Canvas, video, SVG and pseudo-element content are not captured.
+- Gradients ignore `background-size`, `background-position` and `background-repeat`, and are not
+  repeated under the border; color hints are left out. Gradients, blurs and the corners where
+  border sides meet differ from WebKit by a few levels at their edges.
 
 ## Verification
 

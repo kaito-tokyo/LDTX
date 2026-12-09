@@ -511,6 +511,254 @@ const innerRadii = (r, left, top, right, bottom) => [
 ].map(v => Math.max(0, v));
 // Clip chains of the wire are at most 32 deep; deeper overflow clips are left out.
 const MAXIMUM_CLIP_DEPTH = 32;
+// A clip of the record's own, inside the clip it is cut by, for one of its items; undefined when
+// the chain is already as deep as it can be.
+const ownClip = (record, x, y, w, h, corners) => {
+  const depth = (record.clip ? record.clip.depth : 0) + 1;
+  if (depth > MAXIMUM_CLIP_DEPTH) return undefined;
+  record.ownsClip = true;
+  return { r: record, parent: record.clip, depth, x, y, w, h, corners };
+};
+
+// Splits `text` at each `separator` outside parentheses.
+const splitTop = (text, separator = ',') => {
+  const parts = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === separator && depth === 0) { parts.push(text.slice(start, i).trim()); start = i + 1; }
+  }
+  parts.push(text.slice(start).trim());
+  return parts.filter(p => p.length);
+};
+
+// Borders. Each side's width, style and color, top, right, bottom and left; a side of style none
+// or hidden has no width.
+const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+const borderSides = cs => SIDES.map(side => {
+  const style = cs[`border${side}Style`];
+  const width = style === 'none' || style === 'hidden' ? 0 : px(cs[`border${side}Width`]);
+  return { width, style, color: width > 0 ? rgba(cs[`border${side}Color`]) : 0 };
+});
+// A color as WebKit darkens and lightens the shaded sides of inset, outset, groove and ridge
+// borders: scaled by its brightest channel, white darkened and black lightened to a gray. A
+// color already about as dark as dark gray, or as light as light gray, is left as it is.
+const channels = c => [c & 255, (c >>> 8) & 255, (c >>> 16) & 255, c >>> 24];
+const packColor = ([r, g, b, a]) => (Math.round(r) | Math.round(g) << 8 | Math.round(b) << 16 | a << 24) >>> 0;
+const distance2 = ([r, g, b], v) => (r - v) ** 2 + (g - v) ** 2 + (b - v) ** 2;
+const shade = (color, k, topLeftDark) => {
+  const c = channels(color), [r, g, b, a] = c, v = Math.max(r, g, b) / 255;
+  if ((k === 0 || k === 3) === topLeftDark) {
+    if (distance2(c, 0) <= 3 * 32 ** 2) return color;
+    if (r === 255 && g === 255 && b === 255) return packColor([171, 171, 171, a]);
+    const f = Math.max(0, (v - 0.33) / v);
+    return packColor([r * f, g * f, b * f, a]);
+  }
+  if (distance2(c, 255) <= 3 * 20 ** 2) return color;
+  if (v === 0) return packColor([84, 84, 84, a]);
+  const f = Math.min(1, v + 0.33) / v;
+  return packColor([Math.min(255, r * f), Math.min(255, g * f), Math.min(255, b * f), a]);
+};
+// The records that paint a box's border, given its sides, over `background` (0 for none): one
+// border record for a solid border of one width and color, a dashed border for a dashed or dotted
+// one, and side borders otherwise, two of them for double, groove and ridge borders, which paint
+// two bands. Sides whose styles differ are each painted solid in their own shading.
+const borderRecords = (base, sides, corners, background) => {
+  const visible = sides.filter(s => s.width > 0);
+  if (!visible.length) return [];
+  const [first] = visible;
+  const same = sides.every(s => s.width === first.width && s.style === first.style && s.color === first.color);
+  if (same && first.style === 'solid') return [{ ...base, tag: TAG.border, corners, width: first.width, color: first.color, background }];
+  if (same && (first.style === 'dashed' || first.style === 'dotted')) {
+    return [{ ...base, tag: TAG.dashedBorder, corners, width: first.width, color: first.color, background,
+      dotted: first.style === 'dotted' }];
+  }
+  const widths = sides.map(s => s.width);
+  const band = (inset, share, colorOf, back) => {
+    const [t, r, b, l] = widths.map(v => v * inset);
+    return { ...base, tag: TAG.sideBorder, x: base.x + l, y: base.y + t, w: Math.max(0, base.w - l - r),
+      h: Math.max(0, base.h - t - b), corners: corners && innerRadii(corners, l, t, r, b),
+      widths: widths.map(v => v * share), colors: sides.map(colorOf), background: back };
+  };
+  const style = visible.every(s => s.style === first.style) ? first.style : null;
+  if (style === 'double' || style === 'groove' || style === 'ridge') {
+    const [outer, inner] = style === 'double' ? [[0, 1 / 3], [2 / 3, 1 / 3]] : [[0, 1 / 2], [1 / 2, 1 / 2]];
+    const grooved = style === 'groove';
+    const outerColor = style === 'double' ? s => s.color : (s, k) => shade(s.color, k, grooved);
+    const innerColor = style === 'double' ? s => s.color : (s, k) => shade(s.color, k, !grooved);
+    const records = [band(outer[0], outer[1], outerColor, background)];
+    records.push(band(inner[0], inner[1], innerColor, 0));
+    return records;
+  }
+  return [band(0, 1, (s, k) => (s.style === 'inset' ? shade(s.color, k, true)
+    : s.style === 'outset' ? shade(s.color, k, false) : s.color), background)];
+};
+
+// Box shadows as { inset, color, dx, dy, blur, spread }, in the order listed.
+const boxShadows = cs => {
+  if (cs.boxShadow === 'none') return [];
+  const shadows = [];
+  for (const part of splitTop(cs.boxShadow)) {
+    const color = /(?:rgba?|color)\([^)]*\)/.exec(part);
+    const lengths = part.replace(color?.[0] ?? '', '').split(/\s+/).filter(t => /^-?[\d.]+(px)?$/.test(t)).map(px);
+    if (!color || lengths.length < 2) continue;
+    const [dx, dy, blur = 0, spread = 0] = lengths;
+    shadows.push({ inset: /\binset\b/.test(part), color: rgba(color[0]), dx, dy, blur: Math.max(0, blur), spread });
+  }
+  return shadows;
+};
+
+// Gradients. A length or percentage as a fraction of `extent`, or null.
+const fraction = (t, extent) => (/%$/.test(t) ? parseFloat(t) / 100 : /^-?[\d.]+(px)?$/.test(t) ? px(t) / (extent || 1) : null);
+const angleOf = t => {
+  const m = /^(-?[\d.]+)(deg|rad|grad|turn)$/.exec(t);
+  return m ? parseFloat(m[1]) * angleUnits[m[2]] : null;
+};
+// A position (`at x y`) in the w × h area, keywords included.
+const positionIn = (tokens, w, h) => {
+  const keyword = { left: 0, center: 0.5, right: 1, top: 0, bottom: 1 };
+  let x = 0.5 * w, y = 0.5 * h;
+  const values = tokens.slice(0, 2);
+  if (values.length === 1 && (values[0] === 'top' || values[0] === 'bottom')) values.unshift('center');
+  if (values[0] === 'top' || values[0] === 'bottom' || values[1] === 'left' || values[1] === 'right') values.reverse();
+  if (values[0] !== undefined) x = values[0] in keyword ? keyword[values[0]] * w : (fraction(values[0], w) ?? 0.5) * w;
+  if (values[1] !== undefined) y = values[1] in keyword ? keyword[values[1]] * h : (fraction(values[1], h) ?? 0.5) * h;
+  return [x, y];
+};
+// A gradient's color stops as [{ color, offset }], offsets fractions of a line of `extent`
+// pixels (`angles` for a conic gradient's), placed as CSS places them: the first at 0 and the last
+// at 1 unless given, none before an earlier one, and unplaced ones spread between their
+// neighbors. Color hints are left out. Null if a stop cannot be read.
+const colorStops = (args, extent, angles = false) => {
+  const stops = [];
+  for (const arg of args) {
+    const m = /^((?:rgba?|color)\([^)]*\))\s*(.*)$/.exec(arg);
+    if (!m) {
+      if (fraction(arg, extent) !== null || angleOf(arg) !== null) continue;
+      return null;
+    }
+    const color = rgba(m[1]);
+    const positions = m[2].split(/\s+/).filter(Boolean)
+      .map(t => (angles ? (angleOf(t) !== null ? angleOf(t) / (2 * Math.PI) : fraction(t, 1)) : fraction(t, extent)));
+    if (positions.some(p => p === null)) return null;
+    if (!positions.length) stops.push({ color, offset: null });
+    for (const offset of positions) stops.push({ color, offset });
+  }
+  if (!stops.length) return null;
+  if (stops[0].offset === null) stops[0].offset = 0;
+  if (stops.length > 1 && stops.at(-1).offset === null) stops.at(-1).offset = 1;
+  let max = -Infinity;
+  for (const s of stops) if (s.offset !== null) s.offset = max = Math.max(max, s.offset);
+  for (let i = 0; i < stops.length; i++) {
+    if (stops[i].offset !== null) continue;
+    let j = i;
+    while (stops[j].offset === null) j++;
+    const from = stops[i - 1].offset, step = (stops[j].offset - from) / (j - i + 1);
+    for (let k = i; k < j; k++) stops[k].offset = from + step * (k - i + 1);
+  }
+  return stops;
+};
+// Stops repeated over [lower, upper], as a repeating gradient repeats them.
+const repeatStops = (stops, lower, upper) => {
+  const first = stops[0].offset, period = stops.at(-1).offset - first;
+  if (!(period > 1e-6)) return [{ color: stops.at(-1).color, offset: 0 }];
+  const out = [];
+  const from = Math.floor((lower - first) / period), to = Math.ceil((upper - first) / period);
+  if (to - from > 256) return null;
+  for (let k = from; k < to; k++) for (const s of stops) out.push({ color: s.color, offset: s.offset + k * period });
+  return out;
+};
+// A background image's gradient over the w × h positioning area at (x, y), as a gradient record's
+// fields { shape, geometry, stops } in the same pixels; null for other images.
+const gradientOf = (image, x, y, w, h) => {
+  const m = /^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/.exec(image);
+  if (!m) return null;
+  const repeating = !!m[1], kind = m[2];
+  const args = splitTop(m[3]);
+  const isStop = a => /^(?:rgba?|color)\(/.test(a);
+  const config = args.length && !isStop(args[0]) ? args.shift().split(/\s+/) : [];
+  if (kind === 'linear') {
+    let dx = 0, dy = 1;
+    if (config[0] === 'to') {
+      const sx = config.includes('left') ? -1 : config.includes('right') ? 1 : 0;
+      const sy = config.includes('top') ? -1 : config.includes('bottom') ? 1 : 0;
+      // Toward a corner, the line is perpendicular to the diagonal between the other two.
+      [dx, dy] = sx && sy ? [sx * h, sy * w] : [sx, sy];
+    } else if (config.length) {
+      const a = angleOf(config[0]);
+      if (a === null) return null;
+      [dx, dy] = [Math.sin(a), -Math.cos(a)];
+    }
+    const n = Math.hypot(dx, dy) || 1;
+    [dx, dy] = [dx / n, dy / n];
+    const length = Math.abs(w * dx) + Math.abs(h * dy);
+    let stops = colorStops(args, length);
+    if (stops && repeating) stops = repeatStops(stops, 0, 1);
+    if (!stops) return null;
+    const cx = x + w / 2, cy = y + h / 2;
+    return { shape: 0, stops,
+      geometry: [cx - dx * length / 2, cy - dy * length / 2, cx + dx * length / 2, cy + dy * length / 2] };
+  }
+  const at = config.indexOf('at');
+  const [px0, py0] = positionIn(at >= 0 ? config.slice(at + 1) : [], w, h);
+  const shapeTokens = at >= 0 ? config.slice(0, at) : config;
+  if (kind === 'conic') {
+    const from = shapeTokens[0] === 'from' ? angleOf(shapeTokens[1]) : 0;
+    if (from === null) return null;
+    let stops = colorStops(args, 1, true);
+    if (stops && repeating) stops = repeatStops(stops, 0, 1);
+    if (!stops) return null;
+    return { shape: 2, stops, geometry: [x + px0, y + py0, from, 0] };
+  }
+  const circle = shapeTokens.includes('circle') || (shapeTokens.filter(t => fraction(t, 1) !== null).length === 1 && !shapeTokens.includes('ellipse'));
+  const sizes = shapeTokens.filter(t => t !== 'circle' && t !== 'ellipse');
+  const sideX = [px0, w - px0].map(Math.abs), sideY = [py0, h - py0].map(Math.abs);
+  let rx, ry;
+  const extent = sizes[0] ?? 'farthest-corner';
+  if (/^(closest|farthest)-(side|corner)$/.test(extent)) {
+    const pick = extent.startsWith('closest') ? Math.min : Math.max;
+    const sx = pick(...sideX), sy = pick(...sideY);
+    if (extent.endsWith('side')) [rx, ry] = circle ? [pick(sx, sy), pick(sx, sy)] : [sx, sy];
+    else if (circle) rx = ry = Math.hypot(sx, sy);
+    else [rx, ry] = [sx * Math.SQRT2, sy * Math.SQRT2];
+  } else {
+    const lengthIn = (t, extent) => (/%$/.test(t) ? parseFloat(t) / 100 * extent : /^-?[\d.]+(px)?$/.test(t) ? px(t) : null);
+    rx = lengthIn(sizes[0], w);
+    ry = circle || sizes[1] === undefined ? rx : lengthIn(sizes[1], h);
+    if (rx === null || ry === null) return null;
+  }
+  let stops = colorStops(args, rx);
+  if (!stops) return null;
+  if (repeating) {
+    // Out to the farthest corner, in units of the horizontal radius.
+    const reach = rx > 0 ? Math.hypot(Math.max(...sideX), Math.max(...sideY) * rx / (ry || rx)) / rx : 1;
+    stops = repeatStops(stops, 0, reach);
+    if (!stops) return null;
+  }
+  return { shape: 1, stops, geometry: [x + px0, y + py0, rx, ry] };
+};
+// An element's background gradients, bottom layer first, each over its painting area with its
+// clip box: { box: [x, y, w, h], clip: 'border-box' | 'padding-box' | 'content-box', ...gradient }.
+// Layers that are not gradients are left out.
+const backgroundGradients = (cs, x, y, w, h, insets) => {
+  if (!cs.backgroundImage.includes('gradient(')) return [];
+  const layers = splitTop(cs.backgroundImage);
+  const clips = splitTop(cs.backgroundClip), origins = splitTop(cs.backgroundOrigin);
+  const boxOf = name => {
+    const [t, r, b, l] = name === 'content-box' ? insets.content : name === 'padding-box' ? insets.padding : [0, 0, 0, 0];
+    return [x + l, y + t, Math.max(0, w - l - r), Math.max(0, h - t - b), t, r, b, l];
+  };
+  const gradients = [];
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const clip = clips[i % clips.length] ?? 'border-box';
+    const [ox, oy, ow, oh] = boxOf(origins[i % origins.length] ?? 'padding-box');
+    const g = gradientOf(layers[i], ox, oy, ow, oh);
+    if (g) gradients.push({ ...g, clip, box: boxOf(clip) });
+  }
+  return gradients;
+};
 
 // Each item carries the matrix accumulated from its own and its ancestors' transforms (`m`).
 // `g` is the part of it that WebKit applies while the capture reads positions: it leaves out the
@@ -598,7 +846,7 @@ const extract = () => {
       [x, y, w, h] = [finite(x), finite(y), finite(w), finite(h)];
       const opacity = (parent ? parent.opacity : 1) * b.opacity;
       const record = { el, parent: parent ? parent.record : null, local, x, y, w, h, ownOpacity: b.opacity,
-        m, opacity, transform: 0, ownsTransform: false, placements: [],
+        m, opacity, transform: 0, ownsTransform: false, ownsClip: false, placements: [],
         containing: b.transformed || cs.position !== 'static', transformed: b.transformed };
       records.push(record);
       state.set(el, { m, g, opacity, record });
@@ -617,6 +865,7 @@ const extract = () => {
         const right = px(cs.borderRightWidth), bottom = px(cs.borderBottomWidth);
         // An axis that is not clipped extends far past anything drawn.
         const clipX = cs.overflowX !== 'visible', clipY = cs.overflowY !== 'visible';
+        record.ownsClip = true;
         record.childClip = {
           r: record, parent: record.clip, depth: (record.clip ? record.clip.depth : 0) + 1,
           x: clipX ? x + left : x - 1e7, y: clipY ? y + top : y - 1e7,
@@ -636,11 +885,44 @@ const extract = () => {
       if (cs.visibility !== 'visible') continue;
       if (!isRoot && w > 0 && h > 0) {
         const background = rgba(cs.backgroundColor);
-        const width = cs.borderTopStyle === 'none' ? 0 : px(cs.borderTopWidth);
-        const color = width > 0 ? rgba(cs.borderTopColor) : 0;
-        const corners = (color >>> 24 || background >>> 24) && !square(cs) ? cornerRadii(cs, w, h) : null;
-        if (color >>> 24) content.push({ tag: TAG.border, r: record, x, y, w, h, corners, width, color, background });
-        else if (background >>> 24) content.push({ tag: TAG.fill, r: record, x, y, w, h, corners, color: background });
+        const sides = borderSides(cs);
+        const shadows = cs.boxShadow === 'none' ? [] : boxShadows(cs).filter(s => s.color >>> 24);
+        const padding = SIDES.map(side => px(cs[`border${side}Width`]));
+        const gradients = backgroundGradients(cs, x, y, w, h, {
+          padding,
+          content: [padding[0] + paddingTop, padding[1] + truncate64(px(cs.paddingRight)),
+            padding[2] + truncate64(px(cs.paddingBottom)), padding[3] + paddingLeft],
+        });
+        const bordered = sides.some(s => s.width > 0 && s.color >>> 24);
+        const painted = bordered || background >>> 24 || shadows.length || gradients.length;
+        const corners = painted && !square(cs) ? cornerRadii(cs, w, h) : null;
+        const base = { r: record, x, y, w, h };
+        // Outer shadows under the box, the last listed lowest; then the background color, its
+        // gradients, bottom layer first, the inset shadows and the border.
+        for (const s of shadows.toReversed()) {
+          if (!s.inset) content.push({ ...base, tag: TAG.shadow, corners, color: s.color, background: 0, blur: s.blur, dx: s.dx, dy: s.dy, spread: s.spread });
+        }
+        const insets = shadows.filter(s => s.inset).toReversed();
+        const layered = gradients.length || insets.length;
+        const borders = bordered ? borderRecords(base, sides, corners, layered ? 0 : background) : [];
+        // Under an opaque solid border, the background stops at the border's inner edge, so that
+        // it doesn't show through the border's antialiased outer edge, as WebKit avoids bleeding.
+        const [t, r, b, l] = padding;
+        const opaque = corners && sides.every(s => s.width > 0 && s.style === 'solid' && s.color >>> 24 === 255);
+        const inner = { x: x + l, y: y + t, w: Math.max(0, w - l - r), h: Math.max(0, h - t - b),
+          corners: corners && innerRadii(corners, l, t, r, b) };
+        if (background >>> 24 && (layered || !borders.length)) {
+          content.push({ ...base, tag: TAG.fill, corners, color: background, ...(opaque && layered ? inner : {}) });
+        }
+        for (const g of gradients) {
+          const [gx, gy, gw, gh, gt, gr, gb, gl] = opaque && g.clip === 'border-box' ? [inner.x, inner.y, inner.w, inner.h, t, r, b, l] : g.box;
+          content.push({ r: record, tag: TAG.gradient, x: gx, y: gy, w: gw, h: gh, shape: g.shape, geometry: g.geometry,
+            stops: g.stops, clip: corners ? ownClip(record, gx, gy, gw, gh, innerRadii(corners, gl, gt, gr, gb)) : undefined });
+        }
+        for (const s of insets) {
+          content.push({ r: record, tag: TAG.insetShadow, ...inner, color: s.color, blur: s.blur, dx: s.dx, dy: s.dy, spread: s.spread });
+        }
+        content.push(...borders);
       }
       if (el.localName === 'img' && el.complete) {
         const corners = square(cs) ? null : innerRadii(cornerRadii(cs, w, h), px(cs.borderLeftWidth),
@@ -857,8 +1139,9 @@ const rgba = css => {
 // patches those records by index.
 const MAGIC = 0x3257574c, VERSION = 16, PATCH = 0x8000, AFFINE_REF = 1 << 28;
 const TAG = {
-  translate: 0x01, affine: 0x02, clip: 0x04, radii: 0x05, placement: 0x06, font: 0x07, glyphs: 0x0a,
-  fill: 0x10, border: 0x12, image: 0x16, textLine: 0x17, frameEmbed: 0x20, order: 0x30,
+  translate: 0x01, affine: 0x02, clip: 0x04, radii: 0x05, placement: 0x06, font: 0x07, stops: 0x08,
+  glyphs: 0x0a, fill: 0x10, border: 0x12, dashedBorder: 0x13, sideBorder: 0x14, image: 0x16, textLine: 0x17,
+  gradient: 0x1a, shadow: 0x1b, insetShadow: 0x1c, frameEmbed: 0x20, order: 0x30,
 };
 const place = (w, it) => { w.u32(it.placement); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h); };
 // Each tag's record size and writer.
@@ -871,10 +1154,29 @@ const RECORDS = {
   [TAG.radii]: [32, (w, r) => { for (let k = 0; k < 8; k++) w.f32(r[k]); }],
   [TAG.placement]: [12, (w, p) => { w.u32(p.r.transform); w.u32(p.clip); w.f32(p.r.opacity); }],
   [TAG.font]: [12, (w, f) => { w.u32(f.family); w.f32(f.size); w.u16(Math.min(0xffff, Math.max(0, f.weight))); w.u8(f.style); w.u8(0); }],
+  [TAG.stops]: [8, (w, s) => { w.u32(s.color); w.f32(s.offset); }],
   [TAG.glyphs]: [8, (w, g) => { w.f32(g.x); w.u8(g.c.length); w.u8(0); w.u16(0); }],
   [TAG.fill]: [28, (w, it) => { place(w, it); w.u32(it.color); w.u32(it.radii); }],
   [TAG.border]: [40, (w, it) => {
     place(w, it); w.u32(it.radii); w.f32(it.width); w.u32(it.color); w.u32(it.background); w.u32(0);
+  }],
+  [TAG.dashedBorder]: [40, (w, it) => {
+    place(w, it); w.u32(it.radii); w.f32(it.width); w.u32(it.color); w.u32(it.background); w.u32(it.dotted ? 1 : 0);
+  }],
+  [TAG.sideBorder]: [64, (w, it) => {
+    place(w, it); w.u32(it.radii); for (const v of it.widths) w.f32(v); for (const c of it.colors) w.u32(c);
+    w.u32(it.background); w.u32(0);
+  }],
+  [TAG.gradient]: [48, (w, it) => {
+    place(w, it); for (const v of it.geometry) w.f32(v); w.u32(it.stopFirst); w.u32(it.stops.length);
+    w.u8(it.shape); w.u8(0); w.u16(0);
+  }],
+  [TAG.shadow]: [48, (w, it) => {
+    place(w, it); w.u32(it.color); w.u32(it.background); w.f32(it.blur); w.f32(it.dx); w.f32(it.dy); w.f32(it.spread);
+    w.u32(it.radii);
+  }],
+  [TAG.insetShadow]: [44, (w, it) => {
+    place(w, it); w.u32(it.color); w.f32(it.blur); w.f32(it.dx); w.f32(it.dy); w.f32(it.spread); w.u32(it.radii);
   }],
   [TAG.image]: [44, (w, it) => {
     place(w, it); w.u32(it.sourceIndex); w.u32(it.radii); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h);
@@ -965,8 +1267,8 @@ const encode = (list, generation) => {
   }
   let run = null;
   for (const it of list.content) {
-    // An element's own text is cut by its own overflow clip.
-    it.placement = placement(it.r, it.tag === TAG.textLine ? it.r.childClip : it.r.clip);
+    // An element's own text is cut by its own overflow clip, and some items by a clip of their own.
+    it.placement = placement(it.r, it.clip ?? (it.tag === TAG.textLine ? it.r.childClip : it.r.clip));
     it.radii = radii(it.corners);
     if (it.tag === TAG.image) it.sourceIndex = string(it.source);
     if (it.tag === TAG.textLine) {
@@ -975,6 +1277,10 @@ const encode = (list, generation) => {
       it.text = string(it.glyphs.map(g => g.c).join(''));
       it.glyphFirst = sections.get(TAG.glyphs)?.length ?? 1;
       for (const g of it.glyphs) add(TAG.glyphs, g);
+    }
+    if (it.tag === TAG.gradient) {
+      it.stopFirst = sections.get(TAG.stops)?.length ?? 1;
+      for (const stop of it.stops) add(TAG.stops, stop);
     }
     const index = add(it.tag, it);
     if (run && run.tag === it.tag && run.first + run.count === index) run.count++;
@@ -986,7 +1292,7 @@ const encode = (list, generation) => {
 };
 
 // A delta that patches the transforms and placements of `changed` records, or null when one of
-// them now needs a placement it was not given or its overflow clip a new transform reference.
+// them now needs a placement it was not given or a clip of its own a new transform reference.
 const encodeDelta = (list, changed, generation, base) => {
   const lengths = { ...list.lengths }, sections = new Map();
   const patch = (tag, index, row) => {
@@ -1011,7 +1317,7 @@ const encodeDelta = (list, changed, generation, base) => {
         r.ownsTransform = true;
       }
     }
-    if (r.transform !== before && r.childClip !== r.clip) return null;
+    if (r.transform !== before && r.ownsClip) return null;
     for (const p of r.placements) {
       if (p.index > 0) patch(TAG.placement, p.index, { r, clip: p.clip });
       else if (r.transform !== 0 || r.opacity !== 1) return null;

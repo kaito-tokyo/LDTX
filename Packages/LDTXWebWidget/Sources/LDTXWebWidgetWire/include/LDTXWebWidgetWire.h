@@ -29,6 +29,10 @@ typedef enum {
   LDTXWebWidgetItemKindText = 2,
   /// An iframe element's content box, where its frame's items are embedded.
   LDTXWebWidgetItemKindFrame = 3,
+  /// A record that LDTX paints with Core Graphics into a cached texture: a dashed, side or ring
+  /// border, a gradient, a shadow, an inset shadow, a blurred fill, a wave or a polygon. `tag`
+  /// is the record's tag and `source` its index in the table of that tag.
+  LDTXWebWidgetItemKindPaint = 4,
 } LDTXWebWidgetItemKind;
 
 /// One drawable item. Geometry (x, y, w, h) is in the frame's untransformed CSS pixels; `m` is
@@ -56,7 +60,8 @@ typedef struct {
   /// Box: border color.
   uint32_t border;
   /// Image: source URL. Text: the line's text. Frame: the frame's index. Strings are indices
-  /// into the list's string table.
+  /// into the list's string table. Paint: the record's index, which `ldtx_web_widget_items_embed`
+  /// offsets by its paint base.
   uint32_t source;
   uint32_t fontFamily;
   uint32_t glyphStart;
@@ -69,7 +74,8 @@ typedef struct {
   uint8_t typeset;
   /// Frame: nonzero when the iframe is visible.
   uint8_t visible;
-  uint8_t reserved;
+  /// Paint: the record's tag.
+  uint8_t tag;
 } LDTXWebWidgetItem;
 
 /// Resolves the records that the Order of `tables` draws into `items`, in paint order, and
@@ -83,11 +89,11 @@ size_t ldtx_web_widget_tables_flatten(const LDTXWebWidgetTables *tables, LDTXWeb
 
 /// Moves a child frame's items into its parent's space at `frame`, an item of kind frame:
 /// prepends its transform and content-box offset, multiplies opacity, clips to the content box,
-/// and offsets string and glyph indices by the bases at which the child's tables are appended to
-/// the parent's. Clips are axis-aligned: under a rotated or skewed embedding they become the
+/// and offsets string, glyph and paint indices by the bases at which the child's tables are
+/// appended to the parent's. Clips are axis-aligned: under a rotated or skewed embedding they become the
 /// bounding box, without rounded corners.
 void ldtx_web_widget_items_embed(LDTXWebWidgetItem *items, size_t count, const LDTXWebWidgetItem *frame,
-                                 uint32_t stringBase, uint32_t glyphBase);
+                                 uint32_t stringBase, uint32_t glyphBase, uint32_t paintBase);
 
 #ifdef __cplusplus
 }

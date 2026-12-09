@@ -106,6 +106,69 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     }
   }
 
+  static let paintedPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0">
+    <style>@keyframes m { to { translate: 100px 0 } }</style>
+    <div style="position:absolute;left:20px;top:30px;width:100px;height:40px;
+      border:2px dashed rgb(0,0,255);border-radius:10px;
+      background:rgb(255,0,0) linear-gradient(to right,rgb(0,255,0),rgb(0,0,255));
+      box-shadow:3px 4px 5px 1px rgb(0,0,0),inset 0 0 4px rgb(255,255,255);
+      animation:m 1s linear forwards"></div>
+    """
+
+  /// A box's paintings are sent in CSS's paint order, the outer shadow under its background
+  /// color, then its gradient, its inset shadow and its border, and the gradient is cut by a
+  /// rounded clip of its own that follows the element's animated transform.
+  func testCaptureSendsPaintingsInPaintOrder() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 120))
+    host.loadHTMLString(Self.paintedPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    let list = try await host.renderFrame(at: 0)
+    let paint = UInt8(LDTXWebWidgetItemKindPaint.rawValue)
+    let kinds = list.items.map { $0.kind == paint ? Int($0.tag) : -Int($0.kind) - 1 }
+    XCTAssertEqual(
+      kinds,
+      [
+        Int(LDTXWebWidgetTagShadow.rawValue), -Int(LDTXWebWidgetItemKindBox.rawValue) - 1,
+        Int(LDTXWebWidgetTagGradient.rawValue), Int(LDTXWebWidgetTagInsetShadow.rawValue),
+        Int(LDTXWebWidgetTagDashedBorder.rawValue),
+      ])
+    let radii = [Float](repeating: 10, count: 8)
+    let inner = [Float](repeating: 8, count: 8)
+    let black: UInt32 = 0xFF00_0000
+    XCTAssertEqual(
+      list.paints,
+      [
+        WebWidgetPaint(
+          .shadow(radii: radii, color: black, background: 0, blur: 5, dx: 3, dy: 4, spread: 1),
+          width: 104, height: 44),
+        // The gradient spans the padding box, its positioning area, and paints the border box.
+        WebWidgetPaint(
+          .gradient(
+            shape: LDTXWebWidgetGradientLinear, geometry: [2, 22, 102, 22],
+            stops: [.init(color: 0xFF00_FF00, offset: 0), .init(color: 0xFFFF_0000, offset: 1)]),
+          width: 104, height: 44),
+        WebWidgetPaint(
+          .insetShadow(radii: inner, color: 0xFFFF_FFFF, blur: 4, dx: 0, dy: 0, spread: 0),
+          width: 100, height: 40),
+        WebWidgetPaint(
+          .dashedBorder(radii: radii, width: 2, color: 0xFFFF_0000, background: 0, dotted: false),
+          width: 104, height: 44),
+      ])
+    for time in stride(from: 0.0, through: 1000, by: 250) {
+      let list = try await host.renderFrame(at: time)
+      let gradient = try XCTUnwrap(
+        list.items.first { $0.tag == UInt8(LDTXWebWidgetTagGradient.rawValue) })
+      XCTAssertEqual(gradient.hasClip, 1)
+      XCTAssertEqual(gradient.clip.0, 20 + 0.1 * Float(time), accuracy: 1e-2)
+      XCTAssertEqual([gradient.clip.1, gradient.clip.2, gradient.clip.3], [30, 104, 44])
+      XCTAssertEqual(
+        Mirror(reflecting: gradient.clipRadii).children.map { $0.value as! Float }, radii)
+    }
+  }
+
   static let transformedPage = """
     <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
     <div style="position:absolute;left:40px;top:60px;width:100px;height:20px;background:#f00;
