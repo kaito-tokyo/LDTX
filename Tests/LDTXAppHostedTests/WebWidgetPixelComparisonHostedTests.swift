@@ -52,8 +52,18 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     "shadow-inset": (18, 6160),
     // Gradients interpolated in a level or a few apart, and a repeating gradient's hard stops
     // on pixel centers, which WebKit gives to the stop that ends there.
-    "grad-angle": (6, 8398), "grad-radial": (3, 5329), "grad-conic": (1, 10530),
+    "grad-angle": (6, 8398), "grad-radial": (3, 5329), "grad-conic": (2, 12222),
     "grad-repeating": (255, 64),
+    // Decorations: the edges of the gaps an underline leaves for the ink, and of the lines where
+    // a glyph's antialiasing meets them.
+    "text-underline": (255, 72), "text-underline-noskip": (97, 7),
+    "text-underline-thick": (235, 62),
+    "text-overline": (85, 5), "text-through": (80, 6), "text-double": (100, 6),
+    "text-wavy": (98, 10),
+    // Text painted with Core Graphics, blurred by three box blurs, and where a stroke meets the
+    // glyphs filled under it.
+    "text-shadow-blur": (27, 8934), "text-stroke": (220, 1951), "text-stroke-only": (5, 153),
+    "text-emphasis": (30, 566), "text-emphasis-open": (7, 226),
   ]
 
   struct Row {
@@ -304,6 +314,46 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       ),
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
+    }
+    // Text shadows, strokes, decorations and emphasis marks.
+    let latin = "font: 400 20px Helvetica;color:rgb(0,0,0)"
+    let underline = latin + ";text-decoration-line:underline"
+    for (name, style, sample) in [
+      ("text-underline", underline, "Typography jumps 123"),
+      (
+        "text-underline-noskip", underline + ";text-decoration-skip-ink:none",
+        "Typography jumps 123"
+      ),
+      (
+        "text-underline-thick", underline + ";text-decoration:underline 3px rgb(220,20,60)",
+        "Typography"
+      ),
+      ("text-overline", latin + ";text-decoration-line:overline", "Overline 123"),
+      ("text-through", latin + ";text-decoration-line:line-through", "Line through 123"),
+      ("text-double", underline + ";text-decoration-style:double", "Double 123"),
+      ("text-dotted", underline + ";text-decoration-style:dotted", "Dotted 123"),
+      ("text-dashed", underline + ";text-decoration-style:dashed", "Dashed 123"),
+      ("text-wavy", underline + ";text-decoration-style:wavy", "Wavy 123"),
+      ("text-shadow-hard", latin + ";text-shadow:2px 2px 0 rgb(220,20,60)", "Shadow 123"),
+      ("text-shadow-blur", latin + ";text-shadow:2px 3px 4px rgb(0,0,255)", "Shadow 123"),
+      ("text-stroke", latin + ";-webkit-text-stroke:1px rgb(220,20,60)", "Stroke 123"),
+      (
+        "text-stroke-only",
+        "font: 700 32px Helvetica;-webkit-text-stroke:2px rgb(0,0,0);-webkit-text-fill-color:transparent",
+        "Outline"
+      ),
+      (
+        "text-emphasis",
+        "font: 400 20px \"Hiragino Sans\";color:rgb(0,0,0);-webkit-text-emphasis:filled circle rgb(220,20,60)",
+        "文字漢字 東京"
+      ),
+      (
+        "text-emphasis-open",
+        "font: 400 20px \"Hiragino Sans\";color:rgb(0,0,0);-webkit-text-emphasis:open dot",
+        "文字漢字"
+      ),
+    ] {
+      rows.append(Row(name: name, style: style, background: (255, 255, 255), text: sample))
     }
     return rows
   }

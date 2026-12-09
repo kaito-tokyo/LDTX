@@ -4,6 +4,7 @@
 
 import Accelerate
 import CoreGraphics
+import CoreText
 import LDTXWebWidget
 import LDTXWebWidgetWire
 import Metal
@@ -282,6 +283,60 @@ final class WebWidgetPainter {
       context.closePath()
       context.setFillColor(Self.color(color))
       context.fillPath(using: .winding)
+    case .text(let text, let color, let stroke, let blur):
+      let line = Self.layout(text)
+      Self.draw(
+        line, at: CGPoint(x: CGFloat(text.x), y: line.baseline), stroke: CGFloat(stroke),
+        in: context)
+      // Color glyphs are painted in the text's color too, as their shadows are.
+      context.saveGState()
+      context.setBlendMode(.sourceIn)
+      context.setFillColor(Self.color(color))
+      context.fill(context.boundingBoxOfClipPath)
+      context.restoreGState()
+      canvas.blur(deviation: CGFloat(blur) / 2)
+    case .inkSkippingLine(let color, let text):
+      // The line, but where a glyph crosses it and as far as the line is thick on either side.
+      let line = Self.layout(text)
+      let dilation = max(1, h)
+      var gaps: [ClosedRange<CGFloat>] = []
+      Self.forEachGlyph(of: line, at: CGPoint(x: CGFloat(text.x), y: line.baseline)) { path in
+        let crossing = path.intersection(CGPath(rect: box, transform: nil))
+        guard !crossing.isEmpty, case let bounds = crossing.boundingBoxOfPath, !bounds.isNull
+        else { return }
+        gaps.append(bounds.minX - dilation...bounds.maxX + dilation)
+      }
+      context.setFillColor(Self.color(color))
+      var x: CGFloat = 0
+      for gap in gaps.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+        if gap.lowerBound > x {
+          context.fill(CGRect(x: x, y: 0, width: min(gap.lowerBound, w) - x, height: h))
+        }
+        x = max(x, gap.upperBound)
+        if x >= w { break }
+      }
+      if x < w { context.fill(CGRect(x: x, y: 0, width: w - x, height: h)) }
+    case .emphasisMark(let mark, let cluster, let font, let color):
+      let markLine = Self.layout(
+        WebWidgetPaint.Text(
+          text: mark, font: font, lengths: [mark.utf16.count], offsets: [0], width: paint.width,
+          height: paint.height))
+      var doubled = font
+      doubled.size *= 2
+      let clusterLine = Self.layout(
+        WebWidgetPaint.Text(
+          text: cluster, font: doubled, lengths: [cluster.utf16.count], offsets: [0],
+          width: paint.width, height: paint.height))
+      guard let center = Self.firstGlyphCenter(clusterLine),
+        let markCenter = Self.firstGlyphCenter(markLine)
+      else { return }
+      Self.draw(
+        markLine, at: CGPoint(x: center - markCenter, y: markLine.baseline), stroke: 0, in: context)
+      context.saveGState()
+      context.setBlendMode(.sourceIn)
+      context.setFillColor(Self.color(color))
+      context.fill(context.boundingBoxOfClipPath)
+      context.restoreGState()
     }
   }
 
@@ -313,9 +368,122 @@ final class WebWidgetPainter {
       return points.reduce(box) {
         $0.union(CGRect(x: CGFloat($1.x), y: CGFloat($1.y), width: 0, height: 0))
       }
-    case .dashedBorder, .sideBorder, .gradient, .insetShadow:
+    case .text(let text, _, let stroke, let blur):
+      // Glyphs reach past their line's box by up to about the font's size.
+      let reach = CGFloat(text.font.size + stroke + blur * 1.5 + 1)
+      return CGRect(
+        x: CGFloat(text.x), y: CGFloat(text.y), width: CGFloat(text.width),
+        height: CGFloat(text.height)
+      ).insetBy(dx: -reach, dy: -reach)
+    case .emphasisMark(_, _, let font, _):
+      return box.insetBy(dx: -CGFloat(font.size), dy: -CGFloat(font.size) / 2)
+    case .dashedBorder, .sideBorder, .gradient, .insetShadow, .inkSkippingLine:
       return box
     }
+  }
+
+  // MARK: Text
+
+  /// A line of text laid out as the text rasterizer lays it out: its non-blank clusters, each
+  /// at its offset from the line's left edge with its glyph runs, and its baseline in the
+  /// painting's box.
+  struct TextLayout {
+    var clusters: [(offset: CGFloat, runs: [WebWidgetTextRasterizer.Run])]
+    var baseline: CGFloat
+  }
+
+  static func layout(_ text: WebWidgetPaint.Text) -> TextLayout {
+    let resolved = WebWidgetTextRasterizer.resolve(
+      family: text.font.family, size: CGFloat(text.font.size), weight: text.font.weight,
+      italic: text.font.italic)
+    var attributes: [NSAttributedString.Key: Any] = [
+      NSAttributedString.Key(kCTFontAttributeName as String): resolved.font
+    ]
+    if text.letterSpacing != 0 {
+      // WebKit forms no optional ligatures in spaced text; 0 keeps only essential ones.
+      attributes[NSAttributedString.Key(kCTLigatureAttributeName as String)] = 0
+    }
+    let synthesis = WebWidgetTextRasterizer.Synthesis(
+      weight: text.font.weight, italic: text.font.italic, systemCascade: resolved.systemCascade)
+    let (offsets, ligated, _) = WebWidgetTextRasterizer.clusterLayout(
+      text: text.text, attributes: attributes, letterSpacing: CGFloat(text.letterSpacing),
+      wordSpacing: CGFloat(text.wordSpacing), lengths: text.lengths, captured: text.offsets,
+      synthesis: synthesis)
+    let units = Array(text.text.utf16)
+    let clusters = WebWidgetTextRasterizer.pieces(
+      units: units, lengths: text.lengths, offsets: offsets, ligated: ligated
+    ).map { piece in
+      let line = CTLineCreateWithAttributedString(
+        NSAttributedString(
+          string: String(decoding: units[piece.range], as: UTF16.self), attributes: attributes))
+      return (CGFloat(piece.offset), WebWidgetTextRasterizer.runs(of: line, synthesis: synthesis))
+    }
+    return TextLayout(
+      clusters: clusters,
+      baseline: CGFloat(text.y + text.height) - WebWidgetTextRasterizer.descent(of: resolved.font))
+  }
+
+  /// Draws `line` with its baseline's left end at `origin`, moved to a whole pixel, filled in
+  /// opaque black, color glyphs in their own colors, or stroked `stroke` wide, with synthetic
+  /// bold and oblique as the text rasterizer draws them.
+  private static func draw(
+    _ line: TextLayout, at origin: CGPoint, stroke: CGFloat, in context: CGContext
+  ) {
+    context.saveGState()
+    defer { context.restoreGState() }
+    // WebKit draws a baseline on a whole device pixel.
+    var device = context.convertToDeviceSpace(origin)
+    device.y = device.y.rounded()
+    let origin = context.convertToUserSpace(device)
+    // Glyphs are drawn y up, from the baseline.
+    context.translateBy(x: origin.x, y: origin.y)
+    context.scaleBy(x: 1, y: -1)
+    context.setFillColor(CGColor(gray: 0, alpha: 1))
+    context.setStrokeColor(CGColor(gray: 0, alpha: 1))
+    if stroke > 0 {
+      context.setTextDrawingMode(.stroke)
+      context.setLineWidth(stroke)
+    }
+    for (offset, runs) in line.clusters {
+      for run in runs where stroke == 0 || !run.colorGlyphs {
+        context.textMatrix = CGAffineTransform(a: 1, b: 0, c: run.skew, d: 1, tx: 0, ty: 0)
+        for impression in run.impressions {
+          let placed = run.positions.map { CGPoint(x: $0.x + offset + impression, y: $0.y) }
+          CTFontDrawGlyphs(run.font, run.glyphs, placed, run.glyphs.count, context)
+        }
+      }
+    }
+    context.textMatrix = .identity
+  }
+
+  /// Calls `body` with the outline of each glyph impression of `line`, its baseline's left end
+  /// at `origin`, in the painting's y-down pixels.
+  private static func forEachGlyph(
+    of line: TextLayout, at origin: CGPoint, _ body: (CGPath) -> Void
+  ) {
+    for (offset, runs) in line.clusters {
+      for run in runs {
+        for (glyph, position) in zip(run.glyphs, run.positions) {
+          for impression in run.impressions {
+            var transform = CGAffineTransform(
+              a: 1, b: 0, c: -run.skew, d: -1, tx: origin.x + offset + position.x + impression,
+              ty: origin.y - position.y)
+            guard let path = CTFontCreatePathForGlyph(run.font, glyph, &transform) else { continue }
+            body(path)
+          }
+        }
+      }
+    }
+  }
+
+  /// The horizontal middle of the first glyph of `line`'s bounds, from its left edge.
+  private static func firstGlyphCenter(_ line: TextLayout) -> CGFloat? {
+    guard let (offset, runs) = line.clusters.first, let run = runs.first,
+      var glyph = run.glyphs.first
+    else { return nil }
+    var bounds = CGRect.zero
+    CTFontGetBoundingRectsForGlyphs(run.font, .horizontal, &glyph, &bounds, 1)
+    return offset + run.positions[0].x + bounds.midX
   }
 
   /// `radii` scaled down as CSS scales overlapping corners, so that they fit `box`.

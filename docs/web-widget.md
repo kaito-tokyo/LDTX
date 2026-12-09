@@ -164,6 +164,14 @@ and script errors private.
   repeating ones included. A box paints its outer shadows, its background color, its gradients
   bottom layer first, its inset shadows and its border, in that order, and a rounded box's
   gradients are cut by a clip of its own.
+- Text variants are painted the same way, from glyphs laid out as the text rasterizer lays
+  them out: blurred text shadows, `-webkit-text-stroke`, underlines that skip the glyphs they
+  cross, and `text-emphasis` marks. A line paints its shadows, the one listed last first (a
+  shadow that is not blurred is a copy of the line in the shadow's color), its underlines and
+  overlines, the line, its stroke, its emphasis marks and its line-throughs, in that order.
+  Decorations come from the element and the inline elements it lies in, up to the nearest block,
+  each placed from the line's baseline on a device pixel: solid, double, dotted and dashed
+  lines as fills or a repeating gradient, and wavy ones as a wave.
 - `overflow` clips are captured as clip records with the padding box's radii, chained through
   the clips around them; an absolutely positioned element escapes the clips inside its
   containing block, and a fixed one those of its untransformed ancestors. A chain is drawn as the
@@ -280,6 +288,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Gradients ignore `background-size`, `background-position` and `background-repeat`, and are not
   repeated under the border; color hints are left out. Gradients, blurs and the corners where
   border sides meet differ from WebKit by a few levels at their edges.
+- Blurred text shadows are drawn only under a translation, and decorations, text shadows and
+  emphasis marks are not drawn for vertical text. Color glyphs are not stroked and skip no
+  underline. `text-underline-position` and `from-font` thicknesses are not followed.
 
 ## Verification
 

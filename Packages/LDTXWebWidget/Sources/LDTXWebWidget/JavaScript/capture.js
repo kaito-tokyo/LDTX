@@ -489,6 +489,126 @@ const textLines = (n, g, aligned, typeset, style, mapping) => {
   return lines;
 };
 
+// Text variants. A font's ascent and descent, read from a canvas at 1000 times the size, where
+// its rounding to whole pixels is below what a line's box shows.
+let metricsContext = null;
+const fontMetrics = new Map();
+const metricsOf = (style, weight, size, family) => {
+  const key = `${style}|${weight}|${size}|${family}`;
+  let m = fontMetrics.get(key);
+  if (!m) {
+    metricsContext ??= new OffscreenCanvas(1, 1).getContext('2d');
+    metricsContext.font = `${style} ${weight} ${size * 1000}px ${family}`;
+    const t = metricsContext.measureText('H');
+    fontMetrics.set(key, (m = { ascent: t.fontBoundingBoxAscent / 1000, descent: t.fontBoundingBoxDescent / 1000 }));
+  }
+  return m;
+};
+// An element's text shadows, the one listed last first, as CSS paints them under the text.
+const textShadows = cs => {
+  if (cs.textShadow === 'none') return [];
+  const shadows = [];
+  for (const part of splitTop(cs.textShadow)) {
+    const match = /^(rgba?\([^)]*\))\s+(\S+)px\s+(\S+)px\s+(\S+)px$/.exec(part);
+    const color = match && rgba(match[1]);
+    if (color >>> 24) shadows.push({ color, dx: px(match[2]), dy: px(match[3]), blur: Math.max(0, px(match[4])) });
+  }
+  return shadows.reverse();
+};
+// The decorations an element's text draws: its own and those of the inline elements it lies in,
+// up to and including the nearest element that is not inline, as { line, style, color, thickness,
+// size, offset } with the decorating element's font size and underline offset.
+const DECORATION_LINES = new Set(['underline', 'overline', 'line-through']);
+const decorationsOf = el => {
+  const found = [];
+  for (let e = el; e; e = e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (cs.textDecorationLine !== 'none') {
+      const color = rgba(cs.textDecorationColor), size = px(cs.fontSize), t = cs.textDecorationThickness;
+      const thickness = t.endsWith('px') ? px(t) : t.endsWith('%') ? px(t) * size / 100 : size / 16;
+      const o = cs.textUnderlineOffset;
+      const offset = o.endsWith('px') ? px(o) : o.endsWith('%') ? px(o) * size / 100 : null;
+      for (const line of cs.textDecorationLine.split(' ')) {
+        if (DECORATION_LINES.has(line) && color >>> 24 && thickness > 0) {
+          found.push({ line, style: cs.textDecorationStyle, color, thickness, size, offset,
+            skipsInk: cs.textDecorationSkipInk !== 'none' });
+        }
+      }
+    }
+    if (cs.display !== 'inline') break;
+  }
+  return found;
+};
+// The records that draw decoration `d` of a text line `line` whose font has `metrics`, its line
+// record `text` for an underline that skips ink. An underline lies its offset below the
+// baseline, by default the font size / 32 at least 1, an overline at the top and a line-through
+// two thirds of the ascent and half the default thickness down, each on a device pixel and its
+// thickness rounded up to one. A double line has a
+// second two thicknesses below the first; a dotted or dashed line is a repeating gradient of
+// squares or of dashes two thicknesses long, as far apart; a wavy one a wave of a step of the
+// font size / 4.5, half a thickness lower.
+const decorationRecords = (record, line, d, metrics, text) => {
+  const r = devicePixelRatio, h = Math.ceil(d.thickness * r - 1e-6) / r;
+  const baseline = line.y + line.h - metrics.descent, ascent = line.h - metrics.descent;
+  // WebKit puts each line on a device pixel: a line-through on the one below.
+  const top = d.line === 'underline' ? Math.round((baseline + (d.offset ?? Math.max(1, Math.ceil(d.size / 32)))) * r) / r
+    : d.line === 'overline' ? Math.round(line.y * r) / r
+      : Math.ceil((line.y + ascent * 2 / 3 + d.size / 32 - h / 2) * r - 1e-6) / r;
+  const base = { r: record, x: line.x, w: line.w, h, color: d.color, inText: true };
+  const solid = y => (d.line === 'underline' && d.skipsInk
+    ? { ...base, tag: TAG.inkSkippingLine, y, line: text } : { ...base, tag: TAG.fill, y });
+  switch (d.style) {
+    case 'double': return [solid(top), solid(top + 2 * h)];
+    case 'wavy': return [{ ...base, tag: TAG.wave, y: top + h / 2, step: d.size / 4.5, amplitude: d.size * 1.5 / 16 }];
+    case 'dotted': case 'dashed': {
+      const dash = d.style === 'dotted' ? h : 2 * h, count = Math.ceil(line.w / (2 * dash));
+      if (!(line.w > 0) || count > 512) return [solid(top)];
+      const clear = (d.color & 0xffffff) >>> 0, stops = [];
+      for (let k = 0; k < count; k++) {
+        const start = 2 * k * dash / line.w, end = Math.min(1, (2 * k + 1) * dash / line.w);
+        stops.push({ color: d.color, offset: start }, { color: d.color, offset: end },
+          { color: clear, offset: end }, { color: clear, offset: Math.min(1, (2 * k + 2) * dash / line.w) });
+      }
+      return [{ ...base, tag: TAG.gradient, y: top, shape: 0, stops,
+        geometry: [line.x, top, line.x + line.w, top] }];
+    }
+    default: return [solid(top)];
+  }
+};
+// The marks text-emphasis puts over or under each cluster but spaces and punctuation of a
+// horizontal line, in the text's font at half its size; empty for other styles and writing modes.
+const EMPHASIS_MARKS = {
+  dot: '\u2022', 'filled dot': '\u2022', 'open dot': '\u25E6', circle: '\u25CF', 'filled circle': '\u25CF',
+  'open circle': '\u25CB', 'double-circle': '\u25C9', 'filled double-circle': '\u25C9',
+  'open double-circle': '\u25CE', triangle: '\u25B2', 'filled triangle': '\u25B2', 'open triangle': '\u25B3',
+  sesame: '\uFE45', 'filled sesame': '\uFE45', 'open sesame': '\uFE46',
+};
+const emphasisMarks = (record, cs, line, font, typeset) => {
+  const style = cs.textEmphasisStyle ?? cs.webkitTextEmphasisStyle ?? 'none';
+  const quoted = /^"(.+)"$/.exec(style);
+  const mark = quoted ? quoted[1] : EMPHASIS_MARKS[style];
+  const color = rgba(cs.textEmphasisColor ?? cs.webkitTextEmphasisColor ?? cs.color);
+  if (!mark || !(color >>> 24) || cs.writingMode !== 'horizontal-tb') return [];
+  const under = (cs.textEmphasisPosition ?? cs.webkitTextEmphasisPosition ?? 'over').startsWith('under');
+  const markFont = { ...font, size: font.size / 2 };
+  const m = metricsOf(cs.fontStyle, cs.fontWeight, markFont.size, cs.fontFamily);
+  const h = m.ascent + m.descent, y = under ? line.y + line.h : line.y - h;
+  metricsContext.font = `${cs.fontStyle} ${cs.fontWeight} ${font.size}px ${cs.fontFamily}`;
+  metricsContext.letterSpacing = `${font.letterSpacing ?? 0}px`;
+  const items = [];
+  let before = '';
+  for (const glyph of line.glyphs) {
+    // A typeset line's clusters start where the text before them ends.
+    const x = typeset ? line.x + metricsContext.measureText(before).width : glyph.x;
+    before += glyph.c;
+    if (/^[\s\p{P}]+$/u.test(glyph.c)) continue;
+    items.push({ r: record, tag: TAG.emphasisMark, x, y, w: metricsContext.measureText(glyph.c).width, h,
+      font: markFont, color, mark, cluster: glyph.c, inText: true });
+  }
+  metricsContext.letterSpacing = '0px';
+  return items;
+};
+
 // Corner radii as 8 numbers: the horizontal and vertical radius of the top left, top right,
 // bottom right and bottom left corners, scaled down together as CSS does when two corners
 // overlap along a side.
@@ -936,10 +1056,17 @@ const extract = () => {
         wordSpacing: px(cs.wordSpacing) };
       const aligned = axisAligned(g);
       // Read only for elements with text: most elements have none.
-      let typesettable, style, mapping;
+      let typesettable, style, mapping, fill, stroke, shadows, decorations, metrics;
       for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType !== 3 || !n.data.trim()) continue;
         if (style === undefined) {
+          fill = rgba(cs.webkitTextFillColor || cs.color);
+          const strokeWidth = px(cs.webkitTextStrokeWidth), strokeColor = rgba(cs.webkitTextStrokeColor);
+          stroke = strokeWidth > 0 && strokeColor >>> 24 ? { width: strokeWidth, color: strokeColor } : null;
+          shadows = textShadows(cs);
+          record.textShadows = shadows.some(s => s.blur > 0);
+          decorations = decorationsOf(el);
+          metrics = metricsOf(cs.fontStyle, cs.fontWeight, font.size, cs.fontFamily);
           typesettable = typesetStyle(cs);
           mapping = caseMapping(cs, el);
           style = textStyleKey(cs) + (mapping ? '|' + mapping.key : '');
@@ -949,8 +1076,22 @@ const extract = () => {
         const context = mapping?.kind === 'capitalize' ? capitalizeContext(n) : null;
         const nodeMapping = context === null ? mapping : { ...mapping, context };
         for (const line of textLines(n, g, aligned, typeset, context === null ? style : style + context, nodeMapping)) {
-          content.push({ tag: TAG.textLine, r: record, ...line, ...spacing, font, color: rgba(cs.color),
-            mode: typeset ? 1 : 0 });
+          // Shadows, decorations, the text and its stroke and emphasis in CSS's paint order:
+          // shadows, then underlines and overlines, the text, and line-throughs over it all.
+          const text = { tag: TAG.textLine, r: record, ...line, ...spacing, font, color: fill, mode: typeset ? 1 : 0 };
+          for (const s of shadows) {
+            const shifted = { ...text, ...shiftLines([line], s.dx, s.dy)[0], color: s.color, inText: true };
+            content.push(s.blur > 0 ? { ...shifted, tag: TAG.textShadow, blur: s.blur } : shifted);
+          }
+          for (const d of decorations) {
+            if (d.line !== 'line-through') content.push(...decorationRecords(record, line, d, metrics, text));
+          }
+          content.push(text);
+          if (stroke) content.push({ ...text, color: stroke.color, stroke: stroke.width });
+          content.push(...emphasisMarks(record, cs, line, { ...font, ...spacing }, typeset));
+          for (const d of decorations) {
+            if (d.line === 'line-through') content.push(...decorationRecords(record, line, d, metrics, text));
+          }
         }
       }
     }
@@ -1140,8 +1281,9 @@ const rgba = css => {
 const MAGIC = 0x3257574c, VERSION = 16, PATCH = 0x8000, AFFINE_REF = 1 << 28;
 const TAG = {
   translate: 0x01, affine: 0x02, clip: 0x04, radii: 0x05, placement: 0x06, font: 0x07, stops: 0x08,
-  glyphs: 0x0a, fill: 0x10, border: 0x12, dashedBorder: 0x13, sideBorder: 0x14, image: 0x16, textLine: 0x17,
-  gradient: 0x1a, shadow: 0x1b, insetShadow: 0x1c, frameEmbed: 0x20, order: 0x30,
+  glyphs: 0x0a, fill: 0x10, inkSkippingLine: 0x11, border: 0x12, dashedBorder: 0x13, sideBorder: 0x14, image: 0x16,
+  textLine: 0x17, textShadow: 0x18, emphasisMark: 0x19, gradient: 0x1a, shadow: 0x1b, insetShadow: 0x1c, wave: 0x1e,
+  frameEmbed: 0x20, order: 0x30,
 };
 const place = (w, it) => { w.u32(it.placement); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h); };
 // Each tag's record size and writer.
@@ -1157,6 +1299,7 @@ const RECORDS = {
   [TAG.stops]: [8, (w, s) => { w.u32(s.color); w.f32(s.offset); }],
   [TAG.glyphs]: [8, (w, g) => { w.f32(g.x); w.u8(g.c.length); w.u8(0); w.u16(0); }],
   [TAG.fill]: [28, (w, it) => { place(w, it); w.u32(it.color); w.u32(it.radii); }],
+  [TAG.inkSkippingLine]: [28, (w, it) => { place(w, it); w.u32(it.color); w.u32(it.line.index); }],
   [TAG.border]: [40, (w, it) => {
     place(w, it); w.u32(it.radii); w.f32(it.width); w.u32(it.color); w.u32(it.background); w.u32(0);
   }],
@@ -1183,8 +1326,16 @@ const RECORDS = {
   }],
   [TAG.textLine]: [56, (w, it) => {
     place(w, it); w.u32(it.fontIndex); w.u32(it.color); w.u32(it.text); w.u32(it.glyphFirst); w.u32(it.glyphs.length);
-    w.f32(it.letterSpacing); w.f32(it.wordSpacing); w.f32(0); w.u32(it.mode);
+    w.f32(it.letterSpacing); w.f32(it.wordSpacing); w.f32(it.stroke ?? 0); w.u32(it.mode);
   }],
+  [TAG.textShadow]: [56, (w, it) => {
+    place(w, it); w.u32(it.fontIndex); w.u32(it.color); w.u32(it.text); w.u32(it.glyphFirst); w.u32(it.glyphs.length);
+    w.f32(it.letterSpacing); w.f32(it.wordSpacing); w.f32(it.blur); w.u32(it.mode);
+  }],
+  [TAG.emphasisMark]: [36, (w, it) => {
+    place(w, it); w.u32(it.fontIndex); w.u32(it.color); w.u32(it.markIndex); w.u32(it.clusterIndex);
+  }],
+  [TAG.wave]: [32, (w, it) => { place(w, it); w.u32(it.color); w.f32(it.step); w.f32(it.amplitude); }],
   [TAG.frameEmbed]: [28, (w, it) => { place(w, it); w.u32(it.frame); w.u32(it.visible ? 1 : 0); }],
   [TAG.order]: [12, (w, run) => { w.u8(0); w.u8(run.tag); w.u16(0); w.u32(run.first); w.u32(run.count); }],
 };
@@ -1268,21 +1419,30 @@ const encode = (list, generation) => {
   let run = null;
   for (const it of list.content) {
     // An element's own text is cut by its own overflow clip, and some items by a clip of their own.
-    it.placement = placement(it.r, it.clip ?? (it.tag === TAG.textLine ? it.r.childClip : it.r.clip));
+    // Blurred text shadows are drawn only under a translation.
+    if (it.tag === TAG.textShadow && it.r.transform & AFFINE_REF) continue;
+    it.placement = placement(it.r, it.clip ?? (it.tag === TAG.textLine || it.inText ? it.r.childClip : it.r.clip));
     it.radii = radii(it.corners);
     if (it.tag === TAG.image) it.sourceIndex = string(it.source);
-    if (it.tag === TAG.textLine) {
+    if (it.tag === TAG.textLine || it.tag === TAG.textShadow || it.tag === TAG.emphasisMark) {
       const f = { ...it.font, family: string(it.font.family) };
       it.fontIndex = shared(TAG.font, `f${f.family}|${f.size}|${f.weight}|${f.style}`, f);
+    }
+    if (it.tag === TAG.textLine || it.tag === TAG.textShadow) {
       it.text = string(it.glyphs.map(g => g.c).join(''));
       it.glyphFirst = sections.get(TAG.glyphs)?.length ?? 1;
       for (const g of it.glyphs) add(TAG.glyphs, g);
+    }
+    if (it.tag === TAG.emphasisMark) {
+      it.markIndex = string(it.mark);
+      it.clusterIndex = string(it.cluster);
     }
     if (it.tag === TAG.gradient) {
       it.stopFirst = sections.get(TAG.stops)?.length ?? 1;
       for (const stop of it.stops) add(TAG.stops, stop);
     }
     const index = add(it.tag, it);
+    it.index = index;
     if (run && run.tag === it.tag && run.first + run.count === index) run.count++;
     else add(TAG.order, (run = { tag: it.tag, first: index, count: 1 }));
   }
@@ -1318,6 +1478,8 @@ const encodeDelta = (list, changed, generation, base) => {
       }
     }
     if (r.transform !== before && r.ownsClip) return null;
+    // Blurred text shadows are sent only under a translation, so they come and go with one.
+    if (r.textShadows && (r.transform & AFFINE_REF) !== (before & AFFINE_REF)) return null;
     for (const p of r.placements) {
       if (p.index > 0) patch(TAG.placement, p.index, { r, clip: p.clip });
       else if (r.transform !== 0 || r.opacity !== 1) return null;

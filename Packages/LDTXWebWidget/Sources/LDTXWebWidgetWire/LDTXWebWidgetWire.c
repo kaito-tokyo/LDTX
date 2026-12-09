@@ -145,6 +145,18 @@ static void radii(const LDTXWebWidgetTables *t, uint32_t index, LDTXWebWidgetIte
   memcpy(item->radii, RECORDS(t, Radii)[index].r, sizeof item->radii);
 }
 
+/// Resolves content record `index` of the table of `tag` into an item of kind paint that names it.
+static int paint(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LDTXWebWidgetItem *item) {
+  // Every content record begins with its place.
+  const uint8_t *records = t->tables[ldtx_web_widget_tables_table(tag)].records;
+  item->kind = LDTXWebWidgetItemKindPaint;
+  item->tag = tag;
+  if (!placed(t, (const LDTXWebWidgetPlace *)(records + (size_t)index * ldtx_web_widget_tables_record_size(tag)), item))
+    return 0;
+  item->source = index;
+  return 1;
+}
+
 /// Resolves content record `index` of the table of `tag` into `item`. Returns 0 if it is not drawn.
 static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LDTXWebWidgetItem *item) {
   memset(item, 0, sizeof *item);
@@ -176,6 +188,9 @@ static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LD
   }
   case LDTXWebWidgetTagTextLine: {
     const LDTXWebWidgetTextLine *r = &RECORDS(t, TextLine)[index];
+    // A stroked line is painted from its glyphs' outlines.
+    if (r->strokeOrBlur > 0)
+      return paint(t, tag, index, item);
     const LDTXWebWidgetFont *font = &RECORDS(t, Font)[r->font];
     item->kind = LDTXWebWidgetItemKindText;
     item->fill = r->color;
@@ -202,6 +217,9 @@ static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LD
     item->source = r->frame;
     return 1;
   }
+  case LDTXWebWidgetTagInkSkippingLine:
+  case LDTXWebWidgetTagTextShadow:
+  case LDTXWebWidgetTagEmphasisMark:
   case LDTXWebWidgetTagDashedBorder:
   case LDTXWebWidgetTagSideBorder:
   case LDTXWebWidgetTagRing:
@@ -210,18 +228,8 @@ static int resolve(const LDTXWebWidgetTables *t, uint8_t tag, uint32_t index, LD
   case LDTXWebWidgetTagInsetShadow:
   case LDTXWebWidgetTagBlurredFill:
   case LDTXWebWidgetTagWave:
-  case LDTXWebWidgetTagPolygon: {
-    // Every content record begins with its place.
-    const LDTXWebWidgetTableStorage *table = &t->tables[ldtx_web_widget_tables_table(tag)];
-    const uint8_t *records = table->records;
-    item->kind = LDTXWebWidgetItemKindPaint;
-    item->tag = tag;
-    if (!placed(t, (const LDTXWebWidgetPlace *)(records + (size_t)index * ldtx_web_widget_tables_record_size(tag)),
-                item))
-      return 0;
-    item->source = index;
-    return 1;
-  }
+  case LDTXWebWidgetTagPolygon:
+    return paint(t, tag, index, item);
   default:
     return 0;
   }

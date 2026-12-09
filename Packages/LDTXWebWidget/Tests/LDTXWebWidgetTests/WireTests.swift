@@ -180,6 +180,60 @@ private var paintTypes: Message {
     ])
 }
 
+/// Text records that LDTX paints, in paint order: a blurred text shadow of a typeset line, an
+/// underline that skips the ink of a stroked line, the line and an emphasis mark. Strings: 0 the
+/// family, 1 the line, 2 the mark, 3 its cluster.
+private var textTypes: Message {
+  var font = LDTXWebWidgetFont()
+  font.family = 0
+  font.size = 16
+  font.weight = 400
+  var markFont = font
+  markFont.size = 8
+  var line = LDTXWebWidgetTextLine()
+  line.place = place(0, 10, 20, 30, 24)
+  line.font = 1
+  line.color = red
+  line.text = 1
+  line.glyphFirst = 1
+  line.glyphCount = 2
+  line.strokeOrBlur = 2
+  var shadow = line
+  shadow.place = place(0, 13, 22, 30, 24)
+  shadow.color = blue
+  shadow.strokeOrBlur = 4
+  shadow.mode = UInt8(LDTXWebWidgetTextTypeset)
+  var mark = LDTXWebWidgetEmphasisMark()
+  mark.place = place(0, 12, 10, 8, 10)
+  mark.font = 2
+  mark.color = blue
+  mark.mark = 2
+  mark.cluster = 3
+  let underline = LDTXWebWidgetInkSkippingLine(
+    place: place(0, 10, 40, 30, 2), color: blue, textLine: 1)
+  return Message(
+    frameCount: 0,
+    sections: [
+      Section(tag: LDTXWebWidgetTagFont, records: [bytes(font), bytes(markFont)]),
+      Section(
+        tag: LDTXWebWidgetTagGlyphs,
+        records: [
+          bytes(LDTXWebWidgetGlyph(x: 12, length: 1, reserved: (0, 0, 0))),
+          bytes(LDTXWebWidgetGlyph(x: 20, length: 1, reserved: (0, 0, 0))),
+        ]),
+      Section(tag: LDTXWebWidgetTagInkSkippingLine, records: [bytes(underline)]),
+      Section(tag: LDTXWebWidgetTagTextLine, records: [bytes(line)]),
+      Section(tag: LDTXWebWidgetTagTextShadow, records: [bytes(shadow)]),
+      Section(tag: LDTXWebWidgetTagEmphasisMark, records: [bytes(mark)]),
+      Section(
+        tag: LDTXWebWidgetTagOrder,
+        records: [
+          run(LDTXWebWidgetTagTextShadow, 1), run(LDTXWebWidgetTagInkSkippingLine, 1),
+          run(LDTXWebWidgetTagTextLine, 1), run(LDTXWebWidgetTagEmphasisMark, 1),
+        ]),
+    ])
+}
+
 @Suite struct WireTests {
   @Test func resolvesEveryTypeInItsOrder() throws {
     var capture = WebWidgetFrameCapture()
@@ -266,6 +320,35 @@ private var paintTypes: Message {
     let composed = list.composed([0: list.composed([:])])
     #expect(composed.paints.count == 8 && composed.paints[4...] == list.paints[...])
     #expect(composed.items.map(\.source).prefix(8) == [0, 1, 2, 3, 4, 5, 6, 7])
+  }
+
+  @Test func resolvesTextRecordsIntoPaintings() throws {
+    var capture = WebWidgetFrameCapture()
+    try capture.apply(payload: payload(textTypes.bytes), strings: ["Helvetica", "ab", "•", "a"])
+    let list = capture.list
+    #expect(
+      list.items.map(\.kind)
+        == Array(repeating: UInt8(LDTXWebWidgetItemKindPaint.rawValue), count: 4))
+    let helvetica = WebWidgetPaint.Font(family: "Helvetica", size: 16, weight: 400, italic: false)
+    func line(offsets: [Float]?, y: Float = 0) -> WebWidgetPaint.Text {
+      WebWidgetPaint.Text(
+        text: "ab", font: helvetica, lengths: [1, 1], offsets: offsets, y: y, width: 30, height: 24)
+    }
+    // Glyph positions and the line's box are relative to each painting's box.
+    #expect(
+      list.paints == [
+        WebWidgetPaint(
+          .text(line(offsets: nil), color: blue, stroke: 0, blur: 4), width: 30, height: 24),
+        WebWidgetPaint(
+          .inkSkippingLine(color: blue, text: line(offsets: [2, 10], y: -20)), width: 30, height: 2),
+        WebWidgetPaint(
+          .text(line(offsets: [2, 10]), color: red, stroke: 2, blur: 0), width: 30, height: 24),
+        WebWidgetPaint(
+          .emphasisMark(
+            mark: "•", cluster: "a",
+            font: .init(family: "Helvetica", size: 8, weight: 400, italic: false), color: blue),
+          width: 8, height: 10),
+      ])
   }
 
   /// Fills clipped by a chain of rounded clips: an outer one under a horizontal flip, and an inner
