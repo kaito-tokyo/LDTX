@@ -47,6 +47,8 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   // fence even after a runtime failure removes the physical capture.
   private var retiredAudioCapturesByDeviceID: [String: [WorkspaceAudioCapture]] = [:]
   private var inputDeviceCaptureRequests: Set<WorkspaceCaptureSessionRequest> = []
+  // Requested cameras whose last start attempt failed; cleared by the next attempt.
+  private var failedStartCameraIDs: Set<String> = []
   private var isStopping = false
   private var pendingStartCount = 0
   private var pendingStopCount = 0
@@ -527,6 +529,30 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
   }
 
+  public enum CameraFrameAvailability: Sendable {
+    case frame(CapturedVideoFrame)
+    /// The camera is requested and its capture is starting; a frame is expected.
+    case preparing
+    /// The camera is not requested, could not start, or failed and is reconnecting.
+    case unavailable
+  }
+
+  /// Distinguishes a camera that is still starting from one that cannot deliver
+  /// frames, so a Program can omit an unavailable input instead of waiting for it.
+  public func frameAvailability(forCameraID cameraID: String) -> CameraFrameAvailability {
+    stateLock.withLock {
+      guard !isStopping else { return .unavailable }
+      if let capture = capturesByCameraID[cameraID] {
+        if let frame = capture.latestFrame { return .frame(frame) }
+        return capture.reconnectAttempt > 0 ? .unavailable : .preparing
+      }
+      guard effectiveRequest(for: cameraID) != nil,
+        !failedStartCameraIDs.contains(cameraID)
+      else { return .unavailable }
+      return .preparing
+    }
+  }
+
   @discardableResult
   func addTickHandler(_ handler: @escaping @Sendable (UInt64) -> Void) -> UUID {
     stateLock.withLock {
@@ -551,6 +577,7 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
       isStopping = true
       stopCompletionHandlers.append(completionHandler)
       inputDeviceCaptureRequests = []
+      failedStartCameraIDs = []
       let services = capturesByCameraID.values.map(\.captureService)
       for capture in capturesByCameraID.values { capture.reconnectWorkItem?.cancel() }
       capturesByCameraID = [:]
@@ -667,7 +694,12 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     cameraID: String,
     completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
   ) {
-    guard let request = stateLock.withLock({ effectiveRequest(for: cameraID) }) else {
+    guard
+      let request = stateLock.withLock({ () -> WorkspaceCaptureSessionRequest? in
+        failedStartCameraIDs.remove(cameraID)
+        return effectiveRequest(for: cameraID)
+      })
+    else {
       stopCapture(cameraID: cameraID) {
         completionHandler(.success(()))
       }
@@ -692,6 +724,7 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
         self?.stateLock.withLock {
           if self?.capturesByCameraID[cameraID] === capture {
             self?.capturesByCameraID.removeValue(forKey: cameraID)
+            self?.failedStartCameraIDs.insert(cameraID)
           }
         }
       }
