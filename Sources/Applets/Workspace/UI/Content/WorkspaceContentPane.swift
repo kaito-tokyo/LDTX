@@ -66,9 +66,21 @@ public struct WorkspaceContentPane: View {
     }
   }
 
+  private var issues: [WorkspaceIssue] {
+    WorkspaceIssues.make(
+      definition: stateService.workspaceDefinition,
+      physicalDeviceID: appletData.physicalDeviceID(for:),
+      unavailableCameraIDs: stateService.unavailableCameraIDs,
+      visionFailureMessages: stateService.visionFailureMessages,
+      outputFailureMessage: stateService.outputFailureMessage)
+  }
+
   private var editors: some View {
     @Bindable var layout = layout
+    let issues = issues
     return VStack(spacing: 0) {
+      WorkspaceIssueList(issues: issues) { stateService.inspectorSelector = $0 }
+        .modifier(WorkspaceIssueAnnouncer(issues: issues))
       Picker("Content editor", selection: $layout.selectedEditor) {
         Text("Audio").tag(WorkspaceContentLayout.Editor.audio)
         Text("Landscape").tag(WorkspaceContentLayout.Editor.landscape)

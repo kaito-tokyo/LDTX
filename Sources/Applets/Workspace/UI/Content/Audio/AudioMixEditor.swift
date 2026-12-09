@@ -48,9 +48,6 @@ struct AudioMixEditor: View {
           }
         }
       }
-      if let message = stateService.outputFailureMessage {
-        Text(message).foregroundStyle(.red)
-      }
       Divider()
     }
   }
