@@ -227,13 +227,19 @@ private var paintTypes: Message {
     try capture.apply(payload: payload(paintTypes.bytes), strings: [])
     let list = capture.list
     let paint = UInt8(LDTXWebWidgetItemKindPaint.rawValue)
-    #expect(list.items.map(\.kind) == [paint, paint, paint, paint, UInt8(LDTXWebWidgetItemKindFrame.rawValue)])
+    #expect(
+      list.items.map(\.kind) == [
+        paint, paint, paint, paint, UInt8(LDTXWebWidgetItemKindFrame.rawValue),
+      ])
     #expect(list.items.prefix(4).map(\.source) == [0, 1, 2, 3])
     #expect(
       list.items.prefix(4).map(\.tag)
-        == [LDTXWebWidgetTagPolygon, LDTXWebWidgetTagGradient, LDTXWebWidgetTagSideBorder,
-          LDTXWebWidgetTagShadow].map { UInt8($0.rawValue) })
-    #expect([list.items[1].x, list.items[1].y, list.items[1].w, list.items[1].h] == [10, 20, 40, 30])
+        == [
+          LDTXWebWidgetTagPolygon, LDTXWebWidgetTagGradient, LDTXWebWidgetTagSideBorder,
+          LDTXWebWidgetTagShadow,
+        ].map { UInt8($0.rawValue) })
+    #expect(
+      [list.items[1].x, list.items[1].y, list.items[1].w, list.items[1].h] == [10, 20, 40, 30])
     // Positions are relative to the box.
     #expect(
       list.paints == [
@@ -247,7 +253,8 @@ private var paintTypes: Message {
           height: 30),
         WebWidgetPaint(
           .sideBorder(
-            radii: Array(repeating: 4, count: 8), widths: [1, 2, 3, 4], colors: [red, blue, red, blue],
+            radii: Array(repeating: 4, count: 8), widths: [1, 2, 3, 4],
+            colors: [red, blue, red, blue],
             background: 0), width: 30, height: 30),
         WebWidgetPaint(
           .shadow(

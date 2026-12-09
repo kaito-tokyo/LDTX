@@ -89,7 +89,9 @@ final class WebWidgetPainter {
     guard !bounds.isEmpty, bounds.width.isFinite, bounds.height.isFinite else { return nil }
     var s = CGFloat(scale)
     let longest = max(bounds.width, bounds.height) * s
-    if longest > CGFloat(limits.maximumDimension) { s *= CGFloat(limits.maximumDimension) / longest }
+    if longest > CGFloat(limits.maximumDimension) {
+      s *= CGFloat(limits.maximumDimension) / longest
+    }
     let p = s == CGFloat(scale) ? CGPoint(x: CGFloat(phase.x), y: CGFloat(phase.y)) : .zero
     let minX = (bounds.minX * s + p.x).rounded(.down)
     let minY = (bounds.minY * s + p.y).rounded(.down)
@@ -172,7 +174,9 @@ final class WebWidgetPainter {
     case .sideBorder(let radii, let widths, let colors, let background):
       let outer = Self.roundedRect(box, radii: radii)
       fill(outer, background, in: context)
-      let (t, r, b, l) = (CGFloat(widths[0]), CGFloat(widths[1]), CGFloat(widths[2]), CGFloat(widths[3]))
+      let (t, r, b, l) = (
+        CGFloat(widths[0]), CGFloat(widths[1]), CGFloat(widths[2]), CGFloat(widths[3])
+      )
       let innerBox = CGRect(x: l, y: t, width: max(w - l - r, 0), height: max(h - t - b, 0))
       let fitted = Self.fitted(radii, in: box)
       let inner = Self.roundedRect(
@@ -181,10 +185,12 @@ final class WebWidgetPainter {
       // side of each, which split a rounded inner corner as well as a square one.
       let corners = [
         (CGPoint(x: 0, y: 0), CGPoint(x: l, y: t)), (CGPoint(x: w, y: 0), CGPoint(x: w - r, y: t)),
-        (CGPoint(x: w, y: h), CGPoint(x: w - r, y: h - b)), (CGPoint(x: 0, y: h), CGPoint(x: l, y: h - b)),
+        (CGPoint(x: w, y: h), CGPoint(x: w - r, y: h - b)),
+        (CGPoint(x: 0, y: h), CGPoint(x: l, y: h - b)),
       ]
       let middles = [
-        CGPoint(x: w / 2, y: 0), CGPoint(x: w, y: h / 2), CGPoint(x: w / 2, y: h), CGPoint(x: 0, y: h / 2),
+        CGPoint(x: w / 2, y: 0), CGPoint(x: w, y: h / 2), CGPoint(x: w / 2, y: h),
+        CGPoint(x: 0, y: h / 2),
       ]
       // A side reaches past its inner edge only as far as that edge's rounded corners do.
       let ir = Self.innerRadii(fitted, l: l, t: t, r: r, b: b).map(CGFloat.init)
@@ -199,7 +205,8 @@ final class WebWidgetPainter {
         context.saveGState()
         context.clip(to: bands[side])
         for corner in [corners[side], corners[(side + 1) % 4]] {
-          context.addPath(Self.halfPlane(through: corner.0, corner.1, toward: middles[side], box: box))
+          context.addPath(
+            Self.halfPlane(through: corner.0, corner.1, toward: middles[side], box: box))
           context.clip()
         }
         context.addPath(outer)
@@ -255,9 +262,12 @@ final class WebWidgetPainter {
       context.fill(box)
       canvas.blur(deviation: CGFloat(deviation))
     case .wave(let color, let step, let amplitude):
-      let path = Self.wavePath(width: w, middle: h / 2, step: CGFloat(step), amplitude: CGFloat(amplitude))
+      let path = Self.wavePath(
+        width: w, middle: h / 2, step: CGFloat(step), amplitude: CGFloat(amplitude))
       context.saveGState()
-      context.clip(to: CGRect(x: 0, y: -h - CGFloat(amplitude) * 2, width: w, height: 3 * h + 4 * CGFloat(amplitude)))
+      context.clip(
+        to: CGRect(
+          x: 0, y: -h - CGFloat(amplitude) * 2, width: w, height: 3 * h + 4 * CGFloat(amplitude)))
       context.addPath(path)
       context.setStrokeColor(Self.color(color))
       context.setLineWidth(h)
@@ -327,7 +337,10 @@ final class WebWidgetPainter {
     let horizontal = [l, r, r, l].map(Float.init)
     let vertical = [t, t, b, b].map(Float.init)
     return (0..<4).flatMap { corner in
-      [max(radii[2 * corner] - horizontal[corner], 0), max(radii[2 * corner + 1] - vertical[corner], 0)]
+      [
+        max(radii[2 * corner] - horizontal[corner], 0),
+        max(radii[2 * corner + 1] - vertical[corner], 0),
+      ]
     }
   }
 
@@ -381,7 +394,8 @@ final class WebWidgetPainter {
     let far = 4 * (box.width + box.height) + 100
     let path = CGMutablePath()
     path.addLines(between: [
-      CGPoint(x: a.x - d.x * far, y: a.y - d.y * far), CGPoint(x: a.x + d.x * far, y: a.y + d.y * far),
+      CGPoint(x: a.x - d.x * far, y: a.y - d.y * far),
+      CGPoint(x: a.x + d.x * far, y: a.y + d.y * far),
       CGPoint(x: a.x + d.x * far + n.x * far, y: a.y + d.y * far + n.y * far),
       CGPoint(x: a.x - d.x * far + n.x * far, y: a.y - d.y * far + n.y * far),
     ])
@@ -492,7 +506,8 @@ final class WebWidgetPainter {
   /// The length of a rounded rect's outline, each quarter ellipse by Ramanujan's approximation.
   private static func perimeter(of rect: CGRect, radii: [Float]) -> CGFloat {
     let r = radii.map(CGFloat.init)
-    var length = 2 * (rect.width + rect.height) - (r[0] + r[2] + r[4] + r[6]) - (r[1] + r[3] + r[5] + r[7])
+    var length =
+      2 * (rect.width + rect.height) - (r[0] + r[2] + r[4] + r[6]) - (r[1] + r[3] + r[5] + r[7])
     for corner in 0..<4 {
       let a = r[2 * corner]
       let b = r[2 * corner + 1]
@@ -530,7 +545,8 @@ final class WebWidgetPainter {
       let upper = last.offset
       let start = CGPoint(x: g[0], y: g[1])
       let end = CGPoint(x: g[2], y: g[3])
-      guard upper - lower > 1e-6, start != end, let gradient = makeGradient(lower: lower, upper: upper)
+      guard upper - lower > 1e-6, start != end,
+        let gradient = makeGradient(lower: lower, upper: upper)
       else { return solid() }
       let d = CGPoint(x: end.x - start.x, y: end.y - start.y)
       context.drawLinearGradient(

@@ -257,7 +257,10 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
         box + "border-style:solid;border-width:2px 4px 6px 8px;"
           + "border-color:rgb(220,20,60) rgb(0,0,255) rgb(0,128,0) rgb(0,0,0)"
       ),
-      ("border-round-sides", box + "border:solid rgb(0,0,255);border-width:2px 6px;border-radius:10px"),
+      (
+        "border-round-sides",
+        box + "border:solid rgb(0,0,255);border-width:2px 6px;border-radius:10px"
+      ),
       ("border-dashed", box + "border:3px dashed rgb(0,0,0)"),
       ("border-dotted", box + "border:4px dotted rgb(220,20,60)"),
       ("border-double", box + "border:6px double rgb(0,0,0)"),
@@ -267,7 +270,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       ("shadow-blur", box + "background:rgb(255,255,255);box-shadow:0 0 8px rgb(0,0,0)"),
       (
         "shadow-round",
-        box + "background:rgb(20,40,120);border-radius:8px;box-shadow:4px 4px 6px 2px rgba(0,0,0,0.5)"
+        box
+          + "background:rgb(20,40,120);border-radius:8px;box-shadow:4px 4px 6px 2px rgba(0,0,0,0.5)"
       ),
       ("shadow-inset", box + "background:rgb(255,255,255);box-shadow:inset 4px 4px 6px rgb(0,0,0)"),
       ("grad-linear", box + "background:linear-gradient(to right,rgb(255,0,0),rgb(0,0,255))"),
@@ -286,7 +290,8 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       ("grad-ellipse", box + "background:radial-gradient(rgb(255,255,255),rgb(20,40,120))"),
       (
         "grad-conic",
-        box + "background:conic-gradient(from 45deg,rgb(255,0,0),rgb(255,220,0),rgb(0,0,255),rgb(255,0,0))"
+        box
+          + "background:conic-gradient(from 45deg,rgb(255,0,0),rgb(255,220,0),rgb(0,0,255),rgb(255,0,0))"
       ),
       (
         "grad-repeating",

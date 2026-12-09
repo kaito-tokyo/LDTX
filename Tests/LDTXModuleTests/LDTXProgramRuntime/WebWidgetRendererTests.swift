@@ -281,13 +281,20 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("Web Widget paints linear, radial and conic gradients")
   func paintsGradients() throws {
     let stops = [
-      WebWidgetPaint.Stop(color: Self.red, offset: 0), WebWidgetPaint.Stop(color: Self.blue, offset: 1),
+      WebWidgetPaint.Stop(color: Self.red, offset: 0),
+      WebWidgetPaint.Stop(color: Self.blue, offset: 1),
     ]
     let image = try render(
       paints: [
-        Self.painted(0, 0, 64, 16, .gradient(shape: LDTXWebWidgetGradientLinear, geometry: [0, 0, 64, 0], stops: stops)),
-        Self.painted(0, 16, 32, 32, .gradient(shape: LDTXWebWidgetGradientRadial, geometry: [16, 16, 16, 16], stops: stops)),
-        Self.painted(32, 16, 32, 32, .gradient(shape: LDTXWebWidgetGradientConic, geometry: [16, 16, 0, 0], stops: stops)),
+        Self.painted(
+          0, 0, 64, 16,
+          .gradient(shape: LDTXWebWidgetGradientLinear, geometry: [0, 0, 64, 0], stops: stops)),
+        Self.painted(
+          0, 16, 32, 32,
+          .gradient(shape: LDTXWebWidgetGradientRadial, geometry: [16, 16, 16, 16], stops: stops)),
+        Self.painted(
+          32, 16, 32, 32,
+          .gradient(shape: LDTXWebWidgetGradientConic, geometry: [16, 16, 0, 0], stops: stops)),
       ], height: 48)
     expect(image.pixel(0, 8), red: 1, green: 0, blue: 0, alpha: 1, tolerance: 0.06)
     expect(image.pixel(63, 8), red: 0, green: 0, blue: 1, alpha: 1, tolerance: 0.06)
@@ -311,7 +318,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         .shadow(radii: square, color: Self.blue, background: 0, blur: 0, dx: 8, dy: 0, spread: 0)),
       Self.painted(
         8, 32, 16, 16,
-        .shadow(radii: square, color: Self.blue, background: Self.red, blur: 8, dx: 0, dy: 0, spread: 0)),
+        .shadow(
+          radii: square, color: Self.blue, background: Self.red, blur: 8, dx: 0, dy: 0, spread: 0)),
       Self.painted(
         40, 8, 16, 16,
         .insetShadow(radii: square, color: Self.green, blur: 0, dx: 4, dy: 4, spread: 0)),
@@ -352,7 +360,8 @@ struct WebWidgetRendererIntegrationTestSuite {
   @Test("Web Widget paints each painting once and keeps it under its byte budget")
   func paintsAreCached() throws {
     let device = try #require(MTLCreateSystemDefaultDevice())
-    let painter = WebWidgetPainter(device: device, limits: .init(maximumCacheByteCount: 64 * 64 * 4 * 2))
+    let painter = WebWidgetPainter(
+      device: device, limits: .init(maximumCacheByteCount: 64 * 64 * 4 * 2))
     func paint(_ color: UInt32) -> WebWidgetPaint {
       WebWidgetPaint(.blurredFill(color: color, deviation: 0), width: 64, height: 64)
     }

@@ -24,7 +24,8 @@ public struct WebWidgetPaint: Hashable, Sendable {
       radii: [Float], color: UInt32, background: UInt32, blur: Float, dx: Float, dy: Float,
       spread: Float)
     /// A shadow inside the box.
-    case insetShadow(radii: [Float], color: UInt32, blur: Float, dx: Float, dy: Float, spread: Float)
+    case insetShadow(
+      radii: [Float], color: UInt32, blur: Float, dx: Float, dy: Float, spread: Float)
     /// The box filled with one color and blurred by a standard deviation of `deviation`.
     case blurredFill(color: UInt32, deviation: Float)
     /// A wavy line along the box's middle, as thick as the box, with a step and amplitude.

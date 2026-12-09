@@ -266,7 +266,8 @@ struct WebWidgetFrameCapture {
     }
     // Items of kind paint name their record, which becomes the list's painting.
     var paints: [WebWidgetPaint] = []
-    for index in items.indices where items[index].kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue) {
+    for index in items.indices where items[index].kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue)
+    {
       guard
         let paint = WebWidgetPaint(
           tag: items[index].tag, index: Int(items[index].source), tables: tables)

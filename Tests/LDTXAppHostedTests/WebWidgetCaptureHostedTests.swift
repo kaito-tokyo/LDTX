@@ -159,7 +159,8 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
       ])
     for time in stride(from: 0.0, through: 1000, by: 250) {
       let list = try await host.renderFrame(at: time)
-      let gradient = try XCTUnwrap(list.items.first { $0.tag == UInt8(LDTXWebWidgetTagGradient.rawValue) })
+      let gradient = try XCTUnwrap(
+        list.items.first { $0.tag == UInt8(LDTXWebWidgetTagGradient.rawValue) })
       XCTAssertEqual(gradient.hasClip, 1)
       XCTAssertEqual(gradient.clip.0, 20 + 0.1 * Float(time), accuracy: 1e-2)
       XCTAssertEqual([gradient.clip.1, gradient.clip.2, gradient.clip.3], [30, 104, 44])
