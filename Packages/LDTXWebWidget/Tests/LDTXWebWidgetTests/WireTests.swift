@@ -118,6 +118,68 @@ private var everyType: Message {
 
 private let everyTypeStrings = ["Helvetica", "abc", "https://example.com/a.png"]
 
+/// Records that LDTX paints, in an order that is not the tables': a polygon, a gradient, a side
+/// border and a shadow, and an iframe after them.
+private var paintTypes: Message {
+  var radii = LDTXWebWidgetRadii()
+  radii.r = (4, 4, 4, 4, 4, 4, 4, 4)
+  var gradient = LDTXWebWidgetGradient()
+  gradient.place = place(0, 10, 20, 40, 30)
+  gradient.geometry = (10, 20, 50, 20)
+  gradient.stopFirst = 1
+  gradient.stopCount = 2
+  gradient.shape = UInt8(LDTXWebWidgetGradientLinear.rawValue)
+  var polygon = LDTXWebWidgetPolygon()
+  polygon.place = place(0, 5, 5, 10, 10)
+  polygon.color = red
+  polygon.pointFirst = 1
+  polygon.pointCount = 3
+  var side = LDTXWebWidgetSideBorder()
+  side.place = place(0, 0, 0, 30, 30)
+  side.radii = 1
+  side.widths = (1, 2, 3, 4)
+  side.colors = (red, blue, red, blue)
+  var shadow = LDTXWebWidgetShadow()
+  shadow.place = place(0, 0, 0, 30, 30)
+  shadow.color = blue
+  shadow.blur = 4
+  shadow.dx = 1
+  shadow.dy = 2
+  shadow.spread = 3
+  var frame = LDTXWebWidgetFrameEmbed()
+  frame.place = place(0, 100, 0, 50, 50)
+  frame.visible = 1
+  return Message(
+    frameCount: 1,
+    sections: [
+      Section(tag: LDTXWebWidgetTagRadii, records: [bytes(radii)]),
+      Section(
+        tag: LDTXWebWidgetTagStops,
+        records: [
+          bytes(LDTXWebWidgetStop(color: red, offset: 0)),
+          bytes(LDTXWebWidgetStop(color: blue, offset: 1)),
+        ]),
+      Section(
+        tag: LDTXWebWidgetTagPoints,
+        records: [
+          bytes(LDTXWebWidgetPoint(x: 5, y: 5)), bytes(LDTXWebWidgetPoint(x: 15, y: 5)),
+          bytes(LDTXWebWidgetPoint(x: 5, y: 15)),
+        ]),
+      Section(tag: LDTXWebWidgetTagSideBorder, records: [bytes(side)]),
+      Section(tag: LDTXWebWidgetTagGradient, records: [bytes(gradient)]),
+      Section(tag: LDTXWebWidgetTagShadow, records: [bytes(shadow)]),
+      Section(tag: LDTXWebWidgetTagPolygon, records: [bytes(polygon)]),
+      Section(tag: LDTXWebWidgetTagFrameEmbed, records: [bytes(frame)]),
+      Section(
+        tag: LDTXWebWidgetTagOrder,
+        records: [
+          run(LDTXWebWidgetTagPolygon, 1), run(LDTXWebWidgetTagGradient, 1),
+          run(LDTXWebWidgetTagSideBorder, 1), run(LDTXWebWidgetTagShadow, 1),
+          run(LDTXWebWidgetTagFrameEmbed, 1),
+        ]),
+    ])
+}
+
 @Suite struct WireTests {
   @Test func resolvesEveryTypeInItsOrder() throws {
     var capture = WebWidgetFrameCapture()
@@ -158,6 +220,45 @@ private let everyTypeStrings = ["Helvetica", "abc", "https://example.com/a.png"]
 
     let image = list.items[4]
     #expect(list.string(image.source) == "https://example.com/a.png" && image.radii.0 == 4)
+  }
+
+  @Test func resolvesPaintRecordsIntoPaintings() throws {
+    var capture = WebWidgetFrameCapture()
+    try capture.apply(payload: payload(paintTypes.bytes), strings: [])
+    let list = capture.list
+    let paint = UInt8(LDTXWebWidgetItemKindPaint.rawValue)
+    #expect(list.items.map(\.kind) == [paint, paint, paint, paint, UInt8(LDTXWebWidgetItemKindFrame.rawValue)])
+    #expect(list.items.prefix(4).map(\.source) == [0, 1, 2, 3])
+    #expect(
+      list.items.prefix(4).map(\.tag)
+        == [LDTXWebWidgetTagPolygon, LDTXWebWidgetTagGradient, LDTXWebWidgetTagSideBorder,
+          LDTXWebWidgetTagShadow].map { UInt8($0.rawValue) })
+    #expect([list.items[1].x, list.items[1].y, list.items[1].w, list.items[1].h] == [10, 20, 40, 30])
+    // Positions are relative to the box.
+    #expect(
+      list.paints == [
+        WebWidgetPaint(
+          .polygon(color: red, points: [SIMD2(0, 0), SIMD2(10, 0), SIMD2(0, 10)]), width: 10,
+          height: 10),
+        WebWidgetPaint(
+          .gradient(
+            shape: LDTXWebWidgetGradientLinear, geometry: [0, 0, 40, 0],
+            stops: [.init(color: red, offset: 0), .init(color: blue, offset: 1)]), width: 40,
+          height: 30),
+        WebWidgetPaint(
+          .sideBorder(
+            radii: Array(repeating: 4, count: 8), widths: [1, 2, 3, 4], colors: [red, blue, red, blue],
+            background: 0), width: 30, height: 30),
+        WebWidgetPaint(
+          .shadow(
+            radii: Array(repeating: 0, count: 8), color: blue, background: 0, blur: 4, dx: 1, dy: 2,
+            spread: 3), width: 30, height: 30),
+      ])
+
+    // A child frame's paintings follow the parent's, and its items name them there.
+    let composed = list.composed([0: list.composed([:])])
+    #expect(composed.paints.count == 8 && composed.paints[4...] == list.paints[...])
+    #expect(composed.items.map(\.source).prefix(8) == [0, 1, 2, 3, 4, 5, 6, 7])
   }
 
   /// Fills clipped by a chain of rounded clips: an outer one under a horizontal flip, and an inner

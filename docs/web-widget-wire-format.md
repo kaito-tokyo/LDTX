@@ -324,9 +324,12 @@ The renderer does not read the tables yet. `ldtx_web_widget_tables_flatten` reso
 that a frame's Order draws into the draw items of `LDTXWebWidgetWire.h`, each with its transform,
 opacity and its clip chain as the intersection of the clips' bounding boxes, with the rounded
 corners that survive it, and the host puts each child frame's items where its Frame embed record
-is. It resolves the types that `capture.js` sends so far: fills, borders, images, text lines and
-frame embeds, with every corner's radii, and clips. The other types are validated and held, and
-not drawn.
+is. Fills, borders, images, text lines and frame embeds become items of their own kinds, with
+every corner's radii, and clips. Dashed, side and ring borders, gradients, shadows, inset
+shadows, blurred fills, waves and polygons become items of kind paint that name their record,
+which the host reads into a painting, with its stops or points, for Core Graphics to paint.
+`capture.js` sends all of these but rings, blurred fills, waves and polygons. Ink-skipping lines,
+text shadows and emphasis marks are validated and held, and not drawn.
 
 ## Transport
 

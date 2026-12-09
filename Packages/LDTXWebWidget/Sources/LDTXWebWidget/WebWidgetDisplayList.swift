@@ -12,6 +12,8 @@ public struct WebWidgetDisplayList: Sendable {
   public internal(set) var items: [LDTXWebWidgetItem] = []
   public internal(set) var glyphs: [LDTXWebWidgetGlyph] = []
   public internal(set) var strings: [String] = []
+  /// What items of kind paint draw, each at its item's `source`.
+  public internal(set) var paints: [WebWidgetPaint] = []
   /// The top frame's canvas background, RGBA as the wire sends colors.
   public internal(set) var canvasColor: UInt32 = 0
   /// The size of `strings` in bytes, counted as two bytes per UTF-16 code unit.
@@ -20,14 +22,15 @@ public struct WebWidgetDisplayList: Sendable {
   public init() {}
 
   /// Makes a display list directly, as for drawing fixed lists in tests. String indices must be
-  /// valid for `strings`, and glyph ranges for `glyphs`.
+  /// valid for `strings`, glyph ranges for `glyphs`, and paint indices for `paints`.
   public init(
     items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], strings: [String] = [],
-    canvasColor: UInt32 = 0
+    paints: [WebWidgetPaint] = [], canvasColor: UInt32 = 0
   ) {
     self.items = items
     self.glyphs = glyphs
     self.strings = strings
+    self.paints = paints
     self.canvasColor = canvasColor
     stringTableByteCount = WebWidgetCaptureLimits.byteCount(of: strings)
   }
@@ -56,10 +59,11 @@ public struct WebWidgetDisplayList: Sendable {
       childItems.withUnsafeMutableBufferPointer { buffer in
         ldtx_web_widget_items_embed(
           buffer.baseAddress, buffer.count, &frame, UInt32(result.strings.count),
-          UInt32(result.glyphs.count))
+          UInt32(result.glyphs.count), UInt32(result.paints.count))
       }
       result.items += childItems
       result.glyphs += child.glyphs
+      result.paints += child.paints
       result.strings += child.strings
       result.stringTableByteCount += child.stringTableByteCount
     }
@@ -260,8 +264,19 @@ struct WebWidgetFrameCapture {
     items.withUnsafeMutableBufferPointer {
       _ = ldtx_web_widget_tables_flatten(&raw, $0.baseAddress, $0.count)
     }
+    // Items of kind paint name their record, which becomes the list's painting.
+    var paints: [WebWidgetPaint] = []
+    for index in items.indices where items[index].kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue) {
+      guard
+        let paint = WebWidgetPaint(
+          tag: items[index].tag, index: Int(items[index].source), tables: tables)
+      else { continue }
+      items[index].source = UInt32(paints.count)
+      paints.append(paint)
+    }
     list = WebWidgetDisplayList()
     list.items = items
+    list.paints = paints
     list.glyphs = Array(glyphs)
     list.strings = strings
     list.stringTableByteCount = stringBytes

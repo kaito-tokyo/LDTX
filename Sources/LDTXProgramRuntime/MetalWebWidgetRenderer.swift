@@ -22,7 +22,8 @@ enum MetalWebWidgetRendererError: Error, Equatable {
 /// Items are drawn in paint order into a premultiplied RGBA8 canvas of the viewport size times
 /// the raster scale: boxes as rounded-rectangle distance fields, text composited as Core
 /// Graphics composites text over the page, images as cached decoded textures under a rounded
-/// mask. A line drawn pixel for pixel is drawn glyph by glyph from the glyph atlas, one instanced
+/// mask, and the other paintings (dashed and uneven borders, shadows, gradients, blurred fills,
+/// waves and polygons) as textures that Core Graphics paints and `WebWidgetPainter` caches. A line drawn pixel for pixel is drawn glyph by glyph from the glyph atlas, one instanced
 /// draw per line; other lines, and lines with color glyphs, are cached CoreText line textures.
 /// An image that has not loaded yet is skipped; its fetch never holds up the frame. A list equal
 /// to the last frame's returns the last output. Each output remembers the frame it holds, and a
@@ -67,6 +68,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private let splitPipeline: MTLRenderPipelineState
   let text: WebWidgetTextRasterizer
   let images: WebWidgetImageCache
+  let painter: WebWidgetPainter
   /// Whether the canvas is stored after each frame, for tests that read it back.
   private let keepsCanvas: Bool
   /// The premultiplied RGBA8 canvas of the last frame, kept only when `keepsCanvas` is set;
@@ -132,6 +134,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     self.commandQueue = commandQueue
     text = WebWidgetTextRasterizer(device: device, usesAtlas: usesGlyphAtlas)
     images = WebWidgetImageCache(device: device, limits: imageLimits)
+    painter = WebWidgetPainter(device: device)
     let library = try Self.makeShaderLibrary(device: device)
     func function(_ name: String) throws -> MTLFunction {
       guard let function = library.makeFunction(name: name) else {
@@ -323,6 +326,14 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   ) -> Bool {
     var x = a.items[index]
     var y = b.items[index]
+    if x.kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue),
+      y.kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue)
+    {
+      guard a.paints[Int(x.source)] == b.paints[Int(y.source)] else { return false }
+      x.source = 0
+      y.source = 0
+      return memcmp(&x, &y, MemoryLayout<LDTXWebWidgetItem>.size) == 0
+    }
     guard a.string(x.source) == b.string(y.source),
       a.string(x.fontFamily) == b.string(y.fontFamily),
       x.glyphCount == y.glyphCount
@@ -391,6 +402,44 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     return extent(of: SIMD4(low.x, low.y, size.x, size.y), item: item, scale: scale)
   }
 
+  /// The texture of an item of kind paint and the rect it covers in the item's space. An item
+  /// whose transform only translates and scales uniformly is painted on the target's pixel grid,
+  /// so that its texture is drawn texel for pixel.
+  private func paint(_ item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float)
+    -> (texture: MTLTexture, rect: SIMD4<Float>)?
+  {
+    let paint = list.paints[Int(item.source)]
+    let pixels = Self.pixelScale(of: item) * scale
+    let paintScale = WebWidgetPainter.paintScale(for: pixels)
+    var phase = SIMD2<Float>.zero
+    if item.m.1 == 0, item.m.2 == 0, item.m.0 == item.m.3, item.m.0 > 0, pixels == paintScale {
+      let origin = SIMD2(item.m.0 * item.x + item.m.4, item.m.3 * item.y + item.m.5) * scale
+      let quantized = (origin * Float(16)).rounded(.toNearestOrAwayFromZero) / Float(16)
+      phase = quantized - quantized.rounded(.down)
+    }
+    guard let painted = painter.painted(paint, scale: paintScale, phase: phase) else { return nil }
+    let rect = painted.rect
+    return (painted.texture, SIMD4(item.x + rect.x, item.y + rect.y, rect.z, rect.w))
+  }
+
+  /// The longer of the item's transformed unit axes.
+  private static func pixelScale(of item: LDTXWebWidgetItem) -> Float {
+    max(
+      (item.m.0 * item.m.0 + item.m.1 * item.m.1).squareRoot(),
+      (item.m.2 * item.m.2 + item.m.3 * item.m.3).squareRoot())
+  }
+
+  /// What an item of kind paint can draw over: its painting's bounds, with a pixel to spare.
+  private static func paintExtent(
+    of item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float
+  ) -> Extent {
+    let bounds = WebWidgetPainter.bounds(of: list.paints[Int(item.source)])
+    return extent(
+      of: SIMD4(
+        item.x + Float(bounds.minX), item.y + Float(bounds.minY), Float(bounds.width),
+        Float(bounds.height)), item: item, scale: scale)
+  }
+
   /// What `item` can draw over, in target pixels.
   private func extent(of item: LDTXWebWidgetItem, in list: WebWidgetDisplayList, scale: Float)
     -> Extent
@@ -401,6 +450,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     case UInt8(LDTXWebWidgetItemKindText.rawValue):
       guard let line = text.line(for: item, in: list, targetScale: scale) else { return .empty }
       return Self.lineExtent(of: line, item: item, scale: scale)
+    case UInt8(LDTXWebWidgetItemKindPaint.rawValue):
+      return Self.paintExtent(of: item, in: list, scale: scale)
     default:
       return .empty
     }
@@ -418,7 +469,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         }
     }
     return a.canvasColor == b.canvasColor && sameBytes(a.items, b.items)
-      && sameBytes(a.glyphs, b.glyphs) && a.strings == b.strings
+      && sameBytes(a.glyphs, b.glyphs) && a.strings == b.strings && a.paints == b.paints
   }
 
   private func encodeItems(
@@ -528,6 +579,18 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
         encoder.setFragmentTexture(texture, index: 0)
         encoder.drawPrimitives(
           type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: 1, baseInstance: index)
+      case UInt8(LDTXWebWidgetItemKindPaint.rawValue):
+        flushBoxes(upTo: index)
+        if included == nil {
+          extents[index] = Self.paintExtent(of: item, in: list, scale: scale)
+        }
+        guard let painted = paint(item, in: list, scale: scale) else { continue }
+        var quad = Quad(rect: painted.rect, item: UInt32(index))
+        encoder.setVertexBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setFragmentBytes(&quad, length: MemoryLayout<Quad>.stride, index: 2)
+        encoder.setRenderPipelineState(texturePipeline)
+        encoder.setFragmentTexture(painted.texture, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
       default:
         flushBoxes(upTo: index)
       }
