@@ -94,3 +94,51 @@ Implementation, tests, and reviews should follow these rules alongside the
   accessibility labels rather than titled checkboxes.
 - When an editor change needs more width, measure it at the narrowest widths
   before changing the value, and update this rule with the new limiting editor.
+
+## Persistent failures are shown as state, not alerts
+
+- Separate two kinds of failure. A one-shot failure is the result of an
+  operation the user started, such as Start, Cut or choosing a device. It goes
+  to the Workspace error alert (`WorkspaceErrorAlert`). A persistent failure is
+  a condition that lasts until its cause goes away, such as an unavailable
+  camera, a failed audio input, a vision model that cannot be prepared, a Web
+  Widget that keeps failing to load, or output that stopped mid-session. Never
+  present a persistent failure as an alert: a device that connects and
+  disconnects repeatedly must not raise one modal per change.
+- Each Workspace keeps its persistent failures as one collection of issues.
+  An issue names its subject (a Video Component, an Audio Input Device, a
+  Vision, a Web Widget, or output), its severity (error or warning), a message
+  and, when one exists, a recovery action. Issues are derived from runtime
+  state: they are not persisted, not part of Undo, and disappear by themselves
+  when the cause is resolved. The user never has to dismiss them.
+- Transient preparation is not an issue. Report an input as an issue only once
+  it is known to be unavailable or failed, or after preparation has lasted
+  long enough to rule out ordinary startup, so that opening a Workspace does
+  not flash issues.
+- The Content pane is the place for issues. Every issue is listed there,
+  between the preview and the Content editor picker, whichever editor is
+  selected. The Content pane is always visible, so failures stay in view while
+  the Sidebar or the Inspector is collapsed during output; the toolbar and the
+  Sidebar carry no issue indicators. Each entry shows an
+  `exclamationmark.triangle.fill` symbol, its subject and its message, and
+  selecting it selects the subject in the Sidebar. The list takes no space
+  when there are no issues, and its rows stay within the Content pane's
+  minimum width. Per-editor failure text, such as the output failure shown in
+  the Audio and Video Layers editors, is replaced by this list.
+- The Inspector of the issue's subject may also show the issue as a
+  supplement, next to the setting that resolves it, for example beside the
+  Choose… button of an unavailable device. This is optional and never the only
+  place an issue appears.
+- Color is never the only signal: the symbol and the text carry the meaning.
+- The preview stays faithful to the output and carries no error overlay. A
+  failed input is omitted from its Program; it must not blank or freeze the
+  other layers. Which input was omitted is told by the Content pane list.
+- When a new error-severity issue appears, post an accessibility announcement
+  with its message.
+- macOS notifications and the Dock badge are reserved for output that stopped
+  during recording or streaming, since the user may not be watching the
+  window. Other issues do not post notifications.
+- Existing per-feature failure state (`visionFailureMessages`,
+  `outputFailureMessage`, the Web Widget status, audio engine failures and
+  capture failures) moves into the issue collection over time. New persistent
+  failures use the collection from the start.
