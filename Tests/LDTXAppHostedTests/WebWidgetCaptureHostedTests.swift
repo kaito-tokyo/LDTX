@@ -220,6 +220,51 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     XCTAssertLessThan(underline.y, 0)
   }
 
+  static let loweredPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0">
+    <div style="position:absolute;left:10px;top:10px;width:40px;height:20px;background:rgb(255,0,0);
+      outline:2px solid rgb(0,0,255);outline-offset:3px"></div>
+    <div style="position:absolute;left:60px;top:10px;width:40px;height:20px;background:rgb(255,0,0);
+      filter:blur(3px)"></div>
+    <div style="position:absolute;left:110px;top:10px;width:40px;height:20px;background:rgb(255,0,0);
+      filter:drop-shadow(rgb(0,0,0) 1px 2px 3px)"></div>
+    <div style="position:absolute;left:160px;top:10px;width:40px;height:20px;background:rgb(255,0,0);
+      clip-path:polygon(0 0, 100% 0, 50% 100%)"></div>
+    <div style="position:absolute;left:10px;top:50px;width:40px;height:20px;
+      clip-path:ellipse(10px 5px at 20px 10px)"><div style="height:20px;background:rgb(0,255,0)"></div></div>
+    """
+
+  /// Outlines become borders around the grown border box, a blur or a drop shadow filter on a
+  /// box that holds nothing a blurred fill or a shadow, a polygon clip path on such a box a
+  /// polygon, and an ellipse clip path a rounded clip of the element that cuts what it holds.
+  func testCaptureLowersOutlinesFiltersAndClipPaths() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 120))
+    host.loadHTMLString(Self.loweredPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    let list = try await host.renderFrame(at: 0)
+    let outline = try XCTUnwrap(list.items.first { $0.border == 0xFFFF_0000 })
+    XCTAssertEqual([outline.x, outline.y, outline.w, outline.h], [5, 5, 50, 30])
+    XCTAssertEqual(outline.borderWidth, 2)
+    let shapes = list.paints.map(\.shape)
+    XCTAssertTrue(shapes.contains(.blurredFill(color: 0xFF00_00FF, deviation: 3)))
+    XCTAssertTrue(
+      shapes.contains(
+        .shadow(
+          radii: Array(repeating: 0, count: 8), color: 0xFF00_0000, background: 0, blur: 6, dx: 1,
+          dy: 2, spread: 0)))
+    XCTAssertTrue(
+      shapes.contains(
+        .polygon(color: 0xFF00_00FF, points: [SIMD2(0, 0), SIMD2(40, 0), SIMD2(20, 20)])))
+    let inside = try XCTUnwrap(list.items.first { $0.fill == 0xFF00_FF00 })
+    XCTAssertEqual(inside.hasClip, 1)
+    XCTAssertEqual([inside.clip.0, inside.clip.1, inside.clip.2, inside.clip.3], [20, 55, 20, 10])
+    XCTAssertEqual(
+      Mirror(reflecting: inside.clipRadii).children.map { $0.value as! Float },
+      [10, 5, 10, 5, 10, 5, 10, 5])
+  }
+
   static let transformedPage = """
     <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
     <div style="position:absolute;left:40px;top:60px;width:100px;height:20px;background:#f00;
