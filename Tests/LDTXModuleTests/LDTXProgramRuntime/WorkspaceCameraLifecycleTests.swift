@@ -209,6 +209,64 @@ import Testing
     #expect(workspace.reconnectAttemptForTesting(cameraID: "A") == nil)
   }
 
+  @Test("A starting camera is preparing and a failed camera is unavailable")
+  func startingCameraIsPreparingAndFailedCameraIsUnavailable() async throws {
+    let manager = ControlledCameraManager(delayStart: true)
+    let workspace = workspace(manager)
+    synchronize(workspace, ["A"])
+    #expect(isPreparing(workspace.frameAvailability(forCameraID: "A")))
+    try await eventually { manager.startCount == 1 }
+    #expect(isPreparing(workspace.frameAvailability(forCameraID: "A")))
+    manager.completeStart(.success(()))
+    #expect(isPreparing(workspace.frameAvailability(forCameraID: "A")))
+    let sample = try sampleBuffer()
+    manager.emitCopied(sample)
+    #expect(hasFrame(workspace.frameAvailability(forCameraID: "A")))
+    manager.emitCopiedFailure()
+    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
+    try await eventually { manager.startCount == 2 }
+    manager.completeStart(.success(()))
+    // Still reconnecting until a frame arrives again.
+    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
+    manager.emitCopied(sample)
+    #expect(hasFrame(workspace.frameAvailability(forCameraID: "A")))
+    await close(workspace)
+    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
+  }
+
+  @Test("A disconnected or unstartable camera is unavailable")
+  func disconnectedOrUnstartableCameraIsUnavailable() async throws {
+    let manager = ControlledCameraManager(delayStart: true)
+    let workspace = workspace(manager)
+    workspace.synchronizePhysicalInputCaptures(
+      videoCameraIDs: ["A", "missing"], audioDeviceIDs: [], availableCameraIDs: ["A"],
+      canvasWidth: 320, canvasHeight: 180, frameRate: 30, completionHandler: { _ in })
+    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "missing")))
+    try await eventually { manager.startCount == 1 }
+    manager.completeStart(.failure(CancellationError()))
+    try await eventually { isUnavailable(workspace.frameAvailability(forCameraID: "A")) }
+    await close(workspace)
+  }
+
+  private func isPreparing(
+    _ availability: WorkspaceCaptureSessionCoordinator.CameraFrameAvailability
+  ) -> Bool {
+    if case .preparing = availability { return true }
+    return false
+  }
+  private func isUnavailable(
+    _ availability: WorkspaceCaptureSessionCoordinator.CameraFrameAvailability
+  ) -> Bool {
+    if case .unavailable = availability { return true }
+    return false
+  }
+  private func hasFrame(
+    _ availability: WorkspaceCaptureSessionCoordinator.CameraFrameAvailability
+  ) -> Bool {
+    if case .frame = availability { return true }
+    return false
+  }
+
   private func workspace(_ manager: ControlledCameraManager) -> WorkspaceCaptureSessionCoordinator {
     CameraFactory([manager]).workspace()
   }

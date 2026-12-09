@@ -689,12 +689,19 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     reusableSourcesByInputKey.removeAll(keepingCapacity: true)
     reusableSourcesByInputKey.reserveCapacity(reusableCameraIDsByInputKey.count)
     var framesByInputKey: [String: CapturedVideoFrame] = [:]
+    var isPreparingRenderResources = false
     for (key, cameraID) in reusableCameraIDsByInputKey {
-      if let frame = captureSessionCoordinator.latestFrame(forCameraID: cameraID) {
+      switch captureSessionCoordinator.frameAvailability(forCameraID: cameraID) {
+      case .frame(let frame):
         framesByInputKey[key] = frame
+      case .preparing:
+        isPreparingRenderResources = true
+      case .unavailable:
+        // An unavailable or failed camera is omitted; waiting for it would
+        // hide every other layer of the Program until it is reassigned.
+        break
       }
     }
-    var isPreparingRenderResources = framesByInputKey.count < reusableCameraIDsByInputKey.count
     #if canImport(Metal)
       var specifications: [String: VideoInputPipelineSpecification] = [:]
       specifications.reserveCapacity(reusableCameraIDsByInputKey.count)
