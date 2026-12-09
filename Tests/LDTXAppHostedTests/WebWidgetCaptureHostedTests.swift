@@ -169,6 +169,57 @@ final class WebWidgetCaptureHostedTests: XCTestCase {
     }
   }
 
+  static let decoratedPage = """
+    <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px Helvetica">
+    <div style="position:absolute;left:10px;top:10px;text-decoration:underline line-through;
+      text-shadow:1px 2px 3px rgb(0,0,255),2px 2px 0 rgb(0,255,0);
+      -webkit-text-stroke:1px rgb(255,0,0)">gap</div>
+    <div style="position:absolute;left:10px;top:60px;font:20px 'Hiragino Sans';
+      -webkit-text-emphasis:filled circle rgb(255,0,0)">文字</div>
+    """
+
+  /// A line's text shadows are sent under it, the one listed last first, a blurred one as a
+  /// text shadow; then its underline, which skips the line's ink, the line, its stroke and its
+  /// line-through. Emphasis marks follow their line, one for each cluster.
+  func testCaptureSendsTextVariantsInPaintOrder() async throws {
+    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 120))
+    host.loadHTMLString(Self.decoratedPage, baseURL: URL(string: "https://widget.invalid/"))
+    try await host.waitUntilReady()
+    try await Task.sleep(for: .milliseconds(500))
+
+    let list = try await host.renderFrame(at: 0)
+    let paint = UInt8(LDTXWebWidgetItemKindPaint.rawValue)
+    let text = UInt8(LDTXWebWidgetItemKindText.rawValue)
+    let kinds = list.items.map { item -> String in
+      switch item.kind {
+      case paint:
+        switch list.paints[Int(item.source)].shape {
+        case .text(_, let color, let stroke, let blur):
+          stroke > 0 ? "stroke" : blur > 0 ? "shadow" : "fill:\(color)"
+        case .inkSkippingLine: "underline"
+        case .emphasisMark: "mark"
+        default: "paint"
+        }
+      case text: "text:\(item.fill)"
+      default: "box:\(item.fill)"
+      }
+    }
+    XCTAssertEqual(
+      kinds,
+      [
+        "text:\(0xFF00_FF00 as UInt32)", "shadow", "underline", "text:\(0xFF00_0000 as UInt32)",
+        "stroke", "box:\(0xFF00_0000 as UInt32)", "text:\(0xFF00_0000 as UInt32)", "mark",
+        "mark",
+      ])
+    let underline = try XCTUnwrap(
+      list.paints.lazy.compactMap { paint -> WebWidgetPaint.Text? in
+        if case .inkSkippingLine(_, let text) = paint.shape { text } else { nil }
+      }.first)
+    XCTAssertEqual(underline.text, "gap")
+    XCTAssertEqual(underline.font.family, "Helvetica")
+    XCTAssertLessThan(underline.y, 0)
+  }
+
   static let transformedPage = """
     <!doctype html><meta charset="utf-8"><body style="margin:0;font:20px -apple-system">
     <div style="position:absolute;left:40px;top:60px;width:100px;height:20px;background:#f00;

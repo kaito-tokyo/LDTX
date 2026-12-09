@@ -290,21 +290,8 @@ final class WebWidgetTextRasterizer {
       wordSpacing: CGFloat(Float(bitPattern: key.wordSpacingBits)),
       lengths: glyphs.map { Int($0.length) },
       captured: key.offsets.map { $0.map { Float($0) / 64 } }, synthesis: synthesis)
-    // Each cluster is drawn on its own, except that a cluster CoreText ligated into the one
-    // before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
-    var pieces: [(offset: Float, range: Range<Int>)] = []
-    var offset = 0
-    for (index, glyph) in glyphs.enumerated() {
-      let length = Int(glyph.length)
-      defer { offset += length }
-      guard length > 0, offset + length <= units.count else { continue }
-      if ligated[index], let last = pieces.last, last.range.upperBound == offset {
-        pieces[pieces.count - 1].range = last.range.lowerBound..<offset + length
-        continue
-      }
-      guard !Self.isWhitespace(units[offset..<offset + length]) else { continue }
-      pieces.append((offsets[index], offset..<offset + length))
-    }
+    let pieces = Self.pieces(
+      units: units, lengths: glyphs.map { Int($0.length) }, offsets: offsets, ligated: ligated)
     let layout: Layout
     if key.offsets == nil, letterSpacing == 0 {
       // A typeset line takes its clusters' glyphs from the line's own layout, which places
@@ -333,6 +320,27 @@ final class WebWidgetTextRasterizer {
     if layouts.count >= Self.layoutLimit { layouts.removeAll() }
     layouts[layoutKey] = layout
     return layout
+  }
+
+  /// The pieces a line of `units` is drawn in, each at its offset from the line's left edge:
+  /// every non-blank cluster on its own, except that a cluster CoreText ligated into the one
+  /// before it is drawn with that one, so the pair forms the ligature as WebKit draws it.
+  static func pieces(units: [UInt16], lengths: [Int], offsets: [Float], ligated: [Bool]) -> [(
+    offset: Float, range: Range<Int>
+  )] {
+    var pieces: [(offset: Float, range: Range<Int>)] = []
+    var offset = 0
+    for (index, length) in lengths.enumerated() {
+      defer { offset += max(length, 0) }
+      guard length > 0, offset + length <= units.count else { continue }
+      if ligated[index], let last = pieces.last, last.range.upperBound == offset {
+        pieces[pieces.count - 1].range = last.range.lowerBound..<offset + length
+        continue
+      }
+      guard !isWhitespace(units[offset..<offset + length]) else { continue }
+      pieces.append((offsets[index], offset..<offset + length))
+    }
+    return pieces
   }
 
   /// The glyph impressions of `layout` in the order `Layers.coverage()` composites them, drawn

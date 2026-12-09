@@ -32,6 +32,64 @@ public struct WebWidgetPaint: Hashable, Sendable {
     case wave(color: UInt32, step: Float, amplitude: Float)
     /// A polygon filled under the nonzero rule.
     case polygon(color: UInt32, points: [SIMD2<Float>])
+    /// A line of text filled in one color, or stroked `stroke` wide when that is not 0, and
+    /// blurred by a Gaussian of standard deviation `blur` / 2 when that is not 0: a stroked
+    /// text line, or a text shadow.
+    case text(Text, color: UInt32, stroke: Float, blur: Float)
+    /// A line filling the box, cut where the glyphs of `text` cross it.
+    case inkSkippingLine(color: UInt32, text: Text)
+    /// `mark`, one glyph in its font, centered over the first glyph of `cluster` in the font at
+    /// twice the size, its baseline the font's descent above the box's bottom.
+    case emphasisMark(mark: String, cluster: String, font: Font, color: UInt32)
+  }
+
+  public struct Font: Hashable, Sendable {
+    public var family: String
+    public var size: Float
+    public var weight: UInt16
+    public var italic: Bool
+
+    public init(family: String, size: Float, weight: UInt16, italic: Bool) {
+      self.family = family
+      self.size = size
+      self.weight = weight
+      self.italic = italic
+    }
+  }
+
+  /// A line of text, its box relative to the painting's.
+  public struct Text: Hashable, Sendable {
+    public var text: String
+    public var font: Font
+    public var letterSpacing: Float
+    public var wordSpacing: Float
+    /// Each cluster's length in UTF-16 code units.
+    public var lengths: [Int]
+    /// Each cluster's offset from the line's left edge as WebKit laid it out, or nil for a
+    /// typeset line, which LDTX lays out.
+    public var offsets: [Float]?
+    /// The line's box: its glyphs' baseline lies its font's descent above the bottom.
+    public var x: Float
+    public var y: Float
+    public var width: Float
+    public var height: Float
+
+    public init(
+      text: String, font: Font, letterSpacing: Float = 0, wordSpacing: Float = 0,
+      lengths: [Int], offsets: [Float]?, x: Float = 0, y: Float = 0, width: Float,
+      height: Float
+    ) {
+      self.text = text
+      self.font = font
+      self.letterSpacing = letterSpacing
+      self.wordSpacing = wordSpacing
+      self.lengths = lengths
+      self.offsets = offsets
+      self.x = x
+      self.y = y
+      self.width = width
+      self.height = height
+    }
   }
 
   public struct Stop: Hashable, Sendable {
@@ -55,13 +113,30 @@ public struct WebWidgetPaint: Hashable, Sendable {
   }
 
   /// The painting of record `index` of the table of `tag`, or nil for other tags.
-  init?(tag: UInt8, index: Int, tables: WebWidgetTables) {
+  init?(tag: UInt8, index: Int, tables: WebWidgetTables, strings: [String]) {
     func radii(_ index: UInt32) -> [Float] {
       let r = tables.records(LDTXWebWidgetTableRadii, as: LDTXWebWidgetRadii.self)[Int(index)].r
       return [r.0, r.1, r.2, r.3, r.4, r.5, r.6, r.7]
     }
     func record<T>(_ table: LDTXWebWidgetTable, _ type: T.Type) -> T {
       tables.records(table, as: type)[index]
+    }
+    func font(_ index: UInt32) -> Font {
+      let f = tables.records(LDTXWebWidgetTableFont, as: LDTXWebWidgetFont.self)[Int(index)]
+      return Font(
+        family: strings[Int(f.family)], size: f.size, weight: f.weight,
+        italic: f.style & UInt8(LDTXWebWidgetFontItalic) != 0)
+    }
+    // A line's text and glyphs, its box relative to `origin`.
+    func text(_ r: LDTXWebWidgetTextLine, from origin: LDTXWebWidgetPlace) -> Text {
+      let glyphs = tables.records(LDTXWebWidgetTableGlyphs, as: LDTXWebWidgetGlyph.self)[
+        Int(r.glyphFirst)..<Int(r.glyphFirst + r.glyphCount)]
+      return Text(
+        text: strings[Int(r.text)], font: font(r.font), letterSpacing: r.letterSpacing,
+        wordSpacing: r.wordSpacing, lengths: glyphs.map { Int($0.length) },
+        offsets: r.mode & UInt8(LDTXWebWidgetTextTypeset) != 0
+          ? nil : glyphs.map { $0.x - r.place.x },
+        x: r.place.x - origin.x, y: r.place.y - origin.y, width: r.place.w, height: r.place.h)
     }
     let place: LDTXWebWidgetPlace
     switch UInt32(tag) {
@@ -127,6 +202,27 @@ public struct WebWidgetPaint: Hashable, Sendable {
         points: points[Int(r.pointFirst)..<Int(r.pointFirst + r.pointCount)].map {
           SIMD2($0.x - place.x, $0.y - place.y)
         })
+    case LDTXWebWidgetTagTextLine.rawValue, LDTXWebWidgetTagTextShadow.rawValue:
+      let shadow = UInt32(tag) == LDTXWebWidgetTagTextShadow.rawValue
+      let r = record(
+        shadow ? LDTXWebWidgetTableTextShadow : LDTXWebWidgetTableTextLine,
+        LDTXWebWidgetTextLine.self)
+      place = r.place
+      shape = .text(
+        text(r, from: place), color: r.color, stroke: shadow ? 0 : r.strokeOrBlur,
+        blur: shadow ? r.strokeOrBlur : 0)
+    case LDTXWebWidgetTagInkSkippingLine.rawValue:
+      let r = record(LDTXWebWidgetTableInkSkippingLine, LDTXWebWidgetInkSkippingLine.self)
+      place = r.place
+      let line = tables.records(LDTXWebWidgetTableTextLine, as: LDTXWebWidgetTextLine.self)[
+        Int(r.textLine)]
+      shape = .inkSkippingLine(color: r.color, text: text(line, from: place))
+    case LDTXWebWidgetTagEmphasisMark.rawValue:
+      let r = record(LDTXWebWidgetTableEmphasisMark, LDTXWebWidgetEmphasisMark.self)
+      place = r.place
+      shape = .emphasisMark(
+        mark: strings[Int(r.mark)], cluster: strings[Int(r.cluster)], font: font(r.font),
+        color: r.color)
     default:
       return nil
     }

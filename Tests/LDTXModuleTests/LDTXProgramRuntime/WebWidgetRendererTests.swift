@@ -339,6 +339,55 @@ struct WebWidgetRendererIntegrationTestSuite {
     expect(image.pixel(58, 16), red: 0, green: 0, blue: 0, alpha: 0)
   }
 
+  /// A 40px Helvetica line of `text` whose top is `y` above its painting's.
+  private static func helvetica(_ text: String, y: Float = 0) -> WebWidgetPaint.Text {
+    WebWidgetPaint.Text(
+      text: text, font: .init(family: "Helvetica", size: 40, weight: 400, italic: false),
+      lengths: text.utf16.map { _ in 1 }, offsets: nil, y: y, width: 64, height: 46)
+  }
+
+  /// The pixels of `image` in `rect` that are not transparent.
+  private static func inked(_ image: Image, _ rect: (Int, Int, Int, Int)) -> [Pixel] {
+    var pixels: [Pixel] = []
+    for y in rect.1..<rect.1 + rect.3 {
+      for x in rect.0..<rect.0 + rect.2 where image.pixel(x, y).alpha > 0 {
+        pixels.append(image.pixel(x, y))
+      }
+    }
+    return pixels
+  }
+
+  @Test("Web Widget paints underlines that skip ink, stroked text and text shadows")
+  func paintsTextVariants() throws {
+    // An underline below the baseline of a g, which its descender crosses.
+    let image = try render(
+      paints: [
+        Self.painted(
+          0, 40, 64, 3, .inkSkippingLine(color: Self.red, text: Self.helvetica("g", y: -40)))
+      ], width: 64, height: 64)
+    expect(image.pixel(60, 41), red: 1, green: 0, blue: 0, alpha: 1)
+    expect(image.pixel(11, 41), red: 0, green: 0, blue: 0, alpha: 0)
+
+    let stroked = try render(
+      paints: [
+        Self.painted(0, 0, 64, 46, .text(Self.helvetica("O"), color: Self.red, stroke: 2, blur: 0))
+      ], width: 64, height: 64)
+    let outline = Self.inked(stroked, (0, 0, 64, 64))
+    #expect(outline.count > 100)
+    #expect(outline.allSatisfy { $0.red == 1 && $0.green == 0 && $0.blue == 0 })
+    // The stroke only: the middle of the O is empty.
+    expect(stroked.pixel(15, 23), red: 0, green: 0, blue: 0, alpha: 0)
+
+    let shadow = try render(
+      paints: [
+        Self.painted(0, 0, 64, 46, .text(Self.helvetica("I"), color: Self.blue, stroke: 0, blur: 8))
+      ], width: 64, height: 64)
+    let blurred = Self.inked(shadow, (0, 0, 64, 64))
+    #expect(blurred.allSatisfy { $0.red == 0 && $0.green == 0 && $0.blue == 1 })
+    #expect(blurred.contains { $0.alpha > 0 && $0.alpha < 0.5 })
+    #expect(blurred.count > 300)
+  }
+
   @Test("Web Widget paints follow their item's transform, opacity and clip")
   func paintsFollowTheirItem() throws {
     let fill = WebWidgetPaint.Shape.polygon(

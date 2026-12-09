@@ -170,9 +170,9 @@ f32 x, y, w, h (P2) in the CSS pixels of the placement's transform
 - **Fill.** A rectangle of one color with its corners: backgrounds, and what the capture lowers
   to fills (outlines, decorations, markers).
 - **Ink-skipping line.** An underline cut where the glyphs of `textLine` cross it, each
-  crossing widened as WebKit skips ink. The second line of a double underline names the same
-  text line, and is cut where the first is (H159). Version 15 finds the line as the next text
-  item, which tables in an Order no longer have.
+  crossing widened by the line's thickness on either side, as WebKit skips ink. Both lines of a
+  double underline name the same text line, each cut where the glyphs cross it. Version 15
+  finds the line as the next text item, which tables in an Order no longer have.
 - **Border.** A solid border of one width and color on every side, in the box's corners, over
   `background` when it is not 0. `layered` 1: a translucent border painted in a layer clipped to
   its path (H53, H121). A box with a background and a uniform border is one Border record.
@@ -189,11 +189,13 @@ f32 x, y, w, h (P2) in the CSS pixels of the placement's transform
 - **Text line.** `mode` bit 0 typeset (LDTX lays the line out; the glyph positions are not
   WebKit's), bit 1 unsmoothed, bit 2 upright (one upright cluster of vertical text, H187); the
   other bits are 0. `stroke` is a stroke width, 0 for filled text (H153).
-- **Text shadow.** A text line's blurred shadow, drawn from its rasterized line and blurred by
-  `blur` CSS pixels, without its glyphs, under a translation only (H139). Its fields are a text
-  line's, with `blur` for `stroke`.
+- **Text shadow.** A text line's blurred shadow: its glyphs in the shadow's color, blurred by
+  `blur` CSS pixels, under a translation only (H139). Its fields are a text line's, with `blur`
+  for `stroke`, and its box and glyphs are moved by the shadow's offset. A shadow that is not
+  blurred is a text line.
 - **Emphasis mark.** The mark's one glyph in `font`, centered over the first glyph of `cluster`
-  in the font at twice the size, from the record's `x` (H195).
+  in the font at twice the size, from the record's `x`, its baseline the font's descent above
+  the record's bottom (H195).
 - **Gradient.** `shape` 0 linear (`geometry` the line's start and end), 1 radial (center,
   horizontal and vertical radius), 2 conic (center, starting angle in radians, 0). `tiled` 1:
   painted through a pattern of the box, as under a border (H123). At least one stop, their
@@ -326,10 +328,10 @@ opacity and its clip chain as the intersection of the clips' bounding boxes, wit
 corners that survive it, and the host puts each child frame's items where its Frame embed record
 is. Fills, borders, images, text lines and frame embeds become items of their own kinds, with
 every corner's radii, and clips. Dashed, side and ring borders, gradients, shadows, inset
-shadows, blurred fills, waves and polygons become items of kind paint that name their record,
-which the host reads into a painting, with its stops or points, for Core Graphics to paint.
-`capture.js` sends all of these but rings, blurred fills, waves and polygons. Ink-skipping lines,
-text shadows and emphasis marks are validated and held, and not drawn.
+shadows, blurred fills, waves, polygons, ink-skipping lines, stroked text lines, text shadows
+and emphasis marks become items of kind paint that name their record, which the host reads
+into a painting, with its stops, points, text and glyphs, for Core Graphics to paint.
+`capture.js` sends all of these but rings, blurred fills and polygons.
 
 ## Transport
 

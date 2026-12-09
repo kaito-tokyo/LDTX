@@ -249,8 +249,14 @@ struct WebWidgetFrameCapture {
   private mutating func resolve(strings: [String], stringBytes: Int) throws {
     // Renderers slice each line's text by glyph lengths, so the lengths must fit the line.
     let glyphs = tables.records(LDTXWebWidgetTableGlyphs, as: LDTXWebWidgetGlyph.self)
-    let lines = tables.records(LDTXWebWidgetTableTextLine, as: LDTXWebWidgetTextLine.self)
-    for (index, line) in lines.enumerated().dropFirst() {
+    // Text shadows are text lines too.
+    let lines =
+      Array(tables.records(LDTXWebWidgetTableTextLine, as: LDTXWebWidgetTextLine.self).enumerated())
+      .dropFirst()
+      + Array(
+        tables.records(LDTXWebWidgetTableTextShadow, as: LDTXWebWidgetTextLine.self).enumerated()
+      ).dropFirst()
+    for (index, line) in lines {
       let units = strings[Int(line.text)].utf16.count
       var total = 0
       for glyph in glyphs[Int(line.glyphFirst)..<Int(line.glyphFirst + line.glyphCount)] {
@@ -266,14 +272,16 @@ struct WebWidgetFrameCapture {
     }
     // Items of kind paint name their record, which becomes the list's painting.
     var paints: [WebWidgetPaint] = []
-    for index in items.indices where items[index].kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue)
-    {
+    items = items.compactMap { item in
+      guard item.kind == UInt8(LDTXWebWidgetItemKindPaint.rawValue) else { return item }
       guard
         let paint = WebWidgetPaint(
-          tag: items[index].tag, index: Int(items[index].source), tables: tables)
-      else { continue }
-      items[index].source = UInt32(paints.count)
+          tag: item.tag, index: Int(item.source), tables: tables, strings: strings)
+      else { return nil }
+      var item = item
+      item.source = UInt32(paints.count)
       paints.append(paint)
+      return item
     }
     list = WebWidgetDisplayList()
     list.items = items

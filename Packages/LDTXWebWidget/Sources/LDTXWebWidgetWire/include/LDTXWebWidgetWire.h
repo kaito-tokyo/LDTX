@@ -30,8 +30,9 @@ typedef enum {
   /// An iframe element's content box, where its frame's items are embedded.
   LDTXWebWidgetItemKindFrame = 3,
   /// A record that LDTX paints with Core Graphics into a cached texture: a dashed, side or ring
-  /// border, a gradient, a shadow, an inset shadow, a blurred fill, a wave or a polygon. `tag`
-  /// is the record's tag and `source` its index in the table of that tag.
+  /// border, a gradient, a shadow, an inset shadow, a blurred fill, a wave, a polygon, an
+  /// ink-skipping line, a stroked text line, a text shadow or an emphasis mark. `tag` is the
+  /// record's tag and `source` its index in the table of that tag.
   LDTXWebWidgetItemKindPaint = 4,
 } LDTXWebWidgetItemKind;
 
