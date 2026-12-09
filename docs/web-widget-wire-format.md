@@ -331,7 +331,7 @@ every corner's radii, and clips. Dashed, side and ring borders, gradients, shado
 shadows, blurred fills, waves, polygons, ink-skipping lines, stroked text lines, text shadows
 and emphasis marks become items of kind paint that name their record, which the host reads
 into a painting, with its stops, points, text and glyphs, for Core Graphics to paint.
-`capture.js` sends all of these but rings, blurred fills and polygons.
+`capture.js` sends all of these but rings.
 
 ## Transport
 

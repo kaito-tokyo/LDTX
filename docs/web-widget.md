@@ -172,6 +172,12 @@ and script errors private.
   Decorations come from the element and the inline elements it lies in, up to the nearest block,
   each placed from the line's baseline on a device pixel: solid, double, dotted and dashed
   lines as fills or a repeating gradient, and wavy ones as a wave.
+- The capture lowers some CSS onto these records. An outline becomes a border around the border
+  box grown by its offset and width, its rounded corners grown as much, drawn over the
+  element's own content. A `clip-path` of `inset()`, `circle()` or `ellipse()` becomes a rounded
+  clip of the element that cuts it and all it holds. On a box that holds nothing, a `polygon()`
+  clip path becomes a polygon of its background color, a `blur()` filter a blurred fill, and a
+  `drop-shadow()` filter an outer shadow of the box.
 - `overflow` clips are captured as clip records with the padding box's radii, chained through
   the clips around them; an absolutely positioned element escapes the clips inside its
   containing block, and a fixed one those of its untransformed ancestors. A chain is drawn as the
@@ -288,6 +294,9 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 - Gradients ignore `background-size`, `background-position` and `background-repeat`, and are not
   repeated under the border; color hints are left out. Gradients, blurs and the corners where
   border sides meet differ from WebKit by a few levels at their edges.
+- Outlines of style `auto`, filters other than one blur or one drop shadow, filters and polygon
+  clip paths on elements that hold content, `evenodd` polygons, and clip paths of other shapes
+  or reference boxes are left out, as is `mix-blend-mode`.
 - Blurred text shadows are drawn only under a translation, and decorations, text shadows and
   emphasis marks are not drawn for vertical text. Color glyphs are not stroked and skip no
   underline. `text-underline-position` and `from-font` thicknesses are not followed.

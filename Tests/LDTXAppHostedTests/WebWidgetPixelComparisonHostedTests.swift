@@ -64,6 +64,11 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     // glyphs filled under it.
     "text-shadow-blur": (27, 8934), "text-stroke": (220, 1951), "text-stroke-only": (5, 153),
     "text-emphasis": (30, 566), "text-emphasis-open": (7, 226),
+    // Outlines at their corners, a filter's blur by three box blurs, and the antialiased edges
+    // of rounded clip paths.
+    "outline-solid": (37, 12), "outline-double": (1, 32), "outline-round": (36, 574),
+    "filter-blur": (5, 17232), "filter-drop": (24, 3789), "clip-circle": (90, 160),
+    "clip-ellipse": (31, 404), "clip-inset": (31, 124), "clip-children": (35, 244),
   ]
 
   struct Row {
@@ -277,6 +282,26 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       ("border-groove", box + "border:6px groove rgb(120,160,200)"),
       ("border-inset", box + "border:4px inset rgb(120,160,200)"),
       ("shadow-hard", box + "background:rgb(255,220,0);box-shadow:6px 4px 0 rgb(0,0,255)"),
+      (
+        "outline-solid",
+        box + "background:rgb(255,220,0);outline:3px solid rgb(0,0,255);outline-offset:2px"
+      ),
+      ("outline-dashed", box + "outline:2px dashed rgb(220,20,60)"),
+      ("outline-double", box + "outline:6px double rgb(0,0,0)"),
+      (
+        "outline-round",
+        box
+          + "background:rgb(255,220,0);border-radius:10px;outline:3px solid rgb(0,0,255);outline-offset:2px"
+      ),
+      ("filter-blur", box + "background:rgb(0,0,255);filter:blur(4px)"),
+      ("filter-drop", box + "background:rgb(255,220,0);filter:drop-shadow(rgb(0,0,0) 4px 4px 3px)"),
+      ("clip-circle", box + "background:rgb(220,20,60);clip-path:circle(40%)"),
+      ("clip-ellipse", box + "background:rgb(220,20,60);clip-path:ellipse(40px 12px at 60% 50%)"),
+      ("clip-inset", box + "background:rgb(220,20,60);clip-path:inset(4px 10px round 8px)"),
+      (
+        "clip-polygon",
+        box + "background:rgb(220,20,60);clip-path:polygon(50% 0, 100% 100%, 0 100%)"
+      ),
       ("shadow-blur", box + "background:rgb(255,255,255);box-shadow:0 0 8px rgb(0,0,0)"),
       (
         "shadow-round",
@@ -315,6 +340,12 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
     ] {
       rows.append(Row(name: name, style: style, background: (255, 255, 255), text: ""))
     }
+    // A clip path cuts what the element holds.
+    rows.append(
+      Row(
+        name: "clip-children", style: box + "clip-path:circle(16px at 30px 16px)",
+        background: (255, 255, 255),
+        text: "<div style='width:80px;height:32px;background:rgb(0,0,255)'></div>"))
     // Text shadows, strokes, decorations and emphasis marks.
     let latin = "font: 400 20px Helvetica;color:rgb(0,0,0)"
     let underline = latin + ";text-decoration-line:underline"

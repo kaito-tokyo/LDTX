@@ -730,6 +730,85 @@ const boxShadows = cs => {
   return shadows;
 };
 
+// Outlines, filters and clip paths. An element's outline as border records around its border
+// box grown by its offset and width, its rounded corners grown as much; empty for none and for
+// auto, the platform's focus ring.
+const outlineRecords = (record, cs, x, y, w, h, corners) => {
+  const style = cs.outlineStyle, width = px(cs.outlineWidth), color = rgba(cs.outlineColor);
+  if (style === 'none' || style === 'auto' || !(width > 0) || !(color >>> 24)) return [];
+  const grow = px(cs.outlineOffset) + width, ow = w + 2 * grow, oh = h + 2 * grow;
+  if (!(ow > 0 && oh > 0)) return [];
+  const side = { width, style, color };
+  return borderRecords({ r: record, x: x - grow, y: y - grow, w: ow, h: oh }, [side, side, side, side],
+    corners && corners.map(v => (v > 0 ? Math.max(0, v + grow) : 0)), 0);
+};
+// An element's filter when it is one blur, as { blur } with its standard deviation, or one drop
+// shadow, as { shadow } in the form of an outer box shadow; null for any other filter.
+const filterOf = cs => {
+  const parts = splitTop(cs.filter, ' ');
+  if (parts.length !== 1) return null;
+  const blur = /^blur\((\S+)px\)$/.exec(parts[0]);
+  if (blur) return { blur: px(blur[1]) };
+  const drop = /^drop-shadow\((rgba?\([^)]*\))\s+(\S+)px\s+(\S+)px\s+(\S+)px\)$/.exec(parts[0]);
+  return drop ? { shadow: { inset: false, color: rgba(drop[1]), dx: px(drop[2]), dy: px(drop[3]),
+    blur: 2 * px(drop[4]), spread: 0 } } : null;
+};
+// A clip path's length or percentage of `extent`, or null.
+const shapeLength = (t, extent) => (t.endsWith('%') ? parseFloat(t) / 100 * extent
+  : /^-?[\d.]+(px)?$/.test(t) ? px(t) : null);
+// An element's clip path as a rounded rectangle in its border box's coordinates, { x, y, w, h,
+// corners }, when it is an inset(), a circle() or an ellipse() of the border box; null otherwise.
+const shapeClip = (cs, x, y, w, h) => {
+  const m = /^(inset|circle|ellipse)\((.*)\)(?:\s+border-box)?$/.exec(cs.clipPath);
+  if (!m) return null;
+  if (m[1] === 'inset') {
+    const [box, round] = m[2].split(/\s+round\s+/);
+    const [t, r = t, b = t, l = r] = box.trim().split(/\s+/);
+    const [it, ir, ib, il] = [shapeLength(t, h), shapeLength(r, w), shapeLength(b, h), shapeLength(l, w)];
+    if ([it, ir, ib, il].includes(null)) return null;
+    const cw = Math.max(0, w - il - ir), ch = Math.max(0, h - it - ib);
+    let corners = null;
+    if (round) {
+      const four = v => [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+      const [across, down = across] = round.split('/').map(v => four(v.trim().split(/\s+/)));
+      corners = [];
+      for (let k = 0; k < 4; k++) corners.push(shapeLength(across[k], cw) ?? 0, shapeLength(down[k], ch) ?? 0);
+      const f = Math.min(fit(cw, corners[0] + corners[2]), fit(cw, corners[6] + corners[4]),
+        fit(ch, corners[1] + corners[7]), fit(ch, corners[3] + corners[5]));
+      if (f < 1) corners = corners.map(v => v * f);
+    }
+    return { x: x + il, y: y + it, w: cw, h: ch, corners };
+  }
+  const [lengths, at = ''] = m[2].split(/\s*\bat\b\s*/);
+  const [cx, cy] = positionIn(at.split(/\s+/).filter(Boolean), w, h);
+  const tokens = lengths.split(/\s+/).filter(Boolean);
+  const radius = (t, extent, near, far) => (t === undefined || t === 'closest-side' ? near
+    : t === 'farthest-side' ? far : shapeLength(t, extent));
+  const [rx, ry] = m[1] === 'circle'
+    ? Array(2).fill(radius(tokens[0], Math.hypot(w, h) / Math.SQRT2, Math.min(cx, w - cx, cy, h - cy),
+      Math.max(cx, w - cx, cy, h - cy)))
+    : [radius(tokens[0], w, Math.min(cx, w - cx), Math.max(cx, w - cx)),
+      radius(tokens[1], h, Math.min(cy, h - cy), Math.max(cy, h - cy))];
+  if (rx === null || ry === null) return null;
+  return { x: x + cx - rx, y: y + cy - ry, w: 2 * rx, h: 2 * ry, corners: [rx, ry, rx, ry, rx, ry, rx, ry] };
+};
+// An element's clip path as the points of a polygon() of its border box under the nonzero rule,
+// in the frame's coordinates; null otherwise.
+const polygonPoints = (cs, x, y, w, h) => {
+  const m = /^polygon\((.*)\)(?:\s+border-box)?$/.exec(cs.clipPath);
+  if (!m) return null;
+  const parts = splitTop(m[1]);
+  if (parts[0] === 'evenodd') return null;
+  if (parts[0] === 'nonzero') parts.shift();
+  const points = [];
+  for (const part of parts) {
+    const [a, b] = part.split(/\s+/), px_ = shapeLength(a, w), py_ = shapeLength(b ?? '', h);
+    if (px_ === null || py_ === null) return null;
+    points.push({ x: x + px_, y: y + py_ });
+  }
+  return points.length >= 3 ? points : null;
+};
+
 // Gradients. A length or percentage as a fraction of `extent`, or null.
 const fraction = (t, extent) => (/%$/.test(t) ? parseFloat(t) / 100 : /^-?[\d.]+(px)?$/.test(t) ? px(t) / (extent || 1) : null);
 const angleOf = t => {
@@ -977,6 +1056,12 @@ const extract = () => {
       if (cs.position === 'absolute') while (block && !block.containing) block = block.parent;
       else if (cs.position === 'fixed') while (block && !block.transformed) block = block.parent;
       record.clip = block ? block.childClip : null;
+      // A clip path of a rounded rectangle, a circle or an ellipse cuts the element and all it holds.
+      const shape = cs.clipPath === 'none' ? null : shapeClip(cs, x, y, w, h);
+      if (shape && (record.clip ? record.clip.depth : 0) < MAXIMUM_CLIP_DEPTH) {
+        record.ownsClip = true;
+        record.clip = { r: record, parent: record.clip, depth: (record.clip ? record.clip.depth : 0) + 1, ...shape };
+      }
       record.childClip = record.clip;
       const isRoot = el === document.documentElement || el === document.body;
       if (!isRoot && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')
@@ -1007,6 +1092,12 @@ const extract = () => {
         const background = rgba(cs.backgroundColor);
         const sides = borderSides(cs);
         const shadows = cs.boxShadow === 'none' ? [] : boxShadows(cs).filter(s => s.color >>> 24);
+        // A filter and a polygon clip path are drawn only on a box that holds nothing, whose
+        // drawing they change as LDTX can draw it; on others they are left out.
+        const bare = !el.firstElementChild && !replaced.has(el.localName)
+          && !Array.prototype.some.call(el.childNodes, n => n.nodeType === 3 && n.data.trim());
+        const filter = bare && cs.filter !== 'none' ? filterOf(cs) : null;
+        if (filter?.shadow && filter.shadow.color >>> 24 && !shadows.length) shadows.push(filter.shadow);
         const padding = SIDES.map(side => px(cs[`border${side}Width`]));
         const gradients = backgroundGradients(cs, x, y, w, h, {
           padding,
@@ -1031,7 +1122,13 @@ const extract = () => {
         const opaque = corners && sides.every(s => s.width > 0 && s.style === 'solid' && s.color >>> 24 === 255);
         const inner = { x: x + l, y: y + t, w: Math.max(0, w - l - r), h: Math.max(0, h - t - b),
           corners: corners && innerRadii(corners, l, t, r, b) };
-        if (background >>> 24 && (layered || !borders.length)) {
+        const simple = !layered && !borders.length && !shadows.length;
+        const points = bare && simple && cs.clipPath.startsWith('polygon') ? polygonPoints(cs, x, y, w, h) : null;
+        if (points && background >>> 24) {
+          content.push({ ...base, tag: TAG.polygon, color: background, points });
+        } else if (filter?.blur > 0 && simple && !corners && background >>> 24) {
+          content.push({ ...base, tag: TAG.blurredFill, color: background, deviation: filter.blur });
+        } else if (background >>> 24 && (layered || !borders.length)) {
           content.push({ ...base, tag: TAG.fill, corners, color: background, ...(opaque && layered ? inner : {}) });
         }
         for (const g of gradients) {
@@ -1093,6 +1190,10 @@ const extract = () => {
             if (d.line === 'line-through') content.push(...decorationRecords(record, line, d, metrics, text));
           }
         }
+      }
+      // The outline over the element's own content.
+      if (!isRoot && cs.outlineStyle !== 'none') {
+        content.push(...outlineRecords(record, cs, x, y, w, h, square(cs) ? null : cornerRadii(cs, w, h)));
       }
     }
   } finally {
@@ -1280,10 +1381,10 @@ const rgba = css => {
 // patches those records by index.
 const MAGIC = 0x3257574c, VERSION = 16, PATCH = 0x8000, AFFINE_REF = 1 << 28;
 const TAG = {
-  translate: 0x01, affine: 0x02, clip: 0x04, radii: 0x05, placement: 0x06, font: 0x07, stops: 0x08,
+  translate: 0x01, affine: 0x02, clip: 0x04, radii: 0x05, placement: 0x06, font: 0x07, stops: 0x08, points: 0x09,
   glyphs: 0x0a, fill: 0x10, inkSkippingLine: 0x11, border: 0x12, dashedBorder: 0x13, sideBorder: 0x14, image: 0x16,
-  textLine: 0x17, textShadow: 0x18, emphasisMark: 0x19, gradient: 0x1a, shadow: 0x1b, insetShadow: 0x1c, wave: 0x1e,
-  frameEmbed: 0x20, order: 0x30,
+  textLine: 0x17, textShadow: 0x18, emphasisMark: 0x19, gradient: 0x1a, shadow: 0x1b, insetShadow: 0x1c,
+  blurredFill: 0x1d, wave: 0x1e, polygon: 0x1f, frameEmbed: 0x20, order: 0x30,
 };
 const place = (w, it) => { w.u32(it.placement); w.f32(it.x); w.f32(it.y); w.f32(it.w); w.f32(it.h); };
 // Each tag's record size and writer.
@@ -1336,6 +1437,9 @@ const RECORDS = {
     place(w, it); w.u32(it.fontIndex); w.u32(it.color); w.u32(it.markIndex); w.u32(it.clusterIndex);
   }],
   [TAG.wave]: [32, (w, it) => { place(w, it); w.u32(it.color); w.f32(it.step); w.f32(it.amplitude); }],
+  [TAG.points]: [8, (w, p) => { w.f32(p.x); w.f32(p.y); }],
+  [TAG.blurredFill]: [28, (w, it) => { place(w, it); w.u32(it.color); w.f32(it.deviation); }],
+  [TAG.polygon]: [32, (w, it) => { place(w, it); w.u32(it.color); w.u32(it.pointFirst); w.u32(it.points.length); }],
   [TAG.frameEmbed]: [28, (w, it) => { place(w, it); w.u32(it.frame); w.u32(it.visible ? 1 : 0); }],
   [TAG.order]: [12, (w, run) => { w.u8(0); w.u8(run.tag); w.u16(0); w.u32(run.first); w.u32(run.count); }],
 };
@@ -1440,6 +1544,10 @@ const encode = (list, generation) => {
     if (it.tag === TAG.gradient) {
       it.stopFirst = sections.get(TAG.stops)?.length ?? 1;
       for (const stop of it.stops) add(TAG.stops, stop);
+    }
+    if (it.tag === TAG.polygon) {
+      it.pointFirst = sections.get(TAG.points)?.length ?? 1;
+      for (const point of it.points) add(TAG.points, point);
     }
     const index = add(it.tag, it);
     it.index = index;
