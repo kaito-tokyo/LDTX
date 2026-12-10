@@ -976,6 +976,36 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
   }
 
+  @Test("Web Widget frames whose changes span nothing or everything match drawing everything")
+  func damageWithoutFiniteExtentMatchesFullFrames() throws {
+    let device = try #require(MTLCreateSystemDefaultDevice())
+    let still = Self.box(4, 4, 8, 8, fill: Self.red)
+    var offscale = Self.box(16, 4, 8, 8, fill: Self.blue)
+    offscale.m = (.infinity, 0, 0, 1, 0, 0)
+    // Each list differs from the one before. The second changes only a string no item uses, so
+    // no item changed; the third and fourth move an item to and from a transform that is not
+    // finite; the last two have no items at all.
+    let lists = [
+      WebWidgetDisplayList(items: [still], strings: Self.strings),
+      WebWidgetDisplayList(items: [still], strings: Self.strings + ["unused"]),
+      WebWidgetDisplayList(items: [still, offscale], strings: Self.strings),
+      WebWidgetDisplayList(
+        items: [still, Self.box(16, 4, 8, 8, fill: Self.blue)], strings: Self.strings),
+      WebWidgetDisplayList(items: [], strings: Self.strings),
+      WebWidgetDisplayList(items: [], strings: Self.strings + ["unused"]),
+    ]
+    let damaged = try MetalWebWidgetRenderer(device: device)
+    let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
+    for (index, list) in lists.enumerated() {
+      let drawn = try read(
+        try #require(try damaged.render(list, width: 32, height: 16, scale: 1)), device: device)
+      let expected = try read(
+        try #require(try full.render(list, width: 32, height: 16, scale: 1)), device: device)
+      #expect(drawn.color == expected.color, "list \(index) color")
+      #expect(drawn.alpha == expected.alpha, "list \(index) alpha")
+    }
+  }
+
   /// A `data:` URL of a PNG filled with one opaque sRGB color.
   private static func pngDataURL(
     width: Int, height: Int, red: CGFloat, green: CGFloat, blue: CGFloat
