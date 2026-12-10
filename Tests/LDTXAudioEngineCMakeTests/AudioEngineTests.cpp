@@ -467,6 +467,66 @@ TEST_CASE("Deliver every block when a switch arrives during delivery") {
   LDTXAudioUnsubscribe(e, output.subscription);
   LDTXAudioDestroy(e);
 }
+TEST_CASE("Mix every input block through host time jitter and clock drift") {
+  // A USB microphone delivers contiguous sample times, but its host times
+  // jitter by a few frames and drift slowly against the host clock. Neither
+  // may leave a hole that mutes a whole mixed block.
+  auto e = LDTXAudioCreate(false);
+  auto input = LDTXAudioAddInput(e, "jitter", 3, 48000, 1);
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  constexpr uint32_t frames = 512;
+  LDTXAudioAdvance(e, start);
+  LDTXAudioBufferList buffer(1, frames);
+  std::fill_n(static_cast<float *>(buffer.get()->mBuffers[0].mData), frames, 0.25f);
+  for (uint64_t n = 0; n < 400; ++n) {
+    // About 100 ppm of drift, plus a 40 us spike on every 37th buffer.
+    auto ideal = start + n * frames * 1000000000 / 48000;
+    auto ns = ideal + ideal / 10000 - start / 10000 + (n % 37 == 36 ? 40000 : 0);
+    auto stamp = timestamp(ns, double(n * frames));
+    CHECK(LDTXAudioSubmitPCM(e, input, buffer.get(), &stamp));
+    LDTXAudioAdvance(e, ns + 1000000);
+  }
+  REQUIRE(mixed.pcm.size() > 150);
+  size_t silent = 0;
+  // The first blocks precede the input and the last may outrun it.
+  for (size_t i = 2; i + 2 < mixed.pcm.size(); ++i)
+    silent += std::count(mixed.pcm[i].begin(), mixed.pcm[i].end(), 0.0f) != 0;
+  CHECK(silent == 0);
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Place input at its host time after a sample time discontinuity") {
+  auto e = LDTXAudioCreate(false);
+  auto input = LDTXAudioAddInput(e, "gap", 3, 48000, 1);
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  constexpr uint64_t block = 1000000000ull * 1024 / 48000;
+  LDTXAudioAdvance(e, start);
+  LDTXAudioBufferList buffer(1, 1024);
+  std::fill_n(static_cast<float *>(buffer.get()->mBuffers[0].mData), 1024, 0.25f);
+  auto stamp = timestamp(start, 0);
+  CHECK(LDTXAudioSubmitPCM(e, input, buffer.get(), &stamp));
+  // The device skipped two blocks: both clocks jump past them.
+  stamp = timestamp(start + 3 * block, 3 * 1024);
+  CHECK(LDTXAudioSubmitPCM(e, input, buffer.get(), &stamp));
+  LDTXAudioAdvance(e, start + 200000000 + 4 * block + 1);
+  REQUIRE(mixed.pcm.size() >= 4);
+  CHECK(mixed.pcm[0].front() != 0);
+  CHECK(mixed.pcm[1].front() == 0);
+  CHECK(mixed.pcm[2].front() == 0);
+  CHECK(mixed.pcm[3].front() != 0);
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
 TEST_CASE("LUB-1007: Keep retained raw audio samples valid after input callbacks return") {
   auto e = LDTXAudioCreate(false);
   auto input = LDTXAudioAddInput(e, "retained", 3, 48000, 1);
