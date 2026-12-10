@@ -317,7 +317,7 @@ struct VideoLayersEditor: View {
           VideoLayersTableRowContent(state: row).tag(id)
         }
       }
-      if let message = editor.failure ?? editor.stateService.outputFailureMessage {
+      if let message = editor.failure {
         Text(message).foregroundStyle(.secondary)
       } else if editor.programID == nil {
         Text("No program selected").foregroundStyle(.secondary)

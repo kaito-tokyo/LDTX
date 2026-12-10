@@ -234,6 +234,30 @@ import Testing
     #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
   }
 
+  @Test("A camera failing while running is reported as reconnecting until a frame arrives")
+  func cameraFailingWhileRunningIsReportedAsReconnecting() async throws {
+    let manager = ControlledCameraManager()
+    let workspace = workspace(manager)
+    let changes = Counter()
+    workspace.setReconnectingCamerasDidChange { changes.increment() }
+    synchronize(workspace, ["A"])
+    try await eventually { manager.active }
+    let sample = try sampleBuffer()
+    manager.emitCopied(sample)
+    #expect(workspace.reconnectingCameraIDs().isEmpty)
+    #expect(changes.value == 0)
+    manager.emitCopiedFailure()
+    #expect(workspace.reconnectingCameraIDs() == ["A"])
+    #expect(changes.value == 1)
+    try await eventually { manager.startCount == 2 }
+    manager.emitCopied(sample)
+    #expect(workspace.reconnectingCameraIDs().isEmpty)
+    #expect(changes.value == 2)
+    manager.emitCopied(sample)
+    #expect(changes.value == 2)
+    await close(workspace)
+  }
+
   @Test("A disconnected or unstartable camera is unavailable")
   func disconnectedOrUnstartableCameraIsUnavailable() async throws {
     let manager = ControlledCameraManager(delayStart: true)

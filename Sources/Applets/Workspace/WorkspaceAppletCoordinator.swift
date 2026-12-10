@@ -154,6 +154,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     guard !stateService.isClosed else { return }
     let newlyFailed = failures.subtracting(captureFailureIDs)
     captureFailureIDs = failures
+    refreshUnavailableCameraIDs()
     guard reportErrors, !newlyFailed.isEmpty else { return }
     let descriptions = newlyFailed.sorted().map { uid in
       let names = stateService.workspaceDefinition.videoComponents.compactMap {
@@ -175,6 +176,17 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
           NSLocalizedRecoverySuggestionErrorKey:
             "Check camera connections and permissions, then retry the assignment.",
         ]))
+  }
+
+  /// Publishes cameras that could not start at the last assignment together
+  /// with cameras that failed while running and are reconnecting.
+  func refreshUnavailableCameraIDs() {
+    guard !stateService.isClosed else { return }
+    let ids = captureFailureIDs.union(
+      windowRuntime.captureSessionCoordinator.reconnectingCameraIDs())
+    if stateService.unavailableCameraIDs != ids {
+      stateService.unavailableCameraIDs = ids
+    }
   }
 
   /// Creates the Workspace's runtime resources once under the application owner.
@@ -321,6 +333,9 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     self.audioCoordinator = audioCoordinator
     self.visionFeature = visionFeature
     deviceRegistry.errorHandler = { [weak self] in self?.reportError($0) }
+    windowRuntime.captureSessionCoordinator.setReconnectingCamerasDidChange { [weak self] in
+      Task { @MainActor in self?.refreshUnavailableCameraIDs() }
+    }
     pairedPreview.attachWindow = { [weak self] window in
       self?.attachWindow(window)
       guard let self else { return nil }

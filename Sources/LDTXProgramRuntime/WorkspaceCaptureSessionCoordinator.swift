@@ -49,6 +49,7 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   private var inputDeviceCaptureRequests: Set<WorkspaceCaptureSessionRequest> = []
   // Requested cameras whose last start attempt failed; cleared by the next attempt.
   private var failedStartCameraIDs: Set<String> = []
+  private var reconnectingCamerasDidChange: (@Sendable () -> Void)?
   private var isStopping = false
   private var pendingStartCount = 0
   private var pendingStopCount = 0
@@ -529,6 +530,19 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
   }
 
+  /// Cameras whose capture failed while running and has not delivered a frame
+  /// since; they are reconnecting in the background.
+  public func reconnectingCameraIDs() -> Set<String> {
+    stateLock.withLock {
+      Set(capturesByCameraID.compactMap { $0.value.reconnectAttempt > 0 ? $0.key : nil })
+    }
+  }
+
+  /// Called, on an arbitrary thread, whenever a camera starts or stops reconnecting.
+  public func setReconnectingCamerasDidChange(_ handler: (@Sendable () -> Void)?) {
+    stateLock.withLock { reconnectingCamerasDidChange = handler }
+  }
+
   public enum CameraFrameAvailability: Sendable {
     case frame(CapturedVideoFrame)
     /// The camera is requested and its capture is starting; a frame is expected.
@@ -885,6 +899,7 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   ) {
     invalidateLatestFrame(for: capture, failure: failure)
     scheduleReconnect(for: capture)
+    stateLock.withLock { reconnectingCamerasDidChange }?()
   }
 
   private func scheduleReconnect(for capture: WorkspaceCaptureSessionCapture) {
@@ -974,6 +989,10 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
     capture.reconnectWorkItem?.cancel()
     capture.reconnectWorkItem = nil
+    if capture.reconnectAttempt > 0, let handler = reconnectingCamerasDidChange {
+      // Runs under stateLock; the handler only schedules work elsewhere.
+      handler()
+    }
     capture.reconnectAttempt = 0
     if capture.acceptedSampleCount == 0 {
       let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)

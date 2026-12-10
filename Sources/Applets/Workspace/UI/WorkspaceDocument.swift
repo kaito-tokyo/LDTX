@@ -67,6 +67,9 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public var recordingState: WorkspaceRecordingState = .idle
   public var isLocalRecording = false
   public var outputFailureMessage: String?
+  /// Assigned cameras that the last capture synchronization found
+  /// disconnected or could not start; runtime status, not undoable.
+  public var unavailableCameraIDs: Set<String> = []
   public var visionResults: [Int64: String] = [:]
   public var visionFailureMessages: [Int64: String] = [:]
   public var modelPreparationGeneration: UInt64 = 0

@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+import LDTXCorelibs
+import LDTXWorkspaceAppletModel
+
+/// A persistent failure of one Workspace subject, derived from runtime state.
+///
+/// Issues are not persisted and not part of Undo. They disappear when the
+/// state they are derived from no longer reports the failure.
+public struct WorkspaceIssue: Identifiable, Hashable, Sendable {
+  public enum Severity: Hashable, Sendable {
+    case error
+    case warning
+  }
+
+  /// Stable for one subject and kind of failure, so a list keeps its rows.
+  public let id: String
+  public let severity: Severity
+  public let subject: String
+  public let message: String
+  /// The Sidebar item that shows the subject in the Inspector.
+  public let selector: WorkspaceInspectorSelector?
+
+  public init(
+    id: String, severity: Severity, subject: String, message: String,
+    selector: WorkspaceInspectorSelector?
+  ) {
+    self.id = id
+    self.severity = severity
+    self.subject = subject
+    self.message = message
+    self.selector = selector
+  }
+}
+
+public enum WorkspaceIssues {
+  /// Collects the Workspace's issues in Sidebar order: video components,
+  /// visions, then output.
+  ///
+  /// - Parameters:
+  ///   - physicalDeviceID: The app-local device assigned to a resource.
+  ///   - unavailableCameraIDs: Assigned cameras that the last capture
+  ///     synchronization found disconnected or could not start.
+  public static func make(
+    definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
+    physicalDeviceID: (Int64) -> WorkspacePhysicalDeviceID?,
+    unavailableCameraIDs: Set<String>,
+    visionFailureMessages: [Int64: String],
+    outputFailureMessage: String?
+  ) -> [WorkspaceIssue] {
+    var issues: [WorkspaceIssue] = []
+    for component in definition.videoComponents {
+      guard case .vfxSource(let source) = component.videoComponent,
+        let id = source.internalID
+      else { continue }
+      let message: String
+      switch physicalDeviceID(id) {
+      case nil:
+        message = String(localized: "No camera is assigned.")
+      case .avCaptureDevice(let uniqueID) where unavailableCameraIDs.contains(uniqueID):
+        message = String(localized: "The assigned camera is unavailable.")
+      default:
+        continue
+      }
+      issues.append(
+        WorkspaceIssue(
+          id: "camera-\(id)", severity: .error,
+          subject: source.displayName ?? String(localized: "Video Component"),
+          message: message,
+          selector: WorkspaceInspectorSelector(kind: .vfxVideoComponent, internalID: id)))
+    }
+    for vision in definition.visions {
+      guard let id = vision.internalID, let message = visionFailureMessages[id] else {
+        continue
+      }
+      let kind: WorkspaceInspectorKind? =
+        switch vision.vision {
+        case .ocrVision: .ocrVision
+        case .ldtxSceneDetectorVision: .ldtxSceneDetectorVision
+        case nil: nil
+        }
+      issues.append(
+        WorkspaceIssue(
+          id: "vision-\(id)", severity: .error,
+          subject: vision.displayName ?? String(localized: "Vision"), message: message,
+          selector: kind.map { WorkspaceInspectorSelector(kind: $0, internalID: id) }))
+    }
+    if let outputFailureMessage {
+      issues.append(
+        WorkspaceIssue(
+          id: "output", severity: .error, subject: String(localized: "Output"),
+          message: outputFailureMessage,
+          selector: WorkspaceInspectorSelector(kind: .workspaceOutput)))
+    }
+    return issues
+  }
+}
