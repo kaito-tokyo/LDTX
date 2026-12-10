@@ -244,6 +244,27 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     pool.reload(named: "v4-unknown")
   }
 
+  @Test("Reloading all Web Widgets loads every page again")
+  func reloadAll() async throws {
+    let (pool, box) = try makePool()
+    defer { pool.retireAll() }
+    #expect(!pool.hasRuntimes)
+    pool.reloadAll()
+    pool.synchronize([
+      "v4-1": Self.component(), "v4-2": Self.component(url: "https://example.com/b"),
+    ])
+    #expect(pool.hasRuntimes)
+    let first = try #require(box.sessions["v4-1"])
+    let second = try #require(box.sessions["v4-2"])
+    try await waitUntil { first.loads.count == 1 && second.loads.count == 1 }
+
+    pool.reloadAll()
+    try await waitUntil { first.loads.count == 2 && second.loads.count == 2 }
+    #expect(first.loads.last == URL(string: "https://example.com/a"))
+    #expect(second.loads.last == URL(string: "https://example.com/b"))
+    #expect(pool.runtimeNames == ["v4-1", "v4-2"])
+  }
+
   @Test("LUB-1072: Web Widget raster scale follows the most magnified canvas")
   func rasterScaleFollowsCanvases() {
     #expect(WebWidgetOverlayRuntime.rasterScale(demanded: 1, width: 1920, height: 1080) == 1)

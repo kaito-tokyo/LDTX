@@ -74,7 +74,7 @@ import Testing
     #expect(state.receive(report()) == [1])
   }
 
-  @Test("LUB-1063: First press works without initial snapshot", arguments: 0..<4)
+  @Test("LUB-1063: First press works without initial snapshot", arguments: 0..<5)
   func firstPressWorksWithoutInitialSnapshot(key: Int) {
     var state = StreamDeckPressState()
     #expect(state.receive(report([key])) == (key == 1 ? [] : [key]))
@@ -111,7 +111,7 @@ import Testing
     #expect(state.receive(report(), generation: 4).isEmpty)
   }
 
-  @Test("LUB-1063: Immediate actions fire on key down without delay", arguments: [0, 2, 3])
+  @Test("LUB-1063: Immediate actions fire on key down without delay", arguments: [0, 2, 3, 4])
   func immediateActionsFireOnKeyDownWithoutDelay(key: Int) {
     var state = StreamDeckPressState()
     #expect(state.receive(report()).isEmpty)

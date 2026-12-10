@@ -293,6 +293,14 @@ public final class WebWidgetSessionPool {
   /// Loads the page of the runtime for step `name` again. The Workspace is not changed.
   public func reload(named name: String) { runtimes[name]?.reload() }
 
+  /// Whether any saved Web Widget has a runtime. Reading it in a view tracks the runtime set.
+  public var hasRuntimes: Bool { !runtimes.isEmpty }
+
+  /// Loads the page of every runtime again. The Workspace is not changed.
+  public func reloadAll() {
+    for runtime in runtimes.values { runtime.reload() }
+  }
+
   /// Matches the runtimes to the saved Web Widget components, keyed by step name.
   public func synchronize(_ components: [String: WebWidgetComponent]) {
     for (name, runtime) in runtimes where components[name] == nil {
