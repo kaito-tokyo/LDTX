@@ -428,6 +428,45 @@ TEST_CASE("Keep a removed bus rendering until its subscriber switches away") {
   LDTXAudioUnsubscribe(e, subscription);
   LDTXAudioDestroy(e);
 }
+namespace {
+struct SwitchingSamples {
+  Samples samples;
+  LDTXWorkspaceAudioEngine *engine = nullptr;
+  LDTXAudioID subscription = 0, next = 0;
+  bool switched = false;
+  static void receive(void *p, CMSampleBufferRef sample) {
+    auto &s = *static_cast<SwitchingSamples *>(p);
+    Samples::receive(&s.samples, sample);
+    if (!s.switched) {
+      s.switched = true;
+      LDTXAudioSwitchSubscriptionSource(s.engine, s.subscription, s.next);
+    }
+  }
+};
+} // namespace
+TEST_CASE("Deliver every block when a switch arrives during delivery") {
+  // A gain edit can post the switch while a tick's notices are still being
+  // delivered. The rest of the batch is deferred and must not be lost.
+  auto e = LDTXAudioCreate(false);
+  auto bus = LDTXAudioCreateBus(e);
+  auto next = LDTXAudioCreateBus(e);
+  SwitchingSamples output;
+  output.engine = e;
+  output.next = next;
+  constexpr uint64_t start = 3000000000;
+  constexpr uint64_t block = 1000000000ull * 1024 / 48000 + 1;
+  LDTXAudioAdvance(e, start);
+  output.subscription = LDTXAudioSubscribe(e, bus, false, SwitchingSamples::receive, &output);
+  LDTXAudioAdvance(e, start + 200000000 + 3 * block);
+  LDTXAudioAdvance(e, start + 200000000 + 4 * block);
+  LDTXAudioAdvance(e, start + 200000000 + 5 * block);
+  auto &pts = output.samples.pts;
+  REQUIRE(pts.size() >= 2);
+  for (size_t i = 1; i < pts.size(); ++i)
+    CHECK(CMTimeCompare(CMTimeSubtract(pts[i], pts[i - 1]), CMTimeMake(1024, 48000)) == 0);
+  LDTXAudioUnsubscribe(e, output.subscription);
+  LDTXAudioDestroy(e);
+}
 TEST_CASE("LUB-1007: Keep retained raw audio samples valid after input callbacks return") {
   auto e = LDTXAudioCreate(false);
   auto input = LDTXAudioAddInput(e, "retained", 3, 48000, 1);
