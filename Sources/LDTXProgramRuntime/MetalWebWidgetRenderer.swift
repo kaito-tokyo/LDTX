@@ -237,10 +237,13 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
           break
         }
       }
-      let minX = max(Int(changed.minX.rounded(.down)), 0)
-      let minY = max(Int(changed.minY.rounded(.down)), 0)
-      let maxX = min(Int(changed.maxX.rounded(.up)), targetWidth)
-      let maxY = min(Int(changed.maxY.rounded(.up)), targetHeight)
+      // Clamped before the conversion: an empty extent, and the extent of an item whose
+      // transform is not finite, are infinite.
+      func clamped(_ value: Float, _ limit: Int) -> Float { min(max(value, 0), Float(limit)) }
+      let minX = Int(clamped(changed.minX, targetWidth).rounded(.down))
+      let minY = Int(clamped(changed.minY, targetHeight).rounded(.down))
+      let maxX = Int(clamped(changed.maxX, targetWidth).rounded(.up))
+      let maxY = Int(clamped(changed.maxY, targetHeight).rounded(.up))
       if small, changed.isEmpty || minX >= maxX || minY >= maxY {
         // Only bytes that draw nothing differ, such as a box's padding.
         let frame = Frame(
