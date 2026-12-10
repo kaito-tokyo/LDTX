@@ -44,6 +44,11 @@ public protocol WorkspaceRuntimeActions: AnyObject {
   @MainActor func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus?
   /// Loads the page of the saved Web Widget `internalID` again. The Workspace is not changed.
   @MainActor func reloadWebWidget(internalID: Int64)
+  /// Whether the saved Workspace has a running Web Widget. Reading it in a view tracks changes.
+  @MainActor var hasWebWidgets: Bool { get }
+  /// Loads the pages of all saved Web Widgets again, clearing whatever they show, such as chat
+  /// messages that were deleted at their source. The Workspace is not changed.
+  @MainActor func reloadAllWebWidgets()
 }
 
 /// What the runtime is doing with a saved Web Widget's page.
@@ -60,4 +65,6 @@ extension WorkspaceRuntimeActions {
   @MainActor public func cutRecording() async {}
   @MainActor public func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? { nil }
   @MainActor public func reloadWebWidget(internalID: Int64) {}
+  @MainActor public var hasWebWidgets: Bool { false }
+  @MainActor public func reloadAllWebWidgets() {}
 }

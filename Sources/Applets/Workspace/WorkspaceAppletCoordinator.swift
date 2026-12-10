@@ -1066,6 +1066,12 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   public func reloadWebWidget(internalID: Int64) {
     windowRuntime.webWidgets.reload(named: "v4-\(internalID)")
   }
+
+  public var hasWebWidgets: Bool { windowRuntime.webWidgets.hasRuntimes }
+
+  public func reloadAllWebWidgets() {
+    windowRuntime.webWidgets.reloadAll()
+  }
 }
 
 extension WorkspaceAppletCoordinator {

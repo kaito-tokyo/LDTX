@@ -37,6 +37,13 @@ public struct WorkspaceToolbar: ToolbarContent {
       .disabled(!(runtimeActions()?.canCutRecording ?? false))
       .accessibilityIdentifier("workspace.cutRecording")
     }
+    ToolbarItem(id: "workspace.reloadWebWidgets", placement: .navigation) {
+      Button("Reload Web Widgets", systemImage: "arrow.clockwise") {
+        runtimeActions()?.reloadAllWebWidgets()
+      }
+      .disabled(!(runtimeActions()?.hasWebWidgets ?? false))
+      .accessibilityIdentifier("workspace.reloadWebWidgets")
+    }
     ToolbarItem(id: "workspace.toggleInspector", placement: .primaryAction) {
       Button("Toggle Inspector", systemImage: "sidebar.right") {
         stateService.isInspectorVisible.toggle()

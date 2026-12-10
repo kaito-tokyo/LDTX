@@ -157,6 +157,8 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
     webWidgetStatuses[internalID]
   }
   func reloadWebWidget(internalID: Int64) { actions.append("reloadWebWidget:\(internalID)") }
+  var hasWebWidgets: Bool { !webWidgetStatuses.isEmpty }
+  func reloadAllWebWidgets() { actions.append("reloadAllWebWidgets") }
 }
 
 @MainActor

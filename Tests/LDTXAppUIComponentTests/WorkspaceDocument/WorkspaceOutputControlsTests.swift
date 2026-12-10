@@ -363,6 +363,43 @@ extension AppUIComponentTestSuite.Shard2 {
       await coordinator.shutdown()
     }
 
+    @Test("The Stream Deck reloads Web Widgets while an output action runs", .timeLimit(.minutes(1)))
+    func streamDeckReloadsWebWidgetsWhileOutputRuns() async {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      document.recordingState = .recording
+      let key = WorkspaceStreamDeck.reloadWebWidgetsKey
+      var hasWebWidgets = false
+      var reloads = 0
+      var outputResume: CheckedContinuation<Void, Never>?
+      let deck = WorkspaceStreamDeck(
+        target: { coordinator }, generationValidator: { $0 == 1 },
+        performAction: { _, _ in await withCheckedContinuation { outputResume = $0 } },
+        hasWebWidgets: { _ in hasWebWidgets }, reloadWebWidgets: { _ in reloads += 1 })
+      // Without a Web Widget the key is disabled and does nothing.
+      deck.refresh()
+      #expect(!deck.published.enabled[key])
+      var forced = deck.published
+      forced.enabled[key] = true
+      await deck.pressed(key, frame: forced, generation: 1)
+      #expect(reloads == 0)
+
+      hasWebWidgets = true
+      deck.refresh()
+      let frame = deck.published
+      let output = Task { await deck.pressed(0, frame: frame, generation: 1) }
+      while outputResume == nil { await Task.yield() }
+      deck.refresh()
+      // Output keys wait for the running action, but reloading does not.
+      #expect(Array(deck.published.enabled.prefix(4)).allSatisfy { !$0 })
+      #expect(deck.published.enabled[key])
+      await deck.pressed(key, frame: deck.published, generation: 1)
+      #expect(reloads == 1)
+      outputResume?.resume()
+      await output.value
+      await coordinator.shutdown()
+    }
+
     @Test("LUB-1046: Success is published only after capture completes")
     func successIsPublishedOnlyAfterCaptureCompletes() async throws {
       let document = WorkspaceDocument()

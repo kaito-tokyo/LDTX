@@ -119,10 +119,13 @@ final class StreamDeckHID: @unchecked Sendable {
               ? "stop.fill"
               : key == 1
                 ? (frame.pause ? "pause.fill" : "play.fill")
-                : key == 2 ? "camera" : key == 3 ? "folder" : ""
-            let enabled = key < 4 && frame.enabled[key]
-            if old != nil, key >= 4 { continue }
-            if let old, key < 4, old.enabled[key] == enabled,
+                : key == 2
+                  ? "camera"
+                  : key == 3 ? "folder" : key == 4 ? "arrow.clockwise" : ""
+            let used = frame.enabled.indices.contains(key)
+            let enabled = used && frame.enabled[key]
+            if old != nil, !used { continue }
+            if let old, used, old.enabled[key] == enabled,
               key != 1 || old.pause == frame.pause
             {
               continue
