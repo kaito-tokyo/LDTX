@@ -363,7 +363,9 @@ extension AppUIComponentTestSuite.Shard2 {
       await coordinator.shutdown()
     }
 
-    @Test("The Stream Deck reloads Web Widgets while an output action runs", .timeLimit(.minutes(1)))
+    @Test(
+      "The Stream Deck reloads Web Widgets while an output action runs",
+      .timeLimit(.minutes(1)))
     func streamDeckReloadsWebWidgetsWhileOutputRuns() async {
       let document = WorkspaceDocument()
       let coordinator = WorkspaceAppletCoordinator(document: document)
