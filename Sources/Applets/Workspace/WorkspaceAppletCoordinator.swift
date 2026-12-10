@@ -59,6 +59,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   private var closeRequestTask: Task<WorkspaceCommandOutcome, Never>?
   public private(set) var shutdownFailureMessage: String?
   private var deviceAssignmentsObservationTask: Task<Void, Never>?
+  private var cameraConnectionObserver: WorkspaceCameraConnectionObserver?
   private var preferencesObservationTask: Task<Void, Never>?
 
   private var audioStatusObserver: NSObjectProtocol?
@@ -360,6 +361,11 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     }
     updateMonitorFailure(engine.currentFailures["Monitor"])
     previewRenderer.start()
+    // A camera missing at the last synchronization is never requested, so
+    // synchronize again when it is connected instead of waiting for Choose….
+    cameraConnectionObserver = WorkspaceCameraConnectionObserver(
+      pendingCameraIDs: { [weak self] in self?.captureFailureIDs ?? [] },
+      retry: { [weak self] in self?.synchronizeDeviceAssignments() })
     synchronizeDeviceAssignments()
 
     let assignmentChanges = Observations { appletData.physicalDeviceIDsByResourceInternalID }
@@ -413,6 +419,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     documentObservationTask?.cancel()
     outputObservationTask?.cancel()
     deviceAssignmentsObservationTask?.cancel()
+    cameraConnectionObserver?.invalidate()
     preferencesObservationTask?.cancel()
     appletData.removeTransientState(at: transientURL)
   }
@@ -837,6 +844,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     documentObservationTask?.cancel()
     outputObservationTask?.cancel()
     deviceAssignmentsObservationTask?.cancel()
+    cameraConnectionObserver?.invalidate()
     preferencesObservationTask?.cancel()
     phase("inference", completed: false)
     await inferenceTask?.value
