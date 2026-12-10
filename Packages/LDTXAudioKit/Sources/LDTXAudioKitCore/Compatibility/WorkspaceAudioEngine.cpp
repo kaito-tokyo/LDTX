@@ -671,18 +671,43 @@ struct LDTXWorkspaceAudioEngine {
             }
           input.storage->releaseOutput(d);
           try {
-            if (input.previousSourceEnd &&
-                std::llabs(int64_t(ns) - int64_t(input.previousSourceEnd)) > int64_t(std::ceil(1e9 / input.rate)))
+            // Device host times jitter by a few frames and drift slowly from
+            // the host clock. Placing each block at its own host time left
+            // one-frame holes, and a hole mutes the whole mixed block. Keep
+            // contiguous source audio contiguous, follow the drift one frame
+            // at a time, and re-anchor only on a real discontinuity.
+            constexpr int64_t jitterFrames = 240;
+            constexpr double driftSmoothing = 1.0 / 64;
+            const bool sampleValid =
+                (d.time.mFlags & kAudioTimeStampSampleTimeValid) && std::isfinite(d.time.mSampleTime);
+            const auto anchor = Timeline::frameAt(ns);
+            const auto error = anchor - input.normalizedEnd;
+            const bool continuous =
+                input.normalizedEnd >= 0 && std::llabs(error) <= jitterFrames &&
+                (!sampleValid || !input.sourceSampleValid || d.time.mSampleTime == input.sourceSampleEnd);
+            if (!continuous) {
               input.normalizer->reset();
+              input.drift = 0;
+            }
             auto normalized = input.normalizer->convert(raw.data(), d.frames);
-            auto placement = Timeline::frameAt(ns);
-            if (input.normalizedEnd >= 0 && std::llabs(placement - input.normalizedEnd) <= 1 &&
-                std::llabs(int64_t(ns) - int64_t(input.previousSourceEnd)) <= int64_t(std::ceil(1e9 / input.rate)))
+            auto placement = anchor;
+            if (continuous) {
               placement = input.normalizedEnd;
+              input.drift += (double(error) - input.drift) * driftSmoothing;
+              if (input.drift >= 1 && !normalized.empty()) {
+                // Repeat one frame to cover the step forward.
+                input.timeline.insert(normalized.data(), 1, placement);
+                ++placement;
+                input.drift -= 1;
+              } else if (input.drift <= -1) {
+                --placement;
+                input.drift += 1;
+              }
+            }
             input.timeline.insert(normalized.data(), uint32_t(normalized.size() / 2), placement);
             input.normalizedEnd = placement + int64_t(normalized.size() / 2);
-            input.previousSourceEnd = ns + uint64_t(d.frames * 1e9 / input.rate);
-
+            input.sourceSampleValid = sampleValid;
+            input.sourceSampleEnd = sampleValid ? d.time.mSampleTime + d.frames : 0;
           } catch (const LDTXAudioStatusError &e) {
             reportDevice(input.uid, e.status);
           }

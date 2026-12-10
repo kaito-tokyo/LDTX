@@ -70,7 +70,10 @@ public:
   uint64_t generation = 1, invalid = 0;
   uint64_t generatedStart = 0, generatedFrames = 0;
   int64_t normalizedEnd = -1;
-  uint64_t previousSourceEnd = 0;
+  // Source sample time expected next, and the smoothed offset in frames
+  // between host-time placement and contiguous placement.
+  double sourceSampleEnd = 0, drift = 0;
+  bool sourceSampleValid = false;
   std::atomic<uint64_t> errors{0};
   float peak = 0;
   HALInput(std::string name, uint32_t k, double r, uint32_t c, bool hardware, uint64_t gen = 1)
