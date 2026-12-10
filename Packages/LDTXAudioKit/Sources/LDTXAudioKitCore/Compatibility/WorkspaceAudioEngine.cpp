@@ -588,7 +588,11 @@ struct LDTXWorkspaceAudioEngine {
     delivery.drain(
         [this](Notice &notice) {
           auto &s = *notice.subscription;
-          if (!s.active || s.source != notice.source || s.awaitsVideo)
+          // A mixed subscription keeps a block published by its previous
+          // source: a switch can arrive while that block waits for delivery,
+          // and the new source never queued one for the same time. lastEnd
+          // drops the duplicate either way.
+          if (!s.active || (s.raw && s.source != notice.source) || s.awaitsVideo)
             return;
           auto pts = CMSampleBufferGetPresentationTimeStamp(notice.sample.get());
           if (CMTIME_IS_NUMERIC(s.boundary) && CMTimeCompare(pts, s.boundary) < 0)
