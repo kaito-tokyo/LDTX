@@ -697,6 +697,58 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
         })
     }
   }
+  @Test("LUB-1002.9: Audio preferences may be keyed by a Web Widget")
+  func acceptsWebWidgetAudioPreferences() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [
+      .with {
+        $0.internalID = 1
+        $0.displayName = "Main"
+      }
+    ]
+    definition.videoComponents = [
+      .with {
+        $0.videoComponent = .webWidget(
+          .with {
+            $0.internalID = 31
+            $0.displayName = "Widget"
+            $0.url = "https://example.com/widget"
+            $0.viewportWidth = 320
+            $0.viewportHeight = 180
+            $0.capturesAudio = true
+          })
+      },
+      .with {
+        $0.videoComponent = .solidColorFill(
+          .with {
+            $0.internalID = 40
+            $0.displayName = "Fill"
+          })
+      },
+    ]
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    for id: Int64 in [31, 40] {
+      preferences.audioChannelGainsDecibels[id] = .with {
+        $0.num = -6
+        $0.den = 1
+      }
+    }
+    preferences.landscapeProgramPreferences[1] = .with {
+      $0.audioChannelMuted[31] = true
+      $0.audioChannelMuted[40] = true
+    }
+    let workspace = WorkspaceV4Bundle(definition: definition, preferences: preferences)
+    var missing: [Int64] = []
+    do {
+      try WorkspaceBundleValidatorV4.validate(workspace)
+    } catch let error as WorkspaceV4ValidationError {
+      for diagnostic in error.diagnostics {
+        if case .missingAudioInputDevice(let id) = diagnostic.error { missing.append(id) }
+      }
+    }
+    #expect(missing == [40, 40])
+  }
+
   @Test("LUB-1002: rejects a Workspace gain referencing a missing audio input")
   func rejectsDanglingAudioGain() throws {
     var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()

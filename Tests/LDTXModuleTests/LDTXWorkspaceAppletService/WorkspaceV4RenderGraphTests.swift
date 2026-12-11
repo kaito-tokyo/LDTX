@@ -36,6 +36,41 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
     expectEqual(WorkspaceV4RenderGraph.audioChannels(definition).map(\.name), channels.map(\.name))
   }
 
+  @Test("Web Widgets that capture audio are audio sources")
+  func audioCapturingWebWidgetsAreAudioSources() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.audioDevices = [.with { $0.internalID = 7 }]
+    definition.videoComponents = [Int64(31), 32].map { id in
+      .with {
+        $0.videoComponent = .webWidget(
+          .with {
+            $0.internalID = id
+            $0.url = "https://example.com/widget"
+            $0.viewportWidth = 320
+            $0.viewportHeight = 180
+            if id == 31 { $0.capturesAudio = true }
+          })
+      }
+    }
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    preferences.audioChannelGainsDecibels[31] = .with { $0.set(num: -60, den: 10) }
+
+    let channels = WorkspaceV4RenderGraph.audioChannels(definition)
+    expectEqual(channels.map(\.name), ["v4-7", "v4-31"])
+    expectEqual(
+      channels.last?.component,
+      .webWidget(WebWidgetAudioChannelComponent(widgetName: "v4-31")))
+    expectEqual(WorkspaceV4RenderGraph.audioCapturingWebWidgetIDs(definition), [31])
+    let monitor = WorkspaceV4RenderGraph.monitorPreferences(
+      definition: definition, preferences: preferences, volumeDecibels: 0)
+    expectEqual(
+      monitor.audioChannelGainsByName["v4-31"],
+      ProgramPreferences.linearAudioChannelGain(fromDecibels: -6))
+    let components = WorkspaceV4RenderGraph.webWidgetComponents(definition)
+    expectTrue(components["v4-31"]?.capturesAudio == true)
+    expectTrue(components["v4-32"]?.capturesAudio == false)
+  }
+
   @Test("LUB-1072: Distinguishes missing and zero scale") func distinguishesMissingAndZeroScale()
     throws
   {

@@ -144,6 +144,28 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(WebWidgetInspector.PortListFormatter.ports(from: text), ports)
     }
 
+    @Test("Capturing page audio is an Undo step and off removes the field")
+    func capturesAudioEdits() async {
+      let document = makeDocument()
+      let inspector = WebWidgetInspector(
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 21)
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      let captures = inspector.capturesAudioBinding(undoManager: undo)
+      expectTrue(!captures.wrappedValue)
+      undo.beginUndoGrouping()
+      captures.wrappedValue = true
+      undo.endUndoGrouping()
+      expectEqual(widget(in: document)?.capturesAudio, true)
+      undo.beginUndoGrouping()
+      captures.wrappedValue = false
+      undo.endUndoGrouping()
+      expectEqual(widget(in: document)?.capturesAudio, nil)
+      undo.undo()
+      expectTrue(captures.wrappedValue)
+      await document.shutdown()
+    }
+
     @Test("LUB-1072: Appearance does not change during output")
     func noEditsDuringOutput() async {
       let document = makeDocument()

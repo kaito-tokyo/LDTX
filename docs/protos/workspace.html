@@ -109,7 +109,10 @@ p, td { white-space: pre-wrap; }
  WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS.</td></tr>
 <tr><td><code>loopback_fetch_ports</code></td><td>8</td><td><code>uint32</code></td><td>repeated</td><td>—</td><td>The loopback ports the page may reach when loopback_fetch_access is
  WEB_WIDGET_LOOPBACK_FETCH_ACCESS_LISTED_PORTS, each in [1, 65535], without
- duplicates. Retained, and ignored, under the other access modes.</td></tr></tbody></table></article>
+ duplicates. Retained, and ignored, under the other access modes.</td></tr>
+<tr><td><code>captures_audio</code></td><td>9</td><td><code>bool</code></td><td></td><td>—</td><td>Whether the audio the page plays is captured into the Program audio mix as
+ an audio source keyed by internal_id. Absent means false, and the page's
+ audio is silent.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.FillSolidColorComponent"><code>FillSolidColorComponent</code></h3><p>A Video Component that fills the entire Canvas with one uniform source color.
@@ -356,7 +359,8 @@ p, td { white-space: pre-wrap; }
 </section>
 <section><h2><code>workspace_v4_preferences.proto</code></h2><p>Package <code>ldtx.workspace.v4</code></p>
 <article><h3 id="ldtx.workspace.v4.WorkspacePreferencesV4"><code>WorkspacePreferencesV4</code></h3><p>Contains mutable preferences for one WorkspaceDefinitionV4.</p>
-<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>audio_channel_gains_decibels</code></td><td>1</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Audio gain in decibels, keyed by each Audio Input Device's LdtxInternalId.</td></tr>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>audio_channel_gains_decibels</code></td><td>1</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Audio gain in decibels, keyed by the LdtxInternalId of each audio source:
+ an Audio Input Device or a Web Widget Video Component.</td></tr>
 <tr><td><code>landscape_program_preferences</code></td><td>2</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Preferences for each Landscape Program, keyed by the Program's LdtxInternalId.</td></tr>
 <tr><td><code>portrait_program_preferences</code></td><td>3</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Preferences for each Portrait Program, keyed by the Program's LdtxInternalId.</td></tr></tbody></table></article>
 
@@ -365,7 +369,8 @@ p, td { white-space: pre-wrap; }
 
 <article><h3 id="ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></h3><p>Contains mutable preferences for one Program canvas.</p>
 <table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>audio_master_volume_decibels</code></td><td>1</td><td><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a></td><td></td><td>—</td><td>Master volume in decibels.</td></tr>
-<tr><td><code>audio_channel_muted</code></td><td>2</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><code>bool</code><code>&gt;</code></td><td>map</td><td>—</td><td>Whether each Audio Input Device is muted, keyed by its LdtxInternalId.</td></tr>
+<tr><td><code>audio_channel_muted</code></td><td>2</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><code>bool</code><code>&gt;</code></td><td>map</td><td>—</td><td>Whether each audio source is muted, keyed by the LdtxInternalId of an
+ Audio Input Device or a Web Widget Video Component.</td></tr>
 <tr><td><code>video_layer_internal_ids</code></td><td>3</td><td><code>sfixed64</code></td><td>repeated</td><td>—</td><td>The Video Component LdtxInternalIds in back-to-front compositing order
  for this Program canvas. The first entry is the backmost Video Layer;
  the last entry is the frontmost Video Layer.</td></tr>

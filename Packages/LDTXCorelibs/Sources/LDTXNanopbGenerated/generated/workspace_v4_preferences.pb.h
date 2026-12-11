@@ -13,7 +13,8 @@
 /* Struct definitions */
 /* Contains mutable preferences for one WorkspaceDefinitionV4. */
 typedef struct _ldtx_workspace_v4_WorkspacePreferencesV4 {
-    /* Audio gain in decibels, keyed by each Audio Input Device's LdtxInternalId. */
+    /* Audio gain in decibels, keyed by the LdtxInternalId of each audio source:
+ an Audio Input Device or a Web Widget Video Component. */
     pb_size_t audio_channel_gains_decibels_count;
     struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry *audio_channel_gains_decibels;
     /* Preferences for each Landscape Program, keyed by the Program's LdtxInternalId. */
@@ -36,7 +37,8 @@ typedef struct _ldtx_workspace_v4_ProgramPreferences {
     /* Master volume in decibels. */
     bool has_audio_master_volume_decibels;
     ldtx_workspace_v4_Rational32 audio_master_volume_decibels;
-    /* Whether each Audio Input Device is muted, keyed by its LdtxInternalId. */
+    /* Whether each audio source is muted, keyed by the LdtxInternalId of an
+ Audio Input Device or a Web Widget Video Component. */
     pb_size_t audio_channel_muted_count;
     struct _ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry *audio_channel_muted;
     /* The Video Component LdtxInternalIds in back-to-front compositing order

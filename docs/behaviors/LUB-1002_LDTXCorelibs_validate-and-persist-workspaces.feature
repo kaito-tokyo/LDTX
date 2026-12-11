@@ -76,3 +76,16 @@ Feature: LDTXCorelibs validate and persist workspaces
       | listed ports | 0          | invalidWebWidgetLoopbackFetch |
       | listed ports | 65536      | invalidWebWidgetLoopbackFetch |
       | listed ports | 8080, 8080 | invalidWebWidgetLoopbackFetch |
+
+  @LUB-1002.9 @Unit
+  Scenario Outline: Validate audio preferences keyed by an audio source
+    Given a Workspace preference of audio gain and mute keyed by <source>
+    When the Workspace is validated
+    Then validation reports <result>
+
+    Examples:
+      | source                  | result                  |
+      | an Audio Input Device   | no issue                |
+      | a Web Widget            | no issue                |
+      | another Video Component | missingAudioInputDevice |
+      | no resource             | missingAudioInputDevice |

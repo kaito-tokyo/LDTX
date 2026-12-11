@@ -79,6 +79,10 @@ message WebWidgetComponent {
   // WEB_WIDGET_LOOPBACK_FETCH_ACCESS_LISTED_PORTS, each in [1, 65535], without
   // duplicates. Retained, and ignored, under the other access modes.
   repeated uint32 loopback_fetch_ports = 8;
+  // Whether the audio the page plays is captured into the Program audio mix as
+  // an audio source keyed by internal_id. Absent means false, and the page's
+  // audio is silent.
+  bool captures_audio = 9;
 }
 
 // Which loopback HTTP services a Web Widget page may reach through fetch.

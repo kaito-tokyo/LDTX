@@ -72,6 +72,11 @@ typedef struct _ldtx_workspace_v4_WebWidgetComponent {
  duplicates. Retained, and ignored, under the other access modes. */
     pb_size_t loopback_fetch_ports_count;
     uint32_t *loopback_fetch_ports;
+    /* Whether the audio the page plays is captured into the Program audio mix as
+ an audio source keyed by internal_id. Absent means false, and the page's
+ audio is silent. */
+    bool has_captures_audio;
+    bool captures_audio;
 } ldtx_workspace_v4_WebWidgetComponent;
 
 /* A Video Component that fills the entire Canvas with one uniform source color.
@@ -373,7 +378,7 @@ extern "C" {
 /* Initializer values for message structs */
 #define ldtx_workspace_v4_VideoComponentWrapper_init_default {0, {ldtx_workspace_v4_FillSolidColorComponent_init_default}}
 #define ldtx_workspace_v4_DynamicTextComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, NULL}
-#define ldtx_workspace_v4_WebWidgetComponent_init_default {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL}
+#define ldtx_workspace_v4_WebWidgetComponent_init_default {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL, false, 0}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_FillLinearGradientComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_FillRadialGradientComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default, false, ldtx_workspace_v4_Color_init_default}
@@ -384,7 +389,7 @@ extern "C" {
 #define ldtx_workspace_v4_ClockTextOutline_init_default {false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_VideoComponentWrapper_init_zero {0, {ldtx_workspace_v4_FillSolidColorComponent_init_zero}}
 #define ldtx_workspace_v4_DynamicTextComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, NULL}
-#define ldtx_workspace_v4_WebWidgetComponent_init_zero {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL}
+#define ldtx_workspace_v4_WebWidgetComponent_init_zero {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL, false, 0}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Color_init_zero}
 #define ldtx_workspace_v4_FillLinearGradientComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero}
 #define ldtx_workspace_v4_FillRadialGradientComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero, false, ldtx_workspace_v4_Color_init_zero}
@@ -408,6 +413,7 @@ extern "C" {
 #define ldtx_workspace_v4_WebWidgetComponent_frame_rate_tag 6
 #define ldtx_workspace_v4_WebWidgetComponent_loopback_fetch_access_tag 7
 #define ldtx_workspace_v4_WebWidgetComponent_loopback_fetch_ports_tag 8
+#define ldtx_workspace_v4_WebWidgetComponent_captures_audio_tag 9
 #define ldtx_workspace_v4_FillSolidColorComponent_internal_id_tag 1
 #define ldtx_workspace_v4_FillSolidColorComponent_display_name_tag 2
 #define ldtx_workspace_v4_FillSolidColorComponent_extended_srgb_color_tag 3
@@ -504,7 +510,8 @@ X(a, STATIC,   OPTIONAL, UINT32,   viewport_width,    4) \
 X(a, STATIC,   OPTIONAL, UINT32,   viewport_height,   5) \
 X(a, STATIC,   OPTIONAL, UINT32,   frame_rate,        6) \
 X(a, STATIC,   OPTIONAL, UENUM,    loopback_fetch_access,   7) \
-X(a, POINTER,  REPEATED, UINT32,   loopback_fetch_ports,   8)
+X(a, POINTER,  REPEATED, UINT32,   loopback_fetch_ports,   8) \
+X(a, STATIC,   OPTIONAL, BOOL,     captures_audio,    9)
 #define ldtx_workspace_v4_WebWidgetComponent_CALLBACK NULL
 #define ldtx_workspace_v4_WebWidgetComponent_DEFAULT NULL
 

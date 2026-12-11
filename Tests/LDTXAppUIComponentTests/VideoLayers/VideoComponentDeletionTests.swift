@@ -133,6 +133,30 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(state.editingWorkspace, original)
     }
 
+    @Test("Deleting a Web Widget removes its audio gain and mute")
+    func deletingWebWidgetRemovesItsAudioPreferences() {
+      let state = WorkspaceDocument()
+      state.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.programs = [.with { $0.internalID = 100 }]
+        workspace.definition.videoComponents = [
+          WorkspaceResourceFactory.makeWebWidget(id: 21, name: "Alerts", url: "https://a.test")
+        ]
+        workspace.definition.audioDevices = [
+          WorkspaceResourceFactory.makeAudioInput(id: 10, name: "Input")
+        ]
+        workspace.preferences.audioChannelGainsDecibels[21] = .with { $0.set(num: -6, den: 1) }
+        workspace.preferences.audioChannelGainsDecibels[10] = .with { $0.set(num: -3, den: 1) }
+        workspace.preferences.landscapeProgramPreferences[100] = .with {
+          $0.audioChannelMuted[21] = true
+          $0.audioChannelMuted[10] = true
+        }
+      }
+      VideoComponentDeletion.delete(21, from: state)
+      expectEqual(Array(state.workspacePreferences.audioChannelGainsDecibels.keys), [10])
+      expectEqual(
+        state.workspacePreferences.landscapeProgramPreferences[100]?.audioChannelMuted, [10: true])
+    }
+
     @Test("LUB-1048: Vision inputs must be reassigned before deletion", arguments: [false, true])
     func visionInputsMustBeReassignedBeforeDeletion(sceneDetector: Bool) {
       let state = WorkspaceDocument()

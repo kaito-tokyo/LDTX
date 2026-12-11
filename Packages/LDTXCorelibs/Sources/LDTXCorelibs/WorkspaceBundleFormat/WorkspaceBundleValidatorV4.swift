@@ -526,7 +526,12 @@ extension WorkspaceBundleValidatorV4 {
       _ preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4,
       definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
     ) {
-      let audio = Set(definition.audioDevices.map(\.internalID))
+      // Audio sources: Audio Input Devices and Web Widgets, whose page audio can be captured.
+      let audio = Set(definition.audioDevices.compactMap(\.internalID)).union(
+        definition.videoComponents.compactMap { wrapper -> Int64? in
+          guard case .webWidget = wrapper.videoComponent else { return nil }
+          return wrapper.internalID
+        })
       let components = Set(definition.videoComponents.compactMap(\.internalID))
       for (id, gain) in preferences.audioChannelGainsDecibels.sorted(by: { $0.key < $1.key }) {
         let p = "preferences.audio_channel_gains_decibels[\(id)]"
@@ -663,7 +668,7 @@ extension WorkspaceV4IntegrityError: LocalizedError {
     case .missingVideoComponent(let id): "Video Component \(id) referenced by Vision is missing."
     case .missingVfxSource(let id): "VFX Source \(id) referenced by the PTS master is missing."
     case .missingAudioInputDevice(let id):
-      "Audio device \(id) referenced by preferences is missing."
+      "Audio source \(id) referenced by preferences is missing."
     case .missingVisionVideoComponent: "Vision must reference a Video Component."
     case .unsupportedVisionInput: "The Video Component cannot be used as a Vision input."
     case .invalidMasterVolume: "Master volume must be between -80 and 20 dB."
