@@ -221,6 +221,7 @@ public struct Ldtx_Workspace_V4_WebWidgetComponent: NanopbMessage {
   public var frameRate: UInt32?
   public var loopbackFetchAccess: Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess?
   public var loopbackFetchPorts: [UInt32] = []
+  public var capturesAudio: Bool?
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
     self = try Self.decode(bytes)
@@ -261,6 +262,9 @@ extension Ldtx_Workspace_V4_WebWidgetComponent: NanopbConvertibleMessage {
     ) {
       $0
     }
+    if cMessage.has_captures_audio {
+      capturesAudio = cMessage.captures_audio
+    }
   }
 
   func write(to message: inout ldtx_workspace_v4_WebWidgetComponent) throws {
@@ -296,6 +300,10 @@ extension Ldtx_Workspace_V4_WebWidgetComponent: NanopbConvertibleMessage {
       count: &message.loopback_fetch_ports_count
     ) {
       $0
+    }
+    if let value = capturesAudio {
+      message.captures_audio = value
+      message.has_captures_audio = true
     }
   }
 }

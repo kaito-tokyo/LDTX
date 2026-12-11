@@ -32,13 +32,18 @@ public final class ProgramAudioMonitor: @unchecked Sendable {
       let key = audioChannels.audioChannelKey(for: channel)
       let inputs: [UInt64]
       let connected: Bool
-      if case .inputAudioDevice = channel.component {
+      switch channel.component {
+      case .inputAudioDevice:
         guard let uid = mappings[audioChannels.inputAudioDeviceMappingKey(for: channel)] else {
           return []
         }
         inputs = [engine.input(uid: uid)]
         connected = inputPassthroughChannelKeys.contains(key)
-      } else {
+      case .webWidget:
+        // Like an Audio Input Device, a Web Widget is heard only when selected for the Monitor.
+        inputs = engine.unmappedInputs(for: channel, key: key)
+        connected = inputPassthroughChannelKeys.contains(key)
+      case .silentAudio, .testPatternAudio:
         inputs = engine.unmappedInputs(for: channel, key: key)
         connected = true
       }

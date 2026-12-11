@@ -1297,13 +1297,12 @@ extension WorkspaceAppletCoordinator {
         else { return nil }
         return ("v4-\(id)", physicalID)
       })
+    // Audio Input Devices and Web Widgets that capture audio share the Monitor selection.
     let monitoredKeys = Set(
-      windowRuntime.definition.audioDevices.compactMap { input -> String? in
-        guard let id = input.internalID,
-          localState.monitorAudioInputDeviceInternalIDs.contains(id)
-        else { return nil }
-        return "v4-\(id)"
-      })
+      (windowRuntime.definition.audioDevices.compactMap(\.internalID)
+        + WorkspaceV4RenderGraph.audioCapturingWebWidgetIDs(windowRuntime.definition))
+        .filter { localState.monitorAudioInputDeviceInternalIDs.contains($0) }
+        .map { "v4-\($0)" })
     updatePeakMeterGains()
     let preferences = WorkspaceV4RenderGraph.monitorPreferences(
       definition: windowRuntime.definition, preferences: stateService.workspacePreferences,

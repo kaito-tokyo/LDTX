@@ -75,8 +75,11 @@ enum VideoComponentDeletion {
       program.videoLayerInternalIds.removeAll { $0 == componentID }
       program.videoLayerTransforms.removeValue(forKey: componentID)
       program.videoLayerHidden.removeValue(forKey: componentID)
+      // A Web Widget is also an audio source.
+      program.audioChannelMuted.removeValue(forKey: componentID)
       return program
     }
+    preferences.audioChannelGainsDecibels.removeValue(forKey: componentID)
     preferences.landscapeProgramPreferences = preferences.landscapeProgramPreferences.mapValues(
       removingReferences)
     preferences.portraitProgramPreferences = preferences.portraitProgramPreferences.mapValues(

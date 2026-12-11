@@ -165,9 +165,8 @@ private.
 ## Audio capture
 
 A `WebWidgetHost` made with an `audioOutput` captures the audio its page plays instead of letting
-it reach the speakers. The app makes such a host for a widget whose `capturesAudio` is on (see
-[Audio in the Program](#audio-in-the-program)). No saved Workspace setting turns it on yet, so
-widget audio is still silent.
+it reach the speakers. The app makes such a host for a widget whose saved `captures_audio` is on
+(see [Audio in the Program](#audio-in-the-program)). Other widgets stay silent.
 
 WebKit lets audio run only in a view that is in a window, so such a host keeps its view in a
 borderless window that is never ordered on screen and stays out of the Window menu, window
@@ -230,7 +229,10 @@ Chunks and stream endings reach `audioOutput` on one serial queue per host, in a
 ### Audio in the Program
 
 A widget's audio reaches the Program through a `.webWidget` audio channel that names the widget's
-step. `WebWidgetSessionPool` gives each runtime whose `WebWidgetComponent.capturesAudio` is on a
+step. The render graph adds one, named `v4-` and the widget's internal id, for each Web Widget whose
+`captures_audio` is on, after the Audio Input Devices. Its gain and mute are the Workspace
+preferences keyed by that id, which validation accepts for a Web Widget as for an Audio Input
+Device. `WebWidgetSessionPool` gives each runtime whose `WebWidgetComponent.capturesAudio` is on a
 `WebWidgetAudioFeed`. Turning `capturesAudio` on or off starts the widget's page again, because a
 host captures from its start or not at all.
 
@@ -243,8 +245,9 @@ host captures from its start or not at all.
   dropped until a slot frees.
 - **Delivery:** chunks are pushed from the host's audio queue, so the main thread is not involved.
   A slot that no bus or Monitor routes is removed, and pushes to it are dropped.
-- **Level:** the channel's level is the loudest of its slots. The Monitor plays the channel
-  without the passthrough opt-in that Audio Input Devices need.
+- **Level:** the channel's level is the loudest of its slots. Like an Audio Input Device, it is
+  heard in the Monitor only when selected there; the selection shares the local state's set of
+  monitored ids.
 - **Retire:** retiring the runtime removes the widget's inputs.
 
 ## Drawing in LDTX

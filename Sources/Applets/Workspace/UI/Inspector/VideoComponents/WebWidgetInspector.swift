@@ -27,6 +27,8 @@ struct WebWidgetInspector: View {
           .disabled(stateService.isOutputActive || stateService.isClosed)
         localServices(component)
           .disabled(stateService.isOutputActive || stateService.isClosed)
+        audio
+          .disabled(stateService.isOutputActive || stateService.isClosed)
         page
       } else {
         Section("Web Widget") {
@@ -142,6 +144,17 @@ struct WebWidgetInspector: View {
     }
   }
 
+  private var audio: some View {
+    Section("Audio") {
+      Toggle("Capture Page Audio", isOn: capturesAudioBinding(undoManager: undoManager))
+        .accessibilityIdentifier("webWidgetCapturesAudioToggle")
+      Text(
+        "The audio the page plays goes to the Audio Mix instead of the speakers. Media from other sites that do not allow it through CORS stays silent, and at most four sounds play at once."
+      )
+      .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
   private var page: some View {
     Section("Page") {
       LabeledContent("Status") {
@@ -204,6 +217,13 @@ struct WebWidgetInspector: View {
       set: { isOn in
         edit(undoManager: undoManager) { $0.frameRate = isOn ? ($0.frameRate ?? 30) : nil }
       })
+  }
+
+  /// Whether the page's audio is captured. Turning it off removes the field, which means off.
+  func capturesAudioBinding(undoManager: UndoManager?) -> Binding<Bool> {
+    Binding(
+      get: { component?.capturesAudio == true },
+      set: { isOn in edit(undoManager: undoManager) { $0.capturesAudio = isOn ? true : nil } })
   }
 
   /// The loopback access mode. Choosing Listed Ports keeps the saved ports, so switching back

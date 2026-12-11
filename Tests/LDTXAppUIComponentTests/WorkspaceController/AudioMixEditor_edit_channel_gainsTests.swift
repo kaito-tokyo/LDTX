@@ -33,6 +33,37 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(state.workspacePreferences, saved)
       expectEqual(state.selectedAudioMix, .portrait)
     }
+    @Test("Web Widgets that capture audio are mixed like Audio Input Devices")
+    func audioCapturingWebWidgetsAreMixed() throws {
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
+      state.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.audioDevices = [
+          WorkspaceResourceFactory.makeAudioInput(id: 10, name: "Input")
+        ]
+        var capturing = WorkspaceResourceFactory.makeWebWidget(
+          id: 21, name: "Alerts", url: "https://example.com/a")
+        if case .webWidget(var widget) = capturing.videoComponent {
+          widget.capturesAudio = true
+          capturing.videoComponent = .webWidget(widget)
+        }
+        workspace.definition.videoComponents = [
+          capturing,
+          WorkspaceResourceFactory.makeWebWidget(
+            id: 22, name: "Silent", url: "https://example.com/b"),
+        ]
+      }
+      expectEqual(
+        AudioMixEditor.sources(state.workspaceDefinition).map(\.name), ["Input", "Alerts"])
+      let editor = AudioMixEditor(
+        stateService: state, appletData: WorkspaceAppletData(),
+        peakMeter: StubAudioPeakMeter(), reportError: { _ in })
+      expectTrue(editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 21))
+      expectEqual(
+        state.workspacePreferences.audioChannelGainsDecibels[21],
+        .with { $0.set(num: -60, den: 10) })
+      expectTrue(!editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 22))
+    }
+
     @Test("LUB-1048: Hosted mixer updates when devices change")
     func hostedMixerUpdatesWhenDevicesChange() async throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())

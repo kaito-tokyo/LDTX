@@ -16,6 +16,8 @@ public struct WorkspaceLocalState: Codable, Equatable, Sendable {
   public var recordingFolderBookmark: Data?
   public var monitorVolume: Double?
   public var selectedProgramInternalID: Int64?
+  /// The audio sources heard in the Monitor: Audio Input Devices and Web Widgets that capture
+  /// audio, by internal id.
   public var monitorAudioInputDeviceInternalIDs: Set<Int64>
   public var landscapeYouTubeLiveStreamID: String?
   public var portraitYouTubeLiveStreamID: String?

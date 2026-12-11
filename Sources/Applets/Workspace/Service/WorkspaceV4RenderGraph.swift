@@ -110,9 +110,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
     let gains = canvas.audioChannelGainsDecibels
     let mutedAudio = preference.audioChannelMuted
     for channel in audioChannels {
-      guard case .inputAudioDevice(let input) = channel.component,
-        let id = input.inputDeviceID.flatMap({ Int64($0.dropFirst(3)) })
-      else { continue }
+      guard let id = Int64(channel.name.dropFirst(3)) else { continue }
       audioPreferences.audioChannelGainsByName[channel.name] = Self.linearGain(
         (gains[id]?.double ?? 0))
       audioPreferences.audioMutedByInputDeviceName[channel.name] = mutedAudio[id] ?? false
@@ -256,24 +254,43 @@ public struct WorkspaceV4RenderGraph: Sendable {
                 viewportWidth: Int(widget.viewportWidth ?? 0),
                 viewportHeight: Int(widget.viewportHeight ?? 0),
                 frameRate: widget.frameRate.map(Int.init) ?? WebWidgetComponent.defaultFrameRate,
-                loopbackFetch: widget.loopbackFetch
+                loopbackFetch: widget.loopbackFetch,
+                capturesAudio: widget.capturesAudio ?? false
               ))
           )
         }
       })
   }
 
+  /// The Program audio channels: one per Audio Input Device, then one per Web Widget that
+  /// captures audio. Each is named `v4-` and the source's internal id.
   public static func audioChannels(
     _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
   ) -> [ProgramAudioChannel] {
-    definition.audioDevices.compactMap {
-      let device = $0
+    let devices = definition.audioDevices.compactMap { device -> ProgramAudioChannel? in
       guard let id = device.internalID else { return nil }
       return ProgramAudioChannel(
         name: "v4-\(id)",
         component: .inputAudioDevice(
           InputAudioDeviceComponent(inputDeviceID: "v4-\(id)"))
       )
+    }
+    return devices
+      + audioCapturingWebWidgetIDs(definition).map { id in
+        ProgramAudioChannel(
+          name: "v4-\(id)",
+          component: .webWidget(WebWidgetAudioChannelComponent(widgetName: "v4-\(id)")))
+      }
+  }
+
+  /// The internal ids of the Web Widgets whose page audio is captured, in definition order.
+  public static func audioCapturingWebWidgetIDs(
+    _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
+  ) -> [Int64] {
+    definition.videoComponents.compactMap { wrapper in
+      guard case .webWidget(let widget) = wrapper.videoComponent, widget.capturesAudio == true
+      else { return nil }
+      return wrapper.internalID
     }
   }
 
@@ -283,8 +300,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
     volumeDecibels: Double
   ) -> ProgramPreferences {
     var result = ProgramPreferences(masterVolume: linearGain(volumeDecibels))
-    for device in definition.audioDevices {
-      guard let id = device.internalID else { continue }
+    let ids =
+      definition.audioDevices.compactMap(\.internalID) + audioCapturingWebWidgetIDs(definition)
+    for id in ids {
       result.audioChannelGainsByName["v4-\(id)"] =
         linearGain(
           preferences.audioChannelGainsDecibels[id]?.double ?? 0)

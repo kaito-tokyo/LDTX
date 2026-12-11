@@ -46,6 +46,25 @@ struct WorkspaceAudioCoordinatorIntegrationTestSuite {
     expectEqual(updated.map(\.input), original.map(\.input))
   }
 
+  @Test("A Web Widget is heard in the Monitor only when selected", arguments: [true, false])
+  func webWidgetFollowsMonitorSelection(selected: Bool) {
+    let engine = WorkspaceAudioEngine(hardwareEnabled: false)
+    let monitor = ProgramAudioMonitor(engine: engine)
+    let channels = [
+      ProgramAudioChannel(
+        name: "v4-31", component: .webWidget(WebWidgetAudioChannelComponent(widgetName: "v4-31")))
+    ]
+    monitor.restart(
+      audioChannels: channels, inputAudioDeviceMappings: [:], programPreferences: .init(),
+      inputPassthroughChannelKeys: selected ? ["v4-31"] : [], peakMeter: .init(),
+      completionHandler: { _ in })
+    defer { monitor.stop() }
+    let routes = engine.monitorRouteValues
+    expectEqual(routes.count, WorkspaceAudioEngine.webWidgetSlotCount)
+    expectEqual(routes.map(\.input), engine.webWidgetInputs(widget: "v4-31"))
+    expectTrue(routes.allSatisfy { $0.connected == selected && $0.channelKey == "v4-31" })
+  }
+
   @Test("LUB-1055: Output device preference notifies owner only when device changes")
   func outputDevicePreferenceNotifiesOwnerOnlyWhenDeviceChanges() throws {
     let suite = "monitor-preference-\(UUID())"
