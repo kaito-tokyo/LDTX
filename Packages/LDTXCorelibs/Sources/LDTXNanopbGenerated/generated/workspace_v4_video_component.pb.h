@@ -11,6 +11,21 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
+/* Enum definitions */
+/* Which loopback HTTP services a Web Widget page may reach through fetch.
+ Loopback means localhost, its subdomains, 127.0.0.1, and [::1]. */
+typedef enum _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess {
+    /* No access mode is specified; treated as
+ WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS. */
+    ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_UNSPECIFIED = 0,
+    /* The page may not reach any loopback service. */
+    ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_DENIED = 1,
+    /* The page may reach loopback services on the ports in loopback_fetch_ports. */
+    ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_LISTED_PORTS = 2,
+    /* The page may reach loopback services on every port. */
+    ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS = 3
+} ldtx_workspace_v4_WebWidgetLoopbackFetchAccess;
+
 /* Struct definitions */
 /* Text with Variable Macro references, rendered relative to the Landscape Canvas.
  No intrinsic image size; cannot be used as a Vision input. */
@@ -47,6 +62,16 @@ typedef struct _ldtx_workspace_v4_WebWidgetComponent {
     /* Page frames per second, in [1, 60]. Absent means 30. */
     bool has_frame_rate;
     uint32_t frame_rate;
+    /* Which loopback HTTP services the page may reach through fetch. Absent or
+ WEB_WIDGET_LOOPBACK_FETCH_ACCESS_UNSPECIFIED means
+ WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS. */
+    bool has_loopback_fetch_access;
+    ldtx_workspace_v4_WebWidgetLoopbackFetchAccess loopback_fetch_access;
+    /* The loopback ports the page may reach when loopback_fetch_access is
+ WEB_WIDGET_LOOPBACK_FETCH_ACCESS_LISTED_PORTS, each in [1, 65535], without
+ duplicates. Retained, and ignored, under the other access modes. */
+    pb_size_t loopback_fetch_ports_count;
+    uint32_t *loopback_fetch_ports;
 } ldtx_workspace_v4_WebWidgetComponent;
 
 /* A Video Component that fills the entire Canvas with one uniform source color.
@@ -327,10 +352,28 @@ typedef struct _ldtx_workspace_v4_ClockTextOutline {
 extern "C" {
 #endif
 
+/* Helper constants for enums */
+#define _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_UNSPECIFIED
+#define _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MAX ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS
+#define _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_ARRAYSIZE ((ldtx_workspace_v4_WebWidgetLoopbackFetchAccess)(ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS+1))
+
+
+
+#define ldtx_workspace_v4_WebWidgetComponent_loopback_fetch_access_ENUMTYPE ldtx_workspace_v4_WebWidgetLoopbackFetchAccess
+
+
+
+
+
+
+
+
+
+
 /* Initializer values for message structs */
 #define ldtx_workspace_v4_VideoComponentWrapper_init_default {0, {ldtx_workspace_v4_FillSolidColorComponent_init_default}}
 #define ldtx_workspace_v4_DynamicTextComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, NULL}
-#define ldtx_workspace_v4_WebWidgetComponent_init_default {false, 0, NULL, NULL, false, 0, false, 0, false, 0}
+#define ldtx_workspace_v4_WebWidgetComponent_init_default {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_FillLinearGradientComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_FillRadialGradientComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default, false, ldtx_workspace_v4_Color_init_default}
@@ -341,7 +384,7 @@ extern "C" {
 #define ldtx_workspace_v4_ClockTextOutline_init_default {false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_VideoComponentWrapper_init_zero {0, {ldtx_workspace_v4_FillSolidColorComponent_init_zero}}
 #define ldtx_workspace_v4_DynamicTextComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, NULL}
-#define ldtx_workspace_v4_WebWidgetComponent_init_zero {false, 0, NULL, NULL, false, 0, false, 0, false, 0}
+#define ldtx_workspace_v4_WebWidgetComponent_init_zero {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Color_init_zero}
 #define ldtx_workspace_v4_FillLinearGradientComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero}
 #define ldtx_workspace_v4_FillRadialGradientComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero, false, ldtx_workspace_v4_Color_init_zero}
@@ -363,6 +406,8 @@ extern "C" {
 #define ldtx_workspace_v4_WebWidgetComponent_viewport_width_tag 4
 #define ldtx_workspace_v4_WebWidgetComponent_viewport_height_tag 5
 #define ldtx_workspace_v4_WebWidgetComponent_frame_rate_tag 6
+#define ldtx_workspace_v4_WebWidgetComponent_loopback_fetch_access_tag 7
+#define ldtx_workspace_v4_WebWidgetComponent_loopback_fetch_ports_tag 8
 #define ldtx_workspace_v4_FillSolidColorComponent_internal_id_tag 1
 #define ldtx_workspace_v4_FillSolidColorComponent_display_name_tag 2
 #define ldtx_workspace_v4_FillSolidColorComponent_extended_srgb_color_tag 3
@@ -457,7 +502,9 @@ X(a, POINTER,  OPTIONAL, BYTES,    display_name,      2) \
 X(a, POINTER,  OPTIONAL, BYTES,    url,               3) \
 X(a, STATIC,   OPTIONAL, UINT32,   viewport_width,    4) \
 X(a, STATIC,   OPTIONAL, UINT32,   viewport_height,   5) \
-X(a, STATIC,   OPTIONAL, UINT32,   frame_rate,        6)
+X(a, STATIC,   OPTIONAL, UINT32,   frame_rate,        6) \
+X(a, STATIC,   OPTIONAL, UENUM,    loopback_fetch_access,   7) \
+X(a, POINTER,  REPEATED, UINT32,   loopback_fetch_ports,   8)
 #define ldtx_workspace_v4_WebWidgetComponent_CALLBACK NULL
 #define ldtx_workspace_v4_WebWidgetComponent_DEFAULT NULL
 

@@ -378,6 +378,8 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       return
     }
     expectTrue(widget.frameRate == nil)
+    expectTrue(widget.loopbackFetchAccess == nil)
+    expectEqual(widget.loopbackFetchPorts, [])
     expectEqual(decoded.internalID, 7)
     expectEqual(decoded.displayName, "Widget")
     expectTrue(!decoded.canBeVisionInput)
@@ -462,6 +464,36 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
         $0.error == .invalidWebWidgetFrameRate
           && $0.path == "definition.video_components[0].web_widget.frame_rate"
       }, !valid)
+    expectEqual(issues.isEmpty, valid)
+  }
+
+  @Test("LUB-1002: Web Widget loopback access round trips")
+  func webWidgetLoopbackAccessRoundTrips() throws {
+    let widget = Ldtx_Workspace_V4_WebWidgetComponent.with {
+      $0.internalID = 7
+      $0.loopbackFetchAccess = .listedPorts
+      $0.loopbackFetchPorts = [50021, 8080]
+    }
+    let decoded = try Ldtx_Workspace_V4_WebWidgetComponent(
+      serializedBytes: widget.serializedData())
+    expectEqual(decoded, widget)
+  }
+
+  @Test(
+    "LUB-1002: Web Widget loopback access is a known mode with distinct ports in 1...65535",
+    arguments: [
+      (nil, [], true), (.denied, [], true), (.listedPorts, [50021, 80], true),
+      (.allPorts, [50021], true), (.unrecognized(9), [], false), (.listedPorts, [0], false),
+      (.listedPorts, [65536], false), (.listedPorts, [8080, 8080], false),
+    ] as [(Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess?, [UInt32], Bool)])
+  func webWidgetLoopbackAccessIsValidated(
+    access: Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess?, ports: [UInt32], valid: Bool
+  ) {
+    let issues = webWidgetIssues {
+      $0.loopbackFetchAccess = access
+      $0.loopbackFetchPorts = ports
+    }
+    expectTrue(issues.allSatisfy { $0.error == .invalidWebWidgetLoopbackFetch })
     expectEqual(issues.isEmpty, valid)
   }
 

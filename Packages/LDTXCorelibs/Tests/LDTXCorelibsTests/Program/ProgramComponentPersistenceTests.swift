@@ -37,7 +37,8 @@ struct ProgramComponentPersistenceUnitTestSuite {
     let component = ProgramComponent.webWidget(
       WebWidgetComponent(
         url: "https://example.com/widget", viewportWidth: 400, viewportHeight: 300,
-        frameRate: 24, destinationX: 0.25, destinationY: -0.5, destinationWidth: 0.4,
+        frameRate: 24, loopbackFetch: .ports([50021, 8080]), destinationX: 0.25, destinationY: -0.5,
+        destinationWidth: 0.4,
         destinationHeight: -0.3))
 
     let decoded = try JSONDecoder().decode(
@@ -63,6 +64,7 @@ struct ProgramComponentPersistenceUnitTestSuite {
     expectEqual(widget.url, "https://example.com")
     expectEqual(widget.frameRate, WebWidgetComponent.defaultFrameRate)
     expectEqual(WebWidgetComponent.defaultFrameRate, 30)
+    expectEqual(widget.loopbackFetch, .allPorts)
   }
 
 }

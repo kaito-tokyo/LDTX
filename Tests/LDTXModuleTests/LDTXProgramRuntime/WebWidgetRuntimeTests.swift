@@ -17,6 +17,7 @@ private final class FakePageSession: WebWidgetPageSession {
   var advanceTimes: [Double] = []
   var readyError: (any Error)?
   var frameError: (any Error)?
+  var loopbackPolicy = WebWidgetLoopbackPolicy.deny
 
   func load(_ url: URL) { loads.append(url) }
 
@@ -189,6 +190,26 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let texture = try ClockOverlayTexture(
       colorTexture: try require(device.makeTexture(descriptor: descriptor)))
     expectTrue(!pool.board.publish(texture, name: "v4-2", generation: removed.generation))
+  }
+
+  @Test("LUB-1072: Web Widget loopback access applies without a reload")
+  func loopbackAccessAppliesWithoutReload() async throws {
+    let (pool, box) = try makePool()
+    defer { pool.retireAll() }
+    pool.synchronize(["v4-1": Self.component()])
+    let session = try require(box.sessions["v4-1"])
+    expectEqual(session.loopbackPolicy, .allowAll)
+    try await waitUntil { session.loads.count == 1 }
+
+    var listed = Self.component()
+    listed.loopbackFetch = .ports([50021])
+    pool.synchronize(["v4-1": listed])
+    expectEqual(session.loopbackPolicy, .ports([50021]))
+    var denied = Self.component()
+    denied.loopbackFetch = .denied
+    pool.synchronize(["v4-1": denied])
+    expectEqual(session.loopbackPolicy, .deny)
+    expectEqual(session.loads.count, 1)
   }
 
   @Test("LUB-1072: Web Widget load failures back off and timeouts reload the page")

@@ -255,7 +255,8 @@ public struct WorkspaceV4RenderGraph: Sendable {
                 url: widget.url ?? "",
                 viewportWidth: Int(widget.viewportWidth ?? 0),
                 viewportHeight: Int(widget.viewportHeight ?? 0),
-                frameRate: widget.frameRate.map(Int.init) ?? WebWidgetComponent.defaultFrameRate
+                frameRate: widget.frameRate.map(Int.init) ?? WebWidgetComponent.defaultFrameRate,
+                loopbackFetch: widget.loopbackFetch
               ))
           )
         }

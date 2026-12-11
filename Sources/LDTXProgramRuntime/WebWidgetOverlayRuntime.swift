@@ -19,6 +19,18 @@ protocol WebWidgetPageSession: AnyObject {
   func renderFrame(at time: Double) async throws -> WebWidgetDisplayList
   func advance(to time: Double) async throws
   func setViewportSize(_ size: CGSize)
+  var loopbackPolicy: WebWidgetLoopbackPolicy { get set }
+}
+
+extension WebWidgetLoopbackPolicy {
+  /// The policy a page session enforces for a saved loopback access.
+  init(_ access: WebWidgetLoopbackFetchAccess) {
+    switch access {
+    case .denied: self = .deny
+    case .ports(let ports): self = .ports(ports)
+    case .allPorts: self = .allowAll
+    }
+  }
 }
 
 extension WebWidgetHost: WebWidgetPageSession {}
@@ -124,6 +136,7 @@ final class WebWidgetOverlayRuntime {
     self.worker = worker
     self.session = session
     self.clock = clock
+    session.loopbackPolicy = WebWidgetLoopbackPolicy(component.loopbackFetch)
     board.register(name, generation: generation)
   }
 
@@ -149,7 +162,8 @@ final class WebWidgetOverlayRuntime {
   }
 
   /// Applies a saved change: a new URL reloads the page, a new viewport only lays it out again,
-  /// and a new frame rate only changes the pacing.
+  /// a new frame rate only changes the pacing, and a new loopback access applies to the next
+  /// fetch without a reload.
   func update(_ component: WebWidgetComponent) {
     let previous = self.component
     self.component = component
@@ -161,6 +175,9 @@ final class WebWidgetOverlayRuntime {
     }
     if component.url != previous.url {
       reload()
+    }
+    if component.loopbackFetch != previous.loopbackFetch {
+      session.loopbackPolicy = WebWidgetLoopbackPolicy(component.loopbackFetch)
     }
   }
 

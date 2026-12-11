@@ -59,3 +59,20 @@ Feature: LDTXCorelibs validate and persist workspaces
       | https://example.com/widget | 4096   | 4096   | 30         | invalidWebWidgetGeometry  |
       | https://example.com/widget | 1920   | 1080   | 0          | invalidWebWidgetFrameRate |
       | https://example.com/widget | 1920   | 1080   | 61         | invalidWebWidgetFrameRate |
+
+  @LUB-1002.8 @Unit
+  Scenario Outline: Validate Web Widget loopback access
+    Given a Web Widget with loopback access <access> and ports <ports>
+    When the Workspace is validated
+    Then validation reports <result>
+
+    Examples:
+      | access       | ports      | result                        |
+      | absent       | none       | no issue                      |
+      | denied       | none       | no issue                      |
+      | listed ports | 50021, 80  | no issue                      |
+      | all ports    | 50021      | no issue                      |
+      | raw value 9  | none       | invalidWebWidgetLoopbackFetch |
+      | listed ports | 0          | invalidWebWidgetLoopbackFetch |
+      | listed ports | 65536      | invalidWebWidgetLoopbackFetch |
+      | listed ports | 8080, 8080 | invalidWebWidgetLoopbackFetch |
