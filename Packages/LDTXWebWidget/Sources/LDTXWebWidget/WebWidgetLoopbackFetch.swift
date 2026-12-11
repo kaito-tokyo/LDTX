@@ -87,7 +87,9 @@ public enum WebWidgetLoopbackFetch {
       var components = URLComponents(string: urlString),
       let method = message["method"] as? String, !method.isEmpty
     else { throw WebWidgetLoopbackFetchError.malformedRequest }
-    guard components.scheme?.lowercased() == "http" else { throw WebWidgetLoopbackFetchError.notHTTP }
+    guard components.scheme?.lowercased() == "http" else {
+      throw WebWidgetLoopbackFetchError.notHTTP
+    }
     guard components.user == nil, components.password == nil else {
       throw WebWidgetLoopbackFetchError.userInfo
     }
@@ -154,7 +156,8 @@ final class WebWidgetLoopbackFetchRelay: NSObject, WKScriptMessageHandlerWithRep
     do {
       request = try WebWidgetLoopbackFetch.request(for: message.body, policy: policy)
     } catch {
-      logger.info("Web widget loopback fetch refused: \(String(describing: error), privacy: .public)")
+      logger.info(
+        "Web widget loopback fetch refused: \(String(describing: error), privacy: .public)")
       replyHandler(nil, String(describing: error))
       return
     }
@@ -191,11 +194,13 @@ final class WebWidgetLoopbackFetchRelay: NSObject, WKScriptMessageHandlerWithRep
 /// One relayed request. It collects the body up to `limit`, refuses redirects, and fails as soon
 /// as either is exceeded, so a large response is never held whole.
 private final class LoopbackTransfer: NSObject, URLSessionDataDelegate, Sendable {
+  private typealias Reply = (HTTPURLResponse, Data)
+
   private struct State {
     var body = Data()
     var response: HTTPURLResponse?
     var refusal: WebWidgetLoopbackFetchError?
-    var continuation: CheckedContinuation<(HTTPURLResponse, Data), any Error>?
+    var continuation: CheckedContinuation<Reply, any Error>?
   }
 
   private let limit: Int
@@ -256,7 +261,7 @@ private final class LoopbackTransfer: NSObject, URLSessionDataDelegate, Sendable
     _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
   ) {
     let (continuation, result) = state.withLock {
-      state -> (CheckedContinuation<(HTTPURLResponse, Data), any Error>?, Result<(HTTPURLResponse, Data), any Error>) in
+      state -> (CheckedContinuation<Reply, any Error>?, Result<Reply, any Error>) in
       let continuation = state.continuation
       state.continuation = nil
       if let refusal = state.refusal { return (continuation, .failure(refusal)) }
