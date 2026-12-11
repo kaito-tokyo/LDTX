@@ -59,11 +59,14 @@ class HALInput {
   }
 
 public:
+  static constexpr uint32_t pushedMaximumFrames = 4096;
   std::string uid;
   uint32_t kind, quantum = 512, maximum = 65536, channels;
   double rate;
   AudioDeviceID device = 0;
-  std::unique_ptr<PCMStorage> storage;
+  // Shared with the producer of a pushed-stream input, which may still hold it
+  // while the worker stops the input.
+  std::shared_ptr<PCMStorage> storage;
   std::unique_ptr<Normalizer> normalizer;
   TimestampMapper timestamps;
   Timeline timeline;
@@ -94,11 +97,16 @@ public:
       if (maximum < quantum || maximum > 65536)
         throw LDTXAudioStatusError(kAudioUnitErr_TooManyFramesToProcess);
     }
+    if (kind == 4) {
+      // Pushed streams send up to pushedMaximumFrames at a time, usually 1024.
+      quantum = 2048;
+      maximum = pushedMaximumFrames;
+    }
     if (!std::isfinite(rate) || rate <= 0 || channels == 0 || channels > 64)
       throw LDTXAudioStatusError(kAudioUnitErr_FormatNotSupported);
     // Reserve five seconds of descriptors at the acquisition quantum, with
     // enough payload capacity for the negotiated maximum render size.
-    storage = std::make_unique<PCMStorage>(maximum, channels, rate, quantum, generation);
+    storage = std::make_shared<PCMStorage>(maximum, channels, rate, quantum, generation);
     normalizer = std::make_unique<Normalizer>(rate, channels);
     if (receiver != nullptr) {
       if (!LDTXAudioReceiverAddAvailabilityCallback(receiver.get(), receiveFromReceiver, this)) {

@@ -47,7 +47,9 @@ void LDTXAudioDestroy(LDTXWorkspaceAudioEngine *);
 // Takes effect immediately: no call with the previous handler runs after this
 // returns.
 void LDTXAudioSetErrorHandler(LDTXWorkspaceAudioEngine *, LDTXAudioErrorHandler, void *);
-// kind: 0 physical, 1 sweep sine, 2 silence, 3 externally submitted test PCM.
+// kind: 0 physical, 1 sweep sine, 2 silence, 3 externally submitted test PCM,
+// 4 pushed stream (see LDTXAudioPushPCM). Kinds 3 and 4 take the given sample
+// rate and channel count; a physical input takes its device's.
 // Returns the same ID for the same UID and kind until Stop.
 LDTXAudioID LDTXAudioAddInput(LDTXWorkspaceAudioEngine *, const char *uid, uint32_t kind, double sampleRate,
                               uint32_t channels);
@@ -81,6 +83,20 @@ float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *, LDTXAudioID source, bool 
 // Diagnostics and tests only: waits for every earlier call to take effect.
 LDTXAudioStatistics LDTXAudioGetStatistics(LDTXWorkspaceAudioEngine *, LDTXAudioID input);
 void LDTXAudioStop(LDTXWorkspaceAudioEngine *, LDTXAudioCompletion, void *);
+// The most frames one LDTXAudioPushPCM call may carry.
+#define LDTX_AUDIO_PUSH_MAXIMUM_FRAMES 4096u
+// Writes PCM to a pushed-stream input (kind 4) from the caller's thread without
+// waiting for the worker, so it never blocks on Core Audio. One producer per
+// input. The buffer list holds one Float32 buffer per channel at the input's
+// rate, at most LDTX_AUDIO_PUSH_MAXIMUM_FRAMES frames. The timestamp carries
+// the host time of the first frame and its sample time on the source's own
+// clock, both valid; contiguous sample times are mixed without gaps, and a
+// jump in either clock starts a new run at the new host time, as for a
+// physical input. About five seconds of 2048-frame pushes can wait for the
+// worker. Returns false, dropping the PCM, until the input has been opened,
+// after it is removed, for any other input kind, or when the input's storage
+// is full or the buffer list does not match it.
+bool LDTXAudioPushPCM(LDTXWorkspaceAudioEngine *, LDTXAudioID, const AudioBufferList *, const AudioTimeStamp *);
 // Deterministic test seam. SubmitPCM has one producer per input and waits only
 // for earlier configuration calls.
 bool LDTXAudioSubmitPCM(LDTXWorkspaceAudioEngine *, LDTXAudioID, const AudioBufferList *, const AudioTimeStamp *);

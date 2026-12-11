@@ -128,6 +128,67 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
       }
     }
   }
+  /// Opens the pushed-stream input named `uid`, of stereo PCM at `sampleRate`, and returns its
+  /// ID. Its PCM comes only from `push(interleaved:to:firstFrame:hostTimeNanoseconds:)`. The rate
+  /// stays fixed until the input is removed.
+  func pushedInput(uid: String, sampleRate: Double) -> UInt64 {
+    lock.withLock {
+      let key = "4:\(uid)"
+      if let input = inputs[key] { return input }
+      let input = uid.withCString { LDTXAudioAddInput(native, $0, 4, sampleRate, 2) }
+      inputs[key] = input
+      return input
+    }
+  }
+  /// Removes the pushed-stream input named `uid`. Later pushes to it are dropped.
+  func removePushedInput(uid: String) {
+    lock.withLock {
+      guard let input = inputs.removeValue(forKey: "4:\(uid)") else { return }
+      LDTXAudioRemoveInput(native, input)
+    }
+  }
+  /// Pushes interleaved stereo samples to a pushed-stream input, without waiting for the engine
+  /// worker. `firstFrame` numbers the first frame on the source's own clock, and
+  /// `hostTimeNanoseconds` is its host time in nanoseconds of `CLOCK_UPTIME_RAW`. Each input takes
+  /// one producer at a time. Returns false when the PCM is dropped: before the input opens,
+  /// after it is removed, when its storage is full, or for more than
+  /// `LDTX_AUDIO_PUSH_MAXIMUM_FRAMES` frames.
+  func push(
+    interleaved samples: [Float], to input: UInt64, firstFrame: Int64, hostTimeNanoseconds: UInt64
+  ) -> Bool {
+    let frames = samples.count / 2
+    guard frames > 0, frames <= Int(LDTX_AUDIO_PUSH_MAXIMUM_FRAMES) else { return false }
+    var left = [Float](repeating: 0, count: frames)
+    var right = [Float](repeating: 0, count: frames)
+    for frame in 0..<frames {
+      left[frame] = samples[2 * frame]
+      right[frame] = samples[2 * frame + 1]
+    }
+    var stamp = AudioTimeStamp()
+    stamp.mHostTime = Self.hostTicks(nanoseconds: hostTimeNanoseconds)
+    stamp.mSampleTime = Double(firstFrame)
+    stamp.mFlags = [.hostTimeValid, .sampleTimeValid]
+    let bytes = UInt32(frames * MemoryLayout<Float>.size)
+    let list = AudioBufferList.allocate(maximumBuffers: 2)
+    defer { free(list.unsafeMutablePointer) }
+    return left.withUnsafeMutableBytes { left in
+      right.withUnsafeMutableBytes { right in
+        list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: bytes, mData: left.baseAddress)
+        list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: bytes, mData: right.baseAddress)
+        return LDTXAudioPushPCM(native, input, list.unsafePointer, &stamp)
+      }
+    }
+  }
+  private static let timebase: mach_timebase_info_data_t = {
+    var timebase = mach_timebase_info_data_t()
+    mach_timebase_info(&timebase)
+    return timebase
+  }()
+  /// Converts nanoseconds of `CLOCK_UPTIME_RAW` to `mach_absolute_time` ticks.
+  static func hostTicks(nanoseconds: UInt64) -> UInt64 {
+    let (high, low) = nanoseconds.multipliedFullWidth(by: UInt64(timebase.denom))
+    return UInt64(timebase.numer).dividingFullWidth((high, low)).quotient
+  }
   func routes(
     channels: [ProgramAudioChannel], mappings: [String: String], preferences: ProgramPreferences
   ) -> [Route] {
