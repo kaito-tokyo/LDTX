@@ -29,6 +29,7 @@
   const nativeClose = Native.prototype.close;
   const nativeCreateMediaElementSource = Native.prototype.createMediaElementSource;
   const nativePlay = HTMLMediaElement.prototype.play;
+  const nativePause = HTMLMediaElement.prototype.pause;
   const createObjectURL = URL.createObjectURL;
   const post = message => handler.postMessage(message);
 
@@ -156,16 +157,53 @@
       routed.add(element);
     }
   };
+  // WebKit sometimes stops a media element whose output goes through Web Audio right after a
+  // seek, most often when a loop wraps: currentTime stops while the element still reports that it
+  // is playing, with no waiting or stalled event, and seeking again does not start it. pause()
+  // then play() does, so an element that makes no progress for a second of audio time while it
+  // has data is restarted that way. Page time does not run on its own, so the audio clock of a
+  // running context measures the second.
+  const playing = new Map();
+  const watch = element => {
+    if (element instanceof HTMLMediaElement) playing.set(element, null);
+  };
+  const audioTime = () => {
+    for (const context of open) {
+      if (context.state === 'running') return context.currentTime;
+    }
+    return null;
+  };
+  const restartStalled = () => {
+    const now = audioTime();
+    if (now === null) return;
+    for (const [element, last] of playing) {
+      if (element.paused || element.ended) {
+        playing.delete(element);
+      } else if (!last || last.position !== element.currentTime || element.seeking
+        || element.playbackRate === 0 || element.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+        playing.set(element, { position: element.currentTime, since: now });
+      } else if (now - last.since >= 1) {
+        playing.set(element, null);
+        nativePause.call(element);
+        nativePlay.call(element).catch(() => {});
+      }
+    }
+  };
+
   Object.defineProperty(HTMLMediaElement.prototype, 'play', {
     configurable: true, writable: true,
     value: function play(...args) {
       route(this);
+      watch(this);
       return nativePlay.apply(this, args);
     },
   });
   // Autoplaying elements start without play(). The event does not bubble, but a capturing
   // listener on the window sees it for every element in the document.
-  window.addEventListener('play', e => route(e.target), true);
+  window.addEventListener('play', e => {
+    route(e.target);
+    watch(e.target);
+  }, true);
 
   // The host's tick is a user gesture, so contexts the page did not suspend can start here.
   document.addEventListener('ldtx-tick', () => {
@@ -177,5 +215,6 @@
         nativeResume.call(context).catch(() => {});
       }
     }
+    restartStalled();
   });
 })();

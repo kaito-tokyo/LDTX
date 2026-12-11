@@ -340,6 +340,64 @@ extension WebWidgetHostTests {
       _ = host
     }
 
+    /// A script that plays `seconds` of a silent WAV blob in a looping element named `audio`,
+    /// and counts its pause events in `pauses`.
+    private func silentLoop(seconds: Int) -> String {
+      """
+      const rate = 48000, frames = rate * \(seconds);
+      const bytes = new DataView(new ArrayBuffer(44 + frames * 2));
+      const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+      text(0, 'RIFF'); bytes.setUint32(4, 36 + frames * 2, true); text(8, 'WAVEfmt ');
+      bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+      bytes.setUint32(24, rate, true); bytes.setUint32(28, rate * 2, true);
+      bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, 'data');
+      bytes.setUint32(40, frames * 2, true);
+      const audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+      audio.loop = true;
+      let pauses = 0;
+      audio.addEventListener('pause', () => pauses++);
+      """
+    }
+
+    private func pausesAndPlaying(_ host: WebWidgetHost) async throws -> (Int, Bool) {
+      let result = try await host.webView.callAsyncJavaScript(
+        "return [pauses, !audio.paused]", arguments: [:], in: nil, contentWorld: .page)
+      let values = try #require(result as? [Any])
+      return (try #require(values[0] as? Int), try #require(values[1] as? Bool))
+    }
+
+    @Test func restartsMediaElementsThatStopAdvancing() async throws {
+      let events = Events()
+      let host = try await run(
+        """
+        <script>
+        \(silentLoop(seconds: 1))
+        // Once playing, the element reports a position that never moves, as WebKit's stall does.
+        audio.addEventListener('playing', () => {
+          Object.defineProperty(audio, 'currentTime', { get: () => 0.25, configurable: true });
+        }, { once: true });
+        audio.play();
+        </script>
+        """, events: events, until: { events.chunks.count >= 150 })
+      let (pauses, playing) = try await pausesAndPlaying(host)
+      #expect(pauses >= 1)
+      #expect(playing)
+    }
+
+    @Test func leavesAdvancingMediaElementsAlone() async throws {
+      let events = Events()
+      let host = try await run(
+        """
+        <script>
+        \(silentLoop(seconds: 10))
+        audio.play();
+        </script>
+        """, events: events, until: { events.chunks.count >= 150 })
+      let (pauses, playing) = try await pausesAndPlaying(host)
+      #expect(pauses == 0)
+      #expect(playing)
+    }
+
     @Test func endsStreamsWhenTheContextCloses() async throws {
       let events = Events()
       let host = try await run(
