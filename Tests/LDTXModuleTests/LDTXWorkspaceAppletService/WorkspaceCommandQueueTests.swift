@@ -29,12 +29,12 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
       Issue.record("Invalid input must be rejected")
       return
     }
-    #expect(validations == 1)
-    #expect(!executed)
-    #expect(!repaired)
-    #expect(queue.pendingCommandCount == 0)
-    #expect(!queue.isStalled)
-    #expect(queue.retryNumber == 0)
+    expectEqual(validations, 1)
+    expectTrue(!executed)
+    expectTrue(!repaired)
+    expectEqual(queue.pendingCommandCount, 0)
+    expectTrue(!queue.isStalled)
+    expectEqual(queue.retryNumber, 0)
     guard case .succeeded = await queue.submit(.switchProgram, operation: {}) else {
       Issue.record("Validation failure must not stall valid work")
       return
@@ -60,33 +60,33 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
     await entered.wait()
     let discarded = Task { await queue.submit(.switchProgram) { oldPendingRan = true } }
     for _ in 0..<1_000 where queue.pendingCommandCount != 2 { await Task.yield() }
-    try #require(queue.pendingCommandCount == 2)
+    try require(queue.pendingCommandCount == 2)
     fail.signal()
     _ = await running.value
     guard case .rejected = await discarded.value else {
       Issue.record("Expected discarded item")
       return
     }
-    #expect(queue.retryNumber == 1)
+    expectEqual(queue.retryNumber, 1)
     for _ in 0..<10 { await Task.yield() }
-    #expect(failedExecutions == 1)
+    expectEqual(failedExecutions, 1)
     async let firstResume: Void = queue.resumeForNewRequests()
     async let secondResume: Void = queue.resumeForNewRequests()
     _ = await (firstResume, secondResume)
-    #expect(!queue.isStalled)
-    #expect(queue.retryNumber == 1)
+    expectTrue(!queue.isStalled)
+    expectEqual(queue.retryNumber, 1)
     guard case .succeeded = await queue.submit(.switchProgram, operation: { newRan += 1 }) else {
       Issue.record("Expected a new successful item")
       return
     }
-    #expect(!oldPendingRan)
-    #expect(newRan == 1)
-    #expect(failedExecutions == 1)
+    expectTrue(!oldPendingRan)
+    expectEqual(newRan, 1)
+    expectEqual(failedExecutions, 1)
     _ = await queue.submit(.switchProgram) { throw cause }
-    #expect(queue.retryNumber == 2)
+    expectEqual(queue.retryNumber, 2)
     _ = await queue.submit(.switchProgram) { oldPendingRan = true }
-    #expect(queue.retryNumber == 2)
-    #expect(!oldPendingRan)
+    expectEqual(queue.retryNumber, 2)
+    expectTrue(!oldPendingRan)
   }
 
   @Test(
@@ -106,12 +106,12 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
     let queue = WorkspaceCommandQueue(label: "test.normal-recovery") { notifications, _ in
       reportCount += 1
       notificationBatches.append(notifications)
-      #expect(repaired.count == 3)
+      expectEqual(repaired.count, 3)
       // Only the admitted batch is reported synchronously at the Stall boundary.
       // A later unadmitted request can finish rejection after explicit Resume.
-      if reportCount == 1 { #expect(observedQueue?.isStalled == true) }
-      #expect(observedQueue?.isRecovering == false)
-      #expect(observedQueue?.retryNumber == 1)
+      if reportCount == 1 { expectEqual(observedQueue?.isStalled, true) }
+      expectEqual(observedQueue?.isRecovering, false)
+      expectEqual(observedQueue?.retryNumber, 1)
     }
     observedQueue = queue
     let running = Task {
@@ -140,19 +140,19 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
         operation: { ranSuccessor = true })
     }
     for _ in 0..<1_000 where queue.pendingCommandCount != 3 { await Task.yield() }
-    try #require(queue.pendingCommandCount == 3)
+    try require(queue.pendingCommandCount == 3)
     fail.signal()
     await repairEntered.wait()
-    #expect(queue.isRecovering)
-    #expect(!queue.isStalled)
-    #expect(queue.retryNumber == 0)
-    #expect(reportCount == 0)
-    #expect(!ranSuccessor)
+    expectTrue(queue.isRecovering)
+    expectTrue(!queue.isStalled)
+    expectEqual(queue.retryNumber, 0)
+    expectEqual(reportCount, 0)
+    expectTrue(!ranSuccessor)
     // This request arrives during repair and cannot be admitted or executed.
     let duringRepair = Task { await queue.submit(.startOutputSession) { ranSuccessor = true } }
     await Task.yield()
-    #expect(queue.pendingCommandCount == 0)
-    #expect(reportCount == 0)
+    expectEqual(queue.pendingCommandCount, 0)
+    expectEqual(reportCount, 0)
     let newAdmission = Task {
       while queue.isRecovering { await Task.yield() }
       await queue.resumeForNewRequests()
@@ -164,20 +164,20 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
       Issue.record("Every accepted request must receive its terminal result")
       return
     }
-    #expect(!queue.isRecovering)
+    expectTrue(!queue.isRecovering)
     // The original batch is one callback; the later unadmitted request has its
     // own rejection after recovery and Stall have finished.
     guard case .rejected = await duringRepair.value else {
       Issue.record("Requests waiting through recovery must not run")
       return
     }
-    #expect(!ranSuccessor)
-    #expect(reportCount == 2)
-    #expect(notificationBatches[0].count == 3)
-    #expect(notificationBatches[1].map(\.command) == [.startOutputSession])
+    expectTrue(!ranSuccessor)
+    expectEqual(reportCount, 2)
+    expectEqual(notificationBatches[0].count, 3)
+    expectEqual(notificationBatches[1].map(\.command), [.startOutputSession])
     await newAdmission.value
-    #expect(!queue.isStalled)
-    #expect(queue.retryNumber == 1)
+    expectTrue(!queue.isStalled)
+    expectEqual(queue.retryNumber, 1)
   }
 
   @Test(
@@ -194,12 +194,12 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
     let queue = WorkspaceCommandQueue(label: "test.late-rejection") { notifications, _ in
       reportCount += 1
       notificationBatches.append(notifications)
-      #expect(observedQueue?.isRecovering == false)
-      #expect(observedQueue?.retryNumber == 1)
+      expectEqual(observedQueue?.isRecovering, false)
+      expectEqual(observedQueue?.retryNumber, 1)
       if reportCount == 1 {
-        #expect(observedQueue?.isStalled == true)
+        expectEqual(observedQueue?.isStalled, true)
       } else {
-        #expect(observedQueue?.isStalled == false)
+        expectEqual(observedQueue?.isStalled, false)
       }
     }
     observedQueue = queue
@@ -216,9 +216,9 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
         }, operation: { ranRejectedOperation = true })
     }
     await rejectionEntered.wait()
-    #expect(reportCount == 1)
+    expectEqual(reportCount, 1)
     await queue.resumeForNewRequests()
-    #expect(!queue.isStalled)
+    expectTrue(!queue.isStalled)
     guard
       case .succeeded = await queue.submit(
         .switchProgram, operation: { ranNewOperation = true })
@@ -233,13 +233,12 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
       Issue.record("Explicit Resume must never execute an already rejected request")
       return
     }
-    #expect(!ranRejectedOperation)
-    #expect(ranNewOperation)
-    #expect(reportCount == 2)
-    #expect(
-      notificationBatches.map { $0.map(\.command) } == [[.switchProgram], [.startOutputSession]])
-    #expect(!queue.isStalled)
-    #expect(queue.retryNumber == 1)
+    expectTrue(!ranRejectedOperation)
+    expectTrue(ranNewOperation)
+    expectEqual(reportCount, 2)
+    expectEqual(notificationBatches.map { $0.map(\.command) }, [[.switchProgram], [.startOutputSession]])
+    expectTrue(!queue.isStalled)
+    expectEqual(queue.retryNumber, 1)
   }
 
   @Test(
@@ -257,8 +256,8 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
     let queue = WorkspaceCommandQueue(label: "test.command-failure") { notification, error in
       notifications.append(contentsOf: notification)
       reportCount += 1
-      #expect(reconciled.count == 7)
-      #expect(error.code == 42)
+      expectEqual(reconciled.count, 7)
+      expectEqual(error.code, 42)
     }
     let running = Task {
       await queue.submit(
@@ -289,34 +288,34 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
         })
     }
     for _ in 0..<1_000 where queue.pendingCommandCount != 7 { await Task.yield() }
-    try #require(queue.pendingCommandCount == 7)
+    try require(queue.pendingCommandCount == 7)
     fail.signal()
     await cleanupEntered.wait()
-    #expect(queue.isRecovering)
-    #expect(!queue.isStalled)
-    #expect(notifications.isEmpty)
-    #expect(!executedPending)
-    #expect(reconciled.isEmpty)
+    expectTrue(queue.isRecovering)
+    expectTrue(!queue.isStalled)
+    expectTrue(notifications.isEmpty)
+    expectTrue(!executedPending)
+    expectTrue(reconciled.isEmpty)
     finishCleanup.signal()
     guard case .failed(let error) = await running.value else {
       Issue.record("Running command must fail")
       return
     }
-    #expect(error.code == 42)
+    expectEqual(error.code, 42)
     for task in pending {
       guard case .rejected(let error) = await task.value else {
         Issue.record("Invalidated command must be rejected")
         continue
       }
-      #expect(error.code == 42)
+      expectEqual(error.code, 42)
     }
-    #expect(Set(reconciled) == Set(WorkspaceTransactionalCommand.allCases))
-    #expect(reconciled.count == 7)
-    #expect(notifications.count == 7)
-    #expect(queue.retryNumber == 1)
-    #expect(reportCount == 1)
-    #expect(notifications.contains { $0.dialog == .stopFailed })
-    #expect(notifications.contains { $0.dialog == .closeFailed })
+    expectEqual(Set(reconciled), Set(WorkspaceTransactionalCommand.allCases))
+    expectEqual(reconciled.count, 7)
+    expectEqual(notifications.count, 7)
+    expectEqual(queue.retryNumber, 1)
+    expectEqual(reportCount, 1)
+    expectTrue(notifications.contains { $0.dialog == .stopFailed })
+    expectTrue(notifications.contains { $0.dialog == .closeFailed })
   }
 
   @Test(
@@ -339,9 +338,9 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
       Issue.record("Stall must reject new work")
       return
     }
-    #expect(rejectedReconciled)
-    #expect(!ranRetry)
-    #expect(reported.map(\.command) == [.switchProgram, .switchProgram])
+    expectTrue(rejectedReconciled)
+    expectTrue(!ranRetry)
+    expectEqual(reported.map(\.command), [.switchProgram, .switchProgram])
     let other = await second.submit(.switchProgram) {}
     guard case .succeeded = other else {
       Issue.record("Independent Workspace must progress")
@@ -368,13 +367,13 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
     await entered.wait()
     let second = Task { await queue.submit(.switchProgram) { events.append("second") } }
     for _ in 0..<1_000 where queue.pendingCommandCount != 2 { await Task.yield() }
-    try #require(queue.pendingCommandCount == 2)
-    #expect(events == ["first"])
+    try require(queue.pendingCommandCount == 2)
+    expectEqual(events, ["first"])
     release.signal()
     guard case .succeeded = await first.value, case .succeeded = await second.value else {
       Issue.record("Both operations must succeed")
       return
     }
-    #expect(events == ["first", "first finished", "second"])
+    expectEqual(events, ["first", "first finished", "second"])
   }
 }

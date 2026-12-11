@@ -12,34 +12,34 @@ struct GoogleOAuthClientConfigurationUnitTestSuite {
   func buffersFragmentedCallbackHeaders() {
     var headers = OAuthCallbackHeaders()
     let firstAccepted = headers.append(Data("GET /oauth2callback HTTP/1.1\r\nHo".utf8))
-    #expect(firstAccepted)
-    #expect(!headers.isComplete)
+    expectTrue(firstAccepted)
+    expectTrue(!headers.isComplete)
     let secondAccepted = headers.append(Data("st: 127.0.0.1:1234\r\n\r".utf8))
-    #expect(secondAccepted)
-    #expect(!headers.isComplete)
+    expectTrue(secondAccepted)
+    expectTrue(!headers.isComplete)
     let thirdAccepted = headers.append(Data("\n".utf8))
-    #expect(thirdAccepted)
-    #expect(headers.isComplete)
+    expectTrue(thirdAccepted)
+    expectTrue(headers.isComplete)
 
     var oversized = OAuthCallbackHeaders()
     let limitAccepted = oversized.append(
       Data(repeating: 65, count: OAuthCallbackHeaders.maximumSize))
-    #expect(limitAccepted)
-    #expect(!oversized.isComplete)
+    expectTrue(limitAccepted)
+    expectTrue(!oversized.isComplete)
     let overflowAccepted = oversized.append(Data([65]))
-    #expect(!overflowAccepted)
+    expectTrue(!overflowAccepted)
   }
 
   @Test("LUB-1018: Form encodes token credentials")
   func formEncodesTokenCredentials() throws {
     let data = encodeOAuthForm(["client_secret": "a+b &c=雪"])
-    let body = try #require(String(data: data, encoding: .utf8))
-    #expect(body == "client_secret=a%2Bb+%26c%3D%E9%9B%AA")
+    let body = try require(String(data: data, encoding: .utf8))
+    expectEqual(body, "client_secret=a%2Bb+%26c%3D%E9%9B%AA")
   }
 
   @Test("LUB-1018: Accepts desktop client without configured redirect uri")
   func acceptsDesktopClientWithoutConfiguredRedirectURI() throws {
-    let data = try #require(
+    let data = try require(
       """
       {
         "installed": {
@@ -54,24 +54,24 @@ struct GoogleOAuthClientConfigurationUnitTestSuite {
 
     let configuration = try GoogleOAuthClientConfiguration(data: data)
 
-    #expect(configuration.clientID == "desktop-client.apps.googleusercontent.com")
-    #expect(configuration.redirectURIs.isEmpty)
+    expectEqual(configuration.clientID, "desktop-client.apps.googleusercontent.com")
+    expectTrue(configuration.redirectURIs.isEmpty)
   }
 
   @Test("LUB-1018: Uses exact i pv4 loopback listener URL as redirect uri")
   func usesExactIPv4LoopbackListenerURLAsRedirectURI() throws {
-    let listenerURL = try #require(
+    let listenerURL = try require(
       URL(string: "http://127.0.0.1:49152/oauth2callback"))
 
     let callbackURL = try LoopbackOAuthRedirect.validate(listenerURL: listenerURL)
 
-    #expect(callbackURL == listenerURL)
+    expectEqual(callbackURL, listenerURL)
   }
 
   @Test("LUB-1018: Rejects non i pv4 loopback listener") func rejectsNonIPv4LoopbackListener()
     throws
   {
-    let listenerURL = try #require(URL(string: "http://[::1]:49152/oauth2callback"))
+    let listenerURL = try require(URL(string: "http://[::1]:49152/oauth2callback"))
 
     #expect(throws: LoopbackOAuthAuthorizationError.self) {
       try LoopbackOAuthRedirect.validate(listenerURL: listenerURL)
@@ -79,7 +79,7 @@ struct GoogleOAuthClientConfigurationUnitTestSuite {
   }
 
   @Test("LUB-1018: Rejects web application client") func rejectsWebApplicationClient() throws {
-    let data = try #require(
+    let data = try require(
       """
       {
         "web": {

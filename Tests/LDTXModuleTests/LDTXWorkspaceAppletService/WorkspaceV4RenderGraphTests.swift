@@ -24,16 +24,14 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       $0.audioMasterVolumeDecibels = .with { $0.set(num: -600, den: 10) }
     }
     let channels = WorkspaceV4RenderGraph.audioChannels(definition)
-    #expect(channels.map(\.name) == ["v4-7"])
+    expectEqual(channels.map(\.name), ["v4-7"])
     let monitor = WorkspaceV4RenderGraph.monitorPreferences(
       definition: definition, preferences: preferences, volumeDecibels: -6)
-    #expect(
-      monitor.audioChannelGainsByName["v4-7"]
-        == ProgramPreferences.linearAudioChannelGain(fromDecibels: -12))
-    #expect(monitor.masterVolume == ProgramPreferences.linearAudioChannelGain(fromDecibels: -6))
-    #expect(monitor.audioMutedByInputDeviceName.isEmpty)
+    expectEqual(monitor.audioChannelGainsByName["v4-7"], ProgramPreferences.linearAudioChannelGain(fromDecibels: -12))
+    expectEqual(monitor.masterVolume, ProgramPreferences.linearAudioChannelGain(fromDecibels: -6))
+    expectTrue(monitor.audioMutedByInputDeviceName.isEmpty)
     definition.programs = [.with { $0.internalID = 100 }]
-    #expect(WorkspaceV4RenderGraph.audioChannels(definition).map(\.name) == channels.map(\.name))
+    expectEqual(WorkspaceV4RenderGraph.audioChannels(definition).map(\.name), channels.map(\.name))
   }
 
   @Test("LUB-1072: Distinguishes missing and zero scale") func distinguishesMissingAndZeroScale()
@@ -56,13 +54,13 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
             definition: definition, preferences: preferences,
             programInternalID: 1, target: .landscape))
     }
-    #expect(try graph().layerPreferences.first?.destinationScaleX == 1)
+    try expectEqual(graph().layerPreferences.first?.destinationScaleX, 1)
     preferences.landscapeProgramPreferences[1, default: .init()]
       .videoLayerTransforms[2, default: .init()].scaleX = .with {
         $0.num = 0
         $0.den = 1
       }
-    #expect(try graph().layerPreferences.first?.destinationScaleX == 0)
+    try expectEqual(graph().layerPreferences.first?.destinationScaleX, 0)
   }
 
   @Test("LUB-1072: Keeps translations outside the canvas as coordinates")
@@ -83,14 +81,14 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       canvas: WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences,
         programInternalID: 1, target: .landscape))
-    #expect(graph.layerPreferences.first?.destinationX == -0.25)
-    #expect(graph.layerPreferences.first?.destinationY == 1.5)
+    expectEqual(graph.layerPreferences.first?.destinationX, -0.25)
+    expectEqual(graph.layerPreferences.first?.destinationY, 1.5)
     guard case .inputCameraDevice(let input) = graph.composite.steps.first?.component else {
       Issue.record("Expected a VFX Source step")
       return
     }
-    #expect(input.destinationX == -480)
-    #expect(input.destinationY == 1620)
+    expectEqual(input.destinationX, -480)
+    expectEqual(input.destinationY, 1620)
   }
 
   @Test("LUB-1072: Clock font size is independent of the target canvas", arguments: [false, true])
@@ -122,11 +120,10 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
         Issue.record("Clock component missing")
         return
       }
-      #expect(value.fontSize == 48)
-      #expect(value.destinationWidth == 1)
-      #expect(value.destinationHeight == 1)
-      #expect(
-        value.foregroundRed == 0.25 && value.foregroundGreen == 0.5
+      expectEqual(value.fontSize, 48)
+      expectEqual(value.destinationWidth, 1)
+      expectEqual(value.destinationHeight, 1)
+      expectTrue(value.foregroundRed == 0.25 && value.foregroundGreen == 0.5
           && value.foregroundBlue == 1 && value.foregroundAlpha == 0.75)
     }
   }
@@ -151,15 +148,15 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       definition: definition, preferences: preferences, programInternalID: 7, target: .landscape)
     let portrait = try WorkspaceProgramCanvasSnapshot(
       definition: definition, preferences: preferences, programInternalID: 7, target: .portrait)
-    #expect(landscape.layerIDs == [1, 2])
-    #expect(portrait.layerIDs == [2, 1])
-    #expect(landscape.preferences.videoLayerHidden[1] == true)
-    #expect(portrait.preferences.videoLayerHidden.isEmpty)
-    #expect(landscape.outputProfile.width == 1920)
-    #expect(portrait.outputProfile.height == 1920)
-    #expect(landscape.outputProfile.videoBitRate == 8_000_000)
-    #expect(portrait.outputProfile.videoBitRate == 4_000_000)
-    #expect(landscape.frameRate == 30 && portrait.frameRate == 30)
+    expectEqual(landscape.layerIDs, [1, 2])
+    expectEqual(portrait.layerIDs, [2, 1])
+    expectEqual(landscape.preferences.videoLayerHidden[1], true)
+    expectTrue(portrait.preferences.videoLayerHidden.isEmpty)
+    expectEqual(landscape.outputProfile.width, 1920)
+    expectEqual(portrait.outputProfile.height, 1920)
+    expectEqual(landscape.outputProfile.videoBitRate, 8_000_000)
+    expectEqual(portrait.outputProfile.videoBitRate, 4_000_000)
+    expectTrue(landscape.frameRate == 30 && portrait.frameRate == 30)
   }
 
   @Test("LUB-1072: projects V4 layer IDs and transforms directly for rendering")
@@ -223,29 +220,21 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       canvas: try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: .landscape))
 
-    #expect(graph.composite.steps.map(\.name) == ["v4-11"])
-    #expect(graph.layerPreferences.first?.destinationX == 0.25)
-    #expect(graph.layerPreferences.first?.destinationScaleY == 0.6)
-    #expect(graph.composite.audioChannels.map(\.name) == ["v4-12"])
-    #expect(
-      graph.audioPreferences.masterVolume
-        == ProgramPreferences.linearAudioChannelGain(fromDecibels: -3.2))
-    #expect(
-      graph.audioPreferences.audioChannelGainsByName["v4-12"]
-        == ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
-    #expect(graph.audioPreferences.audioMutedByInputDeviceName["v4-12"] == true)
+    expectEqual(graph.composite.steps.map(\.name), ["v4-11"])
+    expectEqual(graph.layerPreferences.first?.destinationX, 0.25)
+    expectEqual(graph.layerPreferences.first?.destinationScaleY, 0.6)
+    expectEqual(graph.composite.audioChannels.map(\.name), ["v4-12"])
+    expectEqual(graph.audioPreferences.masterVolume, ProgramPreferences.linearAudioChannelGain(fromDecibels: -3.2))
+    expectEqual(graph.audioPreferences.audioChannelGainsByName["v4-12"], ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
+    expectEqual(graph.audioPreferences.audioMutedByInputDeviceName["v4-12"], true)
 
     let portraitGraph = try WorkspaceV4RenderGraph(
       definition: definition,
       canvas: try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: .portrait))
-    #expect(
-      portraitGraph.audioPreferences.masterVolume
-        == ProgramPreferences.linearAudioChannelGain(fromDecibels: -9.1))
-    #expect(
-      portraitGraph.audioPreferences.audioChannelGainsByName["v4-12"]
-        == ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
-    #expect(portraitGraph.audioPreferences.audioMutedByInputDeviceName["v4-12"] == false)
+    expectEqual(portraitGraph.audioPreferences.masterVolume, ProgramPreferences.linearAudioChannelGain(fromDecibels: -9.1))
+    expectEqual(portraitGraph.audioPreferences.audioChannelGainsByName["v4-12"], ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
+    expectEqual(portraitGraph.audioPreferences.audioMutedByInputDeviceName["v4-12"], false)
 
     let configuration = try WorkspaceV4RenderGraph.runtimeConfiguration(
       definition: definition,
@@ -254,9 +243,9 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       physicalDeviceIDs: [
         11: .avCaptureDevice(uniqueID: "camera-id")
       ], timeSeconds: 1)
-    #expect(configuration.cameraIDsByInputKey == ["v4-11": "camera-id"])
-    #expect(configuration.composite.steps.map(\.name) == ["v4-11"])
-    #expect(configuration.frameRate == ProgramOutputProfile.sdr1080p60.frameRate)
+    expectEqual(configuration.cameraIDsByInputKey, ["v4-11": "camera-id"])
+    expectEqual(configuration.composite.steps.map(\.name), ["v4-11"])
+    expectEqual(configuration.frameRate, ProgramOutputProfile.sdr1080p60.frameRate)
 
     let mismatchedDeviceConfiguration = try WorkspaceV4RenderGraph.runtimeConfiguration(
       definition: definition,
@@ -265,7 +254,7 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       physicalDeviceIDs: [
         11: .coreAudioDevice(uid: "microphone-instead-of-camera")
       ], timeSeconds: 1)
-    #expect(mismatchedDeviceConfiguration.cameraIDsByInputKey.isEmpty)
+    expectTrue(mismatchedDeviceConfiguration.cameraIDsByInputKey.isEmpty)
   }
 
   @Test("LUB-1072: projects a V4 background-removal VFX effect into the runtime")
@@ -292,16 +281,16 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       canvas: try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: .landscape),
       timeSeconds: 1)
-    let step = try #require(configuration.composite.steps.first)
+    let step = try require(configuration.composite.steps.first)
     let renderingKey = configuration.composite.inputCameraDeviceMappingKey(for: step)
-    #expect(configuration.backgroundRemovalInputKeys == [renderingKey])
+    expectEqual(configuration.backgroundRemovalInputKeys, [renderingKey])
     let assignedConfiguration = try WorkspaceV4RenderGraph.runtimeProjection(
       definition: definition,
       canvas: try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: .landscape),
       physicalDeviceIDs: [12: .avCaptureDevice(uniqueID: "camera")], timeSeconds: 1
     ).configuration
-    #expect(assignedConfiguration.cameraIDsByInputKey[renderingKey] == "camera")
+    expectEqual(assignedConfiguration.cameraIDsByInputKey[renderingKey], "camera")
   }
 
   @Test("LUB-1072: projects every V4 fill component into the rendering graph")
@@ -342,9 +331,8 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
         definition: definition, preferences: preferences, programInternalID: 7, target: .landscape))
 
     // Preferences list layers back to front; composite steps list them front to back.
-    #expect(graph.composite.steps.map(\.name) == ["v4-23", "v4-22", "v4-21", "v4-20"])
-    #expect(
-      graph.composite.steps.map { step in
+    expectEqual(graph.composite.steps.map(\.name), ["v4-23", "v4-22", "v4-21", "v4-20"])
+    expectEqual(graph.composite.steps.map { step in
         switch step.component {
         case .fillSolidColor: "solid"
         case .fillLinearGradient: "linear"
@@ -352,7 +340,7 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
         case .fillConicGradient: "conic"
         default: "other"
         }
-      } == ["conic", "radial", "linear", "solid"])
+      }, ["conic", "radial", "linear", "solid"])
   }
 
   @Test("LUB-1072: Places a Web Widget layer at its viewport size on either canvas")
@@ -393,20 +381,20 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
         canvas: try WorkspaceProgramCanvasSnapshot(
           definition: definition, preferences: preferences, programInternalID: 7, target: target))
 
-      #expect(graph.composite.steps.map(\.name) == ["v4-31", "v4-30"])
-      #expect(graph.layerPreferences.map(\.componentName) == ["v4-31", "v4-30"])
+      expectEqual(graph.composite.steps.map(\.name), ["v4-31", "v4-30"])
+      expectEqual(graph.layerPreferences.map(\.componentName), ["v4-31", "v4-30"])
       guard case .webWidget(let widget) = graph.composite.steps.first?.component else {
         Issue.record("Expected a Web Widget step")
         return
       }
-      #expect(widget.url == "https://example.com/widget")
-      #expect(widget.viewportWidth == 800)
-      #expect(widget.viewportHeight == 600)
-      #expect(widget.frameRate == WebWidgetComponent.defaultFrameRate)
-      #expect(widget.destinationX == 0.25)
-      #expect(widget.destinationY == 0.5)
-      #expect(abs(widget.destinationWidth - 800 / canvasWidth * 1.5) < 1e-6)
-      #expect(abs(widget.destinationHeight - 600 / canvasHeight * 0.5) < 1e-6)
+      expectEqual(widget.url, "https://example.com/widget")
+      expectEqual(widget.viewportWidth, 800)
+      expectEqual(widget.viewportHeight, 600)
+      expectEqual(widget.frameRate, WebWidgetComponent.defaultFrameRate)
+      expectEqual(widget.destinationX, 0.25)
+      expectEqual(widget.destinationY, 0.5)
+      expectTrue(abs(widget.destinationWidth - 800 / canvasWidth * 1.5) < 1e-6)
+      expectTrue(abs(widget.destinationHeight - 600 / canvasHeight * 0.5) < 1e-6)
     }
   }
 
@@ -433,11 +421,11 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       Issue.record("Expected a Web Widget step")
       return
     }
-    #expect(widget.frameRate == 24)
-    #expect(widget.destinationX == 0)
-    #expect(widget.destinationY == 0)
-    #expect(widget.destinationWidth == 0.5)
-    #expect(widget.destinationHeight == 0.25)
+    expectEqual(widget.frameRate, 24)
+    expectEqual(widget.destinationX, 0)
+    expectEqual(widget.destinationY, 0)
+    expectEqual(widget.destinationWidth, 0.5)
+    expectEqual(widget.destinationHeight, 0.25)
   }
 
   @Test("LUB-1072: Draws the last video layer ID in front")
@@ -456,7 +444,7 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
         definition: definition, preferences: preferences, programInternalID: 7, target: .landscape))
 
     // The first composite step is drawn on top, so the frontmost ID comes first.
-    #expect(graph.composite.steps.first?.name == "v4-31")
-    #expect(graph.composite.steps.last?.name == "v4-30")
+    expectEqual(graph.composite.steps.first?.name, "v4-31")
+    expectEqual(graph.composite.steps.last?.name, "v4-30")
   }
 }

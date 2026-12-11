@@ -34,35 +34,35 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     let oldContext = runtime.visionFeatureContext
     oldContext.reportVariables(11, [.text: "recognized"])
     oldContext.reportVariables(22, [.label: "battle", .confidence: "0.8"])
-    #expect(try runtime.readVariable(text) == "recognized")
-    #expect(try runtime.readVariable(label) == "battle")
-    #expect(try runtime.readVariable(confidence) == "0.8")
+    try expectEqual(runtime.readVariable(text), "recognized")
+    try expectEqual(runtime.readVariable(label), "battle")
+    try expectEqual(runtime.readVariable(confidence), "0.8")
     oldContext.reportFailure(22, CocoaError(.fileReadUnknown))
-    #expect(try runtime.readVariable(label) == "")
-    #expect(try runtime.readVariable(confidence) == "0")
-    #expect(try runtime.readVariable(text) == "recognized")
+    try expectEqual(runtime.readVariable(label), "")
+    try expectEqual(runtime.readVariable(confidence), "0")
+    try expectEqual(runtime.readVariable(text), "recognized")
 
     // Updating editable content, including snapshot preparation for a failed save,
     // does not constitute persisted adoption.
     try runtime.editWorkspace { $0.definition.displayName = "Pending edit" }
     runtime.updateRuntimes()
-    #expect(try runtime.readVariable(text) == "recognized")
+    try expectEqual(runtime.readVariable(text), "recognized")
     try runtime.persistenceCoordinator.adoptRuntimeWorkspace(saved)
-    #expect(try runtime.readVariable(text) == "")
-    #expect(!oldContext.isCurrent())
+    try expectEqual(runtime.readVariable(text), "")
+    expectTrue(!oldContext.isCurrent())
     oldContext.reportVariables(11, [.text: "stale"])
-    #expect(try runtime.readVariable(text) == "")
+    try expectEqual(runtime.readVariable(text), "")
     let current = runtime.visionFeatureContext
     current.reportVariables(11, [.text: "new"])
     oldContext.reportFailure(11, CocoaError(.fileReadUnknown))
-    #expect(try runtime.readVariable(text) == "new")
+    try expectEqual(runtime.readVariable(text), "new")
 
     let other = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
     try other.persistenceCoordinator.adoptRuntimeWorkspace(saved)
-    #expect(try other.readVariable(text) == "")
+    try expectEqual(other.readVariable(text), "")
     saved.definition.visions.removeAll()
     try runtime.persistenceCoordinator.adoptRuntimeWorkspace(saved)
-    #expect(runtime.variableStore.keys.isEmpty)
+    expectTrue(runtime.variableStore.keys.isEmpty)
     #expect(throws: WorkspaceVariableError.unregisteredKey(text)) { try runtime.readVariable(text) }
   }
 
@@ -87,25 +87,25 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
           default: return .init(candidates: [.init(label: "Current", confidence: 0.8)])
           }
         })
-      #expect(outcome == "success")
-      #expect(result == "Current: 80.0%")
-      #expect(runtime.visionResults[22] == result)
-      #expect(try runtime.readVariable(.init(visionID: 22, item: .label)) == "Current")
-      #expect(try runtime.readVariable(.init(visionID: 22, item: .confidence)) == "0.8")
-      #expect(runtime.visionFailureMessages[22] == nil)
+      expectEqual(outcome, "success")
+      expectEqual(result, "Current: 80.0%")
+      expectEqual(runtime.visionResults[22], result)
+      try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "Current")
+      try expectEqual(runtime.readVariable(.init(visionID: 22, item: .confidence)), "0.8")
+      expectTrue(runtime.visionFailureMessages[22] == nil)
     } catch {
-      #expect(outcome != "success")
+      expectTrue(outcome != "success")
       if outcome == "cancelled" {
-        #expect(error is CancellationError)
-        #expect(runtime.visionResults[22] == "Previous result")
-        #expect(runtime.visionFailureMessages[22] == nil)
-        #expect(try runtime.readVariable(.init(visionID: 22, item: .label)) == "Previous")
+        expectTrue(error is CancellationError)
+        expectEqual(runtime.visionResults[22], "Previous result")
+        expectTrue(runtime.visionFailureMessages[22] == nil)
+        try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "Previous")
       } else {
-        #expect(!(error is CancellationError))
-        #expect(runtime.visionResults[22] == nil)
-        #expect(runtime.visionFailureMessages[22] != nil)
-        #expect(try runtime.readVariable(.init(visionID: 22, item: .label)) == "")
-        #expect(try runtime.readVariable(.init(visionID: 22, item: .confidence)) == "0")
+        expectTrue(!(error is CancellationError))
+        expectTrue(runtime.visionResults[22] == nil)
+        expectTrue(runtime.visionFailureMessages[22] != nil)
+        try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "")
+        try expectEqual(runtime.readVariable(.init(visionID: 22, item: .confidence)), "0")
       }
     }
   }
@@ -145,21 +145,15 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.num = -6
         $0.den = 1
       }, programInternalID: id, target: .landscape)
-    #expect(old.preferences.videoLayerTransforms.isEmpty)
-    #expect(
-      runtime.preferences.landscapeProgramPreferences[id]?.videoLayerTransforms[first] == transform)
-    #expect(
-      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectTrue(old.preferences.videoLayerTransforms.isEmpty)
+    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.videoLayerTransforms[first], transform)
+    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -60, den: 10)
         })
-    #expect(runtime.preferences.portraitProgramPreferences[id]?.videoLayerHidden[second] == true)
-    #expect(
-      runtime.preferences.portraitProgramPreferences[id]?.videoLayerTransforms.isEmpty == true)
-    #expect(
-      runtime.preferences.landscapeProgramPreferences[id]?.videoLayerInternalIds == [first, second])
-    #expect(
-      runtime.preferences.portraitProgramPreferences[id]?.videoLayerInternalIds == [second, first])
+    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.videoLayerHidden[second], true)
+    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.videoLayerTransforms.isEmpty, true)
+    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.videoLayerInternalIds, [first, second])
+    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.videoLayerInternalIds, [second, first])
   }
 
   @Test("LUB-1052: edits and removes independent canvas preferences")
@@ -176,14 +170,10 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.num = -9
         $0.den = 1
       }, programInternalID: id, target: .portrait)
-    #expect(
-      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -32, den: 10)
         })
-    #expect(
-      runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -90, den: 10)
         })
     try runtime.setMasterVolume(
@@ -191,14 +181,10 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.num = -6
         $0.den = 1
       }, programInternalID: id, target: .landscape)
-    #expect(
-      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -60, den: 10)
         })
-    #expect(
-      runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -90, den: 10)
         })
     let invalidValues: [Ldtx_Workspace_V4_Rational32] = [
@@ -209,9 +195,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         try runtime.setMasterVolume(invalid, programInternalID: id, target: .landscape)
       }
     }
-    #expect(
-      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -60, den: 10)
         })
     let inputID = try runtime.addAudioInputDevice(displayName: "Microphone")
@@ -220,9 +204,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.num = -617
         $0.den = 50
       }, forAudioInputDeviceInternalID: inputID)
-    #expect(
-      runtime.preferences.audioChannelGainsDecibels[inputID]
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: -123, den: 10)
         })
     try runtime.setAudioChannelGain(
@@ -230,9 +212,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.num = 63
         $0.den = 50
       }, forAudioInputDeviceInternalID: inputID)
-    #expect(
-      runtime.preferences.audioChannelGainsDecibels[inputID]
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: 13, den: 10)
         })
     for invalid in invalidValues {
@@ -240,9 +220,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         try runtime.setAudioChannelGain(invalid, forAudioInputDeviceInternalID: inputID)
       }
     }
-    #expect(
-      runtime.preferences.audioChannelGainsDecibels[inputID]
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: 13, den: 10)
         })
     #expect(
@@ -259,15 +237,13 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         } == true
       })
     try runtime.removeProgram(internalID: id)
-    #expect(runtime.preferences.landscapeProgramPreferences[id] == nil)
-    #expect(runtime.preferences.portraitProgramPreferences[id] == nil)
-    #expect(
-      runtime.preferences.audioChannelGainsDecibels[inputID]
-        == Ldtx_Workspace_V4_Rational32.with {
+    expectTrue(runtime.preferences.landscapeProgramPreferences[id] == nil)
+    expectTrue(runtime.preferences.portraitProgramPreferences[id] == nil)
+    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
           $0.set(num: 13, den: 10)
         })
     try runtime.removeInputDevice(internalID: inputID)
-    #expect(runtime.preferences.audioChannelGainsDecibels[inputID] == nil)
+    expectTrue(runtime.preferences.audioChannelGainsDecibels[inputID] == nil)
   }
 
   @Test(
@@ -288,8 +264,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
       output: output, configurations: [configuration], landscapeStreamID: "landscape",
       portraitStreamID: nil)
 
-    #expect(destinations.canvases == [.landscape])
-    #expect(destinations.landscape?.streamName == "landscape-key")
+    expectEqual(destinations.canvases, [.landscape])
+    expectEqual(destinations.landscape?.streamName, "landscape-key")
   }
 
   @Test("LUB-1052: unspecified V4 RTMPS ingest mode requires a Landscape key")
@@ -333,7 +309,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
       $0.visions = [wrapper]
     }
 
-    #expect(runtime.visionFeatureContext.vision(42) == vision)
+    expectEqual(runtime.visionFeatureContext.vision(42), vision)
   }
 
   @Test("LUB-1052: opens a package while model edits remain in memory")
@@ -347,12 +323,12 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
 
     try WorkspaceBundleWriterV4().write(runtime.workspace, to: packageURL)
     runtime.persistenceCoordinator.setDocumentURL(packageURL)
-    #expect(runtime.url == packageURL)
+    expectEqual(runtime.url, packageURL)
 
     let reopened = try makeRuntime(capture: capture)
     try reopened.persistenceCoordinator.open(at: packageURL)
-    #expect(reopened.definition.programs.map(\.displayName) == ["Main"])
-    #expect(reopened.selectedProgramInternalID == programID)
+    expectEqual(reopened.definition.programs.map(\.displayName), ["Main"])
+    expectEqual(reopened.selectedProgramInternalID, programID)
   }
 
   @Test("LUB-1052: installs the selected V4 Program directly into both runtimes")
@@ -369,8 +345,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     runtime.installRuntimes(landscape: landscape, portrait: portrait)
     runtime.selectedProgramInternalID = programID
 
-    #expect(landscape.programState.read { $0?.videoLayerProgramName } == "v4-\(programID)")
-    #expect(portrait.programState.read { $0?.videoLayerProgramName } == "v4-\(programID)")
+    expectEqual(landscape.programState.read { $0?.videoLayerProgramName }, "v4-\(programID)")
+    expectEqual(portrait.programState.read { $0?.videoLayerProgramName }, "v4-\(programID)")
   }
 
   @Test("LUB-1052: selects the next Program after removing the current V4 Program")
@@ -383,7 +359,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
 
     try runtime.removeProgram(internalID: first)
 
-    #expect(runtime.selectedProgramInternalID == second)
+    expectEqual(runtime.selectedProgramInternalID, second)
   }
 
   @Test("LUB-1052: keeps unsaved physical camera assignments in the V4 runtime")
@@ -391,7 +367,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     let capture = WorkspaceCaptureSessionCoordinator()
     let box = WorkspaceBox(cleanWorkspace(displayName: "Unite"))
     let suite = "WorkspaceRuntimeAssignments.\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = try require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let url = URL(fileURLWithPath: "/tmp/WorkspaceWindowRuntimeTests-\(UUID()).ldtxworkspace")
@@ -422,12 +398,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     appletData.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "camera-id"), for: videoComponentID)
     windowRuntime.updateRuntimes()
 
-    #expect(
-      appletData.physicalDeviceID(for: videoComponentID)
-        == .avCaptureDevice(uniqueID: "camera-id"))
-    #expect(
-      programRuntime.programState.read { $0?.cameraIDsByInputKey }
-        == ["v4-\(videoComponentID)": "camera-id"])
+    expectEqual(appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
+    expectEqual(programRuntime.programState.read { $0?.cameraIDsByInputKey }, ["v4-\(videoComponentID)": "camera-id"])
   }
 
   @Test("LUB-1052: uses local state at the document-provided URL")
@@ -435,7 +407,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     let rootURL = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: rootURL) }
     let suiteName = "WorkspaceWindowRuntimeTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let capture = WorkspaceCaptureSessionCoordinator()
     let box = WorkspaceBox(cleanWorkspace(displayName: "Unite"))
@@ -458,12 +430,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     appletData.copyState(from: originalURL, to: destination)
     runtime.persistenceCoordinator.setDocumentURL(destination)
 
-    #expect(
-      appletData.physicalDeviceID(for: videoComponentID)
-        == .avCaptureDevice(uniqueID: "camera-id"))
-    #expect(
-      appletData.physicalDeviceID(for: videoComponentID)
-        == .avCaptureDevice(uniqueID: "camera-id"))
+    expectEqual(appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
+    expectEqual(appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
   }
 
   @Test("LUB-1026: rejects V4 recording before a Program is selected")
@@ -474,7 +442,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
 
     await recording.start()
 
-    #expect(recording.state == .failed("Select a Program before starting recording."))
+    expectEqual(recording.state, .failed("Select a Program before starting recording."))
   }
 
   @Test("LUB-1026: retries V4 recording after correcting its validation")
@@ -488,7 +456,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
 
     await recording.start()
 
-    #expect(recording.state == .failed("Enable recording or YouTube streaming in Output settings."))
+    expectEqual(recording.state, .failed("Enable recording or YouTube streaming in Output settings."))
   }
 
   @Test("LUB-1052: does not start V4 YouTube output without a selected Program runtime")
@@ -500,7 +468,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
 
     await recording.start()
 
-    #expect(recording.state == .failed("The selected Program runtime is unavailable."))
+    expectEqual(recording.state, .failed("The selected Program runtime is unavailable."))
   }
 
   @Test("LUB-1026: joins concurrent recording-stop requests")
@@ -516,8 +484,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     await first
     await second
 
-    #expect(transitions == [.stopping, .idle])
-    #expect(recording.state == .idle)
+    expectEqual(transitions, [.stopping, .idle])
+    expectEqual(recording.state, .idle)
   }
 
   @Test("LUB-1026: pause finalizes output and permits a new start")
@@ -531,13 +499,13 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     async let second: Void = recording.pause()
     await first
     await second
-    #expect(transitions == [.pausing, .paused])
-    #expect(!recording.isRecording)
+    expectEqual(transitions, [.pausing, .paused])
+    expectTrue(!recording.isRecording)
     await recording.start()
-    #expect(recording.state == .failed("Select a Program before starting recording."))
+    expectEqual(recording.state, .failed("Select a Program before starting recording."))
     recording.state = .paused
     await recording.stop()
-    #expect(recording.state == .idle)
+    expectEqual(recording.state, .idle)
   }
 
   @Test("LUB-1026: stop joins Pause finalization and leaves the session idle")
@@ -553,7 +521,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     }
     await recording.pause()
     await stopTask?.value
-    #expect(recording.state == .idle)
+    expectEqual(recording.state, .idle)
   }
 
   @Test("LUB-1026: stopping preserves an output failure")
@@ -562,9 +530,9 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     let recording = WorkspaceV4RecordingSession(windowRuntime: runtime)
     recording.state = .failed("Output failed")
     await recording.pause()
-    #expect(recording.state == .failed("Output failed"))
+    expectEqual(recording.state, .failed("Output failed"))
     await recording.stop()
-    #expect(recording.state == .failed("Output failed"))
+    expectEqual(recording.state, .failed("Output failed"))
   }
 
   @Test("LUB-1026: Preserves failures reported during finalization", arguments: [false, true])
@@ -587,8 +555,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     }
     if pausing { await recording.pause() } else { await recording.stop() }
     await failureTask?.value
-    #expect(recording.state == .failed("Encoder shutdown failed"))
-    #expect(transitions == [pausing ? .pausing : .stopping, .failed("Encoder shutdown failed")])
+    expectEqual(recording.state, .failed("Encoder shutdown failed"))
+    expectEqual(transitions, [pausing ? .pausing : .stopping, .failed("Encoder shutdown failed")])
   }
 
   @Test("LUB-1052: Referenced components require explicit reference removal")
@@ -630,7 +598,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
       try runtime.removeVideoComponent(internalID: source)
     }
-    #expect(runtime.definition == before)
+    expectEqual(runtime.definition, before)
     try runtime.removeVision(internalID: classifierID)
     try runtime.editDefinition {
       var canvas = $0.canvasConfiguration ?? .init()
@@ -642,7 +610,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     }
     try runtime.editDefinition { $0.canvasConfiguration?.ptsMasterVfxSourceInternalID = nil }
     try runtime.removeVideoComponent(internalID: source)
-    #expect(runtime.definition.videoComponents.isEmpty)
+    expectTrue(runtime.definition.videoComponents.isEmpty)
   }
 
   private final class WorkspaceBox {

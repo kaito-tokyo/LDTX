@@ -28,8 +28,8 @@ import Testing
       sessionQueue.resume()
     }
 
-    #expect(managerWasAlive.withLock { $0 } == true)
+    expectEqual(managerWasAlive.withLock { $0 }, true)
     sessionQueue.sync {}
-    #expect(released == nil)
+    expectTrue(released == nil)
   }
 }

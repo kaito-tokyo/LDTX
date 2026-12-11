@@ -16,7 +16,7 @@ struct ProgramPreferencesStoreUnitTestSuite {
 
     store.setVideoHidden(false, inputDeviceName: "Camera")
 
-    #expect(store.revision == revision)
+    expectEqual(store.revision, revision)
   }
 
   @Test("LUB-1028: Logical change advances revision once") func logicalChangeAdvancesRevisionOnce()
@@ -25,8 +25,8 @@ struct ProgramPreferencesStoreUnitTestSuite {
 
     store.setVideoHidden(true, inputDeviceName: "Camera")
 
-    #expect(store.revision == 1)
-    #expect(store.isVideoHidden(inputDeviceName: "Camera"))
+    expectEqual(store.revision, 1)
+    expectTrue(store.isVideoHidden(inputDeviceName: "Camera"))
   }
 
   @Test("LUB-1028: Replacement is no op when equal") func replacementIsNoOpWhenEqual() {
@@ -37,7 +37,7 @@ struct ProgramPreferencesStoreUnitTestSuite {
 
     store.replace(with: preferences)
 
-    #expect(store.revision == revision)
+    expectEqual(store.revision, revision)
   }
 
   @Test("LUB-1028: Whole value replacement advances revision once")
@@ -50,9 +50,9 @@ struct ProgramPreferencesStoreUnitTestSuite {
         videoHiddenByInputDeviceName: ["Camera": true]
       ))
 
-    #expect(store.revision == 1)
-    #expect(store.value.audioChannelGainsByName == ["Commentary": 0.5])
-    #expect(store.isVideoHidden(inputDeviceName: "Camera"))
+    expectEqual(store.revision, 1)
+    expectEqual(store.value.audioChannelGainsByName, ["Commentary": 0.5])
+    expectTrue(store.isVideoHidden(inputDeviceName: "Camera"))
   }
 
   @Test("LUB-1028: Input device rename is one logical transaction")
@@ -63,9 +63,9 @@ struct ProgramPreferencesStoreUnitTestSuite {
 
     store.renameInputDevice(from: "Camera A", to: "Camera B")
 
-    #expect(store.revision == 1)
-    #expect(!store.isVideoHidden(inputDeviceName: "Camera A"))
-    #expect(store.isVideoHidden(inputDeviceName: "Camera B"))
+    expectEqual(store.revision, 1)
+    expectTrue(!store.isVideoHidden(inputDeviceName: "Camera A"))
+    expectTrue(store.isVideoHidden(inputDeviceName: "Camera B"))
   }
 
   @Test("LUB-1028: Input device removal is one logical transaction and no op when repeated")
@@ -75,10 +75,10 @@ struct ProgramPreferencesStoreUnitTestSuite {
     )
 
     store.removeInputDevice(named: "Camera")
-    #expect(store.revision == 1)
-    #expect(!store.isVideoHidden(inputDeviceName: "Camera"))
+    expectEqual(store.revision, 1)
+    expectTrue(!store.isVideoHidden(inputDeviceName: "Camera"))
 
     store.removeInputDevice(named: "Camera")
-    #expect(store.revision == 1)
+    expectEqual(store.revision, 1)
   }
 }

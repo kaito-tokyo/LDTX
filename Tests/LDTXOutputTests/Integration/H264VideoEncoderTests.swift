@@ -1404,7 +1404,7 @@ private func assertThrowsError<Value>(
 
 private func fail(_ message: String = "Test failed") { Issue.record(TestFailure(message)) }
 
-private func unwrap<Value>(_ value: Value?) throws -> Value { try #require(value) }
+private func unwrap<Value>(_ value: Value?) throws -> Value { try require(value) }
 
 private struct InjectedWriterError: Error {}
 

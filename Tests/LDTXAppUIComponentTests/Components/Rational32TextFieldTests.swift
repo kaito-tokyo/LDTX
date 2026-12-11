@@ -33,13 +33,10 @@ extension AppUIComponentTestSuite.Shard1 {
       ])
     func digitInput(_ data: DigitInput) {
       let formatter = Rational32TextField.DigitsFormatter()
-      #expect(
-        formatter.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil)
-          == data.accepted)
+      expectEqual(formatter.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil), data.accepted)
       var object: AnyObject?
-      #expect(
-        formatter.getObjectValue(&object, for: data.input, errorDescription: nil) == data.accepted)
-      if data.accepted { #expect(object as? String == data.input) }
+      expectEqual(formatter.getObjectValue(&object, for: data.input, errorDescription: nil), data.accepted)
+      if data.accepted { expectEqual(object as? String, data.input) }
     }
 
     @Test("LUB-1048: SwiftUI editing updates drafts and submits the current value")
@@ -52,17 +49,17 @@ extension AppUIComponentTestSuite.Shard1 {
       let window = hostWorkspaceView(field)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
-      let control = try #require(
+      let control = try require(
         workspaceDescendants(window.contentView!)
           .compactMap { $0 as? NSTextField }.first { $0.isEditable })
       try editWorkspaceField(control, text: "960", window: window)
       await settleWorkspaceToolbar(window)
-      #expect(draft == "960")
-      #expect(submitted.isEmpty)
-      let editor = try #require(control.currentEditor() as? NSTextView)
+      expectEqual(draft, "960")
+      expectTrue(submitted.isEmpty)
+      let editor = try require(control.currentEditor() as? NSTextView)
       editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
       await settleWorkspaceToolbar(window)
-      #expect(submitted == ["960"])
+      expectEqual(submitted, ["960"])
     }
   }
 }

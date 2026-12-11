@@ -9,6 +9,7 @@ targets:
     sources:
       - Tests/LDTXModuleTests
       - Tests/Support/TestTags.swift
+      - Tests/Support/PlainExpectations.swift
     dependencies:
       - target: LDTXWorkspaceAppletInterface
       - package: LDTXAudioKit

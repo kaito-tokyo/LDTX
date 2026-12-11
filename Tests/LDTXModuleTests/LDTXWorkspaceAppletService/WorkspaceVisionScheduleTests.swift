@@ -14,17 +14,16 @@ struct WorkspaceVisionScheduleUnitTestSuite {
     live.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [3, 5, 5]
     let baseline = live
     live.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [5, 3, 5]
-    #expect(
-      WorkspaceV4PersistenceCoordinator.preferencesDuringOutput(live, membership: baseline) == live)
+    expectEqual(WorkspaceV4PersistenceCoordinator.preferencesDuringOutput(live, membership: baseline), live)
     live.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [3, 7]
     live.landscapeProgramPreferences[1, default: .init()].audioMasterVolumeDecibels = .with {
       $0.set(num: -100, den: 10)
     }
     live.landscapeProgramPreferences[1, default: .init()].videoLayerHidden[3] = true
     let safe = WorkspaceV4PersistenceCoordinator.preferencesDuringOutput(live, membership: baseline)
-    #expect(safe.landscapeProgramPreferences[1]?.videoLayerInternalIds == [3, 5, 5])
-    #expect(safe.landscapeProgramPreferences[1]?.audioMasterVolumeDecibels?.num == -100)
-    #expect(safe.landscapeProgramPreferences[1]?.videoLayerHidden[3] == true)
+    expectEqual(safe.landscapeProgramPreferences[1]?.videoLayerInternalIds, [3, 5, 5])
+    expectEqual(safe.landscapeProgramPreferences[1]?.audioMasterVolumeDecibels?.num, -100)
+    expectEqual(safe.landscapeProgramPreferences[1]?.videoLayerHidden[3], true)
   }
 
   @MainActor
@@ -41,13 +40,9 @@ struct WorkspaceVisionScheduleUnitTestSuite {
     live.preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [
       3, 7,
     ]
-    #expect(
-      coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds
-        == [3, 5])
+    expectEqual(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds, [3, 5])
     coordinator.setOutputActive(false)
-    #expect(
-      coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds
-        == [3, 7])
+    expectEqual(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds, [3, 7])
   }
   @Test("LUB-1029: Distributes phases and places without overlap")
   func distributesPhasesAndPlacesWithoutOverlap() {
@@ -58,11 +53,10 @@ struct WorkspaceVisionScheduleUnitTestSuite {
       ],
       random: { _ in values.removeFirst() })
     let plan = schedule.plan(startMilliseconds: 0, random: { $0 - 1 })
-    #expect(plan.dropped == 0)
-    #expect(plan.entries.prefix(2).map(\.offsetMilliseconds) == [0, 2500])
-    #expect(plan.entries.count == 12)
-    #expect(
-      zip(plan.entries, plan.entries.dropFirst()).allSatisfy {
+    expectEqual(plan.dropped, 0)
+    expectEqual(plan.entries.prefix(2).map(\.offsetMilliseconds), [0, 2500])
+    expectEqual(plan.entries.count, 12)
+    expectTrue(zip(plan.entries, plan.entries.dropFirst()).allSatisfy {
         $1.offsetMilliseconds - $0.offsetMilliseconds >= 3
       })
   }
@@ -71,14 +65,10 @@ struct WorkspaceVisionScheduleUnitTestSuite {
   func carriesFractionalAndLongPeriodsAcrossFrames() {
     var schedule = WorkspaceVisionSchedule(
       triggers: [.init(visionID: 1, periodMilliseconds: 70000.25)], random: { _ in 500_000 })
-    #expect(schedule.plan(startMilliseconds: 0, random: { _ in 0 }).entries.isEmpty)
-    #expect(
-      schedule.plan(startMilliseconds: 30000, random: { _ in 0 }).entries.first?.offsetMilliseconds
-        == 5000)
-    #expect(schedule.plan(startMilliseconds: 60000, random: { _ in 0 }).entries.isEmpty)
-    #expect(
-      schedule.plan(startMilliseconds: 90000, random: { _ in 0 }).entries.first?.offsetMilliseconds
-        == 15000)
+    expectTrue(schedule.plan(startMilliseconds: 0, random: { _ in 0 }).entries.isEmpty)
+    expectEqual(schedule.plan(startMilliseconds: 30000, random: { _ in 0 }).entries.first?.offsetMilliseconds, 5000)
+    expectTrue(schedule.plan(startMilliseconds: 60000, random: { _ in 0 }).entries.isEmpty)
+    expectEqual(schedule.plan(startMilliseconds: 90000, random: { _ in 0 }).entries.first?.offsetMilliseconds, 15000)
   }
 
   @Test("LUB-1029: Multiple triggers for one vision remain separate")
@@ -90,7 +80,7 @@ struct WorkspaceVisionScheduleUnitTestSuite {
       ],
       random: { _ in 0 })
     let plan = schedule.plan(startMilliseconds: 0, random: { $0 - 1 })
-    #expect(plan.entries.map(\.offsetMilliseconds) == [0, 3, 15000, 15003])
+    expectEqual(plan.entries.map(\.offsetMilliseconds), [0, 3, 15000, 15003])
   }
 
   @Test("LUB-1029: Dense input uses bounded sampling") func denseInputUsesBoundedSampling() {
@@ -100,10 +90,10 @@ struct WorkspaceVisionScheduleUnitTestSuite {
       triggers: (1...100).map { .init(visionID: Int64($0), periodMilliseconds: 0.1) },
       random: random)
     let plan = schedule.plan(startMilliseconds: 0, random: random)
-    #expect(plan.entries.count <= 10000)
-    #expect(plan.dropped > 2_900_000)
-    #expect(Set(plan.entries.map(\.visionID)).count > 1)
-    #expect(plan.entries.last!.offsetMilliseconds + 3 <= 30000)
+    expectTrue(plan.entries.count <= 10000)
+    expectTrue(plan.dropped > 2_900_000)
+    expectTrue(Set(plan.entries.map(\.visionID)).count > 1)
+    expectTrue(plan.entries.last!.offsetMilliseconds + 3 <= 30000)
   }
 
   @Test("LUB-1029: Ignores invalid periods and skips missed frames")
@@ -113,10 +103,10 @@ struct WorkspaceVisionScheduleUnitTestSuite {
         .init(visionID: 1, periodMilliseconds: $0)
       },
       random: { _ in 0 })
-    #expect(schedule.streams.count == 1)
+    expectEqual(schedule.streams.count, 1)
     _ = schedule.plan(startMilliseconds: 0, random: { _ in 0 })
     let plan = schedule.plan(startMilliseconds: 90000, random: { $0 - 1 })
-    #expect(plan.entries.first?.offsetMilliseconds == 1000)
+    expectEqual(plan.entries.first?.offsetMilliseconds, 1000)
   }
 
   @Test("LUB-1029: Late collisions are randomly rejected and retried")
@@ -125,8 +115,8 @@ struct WorkspaceVisionScheduleUnitTestSuite {
       triggers: (1...10).map { .init(visionID: Int64($0), periodMilliseconds: 30000) },
       random: { _ in 999_999 })
     let plan = schedule.plan(startMilliseconds: 0, random: { $0 - 1 })
-    #expect(plan.entries.isEmpty)
-    #expect(plan.dropped == 10)
+    expectTrue(plan.entries.isEmpty)
+    expectEqual(plan.dropped, 10)
   }
 }
 
@@ -152,16 +142,16 @@ struct WorkspaceVisionSchedulerUnitTestSuite {
       triggers: [.init(visionID: 1, periodMilliseconds: 10)], isReady: { _ in ready },
       execute: { _, _ in calls += 1 })
     scheduler.tick()
-    #expect(scheduler.skipped == 1)
+    expectEqual(scheduler.skipped, 1)
     ready = true
     time = 15
     scheduler.tick()
-    #expect(scheduler.skipped == 2)
-    #expect(calls == 0)
+    expectEqual(scheduler.skipped, 2)
+    expectEqual(calls, 0)
     time = 20
     scheduler.tick()
     for _ in 0..<10 { await Task.yield() }
-    #expect(calls == 1)
+    expectEqual(calls, 1)
     await scheduler.stop()
   }
   @Test("LUB-1029: Skips busy occurrences and waits on stop")
@@ -180,23 +170,23 @@ struct WorkspaceVisionSchedulerUnitTestSuite {
     while resume == nil { await Task.yield() }
     time = 20
     scheduler.tick()
-    #expect(calls == 1)
-    #expect(scheduler.skipped == 2)
+    expectEqual(calls, 1)
+    expectEqual(scheduler.skipped, 2)
     var didStop = false
     let stop = Task {
       await scheduler.stop()
       didStop = true
     }
     await Task.yield()
-    #expect(!scheduler.isCurrent(generation))
-    #expect(!didStop)
+    expectTrue(!scheduler.isCurrent(generation))
+    expectTrue(!didStop)
     resume?.resume()
     await stop.value
-    #expect(didStop)
-    #expect(scheduler.overruns == 1)
+    expectTrue(didStop)
+    expectEqual(scheduler.overruns, 1)
     time = 30
     scheduler.tick()
-    #expect(calls == 1)
+    expectEqual(calls, 1)
   }
 
   @Test("LUB-1029: Synchronization invalidates old generation without cancelling work")
@@ -218,16 +208,16 @@ struct WorkspaceVisionSchedulerUnitTestSuite {
       id, _ in ids.append(id)
     }
     scheduler.tick()
-    #expect(!scheduler.isCurrent(old))
-    #expect(scheduler.isCurrent(new))
-    #expect(ids.isEmpty)
+    expectTrue(!scheduler.isCurrent(old))
+    expectTrue(scheduler.isCurrent(new))
+    expectTrue(ids.isEmpty)
     resume?.resume()
     for _ in 0..<10 { await Task.yield() }
     time = 10
     scheduler.tick()
     for _ in 0..<10 { await Task.yield() }
-    #expect(ids == [2])
-    #expect(!cancelled)
+    expectEqual(ids, [2])
+    expectTrue(!cancelled)
     await scheduler.stop()
   }
 }

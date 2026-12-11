@@ -23,7 +23,7 @@ extension OutputTestSuite {
       hub.publishMainVideo(sample)
 
       assertDrainSucceeded(await hub.unsubscribeAndDrain(subscription))
-      #expect(received.values == ["video", "audio", "video"])
+      expectEqual(received.values, ["video", "audio", "video"])
     }
 
     @Test("LUB-1067: Slow subscriber does not block publisher or another subscriber")
@@ -44,8 +44,8 @@ extension OutputTestSuite {
 
       hub.publishMainVideo(try makeEmptyMediaHubSampleBuffer())
 
-      #expect(await waits(for: slowStarted, timeout: 1))
-      #expect(await waits(for: fastReceived, timeout: 1))
+      await expectTrue(waits(for: slowStarted, timeout: 1))
+      await expectTrue(waits(for: fastReceived, timeout: 1))
       releaseSlow.signal()
       assertDrainSucceeded(await hub.unsubscribeAndDrain(slow))
       assertDrainSucceeded(await hub.unsubscribeAndDrain(fast))
@@ -83,14 +83,14 @@ extension OutputTestSuite {
       let sample = try makeEmptyMediaHubSampleBuffer()
 
       hub.publishMainVideo(sample)
-      #expect(await waits(for: firstStarted, timeout: 1))
+      await expectTrue(waits(for: firstStarted, timeout: 1))
       hub.publishMainVideo(sample)
-      #expect(await waits(for: overflowReported, timeout: 1))
+      await expectTrue(waits(for: overflowReported, timeout: 1))
       releaseFirst.signal()
 
-      #expect(await waits(for: firstCompleted, timeout: 1))
-      #expect(await waits(for: otherReceived, timeout: 1))
-      #expect(await waits(for: otherReceived, timeout: 1))
+      await expectTrue(waits(for: firstCompleted, timeout: 1))
+      await expectTrue(waits(for: otherReceived, timeout: 1))
+      await expectTrue(waits(for: otherReceived, timeout: 1))
       assertDrainSucceeded(await hub.unsubscribeAndDrain(limited))
       assertDrainSucceeded(await hub.unsubscribeAndDrain(other))
     }
@@ -111,10 +111,10 @@ extension OutputTestSuite {
         },
         mainAudioMix: { _ in })
       hub.publishMainVideo(try makeEmptyMediaHubSampleBuffer())
-      #expect(await waits(for: started, timeout: 1))
+      await expectTrue(waits(for: started, timeout: 1))
 
       if case .failure(let error) = await hub.unsubscribeAndDrain(subscription) {
-        #expect(error == .drainTimedOut)
+        expectEqual(error, .drainTimedOut)
       } else {
         Issue.record("Expected drain timeout")
       }
@@ -136,7 +136,7 @@ extension OutputTestSuite {
         },
         mainAudioMix: { _ in })
       hub.publishMainVideo(try makeEmptyMediaHubSampleBuffer())
-      #expect(await waits(for: started, timeout: 1))
+      await expectTrue(waits(for: started, timeout: 1))
 
       let first = Task {
         let result = await hub.unsubscribeAndDrain(subscription)
@@ -151,8 +151,8 @@ extension OutputTestSuite {
       }
       try await Task.sleep(for: .milliseconds(20))
 
-      #expect(!firstCompleted.value)
-      #expect(!secondCompleted.value)
+      expectTrue(!firstCompleted.value)
+      expectTrue(!secondCompleted.value)
       release.signal()
       assertDrainSucceeded(await first.value)
       assertDrainSucceeded(await second.value)
@@ -192,18 +192,18 @@ extension OutputTestSuite {
       let sample = try makeEmptyMediaHubSampleBuffer()
 
       hub.publishMainVideo(sample)
-      #expect(await waits(for: firstStarted, timeout: 1))
+      await expectTrue(waits(for: firstStarted, timeout: 1))
       clock.advance(by: .milliseconds(150))
       hub.publishMainVideo(sample)
       releaseFirst.signal()
-      #expect(await waits(for: secondStarted, timeout: 1))
+      await expectTrue(waits(for: secondStarted, timeout: 1))
       clock.advance(by: .milliseconds(70))
       hub.publishMainVideo(sample)
       releaseSecond.signal()
 
       assertDrainSucceeded(await hub.unsubscribeAndDrain(subscription))
-      #expect(deliveryCount.value == 3)
-      #expect(failures.values.isEmpty)
+      expectEqual(deliveryCount.value, 3)
+      expectTrue(failures.values.isEmpty)
     }
 
     private func waits(for semaphore: DispatchSemaphore, timeout: TimeInterval) async -> Bool {

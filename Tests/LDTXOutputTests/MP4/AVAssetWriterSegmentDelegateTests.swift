@@ -36,7 +36,7 @@ extension OutputTestSuite {
         first, didOutputSegmentData: Data(count: 3), segmentType: .separable,
         segmentReport: nil)
 
-      #expect(received.withLock { $0 } == ["first:1", "second:2"])
+      expectEqual(received.withLock { $0 }, ["first:1", "second:2"])
     }
 
     @Test("Concurrent registration and delivery keep each writer's handler")
@@ -56,7 +56,7 @@ extension OutputTestSuite {
         delegate.unregister(writer)
       }
 
-      #expect(counts.withLock { $0 } == Array(repeating: 10, count: writerCount))
+      expectEqual(counts.withLock { $0 }, Array(repeating: 10, count: writerCount))
     }
   }
 }

@@ -15,7 +15,7 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("LUB-1048: Names visibility and drafts follow current definitions")
     func namesVisibilityAndDraftsFollowCurrentDefinitions() throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       row.edit("-", at: 0)
       fixture.state.editWorkspace(undoManager: nil) { workspace in
         guard case .vfxSource(var source) = workspace.definition.videoComponents[0].videoComponent
@@ -31,21 +31,21 @@ extension AppUIComponentTestSuite.Shard1 {
           .videoLayerHidden[1] = true
       }
       fixture.editor.synchronizeRows()
-      #expect(row.name == "Renamed")
-      #expect(row.isHidden)
-      #expect(row.strings[0] == "-")
+      expectEqual(row.name, "Renamed")
+      expectTrue(row.isHidden)
+      expectEqual(row.strings[0], "-")
       fixture.state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents.removeAll()
       }
       fixture.editor.synchronizeRows()
-      #expect(row.name == "Missing Video Layer")
-      #expect(!row.supportsPlacement)
+      expectEqual(row.name, "Missing Video Layer")
+      expectTrue(!row.supportsPlacement)
     }
 
     @Test("LUB-1048: Program change discards draft and invalidates old callbacks")
     func programChangeDiscardsDraftAndInvalidatesOldCallbacks() throws {
       let fixture = VideoLayersTestFixture()
-      let old = try #require(fixture.editor.rows[1])
+      let old = try require(fixture.editor.rows[1])
       old.edit("-", at: 0)
       fixture.state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [.with { $0.internalID = 200 }]
@@ -55,12 +55,12 @@ extension AppUIComponentTestSuite.Shard1 {
           fixture.state.workspacePreferences.landscapeProgramPreferences[100]
       }
       fixture.editor.synchronizeRows()
-      #expect(fixture.editor.rows[1] !== old)
-      #expect(fixture.editor.rows[1]?.hasLocalTextChanges == false)
+      expectTrue(fixture.editor.rows[1] !== old)
+      expectEqual(fixture.editor.rows[1]?.hasLocalTextChanges, false)
       let before = fixture.state.workspacePreferences
       old.edit("960", at: 0)
       old.onSetHidden(true, nil)
-      #expect(fixture.state.workspacePreferences == before)
+      expectEqual(fixture.state.workspacePreferences, before)
     }
 
     @Test("LUB-1048: Canvas editors remain independent") func canvasEditorsRemainIndependent()
@@ -69,14 +69,14 @@ extension AppUIComponentTestSuite.Shard1 {
       let fixture = VideoLayersTestFixture()
       let portrait = VideoLayersEditorState(
         stateService: fixture.state, appletData: fixture.data, target: .portrait)
-      #expect(portrait.layerIDs.isEmpty)
+      expectTrue(portrait.layerIDs.isEmpty)
       fixture.state.editWorkspace(undoManager: nil) { workspace in
         workspace.preferences.portraitProgramPreferences[100, default: .init()]
           .videoLayerInternalIds = [2]
       }
       portrait.synchronizeRows()
-      #expect(portrait.rows.keys.sorted() == [2])
-      #expect(fixture.editor.rows.keys.sorted() == [1, 2, 3])
+      expectEqual(portrait.rows.keys.sorted(), [2])
+      expectEqual(fixture.editor.rows.keys.sorted(), [1, 2, 3])
     }
 
     @Test("LUB-1048: Only positionable components expose placement")
@@ -93,13 +93,13 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       fixture.editor.synchronizeRows()
-      #expect(fixture.editor.rows[1]?.supportsPlacement == true)
-      #expect(fixture.editor.rows[2]?.supportsPlacement == true)
-      #expect(fixture.editor.rows[3]?.supportsPlacement == false)
-      #expect(fixture.editor.rows[4]?.supportsPlacement == true)
-      #expect(fixture.editor.rows[5]?.supportsPlacement == true)
+      expectEqual(fixture.editor.rows[1]?.supportsPlacement, true)
+      expectEqual(fixture.editor.rows[2]?.supportsPlacement, true)
+      expectEqual(fixture.editor.rows[3]?.supportsPlacement, false)
+      expectEqual(fixture.editor.rows[4]?.supportsPlacement, true)
+      expectEqual(fixture.editor.rows[5]?.supportsPlacement, true)
       // Only VFX Sources crop.
-      #expect(fixture.editor.rows[5]?.supportsCrop == false)
+      expectEqual(fixture.editor.rows[5]?.supportsCrop, false)
     }
   }
 }

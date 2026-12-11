@@ -96,8 +96,8 @@ struct WorkspaceProgramSwitchingIntegrationTestSuite {
       try await Task.sleep(for: .milliseconds(10))
       startedPackages = try recordingPackages()
     }
-    #expect(startedPackages.count == 1)
-    let package = try #require(startedPackages.first)
+    expectEqual(startedPackages.count, 1)
+    let package = try require(startedPackages.first)
     try await Task.sleep(for: .milliseconds(350))
     local.selectedProgramInternalID = second
     runtime.updateRuntimes()
@@ -107,37 +107,35 @@ struct WorkspaceProgramSwitchingIntegrationTestSuite {
       (WorkspaceCanvasTarget.portrait, runtime.portraitRuntime),
     ] {
       let expected = try runtime.runtimeProjection(programInternalID: second, target: target)
-      let actual = try #require(installedRuntime?.programState.read { $0 })
-      #expect(actual.composite.steps.map(\.id) == expected.configuration.composite.steps.map(\.id))
-      #expect(actual.audioChannels.count == 1)
+      let actual = try require(installedRuntime?.programState.read { $0 })
+      expectEqual(actual.composite.steps.map(\.id), expected.configuration.composite.steps.map(\.id))
+      expectEqual(actual.audioChannels.count, 1)
     }
     try await Task.sleep(for: .milliseconds(350))
-    #expect(session.state == .recording)
-    #expect(try recordingPackages() == [package])
-    #expect(runtime.landscapeRuntime === landscape)
-    #expect(runtime.portraitRuntime === portrait)
+    expectEqual(session.state, .recording)
+    try expectEqual(recordingPackages(), [package])
+    expectTrue(runtime.landscapeRuntime === landscape)
+    expectTrue(runtime.portraitRuntime === portrait)
     if preserveFailure {
       landscape.clearProgram()
       #expect(throws: (any Error).self) { try session.reconfigureProgramOutput() }
-      #expect(session.state == .stopping)
-      #expect(!session.state.canStart)
-      #expect(try recordingPackages() == [package])
+      expectEqual(session.state, .stopping)
+      expectTrue(!session.state.canStart)
+      try expectEqual(recordingPackages(), [package])
       await session.start()
-      #expect(session.state == .stopping)
-      #expect(try recordingPackages() == [package])
+      expectEqual(session.state, .stopping)
+      try expectEqual(recordingPackages(), [package])
       await session.stop()
-      #expect(session.state == .failed("The selected Program audio could not be applied."))
+      expectEqual(session.state, .failed("The selected Program audio could not be applied."))
     } else {
       await session.stop()
-      #expect(session.state == .idle)
+      expectEqual(session.state, .idle)
     }
     let packages = try recordingPackages()
-    #expect(packages.map { $0.resolvingSymlinksInPath() } == [package.resolvingSymlinksInPath()])
-    #expect(
-      FileManager.default.fileExists(
+    expectEqual(packages.map { $0.resolvingSymlinksInPath() }, [package.resolvingSymlinksInPath()])
+    expectTrue(FileManager.default.fileExists(
         atPath: package.appendingPathComponent("landscape.fragmented.mp4").path))
-    #expect(
-      FileManager.default.fileExists(
+    expectTrue(FileManager.default.fileExists(
         atPath: package.appendingPathComponent("portrait.fragmented.mp4").path))
     landscape.stopPreview()
     portrait.stopPreview()

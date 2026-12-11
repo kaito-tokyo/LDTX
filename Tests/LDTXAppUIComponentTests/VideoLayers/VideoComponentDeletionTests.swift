@@ -83,24 +83,23 @@ extension AppUIComponentTestSuite.Shard1 {
       state.inspectorSelector = .init(kind: .vfxVideoComponent, internalID: 10)
       let original = state.editingWorkspace
       VideoComponentDeletion.delete(10, from: state)
-      #expect(state.workspaceDefinition.videoComponents.compactMap(\.internalID) == [20])
-      #expect(state.workspaceDefinition.canvasConfiguration?.ptsMasterVfxSourceInternalID == nil)
-      #expect(state.workspaceDefinition.visions == original.definition.visions)
-      #expect(state.inspectorSelector == nil)
+      expectEqual(state.workspaceDefinition.videoComponents.compactMap(\.internalID), [20])
+      expectTrue(state.workspaceDefinition.canvasConfiguration?.ptsMasterVfxSourceInternalID == nil)
+      expectEqual(state.workspaceDefinition.visions, original.definition.visions)
+      expectTrue(state.inspectorSelector == nil)
       for preferences in [
         state.workspacePreferences.landscapeProgramPreferences,
         state.workspacePreferences.portraitProgramPreferences,
       ] {
         for id: Int64 in [100, 200] {
-          let value = try #require(preferences[id])
-          #expect(value.videoLayerInternalIds == [20])
-          #expect(value.videoLayerTransforms == [20: .init()])
-          #expect(value.videoLayerHidden == [20: false])
-          #expect(value.audioMasterVolumeDecibels == program.audioMasterVolumeDecibels)
+          let value = try require(preferences[id])
+          expectEqual(value.videoLayerInternalIds, [20])
+          expectEqual(value.videoLayerTransforms, [20: .init()])
+          expectEqual(value.videoLayerHidden, [20: false])
+          expectEqual(value.audioMasterVolumeDecibels, program.audioMasterVolumeDecibels)
         }
       }
-      #expect(
-        WorkspaceBundleValidatorV4.validationIssues(
+      expectTrue(WorkspaceBundleValidatorV4.validationIssues(
           in: state.workspaceDefinition,
           preferences: state.workspacePreferences
         ).isEmpty)
@@ -130,7 +129,7 @@ extension AppUIComponentTestSuite.Shard1 {
       state.isOutputActive = data.outputActive
       state.isClosed = data.closed
       VideoComponentDeletion.delete(data.targetID, from: state)
-      #expect(state.editingWorkspace == original)
+      expectEqual(state.editingWorkspace, original)
     }
 
     @Test("LUB-1048: Vision inputs must be reassigned before deletion", arguments: [false, true])
@@ -161,9 +160,9 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       let original = state.editingWorkspace
-      #expect(VideoComponentDeletion.hasVisionInputReference(10, in: state))
+      expectTrue(VideoComponentDeletion.hasVisionInputReference(10, in: state))
       VideoComponentDeletion.delete(10, from: state)
-      #expect(state.editingWorkspace == original)
+      expectEqual(state.editingWorkspace, original)
     }
   }
 }

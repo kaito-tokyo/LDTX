@@ -22,7 +22,7 @@ extension OutputTestSuite {
         return
       }
 
-      #expect(presentationTime.isNumeric)
+      expectTrue(presentationTime.isNumeric)
     }
   }
 }

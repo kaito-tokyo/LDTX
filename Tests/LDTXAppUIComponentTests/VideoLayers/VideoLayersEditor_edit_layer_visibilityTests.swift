@@ -14,20 +14,18 @@ extension AppUIComponentTestSuite.Shard2 {
       throws
     {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       fixture.state.isOutputActive = true
       row.onSetHidden(true, nil)
-      #expect(fixture.editor.preferences.videoLayerHidden[1] == true)
-      #expect(row.isHidden)
+      expectEqual(fixture.editor.preferences.videoLayerHidden[1], true)
+      expectTrue(row.isHidden)
       row.onSetHidden(false, nil)
-      #expect(fixture.editor.preferences.videoLayerHidden[1] == false)
+      expectEqual(fixture.editor.preferences.videoLayerHidden[1], false)
       fixture.state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = []
       }
       row.onSetHidden(true, nil)
-      #expect(
-        fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerHidden[1]
-          == false)
+      expectEqual(fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerHidden[1], false)
     }
   }
 }

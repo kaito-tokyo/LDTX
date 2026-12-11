@@ -12,14 +12,14 @@ import nanopb
 struct NanopbConfigurationUnitTestSuite {
   @Test("Swift sees the same configuration macros as the nanopb runtime")
   func configurationMacros() {
-    #expect(PB_FIELD_32BIT == 1)
-    #expect(PB_NO_PACKED_STRUCTS == 1)
-    #expect(PB_ENABLE_MALLOC == 1)
+    expectEqual(PB_FIELD_32BIT, 1)
+    expectEqual(PB_NO_PACKED_STRUCTS, 1)
+    expectEqual(PB_ENABLE_MALLOC, 1)
   }
 
   @Test("Swift lays out nanopb's structs as the 32-bit field configuration")
   func structLayout() {
-    #expect(MemoryLayout<pb_size_t>.size == 4)
-    #expect(MemoryLayout<pb_msgdesc_t>.size == 48)
+    expectEqual(MemoryLayout<pb_size_t>.size, 4)
+    expectEqual(MemoryLayout<pb_msgdesc_t>.size, 48)
   }
 }

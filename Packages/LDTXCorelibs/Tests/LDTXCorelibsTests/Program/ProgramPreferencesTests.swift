@@ -20,9 +20,9 @@ struct ProgramPreferencesUnitTestSuite {
       "Program B": [VideoLayerPreference(componentName: "Camera", isHidden: false)],
     ])
 
-    #expect(preferences.isVideoLayerHidden(componentName: "Camera", programName: "Program A"))
-    #expect(!preferences.isVideoLayerHidden(componentName: "Camera", programName: "Program B"))
-    #expect(!preferences.isVideoLayerHidden(componentName: "Missing", programName: "Program A"))
+    expectTrue(preferences.isVideoLayerHidden(componentName: "Camera", programName: "Program A"))
+    expectTrue(!preferences.isVideoLayerHidden(componentName: "Camera", programName: "Program B"))
+    expectTrue(!preferences.isVideoLayerHidden(componentName: "Missing", programName: "Program A"))
   }
 
   @Test("LUB-1001: Input device rename and removal update direct video layers")
@@ -35,14 +35,13 @@ struct ProgramPreferencesUnitTestSuite {
     ])
 
     preferences.renameInputDevice(from: "Camera A", to: "Camera B")
-    #expect(
-      preferences.videoLayers(forProgramNamed: "Program").map(\.componentName) == [
+    expectEqual(preferences.videoLayers(forProgramNamed: "Program").map(\.componentName), [
         "Camera B", "Title",
       ])
-    #expect(preferences.isVideoLayerHidden(componentName: "Camera B", programName: "Program"))
+    expectTrue(preferences.isVideoLayerHidden(componentName: "Camera B", programName: "Program"))
 
     preferences.removeInputDevice(named: "Camera B")
-    #expect(preferences.videoLayers(forProgramNamed: "Program").map(\.componentName) == ["Title"])
+    expectEqual(preferences.videoLayers(forProgramNamed: "Program").map(\.componentName), ["Title"])
   }
 
   @Test("LUB-1001: Video layer removal can be scoped to one program")
@@ -55,9 +54,8 @@ struct ProgramPreferencesUnitTestSuite {
     preferences.removeVideoComponentReference(
       named: "Camera", fromProgramNamed: "Program A")
 
-    #expect(preferences.videoLayers(forProgramNamed: "Program A").isEmpty)
-    #expect(
-      preferences.videoLayers(forProgramNamed: "Program B") == [
+    expectTrue(preferences.videoLayers(forProgramNamed: "Program A").isEmpty)
+    expectEqual(preferences.videoLayers(forProgramNamed: "Program B"), [
         VideoLayerPreference(componentName: "Camera")
       ])
   }
@@ -72,11 +70,11 @@ struct ProgramPreferencesUnitTestSuite {
     preferences.setAudioChannelGain(0.5, for: channel, in: [channel])
     preferences.setAudioMuted(true, inputDeviceName: "1-Mic")
 
-    #expect(preferences.audioChannelGain(for: channel, in: [channel]) == 0.5)
-    #expect(preferences.outputAudioChannelGain(for: channel, in: [channel]) == 0)
+    expectEqual(preferences.audioChannelGain(for: channel, in: [channel]), 0.5)
+    expectEqual(preferences.outputAudioChannelGain(for: channel, in: [channel]), 0)
 
     preferences.setAudioMuted(false, inputDeviceName: "1-Mic")
-    #expect(preferences.outputAudioChannelGain(for: channel, in: [channel]) == 0.5)
+    expectEqual(preferences.outputAudioChannelGain(for: channel, in: [channel]), 0.5)
   }
 
   private let firstID = "First"
@@ -88,8 +86,8 @@ struct ProgramPreferencesUnitTestSuite {
 
     preferences.setVideoHidden(true, inputDeviceName: "Camera 端末/%")
 
-    #expect(preferences.videoHiddenByInputDeviceName == ["Camera%20%E7%AB%AF%E6%9C%AB%2F%25": true])
-    #expect(preferences.isVideoHidden(inputDeviceName: "Camera 端末/%"))
+    expectEqual(preferences.videoHiddenByInputDeviceName, ["Camera%20%E7%AB%AF%E6%9C%AB%2F%25": true])
+    expectTrue(preferences.isVideoHidden(inputDeviceName: "Camera 端末/%"))
   }
 
   @Test("LUB-1001: Explicit visibility is stored and rename moves the entry")
@@ -99,9 +97,9 @@ struct ProgramPreferencesUnitTestSuite {
 
     preferences.renameInputDevice(from: "Camera A", to: "Camera B")
 
-    #expect(preferences.videoHiddenByInputDeviceName == ["Camera%20B": false])
-    #expect(!preferences.isVideoHidden(inputDeviceName: "Camera A"))
-    #expect(!preferences.isVideoHidden(inputDeviceName: "Camera B"))
+    expectEqual(preferences.videoHiddenByInputDeviceName, ["Camera%20B": false])
+    expectTrue(!preferences.isVideoHidden(inputDeviceName: "Camera A"))
+    expectTrue(!preferences.isVideoHidden(inputDeviceName: "Camera B"))
   }
 
   @Test("LUB-1001: Rename with conflicting audio mute keys clears audio mute preferences")
@@ -112,28 +110,25 @@ struct ProgramPreferencesUnitTestSuite {
 
     preferences.renameInputDevice(from: "Camera A", to: "Camera B")
 
-    #expect(preferences.audioMutedByInputDeviceName.isEmpty)
+    expectTrue(preferences.audioMutedByInputDeviceName.isEmpty)
   }
 
   @Test("LUB-1001: Audio channel gain decibel conversion uses expected range")
   func audioChannelGainDecibelConversionUsesExpectedRange() {
-    #expect(
-      abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: -80) - 0.0001) <= 0.000_000_1)
-    #expect(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 0) - 1.0) <= 0.000_000_1)
-    #expect(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 20) - 10.0) <= 0.000_000_1)
+    expectTrue(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: -80) - 0.0001) <= 0.000_000_1)
+    expectTrue(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 0) - 1.0) <= 0.000_000_1)
+    expectTrue(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 20) - 10.0) <= 0.000_000_1)
   }
 
   @Test("LUB-1001: Audio channel gain clamps to minus80 through plus20 decibels")
   func audioChannelGainClampsToMinus80ThroughPlus20Decibels() {
-    #expect(
-      abs(
+    expectTrue(abs(
         ProgramPreferences.clampedAudioChannelGain(0) - ProgramPreferences.minimumAudioChannelGain)
         <= 0.000_000_1)
-    #expect(
-      abs(
+    expectTrue(abs(
         ProgramPreferences.clampedAudioChannelGain(100) - ProgramPreferences.maximumAudioChannelGain
       ) <= 0.000_000_1)
-    #expect(ProgramPreferences.clampedAudioChannelGain(.nan) == 1.0)
+    expectEqual(ProgramPreferences.clampedAudioChannelGain(.nan), 1.0)
   }
 
   @Test("LUB-1001: Set audio channel gain stores clamped linear gain")
@@ -149,9 +144,9 @@ struct ProgramPreferencesUnitTestSuite {
 
     preferences.setAudioChannelGain(100, for: channel, in: composite)
 
-    let gain = try #require(
+    let gain = try require(
       preferences.audioChannelGainsByName[composite.audioChannelKey(for: channel)])
-    #expect(abs(gain - ProgramPreferences.maximumAudioChannelGain) <= 0.000_000_1)
+    expectTrue(abs(gain - ProgramPreferences.maximumAudioChannelGain) <= 0.000_000_1)
   }
 
   @Test(
@@ -168,16 +163,14 @@ struct ProgramPreferencesUnitTestSuite {
 
     let resolvedChannels = workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])
 
-    #expect(resolvedChannels.count == 1)
-    let channel = try #require(resolvedChannels.first)
+    expectEqual(resolvedChannels.count, 1)
+    let channel = try require(resolvedChannels.first)
     guard case .inputAudioDevice(let payload) = channel.component else {
       Issue.record("Expected an input audio device channel.")
       return
     }
-    #expect(payload.inputDeviceID == "Desk Mic")
-    #expect(
-      workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])[0].id == resolvedChannels[0].id
-    )
+    expectEqual(payload.inputDeviceID, "Desk Mic")
+    expectEqual(workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])[0].id, resolvedChannels[0].id)
   }
 
   @Test(
@@ -203,8 +196,8 @@ struct ProgramPreferencesUnitTestSuite {
       from: [liveChannel, staleChannel, silentChannel]
     )
 
-    #expect(resolvedChannels.count == 2)
-    #expect(resolvedChannels[0] == liveChannel)
-    #expect(resolvedChannels[1] == silentChannel)
+    expectEqual(resolvedChannels.count, 2)
+    expectEqual(resolvedChannels[0], liveChannel)
+    expectEqual(resolvedChannels[1], silentChannel)
   }
 }

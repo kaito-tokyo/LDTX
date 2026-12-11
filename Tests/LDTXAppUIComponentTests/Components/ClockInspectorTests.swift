@@ -42,27 +42,25 @@ extension AppUIComponentTestSuite.Shard1 {
       let color = view.outlineColorBinding(at: 0, undoManager: undo)
       for numerator in [0, 3, 7] {
         edit { width.wrappedValue = .with { $0.set(num: Int32(numerator), den: 2) } }
-        #expect(width.wrappedValue?.num == Int32(numerator))
+        expectEqual(width.wrappedValue?.num, Int32(numerator))
       }
       edit { color.wrappedValue = Color(red: 0.25, green: 0.5, blue: 0.75, opacity: 0.4) }
       edit { view.addOutline(undoManager: undo) }
       let edited = document.workspace
       edit { view.addOutline(undoManager: undo) }
-      #expect(document.workspace == edited)
+      expectEqual(document.workspace, edited)
       edit { view.removeOutline(at: 0, undoManager: undo) }
-      #expect(outlines(in: document.workspace).count == 1)
+      expectEqual(outlines(in: document.workspace).count, 1)
       undo.undo()
-      #expect(document.workspace == edited)
-      #expect(width.wrappedValue?.num == 7)
-      #expect(
-        Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: color.wrappedValue)
-          == outlines(in: edited)[0].extendedSrgbColor)
+      expectEqual(document.workspace, edited)
+      expectEqual(width.wrappedValue?.num, 7)
+      expectEqual(Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: color.wrappedValue), outlines(in: edited)[0].extendedSrgbColor)
       undo.redo()
       edit { view.removeOutline(at: 0, undoManager: undo) }
-      #expect(outlines(in: document.workspace).isEmpty)
+      expectTrue(outlines(in: document.workspace).isEmpty)
       edit { view.removeOutline(at: 0, undoManager: undo) }
       edit { width.wrappedValue = .init() }
-      #expect(document.workspace == original)
+      expectEqual(document.workspace, original)
       edit { view.addOutline(undoManager: undo) }
       edit { width.wrappedValue = .with { $0.set(num: 9, den: 2) } }
       edit { color.wrappedValue = Color(red: 0.25, green: 0.5, blue: 0.75, opacity: 0.4) }
@@ -72,7 +70,7 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { try? FileManager.default.removeItem(at: url) }
       try await saveWorkspaceDocument(document, to: url)
       let loaded = try await loadWorkspaceDocument(at: url)
-      #expect(loaded.workspace.definition == saved.definition)
+      expectEqual(loaded.workspace.definition, saved.definition)
       await loaded.shutdown()
       await document.shutdown()
     }
@@ -102,23 +100,21 @@ extension AppUIComponentTestSuite.Shard1 {
       inspector.addOutline(undoManager: undo)
       undo.endUndoGrouping()
       await settleWorkspaceToolbar(window)
-      #expect(count() == 1)
-      let field = try #require(
+      expectEqual(count(), 1)
+      let field = try require(
         views(hosting).compactMap { $0 as? NSTextField }
           .first { $0.isEditable && $0.stringValue == "1" })
       for text in ["0", "1.5", "3.5"] {
         undo.beginUndoGrouping()
-        #expect(window.makeFirstResponder(field))
-        let editor = try #require(field.currentEditor() as? NSTextView)
+        expectTrue(window.makeFirstResponder(field))
+        let editor = try require(field.currentEditor() as? NSTextView)
         editor.insertText(
           text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
         undo.endUndoGrouping()
-        #expect(window.firstResponder === editor)
-        #expect(
-          outlines(in: document.workspace)[0].thickness?.double
-            == Double(text))
+        expectTrue(window.firstResponder === editor)
+        expectEqual(outlines(in: document.workspace)[0].thickness?.double, Double(text))
       }
-      let editor = try #require(field.currentEditor() as? NSTextView)
+      let editor = try require(field.currentEditor() as? NSTextView)
       let snapshot = try await document.snapshot(
         contentType: WorkspaceDocument.writableContentTypes[0])
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -126,63 +122,53 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { try? FileManager.default.removeItem(at: url) }
       try WorkspaceBundleWriterV4().write(snapshot, to: url)
       let loaded = try WorkspaceBundleReaderV4(at: url).read()
-      #expect(window.firstResponder === editor)
-      #expect(
-        outlines(in: loaded)[0].thickness?.double == 3.5
-      )
+      expectTrue(window.firstResponder === editor)
+      expectEqual(outlines(in: loaded)[0].thickness?.double, 3.5)
       undo.undo()
       await settleWorkspaceToolbar(window)
-      #expect(
-        outlines(in: document.workspace)[0].thickness?.double == 1.5)
-      #expect(editor.string == "1.5")
+      expectEqual(outlines(in: document.workspace)[0].thickness?.double, 1.5)
+      expectEqual(editor.string, "1.5")
       undo.redo()
       await settleWorkspaceToolbar(window)
-      #expect(
-        outlines(in: document.workspace)[0].thickness?.double == 3.5)
-      #expect(editor.string == "3.5")
-      let well = try #require(views(hosting).compactMap { $0 as? NSColorWell }.last)
+      expectEqual(outlines(in: document.workspace)[0].thickness?.double, 3.5)
+      expectEqual(editor.string, "3.5")
+      let well = try require(views(hosting).compactMap { $0 as? NSColorWell }.last)
       let color = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.75, alpha: 0.4)
       undo.beginUndoGrouping()
       well.color = color
-      #expect(well.sendAction(well.action, to: well.target))
+      expectTrue(well.sendAction(well.action, to: well.target))
       undo.endUndoGrouping()
       await settleWorkspaceToolbar(window)
-      #expect(
-        outlines(in: document.workspace)[0].extendedSrgbColor
-          == Ldtx_Workspace_V4_Color(extendedSRGBNSColor: color))
+      expectEqual(outlines(in: document.workspace)[0].extendedSrgbColor, Ldtx_Workspace_V4_Color(extendedSRGBNSColor: color))
       let editedColor = outlines(in: document.workspace)[0]
         .extendedSrgbColor
       undo.undo()
       await settleWorkspaceToolbar(window)
-      #expect(
-        outlines(in: document.workspace)[0].extendedSrgbColor
+      expectTrue(outlines(in: document.workspace)[0].extendedSrgbColor
           != editedColor)
       undo.redo()
       await settleWorkspaceToolbar(window)
-      #expect(
-        outlines(in: document.workspace)[0].extendedSrgbColor
-          == editedColor)
+      expectEqual(outlines(in: document.workspace)[0].extendedSrgbColor, editedColor)
       undo.beginUndoGrouping()
       inspector.addOutline(undoManager: undo)
       undo.endUndoGrouping()
       await settleWorkspaceToolbar(window)
-      #expect(count() == 2)
-      #expect(undo.canUndo)
+      expectEqual(count(), 2)
+      expectTrue(undo.canUndo)
       undo.undo()
       await settleWorkspaceToolbar(window)
-      #expect(count() == 1)
+      expectEqual(count(), 1)
       undo.redo()
       await settleWorkspaceToolbar(window)
-      #expect(count() == 2)
+      expectEqual(count(), 2)
       document.isOutputActive = true
       await settleWorkspaceToolbar(window)
-      #expect(
-        views(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+      expectTrue(views(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
           .allSatisfy { !$0.isEnabled })
-      #expect(views(hosting).compactMap { $0 as? NSColorWell }.allSatisfy { !$0.isEnabled })
+      expectTrue(views(hosting).compactMap { $0 as? NSColorWell }.allSatisfy { !$0.isEnabled })
       document.isOutputActive = false
       await settleWorkspaceToolbar(window)
-      #expect(views(hosting).compactMap { $0 as? NSColorWell }.allSatisfy { $0.isEnabled })
+      expectTrue(views(hosting).compactMap { $0 as? NSColorWell }.allSatisfy { $0.isEnabled })
 
     }
 
@@ -237,29 +223,25 @@ extension AppUIComponentTestSuite.Shard1 {
       window.contentView = hosting
       window.orderFront(nil)
       await settleWorkspaceToolbar(window)
-      #expect(
-        outlines(in: document.workspace)[0].thickness?.num
-          == data.saved)
-      #expect(!undo.canUndo)
+      expectEqual(outlines(in: document.workspace)[0].thickness?.num, data.saved)
+      expectTrue(!undo.canUndo)
       func fields(_ view: NSView) -> [NSTextField] {
         (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
       }
-      let field = try #require(
+      let field = try require(
         fields(hosting).first { $0.isEditable && $0.stringValue == String(data.saved) })
-      #expect(window.makeFirstResponder(field))
-      let editor = try #require(field.currentEditor() as? NSTextView)
+      expectTrue(window.makeFirstResponder(field))
+      let editor = try require(field.currentEditor() as? NSTextView)
       undo.beginUndoGrouping()
       editor.insertText(
         data.input, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
       undo.endUndoGrouping()
       await settleWorkspaceToolbar(window)
-      #expect(editor.string == data.input)
-      #expect(
-        outlines(in: document.workspace)[0].thickness?.double
-          == data.expected)
+      expectEqual(editor.string, data.input)
+      expectEqual(outlines(in: document.workspace)[0].thickness?.double, data.expected)
       let snapshot = try await document.snapshot(
         contentType: WorkspaceDocument.writableContentTypes[0])
-      #expect(snapshot == document.workspace)
+      expectEqual(snapshot, document.workspace)
     }
 
     struct OutlineMembership: Sendable, Codable {
@@ -316,26 +298,26 @@ extension AppUIComponentTestSuite.Shard1 {
         }.map(\.stringValue)
       }
       func invalidDraft() async throws -> (NSTextField, NSTextView) {
-        let field = try #require(
+        let field = try require(
           fields(hosting).first {
             $0.isEditable && $0.stringValue == String(widths()[0])
           })
-        #expect(window.makeFirstResponder(field))
-        let editor = try #require(field.currentEditor() as? NSTextView)
+        expectTrue(window.makeFirstResponder(field))
+        let editor = try require(field.currentEditor() as? NSTextView)
         // Isolate structural document history from native text-draft history.
         undo.disableUndoRegistration()
         editor.insertText(
           "65", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
         undo.enableUndoRegistration()
         await settleWorkspaceToolbar(window)
-        #expect(editor.string == "65")
+        expectEqual(editor.string, "65")
         return (field, editor)
       }
       func expectReset(_ old: (NSTextField, NSTextView), expected: [Int32]) {
-        #expect(!old.0.isDescendant(of: hosting))
-        #expect(window.firstResponder !== old.1)
-        #expect(widths() == expected)
-        #expect(displayedWidths() == expected.map(String.init))
+        expectTrue(!old.0.isDescendant(of: hosting))
+        expectTrue(window.firstResponder !== old.1)
+        expectEqual(widths(), expected)
+        expectEqual(displayedWidths(), expected.map(String.init))
       }
       let original: [Int32] = [1, secondWidth]
       let remaining: [Int32] = [removedIndex == 0 ? secondWidth : 1]
@@ -402,7 +384,7 @@ extension AppUIComponentTestSuite.Shard1 {
       view.removeOutline(at: 0, undoManager: nil)
       width.wrappedValue = .init()
       color.wrappedValue = .red
-      #expect(document.workspace == before)
+      expectEqual(document.workspace, before)
     }
 
   }

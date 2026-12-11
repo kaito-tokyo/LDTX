@@ -36,10 +36,10 @@ extension AppUIComponentTestSuite.Shard2 {
       ])
     func representableTransformInput(_ data: TransformInput) throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       let before = row.transform
       row.edit(data.input, at: data.field.rawValue)
-      let saved = try #require(fixture.editor.preferences.videoLayerTransforms[1])
+      let saved = try require(fixture.editor.preferences.videoLayerTransforms[1])
       let values = [
         (saved.translationX ?? .init()).double,
         (saved.translationY ?? .init()).double,
@@ -52,29 +52,25 @@ extension AppUIComponentTestSuite.Shard2 {
         (before.scaleX ?? .init()).double,
         (before.scaleY ?? .init()).double,
       ]
-      #expect(
-        values[data.field.rawValue] == Double(data.expectedNumerator)
+      expectEqual(values[data.field.rawValue], Double(data.expectedNumerator)
           / Double(data.expectedDenominator))
       for field in 0..<4 where field != data.field.rawValue {
-        #expect(values[field] == original[field])
+        expectEqual(values[field], original[field])
       }
     }
 
     @Test("LUB-1048: Editing another transform field preserves an incomplete draft")
     func editingAnotherFieldPreservesDraft() throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       row.edit("-", at: 0)
       row.edit("0.5", at: 3)
       fixture.editor.synchronizeRows()
-      #expect(fixture.editor.rows[1] === row)
-      #expect(row.strings[0] == "-")
-      #expect(row.hasLocalTextChanges)
-      #expect(
-        (row.transform.translationX ?? .init()).double
-          == 0)
-      #expect(
-        fixture.editor.preferences.videoLayerTransforms[1]?.scaleY?.double == 0.5)
+      expectTrue(fixture.editor.rows[1] === row)
+      expectEqual(row.strings[0], "-")
+      expectTrue(row.hasLocalTextChanges)
+      expectEqual((row.transform.translationX ?? .init()).double, 0)
+      expectEqual(fixture.editor.preferences.videoLayerTransforms[1]?.scaleY?.double, 0.5)
     }
 
     @Test(
@@ -82,44 +78,41 @@ extension AppUIComponentTestSuite.Shard2 {
       arguments: ["-", "１２", "inf", "1e100", "7/9", "0.12345678901", "2147483648"])
     func invalidScalesRemainLocal(text: String) throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       let before = fixture.state.workspacePreferences
       row.edit(text, at: 2)
-      #expect(fixture.state.workspacePreferences == before)
-      #expect(row.hasLocalTextChanges)
-      #expect(
-        (row.transform.scaleX ?? .init()).double == 1)
+      expectEqual(fixture.state.workspacePreferences, before)
+      expectTrue(row.hasLocalTextChanges)
+      expectEqual((row.transform.scaleX ?? .init()).double, 1)
       fixture.update(ids: [3, 1, 2])
-      #expect(fixture.editor.rows[1] === row)
-      #expect(row.strings[2] == text)
+      expectTrue(fixture.editor.rows[1] === row)
+      expectEqual(row.strings[2], text)
     }
 
     @Test("LUB-1048: Positions require integer pixels", arguments: ["100.125", "1/3"])
     func positionsRequireIntegerPixels(text: String) throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       row.edit(text, at: 0)
-      #expect(row.hasLocalTextChanges)
-      #expect(
-        (row.transform.translationX ?? .init()).double
-          == 0)
+      expectTrue(row.hasLocalTextChanges)
+      expectEqual((row.transform.translationX ?? .init()).double, 0)
     }
 
     @Test("LUB-1048: Stale callbacks do not edit removed layers")
     func staleCallbacksDoNotEditRemovedLayers() throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       fixture.update(ids: [2, 3])
       let before = fixture.state.workspacePreferences
       row.edit("960", at: 0)
       row.onSetHidden(true, nil)
-      #expect(fixture.state.workspacePreferences == before)
-      #expect(row.strings[0] == "960")
+      expectEqual(fixture.state.workspacePreferences, before)
+      expectEqual(row.strings[0], "960")
       fixture.update(ids: [1, 2, 3])
       let readded = fixture.state.workspacePreferences
       row.edit("192", at: 0)
       row.onSetHidden(true, nil)
-      #expect(fixture.state.workspacePreferences == readded)
+      expectEqual(fixture.state.workspacePreferences, readded)
     }
 
     @Test("LUB-1048: Callbacks do not retain editor or rows")
@@ -133,8 +126,8 @@ extension AppUIComponentTestSuite.Shard2 {
         row = fixture.editor.rows[2]
         retained = fixture.editor.rows[1]
       }
-      #expect(editor == nil)
-      #expect(row == nil)
+      expectTrue(editor == nil)
+      expectTrue(row == nil)
       retained?.edit("960", at: 0)
       retained?.onSetHidden(true, nil)
     }
@@ -147,20 +140,18 @@ extension AppUIComponentTestSuite.Shard2 {
       let window = hostWorkspaceView(List { root })
       defer { window.close() }
       await settleWorkspaceToolbar(window)
-      #expect(
-        workspaceDescendants(window.contentView!)
+      expectTrue(workspaceDescendants(window.contentView!)
           .compactMap { $0 as? NSTextField }.filter(\.isEditable).isEmpty)
       fixture.editor.selectedLayerID = 1
       await settleWorkspaceToolbar(window)
       let fields = workspaceDescendants(window.contentView!)
         .compactMap { $0 as? NSTextField }.filter(\.isEditable)
       // A VFX Source shows position, scale, and four crop fields.
-      #expect(fields.count == 8)
-      let field = try #require(fields.first { $0.placeholderString == "Pos X" })
+      expectEqual(fields.count, 8)
+      let field = try require(fields.first { $0.placeholderString == "Pos X" })
       try editWorkspaceField(field, text: "960", window: window)
       await settleWorkspaceToolbar(window)
-      #expect(
-        fixture.editor.preferences.videoLayerTransforms[1]?.translationX?.double == 0.5)
+      expectEqual(fixture.editor.preferences.videoLayerTransforms[1]?.translationX?.double, 0.5)
     }
 
     struct CropInput: Sendable, Codable {
@@ -182,22 +173,22 @@ extension AppUIComponentTestSuite.Shard2 {
       ])
     func cropPercentagesCommitAsInsets(_ data: CropInput) throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
-      #expect(row.supportsCrop)
+      let row = try require(fixture.editor.rows[1])
+      expectTrue(row.supportsCrop)
       let before = fixture.state.workspacePreferences
       row.edit(data.input, at: data.field)
       let saved = fixture.editor.preferences.videoLayerTransforms[1]
       let insets = [saved?.topInset, saved?.rightInset, saved?.bottomInset, saved?.leftInset]
       if let expected = data.expected {
-        let inset = try #require(insets[data.field - 4])
-        #expect(inset.double == expected)
+        let inset = try require(insets[data.field - 4])
+        expectEqual(inset.double, expected)
         for offset in 0..<4 where offset != data.field - 4 {
-          #expect(insets[offset] == nil)
+          expectTrue(insets[offset] == nil)
         }
-        #expect(row.strings[data.field] == data.input)
+        expectEqual(row.strings[data.field], data.input)
       } else {
-        #expect(fixture.state.workspacePreferences == before)
-        #expect(row.strings[data.field] == data.input)
+        expectEqual(fixture.state.workspacePreferences, before)
+        expectEqual(row.strings[data.field], data.input)
       }
     }
 
@@ -217,10 +208,10 @@ extension AppUIComponentTestSuite.Shard2 {
           })
       }
       fixture.editor.synchronizeRows()
-      #expect(fixture.editor.rows[1]?.supportsCrop == true)
-      #expect(fixture.editor.rows[2]?.supportsCrop == false)
-      #expect(fixture.editor.rows[3]?.supportsCrop == false)
-      #expect(fixture.editor.rows[2]?.supportsPlacement == true)
+      expectEqual(fixture.editor.rows[1]?.supportsCrop, true)
+      expectEqual(fixture.editor.rows[2]?.supportsCrop, false)
+      expectEqual(fixture.editor.rows[3]?.supportsCrop, false)
+      expectEqual(fixture.editor.rows[2]?.supportsPlacement, true)
     }
   }
 }

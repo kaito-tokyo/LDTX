@@ -7,6 +7,7 @@ targets:
     platform: macOS
     sources:
       - Tests/LDTXAppUIComponentTests
+      - Tests/Support/PlainExpectations.swift
       - path: Sources/Apps/LDTXApp
         includes:
           - AppDelegate.swift

@@ -74,17 +74,15 @@ extension OutputTestSuite {
       }
       let cutResult = await cut.value
       try cutResult.get()
-      let replacementPackage = try #require(fixture.session.latestRecordingBundleURL)
-      #expect(replacementPackage != previousPackage)
+      let replacementPackage = try require(fixture.session.latestRecordingBundleURL)
+      expectTrue(replacementPackage != previousPackage)
 
       resumeFrame?.resume()
-      #expect(try await classification.value == "scene: 100.0%")
+      try await expectEqual(classification.value, "scene: 100.0%")
       await fixture.drainArchives()
-      #expect(
-        !FileManager.default.fileExists(
+      expectTrue(!FileManager.default.fileExists(
           atPath: previousPackage.appendingPathComponent("Visions").path))
-      #expect(
-        !FileManager.default.fileExists(
+      expectTrue(!FileManager.default.fileExists(
           atPath: replacementPackage.appendingPathComponent("Visions").path))
     }
 
@@ -146,7 +144,7 @@ extension OutputTestSuite {
       while releaseOCR == nil { await Task.yield() }
       let cut = Task { await fixture.session.cutWithResult() }
       while !fixture.session.isCutPending { await Task.yield() }
-      #expect(fixture.runtime.visionArchivePackageURL == nil)
+      expectTrue(fixture.runtime.visionArchivePackageURL == nil)
       // A second request cannot establish another replacement while the first waits.
       if case .success = await fixture.session.cutWithResult() {
         Issue.record("Repeated cut must be rejected")
@@ -163,23 +161,22 @@ extension OutputTestSuite {
       let result = await cut.value
       if failReplacement {
         if case .failure(let error) = result {
-          #expect(error.code == 17)
+          expectEqual(error.code, 17)
         } else {
           Issue.record("Replacement preparation should fail")
         }
-        #expect(!fixture.isFinalized)
-        #expect(fixture.runtime.visionArchivePackageURL == fixture.package)
+        expectTrue(!fixture.isFinalized)
+        expectEqual(fixture.runtime.visionArchivePackageURL, fixture.package)
       } else {
         try result.get()
-        #expect(fixture.isFinalized)
-        #expect(
-          fixture.runtime.visionArchivePackageURL?.lastPathComponent == "replacement.ldtxrecord")
+        expectTrue(fixture.isFinalized)
+        expectEqual(fixture.runtime.visionArchivePackageURL?.lastPathComponent, "replacement.ldtxrecord")
       }
-      #expect(fixture.session.state == .recording)
+      expectEqual(fixture.session.state, .recording)
       releaseOCR?.resume()
       while !feature.canRunOCR(visionInternalID: 41) { await Task.yield() }
-      #expect(recognized == "in-flight cut result")
-      #expect(variableResult == "in-flight cut result")
+      expectEqual(recognized, "in-flight cut result")
+      expectEqual(variableResult, "in-flight cut result")
       await feature.stop()
       landscape.publishMainAudioMix(try retime(frameAudio(), frame: 6))
       landscape.publishMainVideo(try retime(videoSample(), frame: 6))
@@ -189,12 +186,11 @@ extension OutputTestSuite {
       }
       try (await fixture.session.stopWithResult()).get()
       _ = await landscape.unsubscribeAndDrain(stream)
-      #expect(streamCount.withLock { $0 } == 7)
-      #expect(fixture.isFinalized)
-      #expect(fixture.hasArchives == failReplacement)
+      expectEqual(streamCount.withLock { $0 }, 7)
+      expectTrue(fixture.isFinalized)
+      expectEqual(fixture.hasArchives, failReplacement)
       if !failReplacement {
-        #expect(
-          !FileManager.default.fileExists(
+        expectTrue(!FileManager.default.fileExists(
             atPath: fixture.root
               .appendingPathComponent("replacement.ldtxrecord/Visions").path))
       }
@@ -205,17 +201,16 @@ extension OutputTestSuite {
       for package in packages {
         let landscapeTiming = try await mediaTiming(
           package.appendingPathComponent("landscape.fragmented.mp4"))
-        #expect(CMTimeCompare(landscapeTiming.start, .zero) == 0)
+        expectEqual(CMTimeCompare(landscapeTiming.start, .zero), 0)
         // AAC padding can differ from the video endpoint by one packet.
-        #expect(
-          abs(CMTimeSubtract(landscapeTiming.videoDuration, landscapeTiming.audioDuration).seconds)
+        expectTrue(abs(CMTimeSubtract(landscapeTiming.videoDuration, landscapeTiming.audioDuration).seconds)
             <= 1024.0 / 48000 + 0.001)
         if dualCanvas {
           let portraitTiming = try await mediaTiming(
             package.appendingPathComponent("portrait.fragmented.mp4"))
-          #expect(CMTimeCompare(landscapeTiming.start, portraitTiming.start) == 0)
-          #expect(CMTimeCompare(landscapeTiming.videoDuration, portraitTiming.videoDuration) == 0)
-          #expect(CMTimeCompare(landscapeTiming.audioDuration, portraitTiming.audioDuration) == 0)
+          expectEqual(CMTimeCompare(landscapeTiming.start, portraitTiming.start), 0)
+          expectEqual(CMTimeCompare(landscapeTiming.videoDuration, portraitTiming.videoDuration), 0)
+          expectEqual(CMTimeCompare(landscapeTiming.audioDuration, portraitTiming.audioDuration), 0)
         }
       }
     }
@@ -246,8 +241,8 @@ extension OutputTestSuite {
         : fixture.session.pauseWithResult())).get()
       try (await cut.value).get()
       if finishing == .pauseThenStop { try (await fixture.session.stopWithResult()).get() }
-      #expect(fixture.session.state == (finishing == .pause ? .paused : .idle))
-      #expect(fixture.isFinalized)
+      expectEqual(fixture.session.state, (finishing == .pause ? .paused : .idle))
+      expectTrue(fixture.isFinalized)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -272,7 +267,7 @@ extension OutputTestSuite {
       while !fixture.session.canCutRecording { await Task.yield() }
       let release = DispatchSemaphore(value: 0)
       defer { release.signal() }
-      try #require(portrait.enqueueControl(subscriptions[1]) { release.wait() })
+      try require(portrait.enqueueControl(subscriptions[1]) { release.wait() })
       if case .success = await fixture.session.cutWithResult() {
         Issue.record("A blocked cross-canvas boundary must time out")
       }
@@ -282,14 +277,14 @@ extension OutputTestSuite {
         let accepted = landscape.enqueueControl(subscriptions[0]) { continuation.resume() }
         if !accepted { continuation.resume() }
       }
-      #expect(fixture.session.state == .recording)
+      expectEqual(fixture.session.state, .recording)
       // Rollback reopens Cut from a main-actor task after its queue work, which
       // can run after this control's continuation resumes.
       while !fixture.session.canCutRecording { await Task.yield() }
-      #expect(fixture.session.state == .recording)
+      expectEqual(fixture.session.state, .recording)
       release.signal()
       try (await fixture.session.stopWithResult()).get()
-      #expect(fixture.isFinalized)
+      expectTrue(fixture.isFinalized)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -339,22 +334,22 @@ extension OutputTestSuite {
           return
         }
       }
-      #expect(!fixture.session.isCutPending)
-      #expect(!fixture.session.canCutRecording)
-      #expect(fixture.runtime.visionArchivePackageURL == previous.packageDirectory)
+      expectTrue(!fixture.session.isCutPending)
+      expectTrue(!fixture.session.canCutRecording)
+      expectEqual(fixture.runtime.visionArchivePackageURL, previous.packageDirectory)
       // The failed queue's normal explicit recovery can run before the native
       // append returns; no consistency repair waits on the recording executor.
       await commands.resumeForNewRequests()
       var followingCommandRan = false
       _ = await commands.submit(.switchProgram) { followingCommandRan = true }
-      #expect(followingCommandRan)
+      expectTrue(followingCommandRan)
       landscape.publishMainVideo(try retime(videoSample(), frame: 1))
       while streamed.withLock({ $0 }) < 2 { await Task.yield() }
-      #expect(previous.abandonCount.withLock { $0 } == 0)
+      expectEqual(previous.abandonCount.withLock { $0 }, 0)
       gate.signal()
       while !fixture.session.canCutRecording { await Task.yield() }
       try (await fixture.session.stopWithResult()).get()
-      #expect(previous.events.withLock { $0 }.contains("landscapeVideo:0"))
+      expectTrue(previous.events.withLock { $0 }.contains("landscapeVideo:0"))
       _ = await landscape.unsubscribeAndDrain(stream)
       await withCheckedContinuation { continuation in
         fixture.service.cancelBeforeFirstVideo { _ in continuation.resume() }
@@ -383,9 +378,9 @@ extension OutputTestSuite {
         Issue.record("Pre-finalization waits must share the cut deadline")
         return
       }
-      #expect(error as? ProgramOutputMediaChannelError == .drainTimedOut)
-      #expect(previous.abandonCount.withLock { $0 } == 1)
-      #expect(previous.finishCount.withLock { $0 } == 0)
+      expectEqual(error as? ProgramOutputMediaChannelError, .drainTimedOut)
+      expectEqual(previous.abandonCount.withLock { $0 }, 1)
+      expectEqual(previous.finishCount.withLock { $0 }, 0)
       gate.signal()
       try (await fixture.session.stopWithResult()).get()
     }
@@ -431,11 +426,11 @@ extension OutputTestSuite {
           Issue.record("Commit admission must time out behind a stalled rollback")
           return
         }
-        #expect(error is WorkspaceRecordingPreparationAbandoned)
-        #expect(replacement.abandonCount.withLock { $0 } == 1)
-        #expect(previous.abandonCount.withLock { $0 } == 0)
+        expectTrue(error is WorkspaceRecordingPreparationAbandoned)
+        expectEqual(replacement.abandonCount.withLock { $0 }, 1)
+        expectEqual(previous.abandonCount.withLock { $0 }, 0)
       } else {
-        #expect(try result.get()?.current === replacement)
+        try expectTrue(result.get()?.current === replacement)
         while !previous.audioEntered.withLock({ $0 }) { await Task.yield() }
         let finalization = await fixture.session.finishPreviousRecordingAfterCut(previous) {
           await core.waitForPendingOperations()
@@ -444,15 +439,15 @@ extension OutputTestSuite {
           Issue.record("Buffered replay belongs inside the old-package deadline")
           return
         }
-        #expect(previous.abandonCount.withLock { $0 } == 1)
-        #expect(replacement.abandonCount.withLock { $0 } == 0)
-        #expect(previous.finishCount.withLock { $0 } == 0)
+        expectEqual(previous.abandonCount.withLock { $0 }, 1)
+        expectEqual(replacement.abandonCount.withLock { $0 }, 0)
+        expectEqual(previous.finishCount.withLock { $0 }, 0)
       }
       gate.signal()
       core.enqueueVideo(try retime(videoSample(), frame: 4, timescale: 10), operationID: operation)
       await core.waitForPendingOperations()
       let owner = blockAdmission ? previous : replacement
-      #expect(owner.events.withLock { $0 }.contains("landscapeVideo:4"))
+      expectTrue(owner.events.withLock { $0 }.contains("landscapeVideo:4"))
       try (await core.closeAndDrain()).get()
       try (await fixture.session.stopWithResult()).get()
     }
@@ -464,7 +459,7 @@ extension OutputTestSuite {
       let core = WorkspaceRecordMediaCore()
       let previous = BoundaryRecorder()
       core.install(previous)
-      let callback = try #require(core.beginInputAudioCallback())
+      let callback = try require(core.beginInputAudioCallback())
       let result = await fixture.session.finishPreviousRecordingAfterCut(previous) {
         await withCheckedContinuation { continuation in
           if !core.deferFinalizationUntilInputAudioCallbacksDrain(
@@ -481,8 +476,8 @@ extension OutputTestSuite {
         Issue.record("Outstanding input callbacks must share the cut deadline")
         return
       }
-      #expect(previous.abandonCount.withLock { $0 } == 1)
-      #expect(previous.finishCount.withLock { $0 } == 0)
+      expectEqual(previous.abandonCount.withLock { $0 }, 1)
+      expectEqual(previous.finishCount.withLock { $0 }, 0)
       core.cancelInputAudioCallback(callback)
       try (await core.closeAndDrain()).get()
       try (await fixture.session.stopWithResult()).get()
@@ -513,15 +508,14 @@ extension OutputTestSuite {
         NSError(domain: "cancelled-replacement", code: 24),
         packageURL: fixture.root.appendingPathComponent("cancelled.ldtxrecord"))
       await Task.yield()
-      #expect(fixture.session.state == .recording)
-      #expect(fixture.session.outputFailures.primary == nil)
+      expectEqual(fixture.session.state, .recording)
+      expectTrue(fixture.session.outputFailures.primary == nil)
       _ = await withCheckedContinuation { continuation in
         fixture.service.finishAfterCut { continuation.resume(returning: $0) }
       }
       try (await fixture.session.stopWithResult()).get()
-      #expect(fixture.isFinalized)
-      #expect(
-        FileManager.default.fileExists(
+      expectTrue(fixture.isFinalized)
+      expectTrue(FileManager.default.fileExists(
           atPath: replacement.packageDirectory
             .appendingPathComponent(RecordingPackage.finalizedMarkerFileName).path))
     }
@@ -539,7 +533,7 @@ extension OutputTestSuite {
       fixture.session.state = .recording
       hub.publishMainVideo(try videoSample())
       while !fixture.service.hasAcceptedFirstVideo { await Task.yield() }
-      #expect(!fixture.session.canCutRecording)
+      expectTrue(!fixture.session.canCutRecording)
       let changed = Mutex(false)
       withObservationTracking {
         _ = fixture.session.canCutRecording
@@ -548,7 +542,7 @@ extension OutputTestSuite {
       }
       hub.publishMainAudioMix(try audioSample())
       while !fixture.session.canCutRecording { await Task.yield() }
-      #expect(changed.withLock { $0 })
+      expectTrue(changed.withLock { $0 })
       try (await fixture.session.stopWithResult()).get()
     }
 
@@ -564,15 +558,15 @@ extension OutputTestSuite {
           Issue.record("Stalled finalization must report a deadline failure")
           return
         }
-        #expect(error as? ProgramOutputMediaChannelError == .drainTimedOut)
-        #expect(service.abandonCount.withLock { $0 } == 1)
+        expectEqual(error as? ProgramOutputMediaChannelError, .drainTimedOut)
+        expectEqual(service.abandonCount.withLock { $0 }, 1)
         service.pendingFinalization?(.finalized)
       } else {
         guard case .finalized = result else {
           Issue.record("Expected finalization")
           return
         }
-        #expect(service.abandonCount.withLock { $0 } == 0)
+        expectEqual(service.abandonCount.withLock { $0 }, 0)
       }
       try (await fixture.session.stopWithResult()).get()
     }
@@ -581,15 +575,15 @@ extension OutputTestSuite {
       start: CMTime, videoDuration: CMTime, audioDuration: CMTime
     ) {
       let asset = AVURLAsset(url: url)
-      let video = try #require(try await asset.loadTracks(withMediaType: .video).first)
-      let audio = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+      let video = try require(try await asset.loadTracks(withMediaType: .video).first)
+      let audio = try require(try await asset.loadTracks(withMediaType: .audio).first)
       let videoRange = try await video.load(.timeRange)
       let audioRange = try await audio.load(.timeRange)
       for track in [video, audio] {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         reader.add(output)
-        #expect(reader.startReading())
+        expectTrue(reader.startReading())
         var last: CMTime?
         var count = 0
         while let sample = output.copyNextSampleBuffer() {
@@ -597,19 +591,19 @@ extension OutputTestSuite {
           // samples. Inspect each media sample's timing rather than the wrapper.
           for index in 0..<CMSampleBufferGetNumSamples(sample) {
             var timing = CMSampleTimingInfo()
-            try #require(
+            try require(
               CMSampleBufferGetSampleTimingInfo(
                 sample, at: index,
                 timingInfoOut: &timing) == noErr)
             let pts = timing.presentationTimeStamp
-            #expect(pts.isNumeric)
-            if let last { #expect(CMTimeCompare(pts, last) > 0) }
+            expectTrue(pts.isNumeric)
+            if let last { expectTrue(CMTimeCompare(pts, last) > 0) }
             last = pts
             count += 1
           }
         }
-        #expect(count > 0)
-        #expect(reader.status == .completed)
+        expectTrue(count > 0)
+        expectEqual(reader.status, .completed)
       }
       return (videoRange.start, videoRange.duration, audioRange.duration)
     }
@@ -622,16 +616,15 @@ extension OutputTestSuite {
       -> CMSampleBuffer
     {
       var timing = CMSampleTimingInfo()
-      #expect(CMSampleBufferGetSampleTimingInfo(sample, at: 0, timingInfoOut: &timing) == noErr)
+      expectEqual(CMSampleBufferGetSampleTimingInfo(sample, at: 0, timingInfoOut: &timing), noErr)
       timing.presentationTimeStamp = CMTime(value: frame, timescale: timescale)
       timing.decodeTimeStamp = .invalid
       var copy: CMSampleBuffer?
-      #expect(
-        CMSampleBufferCreateCopyWithNewTiming(
+      expectEqual(CMSampleBufferCreateCopyWithNewTiming(
           allocator: kCFAllocatorDefault,
           sampleBuffer: sample, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
-          sampleBufferOut: &copy) == noErr)
-      return try #require(copy)
+          sampleBufferOut: &copy), noErr)
+      return try require(copy)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -652,9 +645,9 @@ extension OutputTestSuite {
       await core.waitForPendingOperations()
       // A callback acquired before commit can arrive late and belongs to the old
       // package only when its PTS precedes the committed recording boundary.
-      let oldCallback = try #require(core.beginInputAudioCallback())
-      let newCallback = try #require(core.beginInputAudioCallback())
-      let crossingCallback = try #require(core.beginInputAudioCallback())
+      let oldCallback = try require(core.beginInputAudioCallback())
+      let newCallback = try require(core.beginInputAudioCallback())
+      let crossingCallback = try require(core.beginInputAudioCallback())
       core.enqueueCutRequest(for: previous)
       core.enqueueMainAudio(try retime(audioSample(), frame: 2, timescale: 10))
       core.enqueuePortraitAudio(try retime(audioSample(), frame: 2, timescale: 10))
@@ -674,7 +667,7 @@ extension OutputTestSuite {
       if failCommit {
         if case .success = result { Issue.record("Commit should fail") }
       } else {
-        #expect(try result.get() != nil)
+        try expectTrue(result.get() != nil)
       }
       core.enqueueInputAudio(
         try retime(audioSample(), frame: 2, timescale: 10), trackID: "input",
@@ -691,18 +684,18 @@ extension OutputTestSuite {
         core.enqueuePortraitAudio(try retime(audioSample(), frame: 4, timescale: 10))
         await core.waitForPendingOperations()
         let old = previous.events.withLock { $0 }
-        #expect(old.contains("input:2"))
-        #expect(old.contains("landscapeAudio:2"))
-        #expect(old.contains("portraitAudio:2"))
-        #expect(old.contains("input:4"))
-        #expect(old.contains("landscapeVideo:3"))
-        #expect(old.contains("portraitVideo:3"))
+        expectTrue(old.contains("input:2"))
+        expectTrue(old.contains("landscapeAudio:2"))
+        expectTrue(old.contains("portraitAudio:2"))
+        expectTrue(old.contains("input:4"))
+        expectTrue(old.contains("landscapeVideo:3"))
+        expectTrue(old.contains("portraitVideo:3"))
       } else {
         // Mixer callbacks can arrive after replacement commit with timestamps
         // from before the video boundary. Keep routing those samples by PTS.
         core.enqueueMainAudio(try retime(audioSample(), frame: 5, timescale: 20))
         core.enqueuePortraitAudio(try retime(audioSample(), frame: 5, timescale: 20))
-        let lateInputCallback = try #require(core.beginInputAudioCallback())
+        let lateInputCallback = try require(core.beginInputAudioCallback())
         core.enqueueInputAudio(
           try retime(audioSample(), frame: 5, timescale: 20), trackID: "input",
           callback: lateInputCallback)
@@ -718,34 +711,34 @@ extension OutputTestSuite {
           return result
         }
         await core.waitForPendingOperations()
-        #expect(!didFinishAudioFences.withLock { $0 })
+        expectTrue(!didFinishAudioFences.withLock { $0 })
         // A source can disappear while the old package waits for its audio
         // watermark. Once unavailable, no later sample can provide that fence.
         inputAudioActive.withLock { $0 = false }
         core.enqueueMainAudio(try retime(audioSample(), frame: 4, timescale: 10))
         await core.waitForPendingOperations()
-        #expect(!didFinishAudioFences.withLock { $0 })
+        expectTrue(!didFinishAudioFences.withLock { $0 })
         core.enqueuePortraitAudio(try retime(audioSample(), frame: 4, timescale: 10))
-        #expect(await audioFences.value)
+        await expectTrue(audioFences.value)
         core.enqueueInputAudio(
           try retime(audioSample(), frame: 4, timescale: 10), trackID: "input",
-          callback: try #require(core.beginInputAudioCallback()))
+          callback: try require(core.beginInputAudioCallback()))
         await core.waitForPendingOperations()
 
         let old = previous.events.withLock { $0 }
         let new = replacement.events.withLock { $0 }
-        #expect(old.contains("input:2"))
-        #expect(old.contains("landscapeAudio:2"))
-        #expect(old.contains("portraitAudio:2"))
-        #expect(!old.contains("input:4"))
-        #expect(new.contains("input:4"))
-        #expect(new.contains("landscapeVideo:3"))
-        #expect(new.contains("portraitVideo:3"))
-        #expect(new.contains("landscapeAudio:4"))
-        #expect(new.contains("portraitAudio:4"))
+        expectTrue(old.contains("input:2"))
+        expectTrue(old.contains("landscapeAudio:2"))
+        expectTrue(old.contains("portraitAudio:2"))
+        expectTrue(!old.contains("input:4"))
+        expectTrue(new.contains("input:4"))
+        expectTrue(new.contains("landscapeVideo:3"))
+        expectTrue(new.contains("portraitVideo:3"))
+        expectTrue(new.contains("landscapeAudio:4"))
+        expectTrue(new.contains("portraitAudio:4"))
         for kind in ["input", "landscapeAudio", "portraitAudio"] {
-          #expect(old.contains("\(kind)Count:2400"))
-          #expect(new.contains("\(kind)Count:2400"))
+          expectTrue(old.contains("\(kind)Count:2400"))
+          expectTrue(new.contains("\(kind)Count:2400"))
         }
       }
       _ = await core.closeAndDrain()
@@ -787,17 +780,17 @@ extension OutputTestSuite {
       if cancel { core.enqueueRollbackPendingCut() }
       let result = await commit.value
       if case .failure(let error) = result {
-        #expect(error is WorkspaceRecordingPreparationAbandoned)
+        expectTrue(error is WorkspaceRecordingPreparationAbandoned)
       } else {
         Issue.record("Blocked preparation must not commit")
       }
-      #expect(replacement.abandonCount.withLock { $0 } == 1)
+      expectEqual(replacement.abandonCount.withLock { $0 }, 1)
       // Neither completion nor continued delivery requires releasing the writer.
       core.enqueueVideo(try retime(videoSample(), frame: 4, timescale: 10), operationID: operation)
       await core.waitForPendingOperations()
-      #expect(previous.events.withLock { $0 }.contains("landscapeVideo:3"))
-      #expect(previous.events.withLock { $0 }.contains("portraitVideo:3"))
-      #expect(previous.events.withLock { $0 }.contains("landscapeVideo:4"))
+      expectTrue(previous.events.withLock { $0 }.contains("landscapeVideo:3"))
+      expectTrue(previous.events.withLock { $0 }.contains("portraitVideo:3"))
+      expectTrue(previous.events.withLock { $0 }.contains("landscapeVideo:4"))
       // A later attempt and Stop's media drain also remain independent of the
       // quarantined writer. Publish a healthy replacement before releasing it.
       boundary = nil
@@ -812,14 +805,14 @@ extension OutputTestSuite {
           boundaryID: boundary!, operationID: operation, replacement: healthy
         ) { continuation.resume(returning: $0) }
       }
-      #expect(try retry.get()?.current === healthy)
+      try expectTrue(retry.get()?.current === healthy)
       core.enqueueVideo(try retime(videoSample(), frame: 6, timescale: 10), operationID: operation)
       await core.waitForPendingOperations()
-      #expect(healthy.events.withLock { $0 }.contains("landscapeVideo:6"))
+      expectTrue(healthy.events.withLock { $0 }.contains("landscapeVideo:6"))
       try (await core.closeAndDrain()).get()
       replacement.preparationGate?.signal()
       while !replacement.preparationExited.withLock({ $0 }) { await Task.yield() }
-      #expect(!replacement.events.withLock { $0 }.contains("landscapeVideo:6"))
+      expectTrue(!replacement.events.withLock { $0 }.contains("landscapeVideo:6"))
     }
 
     private final class BoundaryRecorder: SessionRecordServicing, @unchecked Sendable {
@@ -970,16 +963,16 @@ extension OutputTestSuite {
       feature.synchronize(visions: [wrapper], context: context)
       feature.runOCR(visionInternalID: 41)
       while !feature.canRunOCR(visionInternalID: 41) { await Task.yield() }
-      #expect(displayed == "manual recording result")
+      expectEqual(displayed, "manual recording result")
       let result =
         finishing == .stop
         ? await fixture.session.stopWithResult() : await fixture.session.pauseWithResult()
       try result.get()
       if finishing == .pauseThenStop { try (await fixture.session.stopWithResult()).get() }
       let metadata = try fixture.archiveMetadata()
-      #expect(metadata["visionID"] == "41")
-      #expect(metadata["output"] == "manual recording result")
-      #expect(metadata["recordingTimelineMilliseconds"] != nil)
+      expectEqual(metadata["visionID"], "41")
+      expectEqual(metadata["output"], "manual recording result")
+      expectTrue(metadata["recordingTimelineMilliseconds"] != nil)
       await feature.stop()
     }
 
@@ -997,10 +990,8 @@ extension OutputTestSuite {
       defer { manager.release.signal() }
       let other = ScreenCaptureService(fileManager: manager)
       var buffer: CVPixelBuffer?
-      #expect(
-        CVPixelBufferCreate(kCFAllocatorDefault, 8, 8, kCVPixelFormatType_32BGRA, nil, &buffer)
-          == kCVReturnSuccess)
-      let source = try other.snapshot(pixelBuffer: #require(buffer), name: "OtherWorkspace")
+      expectEqual(CVPixelBufferCreate(kCFAllocatorDefault, 8, 8, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+      let source = try other.snapshot(pixelBuffer: require(buffer), name: "OtherWorkspace")
       let otherCapture = Task {
         try await other.enqueueCapture(
           sources: [source], capturedAt: Date(),
@@ -1018,13 +1009,13 @@ extension OutputTestSuite {
       }
       try await fixture.waitForAdmissionToClose()
       try await stop.value
-      #expect(stopped)
-      #expect(fixture.isFinalized)
-      #expect(!manager.unblocked.withLock { $0 })
+      expectTrue(stopped)
+      expectTrue(fixture.isFinalized)
+      expectTrue(!manager.unblocked.withLock { $0 })
       manager.release.signal()
       _ = try await otherCapture.value
       try await stop.value
-      #expect(fixture.isFinalized)
+      expectTrue(fixture.isFinalized)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true], Finish.allCases)
@@ -1050,7 +1041,7 @@ extension OutputTestSuite {
       }
       while !started { await Task.yield() }
       // Reaching here while the background queue is blocked proves MainActor responds.
-      #expect(!saved)
+      expectTrue(!saved)
       var secondStarted = false
       let second = Task {
         secondStarted = true
@@ -1071,34 +1062,34 @@ extension OutputTestSuite {
         stopped = true
       }
       try await fixture.waitForAdmissionToClose()
-      #expect(!saved)
+      expectTrue(!saved)
       if firstVideo {
-        #expect(!stopped)
+        expectTrue(!stopped)
       } else {
         // Global-only captures cannot write this package and need not delay cancellation.
         try await stop.value
-        #expect(stopped)
+        expectTrue(stopped)
       }
-      #expect(!fixture.isFinalized)
+      expectTrue(!fixture.isFinalized)
       // Cancelling the caller must not abandon an already admitted filesystem write.
       capture.cancel()
       release.signal()
       try await capture.value
       try await second.value
       try await stop.value
-      #expect(saved)
-      #expect(stopped)
-      #expect(try fixture.globalScreenshots().count == 2)
+      expectTrue(saved)
+      expectTrue(stopped)
+      try expectEqual(fixture.globalScreenshots().count, 2)
       if firstVideo {
-        #expect(fixture.isFinalized)
-        #expect(try fixture.packageScreenshots().count == 2)
+        expectTrue(fixture.isFinalized)
+        try expectEqual(fixture.packageScreenshots().count, 2)
       } else {
-        #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
+        expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
       }
       // Requests after completion remain global and cannot recreate the package.
       try await fixture.screenshot()
-      #expect(try fixture.globalScreenshots().count == 3)
-      #expect(try fixture.packageScreenshots().count == (firstVideo ? 2 : 0))
+      try expectEqual(fixture.globalScreenshots().count, 3)
+      try expectEqual(fixture.packageScreenshots().count, (firstVideo ? 2 : 0))
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: Finish.allCases)
@@ -1107,8 +1098,8 @@ extension OutputTestSuite {
       defer { fixture.cleanup() }
       try fixture.service.acceptFirstVideo(videoSample())
       fixture.service.appendMainAudioMix(try audioSample())
-      #expect(fixture.service.hasAcceptedFirstVideo)
-      #expect(fixture.service.recordingTimelineMilliseconds() != nil)
+      expectTrue(fixture.service.hasAcceptedFirstVideo)
+      expectTrue(fixture.service.recordingTimelineMilliseconds() != nil)
       fixture.session.state = .recording
 
       let release = fixture.blockArchives()
@@ -1140,31 +1131,31 @@ extension OutputTestSuite {
           await Task.yield()
         }
       }
-      #expect(!finished)
-      #expect(!joined)
-      #expect(fixture.session.state == (finishing == .stop ? .stopping : .pausing))
-      #expect(!fixture.isFinalized)
-      #expect(!fixture.hasArchives)
-      #expect(fixture.runtime.visionArchivePackageURL == nil)
-      #expect(fixture.runtime.visionArchiveTimelineProvider == nil)
+      expectTrue(!finished)
+      expectTrue(!joined)
+      expectEqual(fixture.session.state, (finishing == .stop ? .stopping : .pausing))
+      expectTrue(!fixture.isFinalized)
+      expectTrue(!fixture.hasArchives)
+      expectTrue(fixture.runtime.visionArchivePackageURL == nil)
+      expectTrue(fixture.runtime.visionArchiveTimelineProvider == nil)
       // The runtime's inference callback resolves the current handler on MainActor.
       fixture.archive("late-during-shutdown")
       release.signal()
       try (await completion.value).get()
       if let joining { try (await joining.value).get() }
 
-      #expect(wroteBeforeFinalization.written.withLock { $0 })
-      #expect(fixture.session.state == (finishing == .pause ? .paused : .idle))
+      expectTrue(wroteBeforeFinalization.written.withLock { $0 })
+      expectEqual(fixture.session.state, (finishing == .pause ? .paused : .idle))
       let package = try RecordingPackage(contentsOf: fixture.package)
-      #expect(package.isFinalized)
-      #expect(try Data(contentsOf: package.mainMediaURL).count > 0)
+      expectTrue(package.isFinalized)
+      try expectTrue(Data(contentsOf: package.mainMediaURL).count > 0)
       let metadata = try fixture.archiveMetadata()
-      #expect(metadata["output"] == "accepted")
-      #expect(metadata["visionID"] == "41")
-      #expect(metadata["recordingTimelineMilliseconds"].flatMap(UInt64.init) != nil)
+      expectEqual(metadata["output"], "accepted")
+      expectEqual(metadata["visionID"], "41")
+      expectTrue(metadata["recordingTimelineMilliseconds"].flatMap(UInt64.init) != nil)
       fixture.archive("late-after-shutdown")
       await fixture.drainArchives()
-      #expect(try fixture.archiveMetadata() == metadata)
+      try expectEqual(fixture.archiveMetadata(), metadata)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -1172,8 +1163,8 @@ extension OutputTestSuite {
       let fixture = try Fixture()
       defer { fixture.cleanup() }
       fixture.session.state = .starting
-      #expect(!fixture.service.hasAcceptedFirstVideo)
-      #expect(fixture.service.recordingTimelineMilliseconds() == nil)
+      expectTrue(!fixture.service.hasAcceptedFirstVideo)
+      expectTrue(fixture.service.recordingTimelineMilliseconds() == nil)
       let release = fixture.blockArchives()
       defer { release.signal() }
       fixture.archive("accepted")
@@ -1185,20 +1176,20 @@ extension OutputTestSuite {
         return result
       }
       try await fixture.waitForAdmissionToClose()
-      #expect(!finished)
-      #expect(fixture.session.state == .stopping)
-      #expect(!fixture.hasArchives)
+      expectTrue(!finished)
+      expectEqual(fixture.session.state, .stopping)
+      expectTrue(!fixture.hasArchives)
       fixture.archive("late-during-cancel")
       release.signal()
       try (await completion.value).get()
-      #expect(wroteBeforeCancellation.written.withLock { $0 })
-      #expect(fixture.session.state == .idle)
-      #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
+      expectTrue(wroteBeforeCancellation.written.withLock { $0 })
+      expectEqual(fixture.session.state, .idle)
+      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
       fixture.archive("late-after-cancel")
       // A barrier after completion proves accepted work cannot recreate the package.
       await fixture.drainArchives()
-      #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
-      #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.root.path).isEmpty)
+      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
+      try expectTrue(FileManager.default.contentsOfDirectory(atPath: fixture.root.path).isEmpty)
     }
 
     @Test(arguments: [false, true])
@@ -1207,16 +1198,16 @@ extension OutputTestSuite {
       defer { fixture.cleanup() }
       fixture.session.state = recording ? .recording : .starting
       try await fixture.screenshot()
-      #expect(try fixture.globalScreenshots().count == 1)
-      #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
+      try expectEqual(fixture.globalScreenshots().count, 1)
+      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
       // A standalone screenshot must not reserve the future recording's directory.
       try fixture.service.acceptFirstVideo(videoSample())
       fixture.service.appendMainAudioMix(try audioSample())
       fixture.session.state = .recording
       try await fixture.screenshot()
-      #expect(try fixture.packageScreenshots().count == 1)
+      try expectEqual(fixture.packageScreenshots().count, 1)
       try (await fixture.session.stopWithResult()).get()
-      #expect(fixture.isFinalized)
+      expectTrue(fixture.isFinalized)
     }
 
     @Test(arguments: InactiveScreenshotState.allCases)
@@ -1229,8 +1220,8 @@ extension OutputTestSuite {
       fixture.service.appendMainAudioMix(try audioSample())
       fixture.session.state = state.state
       try await fixture.screenshot()
-      #expect(try fixture.globalScreenshots().count == 1)
-      #expect(try fixture.packageScreenshots().isEmpty)
+      try expectEqual(fixture.globalScreenshots().count, 1)
+      try expectTrue(fixture.packageScreenshots().isEmpty)
       fixture.session.state = .recording
       try (await fixture.session.stopWithResult()).get()
     }
@@ -1244,13 +1235,13 @@ extension OutputTestSuite {
       fixture.session.state = .recording
       try await fixture.screenshot()
       let accepted = try fixture.packageScreenshots()
-      #expect(accepted.count == 1)
-      let acceptedData = try Data(contentsOf: #require(accepted.first))
+      expectEqual(accepted.count, 1)
+      let acceptedData = try Data(contentsOf: require(accepted.first))
       var capturedAtBoundary = false
       fixture.session.stateDidChange = { state in
         guard state == .pausing || state == .stopping else { return }
         // This runs before the finishing task can clear handlers or suspend.
-        #expect(fixture.runtime.visionArchiveHandler != nil)
+        expectTrue(fixture.runtime.visionArchiveHandler != nil)
         Task {
           do { try await fixture.screenshot() } catch { Issue.record(error) }
         }
@@ -1263,19 +1254,19 @@ extension OutputTestSuite {
           ? await fixture.session.stopWithResult() : await fixture.session.pauseWithResult()
       }
       try await fixture.waitForAdmissionToClose()
-      #expect(capturedAtBoundary)
-      #expect(fixture.session.isLocalRecording)
-      #expect(!fixture.isFinalized)
+      expectTrue(capturedAtBoundary)
+      expectTrue(fixture.session.isLocalRecording)
+      expectTrue(!fixture.isFinalized)
       try await fixture.screenshot()
-      #expect(try fixture.packageScreenshots() == accepted)
+      try expectEqual(fixture.packageScreenshots(), accepted)
       release.signal()
       try (await completion.value).get()
       if finishing == .pauseThenStop { try (await fixture.session.stopWithResult()).get() }
-      #expect(fixture.isFinalized)
+      expectTrue(fixture.isFinalized)
       try await fixture.screenshot()
-      #expect(try fixture.globalScreenshots().count == 4)
-      #expect(try fixture.packageScreenshots() == accepted)
-      #expect(try Data(contentsOf: #require(accepted.first)) == acceptedData)
+      try expectEqual(fixture.globalScreenshots().count, 4)
+      try expectEqual(fixture.packageScreenshots(), accepted)
+      try expectEqual(Data(contentsOf: #require(accepted.first)), acceptedData)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -1347,7 +1338,7 @@ extension OutputTestSuite {
       // no more pending screenshots and can finish independently.
       let cutResult = await cut.value
       try cutResult.get()
-      #expect(fixture.isFinalized)
+      expectTrue(fixture.isFinalized)
       replacementRelease.signal()
       try await oldScreenshot.value
       try await replacementScreenshot.value
@@ -1364,12 +1355,12 @@ extension OutputTestSuite {
       let completion = Task { await fixture.session.stopWithResult() }
       try await fixture.waitForAdmissionToClose()
       try await fixture.screenshot()
-      #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
+      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
       release.signal()
       try (await completion.value).get()
       try await fixture.screenshot()
-      #expect(try fixture.globalScreenshots().count == 2)
-      #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
+      try expectEqual(fixture.globalScreenshots().count, 2)
+      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
     }
 
     @Test
@@ -1383,12 +1374,12 @@ extension OutputTestSuite {
       fixture.service.stop { _ in finished = true }
       // Service admission closes synchronously, before the completion callback.
       try await fixture.screenshot()
-      #expect(try fixture.packageScreenshots().isEmpty)
+      try expectTrue(fixture.packageScreenshots().isEmpty)
       while !finished { await Task.yield() }
-      #expect(fixture.isFinalized)
+      expectTrue(fixture.isFinalized)
       try await fixture.screenshot()
-      #expect(try fixture.packageScreenshots().isEmpty)
-      #expect(try fixture.globalScreenshots().count == 2)
+      try expectTrue(fixture.packageScreenshots().isEmpty)
+      try expectEqual(fixture.globalScreenshots().count, 2)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -1415,10 +1406,10 @@ extension OutputTestSuite {
         Issue.record("The initiating error must be returned even when cleanup succeeds")
         return
       }
-      #expect(returned === primary)
-      #expect((returned.userInfo[NSUnderlyingErrorKey] as? NSError)?.code == 28)
-      #expect(fixture.session.outputFailures.secondary.isEmpty)
-      #expect(!FileManager.default.fileExists(atPath: fixture.package.path))
+      expectTrue(returned === primary)
+      expectEqual((returned.userInfo[NSUnderlyingErrorKey] as? NSError)?.code, 28)
+      expectTrue(fixture.session.outputFailures.secondary.isEmpty)
+      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -1433,10 +1424,10 @@ extension OutputTestSuite {
       fixture.archive("test archive")
       let primary = NSError(domain: "test.output", code: 94)
       await fixture.session.fail(primary)
-      #expect(fixture.session.state == .failed(primary.localizedDescription))
-      #expect(fixture.session.outputFailures.primary === primary)
-      #expect(fixture.session.outputFailures.secondary.map(\.phase) == [.visionArchive])
-      #expect(fixture.isFinalized)
+      expectEqual(fixture.session.state, .failed(primary.localizedDescription))
+      expectTrue(fixture.session.outputFailures.primary === primary)
+      expectEqual(fixture.session.outputFailures.secondary.map(\.phase), [.visionArchive])
+      expectTrue(fixture.isFinalized)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -1470,21 +1461,21 @@ extension OutputTestSuite {
         Issue.record("Joined stop must report the initiating failure")
         return
       }
-      #expect(returned === primary)
-      #expect(fixture.session.state == .failed(primary.localizedDescription))
-      #expect(fixture.session.outputFailures.primary === primary)
+      expectTrue(returned === primary)
+      expectEqual(fixture.session.state, .failed(primary.localizedDescription))
+      expectTrue(fixture.session.outputFailures.primary === primary)
       let secondary = fixture.session.outputFailures.secondary
-      #expect(secondary.map(\.phase) == [.output, .youtubeFinalization, .recordingFinalization])
-      #expect(secondary[0].error === later)
-      #expect(secondary[1].error === youtube)
-      #expect(!fixture.isFinalized)
+      expectEqual(secondary.map(\.phase), [.output, .youtubeFinalization, .recordingFinalization])
+      expectTrue(secondary[0].error === later)
+      expectTrue(secondary[1].error === youtube)
+      expectTrue(!fixture.isFinalized)
       // Historical recording errors must not permanently prevent Workspace shutdown.
       try (await fixture.session.stopWithResult()).get()
-      #expect(fixture.session.outputFailures.primary === primary)
+      expectTrue(fixture.session.outputFailures.primary === primary)
       // A new start attempt resets history even if its configuration is invalid.
       _ = await fixture.session.startWithResult()
-      #expect(fixture.session.outputFailures.primary == nil)
-      #expect(fixture.session.outputFailures.secondary.isEmpty)
+      expectTrue(fixture.session.outputFailures.primary == nil)
+      expectTrue(fixture.session.outputFailures.secondary.isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -1499,10 +1490,10 @@ extension OutputTestSuite {
         Issue.record("Missing Main Mix must fail finalization")
         return
       }
-      #expect(fixture.session.outputFailures.primary === error)
-      #expect(fixture.session.outputFailures.secondary.isEmpty)
-      #expect(fixture.session.state == .failed(error.localizedDescription))
-      #expect(!fixture.isFinalized)
+      expectTrue(fixture.session.outputFailures.primary === error)
+      expectTrue(fixture.session.outputFailures.secondary.isEmpty)
+      expectEqual(fixture.session.state, .failed(error.localizedDescription))
+      expectTrue(!fixture.isFinalized)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -1524,9 +1515,9 @@ extension OutputTestSuite {
         Issue.record("Expected YouTube cleanup failure")
         return
       }
-      #expect(returned === primary)
-      #expect(fixture.session.state == .failed(primary.localizedDescription))
-      #expect(fixture.session.outputFailures.secondary.map(\.phase) == [.recordingFinalization])
+      expectTrue(returned === primary)
+      expectEqual(fixture.session.state, .failed(primary.localizedDescription))
+      expectEqual(fixture.session.outputFailures.secondary.map(\.phase), [.recordingFinalization])
     }
 
     @MainActor private final class Fixture {
@@ -1583,12 +1574,10 @@ extension OutputTestSuite {
 
       func screenshot() async throws {
         var buffer: CVPixelBuffer?
-        #expect(
-          CVPixelBufferCreate(
+        expectEqual(CVPixelBufferCreate(
             kCFAllocatorDefault, 8, 8, kCVPixelFormatType_32BGRA,
-            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
-            == kCVReturnSuccess)
-        let pixelBuffer = try #require(buffer)
+            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer), kCVReturnSuccess)
+        let pixelBuffer = try require(buffer)
         CVPixelBufferLockBaseAddress(pixelBuffer, [])
         memset(
           CVPixelBufferGetBaseAddress(pixelBuffer), 0,
@@ -1598,10 +1587,8 @@ extension OutputTestSuite {
           sources: [.init(name: "Landscape", pixelBuffer: pixelBuffer, programCanvas: .landscape)],
           capturedAt: Date(timeIntervalSince1970: 1),
           globalDirectory: root.appendingPathComponent("global"))
-        #expect(screenshots.count == 1)
-        #expect(
-          screenshots.first?.url.deletingLastPathComponent()
-            == root.appendingPathComponent("global"))
+        expectEqual(screenshots.count, 1)
+        expectEqual(screenshots.first?.url.deletingLastPathComponent(), root.appendingPathComponent("global"))
       }
 
       func globalScreenshots() throws -> [URL] {
@@ -1661,9 +1648,9 @@ extension OutputTestSuite {
       func archiveMetadata() throws -> [String: String] {
         let files = try FileManager.default.contentsOfDirectory(
           at: package.appendingPathComponent("Visions"), includingPropertiesForKeys: nil)
-        #expect(files.count == 2)
-        let metadata = try #require(files.first { $0.pathExtension == "json" })
-        return try #require(
+        expectEqual(files.count, 2)
+        let metadata = try require(files.first { $0.pathExtension == "json" })
+        return try require(
           JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: String])
       }
     }
@@ -1687,20 +1674,19 @@ extension OutputTestSuite {
             nalUnitHeaderLength: 4, formatDescriptionOut: &format)
         }
       }
-      #expect(status == noErr)
+      expectEqual(status, noErr)
       var size = idr.count + 4
       let block = try dataBlock(Data([0, 0, 0, UInt8(idr.count)] + idr))
       var timing = CMSampleTimingInfo(
         duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: .zero,
         decodeTimeStamp: .invalid)
       var sample: CMSampleBuffer?
-      #expect(
-        CMSampleBufferCreateReady(
+      expectEqual(CMSampleBufferCreateReady(
           allocator: kCFAllocatorDefault, dataBuffer: block,
           formatDescription: try #require(format),
           sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
-          sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sample) == noErr)
-      return try #require(sample)
+          sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sample), noErr)
+      return try require(sample)
     }
 
     private func audioSample(frameCount: Int = 4800) throws -> CMSampleBuffer {
@@ -1710,38 +1696,34 @@ extension OutputTestSuite {
         mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
         mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
       var format: CMAudioFormatDescription?
-      #expect(
-        CMAudioFormatDescriptionCreate(
+      expectEqual(CMAudioFormatDescriptionCreate(
           allocator: kCFAllocatorDefault, asbd: &stream, layoutSize: 0, layout: nil,
           magicCookieSize: 0, magicCookie: nil, extensions: nil,
-          formatDescriptionOut: &format) == noErr)
+          formatDescriptionOut: &format), noErr)
       var timing = CMSampleTimingInfo(
         duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: .zero,
         decodeTimeStamp: .invalid)
       var sample: CMSampleBuffer?
-      #expect(
-        CMSampleBufferCreateReady(
+      expectEqual(CMSampleBufferCreateReady(
           allocator: kCFAllocatorDefault, dataBuffer: try dataBlock(Data(count: frameCount * 8)),
           formatDescription: try #require(format), sampleCount: frameCount,
           sampleTimingEntryCount: 1, sampleTimingArray: &timing,
-          sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sample) == noErr)
-      return try #require(sample)
+          sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sample), noErr)
+      return try require(sample)
     }
 
     private func dataBlock(_ data: Data) throws -> CMBlockBuffer {
       var block: CMBlockBuffer?
-      #expect(
-        CMBlockBufferCreateWithMemoryBlock(
+      expectEqual(CMBlockBufferCreateWithMemoryBlock(
           allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count,
           blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
-          dataLength: data.count, flags: 0, blockBufferOut: &block) == noErr)
-      let buffer = try #require(block)
-      #expect(
-        data.withUnsafeBytes {
+          dataLength: data.count, flags: 0, blockBufferOut: &block), noErr)
+      let buffer = try require(block)
+      expectEqual(data.withUnsafeBytes {
           CMBlockBufferReplaceDataBytes(
             with: $0.baseAddress!, blockBuffer: buffer, offsetIntoDestination: 0,
             dataLength: data.count)
-        } == noErr)
+        }, noErr)
       return buffer
     }
   }

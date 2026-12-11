@@ -27,7 +27,7 @@ struct CaptureFrameDeliveryStatsUnitTestSuite {
         callbackStartNanoseconds: UInt64(pts),
         callbackEndNanoseconds: UInt64(pts)
       )
-      #expect(report == nil)
+      expectTrue(report == nil)
     }
   }
 
@@ -47,40 +47,40 @@ struct CaptureFrameDeliveryStatsUnitTestSuite {
         callbackStartNanoseconds: start,
         callbackEndNanoseconds: end
       )
-      if !isLast { #expect(report == nil) }
+      if !isLast { expectTrue(report == nil) }
     }
-    let result = try #require(report)
-    #expect(result.deliveredCount == 6)
-    #expect(result.droppedCount == 0)
-    #expect(result.intervalCount == 5)
-    #expect(result.minIntervalNanoseconds == UInt64(Self.frameNanoseconds))
-    #expect(result.maxIntervalNanoseconds == UInt64(2 * Self.frameNanoseconds))
-    #expect(result.longIntervalCount == 1)
-    #expect(result.maxDeliveryLatencyNanoseconds == 5_000_000)
-    #expect(result.windowNanoseconds == 199_000_000)
+    let result = try require(report)
+    expectEqual(result.deliveredCount, 6)
+    expectEqual(result.droppedCount, 0)
+    expectEqual(result.intervalCount, 5)
+    expectEqual(result.minIntervalNanoseconds, UInt64(Self.frameNanoseconds))
+    expectEqual(result.maxIntervalNanoseconds, UInt64(2 * Self.frameNanoseconds))
+    expectEqual(result.longIntervalCount, 1)
+    expectEqual(result.maxDeliveryLatencyNanoseconds, 5_000_000)
+    expectEqual(result.windowNanoseconds, 199_000_000)
   }
 
   @Test("Counts drops by reason and resets after reporting")
   func countsDropsAndResets() throws {
     var stats = CaptureFrameDeliveryStats(reportIntervalNanoseconds: 100)
-    #expect(drop(&stats, .frameWasLate, at: 0) == nil)
-    #expect(drop(&stats, .frameWasLate, at: 10) == nil)
-    #expect(drop(&stats, .outOfBuffers, at: 20) == nil)
-    #expect(drop(&stats, .discontinuity, at: 30) == nil)
+    expectTrue(drop(&stats, .frameWasLate, at: 0) == nil)
+    expectTrue(drop(&stats, .frameWasLate, at: 10) == nil)
+    expectTrue(drop(&stats, .outOfBuffers, at: 20) == nil)
+    expectTrue(drop(&stats, .discontinuity, at: 30) == nil)
     let firstReport = stats.recordDropped(reason: .other, nowNanoseconds: 100)
-    let first = try #require(firstReport)
-    #expect(first.droppedLateCount == 2)
-    #expect(first.droppedOutOfBuffersCount == 1)
-    #expect(first.droppedDiscontinuityCount == 1)
-    #expect(first.droppedOtherCount == 1)
-    #expect(first.droppedCount == 5)
-    #expect(first.deliveredCount == 0)
-    #expect(first.longIntervalCount == 0)
+    let first = try require(firstReport)
+    expectEqual(first.droppedLateCount, 2)
+    expectEqual(first.droppedOutOfBuffersCount, 1)
+    expectEqual(first.droppedDiscontinuityCount, 1)
+    expectEqual(first.droppedOtherCount, 1)
+    expectEqual(first.droppedCount, 5)
+    expectEqual(first.deliveredCount, 0)
+    expectEqual(first.longIntervalCount, 0)
 
     let secondReport = stats.recordDropped(reason: .frameWasLate, nowNanoseconds: 200)
-    let second = try #require(secondReport)
-    #expect(second.droppedCount == 1)
-    #expect(second.windowNanoseconds == 100)
+    let second = try require(secondReport)
+    expectEqual(second.droppedCount, 1)
+    expectEqual(second.windowNanoseconds, 100)
   }
 
   @Test("Ignores missing and non-increasing presentation times")
@@ -92,11 +92,11 @@ struct CaptureFrameDeliveryStatsUnitTestSuite {
       presentationNanoseconds: 50, callbackStartNanoseconds: 10, callbackEndNanoseconds: 10)
     let lastReport = stats.recordDelivered(
       presentationNanoseconds: 50, callbackStartNanoseconds: 20, callbackEndNanoseconds: 100)
-    let report = try #require(lastReport)
-    #expect(report.deliveredCount == 3)
-    #expect(report.intervalCount == 0)
-    #expect(report.meanIntervalNanoseconds == 0)
-    #expect(report.maxDeliveryLatencyNanoseconds == 0)
-    #expect(report.maxHandlerNanoseconds == 80)
+    let report = try require(lastReport)
+    expectEqual(report.deliveredCount, 3)
+    expectEqual(report.intervalCount, 0)
+    expectEqual(report.meanIntervalNanoseconds, 0)
+    expectEqual(report.maxDeliveryLatencyNanoseconds, 0)
+    expectEqual(report.maxHandlerNanoseconds, 80)
   }
 }

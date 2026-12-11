@@ -57,7 +57,7 @@ struct RecordingPackageIntegrationTestSuite {
     var info = try PropertyListDecoder().decode(Metadata.self, from: Data(contentsOf: infoURL))
     info.bundleIdentifier = bundleIdentifier
     try encodeMetadata(info).write(to: infoURL)
-    #expect(try RecordingPackage(contentsOf: url).formatVersion == 2)
+    try expectEqual(RecordingPackage(contentsOf: url).formatVersion, 2)
   }
 
   @Test("LUB-1003: Loads info and resolves media files") func loadsInfoAndResolvesMediaFiles()
@@ -68,16 +68,15 @@ struct RecordingPackageIntegrationTestSuite {
 
     let package = try RecordingPackage(contentsOf: packageURL)
 
-    #expect(package.formatVersion == 2)
-    #expect(package.identifier == "recording-test")
-    #expect(!package.isFinalized)
-    #expect(package.mainMediaURL.lastPathComponent == "main-stream.mp4")
-    #expect(package.manifestPath == RecordingPackage.manifestFileName)
-    #expect(package.manifestURL?.lastPathComponent == "manifest.mpd")
-    #expect(package.masterPlaylistURL == nil)
-    #expect(package.audioTracks.map(\.identifier) == ["main-mix", "main", "microphone"])
-    #expect(
-      package.audioTracks.map(\.mediaURL.lastPathComponent) == [
+    expectEqual(package.formatVersion, 2)
+    expectEqual(package.identifier, "recording-test")
+    expectTrue(!package.isFinalized)
+    expectEqual(package.mainMediaURL.lastPathComponent, "main-stream.mp4")
+    expectEqual(package.manifestPath, RecordingPackage.manifestFileName)
+    expectEqual(package.manifestURL?.lastPathComponent, "manifest.mpd")
+    expectTrue(package.masterPlaylistURL == nil)
+    expectEqual(package.audioTracks.map(\.identifier), ["main-mix", "main", "microphone"])
+    expectEqual(package.audioTracks.map(\.mediaURL.lastPathComponent), [
         "main-stream.mp4", "main-audio.mp4", "side-track.mp4",
       ])
   }
@@ -101,15 +100,15 @@ struct RecordingPackageIntegrationTestSuite {
       portraitMediaFile: "portrait.fragmented.mp4"
     )
     let values = try PropertyListDecoder().decode(Metadata.self, from: info)
-    #expect(values.mainMediaFile == nil)
+    expectTrue(values.mainMediaFile == nil)
     try info.write(to: packageURL.appendingPathComponent(RecordingPackageInfo.fileName))
 
     let package = try RecordingPackage(contentsOf: packageURL)
-    #expect(package.formatVersion == 3)
-    #expect(package.availableCanvases == [.landscape, .portrait])
-    #expect(package.media(for: .landscape)?.path == "landscape.fragmented.mp4")
-    #expect(package.media(for: .portrait)?.path == "portrait.fragmented.mp4")
-    #expect(package.audioTracks.map(\.identifier) == ["landscape-mix", "portrait-mix"])
+    expectEqual(package.formatVersion, 3)
+    expectEqual(package.availableCanvases, [.landscape, .portrait])
+    expectEqual(package.media(for: .landscape)?.path, "landscape.fragmented.mp4")
+    expectEqual(package.media(for: .portrait)?.path, "portrait.fragmented.mp4")
+    expectEqual(package.audioTracks.map(\.identifier), ["landscape-mix", "portrait-mix"])
   }
 
   @Test("LUB-1003: Version three ignores legacy main media key")
@@ -135,7 +134,7 @@ struct RecordingPackageIntegrationTestSuite {
     try info.write(to: packageURL.appendingPathComponent(RecordingPackageInfo.fileName))
 
     let package = try RecordingPackage(contentsOf: packageURL)
-    #expect(package.mainMediaURL.lastPathComponent == portraitName)
+    expectEqual(package.mainMediaURL.lastPathComponent, portraitName)
   }
 
   @Test("LUB-1003: Version three loads when an unselected canvas file is missing")
@@ -156,9 +155,9 @@ struct RecordingPackageIntegrationTestSuite {
     try info.write(to: packageURL.appendingPathComponent(RecordingPackageInfo.fileName))
 
     let package = try RecordingPackage(contentsOf: packageURL)
-    #expect(package.media(for: .landscape)?.path == landscapeName)
-    #expect(package.media(for: .portrait)?.path == "portrait.fragmented.mp4")
-    #expect(package.mainMediaPath == landscapeName)
+    expectEqual(package.media(for: .landscape)?.path, landscapeName)
+    expectEqual(package.media(for: .portrait)?.path, "portrait.fragmented.mp4")
+    expectEqual(package.mainMediaPath, landscapeName)
   }
 
   @Test("LUB-1003: Version three prefers existing portrait for main media alias")
@@ -179,8 +178,8 @@ struct RecordingPackageIntegrationTestSuite {
     try info.write(to: packageURL.appendingPathComponent(RecordingPackageInfo.fileName))
 
     let package = try RecordingPackage(contentsOf: packageURL)
-    #expect(package.mainMediaPath == portraitName)
-    #expect(package.mainMediaURL.lastPathComponent == portraitName)
+    expectEqual(package.mainMediaPath, portraitName)
+    expectEqual(package.mainMediaURL.lastPathComponent, portraitName)
   }
 
   @Test("LUB-1003: Exposes embedded main mix as an audio track")
@@ -190,9 +189,9 @@ struct RecordingPackageIntegrationTestSuite {
 
     let package = try RecordingPackage(contentsOf: packageURL)
 
-    #expect(package.formatVersion == 2)
-    #expect(package.audioTracks.map(\.identifier) == ["main-mix", "main", "microphone"])
-    #expect(package.audioTracks.first?.mediaURL == package.mainMediaURL)
+    expectEqual(package.formatVersion, 2)
+    expectEqual(package.audioTracks.map(\.identifier), ["main-mix", "main", "microphone"])
+    expectEqual(package.audioTracks.first?.mediaURL, package.mainMediaURL)
   }
 
   @Test("LUB-1003: Rejects unsupported format versions for writing and reading")
@@ -260,8 +259,8 @@ struct RecordingPackageIntegrationTestSuite {
     )
 
     let package = try RecordingPackage(contentsOf: packageURL)
-    #expect(package.manifestPath == RecordingPackage.manifestFileName)
-    #expect(package.manifestURL == nil)
+    expectEqual(package.manifestPath, RecordingPackage.manifestFileName)
+    expectTrue(package.manifestURL == nil)
   }
 
   @Test("LUB-1003: Recognizes finalized marker and requires it by default")
@@ -278,7 +277,7 @@ struct RecordingPackageIntegrationTestSuite {
       contents: Data()
     )
     let finalized = try RecordingPackage(contentsOf: packageURL)
-    #expect(finalized.isFinalized)
+    expectTrue(finalized.isFinalized)
     try finalized.requireFinalized()
   }
 
@@ -322,7 +321,7 @@ struct RecordingPackageIntegrationTestSuite {
       _ = try RecordingPackage(contentsOf: packageURL)
       Issue.record("Expected symbolic link rejection")
     } catch RecordingPackageError.symbolicLinkNotAllowed(let path) {
-      #expect(path == "external" || path == "Unused/external")
+      expectTrue(path == "external" || path == "Unused/external")
     }
 
   }
@@ -378,12 +377,10 @@ struct RecordingPackageIntegrationTestSuite {
       return
     }
     let timeline = try RecordingDASHManifestTimeline(contentsOf: manifestURL)
-    #expect(timeline.presentationStart(for: "output-video.mp4") == 0)
-    #expect(timeline.presentationStart(for: "InputDevices/Desk%20Mic.mp4") == 200_000_000)
-    #expect(
-      timeline.audioPresentationStart(for: "output-video.mp4")
-        == audioStart.flatMap(Int64.init))
-    #expect(timeline.audioPresentationStart(for: "InputDevices/Desk%20Mic.mp4") == nil)
+    expectEqual(timeline.presentationStart(for: "output-video.mp4"), 0)
+    expectEqual(timeline.presentationStart(for: "InputDevices/Desk%20Mic.mp4"), 200_000_000)
+    expectEqual(timeline.audioPresentationStart(for: "output-video.mp4"), audioStart.flatMap(Int64.init))
+    expectTrue(timeline.audioPresentationStart(for: "InputDevices/Desk%20Mic.mp4") == nil)
   }
 
   @Test(
@@ -410,8 +407,8 @@ struct RecordingPackageIntegrationTestSuite {
     try RecordingCustomFieldsFile.write(fields, to: url)
     let saved = try Data(
       contentsOf: url.appendingPathComponent(RecordingPackage.customFieldsFileName))
-    #expect(try JSONDecoder().decode([String: String].self, from: saved) == fields)
-    #expect(try Data(contentsOf: infoURL) == original)
+    try expectEqual(JSONDecoder().decode([String: String].self, from: saved), fields)
+    try expectEqual(Data(contentsOf: infoURL), original)
   }
 
   private func makePackage(

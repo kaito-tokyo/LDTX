@@ -45,26 +45,25 @@ extension AppUIComponentTestSuite.Shard1 {
       let window = hostWorkspaceView(root)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
-      let field = try #require(
+      let field = try require(
         workspaceDescendants(window.contentView!)
           .compactMap { $0 as? NSTextField }.first { $0.isEditable })
       let before = state.workspacePreferences
       try editWorkspaceField(field, text: data.input, window: window)
       await settleWorkspaceToolbar(window)
-      #expect(
-        state.workspacePreferences.landscapeProgramPreferences[100]?
-          .audioMasterVolumeDecibels == .with { $0.set(num: data.expectedNumerator, den: 10) })
+      expectEqual(state.workspacePreferences.landscapeProgramPreferences[100]?
+          .audioMasterVolumeDecibels, .with { $0.set(num: data.expectedNumerator, den: 10) })
       if !data.accepted {
-        #expect(state.workspacePreferences == before)
-        #expect(field.currentEditor()?.string == data.input)
+        expectEqual(state.workspacePreferences, before)
+        expectEqual(field.currentEditor()?.string, data.input)
       }
-      #expect(state.selectedAudioMix == .landscape)
+      expectEqual(state.selectedAudioMix, .landscape)
     }
 
     @Test("LUB-1048: Injected program selection and model changes reach fields")
     func injectedProgramSelectionAndModelChangesReachFields() async throws {
       let suite = "SwiftUIMaster-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       let data = WorkspaceAppletData(userDefaults: defaults)
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
@@ -83,23 +82,21 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       func firstField() throws -> NSTextField {
-        try #require(
+        try require(
           workspaceDescendants(window.contentView!)
             .compactMap { $0 as? NSTextField }.first { $0.isEditable })
       }
       try editWorkspaceField(firstField(), text: "-12", window: window)
       await settleWorkspaceToolbar(window)
-      #expect(
-        state.workspacePreferences.landscapeProgramPreferences[200]?.audioMasterVolumeDecibels?
-          .double == -12)
-      #expect(state.workspacePreferences.landscapeProgramPreferences[100] == nil)
+      expectEqual(state.workspacePreferences.landscapeProgramPreferences[200]?.audioMasterVolumeDecibels?
+          .double, -12)
+      expectTrue(state.workspacePreferences.landscapeProgramPreferences[100] == nil)
       data.updateState(for: url) { $0.selectedProgramInternalID = 100 }
       await settleWorkspaceToolbar(window)
       try editWorkspaceField(firstField(), text: "-6", window: window)
       await settleWorkspaceToolbar(window)
-      #expect(
-        state.workspacePreferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels?
-          .double == -6)
+      expectEqual(state.workspacePreferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels?
+          .double, -6)
       window.makeFirstResponder(nil)
       await settleWorkspaceToolbar(window)
       state.editWorkspace(undoManager: nil) { workspace in
@@ -107,13 +104,13 @@ extension AppUIComponentTestSuite.Shard1 {
           .audioMasterVolumeDecibels = .with { $0.set(num: -30, den: 10) }
       }
       await settleWorkspaceToolbar(window)
-      #expect(try firstField().stringValue == "-3")
+      try expectEqual(firstField().stringValue, "-3")
     }
 
     @Test("LUB-1048: Monitor volume stays local and rejects non finite values")
     func monitorVolumeStaysLocalAndRejectsNonFiniteValues() throws {
       let suite = "MonitorVolume-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       let data = WorkspaceAppletData(userDefaults: defaults)
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
@@ -123,11 +120,11 @@ extension AppUIComponentTestSuite.Shard1 {
       let editor = MasterVolumeEditor(
         stateService: state, appletData: data,
         peakMeter: StubAudioPeakMeter(), reportError: { _ in })
-      #expect(editor.setMonitorVolume(-11.899999999999999))
-      #expect(data.state(for: url).monitorVolume == -11.9)
-      #expect(!editor.setMonitorVolume(.infinity))
-      #expect(data.state(for: url).monitorVolume == -11.9)
-      #expect(state.editingWorkspace == before)
+      expectTrue(editor.setMonitorVolume(-11.899999999999999))
+      expectEqual(data.state(for: url).monitorVolume, -11.9)
+      expectTrue(!editor.setMonitorVolume(.infinity))
+      expectEqual(data.state(for: url).monitorVolume, -11.9)
+      expectEqual(state.editingWorkspace, before)
     }
   }
 }

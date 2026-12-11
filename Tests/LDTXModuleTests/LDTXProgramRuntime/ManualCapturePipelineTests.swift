@@ -22,9 +22,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
         canvasWidth: 320, canvasHeight: 180, frameRate: 30,
         completionHandler: { continuation.resume(returning: $0) })
     }
-    #expect(unavailable.unavailableCameraIDs == [cameraID])
-    #expect(unavailable.failures.isEmpty)
-    #expect(unavailable.operationError == nil)
+    expectEqual(unavailable.unavailableCameraIDs, [cameraID])
+    expectTrue(unavailable.failures.isEmpty)
+    expectTrue(unavailable.operationError == nil)
     // Exercise AVFoundation discovery, but never open an actual camera.
     let failed = await withCheckedContinuation { continuation in
       coordinator.synchronizePhysicalInputCapturesReportingResult(
@@ -32,9 +32,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
         canvasWidth: 320, canvasHeight: 180, frameRate: 30,
         completionHandler: { continuation.resume(returning: $0) })
     }
-    #expect(failed.unavailableCameraIDs.isEmpty)
-    #expect(Set(failed.failures.keys) == [cameraID])
-    #expect(failed.operationError == nil)
+    expectTrue(failed.unavailableCameraIDs.isEmpty)
+    expectEqual(Set(failed.failures.keys), [cameraID])
+    expectTrue(failed.operationError == nil)
     await withCheckedContinuation { continuation in
       coordinator.stopAndReset { continuation.resume() }
     }
@@ -282,10 +282,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
       canvasWidth: 320, canvasHeight: 180, frameRate: 30, completionHandler: { _ in })
     let stopped = expectation(description: "physical camera drained")
     coordinator.stopAndReset { stopped.fulfill() }
-    #expect(!coordinator.isFullyStopped())
+    expectTrue(!coordinator.isFullyStopped())
     service.completeStops()
     await fulfillment(of: [stopped], timeout: 1)
-    #expect(coordinator.isFullyStopped())
+    expectTrue(coordinator.isFullyStopped())
   }
 
   @Test("LUB-1008: Stop waits for in flight start and stops it after completion")
@@ -552,7 +552,7 @@ private func assertNotNil<Value>(_ value: Value?) {
   if value == nil { Issue.record(TestFailure("Expected non-nil value")) }
 }
 
-private func unwrap<Value>(_ value: Value?) throws -> Value { try #require(value) }
+private func unwrap<Value>(_ value: Value?) throws -> Value { try require(value) }
 
 private func lumaHash(_ pixelBuffer: CVPixelBuffer) -> UInt64 {
   CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)

@@ -22,10 +22,10 @@ import Testing
     let input = try fixture.nv12(video: video, values: [81, 90, 240])
     let frame = fixture.frame(input)
     let output = try fixture.normalizer.normalize(frame)
-    #expect(output.pixelBuffer === input)
-    #expect(output.sourcePresentationTime == frame.sourcePresentationTime)
-    #expect(output.captureSessionID == frame.captureSessionID)
-    #expect(output.sequenceNumber == frame.sequenceNumber)
+    expectTrue(output.pixelBuffer === input)
+    expectEqual(output.sourcePresentationTime, frame.sourcePresentationTime)
+    expectEqual(output.captureSessionID, frame.captureSessionID)
+    expectEqual(output.sequenceNumber, frame.sequenceNumber)
   }
 
   @Test("LUB-1053: Accepted frames are cached and passed through unchanged")
@@ -43,8 +43,8 @@ import Testing
       Issue.record("Validation failed")
       return
     }
-    #expect(first.frame.pixelBuffer === input)
-    #expect(repeated.frame.pixelBuffer === input)
+    expectTrue(first.frame.pixelBuffer === input)
+    expectTrue(repeated.frame.pixelBuffer === input)
   }
 
   @Test("LUB-1053: SMPTE 240M transfer is accepted as BT.709 without conversion")
@@ -54,9 +54,8 @@ import Testing
     CVBufferSetAttachment(
       input, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_240M_1995,
       .shouldPropagate)
-    #expect(try fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
-    #expect(
-      CFEqual(
+    try expectTrue(fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
+    expectTrue(CFEqual(
         CVBufferCopyAttachment(input, kCVImageBufferTransferFunctionKey, nil),
         kCVImageBufferTransferFunction_SMPTE_240M_1995))
   }
@@ -67,8 +66,8 @@ import Testing
     let input = try fixture.nv12(video: video, values: [81, 90, 240])
     CVBufferRemoveAllAttachments(input)
     let frame = fixture.frame(input)
-    #expect(try fixture.normalizer.normalize(frame).pixelBuffer === input)
-    #expect(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
+    try expectTrue(fixture.normalizer.normalize(frame).pixelBuffer === input)
+    expectTrue(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
   }
 
   @Test(
@@ -98,17 +97,17 @@ import Testing
     CVBufferSetAttachment(
       input, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_240M_1995,
       .shouldPropagate)
-    let tags = try #require(CVBufferCopyAttachments(input, .shouldPropagate))
-    let space = try #require(CVImageBufferCreateColorSpaceFromAttachments(tags)).takeRetainedValue()
+    let tags = try require(CVBufferCopyAttachments(input, .shouldPropagate))
+    let space = try require(CVImageBufferCreateColorSpaceFromAttachments(tags)).takeRetainedValue()
     CVBufferSetAttachment(input, kCVImageBufferCGColorSpaceKey, space, .shouldPropagate)
-    #expect(try fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
+    try expectTrue(fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
   }
 
   @Test("LUB-1053: Color profiles make the input unavailable")
   func colorProfilesMakeTheInputUnavailable() throws {
     let fixture = try Fixture()
-    let space = try #require(CGColorSpace(name: CGColorSpace.itur_709))
-    let profile = try #require(space.copyICCData())
+    let space = try require(CGColorSpace(name: CGColorSpace.itur_709))
+    let profile = try require(space.copyICCData())
     for (key, value) in [
       (kCVImageBufferICCProfileKey, profile as CFTypeRef),
       (kCVImageBufferCGColorSpaceKey, space as CFTypeRef),
@@ -142,16 +141,15 @@ import Testing
     let input = try fixture.nv12(video: video, values: [81, 90, 240])
     CVBufferRemoveAllAttachments(input)
     let output = try fixture.normalizer.normalize(pixelBuffer: input, width: 8, height: 2)
-    #expect(output !== input)
-    #expect(CVPixelBufferGetWidth(output) == 8 && CVPixelBufferGetHeight(output) == 2)
-    #expect(CVPixelBufferGetPixelFormatType(output) == CVPixelBufferGetPixelFormatType(input))
+    expectTrue(output !== input)
+    expectTrue(CVPixelBufferGetWidth(output) == 8 && CVPixelBufferGetHeight(output) == 2)
+    expectEqual(CVPixelBufferGetPixelFormatType(output), CVPixelBufferGetPixelFormatType(input))
     let actual = try fixture.values(output)
-    #expect(actual == [81, 90, 240], "\(actual)")
-    #expect(
-      CFEqual(
+    expectEqual(actual, [81, 90, 240], "\(actual)")
+    expectTrue(CFEqual(
         CVBufferCopyAttachment(output, kCVImageBufferYCbCrMatrixKey, nil),
         kCVImageBufferYCbCrMatrix_ITU_R_709_2))
-    #expect(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
+    expectTrue(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
   }
 
   @Test("LUB-1053: Unknown input does not stop other camera or overlay frames and can recover")
@@ -189,31 +187,31 @@ import Testing
     renderer.beginSession(1)
     defer { renderer.endSession(1) }
     let waiting = try renderer.render(configuration: configuration, sessionID: 1, frameID: 0)
-    #expect(waiting.isPreparingRenderResources)
-    _ = try #require(try good.emitVideo(frameIndex: 1))
+    expectTrue(waiting.isPreparingRenderResources)
+    _ = try require(try good.emitVideo(frameIndex: 1))
     let fixture = try Fixture()
     let invalidBuffer = try fixture.nv12(video: false, values: [81, 90, 240], iosurface: false)
     CVBufferSetAttachment(
       invalidBuffer, kCVImageBufferTransferFunctionKey, "unknown-transfer" as CFString,
       .shouldPropagate)
-    #expect(CVBufferCopyAttachment(invalidBuffer, kCVImageBufferTransferFunctionKey, nil) != nil)
-    #expect(bad.emit(try makeSample(invalidBuffer), kind: .video))
+    expectTrue(CVBufferCopyAttachment(invalidBuffer, kCVImageBufferTransferFunctionKey, nil) != nil)
+    expectTrue(bad.emit(try makeSample(invalidBuffer), kind: .video))
     let first = try renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
-    _ = try #require(try good.emitVideo(frameIndex: 12))
+    _ = try require(try good.emitVideo(frameIndex: 12))
     let second = try renderer.render(configuration: configuration, sessionID: 1, frameID: 2)
-    #expect(first.frameID == 1 && second.frameID == 2)
-    #expect(!first.isPreparingRenderResources && !second.isPreparingRenderResources)
-    #expect(hash(first.pixelBuffer) != hash(second.pixelBuffer))
-    #expect(second.presentationTime == CMTime(value: 12, timescale: 30))
+    expectTrue(first.frameID == 1 && second.frameID == 2)
+    expectTrue(!first.isPreparingRenderResources && !second.isPreparingRenderResources)
+    expectTrue(hash(first.pixelBuffer) != hash(second.pixelBuffer))
+    expectEqual(second.presentationTime, CMTime(value: 12, timescale: 30))
     configuration.composite.steps[0].component = .fillSolidColor(
       FillSolidColorComponent(red: 0, green: 1, blue: 0, alpha: 0.25))
     let third = try renderer.render(configuration: configuration, sessionID: 1, frameID: 3)
-    #expect(hash(second.pixelBuffer) != hash(third.pixelBuffer))
-    #expect(!third.isPreparingRenderResources)
+    expectTrue(hash(second.pixelBuffer) != hash(third.pixelBuffer))
+    expectTrue(!third.isPreparingRenderResources)
     // A new known frame recovers the failed input without a pipeline rebuild.
-    _ = try #require(try bad.emitVideo(frameIndex: 15))
+    _ = try require(try bad.emitVideo(frameIndex: 15))
     let recovered = try renderer.render(configuration: configuration, sessionID: 1, frameID: 4)
-    #expect(!recovered.isPreparingRenderResources)
+    expectTrue(!recovered.isPreparingRenderResources)
     await withCheckedContinuation { continuation in workspace.stopAndReset { continuation.resume() }
     }
   }
@@ -232,10 +230,10 @@ import Testing
     for _ in 0..<1000 {
       switch pipeline.process(frame, forInputKey: "camera") {
       case .ready(let prepared):
-        #expect(CVPixelBufferGetPlaneCount(prepared.frame.pixelBuffer) == 2)
-        #expect(prepared.frame.pixelBuffer === frame.pixelBuffer)
-        #expect(prepared.alphaTexture != nil)
-        #expect(prepared.frame.sourcePresentationTime == frame.sourcePresentationTime)
+        expectEqual(CVPixelBufferGetPlaneCount(prepared.frame.pixelBuffer), 2)
+        expectTrue(prepared.frame.pixelBuffer === frame.pixelBuffer)
+        expectTrue(prepared.alphaTexture != nil)
+        expectEqual(prepared.frame.sourcePresentationTime, frame.sourcePresentationTime)
         return
       case .preparing: try await Task.sleep(for: .milliseconds(20))
       case .unavailable:
@@ -256,7 +254,7 @@ import Testing
         canvasWidth: 16, canvasHeight: 16, frameRate: 30,
         completionHandler: { _ in continuation.resume() })
     }
-    _ = try #require(try camera.emitVideo(frameIndex: 1))
+    _ = try require(try camera.emitVideo(frameIndex: 1))
     let step = CompositeProgramStep(
       id: "camera", component: .inputCameraDevice(InputDeviceComponent()))
     let composite = CompositeProgramDefinition(steps: [step])
@@ -270,8 +268,7 @@ import Testing
       captureSessionCoordinator: workspace,
       backgroundRemovalPreprocessorFactory: { _ in PreparingBackgroundRemoval() })
     renderer.beginSession(1)
-    #expect(
-      try renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
+    try expectTrue(renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
         .isPreparingRenderResources)
     renderer.endSession(1)
     await withCheckedContinuation { continuation in workspace.stopAndReset { continuation.resume() }
@@ -282,12 +279,12 @@ import Testing
     let device: MTLDevice
     let normalizer: CapturedInputNormalizer
     init() throws {
-      device = try #require(MTLCreateSystemDefaultDevice())
+      device = try require(MTLCreateSystemDefaultDevice())
       normalizer = CapturedInputNormalizer(device: device)
     }
     func buffer(_ format: OSType, iosurface: Bool = true) throws -> CVPixelBuffer {
       var buffer: CVPixelBuffer?
-      try #require(
+      try require(
         CVPixelBufferCreate(
           nil, 4, 4, format,
           (iosurface
@@ -295,7 +292,7 @@ import Testing
               kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
             ] : [:])
             as CFDictionary, &buffer) == kCVReturnSuccess)
-      return try #require(buffer)
+      return try require(buffer)
     }
     func frame(_ buffer: CVPixelBuffer, sequence: UInt64 = 31) -> CapturedVideoFrame {
       CapturedVideoFrame(
@@ -321,7 +318,7 @@ import Testing
           : kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, iosurface: iosurface)
       CVPixelBufferLockBaseAddress(buffer, [])
       for plane in 0..<2 {
-        let ptr = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+        let ptr = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
           .assumingMemoryBound(to: UInt8.self)
         for y in 0..<CVPixelBufferGetHeightOfPlane(buffer, plane) {
           for x in 0..<4 {
@@ -337,9 +334,9 @@ import Testing
     func values(_ buffer: CVPixelBuffer) throws -> [Int] {
       CVPixelBufferLockBaseAddress(buffer, .readOnly)
       defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-      let y = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(
+      let y = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(
         to: UInt8.self)
-      let uv = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)).assumingMemoryBound(
+      let uv = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)).assumingMemoryBound(
         to: UInt8.self)
       return [Int(y[0]), Int(uv[0]), Int(uv[1])]
     }
@@ -347,18 +344,18 @@ import Testing
 
   private func makeSample(_ buffer: CVPixelBuffer) throws -> CMSampleBuffer {
     var format: CMVideoFormatDescription?
-    try #require(
+    try require(
       CMVideoFormatDescriptionCreateForImageBuffer(
         allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format) == noErr)
     var sample: CMSampleBuffer?
     var timing = CMSampleTimingInfo(
       duration: CMTime(value: 1, timescale: 30),
       presentationTimeStamp: CMTime(value: 1, timescale: 30), decodeTimeStamp: .invalid)
-    try #require(
+    try require(
       CMSampleBufferCreateReadyWithImageBuffer(
         allocator: nil, imageBuffer: buffer, formatDescription: #require(format),
         sampleTiming: &timing, sampleBufferOut: &sample) == noErr)
-    return try #require(sample)
+    return try require(sample)
   }
 
   private func hash(_ buffer: CVPixelBuffer) -> Int {

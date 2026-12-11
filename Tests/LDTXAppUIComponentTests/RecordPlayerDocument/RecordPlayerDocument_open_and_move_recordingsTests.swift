@@ -23,17 +23,17 @@ extension AppUIComponentTestSuite.Shard2 {
       let malformed = Data([0xff, 0xfe])
       try malformed.write(to: markerURL)
       let document = try await openRecordingTestDocument(url)
-      #expect(document.markers.isEmpty)
+      expectTrue(document.markers.isEmpty)
       try document.createMarker(note: "Pending", at: CMTime(seconds: 1, preferredTimescale: 1000))
       await #expect(throws: (any Error).self) {
         try await saveRecordingTestDocument(document, to: url)
       }
-      #expect(try Data(contentsOf: markerURL) == malformed)
-      #expect(document.markers.map(\.note) == ["Pending"])
+      try expectEqual(Data(contentsOf: markerURL), malformed)
+      expectEqual(document.markers.map(\.note), ["Pending"])
       await #expect(throws: (any Error).self) {
         try await document.apply(snapshot: readRecordingTestSnapshot(url), previous: nil)
       }
-      #expect(document.markers.map(\.note) == ["Pending"])
+      expectEqual(document.markers.map(\.note), ["Pending"])
     }
 
     @Test("LUB-1056: Playback keeps private error details available to the user")
@@ -55,10 +55,10 @@ extension AppUIComponentTestSuite.Shard2 {
       for _ in 0..<100 where model.isLoading {
         try await Task.sleep(for: .milliseconds(10))
       }
-      #expect(!model.isLoading)
-      #expect(model.alert?.message == detail)
-      #expect(model.alert?.closeAfterDismissal == true)
-      #expect(model.player == nil)
+      expectTrue(!model.isLoading)
+      expectEqual(model.alert?.message, detail)
+      expectEqual(model.alert?.closeAfterDismissal, true)
+      expectTrue(model.player == nil)
     }
 
     @Test("LUB-1056: Missing recording metadata is rejected by the reader")
@@ -72,11 +72,9 @@ extension AppUIComponentTestSuite.Shard2 {
 
     @Test("LUB-1056: Both existing recording type identifiers remain supported")
     func recordingTypes() {
-      #expect(
-        RecordPlayerDocument.readableContentTypes.contains(
+      expectTrue(RecordPlayerDocument.readableContentTypes.contains(
           UTType(importedAs: RecordingPackageInfo.typeIdentifier, conformingTo: .package)))
-      #expect(
-        RecordPlayerDocument.readableContentTypes.contains(
+      expectTrue(RecordPlayerDocument.readableContentTypes.contains(
           UTType(importedAs: RecordingPackageInfo.legacyTypeIdentifier, conformingTo: .package)))
     }
 
@@ -99,8 +97,8 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       document.model.start()
       for _ in 0..<100 where loadedURL == nil { try await Task.sleep(for: .milliseconds(10)) }
-      #expect(document.fileURL == moved)
-      #expect(loadedURL == moved)
+      expectEqual(document.fileURL, moved)
+      expectEqual(loadedURL, moved)
     }
   }
 }

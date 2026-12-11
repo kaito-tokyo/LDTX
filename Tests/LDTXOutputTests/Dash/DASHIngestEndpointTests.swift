@@ -16,9 +16,7 @@ extension OutputTestSuite {
 
       let url = endpoint.url(for: .manifest)
 
-      #expect(
-        url.absoluteString
-          == "https://upload.youtube.com/dash_upload?cid=abc&copy=0&file=source.mpd")
+      expectEqual(url.absoluteString, "https://upload.youtube.com/dash_upload?cid=abc&copy=0&file=source.mpd")
     }
 
     @Test("LUB-1014: Appends object name to path endpoint") func appendsObjectNameToPathEndpoint()
@@ -29,7 +27,7 @@ extension OutputTestSuite {
 
       let url = endpoint.url(for: try DASHObjectName.mediaSegment(number: 42))
 
-      #expect(url.absoluteString == "https://upload.youtube.com/dash/stream/media000000042.mp4")
+      expectEqual(url.absoluteString, "https://upload.youtube.com/dash/stream/media000000042.mp4")
     }
 
     @Test("LUB-1014: Builds MPD reference from file query endpoint")
@@ -39,7 +37,7 @@ extension OutputTestSuite {
 
       let reference = endpoint.mpdReference(for: "media$Number%09d$.mp4")
 
-      #expect(reference == "/dash_upload?cid=abc&copy=0&file=media$Number%09d$.mp4")
+      expectEqual(reference, "/dash_upload?cid=abc&copy=0&file=media$Number%09d$.mp4")
     }
 
     @Test("LUB-1014: Rejects unsafe object names") func rejectsUnsafeObjectNames() {

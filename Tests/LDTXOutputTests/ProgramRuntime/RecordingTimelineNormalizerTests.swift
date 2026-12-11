@@ -16,9 +16,9 @@ extension OutputTestSuite {
       _ = normalizer.normalized(try sample(pts: 101))
       _ = normalizer.normalized(try sample(pts: 105))
       _ = normalizer.normalized(try sample(pts: 102))
-      #expect(normalizer.finish() == CMTime(value: 5_001, timescale: 1_000))
-      #expect(normalizer.normalized(try sample(pts: 110)) == nil)
-      #expect(normalizer.finish() == CMTime(value: 5_001, timescale: 1_000))
+      expectEqual(normalizer.finish(), CMTime(value: 5_001, timescale: 1_000))
+      expectTrue(normalizer.normalized(try sample(pts: 110)) == nil)
+      expectEqual(normalizer.finish(), CMTime(value: 5_001, timescale: 1_000))
     }
 
     @Test("LUB-1059: Applies one common origin and keeps relative starts")
@@ -32,9 +32,9 @@ extension OutputTestSuite {
       normalizer.submit(try sample(pts: 101.0), trackID: "side") { output.append("side", $0) }
       normalizer.submit(try sample(pts: 100.0), trackID: "main") { output.append("main", $0) }
 
-      #expect(output.pts(for: "main") == 0)
-      #expect(output.pts(for: "video") == 0.2)
-      #expect(output.pts(for: "side") == 1.0)
+      expectEqual(output.pts(for: "main"), 0)
+      expectEqual(output.pts(for: "video"), 0.2)
+      expectEqual(output.pts(for: "side"), 1.0)
     }
 
     @Test("LUB-1059: Does not wait for other tracks") func doesNotWaitForOtherTracks() throws {
@@ -43,7 +43,7 @@ extension OutputTestSuite {
       )
       let output = NormalizedSampleCollector()
       normalizer.submit(try sample(pts: 42), trackID: "main") { output.append("main", $0) }
-      #expect(output.pts(for: "main") == 0)
+      expectEqual(output.pts(for: "main"), 0)
     }
 
     @Test("LUB-1059: Unactivated timeline drops samples and first activation defines zero")
@@ -54,19 +54,19 @@ extension OutputTestSuite {
       normalizer.submit(try sample(pts: 49.9), trackID: "raw") {
         output.append("before", $0)
       }
-      #expect(output.pts(for: "before") == nil)
+      expectTrue(output.pts(for: "before") == nil)
 
-      #expect(normalizer.activate(at: CMTime(seconds: 50, preferredTimescale: 1_000)) != nil)
+      expectTrue(normalizer.activate(at: CMTime(seconds: 50, preferredTimescale: 1_000)) != nil)
       normalizer.submit(try sample(pts: 50.25), trackID: "raw") {
         output.append("after", $0)
       }
-      #expect(output.pts(for: "after") == 0.25)
+      expectEqual(output.pts(for: "after"), 0.25)
 
       normalizer.finish()
       normalizer.submit(try sample(pts: 51), trackID: "raw") {
         output.append("finished", $0)
       }
-      #expect(output.pts(for: "finished") == nil)
+      expectTrue(output.pts(for: "finished") == nil)
     }
 
     @Test("LUB-1059: Record input window buffers until output start and stops at output boundary")
@@ -77,19 +77,19 @@ extension OutputTestSuite {
 
       window.submit(try sample(pts: 99.9)) { output.append("before", $0) }
       window.submit(try sample(pts: 100.1)) { output.append("buffered", $0) }
-      #expect(output.pts(for: "before") == nil)
-      #expect(output.pts(for: "buffered") == nil)
+      expectTrue(output.pts(for: "before") == nil)
+      expectTrue(output.pts(for: "buffered") == nil)
 
       window.activate(at: start)
-      #expect(output.pts(for: "before") == nil)
-      #expect(output.pts(for: "buffered") == 100.1)
+      expectTrue(output.pts(for: "before") == nil)
+      expectEqual(output.pts(for: "buffered"), 100.1)
 
       window.submit(try sample(pts: 100.2)) { output.append("live", $0) }
-      #expect(output.pts(for: "live") == 100.2)
+      expectEqual(output.pts(for: "live"), 100.2)
 
       window.seal()
       window.submit(try sample(pts: 100.3)) { output.append("sealed", $0) }
-      #expect(output.pts(for: "sealed") == nil)
+      expectTrue(output.pts(for: "sealed") == nil)
     }
 
     @Test("LUB-1059: Record input window drops late samples before the activated origin")
@@ -101,8 +101,8 @@ extension OutputTestSuite {
       window.submit(try sample(pts: 99.9)) { output.append("late", $0) }
       window.submit(try sample(pts: 100.1)) { output.append("accepted", $0) }
 
-      #expect(output.pts(for: "late") == nil)
-      #expect(output.pts(for: "accepted") == 100.1)
+      expectTrue(output.pts(for: "late") == nil)
+      expectEqual(output.pts(for: "accepted"), 100.1)
     }
 
     @Test("LUB-1059: Record input window keeps one sixty second window across tracks")
@@ -115,9 +115,9 @@ extension OutputTestSuite {
       window.submit(try sample(pts: 61)) { output.append("latest-track-a", $0) }
       window.activate(at: .zero)
 
-      #expect(output.pts(for: "old-track-a") == nil)
-      #expect(output.pts(for: "kept-track-b") == 30)
-      #expect(output.pts(for: "latest-track-a") == 61)
+      expectTrue(output.pts(for: "old-track-a") == nil)
+      expectEqual(output.pts(for: "kept-track-b"), 30)
+      expectEqual(output.pts(for: "latest-track-a"), 61)
     }
 
     @Test(
@@ -131,9 +131,9 @@ extension OutputTestSuite {
       window.submit(try sample(pts: 40)) { output.append("boundary", $0) }
       window.activate(at: .zero)
 
-      #expect(output.pts(for: "latest") == 100)
-      #expect(output.pts(for: "late-old") == nil)
-      #expect(output.pts(for: "boundary") == 40)
+      expectEqual(output.pts(for: "latest"), 100)
+      expectTrue(output.pts(for: "late-old") == nil)
+      expectEqual(output.pts(for: "boundary"), 40)
     }
 
     @Test(
@@ -146,21 +146,21 @@ extension OutputTestSuite {
       window.append(.main(try sample(pts: 61)))
 
       let drained = window.drain(startingAt: CMTime(seconds: 20, preferredTimescale: 1_000))
-      #expect(drained.count == 3)
+      expectEqual(drained.count, 3)
       guard drained.count == 3 else { return }
       if case .main(let first) = drained[0] {
-        #expect(first.presentationTimeStamp.seconds == 30)
+        expectEqual(first.presentationTimeStamp.seconds, 30)
       } else {
         Issue.record("Expected Main Mix to retain its arrival position")
       }
       if case .input(let second, let trackID) = drained[1] {
-        #expect(trackID == "input-a")
-        #expect(second.presentationTimeStamp.seconds == 60)
+        expectEqual(trackID, "input-a")
+        expectEqual(second.presentationTimeStamp.seconds, 60)
       } else {
         Issue.record("Expected input audio to retain its arrival position")
       }
       if case .main(let third) = drained[2] {
-        #expect(third.presentationTimeStamp.seconds == 61)
+        expectEqual(third.presentationTimeStamp.seconds, 61)
       } else {
         Issue.record("Expected the latest Main Mix sample")
       }

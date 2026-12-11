@@ -18,24 +18,24 @@ struct EventTaskQueueIntegrationTestSuite {
     let secondDiscard = TaskQueueAsyncSignal()
     let notified = TaskQueueAsyncSignal()
     let stopped = TaskQueueAsyncSignal()
-    #expect(queue.enqueue(task(named: "failing", log: log)))
-    #expect(log.waitForStarts(1))
+    expectTrue(queue.enqueue(task(named: "failing", log: log)))
+    expectTrue(log.waitForStarts(1))
     let acceptedFirst = queue.enqueue(
       onDiscard: { firstDiscard.signal() }, task(named: "first", log: log))
     let acceptedSecond = queue.enqueue(
       onDiscard: { secondDiscard.signal() }, task(named: "second", log: log))
-    #expect(acceptedFirst)
-    #expect(acceptedSecond)
+    expectTrue(acceptedFirst)
+    expectTrue(acceptedSecond)
     queue.stall { notified.signal() }
     log.completeNext()
     queue.stall { Issue.record("Stall notification must be one-shot") }
     await notified.wait()
     await firstDiscard.wait()
     await secondDiscard.wait()
-    #expect(!queue.enqueue(task(named: "retry", log: log)))
+    expectTrue(!queue.enqueue(task(named: "retry", log: log)))
     queue.stop { stopped.signal() }
     await stopped.wait()
-    #expect(log.started == ["failing"])
+    expectEqual(log.started, ["failing"])
   }
 
   @Test(
@@ -51,30 +51,30 @@ struct EventTaskQueueIntegrationTestSuite {
     let stopped = TaskQueueAsyncSignal()
     defer { releaseCleanup.signal() }
 
-    #expect(queue.enqueue(task(named: "running", log: log)))
-    #expect(log.waitForStarts(1))
+    expectTrue(queue.enqueue(task(named: "running", log: log)))
+    expectTrue(log.waitForStarts(1))
     let acceptedPending = queue.enqueue(
       onDiscard: {
         cleanupStarted.signal()
-        #expect(!queue.enqueue(self.task(named: "discard-retry", log: log)))
-        #expect(releaseCleanup.wait(timeout: .now() + 5) == .success)
+        expectTrue(!queue.enqueue(self.task(named: "discard-retry", log: log)))
+        expectEqual(releaseCleanup.wait(timeout: .now() + 5), .success)
         cleanupFinished.signal()
       }, task(named: "pending", log: log))
-    #expect(acceptedPending)
+    expectTrue(acceptedPending)
     queue.stall { notified.signal() }
     await cleanupStarted.wait()
     await notified.wait()
-    #expect(!cleanupFinished.isSignaled)
-    #expect(!queue.stopToken.isStopRequested)
-    #expect(!queue.enqueue(task(named: "rejected", log: log)))
-    #expect(log.started == ["running"])
+    expectTrue(!cleanupFinished.isSignaled)
+    expectTrue(!queue.stopToken.isStopRequested)
+    expectTrue(!queue.enqueue(task(named: "rejected", log: log)))
+    expectEqual(log.started, ["running"])
 
     queue.stop { stopped.signal() }
-    #expect(!stopped.isSignaled)
+    expectTrue(!stopped.isSignaled)
     log.completeNext()
     releaseCleanup.signal()
     await stopped.wait()
-    #expect(log.started == ["running"])
+    expectEqual(log.started, ["running"])
   }
 
   @Test("LUB-1006: Stalled workspace does not block another queue", .timeLimit(.minutes(1)))
@@ -84,12 +84,12 @@ struct EventTaskQueueIntegrationTestSuite {
     let firstLog = TaskQueueTestLog()
     let secondLog = TaskQueueTestLog()
     let notified = TaskQueueAsyncSignal()
-    #expect(first.enqueue(task(named: "held", log: firstLog)))
-    #expect(firstLog.waitForStarts(1))
+    expectTrue(first.enqueue(task(named: "held", log: firstLog)))
+    expectTrue(firstLog.waitForStarts(1))
     first.stall { notified.signal() }
     await notified.wait()
-    #expect(second.enqueue(task(named: "independent", log: secondLog)))
-    #expect(secondLog.waitForStarts(1))
+    expectTrue(second.enqueue(task(named: "independent", log: secondLog)))
+    expectTrue(secondLog.waitForStarts(1))
     secondLog.completeNext()
     firstLog.completeNext()
   }
@@ -99,14 +99,14 @@ struct EventTaskQueueIntegrationTestSuite {
     let log = TaskQueueTestLog()
     let queue = EventTaskQueue(label: "test.fifo")
 
-    #expect(queue.enqueue(task(named: "first", log: log)))
-    #expect(queue.enqueue(task(named: "second", log: log)))
-    #expect(log.waitForStarts(1))
-    #expect(log.started == ["first"])
+    expectTrue(queue.enqueue(task(named: "first", log: log)))
+    expectTrue(queue.enqueue(task(named: "second", log: log)))
+    expectTrue(log.waitForStarts(1))
+    expectEqual(log.started, ["first"])
 
     log.completeNext()
-    #expect(log.waitForStarts(2))
-    #expect(log.started == ["first", "second"])
+    expectTrue(log.waitForStarts(2))
+    expectEqual(log.started, ["first", "second"])
     log.completeNext()
   }
 
@@ -119,40 +119,40 @@ struct EventTaskQueueIntegrationTestSuite {
     let discarded = TaskQueueAsyncSignal()
     let queue = EventTaskQueue(label: "test.stop")
 
-    #expect(queue.enqueue(task(named: "running", log: log)))
+    expectTrue(queue.enqueue(task(named: "running", log: log)))
     let acceptedPending = queue.enqueue(
       onDiscard: { discarded.signal() }, task(named: "pending", log: log))
-    #expect(acceptedPending)
-    #expect(log.waitForStarts(1))
+    expectTrue(acceptedPending)
+    expectTrue(log.waitForStarts(1))
     queue.stop {
       MainActor.preconditionIsolated()
       stopped.signal()
     }
 
-    #expect(waitUntil { queue.stopToken.isStopRequested })
-    #expect(log.started == ["running"])
-    #expect(queue.enqueue(task(named: "rejected", log: log)) == false)
+    expectTrue(waitUntil { queue.stopToken.isStopRequested })
+    expectEqual(log.started, ["running"])
+    expectEqual(queue.enqueue(task(named: "rejected", log: log)), false)
     await discarded.wait()
     try await Task.sleep(for: .milliseconds(20))
-    #expect(!stopped.isSignaled)
+    expectTrue(!stopped.isSignaled)
 
     log.completeNext()
     await stopped.wait()
-    #expect(log.started == ["running"])
+    expectEqual(log.started, ["running"])
   }
 
   @Test("LUB-1006: Completion is one shot") func completionIsOneShot() throws {
     let log = TaskQueueTestLog()
     let queue = EventTaskQueue(label: "test.oneshot")
-    #expect(queue.enqueue(task(named: "first", log: log)))
-    #expect(queue.enqueue(task(named: "second", log: log)))
-    #expect(log.waitForStarts(1))
+    expectTrue(queue.enqueue(task(named: "first", log: log)))
+    expectTrue(queue.enqueue(task(named: "second", log: log)))
+    expectTrue(log.waitForStarts(1))
 
-    let completion = try #require(log.removeNextCompletion())
+    let completion = try require(log.removeNextCompletion())
     completion()
     completion()
-    #expect(log.waitForStarts(2))
-    #expect(log.started == ["first", "second"])
+    expectTrue(log.waitForStarts(2))
+    expectEqual(log.started, ["first", "second"])
     log.completeNext()
   }
 
@@ -164,21 +164,21 @@ struct EventTaskQueueIntegrationTestSuite {
     let stopped = TaskQueueAsyncSignal()
     let queue = EventTaskQueue(label: "test.discard-reenqueue")
 
-    #expect(queue.enqueue(task(named: "running", log: log)))
+    expectTrue(queue.enqueue(task(named: "running", log: log)))
     let acceptedPending = queue.enqueue(
       onDiscard: {
-        #expect(queue.enqueue(self.task(named: "retry", log: log)) == false)
+        expectEqual(queue.enqueue(self.task(named: "retry", log: log)), false)
         discarded.signal()
       },
       task(named: "pending", log: log))
-    #expect(acceptedPending)
-    #expect(log.waitForStarts(1))
+    expectTrue(acceptedPending)
+    expectTrue(log.waitForStarts(1))
 
     queue.stop { stopped.signal() }
     log.completeNext()
     await discarded.wait()
     await stopped.wait()
-    #expect(log.started == ["running"])
+    expectEqual(log.started, ["running"])
   }
 
   private func task(named name: String, log: TaskQueueTestLog) -> EventTaskQueue.TaskFactory {

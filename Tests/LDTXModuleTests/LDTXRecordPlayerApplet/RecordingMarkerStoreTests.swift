@@ -19,13 +19,11 @@ struct RecordingMarkerStoreIntegrationTestSuite {
       note: "Switch to the close-up"
     )
 
-    #expect(markerURL.lastPathComponent == "01-02-03.456.txt")
-    #expect(try String(contentsOf: markerURL, encoding: .utf8) == "Switch to the close-up\n")
-    #expect(
-      try RecordingMarkerStore.displayTimecode(
+    expectEqual(markerURL.lastPathComponent, "01-02-03.456.txt")
+    try expectEqual(String(contentsOf: markerURL, encoding: .utf8), "Switch to the close-up\n")
+    try expectEqual(RecordingMarkerStore.displayTimecode(
         for: CMTime(value: 3_723_456, timescale: 1_000)
-      ) == "01:02:03.456"
-    )
+      ), "01:02:03.456")
   }
 
   @Test("LUB-1056: Rejects duplicate marker at same time") func rejectsDuplicateMarkerAtSameTime()
@@ -58,8 +56,8 @@ struct RecordingMarkerStoreIntegrationTestSuite {
 
     let markers = try store.markers()
 
-    #expect(markers.map(\.timecode) == ["00:00:03.250", "00:00:12.500"])
-    #expect(markers.map(\.note) == ["Earlier", "Later"])
+    expectEqual(markers.map(\.timecode), ["00:00:03.250", "00:00:12.500"])
+    expectEqual(markers.map(\.note), ["Earlier", "Later"])
   }
 
   @Test("LUB-1056: Rejects invalid marker values") func rejectsInvalidMarkerValues() throws {
@@ -80,16 +78,15 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: recordingURL) }
     let store = RecordingMarkerStore(recordingDirectoryURL: recordingURL)
     _ = try store.createMarker(at: .zero, note: "Delete me")
-    let marker = try #require(store.markers().first)
+    let marker = try require(store.markers().first)
 
     try store.deleteMarker(marker)
 
-    #expect(
-      !FileManager.default.fileExists(
+    expectTrue(!FileManager.default.fileExists(
         atPath: recordingURL.appendingPathComponent("Markers").appendingPathComponent(
           marker.fileName
         ).path))
-    #expect(try store.markers().isEmpty)
+    try expectTrue(store.markers().isEmpty)
   }
 
   @Test("LUB-1056: Rejects unreadable marker files") func rejectsUnreadableMarkerFiles() throws {
@@ -126,11 +123,11 @@ struct RecordingMarkerStoreIntegrationTestSuite {
       try Data([4, 5, 6]).write(to: url.appendingPathComponent(name))
     }
     let loaded = try store.save([marker(5, "New")])
-    #expect(loaded.map(\.note) == ["External", "New"])
-    #expect(try store.save([]) == loaded)
-    #expect(try Data(contentsOf: unknown) == Data([1, 2, 3]))
+    expectEqual(loaded.map(\.note), ["External", "New"])
+    try expectEqual(store.save([]), loaded)
+    try expectEqual(Data(contentsOf: unknown), Data([1, 2, 3]))
     for name in ["main.mp4", "Info.plist", "manifest.mpd"] {
-      #expect(try Data(contentsOf: url.appendingPathComponent(name)) == Data([4, 5, 6]))
+      try expectEqual(Data(contentsOf: url.appendingPathComponent(name)), Data([4, 5, 6]))
     }
   }
 
@@ -140,12 +137,12 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: url) }
     let store = RecordingMarkerStore(recordingDirectoryURL: url)
     _ = try store.createMarker(at: .zero, note: "External")
-    #expect(try store.save([marker(0, "Edited")]).map(\.note) == ["Edited"])
+    try expectEqual(store.save([marker(0, "Edited")]).map(\.note), ["Edited"])
     try Data().write(to: url.appendingPathComponent(".shield.json"))
-    #expect(try store.save([marker(0, "Allowed")]).map(\.note) == ["Allowed"])
+    try expectEqual(store.save([marker(0, "Allowed")]).map(\.note), ["Allowed"])
     try store.deleteMarker(marker(0, "Allowed"))
-    #expect(try store.markers().isEmpty)
-    #expect(FileManager.default.fileExists(atPath: url.appendingPathComponent(".shield.json").path))
+    try expectTrue(store.markers().isEmpty)
+    expectTrue(FileManager.default.fileExists(atPath: url.appendingPathComponent(".shield.json").path))
   }
 
   @Test("LUB-1056: Partial save can be retried without losing existing files")
@@ -159,11 +156,9 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     #expect(throws: (any Error).self) {
       try store.save([marker(1, "Written"), marker(2, "Retry")])
     }
-    #expect(try store.markers().map(\.note) == ["Old", "Written"])
+    try expectEqual(store.markers().map(\.note), ["Old", "Written"])
     try FileManager.default.removeItem(at: blocked)
-    #expect(
-      try store.save([marker(1, "Written"), marker(2, "Retry")]).map(\.note)
-        == ["Old", "Written", "Retry"])
+    try expectEqual(store.save([marker(1, "Written"), marker(2, "Retry")]).map(\.note), ["Old", "Written", "Retry"])
   }
 
   @Test("LUB-1056: Canonical timestamp uses first existing name and keeps other names")
@@ -175,14 +170,12 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     let names = ["0-00-01.000.TXT", "000-00-01.000.txt"].sorted()
     for name in names { try Data("Old\n".utf8).write(to: directory.appendingPathComponent(name)) }
     let loaded = try RecordingMarkerStore(recordingDirectoryURL: url).save([marker(1, "New")])
-    #expect(loaded.map(\.fileName) == names)
-    #expect(loaded.map(\.note) == ["New", "Old"])
-    #expect(
-      try RecordingMarkerStore(recordingDirectoryURL: url).save(loaded).map(\.note) == [
+    expectEqual(loaded.map(\.fileName), names)
+    expectEqual(loaded.map(\.note), ["New", "Old"])
+    try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).save(loaded).map(\.note), [
         "New", "Old",
       ])
-    #expect(
-      !FileManager.default.fileExists(
+    expectTrue(!FileManager.default.fileExists(
         atPath: directory.appendingPathComponent("00-00-01.000.txt").path))
   }
 
@@ -193,12 +186,11 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     let store = RecordingMarkerStore(recordingDirectoryURL: url)
     try store.save([marker(0, ""), marker(1, "  ")])
     let loaded = try store.markers()
-    #expect(try store.save(loaded + [marker(2, "New")]).map(\.note) == ["", "  ", "New"])
+    try expectEqual(store.save(loaded + [marker(2, "New")]).map(\.note), ["", "  ", "New"])
     let invalid = RecordingMarker(
       time: .zero, timecode: "", note: "Escape", fileName: "../00-00-00.000.txt")
     #expect(throws: RecordingMarkerError.invalidMarkerFile) { try store.save([invalid]) }
-    #expect(
-      !FileManager.default.fileExists(atPath: url.appendingPathComponent("00-00-00.000.txt").path))
+    expectTrue(!FileManager.default.fileExists(atPath: url.appendingPathComponent("00-00-00.000.txt").path))
   }
 
   @Test("LUB-1056: Reread failure allows retry and missing deletion is successful")
@@ -210,15 +202,13 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     let invalid = url.appendingPathComponent("Markers/00-00-01.000.txt")
     try Data([0xff]).write(to: invalid)
     #expect(throws: (any Error).self) { try store.save([marker(0, "Committed")]) }
-    #expect(
-      try String(
-        contentsOf: url.appendingPathComponent("Markers/00-00-00.000.txt"), encoding: .utf8)
-        == "Committed\n")
+    try expectEqual(String(
+        contentsOf: url.appendingPathComponent("Markers/00-00-00.000.txt"), encoding: .utf8), "Committed\n")
     try FileManager.default.removeItem(at: invalid)
-    #expect(try store.save([marker(0, "Committed")]).map(\.note) == ["Committed"])
+    try expectEqual(store.save([marker(0, "Committed")]).map(\.note), ["Committed"])
     try store.deleteMarker(marker(0, "Committed"))
     try store.deleteMarker(marker(0, "Committed"))
-    #expect(try store.markers().isEmpty)
+    try expectTrue(store.markers().isEmpty)
   }
 
   @Test("LUB-1056: Save does not overwrite symbolic links") func saveDoesNotOverwriteSymbolicLinks()
@@ -235,8 +225,8 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     #expect(throws: RecordingMarkerError.invalidMarkerFile) {
       try RecordingMarkerStore(recordingDirectoryURL: url).save([marker(0, "Edited")])
     }
-    #expect(try Data(contentsOf: target) == Data("Untouched".utf8))
-    #expect(try link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true)
+    try expectEqual(Data(contentsOf: target), Data("Untouched".utf8))
+    try expectEqual(link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink, true)
   }
 
   @Test("LUB-1056: Save rounds playback time to marker precision")
@@ -247,9 +237,7 @@ struct RecordingMarkerStoreIntegrationTestSuite {
     let marker = RecordingMarker(
       time: time, timecode: try RecordingMarkerStore.displayTimecode(for: time),
       note: "Frame", fileName: try RecordingMarkerStore.fileName(for: time))
-    #expect(
-      try RecordingMarkerStore(recordingDirectoryURL: url).save([marker]).first?.fileName
-        == "00-00-00.002.txt")
+    try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).save([marker]).first?.fileName, "00-00-00.002.txt")
   }
 
   private func marker(_ seconds: Double, _ note: String) throws -> RecordingMarker {

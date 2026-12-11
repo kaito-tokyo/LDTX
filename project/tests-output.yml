@@ -8,6 +8,7 @@ targets:
     platform: macOS
     sources:
       - Tests/LDTXOutputTests
+      - Tests/Support/PlainExpectations.swift
     dependencies:
       - target: LDTXWorkspaceAppletInterface
       - package: Corelibs

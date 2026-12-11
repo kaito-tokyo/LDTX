@@ -15,13 +15,10 @@ extension AppUIComponentTestSuite.Shard1 {
     func switchingShowsSelectedDevice() async throws {
       let audio10 = WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: 10)
       let audio20 = WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: 20)
-      #expect(
-        WorkspaceInspectorContainer.identity(of: audio10)
-          == WorkspaceInspectorContainer.identity(of: audio20))
+      expectEqual(WorkspaceInspectorContainer.identity(of: audio10), WorkspaceInspectorContainer.identity(of: audio20))
       let clock10 = WorkspaceInspectorSelector(kind: .clockVideoComponent, internalID: 10)
       let clock20 = WorkspaceInspectorSelector(kind: .clockVideoComponent, internalID: 20)
-      #expect(
-        WorkspaceInspectorContainer.identity(of: clock10)
+      expectTrue(WorkspaceInspectorContainer.identity(of: clock10)
           != WorkspaceInspectorContainer.identity(of: clock20))
 
       let state = WorkspaceDocument()
@@ -55,12 +52,12 @@ extension AppUIComponentTestSuite.Shard1 {
         return textFieldValues(hosting)
       }
       let initial = await displayed()
-      #expect(initial.contains("Microphone 10"))
-      #expect(!initial.contains("Microphone 20"))
+      expectTrue(initial.contains("Microphone 10"))
+      expectTrue(!initial.contains("Microphone 20"))
       state.inspectorSelector = audio20
       let switched = await displayed()
-      #expect(switched.contains("Microphone 20"))
-      #expect(!switched.contains("Microphone 10"))
+      expectTrue(switched.contains("Microphone 20"))
+      expectTrue(!switched.contains("Microphone 10"))
     }
   }
 }

@@ -24,9 +24,9 @@ import Testing
     </SegmentList></Representation></AdaptationSet></Period></MPD>
     """.write(to: url, atomically: true, encoding: .utf8)
     let timeline = try RecordingDASHManifestTimeline(contentsOf: url)
-    #expect(timeline.presentationStart(for: "video track.mp4") == 1_750_000_000)
-    #expect(timeline.presentationStart(for: "missing.mp4") == nil)
-    #expect(timeline.audioPresentationStart(for: "video track.mp4") == nil)
+    expectEqual(timeline.presentationStart(for: "video track.mp4"), 1_750_000_000)
+    expectTrue(timeline.presentationStart(for: "missing.mp4") == nil)
+    expectTrue(timeline.audioPresentationStart(for: "video track.mp4") == nil)
   }
 
   @Test(
@@ -49,7 +49,7 @@ import Testing
     </SegmentList></Representation></AdaptationSet></Period></MPD>
     """.write(to: url, atomically: true, encoding: .utf8)
     let timeline = try RecordingDASHManifestTimeline(contentsOf: url)
-    #expect(timeline.presentationStart(for: "video.mp4") == expectedNanoseconds)
+    expectEqual(timeline.presentationStart(for: "video.mp4"), expectedNanoseconds)
   }
 
   @Test("LUB-1003: Rejects malformed xml") func rejectsMalformedXML() throws {

@@ -25,13 +25,13 @@ extension AppUIComponentTestSuite.Shard2 {
       let editor = AudioMixEditor(
         stateService: state, appletData: WorkspaceAppletData(),
         peakMeter: StubAudioPeakMeter(), reportError: { _ in })
-      #expect(editor.setAudioChannelGain(-12, forAudioInputDeviceInternalID: 10))
+      expectTrue(editor.setAudioChannelGain(-12, forAudioInputDeviceInternalID: 10))
       let saved = state.workspacePreferences
-      #expect(saved.audioChannelGainsDecibels[10] == .with { $0.set(num: -120, den: 10) })
-      #expect(!editor.setAudioChannelGain(.nan, forAudioInputDeviceInternalID: 10))
-      #expect(!editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 999))
-      #expect(state.workspacePreferences == saved)
-      #expect(state.selectedAudioMix == .portrait)
+      expectEqual(saved.audioChannelGainsDecibels[10], .with { $0.set(num: -120, den: 10) })
+      expectTrue(!editor.setAudioChannelGain(.nan, forAudioInputDeviceInternalID: 10))
+      expectTrue(!editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 999))
+      expectEqual(state.workspacePreferences, saved)
+      expectEqual(state.selectedAudioMix, .portrait)
     }
     @Test("LUB-1048: Hosted mixer updates when devices change")
     func hostedMixerUpdatesWhenDevicesChange() async throws {
@@ -41,7 +41,7 @@ extension AppUIComponentTestSuite.Shard2 {
         peakMeter: StubAudioPeakMeter(), reportError: { _ in })
       let window = hostWorkspaceView(editor)
       defer { window.close() }
-      let host = try #require(window.contentViewController as? NSHostingController<AudioMixEditor>)
+      let host = try require(window.contentViewController as? NSHostingController<AudioMixEditor>)
       let proposal = NSSize(width: 720, height: CGFloat.greatestFiniteMagnitude)
       let emptyHeight = host.sizeThatFits(in: proposal).height
       state.editWorkspace(undoManager: nil) { workspace in
@@ -50,12 +50,12 @@ extension AppUIComponentTestSuite.Shard2 {
         ]
       }
       await settleWorkspaceToolbar(window)
-      #expect(host.sizeThatFits(in: proposal).height > emptyHeight)
+      expectTrue(host.sizeThatFits(in: proposal).height > emptyHeight)
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.audioDevices = []
       }
       await settleWorkspaceToolbar(window)
-      #expect(abs(host.sizeThatFits(in: proposal).height - emptyHeight) < 1)
+      expectTrue(abs(host.sizeThatFits(in: proposal).height - emptyHeight) < 1)
     }
   }
 }

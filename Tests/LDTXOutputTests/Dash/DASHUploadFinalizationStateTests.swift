@@ -17,7 +17,7 @@ extension OutputTestSuite {
       state.completeUpload(error: TestError.uploadFailed)
       state.completeUpload()
 
-      #expect(state.pendingCount == 0)
+      expectEqual(state.pendingCount, 0)
       #expect(throws: DASHUploadFinalizationError.self) {
         try state.validateFinished()
       }

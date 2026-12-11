@@ -38,10 +38,10 @@ import Testing
       Issue.record("Missing text overlay")
       return
     }
-    let resolved = try LDTXRichTextDocument(rtfd: #require(overlay.resolvedRTFD))
-    #expect(try resolved.attributedString().string == "結果：勝利 <b>literal</b>")
-    #expect(definition == original)
-    #expect(definition.videoComponents[0].canBeVisionInput == false)
+    let resolved = try LDTXRichTextDocument(rtfd: require(overlay.resolvedRTFD))
+    try expectEqual(resolved.attributedString().string, "結果：勝利 <b>literal</b>")
+    expectEqual(definition, original)
+    expectEqual(definition.videoComponents[0].canBeVisionInput, false)
     try definition.validateRichTextDocuments()
     guard case .dynamicText(var text) = definition.videoComponents[0].videoComponent else {
       Issue.record("Missing dynamic text")
@@ -59,8 +59,8 @@ import Testing
       Issue.record("Missing dynamic text")
       return
     }
-    let document = try LDTXRichTextDocument(rtfd: #require(text.rtfdDocument))
-    #expect(try document.attributedString().string == "Dynamic Text")
+    let document = try LDTXRichTextDocument(rtfd: require(text.rtfdDocument))
+    try expectEqual(document.attributedString().string, "Dynamic Text")
     let workspace = WorkspaceV4Bundle(
       definition: .with { $0.videoComponents = [component] }, preferences: .init())
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -74,7 +74,7 @@ import Testing
       Issue.record("Missing restored dynamic text")
       return
     }
-    #expect(restoredText.rtfdDocument == document.rtfd)
+    expectEqual(restoredText.rtfdDocument, document.rtfd)
     try restored.definition.validateRichTextDocuments()
   }
 }

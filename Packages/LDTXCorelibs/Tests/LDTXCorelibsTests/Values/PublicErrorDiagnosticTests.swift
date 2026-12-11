@@ -46,13 +46,13 @@ struct PublicErrorDiagnosticUnitTestSuite {
     let plain = PublicErrorDiagnostic(FixtureError.plain)
     let payload = PublicErrorDiagnostic(FixtureError.folderUnavailable(path: secretPath))
 
-    #expect(plain.typeName.hasSuffix("FixtureError"))
-    #expect(!plain.typeName.contains("unknown context"))
-    #expect(plain.caseName == "plain")
-    #expect(plain.domain == nil)
-    #expect(payload.caseName == "folderUnavailable")
-    #expect(!payload.description.contains("fixture-user"))
-    #expect(payload.description.contains("case=folderUnavailable"))
+    expectTrue(plain.typeName.hasSuffix("FixtureError"))
+    expectTrue(!plain.typeName.contains("unknown context"))
+    expectEqual(plain.caseName, "plain")
+    expectTrue(plain.domain == nil)
+    expectEqual(payload.caseName, "folderUnavailable")
+    expectTrue(!payload.description.contains("fixture-user"))
+    expectTrue(payload.description.contains("case=folderUnavailable"))
   }
 
   @Test("LUB-1074: Custom descriptions never reach the public diagnostic")
@@ -60,8 +60,8 @@ struct PublicErrorDiagnosticUnitTestSuite {
     for error in [DescribedError() as any Error, DescribedEnumError.leaking] {
       let diagnostic = PublicErrorDiagnostic(error)
 
-      #expect(diagnostic.caseName == nil)
-      #expect(!diagnostic.description.contains("fixture-user"))
+      expectTrue(diagnostic.caseName == nil)
+      expectTrue(!diagnostic.description.contains("fixture-user"))
     }
   }
 
@@ -69,14 +69,14 @@ struct PublicErrorDiagnosticUnitTestSuite {
   func underlyingErrorsAreSummarizedRecursively() {
     let diagnostic = PublicErrorDiagnostic(FixtureError.wrapped(FixtureError.plain))
 
-    #expect(diagnostic.caseName == "wrapped")
-    #expect(diagnostic.underlying.map(\.caseName) == ["plain"])
+    expectEqual(diagnostic.caseName, "wrapped")
+    expectEqual(diagnostic.underlying.map(\.caseName), ["plain"])
   }
 
   @Test("LUB-1074: Implementation details are public only as identifiers")
   func implementationDetailsArePublicOnlyAsIdentifiers() {
-    #expect(PublicErrorDiagnostic(PhaseError.protocolFailure("handshake")).detail == "handshake")
-    #expect(PublicErrorDiagnostic(PhaseError.protocolFailure(secretPath)).detail == nil)
+    expectEqual(PublicErrorDiagnostic(PhaseError.protocolFailure("handshake")).detail, "handshake")
+    expectTrue(PublicErrorDiagnostic(PhaseError.protocolFailure(secretPath)).detail == nil)
   }
 
   #if canImport(Darwin)
@@ -93,14 +93,14 @@ struct PublicErrorDiagnosticUnitTestSuite {
           domain: "server says \(secretPath)", code: 7,
           userInfo: [NSLocalizedDescriptionKey: secretPath]))
 
-      #expect(system.domain == NSCocoaErrorDomain)
-      #expect(system.code == 513)
-      #expect(system.underlying.map(\.domain) == [NSPOSIXErrorDomain])
-      #expect(system.underlying.map(\.code) == [1])
-      #expect(server.domain == PublicErrorDiagnostic.redactedDomain)
-      #expect(server.code == 7)
+      expectEqual(system.domain, NSCocoaErrorDomain)
+      expectEqual(system.code, 513)
+      expectEqual(system.underlying.map(\.domain), [NSPOSIXErrorDomain])
+      expectEqual(system.underlying.map(\.code), [1])
+      expectEqual(server.domain, PublicErrorDiagnostic.redactedDomain)
+      expectEqual(server.code, 7)
       for diagnostic in [system, server] {
-        #expect(!diagnostic.description.contains("fixture-user"))
+        expectTrue(!diagnostic.description.contains("fixture-user"))
       }
     }
 
@@ -113,14 +113,13 @@ struct PublicErrorDiagnosticUnitTestSuite {
       let diagnostic = PublicErrorDiagnostic(bridged)
       let wrapped = PublicErrorDiagnostic(wrapper)
 
-      #expect(diagnostic.typeName.hasSuffix("FixtureError"))
-      #expect(!diagnostic.typeName.contains("unknown context"))
-      #expect(diagnostic.domain == nil)
-      #expect(
-        diagnostic.code == PublicErrorDiagnostic(FixtureError.folderUnavailable(path: "")).code)
-      #expect(wrapped.domain == "WorkspaceOutput")
-      #expect(wrapped.underlying.first?.typeName.hasSuffix("FixtureError") == true)
-      #expect(!wrapped.description.contains("fixture-user"))
+      expectTrue(diagnostic.typeName.hasSuffix("FixtureError"))
+      expectTrue(!diagnostic.typeName.contains("unknown context"))
+      expectTrue(diagnostic.domain == nil)
+      expectEqual(diagnostic.code, PublicErrorDiagnostic(FixtureError.folderUnavailable(path: "")).code)
+      expectEqual(wrapped.domain, "WorkspaceOutput")
+      expectEqual(wrapped.underlying.first?.typeName.hasSuffix("FixtureError"), true)
+      expectTrue(!wrapped.description.contains("fixture-user"))
     }
   #endif
 }

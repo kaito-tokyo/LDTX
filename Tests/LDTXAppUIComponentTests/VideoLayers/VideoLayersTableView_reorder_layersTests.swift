@@ -33,9 +33,7 @@ extension AppUIComponentTestSuite.Shard1 {
         fixture.state.editWorkspace(undoManager: nil) { $0.definition.programs = [] }
       }
       fixture.editor.move(fromOffsets: IndexSet(data.source), toOffset: data.destination)
-      #expect(
-        fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds
-          == data.expected)
+      expectEqual(fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds, data.expected)
     }
 
     struct SelectedLayerMove: Sendable, Codable {
@@ -62,47 +60,47 @@ extension AppUIComponentTestSuite.Shard1 {
       ])
     func selectedLayerMove(_ data: SelectedLayerMove) throws {
       let fixture = VideoLayersTestFixture()
-      let move = try #require(
+      let move = try require(
         VideoLayersEditorState.LayerMove.allCases.first { "\($0)" == data.move })
       fixture.editor.selectedLayerID = data.selected
       let changes = data.expected != [1, 2, 3]
-      #expect(fixture.editor.canMoveSelectedLayer(move) == changes)
+      expectEqual(fixture.editor.canMoveSelectedLayer(move), changes)
       fixture.editor.moveSelectedLayer(move)
-      #expect(fixture.editor.layerIDs == data.expected)
-      #expect(fixture.editor.selectedLayerID == data.selected)
+      expectEqual(fixture.editor.layerIDs, data.expected)
+      expectEqual(fixture.editor.selectedLayerID, data.selected)
     }
 
     @Test("LUB-1048: Layers are listed front to back and selection follows membership")
     func layersListedFrontToBack() {
       let fixture = VideoLayersTestFixture()
-      #expect(fixture.editor.displayedLayerIDs == [3, 2, 1])
+      expectEqual(fixture.editor.displayedLayerIDs, [3, 2, 1])
       fixture.editor.selectedLayerID = 2
       fixture.update(ids: [1, 3])
       fixture.editor.synchronizeRows()
-      #expect(fixture.editor.selectedLayerID == nil)
+      expectTrue(fixture.editor.selectedLayerID == nil)
     }
 
     @Test("LUB-1048: Reordering retains drafts and cannot change membership")
     func reorderingRetainsDraftsAndCannotChangeMembership() throws {
       let fixture = VideoLayersTestFixture()
-      let row = try #require(fixture.editor.rows[1])
+      let row = try require(fixture.editor.rows[1])
       row.edit("-", at: 0)
       fixture.state.isOutputActive = true
       fixture.editor.move(fromOffsets: IndexSet(integer: 0), toOffset: 3)
-      #expect(fixture.editor.layerIDs == [2, 3, 1])
+      expectEqual(fixture.editor.layerIDs, [2, 3, 1])
       fixture.editor.synchronizeRows()
-      #expect(fixture.editor.rows[1] === row)
-      #expect(row.strings[0] == "-")
+      expectTrue(fixture.editor.rows[1] === row)
+      expectEqual(row.strings[0], "-")
       #expect(throws: WorkspaceSelectionError.self) {
         try fixture.editor.commitLayerOrder([1, 2, 4], programID: 100)
       }
       for ids: [Int64] in [[4, 1, 2], [2, 1, 5], []] {
         fixture.update(ids: ids)
-        #expect(fixture.editor.rows.keys.sorted() == ids.sorted())
-        if ids.contains(1) { #expect(fixture.editor.rows[1] === row) }
+        expectEqual(fixture.editor.rows.keys.sorted(), ids.sorted())
+        if ids.contains(1) { expectTrue(fixture.editor.rows[1] === row) }
       }
       fixture.update(ids: [1])
-      #expect(fixture.editor.rows[1] !== row)
+      expectTrue(fixture.editor.rows[1] !== row)
     }
   }
 }

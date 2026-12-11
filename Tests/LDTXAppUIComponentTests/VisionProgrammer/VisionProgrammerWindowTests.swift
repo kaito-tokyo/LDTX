@@ -24,10 +24,10 @@ extension AppUIComponentTestSuite.Shard2 {
       window.makeKeyAndOrderFront(nil)
 
       hosting.layoutSubtreeIfNeeded()
-      #expect(window.isVisible)
-      #expect(hosting.window === window)
-      #expect(hosting.frame.width > 0)
-      #expect(hosting.frame.height > 0)
+      expectTrue(window.isVisible)
+      expectTrue(hosting.window === window)
+      expectTrue(hosting.frame.width > 0)
+      expectTrue(hosting.frame.height > 0)
     }
   }
 }

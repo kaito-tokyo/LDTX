@@ -17,30 +17,30 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("LUB-1035: Disappearing candidates do not change assignment")
     func preservesAssignmentAndClearsUnavailableDraft() throws {
       let suite = "MonitorSettings-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       defaults.set("saved", forKey: WorkspaceAudioEngine.outputDevicePreferenceKey)
       var devices = [MonitorOutputDevice(id: "saved", name: "Saved Device")]
       let model = MonitorDeviceSettingsModel(
         defaults: defaults, observesChanges: false, deviceProvider: { devices })
       model.refresh()
-      #expect(model.currentName == "Saved Device")
+      expectEqual(model.currentName, "Saved Device")
       devices = []
       model.select("saved")
-      #expect(model.currentName == "Unavailable: saved")
-      #expect(defaults.string(forKey: WorkspaceAudioEngine.outputDevicePreferenceKey) == "saved")
+      expectEqual(model.currentName, "Unavailable: saved")
+      expectEqual(defaults.string(forKey: WorkspaceAudioEngine.outputDevicePreferenceKey), "saved")
     }
 
     @Test("LUB-1035: Selection immediately persists globally")
     func appliesGlobalAssignmentWithoutEditingWorkspace() async throws {
       let suite = "MonitorSettings-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       let devices = [MonitorOutputDevice(id: "new", name: "New Device")]
       let model = MonitorDeviceSettingsModel(
         defaults: defaults, observesChanges: false, deviceProvider: { devices })
-      let firstDefaults = try #require(MonitorReadingDefaults(suiteName: suite))
-      let secondDefaults = try #require(MonitorReadingDefaults(suiteName: suite))
+      let firstDefaults = try require(MonitorReadingDefaults(suiteName: suite))
+      let secondDefaults = try require(MonitorReadingDefaults(suiteName: suite))
       let firstEngine = WorkspaceAudioEngine(defaults: firstDefaults)
       let secondEngine = WorkspaceAudioEngine(defaults: secondDefaults)
       defer {
@@ -53,30 +53,30 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { document.close() }
       document.captureTestBaseline()
       model.refresh()
-      #expect(model.currentUID == "")
+      expectEqual(model.currentUID, "")
       model.select("new")
-      #expect(model.currentUID == "new")
+      expectEqual(model.currentUID, "new")
       NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
       for _ in 0..<100 {
         if firstDefaults.monitorUID == "new", secondDefaults.monitorUID == "new" { break }
         try await Task.sleep(for: .milliseconds(10))
       }
-      #expect(firstDefaults.monitorUID == "new" && secondDefaults.monitorUID == "new")
+      expectTrue(firstDefaults.monitorUID == "new" && secondDefaults.monitorUID == "new")
       let restored = MonitorDeviceSettingsModel(
         defaults: defaults, observesChanges: false, deviceProvider: { devices })
       restored.refresh()
-      #expect(restored.currentName == "New Device")
+      expectEqual(restored.currentName, "New Device")
       model.select("")
       restored.refresh()
-      #expect(restored.currentName == "System Default")
-      #expect(!document.hasTestModelChanges)
+      expectEqual(restored.currentName, "System Default")
+      expectTrue(!document.hasTestModelChanges)
     }
 
     @Test(
       "LUB-1035: Discovery failures preserve assignment and report once until recovery")
     func reportsFailureAndRecovery() throws {
       let suite = "MonitorSettings-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       defaults.set("saved", forKey: WorkspaceAudioEngine.outputDevicePreferenceKey)
       var fails = true
@@ -91,14 +91,14 @@ extension AppUIComponentTestSuite.Shard1 {
       model.refresh()
       model.refresh()
       model.select("saved")
-      #expect(errors == 1 && model.discoveryFailed)
-      #expect(model.currentUID == "saved")
+      expectTrue(errors == 1 && model.discoveryFailed)
+      expectEqual(model.currentUID, "saved")
       fails = false
       model.refresh()
-      #expect(!model.discoveryFailed && model.currentName == "Saved Device")
+      expectTrue(!model.discoveryFailed && model.currentName == "Saved Device")
       fails = true
       model.refresh()
-      #expect(errors == 2 && model.currentUID == "saved")
+      expectTrue(errors == 2 && model.currentUID == "saved")
     }
   }
 }

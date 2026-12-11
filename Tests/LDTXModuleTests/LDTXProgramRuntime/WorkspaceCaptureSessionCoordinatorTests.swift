@@ -48,17 +48,17 @@ struct WorkspaceCaptureSessionCoordinatorIntegrationTestSuite {
       .audioFormatChanged(
         deviceID: "device", previous: previousFormat, current: currentFormat))
     coordinator.unsubscribeAudio(subscription) { unsubscribeCompletion.receive() }
-    #expect(unsubscribeCompletion.count == 0)
+    expectEqual(unsubscribeCompletion.count, 0)
 
     // A stale callback must not complete the fence belonging to the accepted
     // callback that is still blocked above. The retired capture stays alive
     // through that callback, so this exercises rejection rather than weak-self
     // expiration.
     capture.emit(try makeIntegrationEmptySampleBuffer())
-    #expect(unsubscribeCompletion.count == 0)
+    expectEqual(unsubscribeCompletion.count, 0)
 
     releaseHandler.signal()
-    #expect(await waitUntil { unsubscribeCompletion.count == 1 })
+    await expectTrue(waitUntil { unsubscribeCompletion.count == 1 })
   }
 
   private func fulfillment(of expectations: [IntegrationTestExpectation], timeout: TimeInterval)
@@ -71,7 +71,7 @@ struct WorkspaceCaptureSessionCoordinatorIntegrationTestSuite {
           continuation.resume(returning: expectation.wait(until: deadline))
         }
       }
-      #expect(fulfilled)
+      expectTrue(fulfilled)
     }
   }
 
@@ -125,8 +125,8 @@ private func makeIntegrationEmptySampleBuffer() throws -> CMSampleBuffer {
     sampleSizeEntryCount: 0,
     sampleSizeArray: nil,
     sampleBufferOut: &sampleBuffer)
-  #expect(status == noErr)
-  return try #require(sampleBuffer)
+  expectEqual(status, noErr)
+  return try require(sampleBuffer)
 }
 
 private final class IntegrationDelayedAudioCaptureService: ProgramAudioCaptureStreaming,

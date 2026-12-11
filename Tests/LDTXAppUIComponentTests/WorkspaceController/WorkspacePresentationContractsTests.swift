@@ -29,7 +29,7 @@ extension AppUIComponentTestSuite.Shard2 {
       for _ in 0..<100 where requests.isEmpty {
         try await Task.sleep(for: .milliseconds(10))
       }
-      #expect(requests == [url])
+      expectEqual(requests, [url])
     }
   }
 }

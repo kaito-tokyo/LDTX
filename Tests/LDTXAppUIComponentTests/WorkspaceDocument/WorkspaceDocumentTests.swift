@@ -61,10 +61,10 @@ extension AppUIComponentTestSuite.Shard1 {
       let key = LDTXVariableKey(visionID: id, item: .text)
       runtime.visionFeatureContext.reportVariables(id, [.text: "first"])
       await controller.refreshPersistedWorkspace(at: root) { true }
-      #expect(try runtime.readVariable(key) == "first")
+      try expectEqual(runtime.readVariable(key), "first")
       context.lastContentModificationDate = Date(timeIntervalSince1970: 2)
       await controller.refreshPersistedWorkspace(at: root) { true }
-      #expect(try runtime.readVariable(key) == "")
+      try expectEqual(runtime.readVariable(key), "")
       runtime.visionFeatureContext.reportVariables(id, [.text: "second"])
       state.editWorkspace(undoManager: nil) { workspace in
         guard case .ocrVision(var vision) = workspace.definition.visions[0].vision else {
@@ -80,11 +80,11 @@ extension AppUIComponentTestSuite.Shard1 {
         try await saveWorkspaceDocument(document, to: root)
       }
       await controller.refreshPersistedWorkspace(at: root) { true }
-      #expect(try runtime.readVariable(key) == "second")
+      try expectEqual(runtime.readVariable(key), "second")
       await controller.refreshPersistedWorkspace(at: root.appendingPathComponent("missing")) {
         true
       }
-      #expect(try runtime.readVariable(key) == "second")
+      try expectEqual(runtime.readVariable(key), "second")
       await controller.shutdown()
       await document.shutdown()
     }
@@ -152,21 +152,21 @@ extension AppUIComponentTestSuite.Shard1 {
       var iterator = started.stream.makeAsyncIterator()
       _ = await iterator.next()
       defer { pending?.resume(throwing: CancellationError()) }
-      #expect(state.isInferring)
+      expectTrue(state.isInferring)
       try await saveWorkspaceDocument(document, to: url)
       expectWorkspaceContent(try WorkspaceBundleReaderV4(at: url).read(), equals: saved)
       // Drive the same persisted-adoption boundary after the successful unchanged save.
       // Keep model preparation outside this deterministic manual-inference test.
       try persistence.adoptRuntimeWorkspace(try WorkspaceBundleReaderV4(at: url).read())
-      #expect(!oldContext.isCurrent())
-      #expect(try runtime.readVariable(key) == "")
+      expectTrue(!oldContext.isCurrent())
+      try expectEqual(runtime.readVariable(key), "")
       if publishNew {
         runtime.visionFeatureContext.reportResult(5, "New result")
         runtime.visionFeatureContext.reportVariables(5, [.label: "New label", .confidence: "0.9"])
         state.visionResults[5] = "New result"
         state.visionFailureMessages[5] = "New diagnostic"
       }
-      let completion = try #require(pending)
+      let completion = try require(pending)
       pending = nil
       switch outcome {
       case "failure": completion.resume(throwing: CocoaError(.fileReadUnknown))
@@ -175,15 +175,13 @@ extension AppUIComponentTestSuite.Shard1 {
         completion.resume(returning: .init(candidates: [.init(label: "Stale", confidence: 0.8)]))
       }
       await task.value
-      #expect(!state.isInferring)
-      #expect(state.visionResults[5] == (publishNew ? "New result" : nil))
-      #expect(state.visionFailureMessages[5] == (publishNew ? "New diagnostic" : nil))
-      #expect(runtime.visionResults[5] == (publishNew ? "New result" : nil))
-      #expect(runtime.visionFailureMessages[5] == nil)
-      #expect(try runtime.readVariable(key) == (publishNew ? "New label" : ""))
-      #expect(
-        try runtime.readVariable(.init(visionID: 5, item: .confidence))
-          == (publishNew ? "0.9" : "0"))
+      expectTrue(!state.isInferring)
+      expectEqual(state.visionResults[5], (publishNew ? "New result" : nil))
+      expectEqual(state.visionFailureMessages[5], (publishNew ? "New diagnostic" : nil))
+      expectEqual(runtime.visionResults[5], (publishNew ? "New result" : nil))
+      expectTrue(runtime.visionFailureMessages[5] == nil)
+      try expectEqual(runtime.readVariable(key), (publishNew ? "New label" : ""))
+      try expectEqual(runtime.readVariable(.init(visionID: 5, item: .confidence)), (publishNew ? "0.9" : "0"))
       await document.shutdown()
     }
 
@@ -195,9 +193,9 @@ extension AppUIComponentTestSuite.Shard1 {
       let coordinator = WorkspaceAppletCoordinator(document: document)
       let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       await coordinator.refreshPersistedWorkspace(at: missing) { isCurrent }
-      #expect(document.operationErrors.count == (isCurrent ? 1 : 0))
+      expectEqual(document.operationErrors.count, (isCurrent ? 1 : 0))
       expectWorkspaceContent(document.workspaceSnapshot, equals: nil)
-      #expect(document.recordingState == .idle)
+      expectEqual(document.recordingState, .idle)
       await coordinator.shutdown()
     }
 
@@ -238,7 +236,7 @@ extension AppUIComponentTestSuite.Shard1 {
           .lowercased()
         try WorkspaceBundleWriterV4().write(replacement, to: url)
         await #expect(throws: (any Error).self) { try await controller.startOutput() }
-        #expect(document.stateService.recordingState == .idle)
+        expectEqual(document.stateService.recordingState, .idle)
       }
       try WorkspaceBundleWriterV4().write(baseline, to: url)
       let newProgramID: Int64 = 123
@@ -246,9 +244,8 @@ extension AppUIComponentTestSuite.Shard1 {
         workspace.definition.programs.append(.with { $0.internalID = newProgramID })
       }
       _ = await (try controller.selectProgram(internalID: newProgramID)).value
-      #expect(controller.appletData.state(for: url).selectedProgramInternalID == newProgramID)
-      #expect(
-        !controller.windowRuntime.definition.programs.contains { $0.internalID == newProgramID })
+      expectEqual(controller.appletData.state(for: url).selectedProgramInternalID, newProgramID)
+      expectTrue(!controller.windowRuntime.definition.programs.contains { $0.internalID == newProgramID })
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs.removeAll { $0.internalID == newProgramID }
       }
@@ -266,7 +263,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectWorkspaceContent(try WorkspaceBundleReaderV4(at: url).read(), equals: baseline)
       // Capturing pending edits does not replace the last canonical read or start output.
       try await controller.validateOutputWorkspace()
-      #expect(document.stateService.recordingState == .idle)
+      expectEqual(document.stateService.recordingState, .idle)
       // A mismatching canonical confirmation must still fail the output gate.
       document.confirmPersistedWorkspace(captured)
       await #expect(throws: (any Error).self) {
@@ -278,7 +275,7 @@ extension AppUIComponentTestSuite.Shard1 {
       try await controller.validateOutputWorkspace()
       try FileManager.default.removeItem(at: url)
       await #expect(throws: (any Error).self) { try await controller.startOutput() }
-      #expect(document.stateService.recordingState == .idle)
+      expectEqual(document.stateService.recordingState, .idle)
       await controller.shutdown()
       await document.shutdown()
     }
@@ -305,10 +302,10 @@ extension AppUIComponentTestSuite.Shard1 {
     func unsavedCreationAndEditing() async throws {
       let first = WorkspaceDocument()
       let second = WorkspaceDocument()
-      let firstID = try #require(first.stateService.externalID.flatMap(UUID.init(uuidString:)))
-      let secondID = try #require(second.stateService.externalID.flatMap(UUID.init(uuidString:)))
-      #expect(firstID != secondID)
-      #expect(firstID.uuid.6 >> 4 == 7)
+      let firstID = try require(first.stateService.externalID.flatMap(UUID.init(uuidString:)))
+      let secondID = try require(second.stateService.externalID.flatMap(UUID.init(uuidString:)))
+      expectTrue(firstID != secondID)
+      expectEqual(firstID.uuid.6 >> 4, 7)
       let coordinator = WorkspaceDocumentConnection(document: first)
       let state = first.stateService
       setDisplayName("Draft", in: state)
@@ -322,19 +319,18 @@ extension AppUIComponentTestSuite.Shard1 {
       }
 
       _ = await (try coordinator.runtimeCoordinator.selectProgram(internalID: 7)).value
-      let localURL = try #require(state.localStateURL)
-      #expect(
-        coordinator.runtimeCoordinator.appletData.state(for: localURL)
-          .selectedProgramInternalID == 7)
-      #expect(first.fileURL == nil)
-      #expect(first.workspaceSnapshot == nil)
-      #expect(state.workspaceDefinition.programs.count == 1)
-      #expect(state.externalID == firstID.uuidString.lowercased())
-      #expect(!coordinator.runtimeCoordinator.persistenceCoordinator.hasPersistedWorkspace)
+      let localURL = try require(state.localStateURL)
+      expectEqual(coordinator.runtimeCoordinator.appletData.state(for: localURL)
+          .selectedProgramInternalID, 7)
+      expectTrue(first.fileURL == nil)
+      expectTrue(first.workspaceSnapshot == nil)
+      expectEqual(state.workspaceDefinition.programs.count, 1)
+      expectEqual(state.externalID, firstID.uuidString.lowercased())
+      expectTrue(!coordinator.runtimeCoordinator.persistenceCoordinator.hasPersistedWorkspace)
       await #expect(throws: (any Error).self) {
         try await coordinator.runtimeCoordinator.startOutput()
       }
-      #expect(state.recordingState == .idle)
+      expectEqual(state.recordingState, .idle)
       expectDisplayName(state.workspaceDefinition.displayName, equals: "Draft")
       await coordinator.shutdown()
     }
@@ -349,9 +345,9 @@ extension AppUIComponentTestSuite.Shard1 {
       try await saveWorkspaceDocument(document, to: url)
       let reopened = try await loadWorkspaceDocument(at: url)
       expectWorkspaceContent(reopened.workspace, equals: document.workspace)
-      #expect(reopened.fileURL == nil)
-      #expect(reopened.testSavedURL == url)
-      #expect(reopened.stateService.visionModels.isEmpty)
+      expectTrue(reopened.fileURL == nil)
+      expectEqual(reopened.testSavedURL, url)
+      expectTrue(reopened.stateService.visionModels.isEmpty)
     }
 
     @Test("LUB-1047: Staged writes do not expose definitions before the formal save completes")
@@ -422,9 +418,9 @@ extension AppUIComponentTestSuite.Shard1 {
       do {
         try await saveWorkspaceDocument(document, to: url)
         Issue.record("Expected validation error")
-      } catch { #expect(error is WorkspaceV4ValidationError) }
-      #expect(!FileManager.default.fileExists(atPath: url.path))
-      #expect(document.fileURL == nil)
+      } catch { expectTrue(error is WorkspaceV4ValidationError) }
+      expectTrue(!FileManager.default.fileExists(atPath: url.path))
+      expectTrue(document.fileURL == nil)
     }
 
     @Test("LUB-1047: Preferences are visible to the runtime before saving")
@@ -435,11 +431,8 @@ extension AppUIComponentTestSuite.Shard1 {
           $0.audioMasterVolumeDecibels = .with { $0.set(num: -50, den: 10) }
         }
       }
-      #expect(
-        document.persistenceCoordinator.runtimeWorkspace.preferences
-          == document.stateService.workspacePreferences)
-      #expect(
-        document.persistenceCoordinator.runtimeWorkspace.definition
+      expectEqual(document.persistenceCoordinator.runtimeWorkspace.preferences, document.stateService.workspacePreferences)
+      expectTrue(document.persistenceCoordinator.runtimeWorkspace.definition
           != document.stateService.workspaceDefinition)
     }
 
@@ -475,7 +468,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       let snapshot = try await document.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
-      #expect(snapshot == document.stateService.editingWorkspace)
+      expectEqual(snapshot, document.stateService.editingWorkspace)
       expectWorkspaceContent(document.workspace, equals: snapshot)
       await #expect(throws: (any Error).self) { try await saveWorkspaceDocument(document, to: url) }
       expectWorkspaceContent(document.persistenceCoordinator.runtimeWorkspace, equals: persisted)
@@ -485,7 +478,7 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Missing OCR")
         return
       }
-      #expect(vision.regionOfInterest?.x?.num == 2)
+      expectEqual(vision.regionOfInterest?.x?.num, 2)
     }
 
     @Test("LUB-1047: A reload explicitly overwrites the editing documents")
@@ -519,7 +512,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let source = WorkspaceV4Bundle(definition: .init(), preferences: .init())
       try await document.apply(snapshot: source, previous: nil)
       expectWorkspaceContent(document.workspaceSnapshot, equals: source)
-      #expect(document.fileURL == nil)
+      expectTrue(document.fileURL == nil)
     }
 
     @Test("LUB-1047: Reader apply is immediate and URL synchronization preserves subsequent edits")
@@ -570,17 +563,17 @@ extension AppUIComponentTestSuite.Shard1 {
       var expected = local
       expected.visionModels[11] = incoming.visionModels[11]
       expectWorkspaceContent(state.editingWorkspace, equals: expected)
-      #expect(state.visionModels[13] == nil)
-      #expect(state.visionModels[15] == local.visionModels[15])
+      expectTrue(state.visionModels[13] == nil)
+      expectEqual(state.visionModels[15], local.visionModels[15])
 
       // Reader applied synchronously. Later edits and explicit URL replacements
       // belong to the current editable value; URL routing must not replay the read.
       coordinator.synchronizeDocument()
       expectWorkspaceContent(state.editingWorkspace, equals: expected)
       expectWorkspaceContent(document.workspaceSnapshot, equals: incoming)
-      #expect(state.visionModels[13] == nil)
-      #expect(state.visionModels[15] == local.visionModels[15])
-      #expect(state.inspectorSelector == .init(kind: .workspaceCanvas))
+      expectTrue(state.visionModels[13] == nil)
+      expectEqual(state.visionModels[15], local.visionModels[15])
+      expectEqual(state.inspectorSelector, .init(kind: .workspaceCanvas))
       await coordinator.shutdown()
     }
 
@@ -590,7 +583,7 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { try? FileManager.default.removeItem(at: root) }
       let document = WorkspaceDocument()
       try await saveWorkspaceDocument(document, to: root)
-      let previous = try #require(document.workspaceSnapshot)
+      let previous = try require(document.workspaceSnapshot)
       var incoming = previous
       incoming.definition.displayName = "Observed"
       try WorkspaceBundleWriterV4().write(incoming, to: root)
@@ -644,17 +637,16 @@ extension AppUIComponentTestSuite.Shard1 {
         return vision.modelInternalID
       }
       state.setVisionModelURL(first, for: 5, undoManager: nil)
-      let firstID = try #require(modelID(in: state.workspaceDefinition))
-      #expect(firstID > 0)
+      let firstID = try require(modelID(in: state.workspaceDefinition))
+      expectTrue(firstID > 0)
       state.setVisionModelURL(first, for: 5, undoManager: nil)
-      #expect(
-        modelID(in: state.workspaceDefinition) == firstID)
+      expectEqual(modelID(in: state.workspaceDefinition), firstID)
       let snapshot = try await document.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
-      #expect(modelID(in: snapshot.definition) == firstID)
+      expectEqual(modelID(in: snapshot.definition), firstID)
       state.setVisionModelURL(second, for: 5, undoManager: nil)
-      let secondID = try #require(modelID(in: state.workspaceDefinition))
-      #expect(secondID != firstID)
+      let secondID = try require(modelID(in: state.workspaceDefinition))
+      expectTrue(secondID != firstID)
       let progress = ProgressManager(totalCount: 1)
       try await WorkspaceDocument.Writer().write(
         snapshot: snapshot, to: url, previous: nil,
@@ -662,45 +654,40 @@ extension AppUIComponentTestSuite.Shard1 {
       document.testSavedURL = url
       document.controller.adoptDocumentURL(url)
       await document.refreshTestPersistedWorkspace()
-      #expect(
-        modelID(in: state.workspaceDefinition) == secondID)
-      #expect(state.visionModels[secondID] == second)
+      expectEqual(modelID(in: state.workspaceDefinition), secondID)
+      expectEqual(state.visionModels[secondID], second)
       let firstURL = url.appendingPathComponent("VisionModels/\(firstID)/First.mlmodel")
-      #expect(try Data(contentsOf: firstURL) == Data([1]))
+      try expectEqual(Data(contentsOf: firstURL), Data([1]))
       try await saveWorkspaceDocument(document, to: url)
       let secondURL = url.appendingPathComponent("VisionModels/\(secondID)/Second.mlmodel")
-      #expect(state.visionModels[firstID] == first)
-      #expect(state.visionModels[secondID] == second)
+      expectEqual(state.visionModels[firstID], first)
+      expectEqual(state.visionModels[secondID], second)
       // The runtime keeps copies outside the package, which later saves replace.
       for (id, data) in [(firstID, Data([1])), (secondID, Data([2]))] {
-        let copy = try #require(document.workspaceSnapshot?.visionModels[id])
-        #expect(copy.path.hasPrefix(document.modelCacheURL.path))
-        #expect(try Data(contentsOf: copy) == data)
+        let copy = try require(document.workspaceSnapshot?.visionModels[id])
+        expectTrue(copy.path.hasPrefix(document.modelCacheURL.path))
+        try expectEqual(Data(contentsOf: copy), data)
       }
       let reloaded = try WorkspaceBundleReaderV4(at: url).read()
-      #expect(
-        reloaded.visionModels[firstID]?.resolvingSymlinksInPath()
-          == firstURL.resolvingSymlinksInPath())
-      #expect(
-        reloaded.visionModels[secondID]?.resolvingSymlinksInPath()
-          == secondURL.resolvingSymlinksInPath())
-      #expect(try Data(contentsOf: firstURL) == Data([1]))
-      #expect(try Data(contentsOf: secondURL) == Data([2]))
+      expectEqual(reloaded.visionModels[firstID]?.resolvingSymlinksInPath(), firstURL.resolvingSymlinksInPath())
+      expectEqual(reloaded.visionModels[secondID]?.resolvingSymlinksInPath(), secondURL.resolvingSymlinksInPath())
+      try expectEqual(Data(contentsOf: firstURL), Data([1]))
+      try expectEqual(Data(contentsOf: secondURL), Data([2]))
       state.setVisionModelURL(nil, for: 5, undoManager: nil)
-      #expect(modelID(in: state.workspaceDefinition) == nil)
+      expectTrue(modelID(in: state.workspaceDefinition) == nil)
       try await saveWorkspaceDocument(document, to: url)
-      #expect(try Data(contentsOf: firstURL) == Data([1]))
-      #expect(try Data(contentsOf: secondURL) == Data([2]))
+      try expectEqual(Data(contentsOf: firstURL), Data([1]))
+      try expectEqual(Data(contentsOf: secondURL), Data([2]))
       let missing = root.appendingPathComponent("Missing.mlmodel")
       state.setVisionModelURL(missing, for: 5, undoManager: nil)
-      let missingID = try #require(modelID(in: state.workspaceDefinition))
+      let missingID = try require(modelID(in: state.workspaceDefinition))
       let saved = document.persistenceCoordinator.runtimeWorkspace
       do {
         try await saveWorkspaceDocument(document, to: url)
         Issue.record("Expected read failure")
       } catch {}
       expectWorkspaceContent(document.persistenceCoordinator.runtimeWorkspace, equals: saved)
-      #expect(state.visionModels[missingID] == missing)
+      expectEqual(state.visionModels[missingID], missing)
     }
 
     @Test("LUB-1047: Document accepts reloads during output while the runtime retains its copy")
@@ -710,7 +697,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let document = WorkspaceDocument()
       setDisplayName("Original", in: document.stateService)
       try await saveWorkspaceDocument(document, to: root)
-      let previous = try #require(document.workspaceSnapshot)
+      let previous = try require(document.workspaceSnapshot)
       var incoming = previous
       incoming.definition.displayName = "External"
       try WorkspaceBundleWriterV4().write(incoming, to: root)
@@ -750,8 +737,8 @@ extension AppUIComponentTestSuite.Shard1 {
       window.makeKeyAndOrderFront(nil)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
-      let renderer = try #require(resources.metalView.delegate)
-      #expect(resources.metalView.superview != nil)
+      let renderer = try require(resources.metalView.delegate)
+      expectTrue(resources.metalView.superview != nil)
       var responder: NSResponder? = window.contentView
       var seen: Set<ObjectIdentifier> = []
       var documentActions: WorkspaceDocumentActions?
@@ -762,26 +749,26 @@ extension AppUIComponentTestSuite.Shard1 {
         }
         responder = current.nextResponder
       }
-      #expect(documentActions != nil)
-      #expect(window.toolbar != nil)
+      expectTrue(documentActions != nil)
+      expectTrue(window.toolbar != nil)
       host.rootView = scene()
       document.stateService.isSidebarVisible = false
       await settleWorkspaceToolbar(window)
-      #expect(resources.metalView.delegate === renderer)
-      #expect(released.isEmpty)
+      expectTrue(resources.metalView.delegate === renderer)
+      expectTrue(released.isEmpty)
       window.miniaturize(nil)
       await settleWorkspaceToolbar(window)
-      #expect(released.isEmpty)
-      #expect(resources.metalView.delegate === renderer)
+      expectTrue(released.isEmpty)
+      expectTrue(resources.metalView.delegate === renderer)
       window.deminiaturize(nil)
       window.close()
       for _ in 0..<100 {
         if !released.isEmpty { break }
         try await Task.sleep(for: .milliseconds(10))
       }
-      #expect(released == [document.runtimeID])
-      #expect(resources.metalView.delegate == nil)
-      #expect(resources.metalView.isPaused)
+      expectEqual(released, [document.runtimeID])
+      expectTrue(resources.metalView.delegate == nil)
+      expectTrue(resources.metalView.isPaused)
     }
 
     @Test("LUB-1047: Document owns editing state and can save without a represented UI")
@@ -800,14 +787,14 @@ extension AppUIComponentTestSuite.Shard1 {
         progress: progress.subprogress(assigningCount: 1))
       expectWorkspaceContent(try WorkspaceBundleReaderV4(at: url).read(), equals: snapshot)
       let coordinator = WorkspaceDocumentConnection(document: document)
-      #expect(coordinator.runtimeCoordinator.stateService === state)
+      expectTrue(coordinator.runtimeCoordinator.stateService === state)
       coordinator.disconnect()
       setDisplayName("Disconnected", in: state)
       let disconnected = try await document.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
       expectDisplayName(disconnected.definition.displayName, equals: "Disconnected")
       await coordinator.shutdown()
-      #expect(document.stateService === state)
+      expectTrue(document.stateService === state)
     }
 
     @Test("LUB-1047: Reading without an editor initializes later editing without registering Undo")
@@ -827,13 +814,11 @@ extension AppUIComponentTestSuite.Shard1 {
       await coordinator.runtimeCoordinator.refreshPersistedWorkspace(at: root) { true }
       let undo = UndoManager()
 
-      #expect(!undo.canUndo)
+      expectTrue(!undo.canUndo)
       expectDisplayName(
         coordinator.runtimeCoordinator.stateService.workspaceDefinition.displayName,
         equals: "Loaded")
-      #expect(
-        coordinator.runtimeCoordinator.persistenceCoordinator.runtimeWorkspace
-          == document.workspaceSnapshot)
+      expectEqual(coordinator.runtimeCoordinator.persistenceCoordinator.runtimeWorkspace, document.workspaceSnapshot)
       await coordinator.shutdown()
       await original.shutdown()
     }
@@ -854,7 +839,7 @@ extension AppUIComponentTestSuite.Shard1 {
         if owner == nil { break }
         await Task.yield()
       }
-      #expect(owner == nil)
+      expectTrue(owner == nil)
       setDisplayName("Still editable", in: document.stateService)
       expectDisplayName(
         document.stateService.workspaceDefinition.displayName, equals: "Still editable")

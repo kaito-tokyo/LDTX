@@ -46,20 +46,20 @@ import Testing
     workspace.updateRuntimes()
     let store = workspace.landscapeOverlays.textures
     try await waitUntil { store.snapshot()["v4-7"] != nil }
-    let blank = try #require(store.snapshot()["v4-7"])
+    let blank = try require(store.snapshot()["v4-7"])
     let context = workspace.visionFeatureContext
     context.reportVariables(11, [.text: "勝利"])
     try await waitUntil { store.snapshot()["v4-7"]?.colorTexture !== blank.colorTexture }
-    let text = try #require(store.snapshot()["v4-7"])
-    #expect(workspace.landscapeRuntime == nil)
-    #expect(workspace.portraitRuntime == nil)
+    let text = try require(store.snapshot()["v4-7"])
+    expectTrue(workspace.landscapeRuntime == nil)
+    expectTrue(workspace.portraitRuntime == nil)
 
     // Successful adoption resets the observable variable inventory and the image.
     try persistence.adoptRuntimeWorkspace(bundle)
     try await waitUntil { store.snapshot()["v4-7"]?.colorTexture !== text.colorTexture }
-    #expect(try workspace.readVariable(.init(visionID: 11, item: .text)).isEmpty)
+    try expectTrue(workspace.readVariable(.init(visionID: 11, item: .text)).isEmpty)
     context.reportVariables(11, [.text: "stale"])
-    #expect(try workspace.readVariable(.init(visionID: 11, item: .text)).isEmpty)
+    try expectTrue(workspace.readVariable(.init(visionID: 11, item: .text)).isEmpty)
 
     workspace.shutdown()
     try await waitUntil { store.snapshot().isEmpty }

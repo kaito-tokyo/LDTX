@@ -25,15 +25,15 @@ extension OutputTestSuite {
           channelCount: 2,
           bitRate: 128_000))
 
-      #expect(packet.typeID == 18)
-      #expect(packet.timestamp == 0)
-      #expect(packet.payload.range(of: Data("@setDataFrame".utf8)) != nil)
-      #expect(packet.payload.range(of: Data("onMetaData".utf8)) != nil)
-      #expect(packet.payload.range(of: Data("width".utf8)) != nil)
-      #expect(packet.payload.range(of: Data("framerate".utf8)) != nil)
+      expectEqual(packet.typeID, 18)
+      expectEqual(packet.timestamp, 0)
+      expectTrue(packet.payload.range(of: Data("@setDataFrame".utf8)) != nil)
+      expectTrue(packet.payload.range(of: Data("onMetaData".utf8)) != nil)
+      expectTrue(packet.payload.range(of: Data("width".utf8)) != nil)
+      expectTrue(packet.payload.range(of: Data("framerate".utf8)) != nil)
       let markerOffset = 1 + 2 + "@setDataFrame".utf8.count + 1 + 2 + "onMetaData".utf8.count
-      #expect(packet.payload[markerOffset] == 8)
-      #expect(packet.payload.range(of: Data("secret".utf8)) == nil)
+      expectEqual(packet.payload[markerOffset], 8)
+      expectTrue(packet.payload.range(of: Data("secret".utf8)) == nil)
     }
 
     @Test("LUB-1016: Avc sequence header contains parameter sets")
@@ -42,10 +42,10 @@ extension OutputTestSuite {
         YouTubeRTMPSVideoFormat(
           sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]),
           pictureParameterSet: Data([0x68, 0xEE, 0x3C, 0x80])))
-      #expect(packet.typeID == 9)
-      #expect(packet.timestamp == 0)
-      #expect(packet.payload.prefix(5) == Data([0x17, 0, 0, 0, 0]))
-      #expect(packet.payload.suffix(4) == Data([0x68, 0xEE, 0x3C, 0x80]))
+      expectEqual(packet.typeID, 9)
+      expectEqual(packet.timestamp, 0)
+      expectEqual(packet.payload.prefix(5), Data([0x17, 0, 0, 0, 0]))
+      expectEqual(packet.payload.suffix(4), Data([0x68, 0xEE, 0x3C, 0x80]))
     }
 
     @Test("LUB-1016: Avc sequence header accepts sliced parameter sets")
@@ -55,7 +55,7 @@ extension OutputTestSuite {
       let format = YouTubeRTMPSVideoFormat(
         sequenceParameterSet: sps, pictureParameterSet: Data([0x68, 0xEE]))
       let packet = try FLVPacketEncoder.avcSequenceHeader(format)
-      #expect(packet.payload.contains(0x67))
+      expectTrue(packet.payload.contains(0x67))
     }
 
     @Test("LUB-1016: Video uses DTS and signed composition time")
@@ -66,8 +66,8 @@ extension OutputTestSuite {
           presentationTime: YouTubeRTMPSTime(milliseconds: 1_033),
           decodeTime: YouTubeRTMPSTime(milliseconds: 1_000),
           isKeyFrame: true))
-      #expect(packet.timestamp == 1_000)
-      #expect(packet.payload.prefix(5) == Data([0x17, 1, 0, 0, 33]))
+      expectEqual(packet.timestamp, 1_000)
+      expectEqual(packet.payload.prefix(5), Data([0x17, 1, 0, 0, 33]))
     }
 
     @Test("LUB-1016: AAC packets use sequence and raw packet types")
@@ -78,9 +78,9 @@ extension OutputTestSuite {
         YouTubeRTMPSAudioSample(
           rawAACData: Data([1, 2, 3]),
           presentationTime: YouTubeRTMPSTime(milliseconds: 24)))
-      #expect(header.payload == Data([0xAF, 0, 0x11, 0x90]))
-      #expect(sample.payload == Data([0xAF, 1, 1, 2, 3]))
-      #expect(sample.timestamp == 24)
+      expectEqual(header.payload, Data([0xAF, 0, 0x11, 0x90]))
+      expectEqual(sample.payload, Data([0xAF, 1, 1, 2, 3]))
+      expectEqual(sample.timestamp, 24)
     }
 
     @Test("LUB-1016: Rejects empty AAC configuration") func rejectsEmptyAACConfiguration() {
@@ -116,7 +116,7 @@ extension OutputTestSuite {
         YouTubeRTMPSAudioSample(
           rawAACData: Data([1]),
           presentationTime: .init(milliseconds: Int64(UInt32.max) + 1)))
-      #expect(packet.timestamp == 0)
+      expectEqual(packet.timestamp, 0)
     }
 
     @Test("LUB-1016: Rejects overflowing composition time") func rejectsOverflowingCompositionTime()

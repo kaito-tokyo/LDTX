@@ -496,7 +496,7 @@ private func assertFalse(_ value: Bool) {
 }
 
 private func unwrap<Value>(_ value: Value?) throws -> Value {
-  try #require(value)
+  try require(value)
 }
 
 private final class MockHTTPSession: HTTPSession, @unchecked Sendable {

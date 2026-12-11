@@ -16,14 +16,13 @@ struct VisionOCRConfigurationUnitTestSuite {
       configuration: .init(
         recognitionLanguages: ["en-US", "ja-JP"],
         usesLanguageCorrection: true, customWords: ["LDTX"], minimumTextHeight: 0.1))
-    #expect(request.recognitionLevel == .accurate)
-    #expect(
-      request.recognitionLanguages == [
+    expectEqual(request.recognitionLevel, .accurate)
+    expectEqual(request.recognitionLanguages, [
         Locale.Language(identifier: "en-US"), Locale.Language(identifier: "ja-JP"),
       ])
-    #expect(request.usesLanguageCorrection)
-    #expect(request.customWords == ["LDTX"])
-    #expect(request.minimumTextHeightFraction == 0.1)
+    expectTrue(request.usesLanguageCorrection)
+    expectEqual(request.customWords, ["LDTX"])
+    expectEqual(request.minimumTextHeightFraction, 0.1)
   }
 
   @Test("LUB-1023: Automatic languages use accurate recognition")
@@ -31,9 +30,9 @@ struct VisionOCRConfigurationUnitTestSuite {
     let request = VisionOCRService().makeRequest(
       configuration: .init(
         recognitionLanguages: [], usesLanguageCorrection: false))
-    #expect(request.automaticallyDetectsLanguage)
-    #expect(request.recognitionLevel == .accurate)
-    #expect(!request.usesLanguageCorrection)
+    expectTrue(request.automaticallyDetectsLanguage)
+    expectEqual(request.recognitionLevel, .accurate)
+    expectTrue(!request.usesLanguageCorrection)
   }
 
   @Test("LUB-1023: Cancelled task rejects recognition before vision runs")

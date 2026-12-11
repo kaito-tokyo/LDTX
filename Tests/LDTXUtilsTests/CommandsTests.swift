@@ -27,9 +27,7 @@ struct CommandsSystemTestSuite {
 
   @Test("LUB-1039: tokenizes options, combined values, and positional arguments")
   func tokenizesCommandLineArguments() {
-    #expect(
-      parseArgs(["--name=Studio", "--strict", "workspace.ldtxworkspace", "--", "--literal"][...])
-        == [
+    expectEqual(parseArgs(["--name=Studio", "--strict", "workspace.ldtxworkspace", "--", "--literal"][...]), [
           .opt(key: "--name", value: "Studio", combined: true),
           .opt(key: "--strict", value: "workspace.ldtxworkspace", combined: false),
           .posArg("--literal"),
@@ -39,20 +37,17 @@ struct CommandsSystemTestSuite {
   @Test("LUB-1039: accepts boolean flags before positional arguments")
   func acceptsFlagsBeforePositionals() throws {
     let command = try RecordCommand.Verify.parse(["--strict", "record.ldtxrecord"])
-    #expect(command.strict)
-    #expect(command.path == "record.ldtxrecord")
+    expectTrue(command.strict)
+    expectEqual(command.path, "record.ldtxrecord")
   }
 
   @Test("LUB-1039: parses the Workspace command tree")
   func parsesWorkspaceCommands() throws {
-    #expect(
-      try LdtxCLI.parseAsRoot(["workspace", "create", "new.ldtxworkspace"])
+    try expectTrue(LdtxCLI.parseAsRoot(["workspace", "create", "new.ldtxworkspace"])
         is WorkspaceCommand.Create)
-    #expect(
-      try LdtxCLI.parseAsRoot(["workspace", "dump", "workspace.ldtxworkspace"])
+    try expectTrue(LdtxCLI.parseAsRoot(["workspace", "dump", "workspace.ldtxworkspace"])
         is WorkspaceCommand.Dump)
-    #expect(
-      try LdtxCLI.parseAsRoot(["workspace", "validate", "workspace.ldtxworkspace"])
+    try expectTrue(LdtxCLI.parseAsRoot(["workspace", "validate", "workspace.ldtxworkspace"])
         is WorkspaceCommand.Validate)
     #expect(throws: Error.self) {
       try LdtxCLI.parseAsRoot(["workspace", "unknown", "workspace.ldtxworkspace"])
@@ -69,9 +64,9 @@ struct CommandsSystemTestSuite {
         try await command.run()
       }
       let workspace = try WorkspaceBundleReaderV4(at: packageURL).read()
-      #expect(workspace.definition.displayName == "Default")
-      #expect(output.stdout == "Created Workspace v4: \(packageURL.path)\n")
-      #expect(output.stderr.isEmpty)
+      expectEqual(workspace.definition.displayName, "Default")
+      expectEqual(output.stdout, "Created Workspace v4: \(packageURL.path)\n")
+      expectTrue(output.stderr.isEmpty)
     }
   }
 
@@ -81,9 +76,7 @@ struct CommandsSystemTestSuite {
       let packageURL = root.appendingPathComponent("Workspace.ldtxworkspace")
       var command = try WorkspaceCommand.Create.parse([packageURL.path, "--name", "Studio"])
       try await command.run()
-      #expect(
-        try WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName
-          == "Studio")
+      try expectEqual(WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Studio")
     }
   }
 
@@ -124,10 +117,10 @@ struct CommandsSystemTestSuite {
       ])
       try await command.run()
       let workspace = try WorkspaceBundleReaderV4(at: packageURL).read()
-      #expect(workspace.definition.displayName == "Overridden")
-      #expect(workspace.preferences.landscapeProgramPreferences[42] != nil)
-      #expect(workspace.definition.videoComponents == definition.videoComponents)
-      #expect(workspace.preferences == preferences)
+      expectEqual(workspace.definition.displayName, "Overridden")
+      expectTrue(workspace.preferences.landscapeProgramPreferences[42] != nil)
+      expectEqual(workspace.definition.videoComponents, definition.videoComponents)
+      expectEqual(workspace.preferences, preferences)
     }
   }
 
@@ -136,7 +129,7 @@ struct CommandsSystemTestSuite {
     var command = try WorkspaceCommand.Create.parse([
       "workspace.ldtxworkspace", "--preferences-json", "preferences.json",
     ])
-    #expect(await asyncThrows { try await command.run() })
+    await expectTrue(asyncThrows { try await command.run() })
   }
 
   @Test("LUB-1039: does not overwrite an existing package")
@@ -145,10 +138,8 @@ struct CommandsSystemTestSuite {
       let packageURL = root.appendingPathComponent("Existing.ldtxworkspace")
       try writeWorkspace(makeWorkspace(displayName: "Original"), to: packageURL)
       var command = try WorkspaceCommand.Create.parse([packageURL.path])
-      #expect(await asyncThrows { try await command.run() })
-      #expect(
-        try WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName
-          == "Original")
+      await expectTrue(asyncThrows { try await command.run() })
+      try expectEqual(WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Original")
     }
   }
 
@@ -162,9 +153,7 @@ struct CommandsSystemTestSuite {
           packageURL.path, "--name", "Replacement", "--replace",
         ])
       }
-      #expect(
-        try WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName
-          == "Original")
+      try expectEqual(WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Original")
     }
   }
 
@@ -177,8 +166,8 @@ struct CommandsSystemTestSuite {
       var command = try WorkspaceCommand.Create.parse([
         packageURL.path, "--json", definitionURL.path,
       ])
-      #expect(await asyncThrows { try await command.run() })
-      #expect(!FileManager.default.fileExists(atPath: packageURL.path))
+      await expectTrue(asyncThrows { try await command.run() })
+      expectTrue(!FileManager.default.fileExists(atPath: packageURL.path))
     }
   }
 
@@ -195,16 +184,16 @@ struct CommandsSystemTestSuite {
         var command = try WorkspaceCommand.Dump.parse([packageURL.path, "--program", "Portrait"])
         try command.run()
       }
-      let allJSON = try #require(
+      let allJSON = try require(
         JSONSerialization.jsonObject(with: Data(all.stdout.utf8)) as? [String: Any])
-      let programs = try #require(allJSON["programs"] as? [[String: Any]])
-      #expect(programs.count == 2)
-      #expect(all.stdout.contains("\n  \"format\" : \"ldtx-workspace-debug-dump-v4\""))
-      let filteredJSON = try #require(
+      let programs = try require(allJSON["programs"] as? [[String: Any]])
+      expectEqual(programs.count, 2)
+      expectTrue(all.stdout.contains("\n  \"format\" : \"ldtx-workspace-debug-dump-v4\""))
+      let filteredJSON = try require(
         JSONSerialization.jsonObject(with: Data(filtered.stdout.utf8)) as? [String: Any])
-      let filteredPrograms = try #require(filteredJSON["programs"] as? [[String: Any]])
-      #expect(filteredPrograms.count == 1)
-      #expect(filteredPrograms[0]["displayName"] as? String == "Portrait")
+      let filteredPrograms = try require(filteredJSON["programs"] as? [[String: Any]])
+      expectEqual(filteredPrograms.count, 1)
+      expectEqual(filteredPrograms[0]["displayName"] as? String, "Portrait")
     }
   }
 
@@ -228,8 +217,8 @@ struct CommandsSystemTestSuite {
         var command = try WorkspaceCommand.Validate.parse([packageURL.path])
         try command.run()
       }
-      #expect(output.stdout == "OK: Workspace v4 \(packageURL.path)\n")
-      #expect(try packageSnapshot(packageURL) == before)
+      expectEqual(output.stdout, "OK: Workspace v4 \(packageURL.path)\n")
+      try expectEqual(packageSnapshot(packageURL), before)
     }
   }
 
@@ -268,13 +257,13 @@ struct CommandsSystemTestSuite {
       let infoData = try encoder.encode(Metadata())
       try infoData.write(to: invalid.appendingPathComponent("Info.plist"))
       var definitionEnvelope = Ldtx_Envelope_WorkspaceDefinitionEnvelope()
-      definitionEnvelope.externalIDAsUUID = try #require(
+      definitionEnvelope.externalIDAsUUID = try require(
         UUID(uuidString: "0198f4b4-1fa3-7000-8000-000000000001"))
       definitionEnvelope.workspaceDefinition = .workspaceDefinitionV4(definition)
       try definitionEnvelope.serializedData().write(
         to: invalid.appendingPathComponent("definition.pb"))
       var preferencesEnvelope = Ldtx_Envelope_WorkspacePreferencesEnvelope()
-      preferencesEnvelope.externalIDAsUUID = try #require(
+      preferencesEnvelope.externalIDAsUUID = try require(
         UUID(uuidString: "0198f4b4-1fa3-7000-8000-000000000002"))
       preferencesEnvelope.workspacePreferences = .workspacePreferencesV4(
         .with {
@@ -320,7 +309,7 @@ struct CommandsSystemTestSuite {
       let created = root.appendingPathComponent("Created.ldtxworkspace")
       var create = try WorkspaceCommand.Create.parse([created.path, "--json", json.path])
       await #expect(throws: (any Error).self) { try await create.run() }
-      #expect(!FileManager.default.fileExists(atPath: created.path))
+      expectTrue(!FileManager.default.fileExists(atPath: created.path))
       let imported = root.appendingPathComponent("Imported.ldtxworkspace")
       try writeWorkspace(workspace, to: imported)
       var validate = try WorkspaceCommand.Validate.parse([imported.path])
@@ -336,14 +325,14 @@ struct CommandsSystemTestSuite {
 
   private func writeWorkspace(_ workspace: WorkspaceV4Bundle, to packageURL: URL) throws {
     try WorkspaceBundleValidatorV4.validate(workspace)
-    var writer = try #require(WorkspaceBundleWriterV4(at: packageURL))
+    var writer = try require(WorkspaceBundleWriterV4(at: packageURL))
     let definitionExternalID = writer.makeExternalID()
     try writer.write(definition: workspace.definition, externalID: definitionExternalID)
     let preferencesExternalID = writer.makeExternalID()
     try writer.write(preferences: workspace.preferences, externalID: preferencesExternalID)
     try writer.write(outputSettings: workspace.outputSettings, externalID: writer.makeExternalID())
-    #expect(definitionExternalID.uuidString.lowercased().split(separator: "-")[2].first == "7")
-    #expect(preferencesExternalID.uuidString.lowercased().split(separator: "-")[2].first == "7")
+    expectEqual(definitionExternalID.uuidString.lowercased().split(separator: "-")[2].first, "7")
+    expectEqual(preferencesExternalID.uuidString.lowercased().split(separator: "-")[2].first, "7")
   }
 
   private func makeWorkspaceWithPrograms() -> WorkspaceV4Bundle {

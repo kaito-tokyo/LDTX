@@ -21,25 +21,22 @@ struct AudioMixRoutingUnitTestSuite {
     landscape.setAudioChannelGain(0.4, for: channel, in: [channel])
     var portrait = landscape
     portrait.masterVolume = 0.75
-    #expect(abs(landscape.outputAudioChannelGain(for: channel, in: [channel]) - 0.2) < 0.00001)
-    #expect(abs(portrait.outputAudioChannelGain(for: channel, in: [channel]) - 0.3) < 0.00001)
+    expectTrue(abs(landscape.outputAudioChannelGain(for: channel, in: [channel]) - 0.2) < 0.00001)
+    expectTrue(abs(portrait.outputAudioChannelGain(for: channel, in: [channel]) - 0.3) < 0.00001)
     landscape.setAudioMuted(true, inputDeviceName: "Mic")
-    #expect(landscape.outputAudioChannelGain(for: channel, in: [channel]) == 0)
-    #expect(
-      abs(landscape.monitorMixPreferences.outputAudioChannelGain(for: channel, in: [channel]) - 0.1)
+    expectEqual(landscape.outputAudioChannelGain(for: channel, in: [channel]), 0)
+    expectTrue(abs(landscape.monitorMixPreferences.outputAudioChannelGain(for: channel, in: [channel]) - 0.1)
         < 0.00001)
-    #expect(portrait.masterVolume == 0.75)
+    expectEqual(portrait.masterVolume, 0.75)
   }
 
   @Test("LUB-1055: Audio mix settings round trip") func audioMixSettingsRoundTrip() throws {
     var source = ProgramPreferences(masterVolume: 0.5, monitorVolume: 0.25)
     source.setAudioMuted(true, inputDeviceName: "Mic")
-    #expect(
-      try JSONDecoder().decode(ProgramPreferences.self, from: JSONEncoder().encode(source))
-        == source)
+    try expectEqual(JSONDecoder().decode(ProgramPreferences.self, from: JSONEncoder().encode(source)), source)
     let defaults = ProgramPreferences()
-    #expect(defaults.masterVolume == 1)
-    #expect(defaults.monitorVolume == 1)
+    expectEqual(defaults.masterVolume, 1)
+    expectEqual(defaults.monitorVolume, 1)
   }
 }
 
@@ -48,17 +45,17 @@ extension AudioMixRoutingUnitTestSuite {
   func sharedPhysicalInputAndMatchingBusesAreReused() {
     let engine = WorkspaceAudioEngine(hardwareEnabled: false)
     let input = engine.input(uid: "A", kind: 3)
-    #expect(engine.input(uid: "A", kind: 3) == input)
+    expectEqual(engine.input(uid: "A", kind: 3), input)
     let route = WorkspaceAudioEngine.Route(input: input, gain: 2, connected: true)
     let preview = UUID()
     let output = UUID()
     let previewBus = engine.configureBus(owner: preview, routes: [route], master: 3)
-    #expect(engine.configureBus(owner: output, routes: [route], master: 3) == previewBus)
+    expectEqual(engine.configureBus(owner: output, routes: [route], master: 3), previewBus)
     let changed = engine.configureBus(owner: preview, routes: [route], master: 4)
-    #expect(changed != previewBus)
-    #expect(engine.configureBus(owner: output, routes: [route], master: 4) == changed)
+    expectTrue(changed != previewBus)
+    expectEqual(engine.configureBus(owner: output, routes: [route], master: 4), changed)
     engine.releaseBus(owner: output)
-    #expect(engine.configureBus(owner: preview, routes: [route], master: 4) == changed)
+    expectEqual(engine.configureBus(owner: preview, routes: [route], master: 4), changed)
   }
 
   @Test("LUB-1055: Monitor toggle does not restart workspace input")
@@ -69,7 +66,7 @@ extension AudioMixRoutingUnitTestSuite {
     for connected in [true, false, true] {
       engine.configureMonitor(
         routes: [.init(input: input, gain: 3, connected: connected)], master: 2)
-      #expect(LDTXAudioGetStatistics(engine.native, input).generation == before)
+      expectEqual(LDTXAudioGetStatistics(engine.native, input).generation, before)
     }
   }
 }

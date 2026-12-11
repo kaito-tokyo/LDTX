@@ -19,18 +19,18 @@ import Testing
     let closed = Counter()
     workspace.stopAndReset { closed.increment() }
     workspace.stopAndReset { closed.increment() }
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     manager.completeStart(.success(()))
     try await eventually { manager.stopCount == 1 }
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     manager.completeStop()
     // Coordinator fences the in-flight start with an additional idempotent stop.
     try await eventually { manager.stopCount == 2 }
     manager.completeStop()
     try await eventually { closed.value == 2 }
-    #expect(workspace.isFullyStopped())
-    #expect(!manager.active)
-    #expect(manager.startCount == 1)
+    expectTrue(workspace.isFullyStopped())
+    expectTrue(!manager.active)
+    expectEqual(manager.startCount, 1)
   }
 
   @Test("LUB-1008: Two camera stops cannot apply stale plan after other stop completes")
@@ -46,12 +46,12 @@ import Testing
     let closed = Counter()
     workspace.stopAndReset { closed.increment() }
     try await eventually { a.stopCount == 1 && !b.active }
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     a.completeStop()
     try await eventually { closed.value == 1 }
-    #expect(workspace.isFullyStopped())
-    #expect(!a.active && !b.active)
-    #expect(a.startCount == 1 && b.startCount == 1)
+    expectTrue(workspace.isFullyStopped())
+    expectTrue(!a.active && !b.active)
+    expectTrue(a.startCount == 1 && b.startCount == 1)
   }
 
   @Test("LUB-1008: Old failed start cannot rollback new camera or another workspace")
@@ -70,10 +70,10 @@ import Testing
     a.completeStart(.failure(CaptureSessionManagerError.cannotAddInput("A")))
     try await eventually { failedStart.value == 1 }
     synchronize(workspace, ["B"])
-    #expect(b.active && other.active)
-    #expect(b.startCount == 1 && other.startCount == 1)
+    expectTrue(b.active && other.active)
+    expectTrue(b.startCount == 1 && other.startCount == 1)
     await close(workspace)
-    #expect(other.active)
+    expectTrue(other.active)
     await close(anotherWorkspace)
   }
 
@@ -89,9 +89,9 @@ import Testing
     synchronize(first, ["same"], width: 1920, frameRate: 60)
     synchronize(second, ["same"])
     try await eventually { b.active }
-    #expect(a.startCount == 1 && b.startCount == 1)
+    expectTrue(a.startCount == 1 && b.startCount == 1)
     await close(first)
-    #expect(!a.active && b.active)
+    expectTrue(!a.active && b.active)
     await close(second)
   }
 
@@ -103,16 +103,16 @@ import Testing
     try await eventually { manager.active }
     let sample = try sampleBuffer()
     manager.emitCopied(sample)
-    #expect(workspace.latestFrame(forCameraID: "A") != nil)
+    expectTrue(workspace.latestFrame(forCameraID: "A") != nil)
     await close(workspace)
     manager.emitCopied(sample)
     manager.emitCopiedFailure()
     // A FIFO fence on the reconnect executor is not exposed; absence of an
     // owned capture plus the synchronous failure callback proves rejection.
-    #expect(workspace.latestFrame(forCameraID: "A") == nil)
-    #expect(workspace.reconnectAttemptForTesting(cameraID: "A") == nil)
-    #expect(manager.startCount == 1)
-    #expect(workspace.isFullyStopped())
+    expectTrue(workspace.latestFrame(forCameraID: "A") == nil)
+    expectTrue(workspace.reconnectAttemptForTesting(cameraID: "A") == nil)
+    expectEqual(manager.startCount, 1)
+    expectTrue(workspace.isFullyStopped())
   }
 
   @Test("LUB-1008: Callbacks from earlier session cannot contaminate replacement session")
@@ -126,14 +126,14 @@ import Testing
     await withCheckedContinuation { continuation in
       workspace.restartAllCaptureSessions { _ in continuation.resume() }
     }
-    #expect(manager.startCount == 2)
+    expectEqual(manager.startCount, 2)
     let sample = try sampleBuffer()
     oldSample?(CapturedSample(sourceKey: "A", deviceID: "A", kind: .video, sampleBuffer: sample))
     oldFailure?(.deviceDisconnected(deviceID: "A"))
-    #expect(workspace.latestFrame(forCameraID: "A") == nil)
-    #expect(workspace.reconnectAttemptForTesting(cameraID: "A") == 0)
+    expectTrue(workspace.latestFrame(forCameraID: "A") == nil)
+    expectEqual(workspace.reconnectAttemptForTesting(cameraID: "A"), 0)
     manager.emitCopied(sample)
-    #expect(workspace.latestFrame(forCameraID: "A") != nil)
+    expectTrue(workspace.latestFrame(forCameraID: "A") != nil)
     await close(workspace)
   }
 
@@ -150,12 +150,12 @@ import Testing
     workspace.stopAndReset { closed.increment() }
     manager.completeStop()
     try await eventually { manager.stopCount == 2 && restarted.value == 1 }
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     manager.completeStop()
     try await eventually { closed.value == 1 }
-    #expect(workspace.isFullyStopped())
-    #expect(manager.stopCount == 2 && manager.startCount == 1)
-    #expect(!manager.active)
+    expectTrue(workspace.isFullyStopped())
+    expectTrue(manager.stopCount == 2 && manager.startCount == 1)
+    expectTrue(!manager.active)
   }
 
   @Test("LUB-1008: Close during multi camera restart does not stop retired remainder again")
@@ -176,15 +176,15 @@ import Testing
     workspace.stopAndReset { closed.increment() }
     try await eventually { other.stopCount == 1 }
     other.completeStop()
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     first.completeStop()
     try await eventually { first.stopCount == 2 && restarted.value == 1 }
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     first.completeStop()
     try await eventually { closed.value == 1 }
-    #expect(workspace.isFullyStopped())
-    #expect(first.stopCount == 2 && other.stopCount == 1)
-    #expect(a.startCount == 1 && b.startCount == 1)
+    expectTrue(workspace.isFullyStopped())
+    expectTrue(first.stopCount == 2 && other.stopCount == 1)
+    expectTrue(a.startCount == 1 && b.startCount == 1)
   }
 
   @Test("LUB-1008: Close during normal reconnect drains stop without restart")
@@ -200,13 +200,13 @@ import Testing
     workspace.stopAndReset { closed.increment() }
     manager.completeStop()
     try await eventually { manager.stopCount == 2 }
-    #expect(closed.value == 0)
+    expectEqual(closed.value, 0)
     manager.completeStop()
     try await eventually { closed.value == 1 }
     manager.emitCopiedFailure()
-    #expect(workspace.isFullyStopped())
-    #expect(manager.startCount == 1 && manager.stopCount == 2)
-    #expect(workspace.reconnectAttemptForTesting(cameraID: "A") == nil)
+    expectTrue(workspace.isFullyStopped())
+    expectTrue(manager.startCount == 1 && manager.stopCount == 2)
+    expectTrue(workspace.reconnectAttemptForTesting(cameraID: "A") == nil)
   }
 
   @Test("A starting camera is preparing and a failed camera is unavailable")
@@ -214,24 +214,24 @@ import Testing
     let manager = ControlledCameraManager(delayStart: true)
     let workspace = workspace(manager)
     synchronize(workspace, ["A"])
-    #expect(isPreparing(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(isPreparing(workspace.frameAvailability(forCameraID: "A")))
     try await eventually { manager.startCount == 1 }
-    #expect(isPreparing(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(isPreparing(workspace.frameAvailability(forCameraID: "A")))
     manager.completeStart(.success(()))
-    #expect(isPreparing(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(isPreparing(workspace.frameAvailability(forCameraID: "A")))
     let sample = try sampleBuffer()
     manager.emitCopied(sample)
-    #expect(hasFrame(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(hasFrame(workspace.frameAvailability(forCameraID: "A")))
     manager.emitCopiedFailure()
-    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
     try await eventually { manager.startCount == 2 }
     manager.completeStart(.success(()))
     // Still reconnecting until a frame arrives again.
-    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
     manager.emitCopied(sample)
-    #expect(hasFrame(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(hasFrame(workspace.frameAvailability(forCameraID: "A")))
     await close(workspace)
-    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
+    expectTrue(isUnavailable(workspace.frameAvailability(forCameraID: "A")))
   }
 
   @Test("A camera failing while running is reported as reconnecting until a frame arrives")
@@ -244,17 +244,17 @@ import Testing
     try await eventually { manager.active }
     let sample = try sampleBuffer()
     manager.emitCopied(sample)
-    #expect(workspace.reconnectingCameraIDs().isEmpty)
-    #expect(changes.value == 0)
+    expectTrue(workspace.reconnectingCameraIDs().isEmpty)
+    expectEqual(changes.value, 0)
     manager.emitCopiedFailure()
-    #expect(workspace.reconnectingCameraIDs() == ["A"])
-    #expect(changes.value == 1)
+    expectEqual(workspace.reconnectingCameraIDs(), ["A"])
+    expectEqual(changes.value, 1)
     try await eventually { manager.startCount == 2 }
     manager.emitCopied(sample)
-    #expect(workspace.reconnectingCameraIDs().isEmpty)
-    #expect(changes.value == 2)
+    expectTrue(workspace.reconnectingCameraIDs().isEmpty)
+    expectEqual(changes.value, 2)
     manager.emitCopied(sample)
-    #expect(changes.value == 2)
+    expectEqual(changes.value, 2)
     await close(workspace)
   }
 
@@ -265,7 +265,7 @@ import Testing
     workspace.synchronizePhysicalInputCaptures(
       videoCameraIDs: ["A", "missing"], audioDeviceIDs: [], availableCameraIDs: ["A"],
       canvasWidth: 320, canvasHeight: 180, frameRate: 30, completionHandler: { _ in })
-    #expect(isUnavailable(workspace.frameAvailability(forCameraID: "missing")))
+    expectTrue(isUnavailable(workspace.frameAvailability(forCameraID: "missing")))
     try await eventually { manager.startCount == 1 }
     manager.completeStart(.failure(CancellationError()))
     try await eventually { isUnavailable(workspace.frameAvailability(forCameraID: "A")) }
@@ -311,26 +311,26 @@ import Testing
       if predicate() { return }
       try await Task.sleep(for: .milliseconds(1))
     }
-    #expect(predicate())
+    expectTrue(predicate())
   }
   private func sampleBuffer() throws -> CMSampleBuffer {
     var buffer: CVPixelBuffer?
-    try #require(
+    try require(
       CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
-    let pixel = try #require(buffer)
+    let pixel = try require(buffer)
     var description: CMVideoFormatDescription?
-    try #require(
+    try require(
       CMVideoFormatDescriptionCreateForImageBuffer(
         allocator: nil, imageBuffer: pixel, formatDescriptionOut: &description) == noErr)
     var timing = CMSampleTimingInfo(
       duration: CMTime(value: 1, timescale: 30),
       presentationTimeStamp: CMTime(value: 7, timescale: 30), decodeTimeStamp: .invalid)
     var sample: CMSampleBuffer?
-    try #require(
+    try require(
       CMSampleBufferCreateReadyWithImageBuffer(
         allocator: nil, imageBuffer: pixel, formatDescription: #require(description),
         sampleTiming: &timing, sampleBufferOut: &sample) == noErr)
-    return try #require(sample)
+    return try require(sample)
   }
 }
 

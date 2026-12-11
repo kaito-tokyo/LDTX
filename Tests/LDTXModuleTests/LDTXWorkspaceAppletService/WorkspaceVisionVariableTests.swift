@@ -67,9 +67,9 @@ struct WorkspaceVisionVariableIntegrationTestSuite {
         feature.runOCR(visionInternalID: 11)
       }
     }
-    #expect(store[key] == (output == "failure" ? "" : output))
-    #expect(failure == (output == "failure"))
-    if !failure { #expect(display == output) }
+    expectEqual(store[key], (output == "failure" ? "" : output))
+    expectEqual(failure, (output == "failure"))
+    if !failure { expectEqual(display, output) }
     await feature.stop()
   }
 }

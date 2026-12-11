@@ -26,10 +26,10 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     try coordinator.adoptRuntimeWorkspace(saved)
     box.workspace.preferences.audioChannelGainsDecibels[7, default: .init()].set(num: -10, den: 10)
     box.workspace.outputSettings.recordingEnabled = true
-    #expect(coordinator.runtimeWorkspace != saved)
-    #expect(coordinator.persistedWorkspace == saved)
-    #expect(coordinator.runtimeWorkspace.preferences == box.workspace.preferences)
-    #expect(coordinator.runtimeWorkspace.outputSettings == box.workspace.outputSettings)
+    expectTrue(coordinator.runtimeWorkspace != saved)
+    expectEqual(coordinator.persistedWorkspace, saved)
+    expectEqual(coordinator.runtimeWorkspace.preferences, box.workspace.preferences)
+    expectEqual(coordinator.runtimeWorkspace.outputSettings, box.workspace.outputSettings)
   }
 
   @Test("LUB-1064: Generated IDs preserve timestamp and set low bit without sleeping")
@@ -39,9 +39,9 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
       clock: { Date(timeIntervalSince1970: Double(milliseconds) / 1_000) },
       randomSuffix: { 7 }, sleep: { _ in Issue.record("Unexpected collision sleep") })
     let id = generator.next()
-    #expect(id > 0)
-    #expect(id & 1 == 1)
-    #expect(id >> 15 == milliseconds)
+    expectTrue(id > 0)
+    expectEqual(id & 1, 1)
+    expectEqual(id >> 15, milliseconds)
   }
 
   @Test("LUB-1064: Generated IDs block one millisecond for every collision and read clock again")
@@ -60,10 +60,10 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
       })
     let first = generator.next()
     let second = generator.next()
-    #expect(first != second)
-    #expect(sleeps == [0.001, 0.001])
-    #expect(clockReads == 4)
-    #expect(second >> 15 == 1_800_000_001_000)
+    expectTrue(first != second)
+    expectEqual(sleeps, [0.001, 0.001])
+    expectEqual(clockReads, 4)
+    expectEqual(second >> 15, 1_800_000_001_000)
   }
 
   @Test("LUB-1064: Generated i ds check every workspace resource and additional IDs")
@@ -85,8 +85,8 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
         return suffix
       }, sleep: { sleeps.append($0) })
     let id = generator.next(in: definition, additionalIDs: [timestamp | 9])
-    #expect(id == timestamp | 11)
-    #expect(sleeps == Array(repeating: 0.001, count: 5))
+    expectEqual(id, timestamp | 11)
+    expectEqual(sleeps, Array(repeating: 0.001, count: 5))
   }
 
   @Test("LUB-1064: Generated i ds reject issued IDs after clock rollback")
@@ -106,9 +106,9 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     let second = generator.next()
     now = original
     let third = generator.next()
-    #expect(Set([first, second, third]).count == 3)
-    #expect(third >> 15 == first >> 15)
-    #expect(sleeps == [0.001])
+    expectEqual(Set([first, second, third]).count, 3)
+    expectEqual(third >> 15, first >> 15)
+    expectEqual(sleeps, [0.001])
   }
 
   private final class ObservationFlag: @unchecked Sendable {
@@ -126,33 +126,33 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     try WorkspaceBundleWriterV4().write(box.workspace, to: packageURL)
     let reloaded = try coordinator.load(at: packageURL)
 
-    #expect(reloaded.definition.displayName == "Unite")
+    expectEqual(reloaded.definition.displayName, "Unite")
     box.workspace.definition.displayName = "Pending"
-    #expect(try coordinator.load(at: packageURL).definition.displayName == "Unite")
-    #expect(coordinator.workspace.definition.displayName == "Pending")
+    try expectEqual(coordinator.load(at: packageURL).definition.displayName, "Unite")
+    expectEqual(coordinator.workspace.definition.displayName, "Pending")
   }
 
   @Test("LUB-1057: keeps app-local state keyed by package path and reloads it")
   func keysAndReloadsAppLocalStateByPackagePath() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let original = URL(fileURLWithPath: "/tmp/Original.ldtxworkspace")
     let savedAs = URL(fileURLWithPath: "/tmp/SavedAs.ldtxworkspace")
     appletData.setState(WorkspaceLocalState(selectedProgramInternalID: 7), for: original)
-    #expect(appletData.state(for: original).selectedProgramInternalID == 7)
-    #expect(appletData.state(for: savedAs).selectedProgramInternalID == nil)
+    expectEqual(appletData.state(for: original).selectedProgramInternalID, 7)
+    expectTrue(appletData.state(for: savedAs).selectedProgramInternalID == nil)
 
     let reopenedAppletData = WorkspaceAppletData(userDefaults: defaults)
-    #expect(reopenedAppletData.state(for: original).selectedProgramInternalID == 7)
-    #expect(reopenedAppletData.state(for: savedAs).selectedProgramInternalID == nil)
+    expectEqual(reopenedAppletData.state(for: original).selectedProgramInternalID, 7)
+    expectTrue(reopenedAppletData.state(for: savedAs).selectedProgramInternalID == nil)
   }
 
   @Test("LUB-1057: publishes app-local state changes to observers")
   func publishesAppLocalStateChanges() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let workspaceURL = URL(fileURLWithPath: "/tmp/Observable.ldtxworkspace")
@@ -166,14 +166,14 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
 
     appletData.setState(WorkspaceLocalState(selectedProgramInternalID: 7), for: workspaceURL)
 
-    #expect(observationFlag.didChange)
-    #expect(appletData.state(for: workspaceURL).selectedProgramInternalID == 7)
+    expectTrue(observationFlag.didChange)
+    expectEqual(appletData.state(for: workspaceURL).selectedProgramInternalID, 7)
   }
 
   @Test("LUB-1057: persists all app-local fields deterministically")
   func persistsAllAppLocalFields() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let url = URL(fileURLWithPath: "/tmp/Workspace.ldtxworkspace")
@@ -184,13 +184,13 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
       portraitYouTubeLiveStreamID: "portrait")
     appletData.setState(state, for: url)
     let reopened = WorkspaceAppletData(userDefaults: defaults)
-    #expect(reopened.state(for: url) == state)
+    expectEqual(reopened.state(for: url), state)
   }
 
   @Test("LUB-1057: Device assignments persist independently of workspace ur ls")
   func deviceAssignmentsPersistIndependentlyOfWorkspaceURLs() throws {
     let suite = "SharedDeviceAssignments.\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = try require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let first = URL(fileURLWithPath: "/tmp/First.ldtxworkspace")
@@ -200,24 +200,21 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     appletData.setPhysicalDeviceID(.coreAudioDevice(uid: "mic"), for: 5)
     appletData.copyState(from: first, to: second)
     let reopened = WorkspaceAppletData(userDefaults: defaults)
-    #expect(reopened.physicalDeviceID(for: 3) == .avCaptureDevice(uniqueID: "camera"))
-    #expect(reopened.physicalDeviceID(for: 5) == .coreAudioDevice(uid: "mic"))
-    #expect(reopened.physicalDeviceID(for: 4) == nil)
-    #expect(reopened.state(for: second).selectedProgramInternalID == 7)
+    expectEqual(reopened.physicalDeviceID(for: 3), .avCaptureDevice(uniqueID: "camera"))
+    expectEqual(reopened.physicalDeviceID(for: 5), .coreAudioDevice(uid: "mic"))
+    expectTrue(reopened.physicalDeviceID(for: 4) == nil)
+    expectEqual(reopened.state(for: second).selectedProgramInternalID, 7)
     reopened.setPhysicalDeviceID(nil, for: 3)
-    #expect(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 3) == nil)
-    #expect(
-      WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 5)
-        == .coreAudioDevice(uid: "mic"))
+    expectTrue(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 3) == nil)
+    expectEqual(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 5), .coreAudioDevice(uid: "mic"))
     defaults.set(Data([0xff]), forKey: "tokyo.kaito.ldtx.input-device-assignments.v1")
-    #expect(
-      WorkspaceAppletData(userDefaults: defaults).physicalDeviceIDsByResourceInternalID.isEmpty)
+    expectTrue(WorkspaceAppletData(userDefaults: defaults).physicalDeviceIDsByResourceInternalID.isEmpty)
   }
 
   @Test("LUB-1057: Discards old Protobuf store and persists new local state")
   func discardsOldProtobufStoreAndPersistsNewLocalState() throws {
     let suiteName = "WorkspaceAppletDataPropertyListTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let oldKey = "tokyo.kaito.ldtx.workspace-local-state.v1"
     let newKey = "tokyo.kaito.ldtx.workspace-local-state.v2"
@@ -229,7 +226,7 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
 
     let url = URL(fileURLWithPath: "/tmp/Workspace.ldtxworkspace")
     let appletData = WorkspaceAppletData(userDefaults: defaults)
-    #expect(appletData.state(for: url) == WorkspaceLocalState())
+    expectEqual(appletData.state(for: url), WorkspaceLocalState())
 
     let state = WorkspaceLocalState(
       selectedProgramInternalID: 17,
@@ -238,15 +235,15 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
       portraitYouTubeLiveStreamID: "portrait")
     appletData.setState(state, for: url)
 
-    #expect(defaults.data(forKey: oldKey) == nil)
-    #expect(defaults.data(forKey: newKey)?.starts(with: Data("bplist".utf8)) == true)
-    #expect(WorkspaceAppletData(userDefaults: defaults).state(for: url) == state)
+    expectTrue(defaults.data(forKey: oldKey) == nil)
+    expectEqual(defaults.data(forKey: newKey)?.starts(with: Data("bplist".utf8)), true)
+    expectEqual(WorkspaceAppletData(userDefaults: defaults).state(for: url), state)
   }
 
   @Test("LUB-1057: persists stream key configurations through the Keychain interface")
   func persistsStreamKeyConfigurations() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let keychain = FakeDataProtectionKeychain()
     let appletData = WorkspaceAppletData(
@@ -259,14 +256,14 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
 
     try appletData.saveYouTubeStreamKeyConfigurations(configurations)
 
-    #expect(try appletData.loadYouTubeStreamKeyConfigurations() == configurations)
-    #expect(appletData.youtubeStreamKeyConfigurations == configurations)
+    try expectEqual(appletData.loadYouTubeStreamKeyConfigurations(), configurations)
+    expectEqual(appletData.youtubeStreamKeyConfigurations, configurations)
   }
 
   @Test("LUB-1057: rejects duplicate stream keys before writing to Keychain")
   func rejectsDuplicateStreamKeys() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let keychain = FakeDataProtectionKeychain()
     let appletData = WorkspaceAppletData(
@@ -279,13 +276,13 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     #expect(throws: YouTubeStreamKeyConfigurationError.saveFailed) {
       try appletData.saveYouTubeStreamKeyConfigurations(configurations)
     }
-    #expect(keychain.items.isEmpty)
+    expectTrue(keychain.items.isEmpty)
   }
 
   @Test("Stores stream key configurations in the data-protection keychain")
   func storesStreamKeyConfigurationsInTheDataProtectionKeychain() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let keychain = FakeDataProtectionKeychain()
     let key = FakeDataProtectionKeychain.Key(
@@ -302,15 +299,14 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
 
     try appletData.saveYouTubeStreamKeyConfigurations(configurations)
 
-    #expect(Array(keychain.items.keys) == [key])
-    #expect(
-      keychain.items[key]?.accessibility == DataProtectionKeychainItem.accessibility as String)
+    expectEqual(Array(keychain.items.keys), [key])
+    expectEqual(keychain.items[key]?.accessibility, DataProtectionKeychainItem.accessibility as String)
   }
 
   @Test("Deletes a legacy stream key collection instead of migrating it")
   func deletesALegacyStreamKeyCollectionInsteadOfMigratingIt() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let keychain = FakeDataProtectionKeychain()
     let configurations = [
@@ -326,15 +322,15 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     let appletData = WorkspaceAppletData(
       userDefaults: defaults, streamKeyKeychainOperations: keychain.operations)
 
-    #expect(try appletData.loadYouTubeStreamKeyConfigurations().isEmpty)
-    #expect(appletData.youtubeStreamKeyConfigurations.isEmpty)
-    #expect(keychain.items.isEmpty)
+    try expectTrue(appletData.loadYouTubeStreamKeyConfigurations().isEmpty)
+    expectTrue(appletData.youtubeStreamKeyConfigurations.isEmpty)
+    expectTrue(keychain.items.isEmpty)
   }
 
   @Test("Maps stream key Keychain failures without exposing key material")
   func mapsStreamKeyKeychainFailures() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let keychain = FakeDataProtectionKeychain()
     let appletData = WorkspaceAppletData(
@@ -353,8 +349,8 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     let error = #expect(throws: YouTubeStreamKeyConfigurationError.saveFailed) {
       try appletData.saveYouTubeStreamKeyConfigurations(configurations)
     }
-    #expect(error?.localizedDescription.contains("secret-key") == false)
-    #expect(appletData.youtubeStreamKeyConfigurations.isEmpty)
+    expectEqual(error?.localizedDescription.contains("secret-key"), false)
+    expectTrue(appletData.youtubeStreamKeyConfigurations.isEmpty)
   }
 
   private final class WorkspaceBox {

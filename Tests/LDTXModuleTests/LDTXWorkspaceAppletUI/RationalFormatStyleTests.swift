@@ -11,19 +11,19 @@ struct RationalFormatStyleUnitTestSuite {
   @Test("LUB-1048: Parses and formats exact values") func parsesAndFormatsExactValues() throws {
     let parser = RationalParseStrategy()
     let value = try parser.parse("0.125")
-    #expect(value.num == 1)
-    #expect(value.den == 8)
-    #expect(RationalFormatStyle().format(value) == "0.125")
-    #expect(try parser.parse("1.25e-2").den == 80)
-    #expect(try parser.parse("-2147483648").num == Int32.min)
+    expectEqual(value.num, 1)
+    expectEqual(value.den, 8)
+    expectEqual(RationalFormatStyle().format(value), "0.125")
+    try expectEqual(parser.parse("1.25e-2").den, 80)
+    try expectEqual(parser.parse("-2147483648").num, Int32.min)
   }
 
   @Test("LUB-1048: Preserves pixel coordinates") func preservesPixelCoordinates() throws {
     let normalized = try RationalParseStrategy(divisor: 1920).parse("100.125")
-    #expect(RationalFormatStyle(multiplier: 1920).format(normalized) == "100.125")
+    expectEqual(RationalFormatStyle(multiplier: 1920).format(normalized), "100.125")
     let decoded = try Ldtx_Workspace_V4_Rational32(serializedBytes: normalized.serializedData())
-    #expect(decoded == normalized)
-    #expect(RationalFormatStyle().format(try RationalParseStrategy().parse("1/3")) == "1/3")
+    expectEqual(decoded, normalized)
+    expectEqual(RationalFormatStyle().format(try RationalParseStrategy().parse("1/3")), "1/3")
   }
 
   @Test("LUB-1048: Rejects invalid input") func rejectsInvalidInput() {
@@ -37,17 +37,17 @@ struct RationalFormatStyleUnitTestSuite {
     let binding = Binding(get: { value }, set: { value = $0 }).sliderValue(denominator: 1_000_000)
     for input in [0.123456789, Double.pi, 2 * Double.pi] {
       binding.wrappedValue = input
-      #expect(abs(value.double - input) <= 0.0000005)
-      #expect(value.den == 1_000_000)
+      expectTrue(abs(value.double - input) <= 0.0000005)
+      expectEqual(value.den, 1_000_000)
     }
     let previous = value
     for input in [Double.nan, .infinity, Double.greatestFiniteMagnitude] {
       binding.wrappedValue = input
-      #expect(value == previous)
+      expectEqual(value, previous)
     }
     let gain = try RationalSliderEncoding.encode(-11.899999999999999, denominator: 10)
-    #expect(gain.num == -119)
-    #expect(gain.den == 10)
+    expectEqual(gain.num, -119)
+    expectEqual(gain.den, 10)
   }
 
 }

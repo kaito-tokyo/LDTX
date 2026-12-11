@@ -21,28 +21,28 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       @Bindable var boundStore = store
-      let binding = try #require($boundStore.ocrVision(internalID: 2))
-      #expect($boundStore.ocrVision(internalID: 999) == nil)
+      let binding = try require($boundStore.ocrVision(internalID: 2))
+      expectTrue($boundStore.ocrVision(internalID: 999) == nil)
 
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions.reverse()
       }
       binding.wrappedValue.displayName = "Renamed"
-      #expect(store.workspaceDefinition.visions[0].displayName == "Other")
-      #expect(store.workspaceDefinition.visions[1].displayName == "Renamed")
+      expectEqual(store.workspaceDefinition.visions[0].displayName, "Other")
+      expectEqual(store.workspaceDefinition.visions[1].displayName, "Renamed")
 
       store.isOutputActive = true
       binding.wrappedValue.displayName = "Assigned during output"
-      #expect(binding.wrappedValue.displayName == "Assigned during output")
+      expectEqual(binding.wrappedValue.displayName, "Assigned during output")
       store.isOutputActive = false
 
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions.removeLast()
       }
       binding.wrappedValue.displayName = "Removed"
-      #expect(store.workspaceDefinition.visions.count == 1)
-      #expect($boundStore.ocrVision(internalID: 2) == nil)
-      #expect(binding.wrappedValue.internalID == 2)
+      expectEqual(store.workspaceDefinition.visions.count, 1)
+      expectTrue($boundStore.ocrVision(internalID: 2) == nil)
+      expectEqual(binding.wrappedValue.internalID, 2)
     }
   }
 }

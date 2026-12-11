@@ -28,17 +28,17 @@ extension AppUIComponentTestSuite.Shard1 {
         return true
       })
       gate.attach(to: window)
-      #expect(!gate.windowShouldClose(window))
+      expectTrue(!gate.windowShouldClose(window))
       for _ in 0..<1000 where document.reviews == 0 || (allowed && finishDrain == nil) {
         await Task.yield()
       }
-      #expect(document.reviews == 1)
-      #expect(document.closes == 0)
-      #expect(drainCalls == (allowed ? 1 : 0))
+      expectEqual(document.reviews, 1)
+      expectEqual(document.closes, 0)
+      expectEqual(drainCalls, (allowed ? 1 : 0))
       if allowed {
         finishDrain?.resume()
         for _ in 0..<1000 where document.closes == 0 { await Task.yield() }
-        #expect(document.closes == 1)
+        expectEqual(document.closes, 1)
       }
       gate.detach()
       document.close()
@@ -54,7 +54,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let controller = NSWindowController(window: window)
       document.addWindowController(controller)
       let target = CloseTarget()
-      let button = try #require(window.standardWindowButton(.closeButton))
+      let button = try require(window.standardWindowButton(.closeButton))
       button.target = target
       button.action = #selector(CloseTarget.close(_:))
       let gate = WorkspaceDocumentCloseCoordinator()
@@ -72,22 +72,22 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       var activity = activityStarted.stream.makeAsyncIterator()
       _ = await activity.next()
-      #expect(finishActivity != nil)
+      expectTrue(finishActivity != nil)
       for _ in 0..<3 {
         NSApplication.shared.sendAction(
-          try #require(button.action), to: button.target, from: button)
+          try require(button.action), to: button.target, from: button)
       }
-      #expect(target.calls == 0)
+      expectEqual(target.calls, 0)
       // This MainActor work must run while closure is queued behind document activity.
       await Task.yield()
-      #expect(target.calls == 0)
+      expectEqual(target.calls, 0)
       finishActivity?()
       finishActivity = nil
       for _ in 0..<100 where target.calls == 0 { await Task.yield() }
-      #expect(target.calls == 1)
+      expectEqual(target.calls, 1)
       gate.detach()
-      #expect(button.target === target)
-      #expect(button.action == #selector(CloseTarget.close(_:)))
+      expectTrue(button.target === target)
+      expectEqual(button.action, #selector(CloseTarget.close(_:)))
     }
 
     @Test("LUB-1051: Detach and reattach rejects an earlier queued close")
@@ -98,7 +98,7 @@ extension AppUIComponentTestSuite.Shard1 {
         styleMask: [.titled, .closable], backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
       document.addWindowController(NSWindowController(window: window))
-      let button = try #require(window.standardWindowButton(.closeButton))
+      let button = try require(window.standardWindowButton(.closeButton))
       let target = CloseTarget()
       button.target = target
       button.action = #selector(CloseTarget.close(_:))
@@ -117,7 +117,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       var waiting = started.stream.makeAsyncIterator()
       _ = await waiting.next()
-      NSApplication.shared.sendAction(try #require(button.action), to: button.target, from: button)
+      NSApplication.shared.sendAction(try require(button.action), to: button.target, from: button)
       gate?.detach()
       gate?.attach(to: window)
       finish?()
@@ -130,10 +130,10 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       var completed = drained.stream.makeAsyncIterator()
       _ = await completed.next()
-      #expect(target.calls == 0)
+      expectEqual(target.calls, 0)
       gate = nil
-      #expect(button.target === target)
-      #expect(button.action == #selector(CloseTarget.close(_:)))
+      expectTrue(button.target === target)
+      expectEqual(button.action, #selector(CloseTarget.close(_:)))
     }
 
     @Test("LUB-1051: Repeated save while writing then close keeps latest content")
@@ -193,8 +193,8 @@ extension AppUIComponentTestSuite.Shard1 {
       document.snapshot.withLock { $0 = latest }
       document.updateChangeCount(.changeDone)
       actions.saveDocument(nil)
-      let button = try #require(window.standardWindowButton(.closeButton))
-      NSApplication.shared.sendAction(try #require(button.action), to: button.target, from: button)
+      let button = try require(window.standardWindowButton(.closeButton))
+      NSApplication.shared.sendAction(try require(button.action), to: button.target, from: button)
       document.release.signal()
       _ = await started.next()
       document.release.signal()
@@ -203,9 +203,9 @@ extension AppUIComponentTestSuite.Shard1 {
       var review = reviewed.stream.makeAsyncIterator()
       _ = await review.next()
       reviewed.continuation.finish()
-      #expect(reviews == 1)
-      #expect(!document.timedOut.withLock { $0 })
-      #expect(try WorkspaceBundleReaderV4(at: root).read() == latest)
+      expectEqual(reviews, 1)
+      expectTrue(!document.timedOut.withLock { $0 })
+      try expectEqual(WorkspaceBundleReaderV4(at: root).read(), latest)
     }
 
     @Test("LUB-1051: Delayed save then close persists latest captured content", arguments: [1, 3])
@@ -263,19 +263,19 @@ extension AppUIComponentTestSuite.Shard1 {
         }
         _ = await started.next()
         if index == saveCount - 1 {
-          let button = try #require(window.standardWindowButton(.closeButton))
+          let button = try require(window.standardWindowButton(.closeButton))
           NSApplication.shared.sendAction(
-            try #require(button.action), to: button.target, from: button)
+            try require(button.action), to: button.target, from: button)
         }
         // This main-thread continuation is intentionally required by the writer.
         DispatchQueue.main.async { document.release.signal() }
         var saved = completion.stream.makeAsyncIterator()
-        #expect(await saved.next() == true)
-        #expect(!document.timedOut.withLock { $0 })
-        #expect(try WorkspaceBundleReaderV4(at: root).read() == expected)
+        await expectEqual(saved.next(), true)
+        expectTrue(!document.timedOut.withLock { $0 })
+        try expectEqual(WorkspaceBundleReaderV4(at: root).read(), expected)
       }
       var didClose = closed.stream.makeAsyncIterator()
-      #expect(await didClose.next() != nil)
+      await expectTrue(didClose.next() != nil)
     }
 
     @Test("LUB-1051: Failed delayed save preserves disk and unsaved content")
@@ -284,19 +284,19 @@ extension AppUIComponentTestSuite.Shard1 {
         .appendingPathExtension("ldtxworkspace")
       defer { try? FileManager.default.removeItem(at: root) }
       let source = WorkspaceDocument()
-      #expect(source.workspaceSnapshot == nil)
+      expectTrue(source.workspaceSnapshot == nil)
       let baseline = try await source.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
       try WorkspaceBundleWriterV4().write(baseline, to: root)
       // Neither capture nor Writer IO confirms a canonical read on the source.
-      #expect(source.workspaceSnapshot == nil)
+      expectTrue(source.workspaceSnapshot == nil)
       source.stateService.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.displayName = "Unsaved after failure"
       }
       let changed = try await source.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
-      #expect(source.workspaceSnapshot == nil)
-      #expect(changed != baseline)
+      expectTrue(source.workspaceSnapshot == nil)
+      expectTrue(changed != baseline)
       let document = SaveBridgeDocument(snapshot: changed, fail: true)
       document.fileURL = root
       document.fileType = WorkspaceDocument.readableContentTypes[0].identifier
@@ -311,14 +311,14 @@ extension AppUIComponentTestSuite.Shard1 {
       _ = await started.next()
       document.release.signal()
       var failed = completion.stream.makeAsyncIterator()
-      #expect(await failed.next() == true)
-      #expect(document.isDocumentEdited)
-      #expect(!document.timedOut.withLock { $0 })
-      #expect(try WorkspaceBundleReaderV4(at: root).read() == baseline)
-      #expect(source.workspaceSnapshot == nil)
-      #expect(source.workspace == changed)
-      #expect(source.workspace != baseline)
-      #expect(document.snapshot.withLock { $0 } == changed)
+      await expectEqual(failed.next(), true)
+      expectTrue(document.isDocumentEdited)
+      expectTrue(!document.timedOut.withLock { $0 })
+      try expectEqual(WorkspaceBundleReaderV4(at: root).read(), baseline)
+      expectTrue(source.workspaceSnapshot == nil)
+      expectEqual(source.workspace, changed)
+      expectTrue(source.workspace != baseline)
+      expectEqual(document.snapshot.withLock { $0 }, changed)
     }
   }
 }

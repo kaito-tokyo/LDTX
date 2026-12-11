@@ -16,18 +16,18 @@ extension OutputTestSuite {
         backupServerURL: "rtmps://backup.example/live2", streamKey: "test-key")
       let restored = try JSONDecoder().decode(
         YouTubeRTMPSStreamKeyConfiguration.self, from: JSONEncoder().encode(configuration))
-      #expect(restored == configuration)
-      #expect(try restored.destination().ingestionURL.host == "primary.example")
-      #expect(try restored.backupDestination()?.ingestionURL.host == "backup.example")
-      #expect(try restored.destination().streamName == restored.backupDestination()?.streamName)
-      #expect(String(describing: restored) == "YouTubeRTMPSStreamKeyConfiguration(<redacted>)")
-      #expect(String(reflecting: restored) == "YouTubeRTMPSStreamKeyConfiguration(<redacted>)")
+      expectEqual(restored, configuration)
+      try expectEqual(restored.destination().ingestionURL.host, "primary.example")
+      try expectEqual(restored.backupDestination()?.ingestionURL.host, "backup.example")
+      try expectEqual(restored.destination().streamName, restored.backupDestination()?.streamName)
+      expectEqual(String(describing: restored), "YouTubeRTMPSStreamKeyConfiguration(<redacted>)")
+      expectEqual(String(reflecting: restored), "YouTubeRTMPSStreamKeyConfiguration(<redacted>)")
     }
 
     @Test("LUB-1016: Accepts primary without backup") func acceptsPrimaryWithoutBackup() throws {
       let configuration = YouTubeRTMPSStreamKeyConfiguration(
         name: "Example", streamURL: "rtmps://primary.example/live2", streamKey: "test-key")
-      #expect(try configuration.backupDestination() == nil)
+      try expectTrue(configuration.backupDestination() == nil)
     }
 
     @Test(

@@ -17,24 +17,23 @@ import Testing
     var document = try LDTXRichTextDocument(text)
     for _ in 0..<5 {
       let restored = try LDTXRichTextDocument(rtfd: document.rtfd)
-      #expect(restored == document)
+      expectEqual(restored, document)
       let content = try restored.attributedString()
-      #expect(content.string == text.string)
+      expectEqual(content.string, text.string)
       let restoredFont = content.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-      #expect(restoredFont?.pointSize == 27)
-      #expect(restoredFont?.fontDescriptor.symbolicTraits.contains(.bold) == true)
-      #expect(restoredFont?.fontDescriptor.symbolicTraits.contains(.italic) == true)
+      expectEqual(restoredFont?.pointSize, 27)
+      expectEqual(restoredFont?.fontDescriptor.symbolicTraits.contains(.bold), true)
+      expectEqual(restoredFont?.fontDescriptor.symbolicTraits.contains(.italic), true)
       let last = content.length - 1
-      let attachment = try #require(
+      let attachment = try require(
         content.attribute(.attachment, at: last, effectiveRange: nil) as? NSTextAttachment)
-      #expect(try LDTXVariableReference(attachment: attachment) == reference)
+      try expectEqual(LDTXVariableReference(attachment: attachment), reference)
       document = try LDTXRichTextDocument(content)
-      #expect(document == restored)
+      expectEqual(document, restored)
     }
     let expanded = try document.expanded { _ in "{{literal}} <b>text</b>" }
-    #expect(
-      expanded.string == "日本e\u{301}👨‍👩‍👧‍👦\n" + String(repeating: "{{literal}} <b>text</b>", count: 2))
-    #expect(expanded.attribute(.attachment, at: expanded.length - 1, effectiveRange: nil) == nil)
+    expectEqual(expanded.string, "日本e\u{301}👨‍👩‍👧‍👦\n" + String(repeating: "{{literal}} <b>text</b>", count: 2))
+    expectTrue(expanded.attribute(.attachment, at: expanded.length - 1, effectiveRange: nil) == nil)
   }
 
   @Test("LUB-1005: Attachment filenames and presentation do not identify variables")
@@ -42,11 +41,11 @@ import Testing
     let reference = LDTXVariableReference(id: "", sel: "", body: "not JavaScript")
     let left = try LDTXRichTextDocument(NSAttributedString(attachment: reference.attachment()))
     let right = try LDTXRichTextDocument(NSAttributedString(attachment: reference.attachment()))
-    #expect(left == right)
-    #expect(try left.plainText() == "{{/}}")
+    expectEqual(left, right)
+    try expectEqual(left.plainText(), "{{/}}")
     let empty = try LDTXRichTextDocument(NSAttributedString(string: ""))
-    #expect(!empty.rtfd.isEmpty)
-    #expect(try LDTXRichTextDocument(rtfd: empty.rtfd) == empty)
+    expectTrue(!empty.rtfd.isEmpty)
+    try expectEqual(LDTXRichTextDocument(rtfd: empty.rtfd), empty)
   }
 
   @Test("LUB-1005: Rejects unsupported formats and attachments")
@@ -85,10 +84,10 @@ import Testing
     #expect(throws: WorkspaceVariableError.self) {
       try values.update([text: "new", .init(id: "unknown", sel: "x"): "invalid"])
     }
-    #expect(values[text] == "old")
+    expectEqual(values[text], "old")
     try values.update([text: "new"])
     values.reset(visionID: 22)
-    #expect(values[text] == "new")
-    #expect(values[confidence] == "0")
+    expectEqual(values[text], "new")
+    expectEqual(values[confidence], "0")
   }
 }

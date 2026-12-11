@@ -18,8 +18,7 @@ extension OutputTestSuite {
     func keepsRawAACAudioSpecificConfigMagicCookie() {
       let cookie = Data([0x11, 0x90])
 
-      #expect(
-        YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie) == cookie)
+      expectEqual(YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie), cookie)
     }
 
     @Test("LUB-1067: Extracts AAC audio specific config from ESDS magic cookie")
@@ -30,16 +29,13 @@ extension OutputTestSuite {
         0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90, 0x06, 0x80, 0x80, 0x80, 0x01, 0x02,
       ])
 
-      #expect(
-        YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie)
-          == Data([0x11, 0x90]))
+      expectEqual(YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie), Data([0x11, 0x90]))
     }
 
     @Test("LUB-1067: Rejects malformed ESDS magic cookie") func rejectsMalformedESDSMagicCookie() {
       let cookie = Data([0x03, 0x80, 0x80, 0x80, 0x01, 0x05, 0x82, 0x01])
 
-      #expect(
-        YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie) == nil)
+      expectTrue(YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie) == nil)
     }
 
     @Test("LUB-1067: Converts high resolution time without intermediate overflow")
@@ -49,7 +45,7 @@ extension OutputTestSuite {
 
       let converted = try YouTubeOutputMediaSampleConverter.rtmpsTime(time)
 
-      #expect(converted.milliseconds == 9_223_372_036)
+      expectEqual(converted.milliseconds, 9_223_372_036)
     }
 
     @Test("LUB-1067: Converts encoded H264 sample to format and access unit")
@@ -64,31 +60,31 @@ extension OutputTestSuite {
         presentationTime: CMTime(value: 90, timescale: 600),
         duration: CMTime(value: 20, timescale: 600))
       try await finish(encoder)
-      let sample = try #require(try output.sampleBuffers().first)
+      let sample = try require(try output.sampleBuffers().first)
 
       let format = try YouTubeOutputMediaSampleConverter.h264Format(from: sample)
       let accessUnit = try YouTubeOutputMediaSampleConverter.h264AccessUnit(from: sample)
 
-      #expect(format.width == 320)
-      #expect(format.height == 180)
-      #expect(format.nalUnitHeaderLength == 4)
-      #expect(format.parameterSets.count >= 2)
-      #expect(format.parameterSets.allSatisfy { !$0.isEmpty })
-      #expect(accessUnit.presentationTime == YouTubeOutputMediaTime(value: 90, timescale: 600))
-      #expect(accessUnit.duration == YouTubeOutputMediaTime(value: 20, timescale: 600))
-      #expect(accessUnit.isKeyFrame)
-      #expect(try accessUnit.avccData == data(from: sample))
-      #expect(accessUnit.avccData.count > 4)
+      expectEqual(format.width, 320)
+      expectEqual(format.height, 180)
+      expectEqual(format.nalUnitHeaderLength, 4)
+      expectTrue(format.parameterSets.count >= 2)
+      expectTrue(format.parameterSets.allSatisfy { !$0.isEmpty })
+      expectEqual(accessUnit.presentationTime, YouTubeOutputMediaTime(value: 90, timescale: 600))
+      expectEqual(accessUnit.duration, YouTubeOutputMediaTime(value: 20, timescale: 600))
+      expectTrue(accessUnit.isKeyFrame)
+      try expectEqual(accessUnit.avccData, data(from: sample))
+      expectTrue(accessUnit.avccData.count > 4)
 
       let rtmpsFormat = try YouTubeOutputMediaSampleConverter.rtmpsVideoFormat(from: sample)
       let rtmpsSample = try YouTubeOutputMediaSampleConverter.rtmpsVideoSample(from: sample)
-      #expect(rtmpsFormat.sequenceParameterSet == format.parameterSets[0])
-      #expect(rtmpsFormat.pictureParameterSet == format.parameterSets[1])
-      #expect(rtmpsFormat.nalUnitHeaderLength == 4)
-      #expect(rtmpsSample.avccData == accessUnit.avccData)
-      #expect(rtmpsSample.presentationTime.milliseconds == 150)
-      #expect(rtmpsSample.decodeTime.milliseconds == 150)
-      #expect(rtmpsSample.isKeyFrame)
+      expectEqual(rtmpsFormat.sequenceParameterSet, format.parameterSets[0])
+      expectEqual(rtmpsFormat.pictureParameterSet, format.parameterSets[1])
+      expectEqual(rtmpsFormat.nalUnitHeaderLength, 4)
+      expectEqual(rtmpsSample.avccData, accessUnit.avccData)
+      expectEqual(rtmpsSample.presentationTime.milliseconds, 150)
+      expectEqual(rtmpsSample.decodeTime.milliseconds, 150)
+      expectTrue(rtmpsSample.isKeyFrame)
     }
 
     @Test("LUB-1067: Converts encoded AAC format and packets")
@@ -96,29 +92,24 @@ extension OutputTestSuite {
       let pcm = try makePCMSample(
         data: Data(repeating: 0, count: 8 * 2_048), frameCount: 2_048, startFrame: 0)
       let encoder = try AACAudioEncoder(
-        inputFormatDescription: try #require(pcm.formatDescription))
+        inputFormatDescription: try require(pcm.formatDescription))
       var encoded = try encoder.encode(pcm)
       encoded.append(contentsOf: try encoder.finish())
-      let sample = try #require(encoded.first)
+      let sample = try require(encoded.first)
 
       let format = try YouTubeOutputMediaSampleConverter.rtmpsAudioFormat(
-        from: try #require(sample.formatDescription))
+        from: try require(sample.formatDescription))
       let packets = try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample)
 
-      #expect(!format.audioSpecificConfig.isEmpty)
-      #expect(packets.count == CMSampleBufferGetNumSamples(sample))
-      #expect(packets.allSatisfy { !$0.rawAACData.isEmpty })
-      #expect(
-        packets.first?.presentationTime.milliseconds
-          == sample.presentationTimeStamp.value * 1_000
+      expectTrue(!format.audioSpecificConfig.isEmpty)
+      expectEqual(packets.count, CMSampleBufferGetNumSamples(sample))
+      expectTrue(packets.allSatisfy { !$0.rawAACData.isEmpty })
+      expectEqual(packets.first?.presentationTime.milliseconds, sample.presentationTimeStamp.value * 1_000
           / Int64(sample.presentationTimeStamp.timescale))
       for index in packets.indices {
         var timing = CMSampleTimingInfo()
-        #expect(
-          CMSampleBufferGetSampleTimingInfo(sample, at: index, timingInfoOut: &timing) == noErr)
-        #expect(
-          packets[index].presentationTime.milliseconds
-            == timing.presentationTimeStamp.value * 1_000
+        expectEqual(CMSampleBufferGetSampleTimingInfo(sample, at: index, timingInfoOut: &timing), noErr)
+        expectEqual(packets[index].presentationTime.milliseconds, timing.presentationTimeStamp.value * 1_000
             / Int64(timing.presentationTimeStamp.timescale))
       }
     }
@@ -136,8 +127,8 @@ extension OutputTestSuite {
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
         &pixelBuffer)
-      #expect(status == kCVReturnSuccess)
-      return try #require(pixelBuffer)
+      expectEqual(status, kCVReturnSuccess)
+      return try require(pixelBuffer)
     }
 
     private func makePCMSample(data: Data, frameCount: Int, startFrame: Int) throws
@@ -174,15 +165,15 @@ extension OutputTestSuite {
         dataLength: data.count,
         flags: 0,
         blockBufferOut: &createdBlockBuffer)
-      #expect(blockStatus == kCMBlockBufferNoErr)
-      let blockBuffer = try #require(createdBlockBuffer)
+      expectEqual(blockStatus, kCMBlockBufferNoErr)
+      let blockBuffer = try require(createdBlockBuffer)
       data.withUnsafeBytes { bytes in
         let replaceStatus = CMBlockBufferReplaceDataBytes(
           with: bytes.baseAddress!,
           blockBuffer: blockBuffer,
           offsetIntoDestination: 0,
           dataLength: data.count)
-        #expect(replaceStatus == kCMBlockBufferNoErr)
+        expectEqual(replaceStatus, kCMBlockBufferNoErr)
       }
 
       var formatDescription: CMAudioFormatDescription?
@@ -195,7 +186,7 @@ extension OutputTestSuite {
         magicCookie: nil,
         extensions: nil,
         formatDescriptionOut: &formatDescription)
-      #expect(formatStatus == noErr)
+      expectEqual(formatStatus, noErr)
       var timing = CMSampleTimingInfo(
         duration: CMTime(value: 1, timescale: 48_000),
         presentationTimeStamp: CMTime(value: CMTimeValue(startFrame), timescale: 48_000),
@@ -211,19 +202,19 @@ extension OutputTestSuite {
         sampleSizeEntryCount: 0,
         sampleSizeArray: nil,
         sampleBufferOut: &sampleBuffer)
-      #expect(sampleStatus == noErr)
-      return try #require(sampleBuffer)
+      expectEqual(sampleStatus, noErr)
+      return try require(sampleBuffer)
     }
 
     private func data(from sample: CMSampleBuffer) throws -> Data {
-      let block = try #require(sample.dataBuffer)
+      let block = try require(sample.dataBuffer)
       let count = CMBlockBufferGetDataLength(block)
       var data = Data(count: count)
       let status = data.withUnsafeMutableBytes { bytes in
         CMBlockBufferCopyDataBytes(
           block, atOffset: 0, dataLength: count, destination: bytes.baseAddress!)
       }
-      #expect(status == kCMBlockBufferNoErr)
+      expectEqual(status, kCMBlockBufferNoErr)
       return data
     }
   }

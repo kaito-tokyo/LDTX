@@ -21,7 +21,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Canvas compositor writes video range into video-range buffers",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func canvasCompositorWritesVideoRange() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let fixture = try Fixture(device: device)
     let configuration = VideoCompositorConfiguration(
       width: Self.width, height: Self.height, pixelBufferPoolMinimumBufferCount: 1)
@@ -34,19 +34,17 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     for (name, components) in fixture.compositions {
       let fullBuffer = try full.renderCommands(components)
       let videoBuffer = try video.renderCommands(components)
-      #expect(
-        CVPixelBufferGetPixelFormatType(videoBuffer)
-          == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+      expectEqual(CVPixelBufferGetPixelFormatType(videoBuffer), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
       let fullPlanes = try Planes(fullBuffer)
       let videoPlanes = try Planes(videoBuffer)
       let expectedLuma = fullPlanes.luma.map { 16 + Double($0) * 219 / 255 }
       let expectedChroma = fullPlanes.chroma.map { 128 + (Double($0) - 128) * 224 / 255 }
       let luma = Difference(expectedLuma, videoPlanes.luma.map(Double.init))
       let chroma = Difference(expectedChroma, videoPlanes.chroma.map(Double.init))
-      #expect(luma.maximum <= 1, "\(name) luma \(luma)")
-      #expect(chroma.maximum <= 1, "\(name) chroma \(chroma)")
-      #expect(videoPlanes.luma.allSatisfy { (16...235).contains($0) }, "\(name)")
-      #expect(videoPlanes.chroma.allSatisfy { (16...240).contains($0) }, "\(name)")
+      expectTrue(luma.maximum <= 1, "\(name) luma \(luma)")
+      expectTrue(chroma.maximum <= 1, "\(name) chroma \(chroma)")
+      expectTrue(videoPlanes.luma.allSatisfy { (16...235).contains($0) }, "\(name)")
+      expectTrue(videoPlanes.chroma.allSatisfy { (16...240).contains($0) }, "\(name)")
     }
   }
 
@@ -54,7 +52,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Canvas compositor clears every frame",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func canvasCompositorClearsEveryFrame() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 8, height: 8, pixelBufferPoolMinimumBufferCount: 1),
@@ -66,15 +64,15 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     ])
     let planes = try Planes(compositor.render([]))
 
-    #expect(planes.luma.allSatisfy { $0 == 16 })
-    #expect(planes.chroma.allSatisfy { $0 == 128 })
+    expectTrue(planes.luma.allSatisfy { $0 == 16 })
+    expectTrue(planes.chroma.allSatisfy { $0 == 128 })
   }
 
   @Test(
     "LUB-1021: Retained texture rejects destination outside output bounds",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func retainedTextureRejectsDestinationOutsideOutputBounds() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm,
       width: 2,
@@ -82,7 +80,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       mipmapped: false
     )
     descriptor.usage = .shaderRead
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 4,
@@ -104,7 +102,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Retained texture accepts reversed source axes",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func retainedTextureAcceptsReversedSourceAxes() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm,
       width: 2,
@@ -112,7 +110,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       mipmapped: false
     )
     descriptor.usage = .shaderRead
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 4,
@@ -133,7 +131,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Retained texture rejects explicitly non sampleable texture",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func retainedTextureRejectsExplicitlyNonSampleableTexture() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm,
       width: 2,
@@ -142,7 +140,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     )
     descriptor.usage = .renderTarget
     descriptor.storageMode = .private
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 4,
@@ -164,7 +162,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Retained clock texture composites into NV12 planes",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func retainedClockTextureCompositesIntoNV12Planes() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let clockRenderer = try MetalClockOverlayRenderer(device: device)
     let overlay = try clockRenderer.renderClockOverlay(
       ClockOverlayRenderRequest(
@@ -198,10 +196,10 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     ])
 
     // Outside the glyphs the retained image must leave the canvas untouched.
-    #expect(luma(in: output, x: 16, y: 8) == 0)
-    #expect(chroma(in: output, x: 8, y: 4) == SIMD2<UInt8>(128, 128))
-    #expect(lumaExtrema(in: output).maximum == 27)
-    #expect(luma(in: output, x: 8, y: 4) == 0)
+    expectEqual(luma(in: output, x: 16, y: 8), 0)
+    expectEqual(chroma(in: output, x: 8, y: 4), SIMD2<UInt8>(128, 128))
+    expectEqual(lumaExtrema(in: output).maximum, 27)
+    expectEqual(luma(in: output, x: 8, y: 4), 0)
 
     let transparentGlyphs = try clockRenderer.renderClockOverlay(
       ClockOverlayRenderRequest(
@@ -210,7 +208,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelWidth: 128,
         pixelHeight: 72
       ))
-    #expect(transparentGlyphs.alphaTexture != nil)
+    expectTrue(transparentGlyphs.alphaTexture != nil)
     let glyphOutput = try compositor.render([
       RetainedTextureComponent(
         colorTexture: transparentGlyphs.colorTexture,
@@ -219,15 +217,15 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       )
     ])
     let extrema = lumaExtrema(in: glyphOutput)
-    #expect(extrema.minimum == 0)
-    #expect(extrema.maximum > 220)
+    expectEqual(extrema.minimum, 0)
+    expectTrue(extrema.maximum > 220)
   }
 
   @Test(
     "LUB-1021: Transparent clock chroma uses premultiplied glyph coverage",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func transparentClockChromaUsesPremultipliedGlyphCoverage() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let width = 128
     let height = 72
     let clockRenderer = try MetalClockOverlayRenderer(device: device)
@@ -242,7 +240,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelWidth: width,
         pixelHeight: height
       ))
-    let alphaTexture = try #require(overlay.alphaTexture)
+    let alphaTexture = try require(overlay.alphaTexture)
     let alpha = try readR8Texture(alphaTexture, using: device)
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
@@ -276,7 +274,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       if edgeCell != nil { break }
     }
 
-    let selectedEdgeCell = try #require(edgeCell)
+    let selectedEdgeCell = try require(edgeCell)
     let weight = 4 * 255
     let inverseAlphaSum = weight - selectedEdgeCell.alphaSum
     let expectedCb =
@@ -284,19 +282,19 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     let expectedCr =
       (255 * selectedEdgeCell.alphaSum + 128 * inverseAlphaSum + weight / 2) / weight
     let expected = SIMD2<UInt8>(UInt8(expectedCb), UInt8(expectedCr))
-    #expect(chroma(in: output, x: selectedEdgeCell.x, y: selectedEdgeCell.y) == expected)
+    expectEqual(chroma(in: output, x: selectedEdgeCell.x, y: selectedEdgeCell.y), expected)
   }
 
   @Test(
     "LUB-1021: Opaque retained texture blends every partial chroma cell at odd bounds",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func opaqueRetainedTextureBlendsEveryPartialChromaCellAtOddBounds() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 2, height: 2, mipmapped: false)
     descriptor.storageMode = .shared
     descriptor.usage = .shaderRead
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     let red = [UInt16](repeating: 0xf800, count: 4)
     red.withUnsafeBytes {
       texture.replace(
@@ -321,7 +319,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     // black samples: ((99,255) + 3 * (128,128) + 2) / 4.
     for y in 0..<2 {
       for x in 0..<2 {
-        #expect(chroma(in: output, x: x, y: y) == SIMD2<UInt8>(121, 160))
+        expectEqual(chroma(in: output, x: x, y: y), SIMD2<UInt8>(121, 160))
       }
     }
   }
@@ -343,18 +341,17 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       )
     ])
 
-    #expect(
-      CVPixelBufferGetPixelFormatType(output) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-    #expect(CVPixelBufferGetWidth(output) == 64)
-    #expect(CVPixelBufferGetHeight(output) == 48)
-    #expect(CVPixelBufferGetPlaneCount(output) == 2)
+    expectEqual(CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+    expectEqual(CVPixelBufferGetWidth(output), 64)
+    expectEqual(CVPixelBufferGetHeight(output), 48)
+    expectEqual(CVPixelBufferGetPlaneCount(output), 2)
   }
 
   @Test(
     "Concurrent renders into pooled output buffers keep their own pixels",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func concurrentRendersIntoPooledOutputBuffersKeepTheirOwnPixels() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 16, height: 8, pixelBufferPoolMinimumBufferCount: 2),
@@ -377,7 +374,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       let output = try outputs.result(at: index).get()
       let luma = try readR8Texture(
         NV12PlaneTextures(pixelBuffer: output, device: device).luma, using: device)
-      #expect(luma.allSatisfy { abs(Int($0) - Int(level)) <= 1 }, "level \(level)")
+      expectTrue(luma.allSatisfy { abs(Int($0) - Int(level)) <= 1 }, "level \(level)")
     }
   }
 
@@ -385,7 +382,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "Rendering into the same output buffer again replaces its pixels",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func renderingIntoTheSameOutputBufferAgainReplacesItsPixels() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 16, height: 8, pixelBufferPoolMinimumBufferCount: 1),
@@ -401,7 +398,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         ], into: output)
       let luma = try readR8Texture(
         NV12PlaneTextures(pixelBuffer: output, device: device).luma, using: device)
-      #expect(luma.allSatisfy { abs(Int($0) - Int(level)) <= 1 }, "level \(level)")
+      expectTrue(luma.allSatisfy { abs(Int($0) - Int(level)) <= 1 }, "level \(level)")
     }
   }
 
@@ -409,7 +406,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Fill programs produce single component NV12 pixel buffer",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func fillProgramsProduceSingleComponentNV12PixelBuffer() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
 
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
@@ -437,12 +434,11 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     for components in programs {
       let output = try compositor.render(components)
 
-      #expect(components.count == 1)
-      #expect(
-        CVPixelBufferGetPixelFormatType(output) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-      #expect(CVPixelBufferGetWidth(output) == 128)
-      #expect(CVPixelBufferGetHeight(output) == 72)
-      #expect(CVPixelBufferGetPlaneCount(output) == 2)
+      expectEqual(components.count, 1)
+      expectEqual(CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+      expectEqual(CVPixelBufferGetWidth(output), 128)
+      expectEqual(CVPixelBufferGetHeight(output), 72)
+      expectEqual(CVPixelBufferGetPlaneCount(output), 2)
     }
   }
 
@@ -450,7 +446,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     "LUB-1021: Pattern changes when time advances",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func testPatternChangesWhenTimeAdvances() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let compositor = try CanvasVideoCompositor(
       configuration: VideoCompositorConfiguration(
         width: 128,
@@ -465,7 +461,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       MetalVideoComponentPrograms.testPattern(width: 128, height: 72, timeSeconds: 1)
     )
 
-    #expect(luma(in: first, x: 0, y: 0) != luma(in: advanced, x: 0, y: 0))
+    expectTrue(luma(in: first, x: 0, y: 0) != luma(in: advanced, x: 0, y: 0))
   }
 
   private func makeNV12InputPixelBuffer(width: Int, height: Int) throws -> CVPixelBuffer {
@@ -485,8 +481,8 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       attributes as CFDictionary,
       &pixelBuffer
     )
-    try #require(status == kCVReturnSuccess)
-    return try #require(pixelBuffer)
+    try require(status == kCVReturnSuccess)
+    return try require(pixelBuffer)
   }
 
   private func makeNV12InputSource(width: Int, height: Int, device: MTLDevice) throws
@@ -515,10 +511,10 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       mipmapped: false
     )
     descriptor.storageMode = .shared
-    let stagingTexture = try #require(device.makeTexture(descriptor: descriptor))
-    let commandQueue = try #require(device.makeCommandQueue())
-    let commandBuffer = try #require(commandQueue.makeCommandBuffer())
-    let encoder = try #require(commandBuffer.makeBlitCommandEncoder())
+    let stagingTexture = try require(device.makeTexture(descriptor: descriptor))
+    let commandQueue = try require(device.makeCommandQueue())
+    let commandBuffer = try require(commandQueue.makeCommandBuffer())
+    let encoder = try require(commandBuffer.makeBlitCommandEncoder())
     encoder.copy(
       from: texture,
       sourceSlice: 0,
@@ -533,7 +529,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     encoder.endEncoding()
     commandBuffer.commit()
     commandBuffer.waitUntilCompleted()
-    #expect(commandBuffer.status == .completed)
+    expectEqual(commandBuffer.status, .completed)
 
     var bytes = [UInt8](repeating: 0, count: texture.width * texture.height)
     stagingTexture.getBytes(
@@ -729,10 +725,10 @@ private struct Fixture {
         kCVPixelBufferIOSurfacePropertiesKey: [:],
         kCVPixelBufferMetalCompatibilityKey: true,
       ] as CFDictionary, &pixelBuffer)
-    let buffer = try #require(pixelBuffer)
+    let buffer = try require(pixelBuffer)
     CVPixelBufferLockBaseAddress(buffer, [])
     defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
-    let luma = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0))
+    let luma = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0))
       .assumingMemoryBound(to: UInt8.self)
     let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
     let (low, high) = videoRange ? (16, 235) : (0, 255)
@@ -743,7 +739,7 @@ private struct Fixture {
         luma[y * lumaStride + x] = UInt8(low + (high - low) * min(phase, 127 - phase) / 63)
       }
     }
-    let chroma = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1))
+    let chroma = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1))
       .assumingMemoryBound(to: UInt8.self)
     let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
     for y in 0..<(height / 2) {
@@ -761,7 +757,7 @@ private struct Fixture {
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .r16Float, width: width, height: height, mipmapped: false)
     descriptor.usage = .shaderRead
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     var values = [Float16](repeating: 0, count: width * height)
     for y in 0..<height {
       for x in 0..<width {
@@ -782,7 +778,7 @@ private struct Fixture {
     let colorDescriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: width, height: height, mipmapped: false)
     colorDescriptor.usage = .shaderRead
-    let color = try #require(device.makeTexture(descriptor: colorDescriptor))
+    let color = try require(device.makeTexture(descriptor: colorDescriptor))
     var colors = [UInt16](repeating: 0, count: width * height)
     var alphas = [UInt8](repeating: 0, count: width * height)
     for y in 0..<height {
@@ -799,7 +795,7 @@ private struct Fixture {
     let alphaDescriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
     alphaDescriptor.usage = .shaderRead
-    let alpha = try #require(device.makeTexture(descriptor: alphaDescriptor))
+    let alpha = try require(device.makeTexture(descriptor: alphaDescriptor))
     alpha.replace(
       region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: alphas,
       bytesPerRow: width)
@@ -817,7 +813,7 @@ private struct Planes {
     CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
     func read(_ plane: Int, bytesPerPixel: Int) throws -> [UInt8] {
-      let base = try #require(CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, plane))
+      let base = try require(CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, plane))
         .assumingMemoryBound(to: UInt8.self)
       let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, plane)
       let rowBytes = CVPixelBufferGetWidthOfPlane(pixelBuffer, plane) * bytesPerPixel
@@ -860,6 +856,6 @@ private final class OutputSlots: @unchecked Sendable {
   }
 
   func result(at index: Int) throws -> Result<CVPixelBuffer, any Error> {
-    try #require(lock.withLock { results[index] })
+    try require(lock.withLock { results[index] })
   }
 }

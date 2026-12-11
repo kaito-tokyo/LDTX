@@ -50,10 +50,10 @@ extension AppUIComponentTestSuite.Shard2 {
         stateService: service, appletData: WorkspaceAppletData())
       for name in ["", "Audio", "Video", "Vision"] {
         #expect(throws: (any Error).self) { try inspector.renameProgram(internalID: 1, name: name) }
-        #expect(service.workspaceDefinition.programs[0].displayName == "Program")
+        expectEqual(service.workspaceDefinition.programs[0].displayName, "Program")
       }
       try inspector.renameProgram(internalID: 1, name: "  Renamed  ")
-      #expect(service.workspaceDefinition.programs[0].displayName == "Renamed")
+      expectEqual(service.workspaceDefinition.programs[0].displayName, "Renamed")
       try inspector.renameProgram(internalID: 1, name: "Renamed")
       #expect(throws: (any Error).self) {
         try inspector.renameProgram(internalID: 999, name: "Missing")
@@ -62,7 +62,7 @@ extension AppUIComponentTestSuite.Shard2 {
       #expect(throws: (any Error).self) {
         try inspector.renameProgram(internalID: 1, name: "Blocked")
       }
-      #expect(service.workspaceDefinition.programs[0].displayName == "Renamed")
+      expectEqual(service.workspaceDefinition.programs[0].displayName, "Renamed")
     }
 
     @Test("LUB-1050: Delete removes only the requested Program and its preferences")
@@ -94,7 +94,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let url = root.appendingPathComponent("DeletedProgram.ldtxworkspace")
       try await saveWorkspaceDocument(document, to: url)
       document.captureTestBaseline()
-      #expect(!document.hasTestModelChanges)
+      expectTrue(!document.hasTestModelChanges)
       let controller = WorkspaceAppletCoordinator(
         stateService: service,
         persistenceCoordinator: document.persistenceCoordinator,
@@ -102,8 +102,8 @@ extension AppUIComponentTestSuite.Shard2 {
       document.addWindowController(controller)
       service.isOutputActive = true
       #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 101) }
-      #expect(service.workspaceDefinition.programs.count == 2)
-      #expect(!document.hasTestModelChanges)
+      expectEqual(service.workspaceDefinition.programs.count, 2)
+      expectTrue(!document.hasTestModelChanges)
       service.isOutputActive = false
       _ = await (try controller.selectProgram(internalID: 101)).value
       service.editWorkspace(undoManager: nil) { workspace in
@@ -112,24 +112,23 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       let selectionBeforeDelete = controller.programSelectionState.value
       try controller.removeProgram(internalID: 101)
-      #expect(controller.programSelectionState.value == 100)
-      #expect(
-        controller.windowRuntime.definition.programs.contains {
+      expectEqual(controller.programSelectionState.value, 100)
+      expectTrue(controller.windowRuntime.definition.programs.contains {
           $0.internalID == selectionBeforeDelete
         })
-      #expect(service.workspaceDefinition.programs.map(\.internalID) == [100])
-      #expect(service.workspacePreferences.landscapeProgramPreferences[101] == nil)
-      #expect(service.workspacePreferences.portraitProgramPreferences[101] == nil)
-      #expect(document.hasTestModelChanges)
+      expectEqual(service.workspaceDefinition.programs.map(\.internalID), [100])
+      expectTrue(service.workspacePreferences.landscapeProgramPreferences[101] == nil)
+      expectTrue(service.workspacePreferences.portraitProgramPreferences[101] == nil)
+      expectTrue(document.hasTestModelChanges)
       document.captureTestBaseline()
       #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 101) }
-      #expect(!document.hasTestModelChanges)
+      expectTrue(!document.hasTestModelChanges)
       try await saveWorkspaceDocument(document, to: url, operation: .saveOperation)
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
-      #expect(reopened.stateService.workspaceDefinition.programs.map(\.internalID) == [100])
-      #expect(reopened.stateService.workspacePreferences.landscapeProgramPreferences[101] == nil)
-      #expect(reopened.stateService.workspacePreferences.portraitProgramPreferences[101] == nil)
+      expectEqual(reopened.stateService.workspaceDefinition.programs.map(\.internalID), [100])
+      expectTrue(reopened.stateService.workspacePreferences.landscapeProgramPreferences[101] == nil)
+      expectTrue(reopened.stateService.workspacePreferences.portraitProgramPreferences[101] == nil)
       await controller.shutdown()
       controller.window?.close()
       document.close()

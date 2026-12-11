@@ -18,18 +18,18 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
       let model = YouTubeStreamKeySettingsModel(appletData: appletData)
       let added = try model.save(
         .init(id: "main", name: " Main ", streamURL: Self.url, streamKey: " key-1\n"))
-      #expect(added.name == "Main")
-      #expect(added.streamKey == "key-1")
-      #expect(appletData.youtubeStreamKeyConfigurations == [added])
+      expectEqual(added.name, "Main")
+      expectEqual(added.streamKey, "key-1")
+      expectEqual(appletData.youtubeStreamKeyConfigurations, [added])
 
       var edited = added
       edited.name = "Renamed"
       try model.save(edited)
-      #expect(appletData.youtubeStreamKeyConfigurations.map(\.name) == ["Renamed"])
+      expectEqual(appletData.youtubeStreamKeyConfigurations.map(\.name), ["Renamed"])
 
       let reloaded = WorkspaceAppletData(
         userDefaults: appletDataDefaults, streamKeyKeychainOperations: keychain.operations)
-      #expect(try reloaded.loadYouTubeStreamKeyConfigurations().map(\.name) == ["Renamed"])
+      try expectEqual(reloaded.loadYouTubeStreamKeyConfigurations().map(\.name), ["Renamed"])
     }
   }
 
@@ -41,13 +41,13 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
         .init(
           id: "main", sourceLiveStreamID: "stream", name: "Main", streamURL: Self.url,
           streamKey: "key-1"))
-      #expect(configuration.sourceLiveStreamID == "stream")
+      expectEqual(configuration.sourceLiveStreamID, "stream")
       configuration.name = "Renamed"
       configuration = try model.save(configuration)
-      #expect(configuration.sourceLiveStreamID == "stream")
+      expectEqual(configuration.sourceLiveStreamID, "stream")
       configuration.streamKey = "key-2"
       configuration = try model.save(configuration)
-      #expect(configuration.sourceLiveStreamID == nil)
+      expectTrue(configuration.sourceLiveStreamID == nil)
     }
   }
 
@@ -59,8 +59,8 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
       let workspace = UUID()
       appletData.landscapeYouTubeLiveStreamIDs[workspace] = "main"
       try model.delete(id: "main")
-      #expect(appletData.youtubeStreamKeyConfigurations.isEmpty)
-      #expect(appletData.landscapeYouTubeLiveStreamIDs[workspace] == "main")
+      expectTrue(appletData.youtubeStreamKeyConfigurations.isEmpty)
+      expectEqual(appletData.landscapeYouTubeLiveStreamIDs[workspace], "main")
     }
   }
 
@@ -78,10 +78,8 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
       #expect(throws: YouTubeStreamKeyConfigurationError.loadFailed) {
         try model.delete(id: "main")
       }
-      #expect(keychain.items == stored)
-      #expect(
-        model.loadErrorMessage
-          == YouTubeStreamKeyConfigurationError.loadFailed.localizedDescription)
+      expectEqual(keychain.items, stored)
+      expectEqual(model.loadErrorMessage, YouTubeStreamKeyConfigurationError.loadFailed.localizedDescription)
     }
   }
 
@@ -94,10 +92,10 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
         .init(
           id: "ignored", sourceLiveStreamID: "stream", name: "Main", streamURL: Self.url,
           streamKey: "key-2"))
-      #expect(imported.name == "Main (2)")
-      #expect(imported.id != "ignored")
-      #expect(imported.sourceLiveStreamID == "stream")
-      #expect(appletData.youtubeStreamKeyConfigurations.count == 2)
+      expectEqual(imported.name, "Main (2)")
+      expectTrue(imported.id != "ignored")
+      expectEqual(imported.sourceLiveStreamID, "stream")
+      expectEqual(appletData.youtubeStreamKeyConfigurations.count, 2)
     }
   }
 
@@ -112,11 +110,11 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
       try model.save(renamed)
       let refreshed = try model.importConfiguration(
         .init(sourceLiveStreamID: "stream", name: "Main", streamURL: Self.url, streamKey: "new"))
-      #expect(refreshed.id == first.id)
-      #expect(refreshed.name == "Renamed")
-      #expect(refreshed.streamKey == "new")
-      #expect(refreshed.sourceLiveStreamID == "stream")
-      #expect(appletData.youtubeStreamKeyConfigurations == [refreshed])
+      expectEqual(refreshed.id, first.id)
+      expectEqual(refreshed.name, "Renamed")
+      expectEqual(refreshed.streamKey, "new")
+      expectEqual(refreshed.sourceLiveStreamID, "stream")
+      expectEqual(appletData.youtubeStreamKeyConfigurations, [refreshed])
     }
   }
 
@@ -127,24 +125,18 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
     func message(_ draft: YouTubeRTMPSStreamKeyConfiguration) -> String? {
       YouTubeStreamKeySettingsModel.validationMessage(for: draft, among: [existing])
     }
-    #expect(message(.init(name: " ", streamURL: Self.url, streamKey: "k")) == "Enter a name.")
-    #expect(message(.init(name: "A", streamURL: "", streamKey: "k")) == "Enter a stream URL.")
-    #expect(message(.init(name: "A", streamURL: Self.url, streamKey: " ")) == "Enter a stream key.")
-    #expect(
-      message(.init(name: "A", streamURL: "rtmp://a.rtmp.youtube.com/live2", streamKey: "k"))?
-        .hasPrefix("The stream URL") == true)
-    #expect(
-      message(
+    expectEqual(message(.init(name: " ", streamURL: Self.url, streamKey: "k")), "Enter a name.")
+    expectEqual(message(.init(name: "A", streamURL: "", streamKey: "k")), "Enter a stream URL.")
+    expectEqual(message(.init(name: "A", streamURL: Self.url, streamKey: " ")), "Enter a stream key.")
+    expectEqual(message(.init(name: "A", streamURL: "rtmp://a.rtmp.youtube.com/live2", streamKey: "k"))?
+        .hasPrefix("The stream URL"), true)
+    expectEqual(message(
         .init(name: "A", streamURL: Self.url, backupServerURL: "https://x/live2", streamKey: "k"))?
-        .hasPrefix("The backup server URL") == true)
-    #expect(
-      message(.init(name: "Main ", streamURL: Self.url, streamKey: "k"))
-        == "Another stream key already uses this name.")
-    #expect(
-      message(.init(name: "A", streamURL: Self.url, streamKey: "key-1\n"))
-        == "Another configuration already uses this stream key.")
-    #expect(message(existing) == nil)
-    #expect(message(.init(name: "A", streamURL: Self.url, streamKey: "key-2")) == nil)
+        .hasPrefix("The backup server URL"), true)
+    expectEqual(message(.init(name: "Main ", streamURL: Self.url, streamKey: "k")), "Another stream key already uses this name.")
+    expectEqual(message(.init(name: "A", streamURL: Self.url, streamKey: "key-1\n")), "Another configuration already uses this stream key.")
+    expectTrue(message(existing) == nil)
+    expectTrue(message(.init(name: "A", streamURL: Self.url, streamKey: "key-2")) == nil)
   }
 
   @Test("Saving an invalid draft writes nothing")
@@ -154,7 +146,7 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
       #expect(throws: YouTubeStreamKeySettingsError(message: "Enter a stream key.")) {
         try model.save(.init(name: "Main", streamURL: Self.url))
       }
-      #expect(keychain.items.isEmpty)
+      expectTrue(keychain.items.isEmpty)
     }
   }
 
@@ -162,7 +154,7 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
     _ body: (WorkspaceAppletData, FakeDataProtectionKeychain, UserDefaults) throws -> Void
   ) throws {
     let suiteName = "YouTubeStreamKeySettingsModelTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let keychain = FakeDataProtectionKeychain()
     try body(

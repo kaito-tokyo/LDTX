@@ -16,13 +16,13 @@ struct VisionFramePoolUnitTestSuite {
       .cropped(to: CGRect(x: 0, y: 0, width: 1_920, height: 1_080))
 
     var first = copier.copy(image: image, subsamplingRate: 2)
-    #expect(CVPixelBufferGetWidth(try #require(first).pixelBuffer) == 960)
-    #expect(CVPixelBufferGetHeight(try #require(first).pixelBuffer) == 540)
-    #expect(copier.copy(image: image, subsamplingRate: 1) == nil)
+    expectEqual(CVPixelBufferGetWidth(try #require(first).pixelBuffer), 960)
+    expectEqual(CVPixelBufferGetHeight(try #require(first).pixelBuffer), 540)
+    expectTrue(copier.copy(image: image, subsamplingRate: 1) == nil)
 
     first = nil
-    let second = try #require(copier.copy(image: image, subsamplingRate: 4))
-    #expect(CVPixelBufferGetWidth(second.pixelBuffer) == 480)
-    #expect(CVPixelBufferGetHeight(second.pixelBuffer) == 270)
+    let second = try require(copier.copy(image: image, subsamplingRate: 4))
+    expectEqual(CVPixelBufferGetWidth(second.pixelBuffer), 480)
+    expectEqual(CVPixelBufferGetHeight(second.pixelBuffer), 270)
   }
 }

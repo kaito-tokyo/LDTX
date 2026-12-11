@@ -61,7 +61,7 @@ func hostWorkspaceView<V: View>(_ root: V, width: CGFloat = 720, height: CGFloat
 
 @MainActor
 func editWorkspaceField(_ field: NSTextField, text: String, window: NSWindow) throws {
-  #expect(window.makeFirstResponder(field))
-  let editor = try #require(field.currentEditor() as? NSTextView)
+  expectTrue(window.makeFirstResponder(field))
+  let editor = try require(field.currentEditor() as? NSTextView)
   editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
 }

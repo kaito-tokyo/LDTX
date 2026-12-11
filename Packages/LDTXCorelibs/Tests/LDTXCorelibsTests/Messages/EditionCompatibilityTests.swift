@@ -20,12 +20,12 @@ struct EditionCompatibilityUnitTestSuite {
       0x22, 0x04, 0x08, 0x04, 0x10, 0x36, 0x52, 0x00,
     ])
     var clock = try Ldtx_Workspace_V4_ClockComponent(serializedBytes: legacy)
-    #expect((clock.fontSize == nil))
-    #expect(try clock.serializedData().isEmpty)
+    expectTrue((clock.fontSize == nil))
+    try expectTrue(clock.serializedData().isEmpty)
     clock.fontSize = .with { $0.set(num: 48, den: 1) }
     let restored = try Ldtx_Workspace_V4_ClockComponent(serializedBytes: clock.serializedData())
-    #expect(restored.fontSize?.double == 48)
-    #expect(restored == clock)
-    #expect(try clock.serializedData().contains(0x62))  // field 12, length-delimited
+    expectEqual(restored.fontSize?.double, 48)
+    expectEqual(restored, clock)
+    try expectTrue(clock.serializedData().contains(0x62))  // field 12, length-delimited
   }
 }

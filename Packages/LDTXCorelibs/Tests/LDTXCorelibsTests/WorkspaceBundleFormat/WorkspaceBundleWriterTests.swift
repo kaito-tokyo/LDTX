@@ -32,11 +32,11 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
       Issue.record("Expected clock")
       return
     }
-    #expect(result.fontSize == nil)
-    #expect(result == clock)
-    #expect(try Data(contentsOf: definitionURL) == bytes)
+    expectTrue(result.fontSize == nil)
+    expectEqual(result, clock)
+    try expectEqual(Data(contentsOf: definitionURL), bytes)
     try WorkspaceBundleWriterV4().write(imported, to: url)
-    #expect(try WorkspaceBundleReaderV4(at: url).read().definition == imported.definition)
+    try expectEqual(WorkspaceBundleReaderV4(at: url).read().definition, imported.definition)
   }
 
   private struct Metadata: Codable {
@@ -81,15 +81,14 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     try WorkspaceBundleWriterV4().write(changed, to: original)
     let reloaded = try WorkspaceBundleReaderV4(at: original).read()
     let copiedInfo = try decoder.decode(Metadata.self, from: Data(contentsOf: infoURL))
-    #expect(copiedInfo.customMetadata == nil)
-    #expect(copiedInfo.packageType == "BNDL")
-    #expect(copiedInfo.workspaceVersion == 4)
-    #expect(copiedInfo.workspaceBundleVersion == "4.0")
-    #expect(reloaded.definition.displayName == "Edited")
-    #expect(reloaded.definitionExternalID == snapshot.definitionExternalID)
-    #expect(reloaded.preferencesExternalID == snapshot.preferencesExternalID)
-    #expect(
-      try Data(contentsOf: original.appendingPathComponent("Resources/image.bin")) == resource)
+    expectTrue(copiedInfo.customMetadata == nil)
+    expectEqual(copiedInfo.packageType, "BNDL")
+    expectEqual(copiedInfo.workspaceVersion, 4)
+    expectEqual(copiedInfo.workspaceBundleVersion, "4.0")
+    expectEqual(reloaded.definition.displayName, "Edited")
+    expectEqual(reloaded.definitionExternalID, snapshot.definitionExternalID)
+    expectEqual(reloaded.preferencesExternalID, snapshot.preferencesExternalID)
+    try expectEqual(Data(contentsOf: original.appendingPathComponent("Resources/image.bin")), resource)
   }
 
   @Test("LUB-1002: Partial save leaves other files untouched and retries after failure")
@@ -112,24 +111,20 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
     workspace.definition.displayName = "Updated"
     #expect(throws: (any Error).self) { try WorkspaceBundleWriterV4().write(workspace, to: url) }
-    #expect(try Data(contentsOf: info) == oldInfo)
-    #expect(try Data(contentsOf: resource) == Data("Resource".utf8))
-    #expect(
-      try FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
-        as? NSNumber
-        == oldResourceAttributes[.systemFileNumber] as? NSNumber)
+    try expectEqual(Data(contentsOf: info), oldInfo)
+    try expectEqual(Data(contentsOf: resource), Data("Resource".utf8))
+    try expectEqual(FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
+        as? NSNumber, oldResourceAttributes[.systemFileNumber] as? NSNumber)
     try FileManager.default.removeItem(at: preferences)
     try oldPreferences.write(to: preferences)
     try WorkspaceBundleWriterV4().write(workspace, to: url)
     let saved = try WorkspaceBundleReaderV4(at: url).read()
-    #expect(saved.definition == workspace.definition)
-    #expect(saved.preferences == workspace.preferences)
-    #expect(saved.definitionExternalID == workspace.definitionExternalID)
-    #expect(saved.preferencesExternalID == workspace.preferencesExternalID)
-    #expect(try Data(contentsOf: info) == oldInfo)
-    #expect(
-      try FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
-        as? NSNumber
-        == oldResourceAttributes[.systemFileNumber] as? NSNumber)
+    expectEqual(saved.definition, workspace.definition)
+    expectEqual(saved.preferences, workspace.preferences)
+    expectEqual(saved.definitionExternalID, workspace.definitionExternalID)
+    expectEqual(saved.preferencesExternalID, workspace.preferencesExternalID)
+    try expectEqual(Data(contentsOf: info), oldInfo)
+    try expectEqual(FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
+        as? NSNumber, oldResourceAttributes[.systemFileNumber] as? NSNumber)
   }
 }

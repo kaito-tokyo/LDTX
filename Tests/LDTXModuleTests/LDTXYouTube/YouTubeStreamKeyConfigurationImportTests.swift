@@ -26,19 +26,19 @@ struct YouTubeStreamKeyConfigurationImportUnitTestSuite {
   func convertsRTMPSLiveStream() throws {
     let configuration = try YouTubeLiveAPIClient.rtmpsStreamKeyConfiguration(
       from: Self.stream(backup: "rtmps://b.rtmps.youtube.com/live2"))
-    #expect(configuration.sourceLiveStreamID == "stream-id")
-    #expect(configuration.name == "Main")
-    #expect(configuration.streamURL == "rtmps://a.rtmps.youtube.com/live2")
-    #expect(configuration.backupServerURL == "rtmps://b.rtmps.youtube.com/live2")
-    #expect(configuration.streamKey == "abcd-1234")
+    expectEqual(configuration.sourceLiveStreamID, "stream-id")
+    expectEqual(configuration.name, "Main")
+    expectEqual(configuration.streamURL, "rtmps://a.rtmps.youtube.com/live2")
+    expectEqual(configuration.backupServerURL, "rtmps://b.rtmps.youtube.com/live2")
+    expectEqual(configuration.streamKey, "abcd-1234")
   }
 
   @Test("Drops an unusable backup server and names untitled streams by ID")
   func dropsUnusableBackupServer() throws {
     let configuration = try YouTubeLiveAPIClient.rtmpsStreamKeyConfiguration(
       from: Self.stream(title: " "))
-    #expect(configuration.backupServerURL.isEmpty)
-    #expect(configuration.name == "stream-id")
+    expectTrue(configuration.backupServerURL.isEmpty)
+    expectEqual(configuration.name, "stream-id")
   }
 
   @Test("Rejects LiveStreams without a usable RTMPS destination")

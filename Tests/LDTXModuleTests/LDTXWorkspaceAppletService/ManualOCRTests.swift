@@ -33,13 +33,13 @@ struct ManualOCRIntegrationTestSuite {
     feature.synchronize(visions: [.with { $0.vision = .ocrVision(vision) }], context: context)
     feature.runOCR(visionInternalID: 11)
     while !feature.canRunOCR(visionInternalID: 11) { await Task.yield() }
-    #expect(failures == 1)
-    #expect(results == 0)
+    expectEqual(failures, 1)
+    expectEqual(results, 0)
     unavailable = false
     feature.runOCR(visionInternalID: 11)
     while !feature.canRunOCR(visionInternalID: 11) { await Task.yield() }
-    #expect(results == 1)
-    #expect(feature.resultsByVisionInternalID[11] == "recovered")
+    expectEqual(results, 1)
+    expectEqual(feature.resultsByVisionInternalID[11], "recovered")
     await feature.stop()
   }
 
@@ -69,17 +69,17 @@ struct ManualOCRIntegrationTestSuite {
     feature.synchronize(visions: [.with { $0.vision = .ocrVision(vision) }], context: context)
     feature.runOCR(visionInternalID: 11)
     while !feature.canRunOCR(visionInternalID: 11) { await Task.yield() }
-    #expect(failures.count == 1)
-    #expect(failures.first === backendFailure)
-    #expect(results.isEmpty)
-    #expect(feature.resultsByVisionInternalID[11] == nil)
-    #expect(archives == 0)
+    expectEqual(failures.count, 1)
+    expectTrue(failures.first === backendFailure)
+    expectTrue(results.isEmpty)
+    expectTrue(feature.resultsByVisionInternalID[11] == nil)
+    expectEqual(archives, 0)
     failing = false
     feature.runOCR(visionInternalID: 11)
     while !feature.canRunOCR(visionInternalID: 11) { await Task.yield() }
-    #expect(results == ["recovered recognition"])
-    #expect(archives == 1)
-    #expect(failures.count == 1)
+    expectEqual(results, ["recovered recognition"])
+    expectEqual(archives, 1)
+    expectEqual(failures.count, 1)
     await feature.stop()
   }
 
@@ -112,14 +112,14 @@ struct ManualOCRIntegrationTestSuite {
     context.isCurrent = { current }
     context.recordingPackageURL = { package }
     feature.synchronize(visions: [wrapper], context: context)
-    #expect(feature.canRunOCR(visionInternalID: 11))
-    #expect(!feature.canRunOCR(visionInternalID: 99))
+    expectTrue(feature.canRunOCR(visionInternalID: 11))
+    expectTrue(!feature.canRunOCR(visionInternalID: 99))
     feature.runOCR(visionInternalID: 99)
     feature.runOCR(visionInternalID: 11, isCurrent: { targetExists })
-    #expect(!feature.canRunOCR(visionInternalID: 11))
+    expectTrue(!feature.canRunOCR(visionInternalID: 11))
     feature.runOCR(visionInternalID: 11)
     while release == nil { await Task.yield() }
-    #expect(calls == 1)
+    expectEqual(calls, 1)
     switch completion {
     case .deleted: vision = nil
     case .deletedFromEditor: targetExists = false
@@ -139,7 +139,7 @@ struct ManualOCRIntegrationTestSuite {
       } : nil
     if stop != nil {
       while !stopStarted { await Task.yield() }
-      #expect(!drained)
+      expectTrue(!drained)
     }
     release?.resume()
     if let stop {
@@ -149,11 +149,11 @@ struct ManualOCRIntegrationTestSuite {
       await feature.stop()
     }
     let publishes = completion == .success || completion == .changedPackage || completion == .paused
-    #expect(results == (publishes ? ["manual result"] : []))
-    #expect(failures == (completion == .failure ? 1 : 0))
-    #expect(archives == (recording && completion == .success ? 1 : 0))
-    #expect(!feature.canRunOCR(visionInternalID: 11))
+    expectEqual(results, (publishes ? ["manual result"] : []))
+    expectEqual(failures, (completion == .failure ? 1 : 0))
+    expectEqual(archives, (recording && completion == .success ? 1 : 0))
+    expectTrue(!feature.canRunOCR(visionInternalID: 11))
     feature.runOCR(visionInternalID: 11)
-    #expect(calls == 1)
+    expectEqual(calls, 1)
   }
 }

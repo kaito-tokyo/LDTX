@@ -24,11 +24,11 @@ extension AppUIComponentTestSuite.Shard2 {
       let model = document.model
       model.start()
       for _ in 0..<1000 where resumeLoad == nil { await Task.yield() }
-      let continuation = try #require(resumeLoad)
+      let continuation = try require(resumeLoad)
       model.stop()
       continuation.resume(returning: AVMutableComposition())
       for _ in 0..<100 { await Task.yield() }
-      #expect(model.player == nil)
+      expectTrue(model.player == nil)
     }
 
     @Test("LUB-1056: Document release stops playback even when the model is retained")
@@ -36,15 +36,15 @@ extension AppUIComponentTestSuite.Shard2 {
       let url = try makeRecordingTestPackage()
       defer { try? FileManager.default.removeItem(at: url) }
       var document: RecordPlayerDocument? = try await openRecordingTestDocument(url)
-      let model = try #require(document).model
+      let model = try require(document).model
       model.player = AVPlayer()
       weak var weakDocument = document
       document = nil
-      #expect(weakDocument == nil)
-      #expect(model.player == nil)
+      expectTrue(weakDocument == nil)
+      expectTrue(model.player == nil)
       model.start()
       await Task.yield()
-      #expect(model.player == nil)
+      expectTrue(model.player == nil)
     }
 
     @Test("LUB-1056: UI reconstruction reuses the Document-owned playback model")
@@ -73,13 +73,13 @@ extension AppUIComponentTestSuite.Shard2 {
       for _ in 0..<100 where model.player == nil {
         try await Task.sleep(for: .milliseconds(10))
       }
-      let player = try #require(model.player)
-      #expect(window.toolbar != nil)
+      let player = try require(model.player)
+      expectTrue(window.toolbar != nil)
       window.contentViewController = host()
       for _ in 0..<10 { await Task.yield() }
-      #expect(document.model === model)
-      #expect(model.player === player)
-      #expect(loadCount == 1)
+      expectTrue(document.model === model)
+      expectTrue(model.player === player)
+      expectEqual(loadCount, 1)
     }
 
     @Test("LUB-1056: Retained UI does not retain a released Document")
@@ -87,16 +87,16 @@ extension AppUIComponentTestSuite.Shard2 {
       let url = try makeRecordingTestPackage()
       defer { try? FileManager.default.removeItem(at: url) }
       var document: RecordPlayerDocument? = try await openRecordingTestDocument(url)
-      let model = try #require(document).model
+      let model = try require(document).model
       model.player = AVPlayer()
       let host = NSHostingController(
         rootView: LDTXRecordPlayerView(
-          model: model, document: try #require(document), requestClose: {}))
+          model: model, document: try require(document), requestClose: {}))
       weak var weakDocument = document
       document = nil
-      #expect(weakDocument == nil)
-      #expect(model.player == nil)
-      #expect(host.view != nil)
+      expectTrue(weakDocument == nil)
+      expectTrue(model.player == nil)
+      expectTrue(host.view != nil)
     }
   }
 }

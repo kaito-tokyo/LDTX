@@ -40,7 +40,7 @@ struct WorkspaceClockOCRIntegrationTestSuite {
       }
       try await Task.sleep(for: .milliseconds(50))
     }
-    let frame = try #require(current)
+    let frame = try require(current)
     // Full-frame text detection misses the small top-left clock for some digit combinations.
     let image = CIImage(cvPixelBuffer: frame.pixelBuffer)
     let clockRegion = CGRect(
@@ -49,8 +49,8 @@ struct WorkspaceClockOCRIntegrationTestSuite {
       in: image.cropped(to: clockRegion),
       configuration: .init(
         recognitionLanguages: ["en-US"], usesLanguageCorrection: false))
-    #expect(output.elapsedSeconds >= 0)
-    #expect(output.output.contains(":"), "OCR output: \(output.output)")
+    expectTrue(output.elapsedSeconds >= 0)
+    expectTrue(output.output.contains(":"), "OCR output: \(output.output)")
   }
 
   private func makeRuntime(

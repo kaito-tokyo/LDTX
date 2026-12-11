@@ -13,7 +13,7 @@ import Testing
 struct VideoInputPreprocessingIntegrationTestSuite {
   @Test("LUB-1053: Passthrough keeps captured pixel buffer unmodified")
   func passthroughKeepsCapturedPixelBufferUnmodified() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let pixelBuffer = try makePixelBuffer()
     let frame = CapturedVideoFrame(
       pixelBuffer: pixelBuffer,
@@ -29,17 +29,17 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       Issue.record("Passthrough must make the captured frame ready")
       return
     }
-    #expect(prepared.frame.pixelBuffer === pixelBuffer)
-    #expect(prepared.frame.sourcePresentationTime == frame.sourcePresentationTime)
-    #expect(prepared.frame.sequenceNumber == frame.sequenceNumber)
-    #expect(prepared.alphaTexture == nil)
-    #expect(prepared.alphaMaskKind == nil)
+    expectTrue(prepared.frame.pixelBuffer === pixelBuffer)
+    expectEqual(prepared.frame.sourcePresentationTime, frame.sourcePresentationTime)
+    expectEqual(prepared.frame.sequenceNumber, frame.sequenceNumber)
+    expectTrue(prepared.alphaTexture == nil)
+    expectTrue(prepared.alphaMaskKind == nil)
   }
 
   @Test("LUB-1053: Renderers sharing a stage segment each camera frame with one model")
   func renderersSharingAStageSegmentEachCameraFrameWithOneModel() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
-    let mask = try #require(makeMaskTexture(device: device))
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let mask = try require(makeMaskTexture(device: device))
     let factory = CountingFactory { MaskPreprocessor(mask: mask) }
     let stage = CameraInputStage(
       device: device, backgroundRemovalPreprocessorFactory: factory.make)
@@ -62,22 +62,22 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       portrait.process(frame, forInputKey: "inset"),
     ]
 
-    #expect(factory.count == 1)
+    expectEqual(factory.count, 1)
     for result in results {
       guard case .ready(let prepared) = result else {
         Issue.record("Both renderers must receive the shared mask")
         continue
       }
-      #expect(prepared.alphaTexture === mask)
-      #expect(prepared.frame.pixelBuffer === frame.pixelBuffer)
+      expectTrue(prepared.alphaTexture === mask)
+      expectTrue(prepared.frame.pixelBuffer === frame.pixelBuffer)
     }
-    #expect(landscape.id != portrait.id)
+    expectTrue(landscape.id != portrait.id)
   }
 
   @Test("LUB-1053: A new capture session rebuilds the camera's segmentation model")
   func newCaptureSessionRebuildsTheCamerasSegmentationModel() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
-    let mask = try #require(makeMaskTexture(device: device))
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let mask = try require(makeMaskTexture(device: device))
     let factory = CountingFactory { MaskPreprocessor(mask: mask) }
     let stage = CameraInputStage(
       device: device, backgroundRemovalPreprocessorFactory: factory.make)
@@ -91,13 +91,13 @@ struct VideoInputPreprocessingIntegrationTestSuite {
         cameraID: "camera", mode: .backgroundRemoval)
     }
 
-    #expect(factory.count == 2)
+    expectEqual(factory.count, 2)
   }
 
   @Test("LUB-1053: Idle camera state and segmentation models are released")
   func idleCameraStateAndSegmentationModelsAreReleased() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
-    let mask = try #require(makeMaskTexture(device: device))
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let mask = try require(makeMaskTexture(device: device))
     let factory = CountingFactory { MaskPreprocessor(mask: mask) }
     let clock = TestUptime()
     let stage = CameraInputStage(
@@ -119,21 +119,21 @@ struct VideoInputPreprocessingIntegrationTestSuite {
     process("segmented", .passthrough)
 
     var cached = stage.cachedCameraIDsForTesting
-    #expect(cached.validation == ["segmented", "other"])
-    #expect(cached.backgroundRemoval.isEmpty)
+    expectEqual(cached.validation, ["segmented", "other"])
+    expectTrue(cached.backgroundRemoval.isEmpty)
 
     clock.now += CameraInputStage.validationIdleLimit
     process("segmented", .backgroundRemoval)
 
     cached = stage.cachedCameraIDsForTesting
-    #expect(cached.validation == ["segmented"])
-    #expect(cached.backgroundRemoval == ["segmented"])
-    #expect(factory.count == 2)
+    expectEqual(cached.validation, ["segmented"])
+    expectEqual(cached.backgroundRemoval, ["segmented"])
+    expectEqual(factory.count, 2)
   }
 
   @Test("LUB-1053: Pipeline rebuilds all blocks when specification changes")
   func pipelineRebuildsAllBlocksWhenSpecificationChanges() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let pipeline = VideoInputPreprocessingPipeline(
       device: device
     )
@@ -146,8 +146,8 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       )
     ]
 
-    #expect(pipeline.synchronize(specifications: initial))
-    #expect(!pipeline.synchronize(specifications: initial))
+    expectTrue(pipeline.synchronize(specifications: initial))
+    expectTrue(!pipeline.synchronize(specifications: initial))
 
     let restarted = [
       "input": VideoInputPipelineSpecification(
@@ -156,7 +156,7 @@ struct VideoInputPreprocessingIntegrationTestSuite {
         mode: .passthrough
       )
     ]
-    #expect(pipeline.synchronize(specifications: restarted))
+    expectTrue(pipeline.synchronize(specifications: restarted))
 
     let reconfigured = [
       "input": VideoInputPipelineSpecification(
@@ -165,12 +165,12 @@ struct VideoInputPreprocessingIntegrationTestSuite {
         mode: .backgroundRemoval
       )
     ]
-    #expect(pipeline.synchronize(specifications: reconfigured))
+    expectTrue(pipeline.synchronize(specifications: reconfigured))
   }
 
   @Test("LUB-1053: Pipeline uses injected background removal implementation")
   func pipelineUsesInjectedBackgroundRemovalImplementation() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     var factoryCallCount = 0
     let pipeline = VideoInputPreprocessingPipeline(
       device: device,
@@ -187,8 +187,8 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       )
     ]
 
-    #expect(pipeline.synchronize(specifications: specification))
-    #expect(factoryCallCount == 0)
+    expectTrue(pipeline.synchronize(specifications: specification))
+    expectEqual(factoryCallCount, 0)
 
     let frame = CapturedVideoFrame(
       pixelBuffer: try makePixelBuffer(),
@@ -200,20 +200,19 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       Issue.record("The injected background-removal implementation must handle the frame")
       return
     }
-    #expect(factoryCallCount == 1)
+    expectEqual(factoryCallCount, 1)
   }
 
   @Test("LUB-1053: Background removal receives the original captured frame")
   func backgroundRemovalReceivesTheOriginalCapturedFrame() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let spy = BackgroundRemovalSpy()
     let pipeline = VideoInputPreprocessingPipeline(
       device: device,
       backgroundRemovalPreprocessorFactory: { _ in spy }
     )
     let captureSessionID = UUID()
-    #expect(
-      pipeline.synchronize(specifications: [
+    expectTrue(pipeline.synchronize(specifications: [
         "input": VideoInputPipelineSpecification(
           cameraID: "camera",
           captureSessionID: captureSessionID,
@@ -230,8 +229,8 @@ struct VideoInputPreprocessingIntegrationTestSuite {
 
     _ = pipeline.process(frame, forInputKey: "input")
 
-    #expect(spy.pixelBuffer === pixelBuffer)
-    #expect(spy.sequenceNumber == 42)
+    expectTrue(spy.pixelBuffer === pixelBuffer)
+    expectEqual(spy.sequenceNumber, 42)
   }
 
   private func makeMaskTexture(device: MTLDevice) -> MTLTexture? {
@@ -249,8 +248,8 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
       [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
       &pixelBuffer)
-    #expect(status == kCVReturnSuccess)
-    return try #require(pixelBuffer)
+    expectEqual(status, kCVReturnSuccess)
+    return try require(pixelBuffer)
   }
 }
 

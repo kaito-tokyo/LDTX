@@ -17,14 +17,12 @@ import Testing
     let video = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     let full = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
     let bgra = kCVPixelFormatType_32BGRA
-    #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full, video]) == video)
-    #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full]) == full)
-    #expect(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra]) == nil)
-    #expect(
-      CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_422YpCbCr8]) == nil)
-    #expect(
-      CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_32ARGB]) == nil)
-    #expect(CaptureSessionManager.preferredVideoPixelFormat(from: []) == nil)
+    expectEqual(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full, video]), video)
+    expectEqual(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full]), full)
+    expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra]) == nil)
+    expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_422YpCbCr8]) == nil)
+    expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_32ARGB]) == nil)
+    expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: []) == nil)
   }
 
   @Test(
@@ -45,7 +43,7 @@ import Testing
       let buffer = try context.buffer(format)
       CVPixelBufferLockBaseAddress(buffer, [])
       for plane in 0..<2 {
-        let address = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+        let address = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
           .assumingMemoryBound(to: UInt8.self)
         let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
         for row in 0..<CVPixelBufferGetHeightOfPlane(buffer, plane) {
@@ -57,7 +55,7 @@ import Testing
       CVPixelBufferUnlockBaseAddress(buffer, [])
       let output = try context.render(buffer)
       let actual = try context.values(output)
-      for (a, e) in zip(actual, expected) { #expect(abs(a - e) <= 1) }
+      for (a, e) in zip(actual, expected) { expectTrue(abs(a - e) <= 1) }
     }
   }
 
@@ -72,10 +70,10 @@ import Testing
       pixelBuffer: buffer, sourcePresentationTime: CMTime(value: 41, timescale: 30),
       captureSessionID: UUID(), sequenceNumber: 19)
     let normalized = try context.normalizer.normalize(frame)
-    #expect(normalized.pixelBuffer === buffer)
-    #expect(normalized.captureSessionID == frame.captureSessionID)
-    #expect(normalized.sourcePresentationTime == frame.sourcePresentationTime)
-    #expect(normalized.sequenceNumber == 19)
+    expectTrue(normalized.pixelBuffer === buffer)
+    expectEqual(normalized.captureSessionID, frame.captureSessionID)
+    expectEqual(normalized.sourcePresentationTime, frame.sourcePresentationTime)
+    expectEqual(normalized.sequenceNumber, 19)
   }
 
   @Test("LUB-1053: Unsupported packed format is rejected at input boundary")
@@ -96,7 +94,7 @@ import Testing
     #expect(throws: CapturedInputNormalizer.Failure.self) { try context.render(buffer) }
     CVBufferRemoveAttachment(buffer, kCVImageBufferYCbCrMatrixKey)
     let result = try context.values(context.render(buffer))
-    for (a, e) in zip(result, [54, 98, 255]) { #expect(abs(a - e) <= 1) }
+    for (a, e) in zip(result, [54, 98, 255]) { expectTrue(abs(a - e) <= 1) }
   }
 
   @Test("LUB-1053: NV12 supports foreground masks", arguments: [false, true])
@@ -106,7 +104,7 @@ import Testing
       pixelFormat: raw ? .r16Float : .r8Uint, width: 4, height: 4, mipmapped: false)
     descriptor.storageMode = .shared
     descriptor.usage = .shaderRead
-    let mask = try #require(context.device.makeTexture(descriptor: descriptor))
+    let mask = try require(context.device.makeTexture(descriptor: descriptor))
     if raw {
       let values = [Float16](repeating: 0.5, count: 16)
       values.withUnsafeBytes {
@@ -125,7 +123,7 @@ import Testing
     let output = try context.render(context.nv12([54, 98, 255]), mask: mask, raw: raw)
     // Half coverage puts Cr exactly between two code values (191.5).
     for (actual, expected) in zip(try context.values(output), [27, 113, 192]) {
-      #expect(abs(actual - expected) <= 1)
+      expectTrue(abs(actual - expected) <= 1)
     }
   }
 
@@ -136,7 +134,7 @@ import Testing
     let buffer = try context.nv12([54, 98, 255], right: [18, 255, 116])
     let output = try context.render(buffer, sourceRect: SIMD4(1, 1, -0.5, -1))
     // The center of the crop remains blue despite both reversed axes.
-    #expect(try context.values(output, x: 1, y: 1)[0] == 18)
+    try expectEqual(context.values(output, x: 1, y: 1)[0], 18)
   }
 
   @Test(
@@ -157,10 +155,10 @@ import Testing
         #expect(throws: CapturedInputNormalizer.Failure.self) { try context.render(buffer) }
       } else {
         let result = try context.values(context.render(buffer))
-        for (a, e) in zip(result, [54, 98, 255]) { #expect(abs(a - e) <= 1) }
+        for (a, e) in zip(result, [54, 98, 255]) { expectTrue(abs(a - e) <= 1) }
       }
     }
-    #expect(releasedBuffer == nil)
+    expectTrue(releasedBuffer == nil)
   }
 
   private struct Context {
@@ -168,7 +166,7 @@ import Testing
     let compositor: CanvasVideoCompositor
     let normalizer: CapturedInputNormalizer
     init() throws {
-      device = try #require(MTLCreateSystemDefaultDevice())
+      device = try require(MTLCreateSystemDefaultDevice())
       normalizer = CapturedInputNormalizer(device: device)
       compositor = try CanvasVideoCompositor(
         configuration: .init(width: 4, height: 4, pixelBufferPoolMinimumBufferCount: 1),
@@ -176,7 +174,7 @@ import Testing
     }
     func buffer(_ format: OSType, iosurface: Bool = true) throws -> CVPixelBuffer {
       var optional: CVPixelBuffer?
-      try #require(
+      try require(
         CVPixelBufferCreate(
           nil, 4, 4, format,
           (iosurface
@@ -184,14 +182,14 @@ import Testing
               kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
             ] : [:])
             as CFDictionary, &optional) == kCVReturnSuccess)
-      return try #require(optional)
+      return try require(optional)
     }
     /// Full-range NV12 filled with `left` YCbCr, or `left`/`right` halves.
     func nv12(_ left: [Int], right: [Int]? = nil, iosurface: Bool = true) throws -> CVPixelBuffer {
       let buffer = try buffer(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, iosurface: iosurface)
       CVPixelBufferLockBaseAddress(buffer, [])
       for plane in 0..<2 {
-        let address = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+        let address = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
           .assumingMemoryBound(to: UInt8.self)
         let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
         for row in 0..<CVPixelBufferGetHeightOfPlane(buffer, plane) {
@@ -228,9 +226,9 @@ import Testing
     func values(_ buffer: CVPixelBuffer, x: Int = 0, y row: Int = 0) throws -> [Int] {
       CVPixelBufferLockBaseAddress(buffer, .readOnly)
       defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-      let y = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(
+      let y = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 0)).assumingMemoryBound(
         to: UInt8.self)
-      let uv = try #require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)).assumingMemoryBound(
+      let uv = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)).assumingMemoryBound(
         to: UInt8.self)
       return [
         Int(y[row * CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) + x]),

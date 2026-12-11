@@ -34,11 +34,11 @@ extension AppUIComponentTestSuite.Shard2 {
       incoming.definition.displayName = "Canonical read"
       incoming.visionModels[11] = saved
       try await document.apply(snapshot: incoming, previous: nil)
-      #expect(document.workspace == incoming)
-      #expect(document.workspaceSnapshot == incoming)
-      #expect(!undo.canUndo)
-      #expect(!document.isSidebarVisible)
-      #expect(document.visionResults[7] == "Live result")
+      expectEqual(document.workspace, incoming)
+      expectEqual(document.workspaceSnapshot, incoming)
+      expectTrue(!undo.canUndo)
+      expectTrue(!document.isSidebarVisible)
+      expectEqual(document.visionResults[7], "Live result")
       undo.beginUndoGrouping()
       document.editWorkspace(undoManager: undo) {
         $0.definition.displayName = "Local edit after reading"
@@ -51,21 +51,21 @@ extension AppUIComponentTestSuite.Shard2 {
         contentType: WorkspaceDocument.readableContentTypes[0])
       var capturedSources = captured
       capturedSources.visionModels = pending.visionModels
-      #expect(capturedSources == pending)
+      expectEqual(capturedSources, pending)
       // The snapshot references copies outside the package, not the chosen files.
       for (id, source) in pending.visionModels {
-        let copy = try #require(captured.visionModels[id])
-        #expect(copy.path.hasPrefix(document.modelCacheURL.path))
-        #expect(copy.lastPathComponent == source.lastPathComponent)
+        let copy = try require(captured.visionModels[id])
+        expectTrue(copy.path.hasPrefix(document.modelCacheURL.path))
+        expectEqual(copy.lastPathComponent, source.lastPathComponent)
       }
-      #expect(document.workspace == pending)
-      #expect(document.workspaceSnapshot == incoming)
+      expectEqual(document.workspace, pending)
+      expectEqual(document.workspaceSnapshot, incoming)
       undo.undo()
-      #expect(document.workspace == incoming)
-      #expect(document.workspaceSnapshot == incoming)
+      expectEqual(document.workspace, incoming)
+      expectEqual(document.workspaceSnapshot, incoming)
       undo.redo()
-      #expect(document.workspace == pending)
-      #expect(document.workspaceSnapshot == incoming)
+      expectEqual(document.workspace, pending)
+      expectEqual(document.workspaceSnapshot, incoming)
     }
 
     @Test("LUB-1047: Unchanged persisted confirmation does not notify or replace pending edits")
@@ -82,14 +82,14 @@ extension AppUIComponentTestSuite.Shard2 {
         changed.withLock { $0 = true }
       }
       document.confirmPersistedWorkspace(saved)
-      #expect(!changed.withLock { $0 })
-      #expect(document.workspace == pending)
+      expectTrue(!changed.withLock { $0 })
+      expectEqual(document.workspace, pending)
       var nextSave = saved
       nextSave.definition.displayName = "New canonical content"
       document.confirmPersistedWorkspace(nextSave)
-      #expect(changed.withLock { $0 })
-      #expect(document.workspaceSnapshot == nextSave)
-      #expect(document.workspace == pending)
+      expectTrue(changed.withLock { $0 })
+      expectEqual(document.workspaceSnapshot, nextSave)
+      expectEqual(document.workspace, pending)
     }
 
     @Test("LUB-1031: First edit uses the supplied manager without connection setup")
@@ -102,10 +102,10 @@ extension AppUIComponentTestSuite.Shard2 {
       document.editWorkspace(undoManager: undo) { $0.definition.displayName = "First input" }
       undo.endUndoGrouping()
       undo.undo()
-      #expect(document.workspace == original)
-      #expect(undo.canRedo)
+      expectEqual(document.workspace, original)
+      expectTrue(undo.canRedo)
       undo.redo()
-      #expect(document.workspace.definition.displayName == "First input")
+      expectEqual(document.workspace.definition.displayName, "First input")
     }
 
     @Test("LUB-1031: Reverse registration uses the manager executing undo")
@@ -122,14 +122,14 @@ extension AppUIComponentTestSuite.Shard2 {
       let edited = document.workspace
       // There is no stored connection to redirect the inverse operation.
       originalManager.undo()
-      #expect(document.workspace == original)
-      #expect(originalManager.canRedo)
-      #expect(!otherManager.canUndo)
+      expectEqual(document.workspace, original)
+      expectTrue(originalManager.canRedo)
+      expectTrue(!otherManager.canUndo)
       originalManager.redo()
-      #expect(document.workspace == edited)
-      #expect(originalManager.canUndo)
+      expectEqual(document.workspace, edited)
+      expectTrue(originalManager.canUndo)
       originalManager.undo()
-      #expect(document.workspace == original)
+      expectEqual(document.workspace, original)
     }
 
     @Test("LUB-1031: No op preserves redo and new edit invalidates it")
@@ -142,17 +142,17 @@ extension AppUIComponentTestSuite.Shard2 {
       document.editWorkspace(undoManager: undo) { $0.definition.displayName = "First" }
       undo.endUndoGrouping()
       undo.undo()
-      #expect(undo.canRedo)
+      expectTrue(undo.canRedo)
       document.editWorkspace(undoManager: undo) {
         $0.definition.displayName = document.workspace.definition.displayName
       }
-      #expect(!undo.canUndo)
-      #expect(undo.canRedo)
+      expectTrue(!undo.canUndo)
+      expectTrue(undo.canRedo)
       undo.beginUndoGrouping()
       document.editWorkspace(undoManager: undo) { $0.definition.displayName = "Second" }
       undo.endUndoGrouping()
-      #expect(undo.canUndo)
-      #expect(!undo.canRedo)
+      expectTrue(undo.canUndo)
+      expectTrue(!undo.canRedo)
     }
 
     @Test("LUB-1031: Throwing edit does not change content or history")
@@ -170,8 +170,8 @@ extension AppUIComponentTestSuite.Shard2 {
         }
         Issue.record("The mutation must throw")
       } catch {}
-      #expect(document.workspace == original)
-      #expect(!undo.canUndo)
+      expectEqual(document.workspace, original)
+      expectTrue(!undo.canUndo)
     }
 
     @Test("LUB-1031: Document does not open or close undo groups")
@@ -185,14 +185,14 @@ extension AppUIComponentTestSuite.Shard2 {
       let level = undo.groupingLevel
       document.editWorkspace(undoManager: undo) { $0.definition.displayName = "One" }
       document.editWorkspace(undoManager: undo) { $0.outputSettings.recordingEnabled = true }
-      #expect(undo.groupingLevel == level)
+      expectEqual(undo.groupingLevel, level)
       undo.endUndoGrouping()
       let edited = document.workspace
       undo.undo()
-      #expect(document.workspace == original)
-      #expect(!undo.canUndo)
+      expectEqual(document.workspace, original)
+      expectTrue(!undo.canUndo)
       undo.redo()
-      #expect(document.workspace == edited)
+      expectEqual(document.workspace, edited)
     }
 
     @Test("LUB-1031: Manager is not retained by the document or its undo handler")
@@ -208,7 +208,7 @@ extension AppUIComponentTestSuite.Shard2 {
         document.editWorkspace(undoManager: undo) { $0.definition.displayName = "Edited" }
         undo.endUndoGrouping()
       }
-      #expect(releasedManager == nil)
+      expectTrue(releasedManager == nil)
     }
 
     @Test("LUB-1031: Deletion is one undo for definition and both canvas preferences")
@@ -234,15 +234,15 @@ extension AppUIComponentTestSuite.Shard2 {
       VideoComponentDeletion.delete(7, from: document, undoManager: undo)
       undo.endUndoGrouping()
       let deleted = document.workspace
-      #expect(deleted.definition.videoComponents.isEmpty)
-      #expect(deleted.definition.canvasConfiguration?.ptsMasterVfxSourceInternalID == nil)
-      #expect(deleted.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds == [])
-      #expect(deleted.preferences.portraitProgramPreferences[2]?.videoLayerInternalIds == [])
+      expectTrue(deleted.definition.videoComponents.isEmpty)
+      expectTrue(deleted.definition.canvasConfiguration?.ptsMasterVfxSourceInternalID == nil)
+      expectEqual(deleted.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds, [])
+      expectEqual(deleted.preferences.portraitProgramPreferences[2]?.videoLayerInternalIds, [])
       undo.undo()
-      #expect(document.workspace == original)
-      #expect(!undo.canUndo)
+      expectEqual(document.workspace, original)
+      expectTrue(!undo.canUndo)
       undo.redo()
-      #expect(document.workspace == deleted)
+      expectEqual(document.workspace, deleted)
     }
 
     @Test("LUB-1031: One edit restores all content without restoring UI state")
@@ -263,15 +263,15 @@ extension AppUIComponentTestSuite.Shard2 {
       let edited = document.workspace
       document.isSidebarVisible = false
       document.visionResults[7] = "Live result"
-      #expect(undo.canUndo)
+      expectTrue(undo.canUndo)
       undo.undo()
-      #expect(document.workspace == original)
-      #expect(!undo.canUndo)
-      #expect(!document.isSidebarVisible)
-      #expect(document.visionResults[7] == "Live result")
-      #expect(undo.canRedo)
+      expectEqual(document.workspace, original)
+      expectTrue(!undo.canUndo)
+      expectTrue(!document.isSidebarVisible)
+      expectEqual(document.visionResults[7], "Live result")
+      expectTrue(undo.canRedo)
       undo.redo()
-      #expect(document.workspace == edited)
+      expectEqual(document.workspace, edited)
     }
 
     @Test("LUB-1047: Reading does not create undo and snapshot does not publish content")
@@ -283,20 +283,20 @@ extension AppUIComponentTestSuite.Shard2 {
       var loaded = document.workspace
       loaded.definition.displayName = "Loaded"
       try await document.apply(snapshot: loaded, previous: nil)
-      #expect(document.workspace == loaded)
-      #expect(!undo.canUndo)
+      expectEqual(document.workspace, loaded)
+      expectTrue(!undo.canUndo)
       undo.beginUndoGrouping()
       document.editingBinding(\.definition, undoManager: undo).wrappedValue.displayName =
         "Edited after read"
       undo.endUndoGrouping()
-      #expect(undo.canUndo)
+      expectTrue(undo.canUndo)
       let captured = try await document.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
-      #expect(captured == document.workspace)
-      #expect(document.workspaceSnapshot == loaded)
-      #expect(document.workspaceSnapshot != captured)
+      expectEqual(captured, document.workspace)
+      expectEqual(document.workspaceSnapshot, loaded)
+      expectTrue(document.workspaceSnapshot != captured)
       undo.undo()
-      #expect(document.workspace == loaded)
+      expectEqual(document.workspace, loaded)
     }
 
     @Test("LUB-1031: Model choice registers one undo for identifier and asset")
@@ -318,14 +318,14 @@ extension AppUIComponentTestSuite.Shard2 {
         Issue.record("Missing classifier")
         return
       }
-      let id = try #require(vision.modelInternalID)
-      #expect(id > 0)
-      #expect(selected.visionModels[id] == model)
+      let id = try require(vision.modelInternalID)
+      expectTrue(id > 0)
+      expectEqual(selected.visionModels[id], model)
       undo.undo()
-      #expect(document.workspace == original)
-      #expect(!undo.canUndo)
+      expectEqual(document.workspace, original)
+      expectTrue(!undo.canUndo)
       undo.redo()
-      #expect(document.workspace == selected)
+      expectEqual(document.workspace, selected)
     }
   }
 }
@@ -356,15 +356,15 @@ extension AppUIComponentTestSuite.Shard2 {
       try await WorkspaceDocument.Writer().write(
         snapshot: captured, to: stagedURL, previous: nil,
         progress: progress.subprogress(assigningCount: 1))
-      #expect(captured.definition.displayName == "Unwritten edit")
-      #expect(try WorkspaceBundleReaderV4(at: stagedURL).read() == captured)
-      #expect(document.workspace == captured)
-      #expect(document.runtimeWorkspace == canonical)
-      #expect(persistence.persistedWorkspace == canonical)
-      #expect(persistence.runtimeWorkspace == canonical)
-      #expect(try WorkspaceBundleReaderV4(at: canonicalURL).read() == canonical)
-      #expect(document.recordingState == .idle)
-      #expect(!document.isOutputActive)
+      expectEqual(captured.definition.displayName, "Unwritten edit")
+      try expectEqual(WorkspaceBundleReaderV4(at: stagedURL).read(), captured)
+      expectEqual(document.workspace, captured)
+      expectEqual(document.runtimeWorkspace, canonical)
+      expectEqual(persistence.persistedWorkspace, canonical)
+      expectEqual(persistence.runtimeWorkspace, canonical)
+      try expectEqual(WorkspaceBundleReaderV4(at: canonicalURL).read(), canonical)
+      expectEqual(document.recordingState, .idle)
+      expectTrue(!document.isOutputActive)
     }
 
     @Test(
@@ -378,14 +378,14 @@ extension AppUIComponentTestSuite.Shard2 {
       defer { try? FileManager.default.removeItem(at: root) }
       let document = WorkspaceDocument()
       let loaded = document.workspace
-      #expect(document.workspaceSnapshot == nil)
+      expectTrue(document.workspaceSnapshot == nil)
       if hasCanonicalRead { try await document.apply(snapshot: loaded, previous: nil) }
       let canonicalBeforeWriting = document.workspaceSnapshot
-      #expect(canonicalBeforeWriting == (hasCanonicalRead ? loaded : nil))
+      expectEqual(canonicalBeforeWriting, (hasCanonicalRead ? loaded : nil))
       document.editWorkspace(undoManager: nil) { $0.definition.displayName = "Captured" }
       let snapshot = try await document.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
-      #expect(document.workspaceSnapshot == canonicalBeforeWriting)
+      expectEqual(document.workspaceSnapshot, canonicalBeforeWriting)
       document.editWorkspace(undoManager: nil) { $0.definition.displayName = "Later edit" }
       let destination: URL
       if fail {
@@ -400,15 +400,14 @@ extension AppUIComponentTestSuite.Shard2 {
         try await WorkspaceDocument.Writer().write(
           snapshot: snapshot, to: destination, previous: nil,
           progress: progress.subprogress(assigningCount: 1))
-        #expect(!fail)
-        #expect(
-          try WorkspaceBundleReaderV4(at: destination).read().definition.displayName == "Captured")
+        expectTrue(!fail)
+        try expectEqual(WorkspaceBundleReaderV4(at: destination).read().definition.displayName, "Captured")
       } catch {
-        #expect(fail)
+        expectTrue(fail)
       }
-      #expect(document.workspace.definition.displayName == "Later edit")
-      #expect(document.workspaceSnapshot == canonicalBeforeWriting)
-      #expect(snapshot.definition.displayName == "Captured")
+      expectEqual(document.workspace.definition.displayName, "Later edit")
+      expectEqual(document.workspaceSnapshot, canonicalBeforeWriting)
+      expectEqual(snapshot.definition.displayName, "Captured")
     }
   }
 }

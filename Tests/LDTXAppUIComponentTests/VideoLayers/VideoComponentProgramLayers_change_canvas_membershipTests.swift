@@ -30,11 +30,11 @@ extension AppUIComponentTestSuite.Shard2 {
       for target in [WorkspaceCanvasTarget.landscape, .portrait] {
         let membership = controls.membership(for: 100, target: target)
         membership.wrappedValue = true
-        #expect(membership.wrappedValue)
+        expectTrue(membership.wrappedValue)
         let editor = VideoLayersEditorState(stateService: state, appletData: data, target: target)
-        let row = try #require(editor.rows[10])
-        #expect(row.supportsPlacement)
-        #expect(row.name == "Text")
+        let row = try require(editor.rows[10])
+        expectTrue(row.supportsPlacement)
+        expectEqual(row.name, "Text")
       }
     }
 
@@ -66,9 +66,8 @@ extension AppUIComponentTestSuite.Shard2 {
           ).commitLayerOrder(
             preferences.videoLayerInternalIds, programID: 100)
         }
-        #expect(
-          (service.workspacePreferences.landscapeProgramPreferences[100] ?? .init())
-            .videoLayerInternalIds == [20, 10])
+        expectEqual((service.workspacePreferences.landscapeProgramPreferences[100] ?? .init())
+            .videoLayerInternalIds, [20, 10])
       }
     }
 
@@ -106,52 +105,36 @@ extension AppUIComponentTestSuite.Shard2 {
         stateService: service, appletData: serviceAppletData, componentID: 10)
       let landscape = controls.membership(for: 100, target: .landscape)
       let portrait = controls.membership(for: 100, target: .portrait)
-      #expect(!landscape.wrappedValue && !portrait.wrappedValue)
+      expectTrue(!landscape.wrappedValue && !portrait.wrappedValue)
       landscape.wrappedValue = true
       landscape.wrappedValue = true
       portrait.wrappedValue = true
-      #expect(
-        (service.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? [])
-          == [
+      expectEqual((service.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? []), [
             20, 10,
           ])
-      #expect(
-        (service.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? [])
-          == [10])
+      expectEqual((service.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? []), [10])
       landscape.wrappedValue = false
-      #expect(
-        (service.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? [])
-          == [20])
-      #expect(portrait.wrappedValue)
-      #expect(
-        service.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerHidden
-          == preferences.landscapeProgramPreferences[100]?.videoLayerHidden)
-      #expect(
-        service.workspacePreferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels
-          == preferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels)
+      expectEqual((service.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? []), [20])
+      expectTrue(portrait.wrappedValue)
+      expectEqual(service.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerHidden, preferences.landscapeProgramPreferences[100]?.videoLayerHidden)
+      expectEqual(service.workspacePreferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels, preferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels)
       service.isOutputActive = true
       portrait.wrappedValue = false
-      #expect(portrait.wrappedValue)
+      expectTrue(portrait.wrappedValue)
       service.isOutputActive = false
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs.swapAt(0, 1)
       }
       portrait.wrappedValue = false
-      #expect(
-        (service.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? [])
-          == [10])
+      expectEqual((service.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? []), [10])
       let newProgram = controls.membership(for: 200, target: .portrait)
       newProgram.wrappedValue = true
-      #expect(
-        (service.workspacePreferences.portraitProgramPreferences[200]?.videoLayerInternalIds ?? [])
-          == [10])
+      expectEqual((service.workspacePreferences.portraitProgramPreferences[200]?.videoLayerInternalIds ?? []), [10])
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents.removeAll { $0.internalID == 10 }
       }
       newProgram.wrappedValue = false
-      #expect(
-        (service.workspacePreferences.portraitProgramPreferences[200]?.videoLayerInternalIds ?? [])
-          == [10])
+      expectEqual((service.workspacePreferences.portraitProgramPreferences[200]?.videoLayerInternalIds ?? []), [10])
       #expect(throws: WorkspaceSelectionError.self) {
         try VideoComponentProgramLayers(
           stateService: service, appletData: serviceAppletData, componentID: 999
@@ -200,10 +183,8 @@ extension AppUIComponentTestSuite.Shard2 {
           stateService: content.stateService, appletData: content.appletData, target: target
         ).commitLayerOrder(
           [30, 10, 20], programID: 100)
-        #expect(
-          (state.workspacePreferences[keyPath: target.preferences][100] ?? .init())[
-            keyPath: target.layerIDs]
-            == [30, 10, 20])
+        expectEqual((state.workspacePreferences[keyPath: target.preferences][100] ?? .init())[
+            keyPath: target.layerIDs], [30, 10, 20])
         #expect(throws: WorkspaceSelectionError.self) {
           try VideoLayersEditorState(
             stateService: content.stateService, appletData: content.appletData, target: target
@@ -223,12 +204,8 @@ extension AppUIComponentTestSuite.Shard2 {
         content.stateService.editWorkspace(undoManager: nil) { workspace in
           workspace.preferences[keyPath: target.preferences][100] = preference
         }
-        #expect(
-          state.workspacePreferences[keyPath: target.preferences][100]?.videoLayerHidden[10] == true
-        )
-        #expect(
-          state.workspacePreferences[keyPath: target.preferences][100]?.audioMasterVolumeDecibels
-            == Ldtx_Workspace_V4_Rational32.with {
+        expectEqual(state.workspacePreferences[keyPath: target.preferences][100]?.videoLayerHidden[10], true)
+        expectEqual(state.workspacePreferences[keyPath: target.preferences][100]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
               $0.set(num: -80, den: 10)
             })
         for value in [WorkspaceRecordingState.starting, .recording, .pausing, .stopping] {
@@ -254,23 +231,17 @@ extension AppUIComponentTestSuite.Shard2 {
         )
         .setIncluded(false, programID: 100, target: target)
       }
-      #expect(
-        (state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? [])
-          == [10])
-      #expect(
-        (state.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? [])
-          == [10])
-      #expect(
-        (other.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? [])
+      expectEqual((state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? []), [10])
+      expectEqual((state.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? []), [10])
+      expectTrue((other.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds ?? [])
           .isEmpty)
-      #expect(
-        (other.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? [])
+      expectTrue((other.workspacePreferences.portraitProgramPreferences[100]?.videoLayerInternalIds ?? [])
           .isEmpty)
-      #expect(state.inspectorSelector == nil)
-      #expect(other.inspectorSelector == nil)
-      #expect(WorkspaceInspectorKind(rawValue: 1) == nil)
-      #expect(WorkspaceInspectorKind.workspaceCanvas.rawValue == 2)
-      #expect(WorkspaceInspectorKind.ocrVision.rawValue == 13)
+      expectTrue(state.inspectorSelector == nil)
+      expectTrue(other.inspectorSelector == nil)
+      expectTrue(WorkspaceInspectorKind(rawValue: 1) == nil)
+      expectEqual(WorkspaceInspectorKind.workspaceCanvas.rawValue, 2)
+      expectEqual(WorkspaceInspectorKind.ocrVision.rawValue, 13)
     }
   }
 }

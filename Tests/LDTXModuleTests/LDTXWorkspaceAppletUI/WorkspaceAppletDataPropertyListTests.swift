@@ -43,26 +43,24 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
   @Test("LUB-1057: Transient local state is only persisted after save")
   func transientLocalStateIsOnlyPersistedAfterSave() throws {
     let suite = UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = try require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let data = WorkspaceAppletData(userDefaults: defaults)
     let transient = URL(string: "ldtx-untitled://workspace/test")!
     let saved = URL(fileURLWithPath: "/tmp/Saved.ldtxworkspace")
     data.registerTransientState(at: transient)
     data.setState(.init(selectedProgramInternalID: 42), for: transient)
-    #expect(data.state(for: transient).selectedProgramInternalID == 42)
-    #expect(
-      WorkspaceAppletData(userDefaults: defaults).state(for: transient).selectedProgramInternalID
+    expectEqual(data.state(for: transient).selectedProgramInternalID, 42)
+    expectTrue(WorkspaceAppletData(userDefaults: defaults).state(for: transient).selectedProgramInternalID
         == nil)
     data.copyState(from: transient, to: saved)
-    #expect(
-      WorkspaceAppletData(userDefaults: defaults).state(for: saved).selectedProgramInternalID == 42)
+    expectEqual(WorkspaceAppletData(userDefaults: defaults).state(for: saved).selectedProgramInternalID, 42)
   }
 
   @Test("LUB-1057: Runtime state uses external assignments without changing path state")
   func runtimeStateUsesExternalAssignmentsWithoutChangingPathState() throws {
     let suite = "RuntimeLocalState.\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = try require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let data = WorkspaceAppletData(userDefaults: defaults)
     let url = URL(fileURLWithPath: "/tmp/RuntimeLocalState.ldtxworkspace")
@@ -75,18 +73,18 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     data.recordingFolderPaths[externalID] = "/tmp/current-recordings"
     data.landscapeYouTubeLiveStreamIDs[externalID] = "landscape"
     let runtime = data.state(for: url, externalID: externalID)
-    #expect(runtime.monitorVolume == -12)
-    #expect(runtime.selectedProgramInternalID == 123)
-    #expect(runtime.recordingFolderPath == "/tmp/current-recordings")
-    #expect(runtime.landscapeYouTubeLiveStreamID == "landscape")
-    #expect(data.state(for: url) == original)
-    #expect(data.state(for: url, externalID: nil) == original)
+    expectEqual(runtime.monitorVolume, -12)
+    expectEqual(runtime.selectedProgramInternalID, 123)
+    expectEqual(runtime.recordingFolderPath, "/tmp/current-recordings")
+    expectEqual(runtime.landscapeYouTubeLiveStreamID, "landscape")
+    expectEqual(data.state(for: url), original)
+    expectEqual(data.state(for: url, externalID: nil), original)
   }
 
   @Test("LUB-1057: Persists recording folder in applet data")
   func persistsRecordingFolderInAppletData() throws {
     let suiteName = "RecordingFolderTest.\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let externalID = UUID()
     let otherID = UUID()
@@ -96,19 +94,19 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     appletData.landscapeYouTubeLiveStreamIDs[externalID] = "landscape"
     appletData.portraitYouTubeLiveStreamIDs[externalID] = "portrait"
     let restored = WorkspaceAppletData(userDefaults: defaults)
-    #expect(restored.recordingFolderPaths[externalID] == "/tmp/recordings")
-    #expect(restored.landscapeYouTubeLiveStreamIDs[externalID] == "landscape")
-    #expect(restored.portraitYouTubeLiveStreamIDs[externalID] == "portrait")
+    expectEqual(restored.recordingFolderPaths[externalID], "/tmp/recordings")
+    expectEqual(restored.landscapeYouTubeLiveStreamIDs[externalID], "landscape")
+    expectEqual(restored.portraitYouTubeLiveStreamIDs[externalID], "portrait")
     restored.recordingFolderPaths[externalID] = nil
     let reopened = WorkspaceAppletData(userDefaults: defaults)
-    #expect(reopened.recordingFolderPaths[externalID] == nil)
-    #expect(reopened.recordingFolderPaths[otherID] == "/tmp/other-recordings")
+    expectTrue(reopened.recordingFolderPaths[externalID] == nil)
+    expectEqual(reopened.recordingFolderPaths[otherID], "/tmp/other-recordings")
   }
 
   @Test("Selected recording folder persists a bookmark that a path change discards")
   func selectedRecordingFolderPersistsBookmark() throws {
     let suiteName = "RecordingFolderBookmarkTest.\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
       "LDTXTests-\(UUID().uuidString)", isDirectory: true)
@@ -121,30 +119,28 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     let restored = WorkspaceAppletData(userDefaults: defaults)
     let state = restored.state(for: nil, externalID: externalID)
 
-    #expect(state.recordingFolderPath == folder.standardizedFileURL.path)
-    #expect(state.recordingFolderBookmark != nil)
-    #expect(
-      state.recordingFolderURL?.resolvingSymlinksInPath().path
-        == folder.resolvingSymlinksInPath().path)
+    expectEqual(state.recordingFolderPath, folder.standardizedFileURL.path)
+    expectTrue(state.recordingFolderBookmark != nil)
+    expectEqual(state.recordingFolderURL?.resolvingSymlinksInPath().path, folder.resolvingSymlinksInPath().path)
 
     restored.recordingFolderPaths[externalID] = "/tmp/other-recordings"
     let changed = WorkspaceAppletData(userDefaults: defaults)
       .state(for: nil, externalID: externalID)
-    #expect(changed.recordingFolderBookmark == nil)
-    #expect(changed.recordingFolderURL?.path == "/tmp/other-recordings")
+    expectTrue(changed.recordingFolderBookmark == nil)
+    expectEqual(changed.recordingFolderURL?.path, "/tmp/other-recordings")
 
     restored.setRecordingFolder(nil, for: externalID)
     let reset = WorkspaceAppletData(userDefaults: defaults)
       .state(for: nil, externalID: externalID)
-    #expect(reset.recordingFolderPath == nil)
-    #expect(reset.recordingFolderBookmark == nil)
-    #expect(reset.recordingFolderURL == nil)
+    expectTrue(reset.recordingFolderPath == nil)
+    expectTrue(reset.recordingFolderBookmark == nil)
+    expectTrue(reset.recordingFolderURL == nil)
   }
 
   @Test("LUB-1057: Migrates output assignments to external ID once")
   func migratesOutputAssignmentsToExternalIDOnce() throws {
     let suiteName = "OutputMigrationTest.\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    let defaults = try require(UserDefaults(suiteName: suiteName))
     defer { defaults.removePersistentDomain(forName: suiteName) }
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let url = URL(fileURLWithPath: "/tmp/LegacyWorkspace.ldtxworkspace")
@@ -154,23 +150,21 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
         recordingFolderPath: "/tmp/legacy",
         monitorVolume: -12, landscapeYouTubeLiveStreamID: "legacy-stream"), for: url)
     appletData.migrateOutputData(from: url, externalID: externalID)
-    #expect(appletData.recordingFolderPaths[externalID] == "/tmp/legacy")
-    #expect(appletData.landscapeYouTubeLiveStreamIDs[externalID] == "legacy-stream")
-    #expect(appletData.state(for: url).monitorVolume == -12)
+    expectEqual(appletData.recordingFolderPaths[externalID], "/tmp/legacy")
+    expectEqual(appletData.landscapeYouTubeLiveStreamIDs[externalID], "legacy-stream")
+    expectEqual(appletData.state(for: url).monitorVolume, -12)
     appletData.recordingFolderPaths[externalID] = nil
     appletData.migrateOutputData(from: url, externalID: externalID)
-    #expect(appletData.recordingFolderPaths[externalID] == nil)
+    expectTrue(appletData.recordingFolderPaths[externalID] == nil)
   }
 
   @Test("LUB-1057: Persists monitor volume with local state")
   func persistsMonitorVolumeWithLocalState() throws {
     let state = WorkspaceLocalState(monitorVolume: -12.5)
     let data = try PropertyListEncoder().encode(state)
-    #expect(
-      try PropertyListDecoder().decode(WorkspaceLocalState.self, from: data).monitorVolume == -12.5)
+    try expectEqual(PropertyListDecoder().decode(WorkspaceLocalState.self, from: data).monitorVolume, -12.5)
     let legacy = try PropertyListEncoder().encode(WorkspaceLocalState())
-    #expect(
-      try PropertyListDecoder().decode(WorkspaceLocalState.self, from: legacy).monitorVolume == nil)
+    try expectTrue(PropertyListDecoder().decode(WorkspaceLocalState.self, from: legacy).monitorVolume == nil)
   }
 
   @Test("LUB-1057: Ignores legacy assignments while retaining other local fields")
@@ -186,10 +180,10 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
       "3": ["avCaptureDevice": ["uniqueID": "legacy-camera"]]
     ]
     let oldData = try encoder.encode(legacy)
-    #expect(try PropertyListDecoder().decode(WorkspaceLocalState.self, from: oldData) == state)
+    try expectEqual(PropertyListDecoder().decode(WorkspaceLocalState.self, from: oldData), state)
     let newData = try encoder.encode(
       try PropertyListDecoder().decode(WorkspaceLocalState.self, from: oldData))
     let new = try PropertyListDecoder().decode(LegacyLocalState.self, from: newData)
-    #expect(new.physicalDeviceIDsByInputDeviceInternalID == nil)
+    expectTrue(new.physicalDeviceIDsByInputDeviceInternalID == nil)
   }
 }
