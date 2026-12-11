@@ -11,7 +11,7 @@ display lists that LDTX draws itself. WebKit runs the page; WebKit's pixels are 
 
 ## Host-driven time
 
-The page runs in a WKWebView that is never in a window, so WebKit treats it as hidden: it does
+The page runs in a WKWebView that is never on screen, so WebKit treats it as hidden: it does
 not run rAF callbacks or advance animations, and it throttles timers to about once per second.
 Instead of keeping the page visible, LDTX drives page time itself. `clock.js` runs in the page
 world of every frame at document start and replaces:
@@ -41,11 +41,11 @@ without the clock does not cancel the event and is skipped. The page can see and
 events, but it can already call the clock's tick itself, and doing so changes only its own
 frames.
 
-Media playback (`<video>`, audio) is outside the virtual clock and not supported yet. WebKit
-interrupts audio in a view that is not in a window, so in the host every `AudioContext` stays
-`interrupted` with `currentTime` at 0, and `<audio>` elements never advance; `resume()` and `play()`
-neither resolve nor reject. Mounting the view in a window, even one never ordered on screen, lets
-audio run.
+Media playback (`<video>`, audio) is outside the virtual clock: it runs on real time. Audio runs
+only in a host that captures it (see [Audio capture](#audio-capture)). In any other host the view
+is not in a window, and WebKit interrupts audio there: every `AudioContext` stays `interrupted`
+with `currentTime` at 0, `<audio>` elements never advance, and `resume()` and `play()` neither
+resolve nor reject.
 
 ## Capture
 
@@ -161,6 +161,69 @@ request rejects with a `TypeError` whose message gives the reason, an error stat
 any response, and aborting the request's signal rejects at once while the native request runs to
 its end. Each relayed request is logged with its port and status public, and its method and path
 private.
+
+## Audio capture
+
+A `WebWidgetHost` made with an `audioOutput` captures the audio its page plays instead of letting
+it reach the speakers. The app does not make such hosts yet, so widget audio is still silent.
+
+WebKit lets audio run only in a view that is in a window, so such a host keeps its view in a
+borderless window that is never ordered on screen and stays out of the Window menu, window
+cycling and state restoration. Media may start without a user gesture there
+(`mediaTypesRequiringUserActionForPlayback` is empty), because its sound goes only to the
+capture.
+
+`audio-capture.js` runs in the page world of every frame at document start:
+
+- `AudioContext` (and `webkitAudioContext`) is replaced by a subclass. Each context is a
+  stream. Its `destination` is a gain node that feeds an `AudioWorklet` with no outputs, loaded
+  from a blob URL, and the real destination receives nothing from the page.
+- The worklet sends chunks of 1,024 interleaved stereo Float32 frames, numbered by the context's
+  own frame counter. It sends silence while nothing is connected, so a stream's frames stay
+  contiguous while the page is quiet. The page world base64-encodes each chunk and posts it to
+  the `ldtxAudioCapture` handler.
+- Media elements are routed through `createMediaElementSource` into one capture context of the
+  frame, when `play()` is called or, for autoplaying elements, when they fire `play`. Cross-origin
+  media without CORS is tainted and arrives as silence. An element routed this way cannot be
+  routed again by the page, so a page that calls `createMediaElementSource` after `play()` gets
+  an `InvalidStateError`.
+- WebKit throttles the audio rendering of a page that has played nothing audible for about 30 s:
+  the context then loses 1–3 % of real time. A signal of gain 0 does not count as audible. Each
+  context therefore sends a constant 1e-6 (-120 dBFS) to the real destination.
+- A context that is not running is resumed on every tick, which counts as a user gesture,
+  unless the page suspended it itself. Closing a context ends its stream.
+
+`WebWidgetAudioCapture` treats every message as untrusted. Malformed messages are dropped, and so
+are:
+
+- chunks of more than 4,096 frames;
+- rates outside 8–192 kHz;
+- streams beyond eight per host;
+- chunks that would exceed 1.1 times real time over about a second.
+
+Samples are made finite and clamped to ±4. A stream that sends nothing for 5 s, or whose page
+navigates away, ends.
+
+Each chunk gets a host time in nanoseconds of `CLOCK_UPTIME_RAW`. Arrival times jitter by tens of
+milliseconds, so `WebWidgetAudioClock` fits a line to the last 10 s of arrivals against frame
+numbers:
+
+- The line is fitted again through the arrivals within 5 ms of the earliest one.
+- Its rate is kept within 200 ppm of nominal.
+- It is moved down to the earliest arrival.
+
+A chunk's time is that line at its first frame: the time the earliest-arriving chunks would have
+started. Measured on real streams, consecutive times differ from the chunk duration by 0.04 ms
+at p99, after one larger step while the second chunk settles the line. The estimate starts again,
+and marks the chunk discontinuous, when:
+
+- frames skip;
+- a chunk arrives more than 50 ms before the line;
+- chunks arrive more than 50 ms after it for a second, which is how a throttled context looks.
+
+The page cannot move these times earlier than its messages arrive.
+
+Chunks and stream endings reach `audioOutput` on one serial queue per host, in arrival order.
 
 ## Drawing in LDTX
 
