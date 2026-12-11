@@ -39,6 +39,14 @@ extension WorkspaceBundleValidatorV4 {
   public static let webWidgetViewportRange: ClosedRange<UInt32> = 1...4096
   /// The accepted Web Widget frame rate, in frames per second.
   public static let webWidgetFrameRateRange: ClosedRange<UInt32> = 1...60
+  /// The accepted Web Widget loopback fetch ports.
+  public static let webWidgetLoopbackPortRange: ClosedRange<UInt32> = 1...65535
+
+  /// Whether `ports` is a Web Widget loopback port list that saving accepts: every port in
+  /// `webWidgetLoopbackPortRange`, none twice.
+  public static func isValidWebWidgetLoopbackPorts(_ ports: [UInt32]) -> Bool {
+    ports.allSatisfy(webWidgetLoopbackPortRange.contains) && Set(ports).count == ports.count
+  }
 
   /// Whether `string` is a Web Widget URL that saving accepts: an absolute `https` or `http` URL
   /// with a host.
@@ -446,6 +454,12 @@ extension WorkspaceBundleValidatorV4 {
       {
         add(path + ".frame_rate", .invalidWebWidgetFrameRate, id: id)
       }
+      if case .unrecognized = widget.loopbackFetchAccess {
+        add(path + ".loopback_fetch_access", .invalidWebWidgetLoopbackFetch, id: id)
+      }
+      if !WorkspaceBundleValidatorV4.isValidWebWidgetLoopbackPorts(widget.loopbackFetchPorts) {
+        add(path + ".loopback_fetch_ports", .invalidWebWidgetLoopbackFetch, id: id)
+      }
     }
 
     mutating func vision(
@@ -625,6 +639,7 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
   case invalidWebWidgetURL
   case invalidWebWidgetGeometry
   case invalidWebWidgetFrameRate
+  case invalidWebWidgetLoopbackFetch
   case invalidColor
   case invalidRational
   case invalidEnvelopeID
@@ -679,6 +694,8 @@ extension WorkspaceV4IntegrityError: LocalizedError {
       "Web Widget viewport width and height must be between 1 and 4096, with at most 8,388,608 pixels."
     case .invalidWebWidgetFrameRate:
       "Web Widget frame rate must be between 1 and 60."
+    case .invalidWebWidgetLoopbackFetch:
+      "Web Widget loopback access must be a known mode, with ports between 1 and 65535, each listed once."
     case .invalidModelID(let id):
       "Model ID \(id) must be positive, or zero for an unassigned Vision."
     case .missingVisionModel(let id): "Model \(id) referenced by Vision is missing."

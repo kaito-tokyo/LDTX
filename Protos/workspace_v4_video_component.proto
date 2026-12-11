@@ -71,6 +71,28 @@ message WebWidgetComponent {
   uint32 viewport_height = 5;
   // Page frames per second, in [1, 60]. Absent means 30.
   uint32 frame_rate = 6;
+  // Which loopback HTTP services the page may reach through fetch. Absent or
+  // WEB_WIDGET_LOOPBACK_FETCH_ACCESS_UNSPECIFIED means
+  // WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS.
+  WebWidgetLoopbackFetchAccess loopback_fetch_access = 7;
+  // The loopback ports the page may reach when loopback_fetch_access is
+  // WEB_WIDGET_LOOPBACK_FETCH_ACCESS_LISTED_PORTS, each in [1, 65535], without
+  // duplicates. Retained, and ignored, under the other access modes.
+  repeated uint32 loopback_fetch_ports = 8;
+}
+
+// Which loopback HTTP services a Web Widget page may reach through fetch.
+// Loopback means localhost, its subdomains, 127.0.0.1, and [::1].
+enum WebWidgetLoopbackFetchAccess {
+  // No access mode is specified; treated as
+  // WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS.
+  WEB_WIDGET_LOOPBACK_FETCH_ACCESS_UNSPECIFIED = 0;
+  // The page may not reach any loopback service.
+  WEB_WIDGET_LOOPBACK_FETCH_ACCESS_DENIED = 1;
+  // The page may reach loopback services on the ports in loopback_fetch_ports.
+  WEB_WIDGET_LOOPBACK_FETCH_ACCESS_LISTED_PORTS = 2;
+  // The page may reach loopback services on every port.
+  WEB_WIDGET_LOOPBACK_FETCH_ACCESS_ALL_PORTS = 3;
 }
 
 // A Video Component that fills the entire Canvas with one uniform source color.

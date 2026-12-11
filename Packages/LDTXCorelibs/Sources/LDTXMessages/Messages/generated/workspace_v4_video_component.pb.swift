@@ -12,6 +12,40 @@ internal import nanopb
   import Foundation
 #endif
 
+public enum Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess: Hashable, Sendable, CaseIterable,
+  NanopbEnumeration
+{
+  case unspecified
+  case denied
+  case listedPorts
+  case allPorts
+  case unrecognized(Int)
+
+  public init() { self = .unspecified }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .denied
+    case 2: self = .listedPorts
+    case 3: self = .allPorts
+    default: self = .unrecognized(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .denied: return 1
+    case .listedPorts: return 2
+    case .allPorts: return 3
+    case .unrecognized(let value): return value
+    }
+  }
+
+  public static let allCases: [Self] = [.unspecified, .denied, .listedPorts, .allPorts]
+}
+
 public struct Ldtx_Workspace_V4_VideoComponentWrapper: NanopbMessage {
   public init() {}
 
@@ -185,6 +219,8 @@ public struct Ldtx_Workspace_V4_WebWidgetComponent: NanopbMessage {
   public var viewportWidth: UInt32?
   public var viewportHeight: UInt32?
   public var frameRate: UInt32?
+  public var loopbackFetchAccess: Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess?
+  public var loopbackFetchPorts: [UInt32] = []
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
     self = try Self.decode(bytes)
@@ -216,6 +252,15 @@ extension Ldtx_Workspace_V4_WebWidgetComponent: NanopbConvertibleMessage {
     if cMessage.has_frame_rate {
       frameRate = cMessage.frame_rate
     }
+    if cMessage.has_loopback_fetch_access {
+      loopbackFetchAccess = try NanopbCodec.decodeEnum(
+        cMessage.loopback_fetch_access, as: Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess.self)
+    }
+    loopbackFetchPorts = try NanopbCodec.array(
+      cMessage.loopback_fetch_ports, count: cMessage.loopback_fetch_ports_count
+    ) {
+      $0
+    }
   }
 
   func write(to message: inout ldtx_workspace_v4_WebWidgetComponent) throws {
@@ -240,6 +285,17 @@ extension Ldtx_Workspace_V4_WebWidgetComponent: NanopbConvertibleMessage {
     if let value = frameRate {
       message.frame_rate = value
       message.has_frame_rate = true
+    }
+    if let value = loopbackFetchAccess {
+      message.loopback_fetch_access = try NanopbCodec.encodeEnum(
+        value, as: ldtx_workspace_v4_WebWidgetLoopbackFetchAccess.self)
+      message.has_loopback_fetch_access = true
+    }
+    try NanopbCodec.copyArray(
+      loopbackFetchPorts, to: &message.loopback_fetch_ports,
+      count: &message.loopback_fetch_ports_count
+    ) {
+      $0
     }
   }
 }

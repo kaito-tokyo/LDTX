@@ -25,6 +25,8 @@ struct WebWidgetInspector: View {
       if let component {
         appearance(component)
           .disabled(stateService.isOutputActive || stateService.isClosed)
+        localServices(component)
+          .disabled(stateService.isOutputActive || stateService.isClosed)
         page
       } else {
         Section("Web Widget") {
@@ -93,6 +95,53 @@ struct WebWidgetInspector: View {
     }
   }
 
+  /// The loopback access as the Picker shows it. An absent or unknown saved mode is every port.
+  enum LoopbackAccess: Hashable {
+    case allPorts
+    case listedPorts
+    case denied
+
+    init(_ access: Ldtx_Workspace_V4_WebWidgetLoopbackFetchAccess?) {
+      switch access {
+      case .denied: self = .denied
+      case .listedPorts: self = .listedPorts
+      case .allPorts, .unspecified, .unrecognized, nil: self = .allPorts
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func localServices(_ component: Ldtx_Workspace_V4_WebWidgetComponent) -> some View {
+    Section("Local Services") {
+      Picker("Access", selection: loopbackAccessBinding(undoManager: undoManager)) {
+        Text("All Ports").tag(LoopbackAccess.allPorts)
+        Text("Listed Ports").tag(LoopbackAccess.listedPorts)
+        Text("Denied").tag(LoopbackAccess.denied)
+      }
+      .accessibilityIdentifier("webWidgetLoopbackAccessPicker")
+      if LoopbackAccess(component.loopbackFetchAccess) == .listedPorts {
+        LabeledContent("Ports") {
+          TextField(
+            "Ports", value: loopbackPortsBinding(undoManager: undoManager),
+            formatter: PortListFormatter(), prompt: Text("50021, 8080")
+          )
+          .labelsHidden()
+          .multilineTextAlignment(.trailing)
+          .frame(width: 160)
+          .accessibilityIdentifier("webWidgetLoopbackPortsField")
+        }
+        if !WorkspaceBundleValidatorV4.isValidWebWidgetLoopbackPorts(component.loopbackFetchPorts) {
+          Text("Ports must be from 1 to 65535, each listed once.")
+            .font(.caption).foregroundStyle(.red)
+        }
+      }
+      Text(
+        "The page can fetch from HTTP services on this Mac, such as localhost and 127.0.0.1. LDTX sends these requests without cookies or the page's origin, so any script on the page can reach the allowed ports."
+      )
+      .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
   private var page: some View {
     Section("Page") {
       LabeledContent("Status") {
@@ -155,6 +204,65 @@ struct WebWidgetInspector: View {
       set: { isOn in
         edit(undoManager: undoManager) { $0.frameRate = isOn ? ($0.frameRate ?? 30) : nil }
       })
+  }
+
+  /// The loopback access mode. Choosing Listed Ports keeps the saved ports, so switching back
+  /// restores them.
+  func loopbackAccessBinding(undoManager: UndoManager?) -> Binding<LoopbackAccess> {
+    Binding(
+      get: { LoopbackAccess(component?.loopbackFetchAccess) },
+      set: { access in
+        edit(undoManager: undoManager) {
+          switch access {
+          case .allPorts: $0.loopbackFetchAccess = .allPorts
+          case .listedPorts: $0.loopbackFetchAccess = .listedPorts
+          case .denied: $0.loopbackFetchAccess = .denied
+          }
+        }
+      })
+  }
+
+  /// The listed loopback ports, in the order entered.
+  func loopbackPortsBinding(undoManager: UndoManager?) -> Binding<[UInt32]> {
+    Binding(
+      get: { component?.loopbackFetchPorts ?? [] },
+      set: { ports in edit(undoManager: undoManager) { $0.loopbackFetchPorts = ports } })
+  }
+
+  /// Formats ports as "50021, 8080" and reads them back from numbers separated by commas or
+  /// spaces. Range and duplicates are left to validation, so they show as an issue rather than
+  /// being dropped silently.
+  final class PortListFormatter: Formatter {
+    static func ports(from text: String) -> [UInt32]? {
+      var ports: [UInt32] = []
+      for token in text.split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+        guard token.allSatisfy(\.isASCII), let port = UInt32(token) else { return nil }
+        ports.append(port)
+      }
+      return ports
+    }
+
+    override func string(for obj: Any?) -> String? {
+      guard let ports = obj as? [UInt32] else { return nil }
+      return ports.map(String.init).joined(separator: ", ")
+    }
+
+    override func getObjectValue(
+      _ obj: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for string: String,
+      errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?
+    ) -> Bool {
+      guard let ports = Self.ports(from: string) else { return false }
+      obj?.pointee = ports as AnyObject
+      return true
+    }
+
+    override func isPartialStringValid(
+      _ partialString: String,
+      newEditingString newString: AutoreleasingUnsafeMutablePointer<NSString?>?,
+      errorDescription error: AutoreleasingUnsafeMutablePointer<NSString?>?
+    ) -> Bool {
+      partialString.allSatisfy { ("0"..."9").contains($0) || $0 == "," || $0 == " " }
+    }
   }
 
   /// Applies `mutation` to the component as one Document edit with Undo. Nothing is recorded

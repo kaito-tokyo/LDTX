@@ -144,7 +144,9 @@ XMLHttpRequest, WebSocket, media elements and workers are not.
 `WebWidgetLoopbackFetch.request(for:policy:)` decides natively whether the request goes; the
 script's check only routes. It must be `http` to a loopback host without user info, and its port,
 80 when absent, must pass `WebWidgetHost.loopbackPolicy`: `.deny`, `.ports(_:)` or `.allowAll`,
-which is the default. A `*.localhost` name is sent to `localhost` without DNS. The request is sent
+which is the default. The runtime sets it from the saved `loopback_fetch_access` and
+`loopback_fetch_ports` when it starts and again on every saved change, without reloading the page,
+since the policy is read for each request. A `*.localhost` name is sent to `localhost` without DNS. The request is sent
 by an ephemeral `URLSession` with the page's method, headers and body, but without `Origin`,
 `Referer`, cookies or the page's `Host`. A redirect fails the request instead of being followed,
 `Set-Cookie` is removed from the response, and a request or response body over 16 MiB fails it.

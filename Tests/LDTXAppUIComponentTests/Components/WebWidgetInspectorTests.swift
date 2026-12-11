@@ -103,6 +103,47 @@ extension AppUIComponentTestSuite.Shard2 {
       await document.shutdown()
     }
 
+    @Test("LUB-1072: Loopback access edits are Undo steps and keep the listed ports")
+    func loopbackAccessEdits() async {
+      let document = makeDocument()
+      let inspector = WebWidgetInspector(
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 21)
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      func edit(_ action: () -> Void) {
+        undo.beginUndoGrouping()
+        action()
+        undo.endUndoGrouping()
+      }
+      let access = inspector.loopbackAccessBinding(undoManager: undo)
+      // An absent mode shows as every port.
+      expectEqual(access.wrappedValue, .allPorts)
+      expectTrue(widget(in: document)?.loopbackFetchAccess == nil)
+      edit { access.wrappedValue = .listedPorts }
+      edit { inspector.loopbackPortsBinding(undoManager: undo).wrappedValue = [50021, 8080] }
+      expectEqual(widget(in: document)?.loopbackFetchAccess, .listedPorts)
+      expectEqual(widget(in: document)?.loopbackFetch, .ports([50021, 8080]))
+      // Denying keeps the ports, so listing them again restores them.
+      edit { access.wrappedValue = .denied }
+      expectEqual(widget(in: document)?.loopbackFetch, .denied)
+      expectEqual(widget(in: document)?.loopbackFetchPorts, [50021, 8080])
+      undo.undo()
+      expectEqual(access.wrappedValue, .listedPorts)
+      undo.undo()
+      expectEqual(widget(in: document)?.loopbackFetchPorts, [])
+      await document.shutdown()
+    }
+
+    @Test(
+      "LUB-1072: Loopback ports are read from numbers separated by commas or spaces",
+      arguments: [
+        ("50021, 8080", [50021, 8080] as [UInt32]?), ("80 443", [80, 443]), ("", []),
+        ("8080,,9000", [8080, 9000]), ("0", [0]), ("8080, x", nil), ("99999999999", nil),
+      ] as [(String, [UInt32]?)])
+    func loopbackPortsParse(text: String, ports: [UInt32]?) {
+      expectEqual(WebWidgetInspector.PortListFormatter.ports(from: text), ports)
+    }
+
     @Test("LUB-1072: Appearance does not change during output")
     func noEditsDuringOutput() async {
       let document = makeDocument()
