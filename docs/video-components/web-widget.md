@@ -68,7 +68,7 @@ The page's `fetch` calls to `http://localhost`, `*.localhost`, `127.0.0.1` and `
 - Only `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and `color(display-p3 …)` colors are drawn; other color syntax is drawn transparent.
 - Text is drawn with the fonts installed on the Mac; web fonts the page loads are not used.
 - Canvas, video, SVG and pseudo-element content is not drawn, as described in [Web Widget](../web-widget.md).
-- Audio the page plays through Web Audio may reach the speakers; it is not part of the Program mix.
+- The page plays no sound: Web Audio and `<audio>` elements do not run, so their sound reaches neither the speakers nor the Program mix.
 - Only `fetch` reaches the Mac's loopback over `http` from an `https` page; XMLHttpRequest, WebSocket, media elements and workers are still blocked as mixed content.
 
 Changing **Web Widget appearance** updates every **Program** that uses it. Changing a **Web Widget layer**'s position, scale, or order affects only that **Program**.

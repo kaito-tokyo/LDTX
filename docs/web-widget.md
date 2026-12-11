@@ -41,7 +41,11 @@ without the clock does not cancel the event and is skipped. The page can see and
 events, but it can already call the clock's tick itself, and doing so changes only its own
 frames.
 
-Media playback (`<video>`, audio) is outside the virtual clock and not supported yet.
+Media playback (`<video>`, audio) is outside the virtual clock and not supported yet. WebKit
+interrupts audio in a view that is not in a window, so in the host every `AudioContext` stays
+`interrupted` with `currentTime` at 0, and `<audio>` elements never advance; `resume()` and `play()`
+neither resolve nor reject. Mounting the view in a window, even one never ordered on screen, lets
+audio run.
 
 ## Capture
 
