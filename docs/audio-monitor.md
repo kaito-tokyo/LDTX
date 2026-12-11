@@ -47,6 +47,29 @@ block it discards backlog older than the newest two descriptors. Missing frames
 are silence. This bounded backlog policy does not correct input clock skew and
 must not be used for recording's timeline.
 
+## Pushed streams
+
+A pushed-stream input (kind 4) carries PCM that LDTX produces outside Core
+Audio, such as the audio a Web Widget page plays. Its producer calls
+`LDTXAudioPushPCM` with planar Float32 at the input's own rate and channel
+count, with at most 4,096 frames per call. Each call is stamped with the host
+time and source sample time of its first frame. The call writes into the
+input's slots from the producer's thread like a capture callback and never
+waits for the worker.
+
+- **Publication:** the worker publishes each open pushed input's storage under
+  a lock after any configuration change. A push before the input opens, after
+  it is removed, or past full storage is dropped and returns false.
+- **Capacity:** slots are sized for 2,048-frame pushes, so about five seconds
+  of them can wait.
+
+From the slots on, a pushed input is treated like a physical one. Its
+timestamps are mapped, it is normalized, it is placed with the same
+jitter and drift handling, and it is mixed, monitored and published raw. The
+producer is responsible for timestamps that describe when the audio was made.
+Arrival time is not one: a Web Widget estimates its stream's clock from frame
+numbers instead, as `docs/web-widget.md` describes.
+
 ## Ownership and worker
 
 Each input reserves five seconds of slots at its hardware quantum, rounded up to
@@ -93,7 +116,9 @@ mix deadline applied to it.
 The CMake test executable covers ring wrap, stale generations, concurrent raw,
 mix and Monitor consumers, overflow, timestamp mapping, 44.1/48 kHz conversion,
 mono duplication, cancellation, two gain stages, deadline silence, catch-up limits,
-reconnection and subscription time fences. Run it outside the sandbox with:
+reconnection, subscription time fences and pushed streams. For pushed streams it
+covers continuity across chunk sizes, 44.1 kHz input, re-anchoring, late audio,
+bursts, and pushes while the worker is blocked. Run it outside the sandbox with:
 
 ```sh
 cmake -S . \

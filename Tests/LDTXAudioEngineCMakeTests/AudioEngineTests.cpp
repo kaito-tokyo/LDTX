@@ -897,3 +897,210 @@ TEST_CASE("LUB-1007: Continue monitoring while an output subscriber stalls") {
   CHECK(!(flags & kAudioUnitRenderAction_OutputIsSilence));
   CHECK(static_cast<float *>(destination.get()->mBuffers[0].mData)[0] > 0);
 }
+namespace {
+// A pushed-stream input (kind 4) as a Web Widget feeds it: stereo chunks
+// stamped with the host time and source frame of their first frame.
+struct PushedStream {
+  LDTXWorkspaceAudioEngine *engine;
+  LDTXAudioID input;
+  double rate;
+  bool push(uint32_t frames, float value, uint64_t ns, double frame) {
+    LDTXAudioBufferList buffer(2, frames);
+    for (uint32_t c = 0; c < 2; ++c)
+      std::fill_n(static_cast<float *>(buffer.get()->mBuffers[c].mData), frames, value);
+    auto stamp = timestamp(ns, frame);
+    return LDTXAudioPushPCM(engine, input, buffer.get(), &stamp);
+  }
+};
+PushedStream addPushed(LDTXWorkspaceAudioEngine *e, const char *uid, double rate = 48000) {
+  auto input = LDTXAudioAddInput(e, uid, 4, rate, 2);
+  // Waits for the worker to open and publish the input.
+  LDTXAudioGetStatistics(e, input);
+  return {e, input, rate};
+}
+size_t silentBlocks(const Samples &mixed, size_t first, size_t last) {
+  size_t silent = 0;
+  for (size_t i = first; i < last && i < mixed.pcm.size(); ++i)
+    silent += std::count(mixed.pcm[i].begin(), mixed.pcm[i].end(), 0.0f) != 0;
+  return silent;
+}
+} // namespace
+TEST_CASE("Pushed input: accept PCM only for open pushed-stream inputs") {
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget");
+  CHECK(pushed.push(1024, 0.25f, 1000000000, 0));
+  CHECK(pushed.push(LDTX_AUDIO_PUSH_MAXIMUM_FRAMES, 0.25f, 1100000000, 1024));
+  CHECK(!pushed.push(LDTX_AUDIO_PUSH_MAXIMUM_FRAMES + 1, 0.25f, 1200000000, 5120));
+  // Wrong channel count.
+  LDTXAudioBufferList mono(1, 1024);
+  auto stamp = timestamp(1300000000, 0);
+  CHECK(!LDTXAudioPushPCM(e, pushed.input, mono.get(), &stamp));
+  CHECK(!LDTXAudioPushPCM(e, pushed.input, nullptr, &stamp));
+  // Other kinds and unknown inputs never take pushed PCM.
+  auto test = LDTXAudioAddInput(e, "test", 3, 48000, 2);
+  LDTXAudioGetStatistics(e, test);
+  CHECK(!PushedStream{e, test, 48000}.push(1024, 0.25f, 1000000000, 0));
+  CHECK(!PushedStream{e, 9999, 48000}.push(1024, 0.25f, 1000000000, 0));
+  auto stats = LDTXAudioGetStatistics(e, pushed.input);
+  CHECK(stats.receivedFrames == 1024 + LDTX_AUDIO_PUSH_MAXIMUM_FRAMES);
+  CHECK(stats.inputBufferFrames == 2048);
+  LDTXAudioRemoveInput(e, pushed.input);
+  LDTXAudioGetStatistics(e, pushed.input);
+  CHECK(!pushed.push(1024, 0.25f, 1000000000, 0));
+  // Adding it again opens the same ID.
+  CHECK(addPushed(e, "widget").input == pushed.input);
+  CHECK(pushed.push(1024, 0.25f, 1000000000, 0));
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Pushed input: continuous audio of varying chunk sizes mixes without gaps") {
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget");
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{pushed.input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  LDTXAudioAdvance(e, start);
+  uint64_t frame = 0;
+  for (unsigned n = 0; n < 200; ++n) {
+    uint32_t frames = n % 3 == 0 ? 512 : n % 3 == 1 ? 1024 : 2048;
+    auto ns = start + frame * 1000000000 / 48000;
+    CHECK(pushed.push(frames, 0.25f, ns, double(frame)));
+    frame += frames;
+    LDTXAudioAdvance(e, ns + 1000000);
+  }
+  REQUIRE(mixed.pcm.size() > 150);
+  // The first block precedes the input; the last may outrun it.
+  CHECK(silentBlocks(mixed, 1, mixed.pcm.size() - 2) == 0);
+  for (size_t i = 1; i < mixed.pts.size(); ++i)
+    CHECK(CMTimeCompare(CMTimeAdd(mixed.pts[i - 1], CMTimeMake(1024, 48000)), mixed.pts[i]) == 0);
+  CHECK(mixed.pcm[mixed.pcm.size() / 2].front() == 0.25f);
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Pushed input: 44.1 kHz input is normalized onto the 48 kHz mix without gaps") {
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget", 44100);
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{pushed.input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  LDTXAudioAdvance(e, start);
+  for (uint64_t n = 0; n < 300; ++n) {
+    auto ns = start + n * 1024 * 1000000000 / 44100;
+    CHECK(pushed.push(1024, 0.25f, ns, double(n * 1024)));
+    LDTXAudioAdvance(e, ns + 1000000);
+  }
+  REQUIRE(mixed.pcm.size() > 250);
+  // Every mixed block is stereo 1024 frames and none falls into a gap.
+  CHECK(mixed.pcm[10].size() == 2048);
+  CHECK(silentBlocks(mixed, 2, mixed.pcm.size() - 2) == 0);
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Pushed input: a jump in the source clock re-anchors at the new host time") {
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget");
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{pushed.input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  constexpr uint64_t block = 1000000000ull * 1024 / 48000;
+  LDTXAudioAdvance(e, start);
+  CHECK(pushed.push(1024, 0.25f, start, 0));
+  // A suspended context resumes: its frames and host time both moved on.
+  CHECK(pushed.push(1024, 0.25f, start + 3 * block, 96000));
+  LDTXAudioAdvance(e, start + 200000000 + 4 * block + 1);
+  REQUIRE(mixed.pcm.size() >= 4);
+  CHECK(mixed.pcm[0].front() != 0);
+  CHECK(mixed.pcm[1].front() == 0);
+  CHECK(mixed.pcm[2].front() == 0);
+  CHECK(mixed.pcm[3].front() != 0);
+  for (size_t i = 1; i < mixed.pts.size(); ++i)
+    CHECK(CMTimeCompare(CMTimeAdd(mixed.pts[i - 1], CMTimeMake(1024, 48000)), mixed.pts[i]) == 0);
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Pushed input: late audio is silence and never revises emitted blocks") {
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget");
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{pushed.input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  constexpr uint64_t block = 1000000000ull * 1024 / 48000;
+  LDTXAudioAdvance(e, start);
+  // Nothing arrives within the mix latency: the output keeps its cadence in silence.
+  LDTXAudioAdvance(e, start + 200000000 + 2 * block + 1);
+  REQUIRE(mixed.pcm.size() == 3);
+  for (auto &pcm : mixed.pcm)
+    CHECK(std::count(pcm.begin(), pcm.end(), 0.0f) == long(pcm.size()));
+  // The chunk for those blocks arrives afterwards, stamped with its source time.
+  CHECK(pushed.push(2048, 0.25f, start, 0));
+  CHECK(pushed.push(1024, 0.25f, start + 2 * block, 2048));
+  CHECK(pushed.push(1024, 0.25f, start + 3 * block, 3072));
+  LDTXAudioAdvance(e, start + 200000000 + 3 * block + 1);
+  REQUIRE(mixed.pcm.size() == 4);
+  for (size_t i = 0; i < 3; ++i)
+    CHECK(mixed.pcm[i].front() == 0);
+  CHECK(mixed.pcm[3].front() == 0.25f);
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Pushed input: chunks keep their source time when delivered in bursts") {
+  // A Web Widget's chunks arrive late and in bursts, but each carries the host
+  // time of its own first frame. The mix places them by that time.
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget");
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{pushed.input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  Samples mixed;
+  auto token = LDTXAudioSubscribe(e, bus, false, Samples::receive, &mixed);
+  constexpr uint64_t start = 1000000000;
+  constexpr uint64_t block = 1000000000ull * 1024 / 48000;
+  LDTXAudioAdvance(e, start);
+  for (uint64_t burst = 0; burst < 20; ++burst) {
+    // Eight chunks at once, 150 ms after the first was rendered.
+    for (uint64_t n = burst * 8; n < burst * 8 + 8; ++n)
+      CHECK(pushed.push(1024, n % 2 ? 0.5f : 0.25f, start + n * block, double(n * 1024)));
+    LDTXAudioAdvance(e, start + burst * 8 * block + 150000000);
+  }
+  LDTXAudioAdvance(e, start + 200000000 + 159 * block);
+  REQUIRE(mixed.pcm.size() >= 150);
+  // Each mixed block is the chunk stamped for its time, not the one that arrived then.
+  for (size_t i = 0; i < 150; ++i)
+    CHECK(mixed.pcm[i].front() == (i % 2 ? 0.5f : 0.25f));
+  LDTXAudioUnsubscribe(e, token);
+  LDTXAudioDestroy(e);
+}
+TEST_CASE("Pushed input: pushing returns while the worker is blocked") {
+  auto e = LDTXAudioCreate(false);
+  auto pushed = addPushed(e, "widget");
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{pushed.input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  BlockedWorker state;
+  auto token = LDTXAudioSubscribe(
+      e, bus, false, [](void *context, CMSampleBufferRef) { BlockedWorker::block(context); }, &state);
+  LDTXAudioAdvance(e, 1000000000);
+  // A sample handler that never returns holds the worker inside delivery.
+  std::thread advance([&] { LDTXAudioAdvance(e, 1200000000); });
+  state.waitUntilBlocked();
+  auto started = std::chrono::steady_clock::now();
+  for (unsigned n = 0; n < 100; ++n)
+    CHECK(pushed.push(1024, 0.25f, 1000000000 + n * 21333333, double(n * 1024)));
+  CHECK(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(500));
+  state.releaseAndWait();
+  advance.join();
+  LDTXAudioUnsubscribe(e, token);
+  CHECK(LDTXAudioGetStatistics(e, pushed.input).receivedFrames == 100 * 1024);
+  LDTXAudioDestroy(e);
+}

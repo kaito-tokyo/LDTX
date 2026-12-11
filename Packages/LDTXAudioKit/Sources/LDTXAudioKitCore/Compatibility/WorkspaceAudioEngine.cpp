@@ -171,6 +171,9 @@ struct LDTXWorkspaceAudioEngine {
   // must not wait for it.
   std::mutex activeMutex;
   std::map<std::string, AudioObjectID> activeDevices;
+  // Storage of open pushed-stream inputs, published by the worker under
+  // `activeMutex` so that LDTXAudioPushPCM never waits for it.
+  std::map<LDTXAudioID, std::shared_ptr<PCMStorage>> pushedStorage;
   std::map<LDTXAudioID, InputRecord> inputs;
   std::map<LDTXAudioID, Bus> buses;
   std::map<LDTXAudioID, std::shared_ptr<Subscription>> subscriptions;
@@ -266,12 +269,18 @@ struct LDTXWorkspaceAudioEngine {
   }
   void publishActiveInputs() {
     std::map<std::string, AudioObjectID> current;
-    for (auto &[id, r] : inputs)
+    std::map<LDTXAudioID, std::shared_ptr<PCMStorage>> pushed;
+    for (auto &[id, r] : inputs) {
       if (r.kind == 0 && r.enabled && r.input && r.input->device != kAudioObjectUnknown)
         current.emplace(r.uid, r.input->device);
+      if (r.kind == 4 && r.enabled && r.input)
+        pushed.emplace(id, r.input->storage);
+    }
     std::lock_guard<std::mutex> lock(activeMutex);
     if (current != activeDevices)
       activeDevices.swap(current);
+    if (pushed != pushedStorage)
+      pushedStorage.swap(pushed);
   }
   template <class F> auto sync(F f) -> decltype(f()) {
     if (std::this_thread::get_id() == worker.get_id())
@@ -878,12 +887,15 @@ LDTXAudioID LDTXAudioAddInput(LDTXWorkspaceAudioEngine *e, const char *uid, uint
             return;
           e->openInput(r);
           e->rebuildWatches();
+          // A pushed input accepts PCM as soon as any later call has run.
+          e->publishActiveInputs();
         }
         return;
       }
       it = e->inputs.emplace(id, InputRecord{name, kind, rate, channels, 0, nullptr}).first;
       e->openInput(it->second);
       e->rebuildWatches();
+      e->publishActiveInputs();
     });
   }
   e->wake.notify_one();
@@ -1106,6 +1118,20 @@ bool LDTXAudioSubmitPCM(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, const Audio
   e->sync([] {});
   auto it = e->inputs.find(id);
   return it != e->inputs.end() && it->second.input && it->second.input->storage->write(b, *t);
+}
+static_assert(HALInput::pushedMaximumFrames == LDTX_AUDIO_PUSH_MAXIMUM_FRAMES);
+bool LDTXAudioPushPCM(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, const AudioBufferList *b, const AudioTimeStamp *t) {
+  if (!b || !t)
+    return false;
+  std::shared_ptr<PCMStorage> storage;
+  {
+    std::lock_guard<std::mutex> lock(e->activeMutex);
+    auto found = e->pushedStorage.find(id);
+    if (found == e->pushedStorage.end())
+      return false;
+    storage = found->second;
+  }
+  return storage->write(b, *t);
 }
 void LDTXAudioAdvance(LDTXWorkspaceAudioEngine *e, uint64_t now) {
   e->sync([=] {
