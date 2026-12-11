@@ -37,6 +37,12 @@ public final class WebWidgetHost {
   private let captureWorld: WKContentWorld
   private let readiness = ReadinessHandler()
   private let policy = WebWidgetPolicyDelegate()
+  private let loopbackFetch = WebWidgetLoopbackFetchRelay()
+  /// Which loopback ports the page's `fetch` may reach through LDTX. Every port by default.
+  public var loopbackPolicy: WebWidgetLoopbackPolicy {
+    get { loopbackFetch.policy }
+    set { loopbackFetch.policy = newValue }
+  }
   /// Nested iframes deeper than this are neither ticked nor captured.
   public var maximumFrameDepth = 4
   /// Bounds on each frame's capture and on the merged display list of a page.
@@ -61,6 +67,7 @@ public final class WebWidgetHost {
   public init(viewportSize: CGSize) throws {
     let clock = try Self.script("clock")
     let capture = try Self.script("capture")
+    let loopback = try Self.script("loopback-fetch")
     let worldConfiguration = WKContentWorld.Configuration()
     worldConfiguration.jsHandleCreationEnabled = true
     captureWorld = WKContentWorld(configuration: worldConfiguration)
@@ -75,6 +82,10 @@ public final class WebWidgetHost {
     content.addUserScript(
       WKUserScript(
         source: clock, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+    content.addUserScript(
+      WKUserScript(
+        source: loopback, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+    content.addScriptMessageHandler(loopbackFetch, contentWorld: .page, name: "ldtxLoopbackFetch")
     content.addUserScript(
       WKUserScript(
         source: capture, injectionTime: .atDocumentStart, forMainFrameOnly: false,

@@ -57,6 +57,8 @@ Each **Web Widget** component runs one page for the whole Workspace, so Landscap
 
 The page may navigate only to `https`, `http`, `data:` and `blob:` URLs, `about:blank` and `about:srcdoc`. Downloads, new windows, camera and microphone access, and media autoplay are refused.
 
+The page's `fetch` calls to `http://localhost`, `*.localhost`, `127.0.0.1` and `[::1]` on any port are sent by LDTX, so an `https` widget can reach a tool running on the Mac, such as a speech engine, which a browser would block as mixed content. LDTX sends them without the page's origin or cookies and does not follow redirects. Any script on the widget's page can use this, so it can reach every HTTP service listening on the Mac's loopback.
+
 ## Known Limitations
 
 - Images are fetched again by LDTX from their URL, without the page's cookies, so images that need the page's login or are created in the page (`blob:` URLs) are not drawn. An image over 16 MiB or larger than 4096 × 4096 pixels is not drawn, and an animated image shows its first frame.
@@ -65,6 +67,7 @@ The page may navigate only to `https`, `http`, `data:` and `blob:` URLs, `about:
 - Text is drawn with the fonts installed on the Mac; web fonts the page loads are not used.
 - Canvas, video, SVG and pseudo-element content is not drawn, as described in [Web Widget](../web-widget.md).
 - Audio the page plays through Web Audio may reach the speakers; it is not part of the Program mix.
+- Only `fetch` reaches the Mac's loopback over `http` from an `https` page; XMLHttpRequest, WebSocket, media elements and workers are still blocked as mixed content.
 
 Changing **Web Widget appearance** updates every **Program** that uses it. Changing a **Web Widget layer**'s position, scale, or order affects only that **Program**.
 

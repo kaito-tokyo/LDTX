@@ -132,6 +132,30 @@ WebKit cannot display, are cancelled. `window.open` opens nothing, camera and mi
 are denied, and media needs a user action to play, which never comes. Logs keep URLs, page text
 and script errors private.
 
+## Loopback fetch
+
+WebKit blocks `http://localhost` from an `https` page as mixed content, so a widget could not
+reach local tools such as a speech engine. `loopback-fetch.js` runs in the page world of every
+frame at document start and wraps `fetch`: a call whose URL is `http` on `localhost`, a
+`*.localhost` name, `127.0.0.1` or `[::1]` is posted to the `ldtxLoopbackFetch` message handler,
+and every other call goes to the page's own `fetch` unchanged. Only `fetch` is relayed;
+XMLHttpRequest, WebSocket, media elements and workers are not.
+
+`WebWidgetLoopbackFetch.request(for:policy:)` decides natively whether the request goes; the
+script's check only routes. It must be `http` to a loopback host without user info, and its port,
+80 when absent, must pass `WebWidgetHost.loopbackPolicy`: `.deny`, `.ports(_:)` or `.allowAll`,
+which is the default. A `*.localhost` name is sent to `localhost` without DNS. The request is sent
+by an ephemeral `URLSession` with the page's method, headers and body, but without `Origin`,
+`Referer`, cookies or the page's `Host`. A redirect fails the request instead of being followed,
+`Set-Cookie` is removed from the response, and a request or response body over 16 MiB fails it.
+Bodies cross the message handler as base64.
+
+The script builds a `Response` from the reply, with the request's URL. A refused or failed
+request rejects with a `TypeError` whose message gives the reason, an error status resolves like
+any response, and aborting the request's signal rejects at once while the native request runs to
+its end. Each relayed request is logged with its port and status public, and its method and path
+private.
+
 ## Drawing in LDTX
 
 `LDTXProgramRuntime` turns display lists into overlay textures:
@@ -307,7 +331,8 @@ the draft [Web Widget Display List](web-widget-display-list.md).
 swift test --package-path Packages/LDTXWebWidget
 ```
 
-The host tests load a real page in WebKit and need a logged-in macOS session. The `golden_gate`
+The host tests load a real page in WebKit and need a logged-in macOS session.
+`LoopbackFetchHostTests` also listens on a loopback port. The `golden_gate`
 CI job runs the whole package, host tests included.
 
 The app-hosted `WebWidgetResourceHostedTests` checks that the package's scripts resolve from the
