@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-public import CoreGraphics
+public import AppKit
 public import Foundation
 import LDTXWebWidgetWire
 import OSLog
@@ -24,12 +24,16 @@ public enum WebWidgetError: Error, Equatable {
   case timedOut
 }
 
-/// Runs a web page in a windowless WKWebView whose time is driven by the host.
+/// Runs a web page in a WKWebView whose time is driven by the host.
 ///
 /// The page never advances on its own: every call to `renderFrame(at:)` runs the page's timers,
 /// animation updates and rAF callbacks up to the given time, then captures the display list of
 /// every frame, including iframes. `advance(to:)` moves page time the same way without capturing.
 /// WebKit's own rendering of the page is not used.
+///
+/// A host made with an audio output also captures the audio the page plays, instead of letting
+/// it reach the speakers. WebKit interrupts audio in a view that is not in a window, so such a
+/// host keeps its view in a borderless window that is never ordered on screen.
 @MainActor
 public final class WebWidgetHost {
   public let webView: WKWebView
@@ -38,6 +42,8 @@ public final class WebWidgetHost {
   private let readiness = ReadinessHandler()
   private let policy = WebWidgetPolicyDelegate()
   private let loopbackFetch = WebWidgetLoopbackFetchRelay()
+  private let audioCapture: WebWidgetAudioCapture?
+  private let audioWindow: NSWindow?
   /// Which loopback ports the page's `fetch` may reach through LDTX. Every port by default.
   public var loopbackPolicy: WebWidgetLoopbackPolicy {
     get { loopbackFetch.policy }
@@ -64,20 +70,27 @@ public final class WebWidgetHost {
     var capture: WebWidgetFrameCapture
   }
 
-  public init(viewportSize: CGSize) throws {
+  /// Makes a host for a page with the given viewport. With `audioOutput`, the page's audio is
+  /// captured and sent there on a serial queue; without it, the page's audio does not run.
+  public init(
+    viewportSize: CGSize,
+    audioOutput: (@Sendable (WebWidgetAudioEvent) -> Void)? = nil
+  ) throws {
     let clock = try Self.script("clock")
     let capture = try Self.script("capture")
     let loopback = try Self.script("loopback-fetch")
+    let audio = try audioOutput.map { _ in try Self.script("audio-capture") }
     let worldConfiguration = WKContentWorld.Configuration()
     worldConfiguration.jsHandleCreationEnabled = true
     captureWorld = WKContentWorld(configuration: worldConfiguration)
 
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
-    // The view is never in a window. Without this, WebKit suspends an idle detached view.
+    // The view is never on screen. Without this, WebKit suspends an idle view.
     configuration.preferences.inactiveSchedulingPolicy = .none
-    // Widgets have no audio output yet; media must not start playing on its own.
-    configuration.mediaTypesRequiringUserActionForPlayback = .all
+    // Captured audio reaches only the capture, so media may start on its own, as it does in a
+    // browser source. Without capture, media must not start.
+    configuration.mediaTypesRequiringUserActionForPlayback = audioOutput == nil ? .all : []
     let content = configuration.userContentController
     content.addUserScript(
       WKUserScript(
@@ -86,6 +99,16 @@ public final class WebWidgetHost {
       WKUserScript(
         source: loopback, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     content.addScriptMessageHandler(loopbackFetch, contentWorld: .page, name: "ldtxLoopbackFetch")
+    if let audioOutput, let audio {
+      let audioCapture = WebWidgetAudioCapture(output: audioOutput)
+      self.audioCapture = audioCapture
+      content.addUserScript(
+        WKUserScript(
+          source: audio, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+      content.add(audioCapture, contentWorld: .page, name: "ldtxAudioCapture")
+    } else {
+      audioCapture = nil
+    }
     content.addUserScript(
       WKUserScript(
         source: capture, injectionTime: .atDocumentStart, forMainFrameOnly: false,
@@ -95,17 +118,42 @@ public final class WebWidgetHost {
       frame: CGRect(origin: .zero, size: viewportSize), configuration: configuration)
     webView.navigationDelegate = policy
     webView.uiDelegate = policy
+    audioWindow = audioOutput == nil ? nil : Self.offscreenWindow(for: webView)
+  }
+
+  isolated deinit {
+    audioCapture?.endAll()
+    audioWindow?.close()
+  }
+
+  /// A borderless window that is never ordered on screen, so WebKit lets the view's audio run.
+  /// It stays out of the Window menu, window cycling and state restoration.
+  private static func offscreenWindow(for view: WKWebView) -> NSWindow {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.isExcludedFromWindowsMenu = true
+    window.isRestorable = false
+    window.collectionBehavior = [.transient, .ignoresCycle]
+    window.contentView = view
+    return window
   }
 
   /// Lays the page out for a new viewport without reloading it. The next capture uses the new
   /// layout.
   public func setViewportSize(_ size: CGSize) {
-    webView.frame = CGRect(origin: .zero, size: size)
+    if let audioWindow {
+      audioWindow.setContentSize(size)
+    } else {
+      webView.frame = CGRect(origin: .zero, size: size)
+    }
   }
 
   /// Starts loading `url`. Page time restarts at zero.
   public func load(_ url: URL) {
     readiness.isReady = false
+    audioCapture?.endAll()
     frameStates = [:]
     webView.load(URLRequest(url: url))
   }
@@ -113,6 +161,7 @@ public final class WebWidgetHost {
   /// Starts loading an HTML document. Page time restarts at zero.
   public func loadHTMLString(_ html: String, baseURL: URL?) {
     readiness.isReady = false
+    audioCapture?.endAll()
     frameStates = [:]
     webView.loadHTMLString(html, baseURL: baseURL)
   }
