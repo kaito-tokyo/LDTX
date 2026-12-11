@@ -243,123 +243,125 @@ private struct SplitMix {
   }
 }
 
-/// Runs pages in a real host. WebKit tests must run outside the agent sandbox.
-@Suite(.serialized, .timeLimit(.minutes(1))) @MainActor struct HostAudioCaptureTests {
-  private final class Events: Sendable {
-    let events = Mutex<[WebWidgetAudioEvent]>([])
-    var output: @Sendable (WebWidgetAudioEvent) -> Void {
-      { event in self.events.withLock { $0.append(event) } }
-    }
-    var chunks: [WebWidgetAudioChunk] {
-      events.withLock { $0 }.compactMap { if case .chunk(let c) = $0 { c } else { nil } }
-    }
-    var ended: [String] {
-      events.withLock { $0 }.compactMap { if case .ended(let s) = $0 { s } else { nil } }
-    }
-  }
-
-  /// Loads `body`, then keeps ticking the page at 30 fps until `done` or 10 s pass.
-  private func run(
-    _ body: String, events: Events, until done: @escaping () -> Bool
-  ) async throws -> WebWidgetHost {
-    let host = try WebWidgetHost(
-      viewportSize: CGSize(width: 320, height: 180), audioOutput: events.output)
-    host.loadHTMLString(
-      "<!doctype html><body>\(body)", baseURL: URL(string: "https://widget.invalid/"))
-    try await host.waitUntilReady()
-    let clock = ContinuousClock()
-    let start = clock.now
-    var frame = 0.0
-    while !done(), clock.now - start < .seconds(10) {
-      frame += 1
-      try await host.advance(to: frame * 1000 / 30)
-      try await Task.sleep(for: .milliseconds(33))
-    }
-    return host
-  }
-
-  private func peak(_ chunks: [WebWidgetAudioChunk]) -> Float {
-    chunks.flatMap(\.samples).map(abs).max() ?? 0
-  }
-
-  @Test func capturesWebAudioAsOneContiguousStream() async throws {
-    let events = Events()
-    let host = try await run(
-      """
-      <script>
-      const ctx = new AudioContext();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      gain.gain.value = 0.5;
-      osc.connect(gain).connect(ctx.destination);
-      osc.start();
-      </script>
-      """, events: events, until: { events.chunks.count >= 60 })
-    let chunks = events.chunks
-    try #require(chunks.count >= 60)
-    #expect(Set(chunks.map(\.stream)).count == 1)
-    #expect(
-      zip(chunks, chunks.dropFirst()).allSatisfy {
-        $1.firstFrame == $0.firstFrame + Int64($0.frameCount)
-      })
-    #expect(chunks.allSatisfy { $0.frameCount == 1024 })
-    // The page connected a 0.5 gain to its destination; the capture is that signal.
-    let level = peak(Array(chunks.suffix(20)))
-    #expect(level > 0.45 && level < 0.55)
-    #expect(chunks.dropFirst().filter(\.isDiscontinuous).count <= 1)
-    let span = Double(chunks.last!.hostTime - chunks[10].hostTime) / 1e9
-    let frames = Double(chunks.last!.firstFrame - chunks[10].firstFrame) / chunks[0].sampleRate
-    #expect(abs(span - frames) < 0.02)
-    _ = host
-  }
-
-  @Test func capturesMediaElements() async throws {
-    let events = Events()
-    let host = try await run(
-      """
-      <script>
-      // One second of a 440 Hz tone at half scale, as a WAV blob.
-      const rate = 48000, frames = rate;
-      const bytes = new DataView(new ArrayBuffer(44 + frames * 2));
-      const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
-      text(0, 'RIFF'); bytes.setUint32(4, 36 + frames * 2, true); text(8, 'WAVEfmt ');
-      bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
-      bytes.setUint32(24, rate, true); bytes.setUint32(28, rate * 2, true);
-      bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, 'data');
-      bytes.setUint32(40, frames * 2, true);
-      for (let i = 0; i < frames; i++) {
-        bytes.setInt16(44 + i * 2, Math.round(16383 * Math.sin(2 * Math.PI * 440 * i / rate)), true);
+// Runs pages in a real host, nested in WebWidgetHostTests so that it never runs alongside the
+// other host tests: a parallel WebKit page can push their frames past `frameTimeout`. CI runners
+// have no audio device and render audio slower than real time, so these tests check what the
+// capture carries, not how fast it arrives. WebKit tests must run outside the agent sandbox.
+extension WebWidgetHostTests {
+  @Suite(.timeLimit(.minutes(1))) @MainActor struct Audio {
+    private final class Events: Sendable {
+      let events = Mutex<[WebWidgetAudioEvent]>([])
+      var output: @Sendable (WebWidgetAudioEvent) -> Void {
+        { event in self.events.withLock { $0.append(event) } }
       }
-      const audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
-      audio.loop = true;
-      audio.play();
-      </script>
-      """, events: events, until: { self.peak(events.chunks) > 0.4 })
-    #expect(peak(events.chunks) > 0.4)
-    _ = host
-  }
+      var chunks: [WebWidgetAudioChunk] {
+        events.withLock { $0 }.compactMap { if case .chunk(let c) = $0 { c } else { nil } }
+      }
+      var ended: [String] {
+        events.withLock { $0 }.compactMap { if case .ended(let s) = $0 { s } else { nil } }
+      }
+    }
 
-  @Test func endsStreamsWhenTheContextCloses() async throws {
-    let events = Events()
-    let host = try await run(
-      """
-      <script>
-      const ctx = new AudioContext();
-      setTimeout(() => ctx.close(), 300);
-      </script>
-      """, events: events, until: { !events.ended.isEmpty })
-    #expect(events.ended.count == 1)
-    #expect(events.chunks.allSatisfy { $0.stream == events.ended.first })
-    _ = host
-  }
+    /// Loads `body`, then keeps ticking the page at 30 fps until `done` or 10 s pass.
+    private func run(
+      _ body: String, events: Events, until done: @escaping () -> Bool
+    ) async throws -> WebWidgetHost {
+      let host = try WebWidgetHost(
+        viewportSize: CGSize(width: 320, height: 180), audioOutput: events.output)
+      host.loadHTMLString(
+        "<!doctype html><body>\(body)", baseURL: URL(string: "https://widget.invalid/"))
+      try await host.waitUntilReady()
+      let clock = ContinuousClock()
+      let start = clock.now
+      var frame = 0.0
+      while !done(), clock.now - start < .seconds(10) {
+        frame += 1
+        try await host.advance(to: frame * 1000 / 30)
+        try await Task.sleep(for: .milliseconds(33))
+      }
+      return host
+    }
 
-  @Test func leavesAudioAloneWithoutAnOutput() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 180))
-    host.loadHTMLString("<!doctype html><body>", baseURL: URL(string: "https://widget.invalid/"))
-    try await host.waitUntilReady()
-    let wrapped = try await host.webView.callAsyncJavaScript(
-      "return AudioContext.__ldtxAudio === true", arguments: [:], in: nil, contentWorld: .page)
-    #expect(wrapped as? Bool == false)
-    #expect(host.webView.window == nil)
+    private func peak(_ chunks: [WebWidgetAudioChunk]) -> Float {
+      chunks.flatMap(\.samples).map(abs).max() ?? 0
+    }
+
+    @Test func capturesWebAudioAsOneContiguousStream() async throws {
+      let events = Events()
+      let host = try await run(
+        """
+        <script>
+        const ctx = new AudioContext();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        gain.gain.value = 0.5;
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        </script>
+        """, events: events, until: { events.chunks.count >= 20 })
+      let chunks = events.chunks
+      try #require(chunks.count >= 20)
+      #expect(Set(chunks.map(\.stream)).count == 1)
+      #expect(
+        zip(chunks, chunks.dropFirst()).allSatisfy {
+          $1.firstFrame == $0.firstFrame + Int64($0.frameCount)
+        })
+      #expect(chunks.allSatisfy { $0.frameCount == 1024 })
+      // The page connected a 0.5 gain to its destination; the capture is that signal.
+      let level = peak(chunks)
+      #expect(level > 0.45 && level < 0.55)
+      #expect(chunks[0].isDiscontinuous)
+      _ = host
+    }
+
+    @Test func capturesMediaElements() async throws {
+      let events = Events()
+      let host = try await run(
+        """
+        <script>
+        // One second of a 440 Hz tone at half scale, as a WAV blob.
+        const rate = 48000, frames = rate;
+        const bytes = new DataView(new ArrayBuffer(44 + frames * 2));
+        const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+        text(0, 'RIFF'); bytes.setUint32(4, 36 + frames * 2, true); text(8, 'WAVEfmt ');
+        bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+        bytes.setUint32(24, rate, true); bytes.setUint32(28, rate * 2, true);
+        bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, 'data');
+        bytes.setUint32(40, frames * 2, true);
+        for (let i = 0; i < frames; i++) {
+          bytes.setInt16(44 + i * 2, Math.round(16383 * Math.sin(2 * Math.PI * 440 * i / rate)), true);
+        }
+        const audio = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })));
+        audio.loop = true;
+        audio.play();
+        </script>
+        """, events: events, until: { self.peak(events.chunks) > 0.4 })
+      #expect(peak(events.chunks) > 0.4)
+      _ = host
+    }
+
+    @Test func endsStreamsWhenTheContextCloses() async throws {
+      let events = Events()
+      let host = try await run(
+        """
+        <script>
+        const ctx = new AudioContext();
+        setTimeout(() => ctx.close(), 300);
+        </script>
+        """, events: events, until: { !events.ended.isEmpty })
+      #expect(events.ended.count == 1)
+      #expect(events.chunks.allSatisfy { $0.stream == events.ended.first })
+      _ = host
+    }
+
+    @Test func leavesAudioAloneWithoutAnOutput() async throws {
+      let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 180))
+      host.loadHTMLString("<!doctype html><body>", baseURL: URL(string: "https://widget.invalid/"))
+      try await host.waitUntilReady()
+      let wrapped = try await host.webView.callAsyncJavaScript(
+        "return AudioContext.__ldtxAudio === true", arguments: [:], in: nil, contentWorld: .page)
+      #expect(wrapped as? Bool == false)
+      #expect(host.webView.window == nil)
+    }
   }
 }
