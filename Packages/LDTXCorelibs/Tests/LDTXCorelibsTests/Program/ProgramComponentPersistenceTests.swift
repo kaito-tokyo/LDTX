@@ -19,17 +19,17 @@ struct ProgramComponentPersistenceUnitTestSuite {
 
     let destination = try JSONDecoder().decode(InputDeviceDestination.self, from: data)
 
-    #expect(destination.x == 120)
-    #expect(destination.y == 80)
-    #expect(destination.scaleX == 1.5)
-    #expect(destination.scaleY == 1.5)
+    expectEqual(destination.x, 120)
+    expectEqual(destination.y, 80)
+    expectEqual(destination.scaleX, 1.5)
+    expectEqual(destination.scaleY, 1.5)
   }
 
   @Test("LUB-1001: Clock outline color parsing") func clockOutlineColorParsing() {
-    #expect(ClockOutlineColor.parse("#10203080") != nil)
-    #expect(ClockOutlineColor.parse("rgba(16, 32, 48, 0.5)") != nil)
-    #expect(ClockOutlineColor.parse("transparent") == .clear)
-    #expect(ClockOutlineColor.parse("invalid") == nil)
+    expectTrue(ClockOutlineColor.parse("#10203080") != nil)
+    expectTrue(ClockOutlineColor.parse("rgba(16, 32, 48, 0.5)") != nil)
+    expectEqual(ClockOutlineColor.parse("transparent"), .clear)
+    expectTrue(ClockOutlineColor.parse("invalid") == nil)
   }
 
   @Test("LUB-1072: Web Widget program component round-trips through its codec")
@@ -43,11 +43,11 @@ struct ProgramComponentPersistenceUnitTestSuite {
     let decoded = try JSONDecoder().decode(
       ProgramComponent.self, from: JSONEncoder().encode(component))
 
-    #expect(decoded == component)
-    #expect(component.definition == .webWidget)
-    #expect(ProgramComponentDefinition.allCases.contains(.webWidget))
-    #expect(
-      ProgramComponent.defaultComponent(for: .webWidget) == .webWidget(WebWidgetComponent()))
+    expectEqual(decoded, component)
+    expectEqual(component.definition, .webWidget)
+    expectTrue(ProgramComponentDefinition.allCases.contains(.webWidget))
+    expectEqual(
+      ProgramComponent.defaultComponent(for: .webWidget), .webWidget(WebWidgetComponent()))
   }
 
   @Test("LUB-1072: Web Widget without a frame rate uses the default frame rate")
@@ -60,9 +60,9 @@ struct ProgramComponentPersistenceUnitTestSuite {
       Issue.record("Expected a Web Widget component")
       return
     }
-    #expect(widget.url == "https://example.com")
-    #expect(widget.frameRate == WebWidgetComponent.defaultFrameRate)
-    #expect(WebWidgetComponent.defaultFrameRate == 30)
+    expectEqual(widget.url, "https://example.com")
+    expectEqual(widget.frameRate, WebWidgetComponent.defaultFrameRate)
+    expectEqual(WebWidgetComponent.defaultFrameRate, 30)
   }
 
 }

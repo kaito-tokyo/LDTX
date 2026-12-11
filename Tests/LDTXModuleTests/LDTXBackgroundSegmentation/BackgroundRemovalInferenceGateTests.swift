@@ -16,32 +16,32 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
     "LUB-1010: Metal gate reuses stable frame and requests inference after large change",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func metalGateReusesStableFrameAndRequestsInferenceAfterLargeChange() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let gate = BackgroundRemovalInferenceGate(metalDevice: device)
 
     let first = try makePixelBuffer(width: 8, height: 8, luma: 32)
     let firstTexture = try makeLumaTexture(pixelBuffer: first, device: device)
-    #expect(gate.shouldRunInference(lumaTexture: firstTexture))
+    expectTrue(gate.shouldRunInference(lumaTexture: firstTexture))
     try await waitForEvaluation(of: gate)
 
     let second = try makePixelBuffer(width: 8, height: 8, luma: 32)
     let secondTexture = try makeLumaTexture(pixelBuffer: second, device: device)
-    #expect(!gate.shouldRunInference(lumaTexture: secondTexture))
+    expectTrue(!gate.shouldRunInference(lumaTexture: secondTexture))
     try await waitForEvaluation(of: gate)
 
     let third = try makePixelBuffer(width: 8, height: 8, luma: 200)
     let thirdTexture = try makeLumaTexture(pixelBuffer: third, device: device)
-    #expect(!gate.shouldRunInference(lumaTexture: thirdTexture))
+    expectTrue(!gate.shouldRunInference(lumaTexture: thirdTexture))
     try await waitForEvaluation(of: gate)
 
-    #expect(gate.shouldRunInference(lumaTexture: thirdTexture))
+    expectTrue(gate.shouldRunInference(lumaTexture: thirdTexture))
   }
 
   @Test(
     "LUB-1010: Metal gate requires spatial support",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func metalGateRequiresSpatialSupport() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let insufficientChange = Array(spatialWindowCoordinates.prefix(7))
     let insufficientDecision = try await metalDecision(
       device: device,
@@ -51,15 +51,15 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
       device: device,
       changedCoordinates: spatialWindowCoordinates
     )
-    #expect(!insufficientDecision)
-    #expect(supportedDecision)
+    expectTrue(!insufficientDecision)
+    expectTrue(supportedDecision)
   }
 
   @Test(
     "LUB-1010: Metal gate spatially aggregates within cells",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func metalGateSpatiallyAggregatesWithinCells() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let sparseCoordinates = spatialWindowCoordinates.map { coordinate in
       (x: coordinate.x * 30, y: coordinate.y * 30)
     }
@@ -69,7 +69,7 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
       height: 1_080,
       changedCoordinates: sparseCoordinates
     )
-    #expect(!sparseDecision)
+    expectTrue(!sparseDecision)
 
     let changedRegions: [PixelRegion] = spatialWindowCoordinates.map { coordinate in
       (
@@ -83,14 +83,14 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
       height: 1_080,
       changedRegions: changedRegions
     )
-    #expect(regionDecision)
+    expectTrue(regionDecision)
   }
 
   @Test(
     "LUB-1010: Metal gate keeps reference until spatial support is detected",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func metalGateKeepsReferenceUntilSpatialSupportIsDetected() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let gate = BackgroundRemovalInferenceGate(metalDevice: device)
 
     for (index, luma) in [UInt8(32), 38, 44].enumerated() {
@@ -99,13 +99,13 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
         pixelBuffer: pixelBuffer,
         device: device
       )
-      #expect(gate.shouldRunInference(lumaTexture: texture) == (index == 0))
+      expectEqual(gate.shouldRunInference(lumaTexture: texture), (index == 0))
       try await waitForEvaluation(of: gate)
     }
 
     let stable = try makePixelBuffer(width: 64, height: 36, luma: 44)
     let stableTexture = try makeLumaTexture(pixelBuffer: stable, device: device)
-    #expect(gate.shouldRunInference(lumaTexture: stableTexture))
+    expectTrue(gate.shouldRunInference(lumaTexture: stableTexture))
   }
 
   private var spatialWindowCoordinates: [(x: Int, y: Int)] {
@@ -125,7 +125,7 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
     let gate = BackgroundRemovalInferenceGate(metalDevice: device)
     let first = try makePixelBuffer(width: width, height: height, luma: 32)
     let firstTexture = try makeLumaTexture(pixelBuffer: first, device: device)
-    #expect(gate.shouldRunInference(lumaTexture: firstTexture))
+    expectTrue(gate.shouldRunInference(lumaTexture: firstTexture))
     try await waitForEvaluation(of: gate)
     let second = try makePixelBuffer(
       width: width,
@@ -135,7 +135,7 @@ struct BackgroundRemovalInferenceGateIntegrationTestSuite {
       changedRegions: changedRegions
     )
     let secondTexture = try makeLumaTexture(pixelBuffer: second, device: device)
-    #expect(!gate.shouldRunInference(lumaTexture: secondTexture))
+    expectTrue(!gate.shouldRunInference(lumaTexture: secondTexture))
     try await waitForEvaluation(of: gate)
     return gate.shouldRunInference(lumaTexture: secondTexture)
   }

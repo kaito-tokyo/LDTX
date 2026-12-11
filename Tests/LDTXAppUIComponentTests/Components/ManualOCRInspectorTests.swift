@@ -39,7 +39,7 @@ extension AppUIComponentTestSuite.Shard2 {
         let point = hosting.convert(
           NSPoint(x: 75, y: hosting.isFlipped ? 68 : hosting.bounds.height - 68), to: nil)
         for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
-          let event = try #require(
+          let event = try require(
             NSEvent.mouseEvent(
               with: type, location: point, modifierFlags: [], timestamp: 0,
               windowNumber: window.windowNumber, context: nil, eventNumber: 0,
@@ -52,12 +52,12 @@ extension AppUIComponentTestSuite.Shard2 {
         await settleWorkspaceToolbar(window)
         try clickRun()
         await settleWorkspaceToolbar(window)
-        #expect(runs == (active ? 2 : 1))
-        #expect(state.visionResults[11] == "Manual OCR visible result")
+        expectEqual(runs, (active ? 2 : 1))
+        expectEqual(state.visionResults[11], "Manual OCR visible result")
         if active {
-          let bitmap = try #require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+          let bitmap = try require(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
           hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-          try #require(bitmap.representation(using: .png, properties: [:])).write(
+          try require(bitmap.representation(using: .png, properties: [:])).write(
             to: URL(fileURLWithPath: "/tmp/ldtx-273-recording-inspector.png"))
         }
       }
@@ -65,7 +65,7 @@ extension AppUIComponentTestSuite.Shard2 {
       await settleWorkspaceToolbar(window)
       try clickRun()
       await settleWorkspaceToolbar(window)
-      #expect(runs == 2)
+      expectEqual(runs, 2)
     }
   }
 }

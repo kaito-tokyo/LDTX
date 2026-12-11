@@ -12,10 +12,10 @@ import Testing
       .init(label: "first", confidence: 0.8),
       .init(label: "second", confidence: 0.8),
     ])
-    #expect(result.topCandidate?.label == "first")
-    #expect(result.topCandidate?.confidence == 0.8)
-    #expect(result.displayText == "low: 10.0%\nfirst: 80.0%\nsecond: 80.0%")
-    #expect(VisionClassificationResult(candidates: []).topCandidate == nil)
-    #expect(VisionClassificationResult(candidates: []).displayText == "")
+    expectEqual(result.topCandidate?.label, "first")
+    expectEqual(result.topCandidate?.confidence, 0.8)
+    expectEqual(result.displayText, "low: 10.0%\nfirst: 80.0%\nsecond: 80.0%")
+    expectTrue(VisionClassificationResult(candidates: []).topCandidate == nil)
+    expectEqual(VisionClassificationResult(candidates: []).displayText, "")
   }
 }

@@ -14,7 +14,7 @@ extension OutputTestSuite {
     @Test("LUB-1028: Application settings store round trips through user defaults")
     func applicationSettingsStoreRoundTripsThroughUserDefaults() throws {
       let suiteName = "LDTXTests.ApplicationSettingsStore.roundTrip.\(UUID().uuidString)"
-      let defaults = try #require(UserDefaults(suiteName: suiteName))
+      let defaults = try require(UserDefaults(suiteName: suiteName))
       defer { defaults.removePersistentDomain(forName: suiteName) }
       let store = ApplicationSettingsStore(userDefaults: defaults)
       let expected = ApplicationOutputPreferences(
@@ -22,23 +22,23 @@ extension OutputTestSuite {
 
       store.saveApplicationOutputPreferences(expected)
 
-      #expect(store.loadApplicationOutputPreferences() == expected)
-      #expect(expected.screenshotsDirectory.path == "/tmp/pictures")
-      #expect(
-        ApplicationOutputPreferences().screenshotsDirectory
-          == URL.moviesDirectory.resolvingSymlinksInPath())
-      #expect(ApplicationOutputPreferences().defaultOutputDirectory == nil)
-      let data = try #require(
+      expectEqual(store.loadApplicationOutputPreferences(), expected)
+      expectEqual(expected.screenshotsDirectory.path, "/tmp/pictures")
+      expectEqual(
+        ApplicationOutputPreferences().screenshotsDirectory,
+        URL.moviesDirectory.resolvingSymlinksInPath())
+      expectTrue(ApplicationOutputPreferences().defaultOutputDirectory == nil)
+      let data = try require(
         defaults.data(forKey: ApplicationSettingsStore.applicationOutputPreferencesKey))
-      #expect(data.starts(with: Data("bplist".utf8)))
-      #expect(
-        try PropertyListDecoder().decode(ApplicationOutputPreferences.self, from: data) == expected)
+      expectTrue(data.starts(with: Data("bplist".utf8)))
+      try expectEqual(
+        PropertyListDecoder().decode(ApplicationOutputPreferences.self, from: data), expected)
     }
 
     @Test("Selected output folders persist a security-scoped bookmark with their path")
     func selectedOutputFoldersPersistBookmarks() throws {
       let suiteName = "LDTXTests.ApplicationSettingsStore.bookmarks.\(UUID().uuidString)"
-      let defaults = try #require(UserDefaults(suiteName: suiteName))
+      let defaults = try require(UserDefaults(suiteName: suiteName))
       defer { defaults.removePersistentDomain(forName: suiteName) }
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(
         "LDTXTests-\(UUID().uuidString)", isDirectory: true)
@@ -55,20 +55,20 @@ extension OutputTestSuite {
       store.saveApplicationOutputPreferences(preferences)
       let restored = store.loadApplicationOutputPreferences()
 
-      #expect(restored == preferences)
-      #expect(restored.defaultOutputFolderPath == recordings.standardizedFileURL.path)
-      #expect(restored.defaultOutputFolderBookmark != nil)
-      #expect(restored.screenshotsFolderBookmark != nil)
-      #expect(
-        restored.defaultOutputDirectory?.resolvingSymlinksInPath().path
-          == recordings.resolvingSymlinksInPath().path)
-      #expect(
-        restored.screenshotsDirectory.resolvingSymlinksInPath().path
-          == pictures.resolvingSymlinksInPath().path)
+      expectEqual(restored, preferences)
+      expectEqual(restored.defaultOutputFolderPath, recordings.standardizedFileURL.path)
+      expectTrue(restored.defaultOutputFolderBookmark != nil)
+      expectTrue(restored.screenshotsFolderBookmark != nil)
+      expectEqual(
+        restored.defaultOutputDirectory?.resolvingSymlinksInPath().path,
+        recordings.resolvingSymlinksInPath().path)
+      expectEqual(
+        restored.screenshotsDirectory.resolvingSymlinksInPath().path,
+        pictures.resolvingSymlinksInPath().path)
 
       preferences.setDefaultOutputFolder(nil)
       preferences.setScreenshotsFolder(nil)
-      #expect(preferences == ApplicationOutputPreferences())
+      expectEqual(preferences, ApplicationOutputPreferences())
     }
 
     @Test("Output folders without a bookmark fall back to their stored path")
@@ -77,24 +77,24 @@ extension OutputTestSuite {
         defaultOutputFolderPath: "/tmp/recordings", screenshotsFolderPath: "/tmp/pictures",
         defaultOutputFolderBookmark: Data([0x00]), screenshotsFolderBookmark: nil)
 
-      #expect(preferences.defaultOutputDirectory?.path == "/tmp/recordings")
-      #expect(preferences.screenshotsDirectory.path == "/tmp/pictures")
+      expectEqual(preferences.defaultOutputDirectory?.path, "/tmp/recordings")
+      expectEqual(preferences.screenshotsDirectory.path, "/tmp/pictures")
     }
 
     @Test("LUB-1028: Application settings store ignores old Protobuf values")
     func applicationSettingsStoreIgnoresOldProtobufValues() throws {
       let suiteName = "LDTXTests.ApplicationSettingsStore.oldFormat.\(UUID().uuidString)"
-      let defaults = try #require(UserDefaults(suiteName: suiteName))
+      let defaults = try require(UserDefaults(suiteName: suiteName))
       defer { defaults.removePersistentDomain(forName: suiteName) }
       let path = Array("/tmp/old-recordings".utf8)
       defaults.set(
         Data([UInt8(0x0a), UInt8(path.count)] + path),
         forKey: "tokyo.kaito.ldtx.application-output-preferences.v1")
       let store = ApplicationSettingsStore(userDefaults: defaults)
-      #expect(store.loadApplicationOutputPreferences() == ApplicationOutputPreferences())
+      expectEqual(store.loadApplicationOutputPreferences(), ApplicationOutputPreferences())
       let expected = ApplicationOutputPreferences(defaultOutputFolderPath: "/tmp/new-recordings")
       store.saveApplicationOutputPreferences(expected)
-      #expect(store.loadApplicationOutputPreferences() == expected)
+      expectEqual(store.loadApplicationOutputPreferences(), expected)
     }
 
     @Test("LUB-1028: Application settings store ignores corrupt user defaults value")
@@ -105,9 +105,9 @@ extension OutputTestSuite {
       defaults.set(
         Data([0xFF, 0x00]), forKey: ApplicationSettingsStore.applicationOutputPreferencesKey)
 
-      #expect(
-        ApplicationSettingsStore(userDefaults: defaults).loadApplicationOutputPreferences()
-          == ApplicationOutputPreferences())
+      expectEqual(
+        ApplicationSettingsStore(userDefaults: defaults).loadApplicationOutputPreferences(),
+        ApplicationOutputPreferences())
     }
 
   }

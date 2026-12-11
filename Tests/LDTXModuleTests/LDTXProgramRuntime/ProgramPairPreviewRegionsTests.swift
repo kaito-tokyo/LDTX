@@ -17,16 +17,16 @@ struct ProgramPairPreviewRegionsUnitTestSuite {
         drawable: size,
         landscapeSize: CGSize(width: 1920, height: 1080),
         portraitSize: CGSize(width: 1080, height: 1920))
-      #expect(regions.landscape.height == regions.portrait.height)
-      #expect(regions.gap.width == min(4, floor(size.width)))
-      #expect(regions.landscape.maxX == regions.gap.minX)
-      #expect(regions.gap.maxX == regions.portrait.minX)
+      expectEqual(regions.landscape.height, regions.portrait.height)
+      expectEqual(regions.gap.width, min(4, floor(size.width)))
+      expectEqual(regions.landscape.maxX, regions.gap.minX)
+      expectEqual(regions.gap.maxX, regions.portrait.minX)
       for rect in [regions.landscape, regions.gap, regions.portrait] {
-        #expect(rect.minX >= 0 && rect.minY >= 0)
-        #expect(rect.maxX <= size.width && rect.maxY <= size.height)
+        expectTrue(rect.minX >= 0 && rect.minY >= 0)
+        expectTrue(rect.maxX <= size.width && rect.maxY <= size.height)
       }
-      #expect(abs(regions.landscape.width - regions.landscape.height * 16 / 9) < 1)
-      #expect(abs(regions.portrait.width - regions.portrait.height * 9 / 16) < 1)
+      expectTrue(abs(regions.landscape.width - regions.landscape.height * 16 / 9) < 1)
+      expectTrue(abs(regions.portrait.width - regions.portrait.height * 9 / 16) < 1)
     }
   }
 }

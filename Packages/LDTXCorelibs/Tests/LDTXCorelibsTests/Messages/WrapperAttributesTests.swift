@@ -10,8 +10,8 @@ struct WrapperAttributesUnitTestSuite {
   func unspecifiedIngestUsesOnlyLandscapeRTMPS() {
     let mode =
       Ldtx_Workspace_V4_WorkspaceOutputSettingsV4().youtubeSettings?.ingestMode ?? .unspecified
-    #expect(mode.usesLandscapeRTMPS)
-    #expect(!mode.usesPortraitRTMPS)
+    expectTrue(mode.usesLandscapeRTMPS)
+    expectTrue(!mode.usesPortraitRTMPS)
   }
 
   @Test("LUB-1000: Preserves presence for every video component kind")
@@ -68,16 +68,15 @@ struct WrapperAttributesUnitTestSuite {
         }),
     ]
     let empty = Ldtx_Workspace_V4_VideoComponentWrapper()
-    #expect(empty.internalID == nil)
-    #expect(empty.displayName == nil)
+    expectTrue(empty.internalID == nil)
+    expectTrue(empty.displayName == nil)
     for (index, value) in definitions.enumerated() {
       var wrapper = empty
       wrapper.videoComponent = value
-      #expect(wrapper.internalID == (index < 9 ? nil : 0))
-      #expect(wrapper.displayName == (index < 9 ? nil : ""))
-      #expect(
-        try Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData())
-          == wrapper)
+      expectEqual(wrapper.internalID, (index < 9 ? nil : 0))
+      expectEqual(wrapper.displayName, (index < 9 ? nil : ""))
+      try expectEqual(
+        Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData()), wrapper)
     }
   }
 
@@ -85,33 +84,33 @@ struct WrapperAttributesUnitTestSuite {
   func readsValuesAndPreservesIndependentFieldPresence() {
     var wrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
     wrapper.videoComponent = .clock(.with { $0.internalID = 42 })
-    #expect(wrapper.internalID == 42)
-    #expect(wrapper.displayName == nil)
+    expectEqual(wrapper.internalID, 42)
+    expectTrue(wrapper.displayName == nil)
     wrapper.videoComponent = .clock(.with { $0.displayName = "Clock" })
-    #expect(wrapper.internalID == nil)
-    #expect(wrapper.displayName == "Clock")
+    expectTrue(wrapper.internalID == nil)
+    expectEqual(wrapper.displayName, "Clock")
   }
 
   @Test("LUB-1000: Preserves vision presence") func preservesVisionPresence() {
     var wrapper = Ldtx_Workspace_V4_VisionWrapper()
-    #expect(wrapper.internalID == nil)
-    #expect(wrapper.displayName == nil)
+    expectTrue(wrapper.internalID == nil)
+    expectTrue(wrapper.displayName == nil)
     wrapper.vision = .ocrVision(.init())
-    #expect(wrapper.internalID == nil)
-    #expect(wrapper.displayName == nil)
+    expectTrue(wrapper.internalID == nil)
+    expectTrue(wrapper.displayName == nil)
     wrapper.vision = .ocrVision(
       .with {
         $0.internalID = 0
         $0.displayName = ""
       })
-    #expect(wrapper.internalID == 0)
-    #expect(wrapper.displayName == "")
+    expectEqual(wrapper.internalID, 0)
+    expectEqual(wrapper.displayName, "")
     wrapper.vision = .ocrVision(
       .with {
         $0.internalID = 42
         $0.displayName = "OCR"
       })
-    #expect(wrapper.internalID == 42)
-    #expect(wrapper.displayName == "OCR")
+    expectEqual(wrapper.internalID, 42)
+    expectEqual(wrapper.displayName, "OCR")
   }
 }

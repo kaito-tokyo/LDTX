@@ -28,17 +28,17 @@ struct WebWidgetFontMatchingUnitTestSuite {
   @Test("LUB-1072: Web Widget face matching follows the CSS weight order")
   func weightOrder() {
     // 400 to 500: heavier up to 500, then lighter, then heavier above 500.
-    #expect(Self.weight(Self.faces([300, 400, 700]), 400) == 400)
-    #expect(Self.weight(Self.faces([300, 500, 700]), 400) == 500)
-    #expect(Self.weight(Self.faces([300, 600]), 400) == 300)
-    #expect(Self.weight(Self.faces([600, 700]), 450) == 600)
+    expectEqual(Self.weight(Self.faces([300, 400, 700]), 400), 400)
+    expectEqual(Self.weight(Self.faces([300, 500, 700]), 400), 500)
+    expectEqual(Self.weight(Self.faces([300, 600]), 400), 300)
+    expectEqual(Self.weight(Self.faces([600, 700]), 450), 600)
     // Below 400: lighter first, then heavier.
-    #expect(Self.weight(Self.faces([200, 400]), 300) == 200)
-    #expect(Self.weight(Self.faces([400, 500]), 300) == 400)
+    expectEqual(Self.weight(Self.faces([200, 400]), 300), 200)
+    expectEqual(Self.weight(Self.faces([400, 500]), 300), 400)
     // Above 500: heavier first, then lighter.
-    #expect(Self.weight(Self.faces([400, 700, 900]), 600) == 700)
-    #expect(Self.weight(Self.faces([400, 500]), 600) == 500)
-    #expect(Self.weight([], 400) == nil)
+    expectEqual(Self.weight(Self.faces([400, 700, 900]), 600), 700)
+    expectEqual(Self.weight(Self.faces([400, 500]), 600), 500)
+    expectTrue(Self.weight([], 400) == nil)
   }
 
   @Test("LUB-1072: Web Widget face matching prefers normal width, then the requested style")
@@ -47,20 +47,20 @@ struct WebWidgetFontMatchingUnitTestSuite {
       Self.faces([400], width: 3) + Self.faces([700], width: 5)
       + Self.faces([400], width: 5, italic: true)
     // Normal width wins over a closer weight in another width.
-    #expect(Self.weight(faces, 400) == 700)
-    #expect(Self.weight(faces, 400, italic: true) == 400)
+    expectEqual(Self.weight(faces, 400), 700)
+    expectEqual(Self.weight(faces, 400, italic: true), 400)
     // Without normal width, the nearest narrower width is used.
     let narrowAndWide = Self.faces([400], width: 4) + Self.faces([700], width: 6)
-    #expect(Self.weight(narrowAndWide, 700) == 400)
+    expectEqual(Self.weight(narrowAndWide, 700), 400)
   }
 
   @Test("LUB-1072: Web Widget maps CoreText weight traits to CSS weights by WebKit's keyframes")
   func coreTextWeights() {
-    #expect(WebWidgetTextRasterizer.normalizeCTWeight(0) == 400)
-    #expect(WebWidgetTextRasterizer.normalizeCTWeight(0.4) == 700)
-    #expect(WebWidgetTextRasterizer.normalizeCTWeight(-1) == 30)
-    #expect(WebWidgetTextRasterizer.normalizeCTWeight(1) == 1000)
-    #expect(abs(WebWidgetTextRasterizer.normalizeCTWeight(0.115) - 455) < 1e-9)
+    expectEqual(WebWidgetTextRasterizer.normalizeCTWeight(0), 400)
+    expectEqual(WebWidgetTextRasterizer.normalizeCTWeight(0.4), 700)
+    expectEqual(WebWidgetTextRasterizer.normalizeCTWeight(-1), 30)
+    expectEqual(WebWidgetTextRasterizer.normalizeCTWeight(1), 1000)
+    expectTrue(abs(WebWidgetTextRasterizer.normalizeCTWeight(0.115) - 455) < 1e-9)
   }
 }
 
@@ -84,32 +84,33 @@ struct WebWidgetFontResolutionIntegrationTestSuite {
   @Test("LUB-1072: Web Widget picks faces by OS/2 weight class as WebKit does")
   func facesByWeightClass() {
     // Hiragino Sans W3 has weight trait 0 but usWeightClass 300, so CSS 400 is W4.
-    #expect(Self.postScriptName(Self.resolve("'Hiragino Sans'")) == "HiraginoSans-W4")
-    #expect(Self.postScriptName(Self.resolve("'Hiragino Sans'", weight: 300)) == "HiraginoSans-W3")
-    #expect(
-      Self.postScriptName(Self.resolve("\"Helvetica Neue\"", weight: 600)) == "HelveticaNeue-Bold")
-    #expect(
-      Self.postScriptName(Self.resolve("Helvetica Neue", weight: 500)) == "HelveticaNeue-Medium")
-    #expect(
-      Self.postScriptName(Self.resolve("Helvetica Neue", italic: true)) == "HelveticaNeue-Italic")
+    expectEqual(Self.postScriptName(Self.resolve("'Hiragino Sans'")), "HiraginoSans-W4")
+    expectEqual(
+      Self.postScriptName(Self.resolve("'Hiragino Sans'", weight: 300)), "HiraginoSans-W3")
+    expectEqual(
+      Self.postScriptName(Self.resolve("\"Helvetica Neue\"", weight: 600)), "HelveticaNeue-Bold")
+    expectEqual(
+      Self.postScriptName(Self.resolve("Helvetica Neue", weight: 500)), "HelveticaNeue-Medium")
+    expectEqual(
+      Self.postScriptName(Self.resolve("Helvetica Neue", italic: true)), "HelveticaNeue-Italic")
   }
 
   @Test("LUB-1072: Web Widget generic families follow WebKit's defaults")
   func genericFamilies() {
-    #expect(Self.familyName(Self.resolve("sans-serif")) == "Helvetica")
-    #expect(Self.familyName(Self.resolve("serif")) == "Times")
-    #expect(Self.familyName(Self.resolve("monospace")) == "Courier")
-    #expect(Self.familyName(Self.resolve("system-ui")).hasPrefix("."))
-    #expect(Self.familyName(Self.resolve("\"No Such Family\", sans-serif")) == "Helvetica")
+    expectEqual(Self.familyName(Self.resolve("sans-serif")), "Helvetica")
+    expectEqual(Self.familyName(Self.resolve("serif")), "Times")
+    expectEqual(Self.familyName(Self.resolve("monospace")), "Courier")
+    expectTrue(Self.familyName(Self.resolve("system-ui")).hasPrefix("."))
+    expectEqual(Self.familyName(Self.resolve("\"No Such Family\", sans-serif")), "Helvetica")
     // With no installed family and no generic family, the standard family is used.
-    #expect(Self.familyName(Self.resolve("\"No Such Family\"")) == "Times")
-    #expect(Self.familyName(Self.resolve("")) == "Times")
+    expectEqual(Self.familyName(Self.resolve("\"No Such Family\"")), "Times")
+    expectEqual(Self.familyName(Self.resolve("")), "Times")
   }
 
   @Test("LUB-1072: Web Widget family names match case-insensitively and by localized name")
   func familyNames() {
-    #expect(Self.familyName(Self.resolve("helvetica neue")) == "Helvetica Neue")
-    #expect(Self.familyName(Self.resolve("ヒラギノ角ゴシック")) == "Hiragino Sans")
+    expectEqual(Self.familyName(Self.resolve("helvetica neue")), "Helvetica Neue")
+    expectEqual(Self.familyName(Self.resolve("ヒラギノ角ゴシック")), "Hiragino Sans")
   }
 }
 
@@ -132,33 +133,33 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
   @Test("LUB-1072: Web Widget synthesizes only faces a family lacks")
   func synthesizedFaces() {
     let chalkduster = Self.synthesis("Chalkduster", weight: 700)
-    #expect(chalkduster.synthesis.bold(chalkduster.font))
-    #expect(!chalkduster.synthesis.oblique(chalkduster.font))
+    expectTrue(chalkduster.synthesis.bold(chalkduster.font))
+    expectTrue(!chalkduster.synthesis.oblique(chalkduster.font))
     let chalkdusterSemibold = Self.synthesis("Chalkduster", weight: 600)
-    #expect(chalkdusterSemibold.synthesis.bold(chalkdusterSemibold.font))
+    expectTrue(chalkdusterSemibold.synthesis.bold(chalkdusterSemibold.font))
     let chalkdusterMedium = Self.synthesis("Chalkduster", weight: 500)
-    #expect(!chalkdusterMedium.synthesis.bold(chalkdusterMedium.font))
+    expectTrue(!chalkdusterMedium.synthesis.bold(chalkdusterMedium.font))
     let helveticaNeue = Self.synthesis("Helvetica Neue", weight: 700, italic: true)
-    #expect(!helveticaNeue.synthesis.bold(helveticaNeue.font))
-    #expect(!helveticaNeue.synthesis.oblique(helveticaNeue.font))
+    expectTrue(!helveticaNeue.synthesis.bold(helveticaNeue.font))
+    expectTrue(!helveticaNeue.synthesis.oblique(helveticaNeue.font))
     let hiragino = Self.synthesis("Hiragino Sans", italic: true)
-    #expect(hiragino.synthesis.oblique(hiragino.font))
+    expectTrue(hiragino.synthesis.oblique(hiragino.font))
     // The system font has real bold and italic faces, but its fallbacks are synthesized like
     // any other font's: WebKit slants a Japanese fallback of italic system-ui.
     let system = Self.synthesis("system-ui", weight: 700, italic: true)
-    #expect(!system.synthesis.bold(system.font))
-    #expect(!system.synthesis.oblique(system.font))
+    expectTrue(!system.synthesis.bold(system.font))
+    expectTrue(!system.synthesis.oblique(system.font))
     let japanese = CTFontCreateForString(
       system.font, "文字" as CFString, CFRange(location: 0, length: 2))
-    #expect(system.synthesis.oblique(japanese))
+    expectTrue(system.synthesis.oblique(japanese))
     // Apple Color Emoji is never synthesized, nor is the variant the system font falls back to.
     let emojiFont = CTFontCreateWithName("Apple Color Emoji" as CFString, 72, nil)
-    #expect(!system.synthesis.bold(emojiFont))
-    #expect(!system.synthesis.oblique(emojiFont))
+    expectTrue(!system.synthesis.bold(emojiFont))
+    expectTrue(!system.synthesis.oblique(emojiFont))
     let systemEmoji = CTFontCreateForString(
       system.font, "😀" as CFString, CFRange(location: 0, length: 2))
-    #expect(!system.synthesis.bold(systemEmoji))
-    #expect(!system.synthesis.oblique(systemEmoji))
+    expectTrue(!system.synthesis.bold(systemEmoji))
+    expectTrue(!system.synthesis.oblique(systemEmoji))
   }
 
   @Test("LUB-1072: Web Widget never emboldens the system font's cascade list")
@@ -169,19 +170,20 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let system = Self.synthesis("system-ui", weight: 700)
     let runic = CTFontCreateForString(
       system.font, "ᚠ" as CFString, CFRange(location: 0, length: 1))
-    #expect(CTFontCopyPostScriptName(runic) as String == "AppleSymbols")
-    #expect(!system.synthesis.bold(runic))
+    expectEqual(CTFontCopyPostScriptName(runic) as String, "AppleSymbols")
+    expectTrue(!system.synthesis.bold(runic))
     let tifinagh = CTFontCreateForString(
       system.font, "ⵜ" as CFString, CFRange(location: 0, length: 1))
-    #expect(!system.synthesis.systemCascade.contains(CTFontCopyPostScriptName(tifinagh) as String))
-    #expect(system.synthesis.bold(tifinagh))
+    expectTrue(
+      !system.synthesis.systemCascade.contains(CTFontCopyPostScriptName(tifinagh) as String))
+    expectTrue(system.synthesis.bold(tifinagh))
     // Oblique is still synthesized for the cascade list.
     let italic = Self.synthesis("system-ui", weight: 700, italic: true)
-    #expect(italic.synthesis.oblique(runic))
+    expectTrue(italic.synthesis.oblique(runic))
     // Under any other family, the same fallback is emboldened.
     let chalkduster = Self.synthesis("Chalkduster", weight: 700)
-    #expect(chalkduster.synthesis.systemCascade.isEmpty)
-    #expect(chalkduster.synthesis.bold(runic))
+    expectTrue(chalkduster.synthesis.systemCascade.isEmpty)
+    expectTrue(chalkduster.synthesis.bold(runic))
   }
 
   /// The ink bounds of `text` drawn with `Rasterizer.draw` at x 20 on a baseline at y 40, or,
@@ -193,7 +195,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let (font, synthesis) = Self.synthesis(family, weight: weight, italic: italic)
     let width = 400
     let height = 140
-    let context = try #require(
+    let context = try require(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
@@ -216,7 +218,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     } else {
       Rasterizer.draw(line, in: context, at: CGPoint(x: 20, y: 40), synthesis: synthesis)
     }
-    let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    let pixels = try require(context.data).assumingMemoryBound(to: UInt8.self)
     var minX = width
     var maxX = -1
     var count = 0
@@ -242,22 +244,22 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let regular = try Self.ink("Il", family: "Chalkduster")
     let bold = try Self.ink("Il", family: "Chalkduster", weight: 700)
     // 72 / 36 = 2 pixels wider on the right, same left edge, more ink.
-    #expect(bold.minX == regular.minX)
-    #expect(bold.maxX == regular.maxX + 2)
-    #expect(bold.count > regular.count)
+    expectEqual(bold.minX, regular.minX)
+    expectEqual(bold.maxX, regular.maxX + 2)
+    expectTrue(bold.count > regular.count)
     // As in the WebKit in macOS, the run is drawn at 0, 1/2 (twice) and 1 of the offset.
     let expected = try Self.ink(
       "Il", family: "Chalkduster", impressions: Rasterizer.syntheticBoldImpressions)
-    #expect(bold.total == expected.total)
+    expectEqual(bold.total, expected.total)
     // Thin strokes show the middle impressions: they darken the overlap that two impressions
     // leave lighter.
     let thin = try Self.ink("ᚠᚢᚦ", family: "Apple Symbols", weight: 700)
     let twoImpressions = try Self.ink("ᚠᚢᚦ", family: "Apple Symbols", impressions: [0, 1])
-    #expect(thin.total > twoImpressions.total)
+    expectTrue(thin.total > twoImpressions.total)
     // The same fallback of bold system-ui is drawn once, as WebKit does.
     let systemRegular = try Self.ink("ᚠᚢᚦ", family: "system-ui")
     let systemBold = try Self.ink("ᚠᚢᚦ", family: "system-ui", weight: 700)
-    #expect(systemBold.total == systemRegular.total)
+    expectEqual(systemBold.total, systemRegular.total)
   }
 
   @Test("LUB-1072: Web Widget synthetic oblique skews glyphs by 14 degrees")
@@ -267,8 +269,8 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     // The bottom stays on the baseline; the top of the stem leans right by about
     // tan(14°) × its height above the baseline.
     let shift = oblique.topRowMinX - upright.topRowMinX
-    #expect(shift >= 10 && shift <= 16, "top shifted by \(shift)")
-    #expect(abs(oblique.minX - upright.minX) <= 1)
+    expectTrue(shift >= 10 && shift <= 16, "top shifted by \(shift)")
+    expectTrue(abs(oblique.minX - upright.minX) <= 1)
   }
 
   /// One step of Core Graphics' text compositing in 8 bits, as `webWidgetCompositeText` does it:
@@ -298,8 +300,8 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     for row in 0..<256 {
       for column in 0..<256 { mask[row * 256 + column] = UInt8(column) }
     }
-    let provider = try #require(CGDataProvider(data: Data(mask) as CFData))
-    let image = try #require(
+    let provider = try require(CGDataProvider(data: Data(mask) as CFData))
+    let image = try require(
       CGImage(
         width: 256, height: 256, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: 256,
         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
@@ -309,13 +311,13 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
       (128, 128, 128, 255), (10, 200, 90, 255), (220, 20, 60, 153), (255, 220, 0, 179),
       (0, 0, 0, 77),
     ] {
-      let context = try #require(
+      let context = try require(
         CGContext(
           data: nil, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 256 * 4,
           space: CGColorSpace(name: CGColorSpace.sRGB)!,
           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             | CGBitmapInfo.byteOrder32Big.rawValue))
-      let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+      let pixels = try require(context.data).assumingMemoryBound(to: UInt8.self)
       for row in 0..<256 {
         for column in 0..<256 {
           let index = (row * 256 + column) * 4
@@ -343,7 +345,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
           }
         }
       }
-      #expect(mismatches == 0, "\(color): \(mismatches)")
+      expectEqual(mismatches, 0, "\(color): \(mismatches)")
     }
   }
 
@@ -373,7 +375,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
           ]))
     }
     let origin = CGPoint(x: 10.3, y: 20)
-    let page = try #require(
+    let page = try require(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -389,7 +391,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
       width: width, height: height, transform: CGAffineTransform(scaleX: 2, y: 2), fill: opaque)
     Rasterizer.draw(line(opaque), in: layers, at: origin, synthesis: synthesis)
     let slices = layers.coverage()
-    let pixels = try #require(page.data).assumingMemoryBound(to: UInt8.self)
+    let pixels = try require(page.data).assumingMemoryBound(to: UInt8.self)
     let source = [color.0, color.1, color.2]
     let destination = [background.0, background.1, background.2]
     var mismatches = 0
@@ -425,9 +427,9 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
         let result = try Self.compositingMismatches(
           text, family: family, size: size, weight: weight, color: color,
           background: background)
-        #expect(result.ink > 0)
-        #expect(
-          result.mismatches == 0,
+        expectTrue(result.ink > 0)
+        expectEqual(
+          result.mismatches, 0,
           "\(family) \(size) \(color) over \(background): \(result.mismatches)")
       }
     }
@@ -442,7 +444,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
         background: (0, 0, 0)
       ).ink
     }
-    #expect(try ink((255, 255, 255, 255)) > ink((0, 0, 0, 255)))
+    try expectTrue(ink((255, 255, 255, 255)) > ink((0, 0, 0, 255)))
   }
 
   /// The RGBA pixels of 😀 in Apple Color Emoji at 32px on a baseline at (20.375, 40), drawn by
@@ -453,7 +455,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     let font = CTFontCreateWithName("Apple Color Emoji" as CFString, 32, nil)
     let width = 80
     let height = 60
-    let context = try #require(
+    let context = try require(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -463,7 +465,7 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
         string: "\u{1F600}",
         attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
     drawing(line, context, CGPoint(x: 20.375, y: 40))
-    let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+    let pixels = try require(context.data).assumingMemoryBound(to: UInt8.self)
     return Array(UnsafeBufferPointer(start: pixels, count: width * height * 4))
   }
 
@@ -493,9 +495,9 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
         CTRunDraw(run, context, CFRange(location: 0, length: 0))
       }
     }
-    #expect(ours.contains { $0 != 0 })
-    #expect(ours == webKit)
-    #expect(translated != webKit)
+    expectTrue(ours.contains { $0 != 0 })
+    expectEqual(ours, webKit)
+    expectTrue(translated != webKit)
   }
 }
 
@@ -530,21 +532,21 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     let regular = Rasterizer.Synthesis(weight: 400, italic: false)
     let exact = Self.laidOut("Illuminate", font: font)
     // WebKit's client rects floor each offset to a whole CSS pixel.
-    #expect(
+    expectEqual(
       Self.offsets(
-        "Illuminate", font: font, captured: exact.map { $0.rounded(.down) }, synthesis: regular)
-        == exact)
+        "Illuminate", font: font, captured: exact.map { $0.rounded(.down) }, synthesis: regular),
+      exact)
     // Synthetic bold widens every advance by size / 36.
     let bold = Rasterizer.Synthesis(weight: 700, italic: false)
     let widened = Self.laidOut("Illuminate", font: font, extra: 32 / 36)
     let result = Self.offsets(
       "Illuminate", font: font, captured: widened.map { $0.rounded(.down) }, synthesis: bold)
-    #expect(zip(result, widened).allSatisfy { abs($0 - $1) < 1e-3 })
+    expectTrue(zip(result, widened).allSatisfy { abs($0 - $1) < 1e-3 })
     // Where WebKit's layout differs from CoreText's, WebKit's offset is kept.
     var spaced = exact.map { $0.rounded(.down) }
     spaced[3] += 5
-    #expect(
-      Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3] == spaced[3])
+    expectEqual(
+      Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3], spaced[3])
   }
 
   @Test("Web Widget drops the kerning after a space, as WebKit does")
@@ -553,16 +555,16 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     let bold = Rasterizer.Synthesis(weight: 700, italic: false)
     let kerned = Self.laidOut("1 AVA", font: font, extra: 24 / 36)
     var space = CGSize.zero
-    var glyph = try #require(Self.glyph(" ", font: font))
+    var glyph = try require(Self.glyph(" ", font: font))
     CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &space, 1)
     // CoreText kerns the space and "A"; WebKit gives the space its own advance instead, and keeps
     // the kerning of "AVA".
     let kerning = Float(space.width) - (kerned[2] - kerned[1] - 24 / 36)
-    #expect(kerning > 1)
+    expectTrue(kerning > 1)
     let expected = kerned.enumerated().map { $0.offset >= 2 ? $0.element + kerning : $0.element }
     let result = Self.offsets(
       "1 AVA", font: font, captured: expected.map { $0.rounded(.down) }, synthesis: bold)
-    #expect(zip(result, expected).allSatisfy { abs($0 - $1) < 1e-3 }, "\(result) \(expected)")
+    expectTrue(zip(result, expected).allSatisfy { abs($0 - $1) < 1e-3 }, "\(result) \(expected)")
   }
 
   private static func glyph(_ character: Character, font: CTFont) -> CGGlyph? {
@@ -579,15 +581,15 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     item.x = 8.296875
     item.y = 1.5
     // At 2x, the line starts 0.59375 into a target pixel and on a pixel edge vertically.
-    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (38, 0))
+    expectTrue(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (38, 0))
     // The item's translation counts too.
     item.m = (1, 0, 0, 1, 0.25, 0)
-    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (6, 0))
+    expectTrue(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (6, 0))
     // Rotated or resampled lines are not aligned.
     item.m = (0, 1, -1, 0, 0, 0)
-    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (0, 0))
+    expectTrue(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 2) == (0, 0))
     item.m = (1, 0, 0, 1, 0, 0)
-    #expect(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 1.5) == (0, 0))
+    expectTrue(Rasterizer.pixelPhase(item: item, scale: 2, targetScale: 1.5) == (0, 0))
   }
 
   @Test("LUB-1072: Web Widget takes typeset clusters' glyphs from the whole line's layout")
@@ -615,8 +617,8 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
             NSAttributedString(
               string: String(decoding: units[range], as: UTF16.self), attributes: attributes)),
           synthesis: synthesis)
-        #expect(runs.map(\.glyphs) == alone.map(\.glyphs))
-        #expect(
+        expectEqual(runs.map(\.glyphs), alone.map(\.glyphs))
+        expectTrue(
           zip(runs.flatMap(\.positions), alone.flatMap(\.positions)).allSatisfy {
             abs($0.x - $1.x) < 1e-3 && abs($0.y - $1.y) < 1e-3
           })
@@ -629,8 +631,8 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     var clusters = (0..<0x80).map { String(UnicodeScalar(UInt8($0))) }
     clusters += [" \t", "\u{a0}", "\u{3000}", "\u{2003}", "\u{85}", "a b", "文", "😀", "e\u{301}"]
     for cluster in clusters {
-      #expect(
-        Rasterizer.isWhitespace(ArraySlice(cluster.utf16)) == cluster.allSatisfy(\.isWhitespace),
+      expectEqual(
+        Rasterizer.isWhitespace(ArraySlice(cluster.utf16)), cluster.allSatisfy(\.isWhitespace),
         "\(cluster.unicodeScalars.map { $0.value })")
     }
   }

@@ -15,7 +15,7 @@ import Testing
 extension ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Oversized clock refresh preserves previous texture")
   func oversizedClockRefreshPreservesPreviousTexture() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let registry = try ProgramOverlayRegistry(
       device: device, currentTimeProvider: FixedClockCurrentTimeProvider(date: Date()))
     defer { registry.deactivateAll() }
@@ -27,81 +27,81 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
     }
     synchronize()
     waitUntil(timeout: 2) { registry.retainedTexture(forStepNamed: "clock") != nil }
-    let previous = try #require(registry.retainedTexture(forStepNamed: "clock"))
+    let previous = try require(registry.retainedTexture(forStepNamed: "clock"))
     component.fontSize = 20_000
     synchronize()
-    let retained = try #require(registry.retainedTexture(forStepNamed: "clock"))
-    #expect(retained.colorTexture === previous.colorTexture)
+    let retained = try require(registry.retainedTexture(forStepNamed: "clock"))
+    expectTrue(retained.colorTexture === previous.colorTexture)
     component.destinationX = 0.25
     component.destinationY = 0.125
     component.destinationWidth = 0.5
     component.destinationHeight = 2
     synchronize()
-    let moved = try #require(registry.retainedTexture(forStepNamed: "clock"))
-    #expect(moved.colorTexture === previous.colorTexture)
-    #expect(
-      moved.destinationRect
-        == SIMD4(
-          480, 135, 480 + UInt32(previous.colorTexture.width / 2),
-          135 + UInt32(previous.colorTexture.height * 2)))
+    let moved = try require(registry.retainedTexture(forStepNamed: "clock"))
+    expectTrue(moved.colorTexture === previous.colorTexture)
+    expectEqual(
+      moved.destinationRect,
+      SIMD4(
+        480, 135, 480 + UInt32(previous.colorTexture.width / 2),
+        135 + UInt32(previous.colorTexture.height * 2)))
     component.destinationX = -0.01
     synchronize()
-    let clipped = try #require(registry.retainedTexture(forStepNamed: "clock"))
-    #expect(clipped.destinationRect.x == 0)
-    #expect(clipped.sourceRect.x > 0)
+    let clipped = try require(registry.retainedTexture(forStepNamed: "clock"))
+    expectEqual(clipped.destinationRect.x, 0)
+    expectTrue(clipped.sourceRect.x > 0)
     component.destinationX = 2
     synchronize()
-    #expect(registry.retainedTexture(forStepNamed: "clock")?.destinationRect == .zero)
+    expectEqual(registry.retainedTexture(forStepNamed: "clock")?.destinationRect, .zero)
     component.destinationX = 0.25
     synchronize()
-    let returned = try #require(registry.retainedTexture(forStepNamed: "clock"))
-    #expect(returned.colorTexture === previous.colorTexture)
-    #expect(returned.destinationRect == moved.destinationRect)
+    let returned = try require(registry.retainedTexture(forStepNamed: "clock"))
+    expectTrue(returned.colorTexture === previous.colorTexture)
+    expectEqual(returned.destinationRect, moved.destinationRect)
     registry.synchronize(composite: .init(steps: []), outputWidth: 1920, outputHeight: 1080)
-    #expect(registry.retainedTexture(forStepNamed: "clock") == nil)
+    expectTrue(registry.retainedTexture(forStepNamed: "clock") == nil)
   }
 
   @Test("LUB-1054: Natural clock extent includes both outlines")
   func naturalClockExtentIncludesBothOutlines() throws {
-    let renderer = try MetalClockOverlayRenderer(device: #require(MTLCreateSystemDefaultDevice()))
+    let renderer = try MetalClockOverlayRenderer(device: require(MTLCreateSystemDefaultDevice()))
     var component = ClockComponent(fontSize: 48)
-    let plain = try #require(renderer.naturalClockSize(for: component))
+    let plain = try require(renderer.naturalClockSize(for: component))
     component.outlines = [
       ClockTextOutline(thickness: 8, color: "black"),
       ClockTextOutline(thickness: 8, color: "white"),
     ]
-    let outlined = try #require(renderer.naturalClockSize(for: component))
-    #expect(outlined == plain + SIMD2<Float>(repeating: 32))
+    let outlined = try require(renderer.naturalClockSize(for: component))
+    expectEqual(outlined, plain + SIMD2<Float>(repeating: 32))
     for thickness: Float in [64, 65, 20_000] {
       component.outlines = [
         ClockTextOutline(thickness: thickness, color: "black"),
         ClockTextOutline(thickness: thickness, color: "white"),
       ]
-      let capped = try #require(renderer.naturalClockSize(for: component))
-      #expect(capped == plain + SIMD2<Float>(repeating: 256))
+      let capped = try require(renderer.naturalClockSize(for: component))
+      expectEqual(capped, plain + SIMD2<Float>(repeating: 256))
     }
     component.outlines = [ClockTextOutline(thickness: .infinity, color: "black")]
-    #expect(renderer.naturalClockSize(for: component) == plain)
+    expectEqual(renderer.naturalClockSize(for: component), plain)
   }
 
   @Test("Bundled Clock metrics match the renderer without a Metal device")
   func bundledClockMetricsMatchRenderer() throws {
-    let renderer = try MetalClockOverlayRenderer(device: #require(MTLCreateSystemDefaultDevice()))
+    let renderer = try MetalClockOverlayRenderer(device: require(MTLCreateSystemDefaultDevice()))
     var component = ClockComponent(fontSize: 48)
     component.showsDate = true
     component.outlines = [ClockTextOutline(thickness: 4, color: "black")]
-    let expected = try #require(renderer.naturalClockSize(for: component))
-    #expect(ClockOverlayMetrics.naturalPixelSize(for: component) == expected)
+    let expected = try require(renderer.naturalClockSize(for: component))
+    expectEqual(ClockOverlayMetrics.naturalPixelSize(for: component), expected)
     component.fontSize = nil
-    #expect(ClockOverlayMetrics.naturalPixelSize(for: component) == nil)
+    expectTrue(ClockOverlayMetrics.naturalPixelSize(for: component) == nil)
   }
 
   @Test("LUB-1054: Font sized clock uses native raster before layer scaling on either canvas")
   func fontSizedClockUsesNativeRasterBeforeLayerScalingOnEitherCanvas() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalClockOverlayRenderer(device: device)
     let component = ClockComponent(destinationWidth: 0.5, destinationHeight: 0.5, fontSize: 48)
-    let native = try #require(renderer.naturalClockSize(for: component))
+    let native = try require(renderer.naturalClockSize(for: component))
     for (width, height) in [(1920, 1080), (1080, 1920)] {
       let registry = try ProgramOverlayRegistry(
         device: device,
@@ -112,39 +112,39 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
         composite: .init(steps: [.init(id: "font-sized", component: .clock(component))]),
         outputWidth: width, outputHeight: height)
       waitUntil(timeout: 2) { registry.retainedTexture(forStepNamed: "font-sized") != nil }
-      let texture = try #require(registry.retainedTexture(forStepNamed: "font-sized"))
-      #expect(texture.colorTexture.width == Int(native.x))
-      #expect(texture.colorTexture.height == Int(native.y))
-      #expect(texture.destinationRect.z == UInt32((native.x * 0.5).rounded(.down)))
-      #expect(texture.destinationRect.w == UInt32((native.y * 0.5).rounded(.down)))
+      let texture = try require(registry.retainedTexture(forStepNamed: "font-sized"))
+      expectEqual(texture.colorTexture.width, Int(native.x))
+      expectEqual(texture.colorTexture.height, Int(native.y))
+      expectEqual(texture.destinationRect.z, UInt32((native.x * 0.5).rounded(.down)))
+      expectEqual(texture.destinationRect.w, UInt32((native.y * 0.5).rounded(.down)))
     }
   }
 
   @Test("LUB-1054: Font size determines natural extent and retained texture")
   func fontSizeDeterminesNaturalExtentAndRetainedTexture() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalClockOverlayRenderer(device: device)
     let small = ClockComponent(fontSize: 24)
     var large = small
     large.fontSize = 48
-    let smallSize = try #require(renderer.naturalClockSize(for: small))
-    let largeSize = try #require(renderer.naturalClockSize(for: large))
-    #expect(largeSize.x > smallSize.x && largeSize.y > smallSize.y)
+    let smallSize = try require(renderer.naturalClockSize(for: small))
+    let largeSize = try require(renderer.naturalClockSize(for: large))
+    expectTrue(largeSize.x > smallSize.x && largeSize.y > smallSize.y)
     var dated = large
     dated.showsDate = true
-    let dateSize = try #require(renderer.naturalClockSize(for: dated))
-    #expect(dateSize.y > largeSize.y)
+    let dateSize = try require(renderer.naturalClockSize(for: dated))
+    expectTrue(dateSize.y > largeSize.y)
     let rendered = try renderer.renderClockOverlay(
       .init(
         text: "12:34:56", component: large,
         pixelWidth: Int(largeSize.x), pixelHeight: Int(largeSize.y)))
-    #expect(rendered.colorTexture.width == Int(largeSize.x))
-    #expect(rendered.colorTexture.height == Int(largeSize.y))
-    let alpha = try readR8Texture(#require(rendered.alphaTexture), using: device)
-    #expect(alpha.min() == 0)
-    #expect(alpha.contains { $0 > 0 })
+    expectEqual(rendered.colorTexture.width, Int(largeSize.x))
+    expectEqual(rendered.colorTexture.height, Int(largeSize.y))
+    let alpha = try readR8Texture(require(rendered.alphaTexture), using: device)
+    expectEqual(alpha.min(), 0)
+    expectTrue(alpha.contains { $0 > 0 })
     large.fontSize = .infinity
-    #expect(renderer.naturalClockSize(for: large) == nil)
+    expectTrue(renderer.naturalClockSize(for: large) == nil)
   }
 }
 
@@ -153,7 +153,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Deactivate drain waits for in flight render")
   func deactivateDrainWaitsForInFlightRender() async throws {
     let renderer = ClockOverlayRendererSpy(
-      device: try #require(MTLCreateSystemDefaultDevice()), blocksFirstCall: true)
+      device: try require(MTLCreateSystemDefaultDevice()), blocksFirstCall: true)
     let runtime = ClockOverlayRuntime(component: ClockComponent(), renderer: renderer)
     runtime.activate()
     guard renderer.waitForFirstCall(timeout: 2) else {
@@ -168,12 +168,12 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       finished.continuation.yield(())
       finished.continuation.finish()
     }
-    #expect(completed.value == 0)
+    expectEqual(completed.value, 0)
     renderer.unblockFirstCall()
     var events = finished.stream.makeAsyncIterator()
     _ = await events.next()
-    #expect(completed.value == 1)
-    #expect(runtime.retainedOverlay() == nil)
+    expectEqual(completed.value, 1)
+    expectTrue(runtime.retainedOverlay() == nil)
   }
 
   @Test("LUB-1054: Dynamic text size failure waits for configuration change")
@@ -192,11 +192,11 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     queue.sync {}
     for _ in 0..<10 { runtime.update(component: component) }
     try await Task.sleep(for: .milliseconds(1200))
-    #expect(renderer.requests.count == 1)
-    #expect(runtime.retainedOverlay() == nil)
+    expectEqual(renderer.requests.count, 1)
+    expectTrue(runtime.retainedOverlay() == nil)
     runtime.update(component: component, pixelWidth: 256, pixelHeight: 96)
     try await waitForClock(timeout: 3) { runtime.retainedOverlay() != nil }
-    #expect(renderer.requests.count == 2)
+    expectEqual(renderer.requests.count, 2)
   }
 
   @Test("LUB-1054: Dynamic text retries failures without updates and stops after success")
@@ -215,12 +215,12 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     component.resolvedRTFD = try richTextData("second")
     runtime.update(component: component)
     try await waitForClock(timeout: 10) { renderer.requests.count == 3 }
-    #expect(runtime.retainedOverlay() === firstTexture)
+    expectTrue(runtime.retainedOverlay() === firstTexture)
     try await waitForClock(timeout: 10) {
       renderer.requests.count == 4 && runtime.retainedOverlay() !== firstTexture
     }
     try await Task.sleep(for: .milliseconds(1200))
-    #expect(renderer.requests.count == 4)
+    expectEqual(renderer.requests.count, 4)
   }
 
   @Test("LUB-1054: Dynamic text deactivation cancels pending retry")
@@ -236,8 +236,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     queue.sync {}
     runtime.deactivate()
     try await Task.sleep(for: .milliseconds(1200))
-    #expect(renderer.requests.count == 1)
-    #expect(runtime.retainedOverlay() == nil)
+    expectEqual(renderer.requests.count, 1)
+    expectTrue(runtime.retainedOverlay() == nil)
   }
 
   @Test("LUB-1054: Rich text preserves colors and font sizes without shrinking")
@@ -269,11 +269,11 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let bluePixels = color.indices.filter {
       alpha[$0] > 128 && (color[$0] & 31) > 20 && (color[$0] >> 11) < 5
     }
-    #expect(!redPixels.isEmpty)
-    #expect(!bluePixels.isEmpty)
+    expectTrue(!redPixels.isEmpty)
+    expectTrue(!bluePixels.isEmpty)
     let redRows = Set(redPixels.map { $0 / 256 })
     let blueRows = Set(bluePixels.map { $0 / 256 })
-    #expect(redRows.count > blueRows.count)
+    expectTrue(redRows.count > blueRows.count)
     let bitmap = try unwrap(
       NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: 256, pixelsHigh: 80, bitsPerSample: 8,
@@ -296,7 +296,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         .init(text: "", component: component, pixelWidth: 40, pixelHeight: 60))
       return try readR8Texture(unwrap(output.alphaTexture), using: device)
     }
-    #expect(try cropped("M") == cropped(String(repeating: "M", count: 30)))
+    try expectEqual(cropped("M"), cropped(String(repeating: "M", count: 30)))
   }
 
   @Test("LUB-1054: Dynamic text rejects excessive raster memory before allocation")
@@ -314,8 +314,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     // Exercise the inclusive budget boundary without drawing millions of glyph pixels.
     let overlay = try renderer.renderClockOverlay(
       .init(text: "", component: component, pixelWidth: 4096, pixelHeight: 2048))
-    #expect(overlay.colorTexture.width == 4096)
-    #expect(overlay.colorTexture.height == 2048)
+    expectEqual(overlay.colorTexture.width, 4096)
+    expectEqual(overlay.colorTexture.height, 2048)
   }
 
   @Test("LUB-1054: Dynamic text texture preserves upright glyph orientation")
@@ -915,8 +915,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     try await waitForClock(timeout: 2) { attempts.value == 1 }
     producer.update(configuration: configuration)
     try await Task.sleep(for: .milliseconds(100))
-    #expect(attempts.value == 1)
-    #expect(producer.textures.snapshot().isEmpty)
+    expectEqual(attempts.value, 1)
+    expectTrue(producer.textures.snapshot().isEmpty)
   }
 
   @Test("LUB-1054: Producer initialization failure is never retried by frame rendering")
@@ -963,10 +963,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     try await waitForClock(timeout: 2) { attempts.value == 1 }
     producer.update(configuration: configuration)
     try await Task.sleep(for: .milliseconds(1100))
-    #expect(attempts.value == 1)
+    expectEqual(attempts.value, 1)
     producer.update(configuration: configuration)
     try await waitForClock(timeout: 3) { !producer.textures.snapshot().isEmpty }
-    #expect(attempts.value == 2)
+    expectEqual(attempts.value, 2)
   }
 
   @Test("LUB-1054: Canvas frame timestamps never determine displayed clock time")
@@ -1148,8 +1148,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let italic = NotoSansFontResources.italicVariableFontURL
     let license = NotoSansFontResources.openFontLicenseURL
 
-    #expect(CTFontManagerCreateFontDescriptorsFromURL(upright as CFURL) != nil)
-    #expect(CTFontManagerCreateFontDescriptorsFromURL(italic as CFURL) != nil)
+    expectTrue(CTFontManagerCreateFontDescriptorsFromURL(upright as CFURL) != nil)
+    expectTrue(CTFontManagerCreateFontDescriptorsFromURL(italic as CFURL) != nil)
     let licenseData = try Data(contentsOf: license)
     assertTrue(
       String(decoding: licenseData, as: UTF8.self).contains(
@@ -1568,7 +1568,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     while !condition(), ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(10))
     }
-    try #require(condition(), "Clock condition did not become true within \(timeout) seconds")
+    try require(condition(), "Clock condition did not become true within \(timeout) seconds")
   }
 
   private func waitUntil(
@@ -1817,7 +1817,7 @@ private func assertGreaterThan<Value: Comparable>(_ actual: Value, _ expected: V
   if actual <= expected { Issue.record(TestFailure("Expected greater value")) }
 }
 private func fail(_ message: String = "Test failed") { Issue.record(TestFailure(message)) }
-private func unwrap<Value>(_ value: Value?) throws -> Value { try #require(value) }
+private func unwrap<Value>(_ value: Value?) throws -> Value { try require(value) }
 private func assertNoThrow<Value>(_ expression: @autoclosure () throws -> Value) {
   do { _ = try expression() } catch { Issue.record(error) }
 }

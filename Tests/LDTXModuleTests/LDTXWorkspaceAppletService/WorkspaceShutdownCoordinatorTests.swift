@@ -14,19 +14,19 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
   func shutdownCanBeginOnlyOnceAndBlocksNewResourceStarts() async {
     let coordinator = WorkspaceShutdownCoordinator()
 
-    #expect(coordinator.shouldAllowResourceStart())
+    expectTrue(coordinator.shouldAllowResourceStart())
     await withCheckedContinuation { continuation in
       let began = coordinator.beginShutdown(
         {}, verifyStopped: { true },
         completion: {
           continuation.resume()
         })
-      #expect(began)
+      expectTrue(began)
       let beganAgain = coordinator.beginShutdown({}, verifyStopped: { true })
-      #expect(!beganAgain)
-      #expect(!coordinator.shouldAllowResourceStart())
+      expectTrue(!beganAgain)
+      expectTrue(!coordinator.shouldAllowResourceStart())
       let acceptedStart = coordinator.requestStart { _ in }
-      #expect(!acceptedStart)
+      expectTrue(!acceptedStart)
     }
   }
 
@@ -43,18 +43,18 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
       verifyStopped: {
         resourceStopped.withLock { $0 }
       })
-    #expect(began)
+    expectTrue(began)
     try? await Task.sleep(for: .milliseconds(20))
-    #expect(!coordinator.resourcesAreFullyStopped())
+    expectTrue(!coordinator.resourcesAreFullyStopped())
 
     resourceStopped.withLock { $0 = true }
     for _ in 0..<20 where !coordinator.resourcesAreFullyStopped() {
       try? await Task.sleep(for: .milliseconds(20))
     }
 
-    #expect(coordinator.resourcesAreFullyStopped())
-    #expect(stopCount.withLock { $0 } == 1)
-    #expect(!coordinator.shouldAllowResourceStart())
+    expectTrue(coordinator.resourcesAreFullyStopped())
+    expectEqual(stopCount.withLock { $0 }, 1)
+    expectTrue(!coordinator.shouldAllowResourceStart())
   }
 
   @Test("LUB-1051: Shutdown verification has a bounded deadline")
@@ -66,14 +66,14 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
     let began = coordinator.beginShutdown(
       {}, verifyStopped: { false },
       completion: { completionCalled.withLock { $0 = true } })
-    #expect(began)
+    expectTrue(began)
     for _ in 0..<20 where coordinator.shouldAllowResourceStart() == false {
       try? await Task.sleep(for: .milliseconds(10))
     }
 
-    #expect(!coordinator.resourcesAreFullyStopped())
-    #expect(!coordinator.shouldAllowResourceStart())
-    #expect(!completionCalled.withLock { $0 })
+    expectTrue(!coordinator.resourcesAreFullyStopped())
+    expectTrue(!coordinator.shouldAllowResourceStart())
+    expectTrue(!completionCalled.withLock { $0 })
   }
 
   @Test("LUB-1051: Stalled verification can be retried without repeating cleanup")
@@ -88,7 +88,7 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
         try? await Task.sleep(for: .seconds(10))
         return false
       })
-    #expect(began)
+    expectTrue(began)
     let retryCompleted = OSAllocatedUnfairLock(initialState: false)
     var retried = false
     for _ in 0..<100 where !retried {
@@ -97,14 +97,14 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
         completion: { retryCompleted.withLock { $0 = true } })
       if !retried { try? await Task.sleep(for: .milliseconds(10)) }
     }
-    #expect(retried)
+    expectTrue(retried)
     for _ in 0..<100 where !retryCompleted.withLock({ $0 }) {
       try? await Task.sleep(for: .milliseconds(10))
     }
 
-    #expect(retryCompleted.withLock { $0 })
-    #expect(coordinator.resourcesAreFullyStopped())
-    #expect(cleanupCount.withLock { $0 } == 1)
+    expectTrue(retryCompleted.withLock { $0 })
+    expectTrue(coordinator.resourcesAreFullyStopped())
+    expectEqual(cleanupCount.withLock { $0 }, 1)
   }
 
   @Test("LUB-1051: Running start request cooperatively stops before shutdown cleanup")
@@ -119,7 +119,7 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
       }
       events.withLock { $0.append("start-ended") }
     }
-    #expect(acceptedStart)
+    expectTrue(acceptedStart)
     while events.withLock({ $0.isEmpty }) {
       try? await Task.sleep(for: .milliseconds(5))
     }
@@ -135,14 +135,14 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
         completion: {
           continuation.resume()
         })
-      #expect(began)
+      expectTrue(began)
       let acceptedLateStart = coordinator.requestStart { _ in
         events.withLock { $0.append("late-start") }
       }
-      #expect(!acceptedLateStart)
+      expectTrue(!acceptedLateStart)
     }
 
-    #expect(events.withLock { $0 } == ["start-began", "start-ended", "stop"])
+    expectEqual(events.withLock { $0 }, ["start-began", "start-ended", "stop"])
   }
 
   @Test("LUB-1051: Waits for only the requested resource event value")
@@ -158,8 +158,8 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
       events.withLock { $0.append("later") }
     }
 
-    #expect(value)
-    #expect(events.withLock { $0.first } == "requested")
+    expectTrue(value)
+    expectEqual(events.withLock { $0.first }, "requested")
   }
 
   @Test("LUB-1051: Value wait ends when shutdown stops the requested event")
@@ -180,9 +180,9 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
       await Task.yield()
     }
     let beganShutdown = coordinator.beginShutdown({}, verifyStopped: { true })
-    #expect(beganShutdown)
+    expectTrue(beganShutdown)
 
-    #expect(await valueTask.value == false)
+    await expectEqual(valueTask.value, false)
   }
 
   @Test("LUB-1051: Value wait returns running request result after shutdown begins")
@@ -203,8 +203,8 @@ struct WorkspaceShutdownCoordinatorIntegrationTestSuite {
       await Task.yield()
     }
     let beganShutdown = coordinator.beginShutdown({}, verifyStopped: { true })
-    #expect(beganShutdown)
+    expectTrue(beganShutdown)
 
-    #expect(await valueTask.value)
+    await expectTrue(valueTask.value)
   }
 }

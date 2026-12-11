@@ -22,14 +22,13 @@ struct YouTubeAuthKeychainStoresUnitTestSuite {
       "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}
       """.utf8)
 
-    #expect(try store.load() == nil)
+    try expectTrue(store.load() == nil)
     try store.save(json)
-    #expect(try store.load()?.clientID == "client.apps.googleusercontent.com")
-    #expect(
-      keychain.items.keys.map(\.dataProtection) == [true])
+    try expectEqual(store.load()?.clientID, "client.apps.googleusercontent.com")
+    expectEqual(keychain.items.keys.map(\.dataProtection), [true])
 
     try store.delete()
-    #expect(try store.load() == nil)
+    try expectTrue(store.load() == nil)
   }
 
   @Test("The OAuth client store maps Keychain failures")
@@ -54,12 +53,12 @@ struct YouTubeAuthKeychainStoresUnitTestSuite {
       expirationDate: Date(timeIntervalSince1970: 1_700_000_000))
 
     try store.save(state, clientID: "first")
-    #expect(try store.load(clientID: "first") == state)
-    #expect(try store.load(clientID: "second") == nil)
+    try expectEqual(store.load(clientID: "first"), state)
+    try expectTrue(store.load(clientID: "second") == nil)
 
     try store.delete(clientID: "first")
-    #expect(try store.load(clientID: "first") == nil)
-    #expect(keychain.items.isEmpty)
+    try expectTrue(store.load(clientID: "first") == nil)
+    expectTrue(keychain.items.isEmpty)
   }
 
   @Test("The authorization store maps Keychain failures")

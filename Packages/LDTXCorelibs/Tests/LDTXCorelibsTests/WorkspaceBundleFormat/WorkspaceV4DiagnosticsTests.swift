@@ -45,17 +45,17 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
   func allFieldsAndNoCorrection() {
     let workspace = invalidWorkspace()
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
-    #expect(issues.count == 6)
-    #expect(issues.allSatisfy { $0.entityID == 11 })
-    #expect(issues.filter { $0.error == .invalidRational }.count == 3)
-    #expect(
+    expectEqual(issues.count, 6)
+    expectTrue(issues.allSatisfy { $0.entityID == 11 })
+    expectEqual(issues.filter { $0.error == .invalidRational }.count, 3)
+    expectTrue(
       issues.contains { $0.path == "definition.visions[0].ocr_vision.region_of_interest.x.den" })
-    #expect(!issues.contains { $0.path.contains("+") })
+    expectTrue(!issues.contains { $0.path.contains("+") })
     guard case .ocrVision(let vision) = workspace.definition.visions[0].vision else {
       Issue.record("Expected OCR vision")
       return
     }
-    #expect(vision.regionOfInterest?.x?.den == 0)
+    expectEqual(vision.regionOfInterest?.x?.den, 0)
   }
 
   @Test("LUB-1002: Defaults remain valid but explicitly zero denominators fail")
@@ -69,10 +69,10 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
       try WorkspaceBundleValidatorV4.validateRegionOfInterest(region)
       Issue.record("Expected diagnostics")
     } catch let error as WorkspaceV4ValidationError {
-      #expect(
-        error.diagnostics.map(\.path) == ["region_of_interest.x.den", "region_of_interest.y.den"])
-      #expect(error.localizedDescription.contains("region_of_interest.x.den"))
-      #expect(error.localizedDescription.contains("region_of_interest.y.den"))
+      expectEqual(
+        error.diagnostics.map(\.path), ["region_of_interest.x.den", "region_of_interest.y.den"])
+      expectTrue(error.localizedDescription.contains("region_of_interest.x.den"))
+      expectTrue(error.localizedDescription.contains("region_of_interest.y.den"))
     }
   }
 
@@ -85,14 +85,14 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
       performing: {
         try WorkspaceBundleWriterV4().write(invalid, to: root)
       }, throws: { ($0 as? WorkspaceV4ValidationError)?.diagnostics.count == 6 })
-    #expect(!FileManager.default.fileExists(atPath: root.path))
+    expectTrue(!FileManager.default.fileExists(atPath: root.path))
     let valid = WorkspaceV4Bundle(definition: .init(), preferences: .init())
     try WorkspaceBundleWriterV4().write(valid, to: root)
     let before = try Data(contentsOf: root.appendingPathComponent("definition.pb"))
     #expect(throws: WorkspaceV4ValidationError.self) {
       try WorkspaceBundleWriterV4().write(invalid, to: root)
     }
-    #expect(try Data(contentsOf: root.appendingPathComponent("definition.pb")) == before)
+    try expectEqual(Data(contentsOf: root.appendingPathComponent("definition.pb")), before)
   }
 
   @Test("LUB-1002: Read rejects corrupt content with the same full diagnostic array as Write")
@@ -101,7 +101,7 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: root) }
     try WorkspaceBundleWriterV4().write(.init(definition: .init(), preferences: .init()), to: root)
     let invalid = invalidWorkspace()
-    let rawWriter = try #require(WorkspaceBundleWriterV4(at: root))
+    let rawWriter = try require(WorkspaceBundleWriterV4(at: root))
     _ = try rawWriter.write(
       definition: invalid.definition, externalID: WorkspaceBundleWriterV4.makeExternalID())
     #expect(
@@ -130,9 +130,9 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
           })
       })
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
-    #expect(issues.contains { $0.error == .invalidModelID(-1) })
-    #expect(issues.contains { $0.error == .missingVisionModel(17) && $0.entityID == 13 })
-    #expect(
+    expectTrue(issues.contains { $0.error == .invalidModelID(-1) })
+    expectTrue(issues.contains { $0.error == .missingVisionModel(17) && $0.entityID == 13 })
+    expectTrue(
       issues.contains { issue in
         guard issue.path == "visionModels[-1]" else { return false }
         if case .invalidModelResource = issue.error { return true }
@@ -152,13 +152,15 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     workspace.definitionExternalID = "invalid"
     workspace.preferencesExternalID = "invalid"
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
-    #expect(
-      issues.filter { $0.error == .duplicateInternalID }.map(\.path) == [
+    expectEqual(
+      issues.filter { $0.error == .duplicateInternalID }.map(\.path),
+      [
         "definition.programs[0].internal_id", "definition.programs[1].internal_id",
       ])
-    #expect(issues.filter { $0.error == .duplicateDisplayName("Program") }.count == 2)
-    #expect(
-      issues.filter { $0.error == .invalidEnvelopeID }.map(\.path) == [
+    expectEqual(issues.filter { $0.error == .duplicateDisplayName("Program") }.count, 2)
+    expectEqual(
+      issues.filter { $0.error == .invalidEnvelopeID }.map(\.path),
+      [
         "definitionExternalID", "preferencesExternalID",
       ])
   }

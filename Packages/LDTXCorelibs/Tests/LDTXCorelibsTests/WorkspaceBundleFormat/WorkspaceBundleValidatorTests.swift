@@ -49,11 +49,11 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
           }
         ]
       }
-      #expect(
+      expectEqual(
         WorkspaceBundleValidatorV4.validationIssues(
           in: definition,
           preferences: .init()
-        ).isEmpty == valid)
+        ).isEmpty, valid)
     }
   }
   @Test("LUB-1002: Clock outline geometry boundaries") func clockOutlineGeometryBoundaries() {
@@ -67,9 +67,9 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
           $0.outlines = Array(
             repeating: .with { $0.thickness = .with { $0.set(num: num, den: den) } }, count: count)
         }
-        #expect(
-          WorkspaceBundleValidatorV4.validationIssues(in: definition, preferences: .init()).isEmpty
-            == (count <= 2 && (count == 0 || valid)))
+        expectEqual(
+          WorkspaceBundleValidatorV4.validationIssues(in: definition, preferences: .init()).isEmpty,
+          (count <= 2 && (count == 0 || valid)))
       }
     }
   }
@@ -114,15 +114,15 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
         let bytes = try definition.serializedData()
         let issues = WorkspaceBundleValidatorV4.validationIssues(
           in: definition, preferences: .init())
-        #expect(issues.count == 1)
-        #expect(issues.first?.error == .invalidColor)
-        #expect(issues.first?.entityID == 1)
-        #expect(
-          issues.first?.path == "definition.video_components[0].clock." + target + "." + channel)
+        expectEqual(issues.count, 1)
+        expectEqual(issues.first?.error, .invalidColor)
+        expectEqual(issues.first?.entityID, 1)
+        expectEqual(
+          issues.first?.path, "definition.video_components[0].clock." + target + "." + channel)
         #expect(throws: WorkspaceV4ValidationError.self) {
           try WorkspaceBundleValidatorV4.validate(definition)
         }
-        #expect(try definition.serializedData() == bytes)
+        try expectEqual(definition.serializedData(), bytes)
       }
     }
   }
@@ -133,10 +133,10 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       var definition = clockDefinition()
       editClock(&definition) { $0[keyPath: key] = .with { $0.alpha = alpha } }
       let issues = WorkspaceBundleValidatorV4.validationIssues(in: definition, preferences: .init())
-      #expect(issues.count == 1)
-      #expect(issues.first?.error == .invalidColor)
-      #expect(issues.first?.entityID == 1)
-      #expect(issues.first?.path == "definition.video_components[0].clock." + target + ".alpha")
+      expectEqual(issues.count, 1)
+      expectEqual(issues.first?.error, .invalidColor)
+      expectEqual(issues.first?.entityID, 1)
+      expectEqual(issues.first?.path, "definition.video_components[0].clock." + target + ".alpha")
     }
   }
 
@@ -155,19 +155,19 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     let bytes = try definition.serializedData()
     try WorkspaceBundleValidatorV4.validate(definition)
-    #expect(try definition.serializedData() == bytes)
+    try expectEqual(definition.serializedData(), bytes)
   }
 
   @Test("LUB-1002: Clock accepts absent and ordinary colors without changing presence")
   func clockAcceptsAbsentAndOrdinaryColorsWithoutChangingPresence() throws {
     var definition = clockDefinition()
     let clock = clock(in: definition)
-    #expect((clock.foregroundExtendedSrgbColor == nil))
-    #expect(clock.foregroundExtendedSrgbColor == nil)
-    #expect(clock.outlines.allSatisfy { ($0.extendedSrgbColor == nil) })
+    expectTrue((clock.foregroundExtendedSrgbColor == nil))
+    expectTrue(clock.foregroundExtendedSrgbColor == nil)
+    expectTrue(clock.outlines.allSatisfy { ($0.extendedSrgbColor == nil) })
     let bytes = try definition.serializedData()
     try WorkspaceBundleValidatorV4.validate(definition)
-    #expect(try definition.serializedData() == bytes)
+    try expectEqual(definition.serializedData(), bytes)
     for (_, key) in clockColorTargets {
       editClock(&definition) {
         $0[keyPath: key] = .with {
@@ -193,20 +193,21 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       editClock(&definition) { $0.outlines[index].extendedSrgbColor = .with { $0.alpha = 2 } }
     }
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: definition, preferences: .init())
-    #expect(
-      issues.map(\.path)
-        == [
-          "foreground_extended_srgb_color.red", "font_size", "outlines",
-          "outlines[0].extended_srgb_color.alpha", "outlines[0].thickness.den",
-          "outlines[1].extended_srgb_color.alpha", "outlines[1].thickness",
-          "outlines[2].extended_srgb_color.alpha",
-        ].map { "definition.video_components[0].clock." + $0 })
-    #expect(
-      issues.map(\.error) == [
+    expectEqual(
+      issues.map(\.path),
+      [
+        "foreground_extended_srgb_color.red", "font_size", "outlines",
+        "outlines[0].extended_srgb_color.alpha", "outlines[0].thickness.den",
+        "outlines[1].extended_srgb_color.alpha", "outlines[1].thickness",
+        "outlines[2].extended_srgb_color.alpha",
+      ].map { "definition.video_components[0].clock." + $0 })
+    expectEqual(
+      issues.map(\.error),
+      [
         .invalidColor, .invalidClockGeometry, .invalidClockGeometry,
         .invalidColor, .invalidRational, .invalidColor, .invalidClockGeometry, .invalidColor,
       ])
-    #expect(issues.allSatisfy { $0.entityID == 1 })
+    expectTrue(issues.allSatisfy { $0.entityID == 1 })
   }
 
   @Test("LUB-1002: Clock accepts large nonnegative outline thickness")
@@ -239,7 +240,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     ]
     for component in unsupported {
       bundle.definition.videoComponents = [component]
-      #expect(
+      expectTrue(
         WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
           $0.error == .unsupportedVisionInput
             && $0.path == "definition.visions[0].ocr_vision.video_component_internal_id"
@@ -255,7 +256,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
           })
       }
     ]
-    #expect(
+    expectTrue(
       !WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .unsupportedVisionInput
       })
@@ -278,7 +279,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
           }
         ]
       }, preferences: .init())
-    #expect(
+    expectTrue(
       !WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidVariableMacro
       })
@@ -288,13 +289,13 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     text.rtfdDocument = Data()
     bundle.definition.videoComponents[0].videoComponent = .dynamicText(text)
-    #expect(
+    expectTrue(
       WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidVariableMacro
       })
     text.rtfdDocument = Data([1])
     bundle.definition.videoComponents[0].videoComponent = .dynamicText(text)
-    #expect(
+    expectTrue(
       !WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidVariableMacro
       })
@@ -312,12 +313,11 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
           $0.height = .with { $0.set(num: 1, den: 10) }
         })
     }
-    #expect(
-      try Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData())
-        == wrapper)
+    try expectEqual(
+      Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData()), wrapper)
     var bundle = WorkspaceV4Bundle(
       definition: .with { $0.videoComponents = [wrapper] }, preferences: .init())
-    #expect(
+    expectTrue(
       !WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidDynamicTextGeometry
       })
@@ -327,14 +327,14 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     text.width = .with { $0.set(num: 0, den: 1) }
     bundle.definition.videoComponents[0].videoComponent = .dynamicText(text)
-    #expect(
+    expectTrue(
       WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidDynamicTextGeometry
           && $0.path == "definition.video_components[0].dynamic_text.width"
       })
     text.width = .with { $0.set(num: 1, den: 0) }
     bundle.definition.videoComponents[0].videoComponent = .dynamicText(text)
-    #expect(
+    expectTrue(
       WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidRational
       })
@@ -372,16 +372,16 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     let decoded = try Ldtx_Workspace_V4_VideoComponentWrapper(
       serializedBytes: wrapper.serializedData())
-    #expect(decoded == wrapper)
+    expectEqual(decoded, wrapper)
     guard case .webWidget(let widget) = decoded.videoComponent else {
       Issue.record("Expected web widget")
       return
     }
-    #expect(widget.frameRate == nil)
-    #expect(decoded.internalID == 7)
-    #expect(decoded.displayName == "Widget")
-    #expect(!decoded.canBeVisionInput)
-    #expect(decoded.renderingSize == nil)
+    expectTrue(widget.frameRate == nil)
+    expectEqual(decoded.internalID, 7)
+    expectEqual(decoded.displayName, "Widget")
+    expectTrue(!decoded.canBeVisionInput)
+    expectTrue(decoded.renderingSize == nil)
   }
 
   @Test(
@@ -402,11 +402,11 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     ] as [(String?, Bool)])
   func webWidgetURLsMustBeAbsoluteHttpsOrHttpURLsWithAHost(url: String?, valid: Bool) {
     let issues = webWidgetIssues { $0.url = url }
-    #expect(
+    expectEqual(
       issues.contains {
         $0.error == .invalidWebWidgetURL
           && $0.path == "definition.video_components[0].web_widget.url" && $0.entityID == 7
-      } == !valid)
+      }, !valid)
   }
 
   @Test(
@@ -433,22 +433,21 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       $0.viewportWidth = width
       $0.viewportHeight = height
     }
-    #expect(issues.contains { $0.error == .invalidWebWidgetGeometry } == !valid)
-    #expect(issues.allSatisfy { $0.error == .invalidWebWidgetGeometry })
+    expectEqual(issues.contains { $0.error == .invalidWebWidgetGeometry }, !valid)
+    expectTrue(issues.allSatisfy { $0.error == .invalidWebWidgetGeometry })
   }
 
   @Test("LUB-1002: Web Widget geometry issues name the offending field")
   func webWidgetGeometryIssuesNameTheOffendingField() {
     let path = "definition.video_components[0].web_widget"
-    #expect(
-      webWidgetIssues { $0.viewportWidth = 0 }.map(\.path) == [path + ".viewport_width"])
-    #expect(
-      webWidgetIssues { $0.viewportHeight = nil }.map(\.path) == [path + ".viewport_height"])
-    #expect(
+    expectEqual(webWidgetIssues { $0.viewportWidth = 0 }.map(\.path), [path + ".viewport_width"])
+    expectEqual(
+      webWidgetIssues { $0.viewportHeight = nil }.map(\.path), [path + ".viewport_height"])
+    expectEqual(
       webWidgetIssues {
         $0.viewportWidth = 4096
         $0.viewportHeight = 4096
-      }.map(\.path) == [path])
+      }.map(\.path), [path])
   }
 
   @Test(
@@ -458,12 +457,12 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     ] as [(UInt32?, Bool)])
   func webWidgetFrameRateIsAbsentOrWithinRange(frameRate: UInt32?, valid: Bool) {
     let issues = webWidgetIssues { $0.frameRate = frameRate }
-    #expect(
+    expectEqual(
       issues.contains {
         $0.error == .invalidWebWidgetFrameRate
           && $0.path == "definition.video_components[0].web_widget.frame_rate"
-      } == !valid)
-    #expect(issues.isEmpty == valid)
+      }, !valid)
+    expectEqual(issues.isEmpty, valid)
   }
 
   @Test("LUB-1002: Channel gains use the supported decibel range")
@@ -485,15 +484,15 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       bundle.preferences.audioChannelGainsDecibels[1, default: .init()].set(num: numerator, den: 10)
       let bytes = try bundle.preferences.serializedData()
       let issues = WorkspaceBundleValidatorV4.validationIssues(in: bundle)
-      #expect(issues.contains { $0.error == .invalidAudioChannelGain } == !valid)
+      expectEqual(issues.contains { $0.error == .invalidAudioChannelGain }, !valid)
       if !valid {
-        #expect(
+        expectTrue(
           issues.contains {
             $0.error == .invalidAudioChannelGain
               && $0.path == "preferences.audio_channel_gains_decibels[1]"
           })
       }
-      #expect(try bundle.preferences.serializedData() == bytes)
+      try expectEqual(bundle.preferences.serializedData(), bytes)
     }
   }
 
@@ -501,21 +500,19 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
   func roiDefaultsUseInputPixelsWithoutMutatingStoredPresence() throws {
     var roi = Ldtx_Workspace_V4_VisionRegionOfInterest()
     let full = try roi.resolved(inputSize: (1920, 1080))
-    #expect(full.x?.num == 0 && full.x?.den == 1920)
-    #expect(full.y?.num == 0 && full.y?.den == 1080)
-    #expect(full.width?.num == 1920 && full.width?.den == 1920)
-    #expect(full.height?.num == 1080 && full.height?.den == 1080)
+    expectTrue(full.x?.num == 0 && full.x?.den == 1920)
+    expectTrue(full.y?.num == 0 && full.y?.den == 1080)
+    expectTrue(full.width?.num == 1920 && full.width?.den == 1920)
+    expectTrue(full.height?.num == 1080 && full.height?.den == 1080)
     roi.width = .with { $0.set(num: 1, den: 2) }
     roi.width?.den = nil
     let bytes = try roi.serializedData()
-    #expect(
-      try roi.resolved(inputSize: (1920, 1080)).width?.double == 1.0 / 1920)
+    try expectEqual(roi.resolved(inputSize: (1920, 1080)).width?.double, 1.0 / 1920)
     try WorkspaceBundleValidatorV4.validateRegionOfInterest(roi, inputSize: (1920, 1080))
-    #expect(try roi.serializedData() == bytes)
+    try expectEqual(roi.serializedData(), bytes)
     roi.width?.num = nil
     roi.width?.den = 1920
-    #expect(
-      try roi.resolved(inputSize: (1920, 1080)).width?.double == 1)
+    try expectEqual(roi.resolved(inputSize: (1920, 1080)).width?.double, 1)
     roi.width?.den = 0
     #expect(throws: WorkspaceV4ValidationError.self) {
       try WorkspaceBundleValidatorV4.validateRegionOfInterest(roi, inputSize: (1920, 1080))
@@ -556,12 +553,12 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       Issue.record("Expected detector")
       return
     }
-    let roi = try #require(vision.regionOfInterest)
+    let roi = try require(vision.regionOfInterest)
     let resolved = try roi.resolved(inputSize: (1920, 1080))
-    #expect(
+    expectTrue(
       resolved.width?.double == 1.0 / 6
         && resolved.height?.double == 1.0 / 6)
-    #expect((roi.width?.den == nil) && (roi.height?.den == nil))
+    expectTrue((roi.width?.den == nil) && (roi.height?.den == nil))
   }
 
   @Test("LUB-1002: Reports missing layer at each referencing map")
@@ -585,8 +582,9 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       if case .missingVideoLayer = $0.error { return true }
       return false
     }.map(\.path).sorted()
-    #expect(
-      paths == [
+    expectEqual(
+      paths,
+      [
         "preferences.Landscape[1].video_layer_hidden[3]",
         "preferences.Landscape[1].video_layer_hidden[7]",
         "preferences.Landscape[1].video_layer_transforms[5]",
@@ -617,7 +615,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       }
     ]
     var bundle = WorkspaceV4Bundle(definition: definition, preferences: .init())
-    #expect(
+    expectTrue(
       WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .unsupportedVisionInput
       })
@@ -632,7 +630,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
           })
       }
     ]
-    #expect(
+    expectTrue(
       WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidVisionInputSize
       })
@@ -642,7 +640,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     source.deviceWidth = 1920
     bundle.definition.videoComponents[0].videoComponent = .vfxSource(source)
-    #expect(
+    expectTrue(
       !WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
         $0.error == .invalidVisionInputSize
       })
@@ -661,7 +659,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     for value in [Int32(-810), 201] {
       bundle.preferences.landscapeProgramPreferences[1, default: .init()]
         .audioMasterVolumeDecibels = .with { $0.set(num: value, den: 10) }
-      #expect(
+      expectTrue(
         WorkspaceBundleValidatorV4.validationIssues(in: bundle).contains {
           $0.error == .invalidMasterVolume
         })
@@ -946,14 +944,15 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     let issues = WorkspaceBundleValidatorV4.validationIssues(
       in: WorkspaceV4Bundle(definition: definition, preferences: preferences))
-    #expect(issues.count == 5)
-    #expect(
-      issues.map { $0.error } == [
+    expectEqual(issues.count, 5)
+    expectEqual(
+      issues.map { $0.error },
+      [
         .duplicateDisplayName("Main"), .duplicateDisplayName("Main"), .missingAudioInputDevice(99),
         .invalidBasicTransform, .invalidBasicTransform,
       ])
-    #expect(issues[3].path.contains("Landscape"))
-    #expect(issues[4].path.contains("Portrait"))
+    expectTrue(issues[3].path.contains("Landscape"))
+    expectTrue(issues[4].path.contains("Portrait"))
   }
 
   @Test("LUB-1002: retained preferences reference existing components rather than membership")
@@ -1112,7 +1111,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     }
     let bytes = try definition.serializedData()
     try WorkspaceBundleValidatorV4.validate(definition)
-    #expect(try definition.serializedData() == bytes)
+    try expectEqual(definition.serializedData(), bytes)
     guard case .solidColorFill(var fill) = definition.videoComponents[0].videoComponent else {
       Issue.record("Expected fill")
       return

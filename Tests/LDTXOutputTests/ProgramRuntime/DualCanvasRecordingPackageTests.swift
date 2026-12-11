@@ -48,18 +48,18 @@ extension OutputTestSuite {
 
       let landscapeURL = directory.appendingPathComponent("landscape.fragmented.mp4")
       let portraitURL = directory.appendingPathComponent("portrait.fragmented.mp4")
-      #expect(FileManager.default.fileExists(atPath: landscapeURL.path) == enabled.0)
-      #expect(FileManager.default.fileExists(atPath: portraitURL.path) == enabled.1)
-      #expect(
+      expectEqual(FileManager.default.fileExists(atPath: landscapeURL.path), enabled.0)
+      expectEqual(FileManager.default.fileExists(atPath: portraitURL.path), enabled.1)
+      expectTrue(
         !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("main.fragmented.mp4").path))
 
       let info = try PropertyListDecoder().decode(
         Metadata.self, from: Data(contentsOf: directory.appendingPathComponent("Info.plist")))
-      #expect(info.formatVersion == 3)
-      #expect((info.landscapeMediaFile != nil) == enabled.0)
-      #expect((info.portraitMediaFile != nil) == enabled.1)
-      #expect(info.mainMediaFile == nil)
+      expectEqual(info.formatVersion, 3)
+      expectEqual((info.landscapeMediaFile != nil), enabled.0)
+      expectEqual((info.portraitMediaFile != nil), enabled.1)
+      expectTrue(info.mainMediaFile == nil)
     }
   }
 }

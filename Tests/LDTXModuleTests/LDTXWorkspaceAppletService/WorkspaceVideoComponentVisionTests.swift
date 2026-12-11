@@ -32,10 +32,10 @@ struct WorkspaceVideoComponentVisionIntegrationTestSuite {
       _ = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: component)
       Issue.record("Expected unsupported OCR input to be rejected")
     } catch let error as WorkspaceV4ValidationError {
-      #expect(error.diagnostics.contains { $0.error == .unsupportedVisionInput })
+      expectTrue(error.diagnostics.contains { $0.error == .unsupportedVisionInput })
     }
-    #expect(runtime.definition.visions.isEmpty)
-    #expect(runtime.definition.programs.isEmpty)
+    expectTrue(runtime.definition.visions.isEmpty)
+    expectTrue(runtime.definition.programs.isEmpty)
   }
 
   @Test("LUB-1045: Shared camera uses independent effects for OCR")
@@ -77,31 +77,31 @@ struct WorkspaceVideoComponentVisionIntegrationTestSuite {
         continuation.resume(returning: $0)
       }
     }
-    #expect(failures.isEmpty)
-    #expect(service.startCount == 1)
-    _ = try #require(try service.emitVideo(frameIndex: 1))
-    let captured = try #require(capture.latestVisionFrame(forCameraID: "camera"))
-    #expect(CVPixelBufferGetWidth(captured.pixelBuffer) == 1920)
-    #expect(try runtime.visionInputSize(componentID: 1) == CGSize(width: 1280, height: 720))
+    expectTrue(failures.isEmpty)
+    expectEqual(service.startCount, 1)
+    _ = try require(try service.emitVideo(frameIndex: 1))
+    let captured = try require(capture.latestVisionFrame(forCameraID: "camera"))
+    expectEqual(CVPixelBufferGetWidth(captured.pixelBuffer), 1920)
+    try expectEqual(runtime.visionInputSize(componentID: 1), CGSize(width: 1280, height: 720))
     let rawID = try runtime.addOcrVision(displayName: "Raw OCR", videoComponentInternalID: 1)
     let effectID = try runtime.addOcrVision(displayName: "Effect OCR", videoComponentInternalID: 2)
     let context = runtime.visionFeatureContext
-    let raw = try await readyFrame(runtime: runtime, vision: try #require(context.vision(rawID)))
+    let raw = try await readyFrame(runtime: runtime, vision: try require(context.vision(rawID)))
     let effect = try await readyFrame(
-      runtime: runtime, vision: try #require(context.vision(effectID)))
-    #expect(raw.image.extent == effect.image.extent)
-    #expect(raw.image.extent == CGRect(x: 0, y: 0, width: 1280, height: 720))
-    var croppedVision = try #require(context.vision(rawID))
+      runtime: runtime, vision: try require(context.vision(effectID)))
+    expectEqual(raw.image.extent, effect.image.extent)
+    expectEqual(raw.image.extent, CGRect(x: 0, y: 0, width: 1280, height: 720))
+    var croppedVision = try require(context.vision(rawID))
     croppedVision.regionOfInterest = .with {
       $0.x = .with { $0.num = 640 }
       $0.width = .with { $0.num = 640 }
     }
     let cropped = try await readyFrame(runtime: runtime, vision: croppedVision)
-    #expect(cropped.image.extent == CGRect(x: 640, y: 0, width: 640, height: 720))
+    expectEqual(cropped.image.extent, CGRect(x: 640, y: 0, width: 640, height: 720))
     // A zero-alpha effect produces black; the unprocessed synthetic pattern remains visible.
-    #expect(try maximumLuma(raw.image) > 80)
-    #expect(try maximumLuma(effect.image) < 5)
-    #expect(service.startCount == 1)
+    try expectTrue(maximumLuma(raw.image) > 80)
+    try expectTrue(maximumLuma(effect.image) < 5)
+    expectEqual(service.startCount, 1)
     await withCheckedContinuation { continuation in capture.stopAndReset { continuation.resume() } }
   }
 
@@ -113,7 +113,7 @@ struct WorkspaceVideoComponentVisionIntegrationTestSuite {
     let source = try runtime.addVFXSource(displayName: "Camera")
     let id = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
     let context = runtime.visionFeatureContext
-    let vision = try #require(context.vision(id))
+    let vision = try require(context.vision(id))
     await #expect(throws: WorkspaceVisionFeatureError.vfxSourceHasNoPhysicalCamera) {
       try await context.frameForVision(vision)
     }
@@ -134,10 +134,10 @@ struct WorkspaceVideoComponentVisionIntegrationTestSuite {
 
   private func maximumLuma(_ image: CIImage) throws -> UInt8 {
     let context = CIContext()
-    let filter = try #require(CIFilter(name: "CIAreaMaximum"))
+    let filter = try require(CIFilter(name: "CIAreaMaximum"))
     filter.setValue(image, forKey: kCIInputImageKey)
     filter.setValue(CIVector(cgRect: image.extent), forKey: kCIInputExtentKey)
-    let output = try #require(filter.outputImage)
+    let output = try require(filter.outputImage)
     var pixel = [UInt8](repeating: 0, count: 4)
     context.render(
       output, toBitmap: &pixel, rowBytes: 4,

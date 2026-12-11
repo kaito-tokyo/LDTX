@@ -32,7 +32,7 @@ extension AppUIComponentTestSuite.Shard1 {
         if released == nil { break }
         try? await Task.sleep(for: .milliseconds(10))
       }
-      #expect(released == nil)
+      expectTrue(released == nil)
     }
     @Test("LUB-1049: Unrepresented document releases its resource registration")
     func unrepresentedDocumentReleasesItsResourceRegistration() {
@@ -41,10 +41,10 @@ extension AppUIComponentTestSuite.Shard1 {
         released.append($0)
       }
       let id = document!.runtimeID
-      #expect(id != WorkspaceDocument().runtimeID)
-      #expect(released.isEmpty)
+      expectTrue(id != WorkspaceDocument().runtimeID)
+      expectTrue(released.isEmpty)
       document = nil
-      #expect(released == [id])
+      expectEqual(released, [id])
     }
 
     @Test("LUB-1049: Injected resources stay registered until shutdown and release once")
@@ -57,25 +57,25 @@ extension AppUIComponentTestSuite.Shard1 {
         landscapeRuntime: resources.landscape, portraitRuntime: resources.portrait,
         metalView: resources.metalView, captureSessionCoordinator: resources.capture,
         onShutdown: {
-          #expect(resources.metalView.isPaused)
-          #expect(resources.metalView.delegate == nil)
-          #expect(resources.metalView.superview == nil)
+          expectTrue(resources.metalView.isPaused)
+          expectTrue(resources.metalView.delegate == nil)
+          expectTrue(resources.metalView.superview == nil)
           released.append(document.runtimeID)
         })
       let view = controller.pairedPreview.metalView
-      #expect(view === resources.metalView)
-      #expect(controller.windowRuntime.landscapeRuntime === resources.landscape)
-      #expect(controller.windowRuntime.portraitRuntime === resources.portrait)
-      #expect(controller.windowRuntime.captureSessionCoordinator === resources.capture)
-      #expect(view.delegate === controller.previewRenderer)
-      #expect(released.isEmpty)
+      expectTrue(view === resources.metalView)
+      expectTrue(controller.windowRuntime.landscapeRuntime === resources.landscape)
+      expectTrue(controller.windowRuntime.portraitRuntime === resources.portrait)
+      expectTrue(controller.windowRuntime.captureSessionCoordinator === resources.capture)
+      expectTrue(view.delegate === controller.previewRenderer)
+      expectTrue(released.isEmpty)
       await controller.shutdown()
-      #expect(view.isPaused)
-      #expect(view.delegate == nil)
-      #expect(view.superview == nil)
-      #expect(released == [document.runtimeID])
+      expectTrue(view.isPaused)
+      expectTrue(view.delegate == nil)
+      expectTrue(view.superview == nil)
+      expectEqual(released, [document.runtimeID])
       await controller.shutdown()
-      #expect(released == [document.runtimeID])
+      expectEqual(released, [document.runtimeID])
     }
 
     @Test("LUB-1049: Coordinator keeps document alive through cleanup")
@@ -91,15 +91,15 @@ extension AppUIComponentTestSuite.Shard1 {
         onShutdown: { runtimeReleased = true })
       weak var retained = document
       document = nil
-      #expect(retained != nil)
-      #expect(!documentReleased)
-      #expect(!runtimeReleased)
+      expectTrue(retained != nil)
+      expectTrue(!documentReleased)
+      expectTrue(!runtimeReleased)
       await coordinator?.shutdown()
-      #expect(runtimeReleased)
+      expectTrue(runtimeReleased)
       coordinator = nil
       for _ in 0..<100 where retained != nil { await Task.yield() }
-      #expect(retained == nil)
-      #expect(documentReleased)
+      expectTrue(retained == nil)
+      expectTrue(documentReleased)
     }
 
     private static var controller: NSDocumentController {
@@ -121,39 +121,39 @@ extension AppUIComponentTestSuite.Shard1 {
       let preview = pane.pairedPreview
       let metal = preview.metalView
       let delegate = metal.delegate
-      #expect(metal.superview != nil)
-      #expect(metal.bounds.width > 0)
-      #expect(preview !== second.contentPane.pairedPreview)
+      expectTrue(metal.superview != nil)
+      expectTrue(metal.bounds.width > 0)
+      expectTrue(preview !== second.contentPane.pairedPreview)
       pane.layout.selectedEditor = .portrait
-      #expect(second.contentPane.layout.selectedEditor == .audio)
-      #expect(first.stateService.selectedAudioMix == .landscape)
+      expectEqual(second.contentPane.layout.selectedEditor, .audio)
+      expectEqual(first.stateService.selectedAudioMix, .landscape)
       let regions = ProgramPairPreviewRegions(
         drawable: metal.convertToBacking(metal.bounds).size,
         landscapeSize: CGSize(width: 16, height: 9), portraitSize: CGSize(width: 9, height: 16))
       preview.selectCanvas(
         at: metal.convertFromBacking(
           CGPoint(x: regions.portrait.midX, y: regions.portrait.midY)))
-      #expect(first.stateService.selectedAudioMix == .portrait)
+      expectEqual(first.stateService.selectedAudioMix, .portrait)
       preview.selectCanvas(
         at: metal.convertFromBacking(
           CGPoint(x: regions.landscape.midX, y: regions.landscape.midY)))
-      #expect(first.stateService.selectedAudioMix == .landscape)
+      expectEqual(first.stateService.selectedAudioMix, .landscape)
       for editor: WorkspaceContentLayout.Editor in [.audio, .landscape, .portrait] {
         pane.layout.selectedEditor = editor
         await settleWorkspaceToolbar(first)
-        #expect(pane.pairedPreview.metalView === metal)
-        #expect(metal.delegate === delegate)
+        expectTrue(pane.pairedPreview.metalView === metal)
+        expectTrue(metal.delegate === delegate)
       }
       for height: CGFloat in [100, 360, 200] {
         pane.layout.resizePreview(to: height)
         first.setContentSize(.init(width: 1100, height: 800))
         await settleWorkspaceToolbar(first)
-        #expect(pane.pairedPreview.metalView === metal)
-        #expect(metal.delegate === delegate)
-        #expect(metal.bounds.height > 0)
+        expectTrue(pane.pairedPreview.metalView === metal)
+        expectTrue(metal.delegate === delegate)
+        expectTrue(metal.bounds.height > 0)
       }
       preview.stop()
-      #expect(metal.delegate == nil && metal.isPaused)
+      expectTrue(metal.delegate == nil && metal.isPaused)
     }
 
     @Test("LUB-1049: SwiftUI editors scroll when the lower pane shrinks")
@@ -165,21 +165,21 @@ extension AppUIComponentTestSuite.Shard1 {
       await settleWorkspaceToolbar(window)
       let all = workspaceDescendants(window.contentView!)
       let scrolls = all.compactMap { $0 as? NSScrollView }
-      #expect(
+      expectTrue(
         scrolls.contains {
           ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height
         })
-      let scroll = try #require(
+      let scroll = try require(
         scrolls.first {
           ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height
         })
-      let document = try #require(scroll.documentView)
+      let document = try require(scroll.documentView)
       scroll.contentView.scroll(
         to: .init(
           x: 0, y: max(0, document.frame.height - scroll.contentView.bounds.height)))
       scroll.reflectScrolledClipView(scroll.contentView)
       await settleWorkspaceToolbar(window)
-      #expect(scroll.contentView.bounds.origin.y > 0)
+      expectTrue(scroll.contentView.bounds.origin.y > 0)
     }
 
     @Test("LUB-1058: Preview height follows late snapshot adoption and persists by external ID")
@@ -205,17 +205,17 @@ extension AppUIComponentTestSuite.Shard1 {
       snapshot.definitionExternalID = savedID
       state.replaceEditingWorkspace(snapshot, undoManager: nil)
       await settleWorkspaceToolbar(window)
-      #expect(layout.previewHeight == 360)
-      #expect(window.contentPane.pairedPreview.metalView === metal)
+      expectEqual(layout.previewHeight, 360)
+      expectTrue(window.contentPane.pairedPreview.metalView === metal)
       layout.resizePreview(to: 340)
-      #expect(UserDefaults.standard.double(forKey: savedKey) == 340)
-      #expect(UserDefaults.standard.double(forKey: transientKey) == 300)
+      expectEqual(UserDefaults.standard.double(forKey: savedKey), 340)
+      expectEqual(UserDefaults.standard.double(forKey: transientKey), 300)
       let reopened = WorkspaceContentLayout()
       reopened.restore(externalID: savedID)
-      #expect(reopened.previewHeight == 340)
+      expectEqual(reopened.previewHeight, 340)
       state.replaceEditingWorkspace(snapshot, undoManager: nil)
       await settleWorkspaceToolbar(window)
-      #expect(layout.previewHeight == 340)
+      expectEqual(layout.previewHeight, 340)
     }
 
     @Test("LUB-1058: Legacy AppKit divider height migrates once and never overrides a new value")
@@ -234,17 +234,17 @@ extension AppUIComponentTestSuite.Shard1 {
         ], forKey: legacyKey)
       let layout = WorkspaceContentLayout()
       layout.restore(externalID: id)
-      #expect(layout.previewHeight == 360)
-      #expect(UserDefaults.standard.double(forKey: key) == 360)
+      expectEqual(layout.previewHeight, 360)
+      expectEqual(UserDefaults.standard.double(forKey: key), 360)
       layout.resizePreview(to: 320)
       let reopened = WorkspaceContentLayout()
       reopened.restore(externalID: id)
-      #expect(reopened.previewHeight == 320)
+      expectEqual(reopened.previewHeight, 320)
       UserDefaults.standard.removeObject(forKey: key)
       UserDefaults.standard.set(["invalid"], forKey: legacyKey)
       let invalid = WorkspaceContentLayout()
       invalid.restore(externalID: id)
-      #expect(invalid.previewHeight == 280)
+      expectEqual(invalid.previewHeight, 280)
     }
 
     @Test("LUB-1049: A new Workspace preserves its initial content size")
@@ -262,12 +262,12 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       let document = WorkspaceDocument()
       document.makeWindowControllers()
-      let window = try #require(document.windowControllers.first?.window)
+      let window = try require(document.windowControllers.first?.window)
       let contentSize = window.contentRect(forFrameRect: window.frame).size
-      let visibleFrame = try #require(window.screen).visibleFrame
+      let visibleFrame = try require(window.screen).visibleFrame
       let availableSize = window.contentRect(forFrameRect: visibleFrame).size
-      #expect(contentSize.width >= min(1062, availableSize.width))
-      #expect(contentSize.height >= min(700, availableSize.height))
+      expectTrue(contentSize.width >= min(1062, availableSize.width))
+      expectTrue(contentSize.height >= min(700, availableSize.height))
       await document.shutdown()
       document.close()
     }
@@ -279,17 +279,17 @@ extension AppUIComponentTestSuite.Shard1 {
       stateService.isLocalRecording = true
       stateService.outputFailureMessage = nil
 
-      #expect(stateService.isOutputActive)
-      #expect(stateService.isLocalRecording)
-      #expect(stateService.outputFailureMessage == nil)
+      expectTrue(stateService.isOutputActive)
+      expectTrue(stateService.isLocalRecording)
+      expectTrue(stateService.outputFailureMessage == nil)
 
       stateService.isOutputActive = false
       stateService.isLocalRecording = false
       stateService.outputFailureMessage = "Output failed."
 
-      #expect(!stateService.isOutputActive)
-      #expect(!stateService.isLocalRecording)
-      #expect(stateService.outputFailureMessage == "Output failed.")
+      expectTrue(!stateService.isOutputActive)
+      expectTrue(!stateService.isLocalRecording)
+      expectEqual(stateService.outputFailureMessage, "Output failed.")
     }
   }
 }

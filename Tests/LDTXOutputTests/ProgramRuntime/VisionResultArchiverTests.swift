@@ -46,17 +46,17 @@ extension OutputTestSuite {
         Issue.record("Expected injected failure")
       } catch {
         let error = error as NSError
-        #expect((error.userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
-        #expect(error.userInfo["VisionArchiveOperation"] as? String == operation.rawValue)
-        #expect(error.userInfo["VisionArchiveResult"] as? String == "vision-41-123000")
-        #expect(error.userInfo[NSURLErrorKey] as? URL == root)
-        #expect((error.userInfo["VisionArchiveCleanupErrors"] as? [NSError])?.isEmpty == true)
-        #expect(!error.localizedDescription.contains(root.path))
-        #expect(!error.localizedDescription.contains("private OCR text"))
+        expectTrue((error.userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
+        expectEqual(error.userInfo["VisionArchiveOperation"] as? String, operation.rawValue)
+        expectEqual(error.userInfo["VisionArchiveResult"] as? String, "vision-41-123000")
+        expectEqual(error.userInfo[NSURLErrorKey] as? URL, root)
+        expectEqual((error.userInfo["VisionArchiveCleanupErrors"] as? [NSError])?.isEmpty, true)
+        expectTrue(!error.localizedDescription.contains(root.path))
+        expectTrue(!error.localizedDescription.contains("private OCR text"))
       }
       let directory = root.appendingPathComponent("Visions")
       if FileManager.default.fileExists(atPath: directory.path) {
-        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        try expectTrue(FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
       }
     }
 
@@ -72,9 +72,10 @@ extension OutputTestSuite {
       #expect(throws: (any Error).self) {
         try archive(VisionResultArchiver(currentDate: { date }), at: root)
       }
-      #expect(try Data(contentsOf: existing) == sentinel)
-      #expect(
-        try FileManager.default.contentsOfDirectory(atPath: directory.path) == [
+      try expectEqual(Data(contentsOf: existing), sentinel)
+      try expectEqual(
+        FileManager.default.contentsOfDirectory(atPath: directory.path),
+        [
           existing.lastPathComponent
         ])
     }
@@ -94,10 +95,10 @@ extension OutputTestSuite {
         try archive(archiver, at: root)
         Issue.record("Expected partial metadata write failure")
       } catch {
-        #expect(((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
+        expectTrue(((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
       }
-      #expect(
-        try FileManager.default.contentsOfDirectory(
+      try expectTrue(
+        FileManager.default.contentsOfDirectory(
           atPath: root.appendingPathComponent("Visions").path
         ).isEmpty)
     }
@@ -118,10 +119,10 @@ extension OutputTestSuite {
         Issue.record("Expected injected failure")
       } catch {
         let error = error as NSError
-        #expect((error.userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
-        let secondary = try #require(error.userInfo["VisionArchiveCleanupErrors"] as? [NSError])
-        #expect(secondary.count == 2)
-        #expect(secondary.allSatisfy { $0 === manager.failure })
+        expectTrue((error.userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
+        let secondary = try require(error.userInfo["VisionArchiveCleanupErrors"] as? [NSError])
+        expectEqual(secondary.count, 2)
+        expectTrue(secondary.allSatisfy { $0 === manager.failure })
       }
     }
 
@@ -133,26 +134,27 @@ extension OutputTestSuite {
       let directory = root.appendingPathComponent("Visions")
       let files = try FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil)
-      #expect(Set(files.map(\.pathExtension)) == ["jpg", "json"])
-      #expect(files.count == 2)
+      expectEqual(Set(files.map(\.pathExtension)), ["jpg", "json"])
+      expectEqual(files.count, 2)
       let metadata =
         try JSONSerialization.jsonObject(
           with: Data(contentsOf: directory.appendingPathComponent("vision-41-123000.json")))
         as? [String: String]
-      #expect(
-        metadata == [
+      expectEqual(
+        metadata,
+        [
           "visionID": "41", "output": "private OCR text", "recordingTimelineMilliseconds": "99",
         ])
-      #expect(
-        try !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
+      try expectTrue(
+        !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
     }
 
     @Test("Archivers share one Core Image context across images")
     func archiversShareOneContext() throws {
       let first = VisionResultArchiver()
       let second = VisionResultArchiver()
-      #expect(first.context === VisionResultArchiver.sharedContext)
-      #expect(second.context === first.context)
+      expectTrue(first.context === VisionResultArchiver.sharedContext)
+      expectTrue(second.context === first.context)
 
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
@@ -163,7 +165,7 @@ extension OutputTestSuite {
       let images = try FileManager.default.contentsOfDirectory(
         at: root.appendingPathComponent("Visions"), includingPropertiesForKeys: nil
       ).filter { $0.pathExtension == "jpg" }
-      #expect(images.count == 3)
+      expectEqual(images.count, 3)
     }
   }
 }

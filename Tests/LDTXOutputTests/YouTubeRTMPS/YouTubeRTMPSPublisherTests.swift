@@ -15,9 +15,9 @@ extension OutputTestSuite {
         "AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
           + "AAC sampleRate=48000.0 channels=2 asc=1190")
 
-      #expect(
-        event.logDescription
-          == "format detected: AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
+      expectEqual(
+        event.logDescription,
+        "format detected: AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
           + "AAC sampleRate=48000.0 channels=2 asc=1190")
     }
 
@@ -29,13 +29,13 @@ extension OutputTestSuite {
         to: destination("landscape-secret"),
         videoFormat: videoFormat,
         audioFormat: audioFormat)
-      #expect(await publisher.state == .publishing)
+      await expectEqual(publisher.state, .publishing)
       let writes = await transport.writes
-      #expect(writes.first?.first == 3)
-      #expect(writes.contains { $0.range(of: Data("landscape-secret".utf8)) != nil })
-      let publish = try #require(writes.first { $0.range(of: Data("publish".utf8)) != nil })
-      #expect(Array(publish[8..<12]) == [7, 0, 0, 0])
-      #expect(String(describing: publisher).contains("landscape-secret") == false)
+      expectEqual(writes.first?.first, 3)
+      expectTrue(writes.contains { $0.range(of: Data("landscape-secret".utf8)) != nil })
+      let publish = try require(writes.first { $0.range(of: Data("publish".utf8)) != nil })
+      expectEqual(Array(publish[8..<12]), [7, 0, 0, 0])
+      expectEqual(String(describing: publisher).contains("landscape-secret"), false)
       await publisher.finish()
     }
 
@@ -55,8 +55,8 @@ extension OutputTestSuite {
       try await publisher.appendAudio(
         YouTubeRTMPSAudioSample(rawAACData: Data([1]), presentationTime: .init(milliseconds: 0)))
       let mediaWrites = Array(await transport.writes.dropFirst(baseline))
-      #expect(mediaWrites.count == 5)
-      #expect(mediaWrites.map { $0[7] } == [18, 9, 8, 9, 8])
+      expectEqual(mediaWrites.count, 5)
+      expectEqual(mediaWrites.map { $0[7] }, [18, 9, 8, 9, 8])
       await publisher.finish()
     }
 
@@ -72,9 +72,9 @@ extension OutputTestSuite {
         YouTubeRTMPSAudioSample(
           rawAACData: Data([1]), presentationTime: .init(milliseconds: 40_024)))
       let mediaWrites = Array(await transport.writes.dropFirst(baseline))
-      #expect(mediaWrites.map { $0[7] } == [18, 9, 8, 9, 8])
-      #expect(Array(mediaWrites[3][1...3]) == [0, 0, 0])
-      #expect(Array(mediaWrites[4][1...3]) == [0, 0, 24])
+      expectEqual(mediaWrites.map { $0[7] }, [18, 9, 8, 9, 8])
+      expectEqual(Array(mediaWrites[3][1...3]), [0, 0, 0])
+      expectEqual(Array(mediaWrites[4][1...3]), [0, 0, 24])
       await publisher.finish()
     }
 
@@ -88,13 +88,13 @@ extension OutputTestSuite {
       try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
       await transport.failNextWriteAndPrepareReconnect()
       try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 1))
-      #expect(await publisher.state == .reconnecting(attempt: 0))
+      await expectEqual(publisher.state, .reconnecting(attempt: 0))
       try await publisher.appendAudio(
         YouTubeRTMPSAudioSample(rawAACData: Data([1]), presentationTime: .init(milliseconds: 1)))
       try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 2))
-      #expect(await publisher.state == .reconnecting(attempt: 0))
+      await expectEqual(publisher.state, .reconnecting(attempt: 0))
       try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 3))
-      #expect(await publisher.state == .publishing)
+      await expectEqual(publisher.state, .publishing)
       await publisher.finish()
     }
 
@@ -112,7 +112,7 @@ extension OutputTestSuite {
             presentationTime: .init(milliseconds: -1), decodeTime: .init(milliseconds: -1),
             isKeyFrame: true))
       }
-      #expect(await publisher.state == .publishing)
+      await expectEqual(publisher.state, .publishing)
       await publisher.finish()
     }
 
@@ -124,7 +124,7 @@ extension OutputTestSuite {
         try await publisher.connect(
           to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
       }
-      #expect(await publisher.state == .stopped)
+      await expectEqual(publisher.state, .stopped)
     }
 
     @Test("LUB-1016: Finish cancels a sleeping reconnect") func finishCancelsASleepingReconnect()
@@ -145,8 +145,8 @@ extension OutputTestSuite {
       try await Task.sleep(for: .milliseconds(10))
       await publisher.finish()
       await #expect(throws: YouTubeRTMPSError.self) { try await reconnect.value }
-      #expect(await publisher.state == .stopped)
-      #expect(await transport.connectCount == 1)
+      await expectEqual(publisher.state, .stopped)
+      await expectEqual(transport.connectCount, 1)
     }
 
     @Test("LUB-1016: Command error fails connection immediately")
@@ -158,7 +158,7 @@ extension OutputTestSuite {
         try await publisher.connect(
           to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
       }
-      #expect(await publisher.state == .stopped)
+      await expectEqual(publisher.state, .stopped)
     }
 
     private var videoFormat: YouTubeRTMPSVideoFormat {

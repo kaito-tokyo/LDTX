@@ -28,9 +28,9 @@ struct WorkspaceRecordCutBarrierUnitTestSuite {
 
     let completed = arrivals.wait(timeout: .now() + 10) == .success
     if !completed { barrier.cancel() }
-    #expect(completed)
-    #expect(actionCount.withLock { $0 } == 1)
-    #expect(returnsAfterAction.withLock { $0 } == arrivalCount)
+    expectTrue(completed)
+    expectEqual(actionCount.withLock { $0 }, 1)
+    expectEqual(returnsAfterAction.withLock { $0 }, arrivalCount)
   }
 
   @Test("Cancellation releases waiters and skips the action", .timeLimit(.minutes(1)))
@@ -43,10 +43,10 @@ struct WorkspaceRecordCutBarrierUnitTestSuite {
 
     // Cancel whether or not the waiters have arrived yet; both orders must release them.
     barrier.cancel()
-    #expect(arrivals.wait(timeout: .now() + 10) == .success)
+    expectEqual(arrivals.wait(timeout: .now() + 10), .success)
     barrier.arriveAndWait()
 
-    #expect(actionCount.withLock { $0 } == 0)
+    expectEqual(actionCount.withLock { $0 }, 0)
   }
 
   /// Runs each blocking arrival on its own thread. Blocking Dispatch worker threads instead would
@@ -74,13 +74,13 @@ struct RecordFinalizationRaceUnitTestSuite {
     let result = await withCheckedContinuation { continuation in
       let instance = RecordFinalizationRace(continuation: continuation)
       race.withLock { $0 = instance }
-      #expect(!instance.isFinished)
+      expectTrue(!instance.isFinished)
       DispatchQueue.concurrentPerform(iterations: 16) { index in
         instance.finish(index.isMultiple(of: 2) ? .finalized : .preservedIncomplete)
       }
     }
 
-    #expect(race.withLock { $0 }?.isFinished == true)
+    expectEqual(race.withLock { $0 }?.isFinished, true)
     if case .failed(let error) = result {
       Issue.record("Unexpected failure: \(error)")
     }
@@ -97,7 +97,7 @@ struct RecordFinalizationRaceUnitTestSuite {
       race.finish(.finalized)
     }
 
-    #expect(timeout.isCancelled)
+    expectTrue(timeout.isCancelled)
   }
 
   @Test(
@@ -115,6 +115,6 @@ struct RecordFinalizationRaceUnitTestSuite {
 
     race.withLock { $0 }?.installTimeoutTask(timeout)
 
-    #expect(timeout.isCancelled)
+    expectTrue(timeout.isCancelled)
   }
 }

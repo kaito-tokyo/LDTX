@@ -29,10 +29,10 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     }
 
     firstMailbox.submit(try frame(id: 1))
-    #expect(
-      await Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
-      }.value == .success)
+      }.value, .success)
     firstMailbox.submit(try frame(id: 2))
     secondMailbox.submit(try frame(id: 1))
     releaseFirstDelivery.signal()
@@ -41,7 +41,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     firstMailbox.close()
     secondMailbox.close()
 
-    #expect(deliveredLock.withLock { delivered } == ["first-1", "second-1", "first-2"])
+    expectEqual(deliveredLock.withLock { delivered }, ["first-1", "second-1", "first-2"])
   }
 
   @Test("LUB-1058: Discarded subscription cancels and releases handler capture")
@@ -59,7 +59,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
       }
     }
 
-    #expect(weakCapture == nil)
+    expectTrue(weakCapture == nil)
   }
 
   @Test("LUB-1058: Concurrent subscription cancellation is idempotent")
@@ -87,10 +87,10 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
       blockerStarted.signal()
       releaseBlocker.wait()
     }
-    #expect(
-      await Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(blockerStarted, timeout: .now() + 1)
-      }.value == .success)
+      }.value, .success)
 
     let mailbox = ProgramFrameMailbox(executor: executor) { _ in
       Issue.record("Cancelled mailbox unexpectedly delivered a queued frame")
@@ -126,17 +126,17 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     }
 
     mailbox.submit(try frame(id: 1))
-    #expect(
-      await Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
-      }.value == .success)
+      }.value, .success)
     mailbox.submit(try frame(id: 2))
     mailbox.submit(try frame(id: 3))
     releaseFirstDelivery.signal()
     await mailbox.drain()
     mailbox.close()
 
-    #expect(deliveredLock.withLock { deliveredFrameIDs } == [1, 3])
+    expectEqual(deliveredLock.withLock { deliveredFrameIDs }, [1, 3])
   }
 
   @Test("LUB-1058: Close drops pending frame and drain waits for in flight delivery")
@@ -155,23 +155,23 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     }
 
     mailbox.submit(try frame(id: 1))
-    #expect(
-      await Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(deliveryStarted, timeout: .now() + 1)
-      }.value == .success)
+      }.value, .success)
     mailbox.submit(try frame(id: 2))
     mailbox.close()
     let drain = Task { await mailbox.drain() }
-    #expect(
-      await Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(deliveryFinished, timeout: .now() + 0.02)
-      }.value == .timedOut)
+      }.value, .timedOut)
     releaseDelivery.signal()
     await drain.value
-    #expect(
-      await Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(deliveryFinished, timeout: .now() + 1)
-      }.value == .success)
+      }.value, .success)
   }
 
   private func frame(id: UInt64) throws -> ProgramFrame {

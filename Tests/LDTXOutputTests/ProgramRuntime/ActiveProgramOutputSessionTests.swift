@@ -38,7 +38,7 @@ extension OutputTestSuite {
         programPreferences: .init(), audioDeviceIDsByInputKey: [:],
         eventHandler: { _ in }, failureHandler: { _ in },
         completionHandler: { _ in started.fulfill() })
-      #expect(await waitUntil { mixer.isStartPending })
+      await expectTrue(waitUntil { mixer.isStartPending })
       mixer.completeStart()
       await fulfillment(of: [started], timeout: 2)
       var completed = false
@@ -47,18 +47,18 @@ extension OutputTestSuite {
           programPreferences: .init(), audioDeviceIDsByInputKey: [:])
         completed = true
       }
-      #expect(await waitUntil { mixer.isStartPending })
-      #expect(!completed)
+      await expectTrue(waitUntil { mixer.isStartPending })
+      expectTrue(!completed)
       mixer.completeStart(
         with: failure ? .failure(NSError(domain: "test-mixer", code: 93)) : .success(()))
       do {
         try await reconfiguration.value
-        #expect(!failure)
-        #expect(completed)
+        expectTrue(!failure)
+        expectTrue(completed)
       } catch {
-        #expect(failure)
-        #expect((error as NSError).code == 93)
-        #expect(!completed)
+        expectTrue(failure)
+        expectEqual((error as NSError).code, 93)
+        expectTrue(!completed)
       }
       await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
     }
@@ -140,8 +140,8 @@ extension OutputTestSuite {
             return
           }
         })
-      #expect(completions == 1)
-      #expect(!session.isRunning)
+      expectEqual(completions, 1)
+      expectTrue(!session.isRunning)
     }
 
     @Test(
@@ -168,14 +168,14 @@ extension OutputTestSuite {
         })
       // No actor suspension occurs between native Start and Stop: both children
       // have entered startup, but their asynchronous mixer completion is pending.
-      #expect(completions == 0)
+      expectEqual(completions, 0)
       await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
       await fulfillment(of: [started], timeout: 2)
-      #expect(completions == 1)
-      #expect(startError is CancellationError)
-      #expect(!session.landscape.isRunning)
-      #expect(!session.portrait.isRunning)
-      #expect(!session.isRunning)
+      expectEqual(completions, 1)
+      expectTrue(startError is CancellationError)
+      expectTrue(!session.landscape.isRunning)
+      expectTrue(!session.portrait.isRunning)
+      expectTrue(!session.isRunning)
     }
 
     @Test("LUB-1026: Dual start accepts an empty portrait mix")
@@ -1102,7 +1102,7 @@ private func fail(_ message: String = "Test failed") {
   Issue.record(TestFailure(message))
 }
 
-private func unwrap<Value>(_ value: Value?) throws -> Value { try #require(value) }
+private func unwrap<Value>(_ value: Value?) throws -> Value { try require(value) }
 
 private func assertThrowsError<Value>(
   _ expression: @autoclosure () throws -> Value,

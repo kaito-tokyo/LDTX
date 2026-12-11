@@ -21,9 +21,9 @@ extension OutputTestSuite {
         ]
       )
 
-      #expect(Set(tracks.map(\.key)) == ["commentary", "game-audio"])
-      #expect(Set(tracks.map(\.deviceID)) == ["physical-mic", "physical-game-audio"])
-      #expect(Set(tracks.map(\.displayName)) == ["Commentary", "Game Audio"])
+      expectEqual(Set(tracks.map(\.key)), ["commentary", "game-audio"])
+      expectEqual(Set(tracks.map(\.deviceID)), ["physical-mic", "physical-game-audio"])
+      expectEqual(Set(tracks.map(\.displayName)), ["Commentary", "Game Audio"])
     }
 
     @Test("LUB-1060: Duplicate display names still produce distinct recording files")
@@ -33,8 +33,8 @@ extension OutputTestSuite {
         deviceNamesByInputKey: ["first": "Audio", "second": "Audio"]
       )
 
-      #expect(tracks.count == 2)
-      #expect(Set(tracks.map(\.fileNameStem)).count == 2)
+      expectEqual(tracks.count, 2)
+      expectEqual(Set(tracks.map(\.fileNameStem)).count, 2)
     }
 
     @Test("LUB-1060: Embedded main mix identifier is reserved for version two packages")
@@ -44,7 +44,7 @@ extension OutputTestSuite {
         deviceNamesByInputKey: ["main-mix": "Main Mix"]
       )
 
-      #expect(tracks.map(\.trackID) == ["main-mix-2"])
+      expectEqual(tracks.map(\.trackID), ["main-mix-2"])
     }
 
     @Test("LUB-1060: Main program representation identifier is reserved")
@@ -54,7 +54,7 @@ extension OutputTestSuite {
         deviceNamesByInputKey: ["main": "Main"]
       )
 
-      #expect(tracks.map(\.trackID) == ["main-2"])
+      expectEqual(tracks.map(\.trackID), ["main-2"])
     }
 
     @Test("LUB-1060: Dual canvas mix identifiers are reserved")
@@ -65,7 +65,7 @@ extension OutputTestSuite {
         ],
         deviceNamesByInputKey: [:])
 
-      #expect(Set(tracks.map(\.trackID)) == ["landscape-mix-2", "portrait-mix-2"])
+      expectEqual(Set(tracks.map(\.trackID)), ["landscape-mix-2", "portrait-mix-2"])
     }
 
     @Test("LUB-1060: Colliding canvas keys preserve distinct input devices")
@@ -76,9 +76,9 @@ extension OutputTestSuite {
         portraitDeviceIDsByInputKey: ["microphone": "portrait-device"],
         portraitDeviceNamesByInputKey: ["microphone": "Portrait Mic"])
 
-      #expect(Set(tracks.map(\.deviceID)) == ["landscape-device", "portrait-device"])
-      #expect(Set(tracks.map(\.displayName)) == ["Landscape Mic", "Portrait Mic"])
-      #expect(Set(tracks.map(\.key)).count == 2)
+      expectEqual(Set(tracks.map(\.deviceID)), ["landscape-device", "portrait-device"])
+      expectEqual(Set(tracks.map(\.displayName)), ["Landscape Mic", "Portrait Mic"])
+      expectEqual(Set(tracks.map(\.key)).count, 2)
     }
 
     @Test("LUB-1060: Shared canvas input device produces one side track")
@@ -89,8 +89,8 @@ extension OutputTestSuite {
         portraitDeviceIDsByInputKey: ["portrait": "shared-device"],
         portraitDeviceNamesByInputKey: ["portrait": "Shared Mic"])
 
-      #expect(tracks.count == 1)
-      #expect(tracks.first?.deviceID == "shared-device")
+      expectEqual(tracks.count, 1)
+      expectEqual(tracks.first?.deviceID, "shared-device")
     }
   }
 }

@@ -14,7 +14,7 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
     let runningStarted = DispatchSemaphore(value: 0)
     let releaseRunning = DispatchSemaphore(value: 0)
 
-    #expect(
+    expectTrue(
       queue.submit(key: .init("first"), source: .periodic) { finish in
         { _ in
           runningStarted.signal()
@@ -22,12 +22,12 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
           finish()
         }
       })
-    #expect(runningStarted.wait(timeout: .now() + 1) == .success)
-    #expect(
+    expectEqual(runningStarted.wait(timeout: .now() + 1), .success)
+    expectTrue(
       queue.submit(key: .init("second"), source: .periodic) { finish in
         { _ in finish() }
       })
-    #expect(
+    expectTrue(
       !queue.submit(key: .init("second"), source: .periodic) { finish in
         { _ in finish() }
       })
@@ -40,7 +40,7 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
     let runningStarted = TaskQueueAsyncSignal()
     let pendingStarted = TaskQueueAsyncSignal()
 
-    #expect(
+    expectTrue(
       queue.submit(key: .init("running"), source: .manual) { finish in
         { stopToken in
           runningStarted.signal()
@@ -50,7 +50,7 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
           finish()
         }
       })
-    #expect(
+    expectTrue(
       queue.submit(key: .init("pending"), source: .manual) { finish in
         { _ in
           pendingStarted.signal()
@@ -63,8 +63,8 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
       queue.stop { continuation.resume() }
     }
 
-    #expect(queue.stopToken.isStopRequested)
-    #expect(!pendingStarted.isSignaled)
+    expectTrue(queue.stopToken.isStopRequested)
+    expectTrue(!pendingStarted.isSignaled)
   }
 
   @Test("LUB-1006: Rejects submission before stop returns")
@@ -73,7 +73,7 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
 
     queue.stop()
 
-    #expect(
+    expectTrue(
       !queue.submit(key: .init("late"), source: .manual) { finish in
         { _ in finish() }
       })

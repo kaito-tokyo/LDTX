@@ -81,16 +81,16 @@ extension AppUIComponentTestSuite.Shard2 {
     func integerInput(_ data: IntegerInput) {
       let signed = IntegerField<Int32>.IntegerFormatter()
       let unsigned = IntegerField<UInt32>.IntegerFormatter()
-      #expect(
-        signed.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil)
-          == data.signedDraft)
-      #expect(
-        unsigned.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil)
-          == data.unsignedDraft)
-      #expect(
-        signed.getObjectValue(nil, for: data.input, errorDescription: nil) == data.signedValue)
-      #expect(
-        unsigned.getObjectValue(nil, for: data.input, errorDescription: nil) == data.unsignedValue)
+      expectEqual(
+        signed.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil),
+        data.signedDraft)
+      expectEqual(
+        unsigned.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil),
+        data.unsignedDraft)
+      expectEqual(
+        signed.getObjectValue(nil, for: data.input, errorDescription: nil), data.signedValue)
+      expectEqual(
+        unsigned.getObjectValue(nil, for: data.input, errorDescription: nil), data.unsignedValue)
     }
 
     @Test("LUB-1048: Formatter round-trips full Int32 and UInt32 values without loss")
@@ -99,15 +99,15 @@ extension AppUIComponentTestSuite.Shard2 {
       let unsigned = IntegerField<UInt32>.IntegerFormatter()
       for value in [Int32.min, -1, 0, Int32.max] {
         var object: AnyObject?
-        #expect(signed.getObjectValue(&object, for: String(value), errorDescription: nil))
-        #expect(object as? Int32 == value)
-        #expect(signed.string(for: object) == String(value))
+        expectTrue(signed.getObjectValue(&object, for: String(value), errorDescription: nil))
+        expectEqual(object as? Int32, value)
+        expectEqual(signed.string(for: object), String(value))
       }
       for value in [UInt32.min, UInt32.max] {
         var object: AnyObject?
-        #expect(unsigned.getObjectValue(&object, for: String(value), errorDescription: nil))
-        #expect(object as? UInt32 == value)
-        #expect(unsigned.string(for: object) == String(value))
+        expectTrue(unsigned.getObjectValue(&object, for: String(value), errorDescription: nil))
+        expectEqual(object as? UInt32, value)
+        expectEqual(unsigned.string(for: object), String(value))
       }
     }
 
@@ -131,15 +131,15 @@ extension AppUIComponentTestSuite.Shard2 {
       func fields(_ view: NSView) -> [NSTextField] {
         (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
       }
-      let control = try #require(fields(view).first(where: { $0.isEditable }))
-      #expect(window.makeFirstResponder(control))
-      let editor = try #require(control.currentEditor() as? NSTextView)
+      let control = try require(fields(view).first(where: { $0.isEditable }))
+      expectTrue(window.makeFirstResponder(control))
+      let editor = try require(control.currentEditor() as? NSTextView)
       editor.insertText(
         "-2147483648", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
       editor.insertNewline(nil)
       try await Task.sleep(for: .milliseconds(100))
-      #expect(value == Int32.min)
-      #expect(submitted == [Int32.min])
+      expectEqual(value, Int32.min)
+      expectEqual(submitted, [Int32.min])
     }
   }
 }

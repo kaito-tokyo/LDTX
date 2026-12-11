@@ -46,14 +46,14 @@ extension OutputTestSuite {
           return
         }
         let error = abs(CMTimeSubtract(output, source).seconds)
-        #expect(error <= Self.frameDuration.seconds)
+        expectTrue(error <= Self.frameDuration.seconds)
         outputs.append(output)
       }
       // A nanosecond-timescale origin cannot hold 1/60 s exactly, so each
       // interval may round by one nanosecond.
       for (previous, next) in zip(outputs, outputs.dropFirst()) {
         let interval = CMTimeSubtract(next, previous).seconds
-        #expect(abs(interval - Self.frameDuration.seconds) < 0.000_001)
+        expectTrue(abs(interval - Self.frameDuration.seconds) < 0.000_001)
       }
     }
 
@@ -73,7 +73,7 @@ extension OutputTestSuite {
           Issue.record("Frame \(frame) must advance")
           return
         }
-        #expect(abs(CMTimeSubtract(output, source).seconds) <= Self.frameDuration.seconds / 2)
+        expectTrue(abs(CMTimeSubtract(output, source).seconds) <= Self.frameDuration.seconds / 2)
       }
     }
 
@@ -90,32 +90,32 @@ extension OutputTestSuite {
         ) {
         case .advanced(let output):
           advancedCount += 1
-          #expect(CMTimeSubtract(output, source).seconds <= Self.frameDuration.seconds)
+          expectTrue(CMTimeSubtract(output, source).seconds <= Self.frameDuration.seconds)
         case .stalled:
           break
         default:
           Issue.record("Frame \(frame) must advance or stall")
         }
       }
-      #expect((119...121).contains(advancedCount))
+      expectTrue((119...121).contains(advancedCount))
     }
 
     @Test("Frame rate change re-anchors the grid")
     func frameRateChangeReanchorsTheGrid() {
       var selector = ProgramVideoPTSSelector()
-      #expect(
+      expectEqual(
         selector.select(
           masterCameraID: "master-camera",
           masterPresentationTime: CMTime(value: 600, timescale: 600),
           frameDuration: Self.frameDuration
-        ) == .advanced(CMTime(value: 600, timescale: 600)))
+        ), .advanced(CMTime(value: 600, timescale: 600)))
       let reanchoredPTS = CMTime(value: 623, timescale: 600)
-      #expect(
+      expectEqual(
         selector.select(
           masterCameraID: "master-camera",
           masterPresentationTime: reanchoredPTS,
           frameDuration: CMTime(value: 1, timescale: 30)
-        ) == .advanced(reanchoredPTS))
+        ), .advanced(reanchoredPTS))
     }
   }
 }

@@ -25,12 +25,12 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       timeSeconds: 123
     )
 
-    #expect(commands.isEmpty)
+    expectTrue(commands.isEmpty)
   }
 
   @Test("LUB-1020: Clock emits retained texture command when runtime cache exists")
   func clockEmitsRetainedTextureCommandWhenRuntimeCacheExists() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm,
       width: 320,
@@ -38,7 +38,7 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       mipmapped: false
     )
     descriptor.usage = .shaderRead
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     let step = CompositeProgramStep(id: "clock", component: .clock(ClockComponent()))
     let composite = CompositeProgramDefinition(steps: [step])
     var commands: [MetalVideoComponentCommand] = []
@@ -59,18 +59,18 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       timeSeconds: 0
     )
 
-    let command = try #require(commands.first)
+    let command = try require(commands.first)
     guard case .retainedTexture(let retained) = command else {
       Issue.record("Expected a retained Clock texture command.")
       return
     }
-    #expect(retained.colorTexture === texture)
-    #expect(retained.destinationRect == SIMD4<UInt32>(96, 54, 710, 183))
+    expectTrue(retained.colorTexture === texture)
+    expectEqual(retained.destinationRect, SIMD4<UInt32>(96, 54, 710, 183))
   }
 
   @Test("LUB-1072: Web Widget draws only its retained texture")
   func webWidgetDrawsOnlyItsRetainedTexture() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm,
       width: 400,
@@ -78,7 +78,7 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       mipmapped: false
     )
     descriptor.usage = .shaderRead
-    let texture = try #require(device.makeTexture(descriptor: descriptor))
+    let texture = try require(device.makeTexture(descriptor: descriptor))
     let step = CompositeProgramStep(
       id: "widget",
       component: .webWidget(
@@ -103,14 +103,14 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       },
       timeSeconds: 0)
 
-    #expect(withoutTexture.isEmpty)
-    #expect(withTexture.count == 1)
+    expectTrue(withoutTexture.isEmpty)
+    expectEqual(withTexture.count, 1)
     guard case .retainedTexture(let retained) = withTexture.first else {
       Issue.record("Expected a retained Web Widget texture command.")
       return
     }
-    #expect(retained.colorTexture === texture)
-    #expect(retained.destinationRect == SIMD4<UInt32>(480, 540, 880, 840))
+    expectTrue(retained.colorTexture === texture)
+    expectEqual(retained.destinationRect, SIMD4<UInt32>(480, 540, 880, 840))
   }
 
   @Test("LUB-1020: Composite rendering uses last video component as bottom layer")
@@ -142,8 +142,8 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     )
     let commands = components.map { $0.makeCommand() }
 
-    let first = try #require(commands.first)
-    let last = try #require(commands.last)
+    let first = try require(commands.first)
+    let last = try require(commands.last)
     guard case .solidColor(let bottom) = first,
       case .solidColor(let top) = last
     else {
@@ -151,38 +151,38 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       return
     }
 
-    #expect(bottom.color == SIMD4<Float>(0, 1, 0, 1))
-    #expect(top.color == SIMD4<Float>(1, 0, 0, 1))
+    expectEqual(bottom.color, SIMD4<Float>(0, 1, 0, 1))
+    expectEqual(top.color, SIMD4<Float>(1, 0, 0, 1))
   }
 
   @Test("LUB-1020: Hidden camera without background removal produces opaque black")
   func hiddenCameraWithoutBackgroundRemovalProducesOpaqueBlack() throws {
     let source = try makeDummySource(hasAlphaMask: false)
-    let command = try #require(cameraCommand(source: source))
+    let command = try require(cameraCommand(source: source))
 
     guard case .solidColor(let fill) = command else {
       Issue.record("Expected a hidden camera to produce a solid-color command.")
       return
     }
-    #expect(fill.color == SIMD4<Float>(0, 0, 0, 1))
+    expectEqual(fill.color, SIMD4<Float>(0, 0, 0, 1))
   }
 
   @Test("LUB-1020: Hidden camera with background removal produces transparent black")
   func hiddenCameraWithBackgroundRemovalProducesTransparentBlack() throws {
     let source = try makeDummySource(hasAlphaMask: true)
-    let command = try #require(cameraCommand(source: source))
+    let command = try require(cameraCommand(source: source))
 
     guard case .solidColor(let fill) = command else {
       Issue.record("Expected a hidden background-removed camera to produce a solid-color command.")
       return
     }
-    #expect(fill.color == SIMD4<Float>(0, 0, 0, 0))
+    expectEqual(fill.color, SIMD4<Float>(0, 0, 0, 0))
   }
 
   @Test("LUB-1020: Captured camera still produces camera input command")
   func capturedCameraStillProducesCameraInputCommand() throws {
     let source = try makeSource(contentKind: .captured, hasAlphaMask: false)
-    let command = try #require(cameraCommand(source: source))
+    let command = try require(cameraCommand(source: source))
 
     guard case .cameraInput = command else {
       Issue.record("Expected an visible camera to keep the normal camera-input command.")
@@ -206,11 +206,11 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       timeSeconds: 0
     )
 
-    guard case .cameraInput(let camera) = try #require(commands.first) else {
+    guard case .cameraInput(let camera) = try require(commands.first) else {
       Issue.record("Expected a camera-input command.")
       return
     }
-    #expect(camera.destinationRect == SIMD4<UInt32>(0, 0, 32, 16))
+    expectEqual(camera.destinationRect, SIMD4<UInt32>(0, 0, 32, 16))
   }
 
   @Test("LUB-1020: Camera negative scales reverse sampling across clipped bounds")
@@ -224,12 +224,12 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     ).appendComponentCommands(
       to: &commands, worldWidth: 64, worldHeight: 64,
       outputWidth: 64, outputHeight: 64, source: source, timeSeconds: 0)
-    guard case .cameraInput(let camera) = try #require(commands.first) else {
+    guard case .cameraInput(let camera) = try require(commands.first) else {
       Issue.record("Expected a camera-input command.")
       return
     }
-    #expect(camera.destinationRect == SIMD4<UInt32>(0, 0, 16, 16))
-    #expect(camera.sourceRect == SIMD4<Float>(0.5, 1, -0.5, -1))
+    expectEqual(camera.destinationRect, SIMD4<UInt32>(0, 0, 16, 16))
+    expectEqual(camera.sourceRect, SIMD4<Float>(0.5, 1, -0.5, -1))
   }
 
   private func cameraCommand(source: MetalVideoSource) -> MetalVideoComponentCommand? {
@@ -254,7 +254,7 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     contentKind: VideoFrameContentKind,
     hasAlphaMask: Bool
   ) throws -> MetalVideoSource {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     var pixelBuffer: CVPixelBuffer?
     let status = CVPixelBufferCreate(
       kCFAllocatorDefault,
@@ -264,10 +264,10 @@ struct ProgramRenderingOrderIntegrationTestSuite {
       [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
       &pixelBuffer
     )
-    #expect(status == kCVReturnSuccess)
-    let buffer = try #require(pixelBuffer)
-    let surface = try #require(CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue())
-    let metalTexture = try #require(
+    expectEqual(status, kCVReturnSuccess)
+    let buffer = try require(pixelBuffer)
+    let surface = try require(CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue())
+    let metalTexture = try require(
       device.makeTexture(
         descriptor: MTLTextureDescriptor.texture2DDescriptor(
           pixelFormat: .bgra8Unorm, width: 16, height: 16, mipmapped: false),

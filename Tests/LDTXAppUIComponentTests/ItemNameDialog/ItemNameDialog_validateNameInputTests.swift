@@ -26,8 +26,8 @@ extension AppUIComponentTestSuite.Shard2 {
       ])
     func validatesCandidate(_ data: NameInput) {
       let dialog = makeDialog(data.input)
-      #expect(dialog.candidate == data.candidate)
-      #expect(dialog.canSubmit == data.canSubmit)
+      expectEqual(dialog.candidate, data.candidate)
+      expectEqual(dialog.canSubmit, data.canSubmit)
     }
 
     private func makeDialog(_ name: String) -> ItemNameDialog {

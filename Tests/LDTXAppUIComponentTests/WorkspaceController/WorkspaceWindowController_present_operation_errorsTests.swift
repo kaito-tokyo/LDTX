@@ -26,9 +26,9 @@ extension AppUIComponentTestSuite.Shard1 {
       for _ in 0..<100 { await Task.yield() }
       document.isOutputActive = false
       for _ in 0..<100 { await Task.yield() }
-      #expect(coordinator.transactionalCommands.isStalled)
-      #expect(coordinator.transactionalCommands.retryNumber == 1)
-      #expect(!coordinator.transactionalCommands.contains(.updateDeviceAssignment))
+      expectTrue(coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 1)
+      expectTrue(!coordinator.transactionalCommands.contains(.updateDeviceAssignment))
       await coordinator.shutdown()
     }
 
@@ -56,19 +56,19 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { release?.resume() }
       document.isOutputActive = true
       for _ in 0..<100 { await Task.yield() }
-      #expect(!coordinator.transactionalCommands.contains(.updateDeviceAssignment))
+      expectTrue(!coordinator.transactionalCommands.contains(.updateDeviceAssignment))
       document.isOutputActive = false
       for _ in 0..<1_000 where !coordinator.transactionalCommands.contains(.updateDeviceAssignment)
       {
         await Task.yield()
       }
-      #expect(coordinator.transactionalCommands.contains(.updateDeviceAssignment))
-      #expect(coordinator.transactionalCommands.contains(.switchProgram))
+      expectTrue(coordinator.transactionalCommands.contains(.updateDeviceAssignment))
+      expectTrue(coordinator.transactionalCommands.contains(.switchProgram))
       release?.resume()
       release = nil
       _ = await running.value
       await coordinator.transactionalCommands.waitForCurrentRequests()
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       await coordinator.shutdown()
     }
 
@@ -85,8 +85,8 @@ extension AppUIComponentTestSuite.Shard1 {
           Issue.record("Close must not interrupt output")
           return
         }
-        #expect(!document.isClosed)
-        #expect(coordinator.transactionalCommands.retryNumber == 0)
+        expectTrue(!document.isClosed)
+        expectEqual(coordinator.transactionalCommands.retryNumber, 0)
       }
       document.isOutputActive = false
       document.recordingState = .idle
@@ -94,7 +94,7 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Stopped workspace must close")
         return
       }
-      #expect(document.isClosed)
+      expectTrue(document.isClosed)
     }
 
     @Test("LUB-1051: Close waits for accepted work without blocking another workspace")
@@ -120,21 +120,21 @@ extension AppUIComponentTestSuite.Shard1 {
       for _ in 0..<1000 where first.transactionalCommands.pendingCommandCount != 2 {
         await Task.yield()
       }
-      #expect(first.transactionalCommands.pendingCommandCount == 2)
-      #expect(!first.stateService.isClosed)
+      expectEqual(first.transactionalCommands.pendingCommandCount, 2)
+      expectTrue(!first.stateService.isClosed)
       guard case .succeeded = await second.closeWorkspace() else {
         Issue.record("Workspaces must not share a shutdown barrier")
         release?.resume()
         return
       }
-      #expect(!first.stateService.isClosed)
+      expectTrue(!first.stateService.isClosed)
       release?.resume()
       _ = await running.value
       guard case .succeeded = await close.value else {
         Issue.record("Close failed")
         return
       }
-      #expect(first.stateService.isClosed)
+      expectTrue(first.stateService.isClosed)
     }
 
     @Test("LUB-1051: Discarded close does not close or automatically return")
@@ -165,15 +165,15 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Close must be discarded")
         return
       }
-      #expect(!coordinator.stateService.isClosed)
-      #expect(coordinator.transactionalCommands.retryNumber == 1)
-      #expect(coordinator.stateService.operationErrors.count == 1)
+      expectTrue(!coordinator.stateService.isClosed)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 1)
+      expectEqual(coordinator.stateService.operationErrors.count, 1)
       guard case .succeeded = await coordinator.closeWorkspace() else {
         Issue.record("Explicit new close failed")
         return
       }
-      #expect(coordinator.stateService.isClosed)
-      #expect(coordinator.transactionalCommands.retryNumber == 1)
+      expectTrue(coordinator.stateService.isClosed)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 1)
     }
 
     @Test("LUB-1051: Stop during start waits FIFO without interrupting the transition")
@@ -210,15 +210,15 @@ extension AppUIComponentTestSuite.Shard1 {
       for _ in 0..<1_000 where coordinator.transactionalCommands.pendingCommandCount != 2 {
         await Task.yield()
       }
-      try #require(coordinator.transactionalCommands.pendingCommandCount == 2)
-      #expect(coordinator.windowRuntime.recordingState == .starting)
-      #expect(!stopReturned)
+      try require(coordinator.transactionalCommands.pendingCommandCount == 2)
+      expectEqual(coordinator.windowRuntime.recordingState, .starting)
+      expectTrue(!stopReturned)
       release?.resume()
       release = nil
       _ = await starting.value
       await stopping.value
-      #expect(coordinator.windowRuntime.recordingState == .idle)
-      #expect(coordinator.transactionalCommands.retryNumber == 0)
+      expectEqual(coordinator.windowRuntime.recordingState, .idle)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 0)
       await coordinator.shutdown()
     }
 
@@ -228,7 +228,7 @@ extension AppUIComponentTestSuite.Shard1 {
       async throws
     {
       let suite = "assignment-result-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       let data = WorkspaceAppletData(userDefaults: defaults)
       data.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "unavailable-camera"), for: 1)
@@ -247,13 +247,13 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Unavailable input is not an execution failure")
         return
       }
-      #expect(!coordinator.transactionalCommands.isStalled)
-      #expect(coordinator.transactionalCommands.retryNumber == 0)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 0)
       document.isOutputActive = true
       #expect(throws: (any Error).self) {
         try coordinator.updateDeviceAssignments(availableCameraIDs: [])
       }
-      #expect(coordinator.transactionalCommands.retryNumber == 0)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 0)
       document.isOutputActive = false
       await coordinator.shutdown()
     }
@@ -271,11 +271,11 @@ extension AppUIComponentTestSuite.Shard1 {
         throw NSError(domain: "test-stall", code: 95)
       }
       await coordinator.refreshPersistedWorkspace(at: url) { true }
-      #expect(coordinator.transactionalCommands.isStalled)
-      #expect(coordinator.transactionalCommands.retryNumber == 1)
+      expectTrue(coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 1)
       await coordinator.refreshPersistedWorkspace(at: url, userInitiated: true) { true }
-      #expect(!coordinator.transactionalCommands.isStalled)
-      #expect(coordinator.transactionalCommands.retryNumber == 1)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 1)
       await coordinator.shutdown()
     }
 
@@ -291,7 +291,7 @@ extension AppUIComponentTestSuite.Shard1 {
       for _ in 0..<10 { await Task.yield() }
       await coordinator.transactionalCommands.waitForCurrentRequests()
       document.operationErrors.removeAll()
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       let retryNumber = coordinator.transactionalCommands.retryNumber
       let baseline = coordinator.persistenceCoordinator.persistedWorkspace
       // A command that is already running when the refresh is admitted makes output
@@ -311,14 +311,14 @@ extension AppUIComponentTestSuite.Shard1 {
       for _ in 0..<1_000 where !coordinator.transactionalCommands.contains(.reconstructRuntime) {
         try await Task.sleep(for: .milliseconds(10))
       }
-      #expect(coordinator.transactionalCommands.contains(.reconstructRuntime))
+      expectTrue(coordinator.transactionalCommands.contains(.reconstructRuntime))
       gate.continuation.yield(())
       _ = await running.value
       await refresh.value
-      #expect(document.operationErrors.isEmpty)
-      #expect(!coordinator.transactionalCommands.isStalled)
-      #expect(coordinator.transactionalCommands.retryNumber == retryNumber)
-      #expect(coordinator.persistenceCoordinator.persistedWorkspace == baseline)
+      expectTrue(document.operationErrors.isEmpty)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, retryNumber)
+      expectEqual(coordinator.persistenceCoordinator.persistedWorkspace, baseline)
       document.isOutputActive = false
       await coordinator.shutdown()
     }
@@ -331,7 +331,7 @@ extension AppUIComponentTestSuite.Shard1 {
       for _ in 0..<10 { await Task.yield() }
       await coordinator.transactionalCommands.waitForCurrentRequests()
       document.operationErrors.removeAll()
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       let retryNumber = coordinator.transactionalCommands.retryNumber
       // A command that is already running when the assignment is admitted makes
       // output active before the queued assignment gets its turn.
@@ -354,9 +354,9 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("A queued assignment skipped by output must not fail")
         return
       }
-      #expect(document.operationErrors.isEmpty)
-      #expect(!coordinator.transactionalCommands.isStalled)
-      #expect(coordinator.transactionalCommands.retryNumber == retryNumber)
+      expectTrue(document.operationErrors.isEmpty)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, retryNumber)
       document.isOutputActive = false
       await coordinator.shutdown()
     }
@@ -369,7 +369,7 @@ extension AppUIComponentTestSuite.Shard1 {
       var applied = false
       WorkspaceDocumentCloseCoordinator.save(document, onSuccess: { applied = true })
       await WorkspaceDocumentCloseCoordinator.waitForSaves()
-      #expect(applied == success)
+      expectEqual(applied, success)
       document.close()
     }
 
@@ -384,22 +384,22 @@ extension AppUIComponentTestSuite.Shard1 {
         failedExecutions += 1
         throw NSError(domain: "test", code: 88)
       }
-      #expect(coordinator.programSelectionState.value == original.value)
-      #expect(coordinator.programSelectionState.retryNumber == 1)
-      #expect(coordinator.programSelectionState != original)
+      expectEqual(coordinator.programSelectionState.value, original.value)
+      expectEqual(coordinator.programSelectionState.retryNumber, 1)
+      expectTrue(coordinator.programSelectionState != original)
       guard case .succeeded = await (try coordinator.selectProgram(internalID: 1)).value else {
         Issue.record("Explicit reapplication must create new work")
         return
       }
-      #expect(failedExecutions == 1)
-      #expect(coordinator.programSelectionState.retryNumber == 1)
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectEqual(failedExecutions, 1)
+      expectEqual(coordinator.programSelectionState.retryNumber, 1)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       await coordinator.shutdown()
     }
     @Test("LUB-1051: Capture completion follows failure status publication")
     func captureCompletionFollowsFailureStatusPublication() async throws {
       let suite = "capture-completion-\(UUID())"
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
       let data = WorkspaceAppletData(userDefaults: defaults)
       data.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "unavailable-camera"), for: 1)
@@ -424,9 +424,9 @@ extension AppUIComponentTestSuite.Shard1 {
       await withCheckedContinuation { continuation in
         coordinator.synchronizeCaptureInputs(availableCameraIDs: []) { failures in
           MainActor.assumeIsolated {
-            #expect(failures == ["unavailable-camera"])
-            #expect(document.operationErrors.isEmpty)
-            #expect(!coordinator.transactionalCommands.isStalled)
+            expectEqual(failures, ["unavailable-camera"])
+            expectTrue(document.operationErrors.isEmpty)
+            expectTrue(!coordinator.transactionalCommands.isStalled)
           }
           continuation.resume()
         }
@@ -448,9 +448,10 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Expected failed command")
         return
       }
-      #expect(document.editingWorkspace == baseline)
-      #expect(document.operationErrors.count == 1)
-      #expect(document.operationErrors.first?.localizedRecoverySuggestion?.contains("save") == true)
+      expectEqual(document.editingWorkspace, baseline)
+      expectEqual(document.operationErrors.count, 1)
+      expectEqual(
+        document.operationErrors.first?.localizedRecoverySuggestion?.contains("save"), true)
       await coordinator.shutdown()
     }
 
@@ -464,11 +465,11 @@ extension AppUIComponentTestSuite.Shard1 {
         _ = await (try coordinator.selectProgram(internalID: .max)).value
         Issue.record("Expected missing Program")
       } catch {
-        #expect(
-          (error as NSError).localizedRecoverySuggestion?.contains("select the Program again")
-            == true)
+        expectEqual(
+          (error as NSError).localizedRecoverySuggestion?.contains("select the Program again"), true
+        )
       }
-      #expect(document.editingWorkspace == baseline)
+      expectEqual(document.editingWorkspace, baseline)
       try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
       document.editWorkspace(undoManager: nil) {
         $0.preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [
@@ -476,12 +477,12 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       #expect(throws: (any Error).self) { try coordinator.selectProgram(internalID: 1) }
-      #expect(coordinator.transactionalCommands.retryNumber == 0)
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectEqual(coordinator.transactionalCommands.retryNumber, 0)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       document.editWorkspace(undoManager: nil) { $0.preferences = baseline.preferences }
       do {
         _ = await (try coordinator.selectProgram(internalID: 1)).value
-        #expect(document.editingWorkspace == baseline)
+        expectEqual(document.editingWorkspace, baseline)
       } catch { Issue.record("Explicit user reapplication should succeed: \(error)") }
       await coordinator.shutdown()
     }
@@ -510,14 +511,14 @@ extension AppUIComponentTestSuite.Shard1 {
           }
           try await Task.sleep(for: .milliseconds(10))
         }
-        let current = try #require(sheet)
-        let button = try #require(
+        let current = try require(sheet)
+        let button = try require(
           workspaceDescendants(current.contentView!)
             .compactMap { $0 as? NSButton }.first { $0.title == "OK" })
         button.performClick(nil)
         await settleWorkspaceToolbar(window)
       }
-      #expect(state.operationErrors.isEmpty)
+      expectTrue(state.operationErrors.isEmpty)
     }
 
     @Test("LUB-1051: Queues errors and preserves details") func queuesErrorsAndPreservesDetails()
@@ -535,18 +536,18 @@ extension AppUIComponentTestSuite.Shard1 {
       coordinator.reportError(error)
       coordinator.reportError(NSError(domain: "test", code: 2))
       let state = coordinator.stateService
-      #expect(state.operationErrors.first?.code == 1)
-      #expect(state.operationErrors.first?.localizedFailureReason == "A retained failure reason.")
-      #expect(state.operationErrors.first?.localizedRecoverySuggestion == "Retry the edit.")
+      expectEqual(state.operationErrors.first?.code, 1)
+      expectEqual(state.operationErrors.first?.localizedFailureReason, "A retained failure reason.")
+      expectEqual(state.operationErrors.first?.localizedRecoverySuggestion, "Retry the edit.")
       state.operationErrors.removeFirst()
       for _ in 0..<20 {
         if state.operationErrors.first != nil { break }
         await Task.yield()
       }
-      #expect(state.operationErrors.first?.code == 2)
+      expectEqual(state.operationErrors.first?.code, 2)
       await coordinator.shutdown()
       coordinator.reportError(error)
-      #expect(state.operationErrors.first == nil)
+      expectTrue(state.operationErrors.first == nil)
     }
 
     @Test("LUB-1051: Runtime failures are scoped and can recur after recovery")
@@ -556,14 +557,14 @@ extension AppUIComponentTestSuite.Shard1 {
       let first = WorkspaceAppletCoordinator(document: firstDocument)
       let second = WorkspaceAppletCoordinator(document: secondDocument)
       first.updateMonitorFailure(-50)
-      #expect(first.stateService.operationErrors.first != nil)
-      #expect(second.stateService.operationErrors.first == nil)
+      expectTrue(first.stateService.operationErrors.first != nil)
+      expectTrue(second.stateService.operationErrors.first == nil)
       first.stateService.operationErrors.removeFirst()
       first.updateMonitorFailure(-50)
-      #expect(first.stateService.operationErrors.first == nil)
+      expectTrue(first.stateService.operationErrors.first == nil)
       first.updateMonitorFailure(nil)
       first.updateMonitorFailure(-50)
-      #expect(first.stateService.operationErrors.first != nil)
+      expectTrue(first.stateService.operationErrors.first != nil)
       await first.shutdown()
       await second.shutdown()
     }

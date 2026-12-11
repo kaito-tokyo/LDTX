@@ -19,7 +19,7 @@ extension OutputTestSuite {
 
       try service.validateWritableBaseDirectory(directory)
 
-      #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == [])
+      try expectEqual(FileManager.default.contentsOfDirectory(atPath: directory.path), [])
     }
 
     @Test("LUB-1066: Missing base directory reports unavailable")
@@ -36,7 +36,7 @@ extension OutputTestSuite {
           Issue.record("Unexpected output service error: \(error)")
           return
         }
-        #expect(path == directory.path)
+        expectEqual(path, directory.path)
       } catch {
         Issue.record("Unexpected error: \(error)")
       }

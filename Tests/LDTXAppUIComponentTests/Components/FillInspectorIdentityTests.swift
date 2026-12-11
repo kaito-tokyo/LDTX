@@ -74,17 +74,17 @@ extension AppUIComponentTestSuite.Shard2 {
       func fields(_ view: NSView) -> [NSTextField] {
         (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
       }
-      let field = try #require(
+      let field = try require(
         fields(hosting).first { $0.isEditable && $0.stringValue == "Source" })
-      #expect(window.makeFirstResponder(field))
-      let editor = try #require(field.currentEditor() as? NSTextView)
+      expectTrue(window.makeFirstResponder(field))
+      let editor = try require(field.currentEditor() as? NSTextView)
       editor.insertText(
         "Renamed", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
       editor.insertNewline(nil)
       try await Task.sleep(for: .milliseconds(100))
-      #expect(store.workspaceDefinition.videoComponents[0].internalID == 11)
-      #expect(store.workspaceDefinition.videoComponents[0].displayName == "Renamed")
-      #expect(store.workspaceDefinition.videoComponents[1].displayName == "Other")
+      expectEqual(store.workspaceDefinition.videoComponents[0].internalID, 11)
+      expectEqual(store.workspaceDefinition.videoComponents[0].displayName, "Renamed")
+      expectEqual(store.workspaceDefinition.videoComponents[1].displayName, "Other")
     }
   }
 }
@@ -204,19 +204,19 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       undo.endUndoGrouping()
       let edited = document.workspace
-      #expect(edited != original)
+      expectTrue(edited != original)
       undo.undo()
-      #expect(document.workspace == original)
-      #expect(controls.name.wrappedValue == "Source")
-      #expect(
-        controls.colors.map { Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: $0.wrappedValue) }
-          == colors)
-      #expect(controls.geometry.map { $0.wrappedValue } == geometry)
-      #expect(undo.canRedo)
+      expectEqual(document.workspace, original)
+      expectEqual(controls.name.wrappedValue, "Source")
+      expectEqual(
+        controls.colors.map { Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: $0.wrappedValue) },
+        colors)
+      expectEqual(controls.geometry.map { $0.wrappedValue }, geometry)
+      expectTrue(undo.canRedo)
       undo.redo()
-      #expect(document.workspace == edited)
-      #expect(controls.name.wrappedValue == "Edited")
-      #expect(
+      expectEqual(document.workspace, edited)
+      expectEqual(controls.name.wrappedValue, "Edited")
+      expectTrue(
         controls.geometry.allSatisfy {
           $0.wrappedValue == .with { $0.set(num: 1, den: 4) }
         })
@@ -241,8 +241,8 @@ extension AppUIComponentTestSuite.Shard2 {
       default:
         Issue.record("Unexpected fill component")
       }
-      #expect(document.workspace == expected)
-      #expect(!undo.canRedo)
+      expectEqual(document.workspace, expected)
+      expectTrue(!undo.canRedo)
     }
 
     @Test(
@@ -261,13 +261,13 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       document.isOutputActive = true
       edit()
-      #expect(document.workspace == original)
+      expectEqual(document.workspace, original)
       document.isOutputActive = false
       document.editWorkspace(undoManager: nil) { $0.definition.videoComponents.removeFirst() }
       let deleted = document.workspace
       edit()
-      #expect(document.workspace == deleted)
-      #expect(!undo.canUndo)
+      expectEqual(document.workspace, deleted)
+      expectTrue(!undo.canUndo)
     }
   }
 }

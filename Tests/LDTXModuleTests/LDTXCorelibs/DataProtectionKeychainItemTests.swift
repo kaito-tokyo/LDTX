@@ -23,10 +23,9 @@ struct DataProtectionKeychainItemUnitTestSuite {
 
     try item.save(Data("first".utf8))
 
-    #expect(
-      keychain.items == [modern: .init(data: Data("first".utf8), accessibility: Self.accessibility)]
-    )
-    #expect(try item.load() == Data("first".utf8))
+    expectEqual(
+      keychain.items, [modern: .init(data: Data("first".utf8), accessibility: Self.accessibility)])
+    try expectEqual(item.load(), Data("first".utf8))
   }
 
   @Test("Saving an existing item replaces its data and accessibility")
@@ -38,8 +37,8 @@ struct DataProtectionKeychainItemUnitTestSuite {
 
     try item.save(Data("new".utf8))
 
-    #expect(
-      keychain.items[modern] == .init(data: Data("new".utf8), accessibility: Self.accessibility))
+    expectEqual(
+      keychain.items[modern], .init(data: Data("new".utf8), accessibility: Self.accessibility))
   }
 
   @Test("A missing item deletes the legacy item and requires the credential again")
@@ -49,8 +48,8 @@ struct DataProtectionKeychainItemUnitTestSuite {
     let item = DataProtectionKeychainItem(
       service: "service", account: "account", operations: keychain.operations)
 
-    #expect(try item.load() == nil)
-    #expect(keychain.items.isEmpty)
+    try expectTrue(item.load() == nil)
+    expectTrue(keychain.items.isEmpty)
   }
 
   @Test("Deleting removes both the data-protection and legacy items")
@@ -64,7 +63,7 @@ struct DataProtectionKeychainItemUnitTestSuite {
     try item.delete()
     try item.delete()
 
-    #expect(keychain.items.isEmpty)
+    expectTrue(keychain.items.isEmpty)
   }
 
   @Test("Keychain failures are reported with their status")
@@ -86,7 +85,7 @@ struct DataProtectionKeychainItemUnitTestSuite {
     #expect(throws: DataProtectionKeychainItem.StatusError(status: errSecInteractionNotAllowed)) {
       try item.delete()
     }
-    #expect(keychain.items[modern]?.data == Data("modern".utf8))
+    expectEqual(keychain.items[modern]?.data, Data("modern".utf8))
   }
 
   @Test("A failed legacy cleanup does not fail loading")
@@ -96,6 +95,6 @@ struct DataProtectionKeychainItemUnitTestSuite {
     let item = DataProtectionKeychainItem(
       service: "service", account: "account", operations: keychain.operations)
 
-    #expect(try item.load() == nil)
+    try expectTrue(item.load() == nil)
   }
 }

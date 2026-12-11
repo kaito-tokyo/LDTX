@@ -17,17 +17,17 @@ import Testing
   {
     let zero = Ldtx_Workspace_V4_Rational32()
     let one = Ldtx_Workspace_V4_Rational32DefaultOne()
-    #expect(zero.double == 0)
-    #expect(one.double == 1)
-    #expect(one.decimal == 1)
-    #expect((one.num == nil) && (one.den == nil))
-    #expect(try one.serializedData().isEmpty)
+    expectEqual(zero.double, 0)
+    expectEqual(one.double, 1)
+    expectEqual(one.decimal, 1)
+    expectTrue((one.num == nil) && (one.den == nil))
+    try expectTrue(one.serializedData().isEmpty)
     let transform = Ldtx_Workspace_V4_BasicTransform()
-    #expect(transform.translationX == nil)
-    #expect((transform.scaleX == nil) && (transform.scaleY == nil))
+    expectTrue(transform.translationX == nil)
+    expectTrue((transform.scaleX == nil) && (transform.scaleY == nil))
     let region = Ldtx_Workspace_V4_VisionRegionOfInterest()
-    #expect(region.x == nil && region.y == nil)
-    #expect(region.width == nil && region.height == nil)
+    expectTrue(region.x == nil && region.y == nil)
+    expectTrue(region.width == nil && region.height == nil)
     try WorkspaceBundleValidatorV4.validateRegionOfInterest(region)
   }
 
@@ -35,22 +35,22 @@ import Testing
   func partialDefaults() throws {
     let zero = Ldtx_Workspace_V4_Rational32.with { $0.den = 2 }
     let one = Ldtx_Workspace_V4_Rational32DefaultOne.with { $0.den = 2 }
-    #expect(zero.double == 0 && one.double == 0.5)
-    #expect(zero.float == 0 && one.float == 0.5)
-    #expect(zero.decimal == 0 && one.decimal == 0.5)
-    #expect(zero.num == nil && one.num == nil)
-    #expect(
-      try Ldtx_Workspace_V4_Rational32DefaultOne(
-        serializedBytes: one.serializedData()) == one)
+    expectTrue(zero.double == 0 && one.double == 0.5)
+    expectTrue(zero.float == 0 && one.float == 0.5)
+    expectTrue(zero.decimal == 0 && one.decimal == 0.5)
+    expectTrue(zero.num == nil && one.num == nil)
+    try expectEqual(
+      Ldtx_Workspace_V4_Rational32DefaultOne(
+        serializedBytes: one.serializedData()), one)
     let numeratorOnly = Ldtx_Workspace_V4_Rational32DefaultOne.with { $0.num = -3 }
-    #expect(numeratorOnly.double == -3 && numeratorOnly.den == nil)
+    expectTrue(numeratorOnly.double == -3 && numeratorOnly.den == nil)
   }
 
   @Test("LUB-1000: Conversions preserve absence")
   func conversionsPreserveTheRepresentedValue() {
-    #expect(
+    expectTrue(
       Ldtx_Workspace_V4_Rational32DefaultOne(value: Ldtx_Workspace_V4_Rational32()).num == nil)
-    #expect(
+    expectTrue(
       Ldtx_Workspace_V4_Rational32(value: Ldtx_Workspace_V4_Rational32DefaultOne()).num == nil)
   }
 
@@ -58,16 +58,16 @@ import Testing
   func sharesDecimalEncodingAndAllowsZeroDenominator() throws {
     var value = Ldtx_Workspace_V4_Rational32DefaultOne()
     try value.set(decimal: Decimal(string: "-1.25")!)
-    #expect(value.double == -1.25)
+    expectEqual(value.double, -1.25)
     value.set(num: 0, den: 0)
-    #expect(
+    expectTrue(
       value.double.isNaN
         && value.float.isNaN
         && value.decimal.isNaN)
     let restored = try Ldtx_Workspace_V4_Rational32DefaultOne(
       serializedBytes: value.serializedData())
-    #expect(restored.num == 0 && restored.den == 0)
+    expectTrue(restored.num == 0 && restored.den == 0)
     value.set(num: 1, den: 0)
-    #expect(value.double == .infinity)
+    expectEqual(value.double, .infinity)
   }
 }

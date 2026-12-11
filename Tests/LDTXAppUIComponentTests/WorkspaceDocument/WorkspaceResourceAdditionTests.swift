@@ -36,8 +36,8 @@ extension AppUIComponentTestSuite.Shard1 {
       let store = WorkspaceDocument(definition: definition, preferences: .init())
       let inspector = WorkspaceProgramsInspector(
         stateService: store, appletData: WorkspaceAppletData())
-      #expect(inspector.uniqueProgramDisplayName("Program") == "Program 5")
-      #expect(inspector.uniqueProgramDisplayName("Other") == "Other")
+      expectEqual(inspector.uniqueProgramDisplayName("Program"), "Program 5")
+      expectEqual(inspector.uniqueProgramDisplayName("Other"), "Other")
     }
 
     @Test("LUB-1050: Vfx requires an available camera with positive dimensions")
@@ -47,20 +47,20 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.name = "Camera"
       let camera = WorkspaceAddDeviceOption(
         id: .avCaptureDevice(uniqueID: "camera"), name: "Camera", width: 1920, height: 1080)
-      #expect(
+      expectTrue(
         WorkspaceResourceAddition.validationMessage(
           sheet: .videoComponent, draft: draft, devices: [camera], stateService: store) != nil)
       draft.physicalDeviceID = camera.id
-      #expect(
+      expectTrue(
         WorkspaceResourceAddition.validationMessage(
           sheet: .videoComponent, draft: draft, devices: [], stateService: store) != nil)
       var invalidCamera = camera
       invalidCamera.width = 0
-      #expect(
+      expectTrue(
         WorkspaceResourceAddition.validationMessage(
           sheet: .videoComponent, draft: draft, devices: [invalidCamera], stateService: store)
           != nil)
-      #expect(
+      expectTrue(
         WorkspaceResourceAddition.validationMessage(
           sheet: .videoComponent, draft: draft, devices: [camera], stateService: store) == nil)
     }
@@ -81,7 +81,7 @@ extension AppUIComponentTestSuite.Shard1 {
         try WorkspaceResourceAddition.add(
           sheet: .vision, draft: draft, devices: [], stateService: store)
       }
-      #expect(store.workspaceDefinition.visions.isEmpty)
+      expectTrue(store.workspaceDefinition.visions.isEmpty)
     }
 
     @Test("LUB-1050: Camera cannot be added as audio device")
@@ -95,7 +95,7 @@ extension AppUIComponentTestSuite.Shard1 {
         try WorkspaceResourceAddition.add(
           sheet: .device, draft: draft, devices: [camera], stateService: state)
       }
-      #expect(state.workspaceDefinition.audioDevices.isEmpty)
+      expectTrue(state.workspaceDefinition.audioDevices.isEmpty)
     }
 
     @Test("LUB-1050: Audio discovery failure rejects addition")
@@ -109,7 +109,7 @@ extension AppUIComponentTestSuite.Shard1 {
           sheet: .device, draft: draft, devices: [audio], stateService: state,
           audioDiscoveryError: "Audio discovery failed")
       }
-      #expect(state.workspaceDefinition.audioDevices.isEmpty)
+      expectTrue(state.workspaceDefinition.audioDevices.isEmpty)
     }
 
     struct AdditionState: Sendable, Codable {
@@ -134,10 +134,10 @@ extension AppUIComponentTestSuite.Shard1 {
       var draft = WorkspaceAddDraft()
       draft.componentKind = .solidColor
       draft.name = "Color"
-      #expect(
+      expectEqual(
         (WorkspaceResourceAddition.validationMessage(
-          sheet: .videoComponent, draft: draft, devices: [], stateService: state) == nil)
-          == data.allowed)
+          sheet: .videoComponent, draft: draft, devices: [], stateService: state) == nil),
+        data.allowed)
     }
 
     struct DeviceNameInput: Sendable, Codable {
@@ -160,8 +160,8 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.name = data.input
       let id = try WorkspaceResourceAddition.add(
         sheet: .device, draft: draft, devices: [device], stateService: state)
-      #expect(state.workspaceDefinition.audioDevices.first?.displayName == data.expected)
-      #expect(state.inspectorSelector == .init(kind: .audioInputDevice, internalID: id))
+      expectEqual(state.workspaceDefinition.audioDevices.first?.displayName, data.expected)
+      expectEqual(state.inspectorSelector, .init(kind: .audioInputDevice, internalID: id))
     }
 
     @Test("LUB-1050: Rejected adds leave definition and selection unchanged")
@@ -194,8 +194,8 @@ extension AppUIComponentTestSuite.Shard1 {
         try WorkspaceResourceAddition.add(
           sheet: .device, draft: draft, devices: [], stateService: state)
       }
-      #expect(state.workspaceDefinition == definition)
-      #expect(state.inspectorSelector == selection)
+      expectEqual(state.workspaceDefinition, definition)
+      expectEqual(state.inspectorSelector, selection)
     }
 
     @Test("LUB-1050: Duplicate names are rejected across resource kinds")
@@ -218,8 +218,8 @@ extension AppUIComponentTestSuite.Shard1 {
         try WorkspaceResourceAddition.add(
           sheet: .vision, draft: draft, devices: [], stateService: state)
       }
-      #expect(state.workspaceDefinition.videoComponents.count == 1)
-      #expect(state.workspaceDefinition.visions.isEmpty)
+      expectEqual(state.workspaceDefinition.videoComponents.count, 1)
+      expectTrue(state.workspaceDefinition.visions.isEmpty)
     }
 
     @Test(
@@ -242,8 +242,8 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.physicalDeviceID = camera.id
       let id = try WorkspaceResourceAddition.add(
         sheet: .videoComponent, draft: draft, devices: [camera], stateService: state)
-      #expect(state.inspectorSelector == .init(kind: kind.inspectorKind, internalID: id))
-      let component = try #require(state.workspaceDefinition.videoComponents.first)
+      expectEqual(state.inspectorSelector, .init(kind: kind.inspectorKind, internalID: id))
+      let component = try require(state.workspaceDefinition.videoComponents.first)
       switch kind {
       case .vfxSource:
         guard case .vfxSource(let value) = component.videoComponent else {
@@ -251,91 +251,91 @@ extension AppUIComponentTestSuite.Shard1 {
           return
         }
 
-        #expect(value.internalID == id)
-        #expect(value.deviceWidth == 1920)
-        #expect(value.deviceHeight == 1080)
+        expectEqual(value.internalID, id)
+        expectEqual(value.deviceWidth, 1920)
+        expectEqual(value.deviceHeight, 1080)
       case .solidColor:
         guard case .solidColorFill(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
-        #expect(value.extendedSrgbColor?.alpha == 1)
+        expectEqual(value.extendedSrgbColor?.alpha, 1)
       case .dynamicText:
         guard case .dynamicText(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
 
-        #expect(value.internalID == id)
-        #expect(value.width?.double == 0.5)
-        #expect(value.height?.double == 0.1)
-        #expect(value.rtfdDocument?.isEmpty == false)
+        expectEqual(value.internalID, id)
+        expectEqual(value.width?.double, 0.5)
+        expectEqual(value.height?.double, 0.1)
+        expectEqual(value.rtfdDocument?.isEmpty, false)
       case .linearGradient:
         guard case .linearGradientFill(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
 
-        #expect(
-          value.endX
-            == Ldtx_Workspace_V4_Rational32.with {
-              $0.num = 1
-              $0.den = 1
-            })
+        expectEqual(
+          value.endX,
+          Ldtx_Workspace_V4_Rational32.with {
+            $0.num = 1
+            $0.den = 1
+          })
       case .radialGradient:
         guard case .radialGradientFill(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
 
-        #expect(
-          value.outerRadius
-            == Ldtx_Workspace_V4_Rational32.with {
-              $0.num = 1
-              $0.den = 2
-            })
+        expectEqual(
+          value.outerRadius,
+          Ldtx_Workspace_V4_Rational32.with {
+            $0.num = 1
+            $0.den = 2
+          })
       case .conicGradient:
         guard case .conicGradientFill(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
 
-        #expect(
-          value.centerX
-            == Ldtx_Workspace_V4_Rational32.with {
-              $0.num = 1
-              $0.den = 2
-            })
+        expectEqual(
+          value.centerX,
+          Ldtx_Workspace_V4_Rational32.with {
+            $0.num = 1
+            $0.den = 2
+          })
       case .clock:
         guard case .clock(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
 
-        #expect(value.showsSeconds == true)
-        #expect(value.fontSize?.float == 48)
+        expectEqual(value.showsSeconds, true)
+        expectEqual(value.fontSize?.float, 48)
       case .testPattern:
         guard case .testPattern(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
-        #expect(value.internalID == id)
+        expectEqual(value.internalID, id)
       case .webWidget:
         guard case .webWidget(let value) = component.videoComponent else {
           Issue.record("Wrong component case")
           return
         }
-        #expect(value.internalID == id)
-        #expect(value.url == "https://example.com/widget")
-        #expect(value.viewportWidth == 1920)
-        #expect(value.viewportHeight == 1080)
-        #expect(value.frameRate == nil)
+        expectEqual(value.internalID, id)
+        expectEqual(value.url, "https://example.com/widget")
+        expectEqual(value.viewportWidth, 1920)
+        expectEqual(value.viewportHeight, 1080)
+        expectTrue(value.frameRate == nil)
         // The new component saves as it is.
-        #expect(
+        expectTrue(
           WorkspaceBundleValidatorV4.validationIssues(in: state.workspace)
             .filter { $0.entityID == id }.isEmpty)
       }
-      #expect(state.workspaceDefinition.programs == [program])
+      expectEqual(state.workspaceDefinition.programs, [program])
     }
 
     @Test(
@@ -353,8 +353,8 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.url = url
       let message = WorkspaceResourceAddition.validationMessage(
         sheet: .videoComponent, draft: draft, devices: [], stateService: state)
-      #expect((message == nil) == isAccepted)
-      if !isAccepted { #expect(message == "Enter an absolute https or http URL.") }
+      expectEqual((message == nil), isAccepted)
+      if !isAccepted { expectEqual(message, "Enter an absolute https or http URL.") }
     }
 
     @Test("LUB-1050: Vision references chosen input and uses five second trigger")
@@ -378,30 +378,30 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Missing interval trigger")
         return
       }
-      #expect(vision.videoComponentInternalID == 7)
-      #expect(
-        trigger.intervalSeconds
-          == Ldtx_Workspace_V4_Rational32.with {
-            $0.num = 5
-            $0.den = 1
-          })
-      #expect(state.inspectorSelector == .init(kind: .ocrVision, internalID: id))
+      expectEqual(vision.videoComponentInternalID, 7)
+      expectEqual(
+        trigger.intervalSeconds,
+        Ldtx_Workspace_V4_Rational32.with {
+          $0.num = 5
+          $0.den = 1
+        })
+      expectEqual(state.inspectorSelector, .init(kind: .ocrVision, internalID: id))
     }
     @Test("LUB-1050: Resource drafts and sidebar start unselected") @MainActor
     func resourceDraftsAndSidebarStartUnselected() {
       let draft = WorkspaceAddDraft()
-      #expect(draft.physicalDeviceID == nil)
-      #expect(draft.videoComponentID == nil)
+      expectTrue(draft.physicalDeviceID == nil)
+      expectTrue(draft.videoComponentID == nil)
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
-      #expect(state.inspectorSelector == nil)
+      expectTrue(state.inspectorSelector == nil)
       let before = state.workspaceDefinition
-      #expect(
+      expectTrue(
         WorkspaceResourceAddition.validationMessage(
           sheet: .device, draft: draft, devices: [], stateService: state) != nil)
-      #expect(
+      expectTrue(
         WorkspaceResourceAddition.validationMessage(
           sheet: .vision, draft: draft, devices: [], stateService: state) != nil)
-      #expect(state.workspaceDefinition == before)
+      expectEqual(state.workspaceDefinition, before)
     }
   }
 

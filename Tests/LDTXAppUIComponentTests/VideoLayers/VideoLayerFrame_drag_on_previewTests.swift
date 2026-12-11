@@ -42,13 +42,13 @@ extension AppUIComponentTestSuite.Shard1 {
 
     @Test("LUB-1048: Frames follow the compositor's placement for each kind")
     func framesFollowCompositor() throws {
-      let camera = try #require(
+      let camera = try require(
         frame(.vfxSource(.init()), transform(x: 960, y: 540, scaleX: 0.5, scaleY: 0.25)))
-      #expect(camera.rect == CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.25))
-      let cropped = try #require(frame(.vfxSource(.init()), transform(leftInset: 0.5)))
-      #expect(cropped.rect.width == 0.5)
-      let mirrored = try #require(frame(.vfxSource(.init()), transform(x: 960, scaleX: -0.5)))
-      #expect(mirrored.rect == CGRect(x: 0, y: 0, width: 0.5, height: 1))
+      expectEqual(camera.rect, CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.25))
+      let cropped = try require(frame(.vfxSource(.init()), transform(leftInset: 0.5)))
+      expectEqual(cropped.rect.width, 0.5)
+      let mirrored = try require(frame(.vfxSource(.init()), transform(x: 960, scaleX: -0.5)))
+      expectEqual(mirrored.rect, CGRect(x: 0, y: 0, width: 0.5, height: 1))
 
       var dynamicText = Ldtx_Workspace_V4_DynamicTextComponent()
       dynamicText.width = Ldtx_Workspace_V4_Rational32()
@@ -56,63 +56,63 @@ extension AppUIComponentTestSuite.Shard1 {
       dynamicText.height = Ldtx_Workspace_V4_Rational32()
       dynamicText.height?.set(num: 1, den: 8)
       let text = Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent.dynamicText(dynamicText)
-      #expect(
-        try #require(frame(text, transform())).rect.size == CGSize(width: 0.25, height: 0.125))
-      let portrait = try #require(frame(text, transform(), width: 1_080, height: 1_920))
-      #expect(abs(portrait.rect.width - 0.25 * 1_920 / 1_080) < 1e-9)
-      #expect(abs(portrait.rect.height - 0.125 * 1_080 / 1_920) < 1e-9)
+      try expectEqual(
+        #require(frame(text, transform())).rect.size, CGSize(width: 0.25, height: 0.125))
+      let portrait = try require(frame(text, transform(), width: 1_080, height: 1_920))
+      expectTrue(abs(portrait.rect.width - 0.25 * 1_920 / 1_080) < 1e-9)
+      expectTrue(abs(portrait.rect.height - 0.125 * 1_080 / 1_920) < 1e-9)
 
-      #expect(try frame(.clock(.init()), transform()) == nil)
-      let clock = try #require(
+      try expectTrue(frame(.clock(.init()), transform()) == nil)
+      let clock = try require(
         VideoLayerFrame(
           component: .clock(.init()), transform: transform(x: 960, scaleX: 2, scaleY: 0.5),
           canvasWidth: 1_920, canvasHeight: 1_080,
           clockPixelSize: CGSize(width: 192, height: 108)))
-      #expect(clock.rect == CGRect(x: 0.5, y: 0, width: 0.2, height: 0.05))
-      #expect(
+      expectEqual(clock.rect, CGRect(x: 0.5, y: 0, width: 0.2, height: 0.05))
+      expectTrue(
         VideoLayerFrame(
           component: .clock(.init()), transform: try transform(),
           canvasWidth: 1_920, canvasHeight: 1_080, clockPixelSize: .zero) == nil)
-      #expect(try frame(nil, transform()) == nil)
-      #expect(try frame(.vfxSource(.init()), transform(leftInset: 1)) == nil)
+      try expectTrue(frame(nil, transform()) == nil)
+      try expectTrue(frame(.vfxSource(.init()), transform(leftInset: 1)) == nil)
     }
 
     @Test("LUB-1048: Moving lets the origin leave the canvas")
     func movingLeavesCanvas() throws {
-      let start = try #require(frame(.vfxSource(.init()), transform(x: 960, scaleX: 0.5)))
-      #expect(start.moved(dx: 0.25, dy: 0.1).rect.origin == CGPoint(x: 0.75, y: 0.1))
-      #expect(start.moved(dx: 2, dy: -1).rect.origin == CGPoint(x: 2.5, y: -1))
-      let outside = try #require(frame(.vfxSource(.init()), transform(x: -480, y: 1_620)))
-      #expect(outside.rect.origin == CGPoint(x: -0.25, y: 1.5))
+      let start = try require(frame(.vfxSource(.init()), transform(x: 960, scaleX: 0.5)))
+      expectEqual(start.moved(dx: 0.25, dy: 0.1).rect.origin, CGPoint(x: 0.75, y: 0.1))
+      expectEqual(start.moved(dx: 2, dy: -1).rect.origin, CGPoint(x: 2.5, y: -1))
+      let outside = try require(frame(.vfxSource(.init()), transform(x: -480, y: 1_620)))
+      expectEqual(outside.rect.origin, CGPoint(x: -0.25, y: 1.5))
     }
 
     @Test("LUB-1048: Corner resizing keeps the opposite corner and the mirroring")
     func cornerResizing() throws {
-      let start = try #require(
+      let start = try require(
         frame(.vfxSource(.init()), transform(x: 480, y: 270, scaleX: 0.5, scaleY: 0.5)))
       let free = start.resized(
         corner: .bottomRight, to: CGPoint(x: 1, y: 0.5), keepsAspectRatio: false)
-      #expect(free.rect == CGRect(x: 0.25, y: 0.25, width: 0.75, height: 0.25))
+      expectEqual(free.rect, CGRect(x: 0.25, y: 0.25, width: 0.75, height: 0.25))
       let uniform = start.resized(
         corner: .bottomRight, to: CGPoint(x: 1, y: 0.5), keepsAspectRatio: true)
-      #expect(uniform.rect == CGRect(x: 0.25, y: 0.25, width: 0.75, height: 0.75))
+      expectEqual(uniform.rect, CGRect(x: 0.25, y: 0.25, width: 0.75, height: 0.75))
       let fromTopLeft = start.resized(
         corner: .topLeft, to: CGPoint(x: -0.5, y: 0.5), keepsAspectRatio: false)
-      #expect(fromTopLeft.rect.minX == -0.5)
-      #expect(fromTopLeft.rect.maxX == 0.75)
-      #expect(fromTopLeft.rect.minY == 0.5)
+      expectEqual(fromTopLeft.rect.minX, -0.5)
+      expectEqual(fromTopLeft.rect.maxX, 0.75)
+      expectEqual(fromTopLeft.rect.minY, 0.5)
 
-      let mirrored = try #require(
+      let mirrored = try require(
         frame(.vfxSource(.init()), transform(x: 1_440, scaleX: -0.5)))
       let wider = mirrored.resized(
         corner: .topLeft, to: CGPoint(x: 0, y: 0), keepsAspectRatio: false)
-      #expect(wider.width < 0)
-      #expect(wider.rect == CGRect(x: 0, y: 0, width: 0.75, height: 1))
+      expectTrue(wider.width < 0)
+      expectEqual(wider.rect, CGRect(x: 0, y: 0, width: 0.75, height: 1))
     }
 
     @Test("A Clock moves and scales from its measured size")
     func clockFrame() throws {
-      let start = try #require(
+      let start = try require(
         VideoLayerFrame(
           component: .clock(.init()), transform: transform(),
           canvasWidth: 1_920, canvasHeight: 1_080,
@@ -120,10 +120,10 @@ extension AppUIComponentTestSuite.Shard1 {
       let resized = start.moved(dx: 0.25, dy: 0.5)
         .resized(corner: .bottomRight, to: CGPoint(x: 0.65, y: 0.6), keepsAspectRatio: false)
       let saved = resized.applied(to: .init(), canvasWidth: 1_920, canvasHeight: 1_080)
-      #expect(saved.translationX?.num == 480)
-      #expect(saved.translationY?.num == 540)
-      #expect(saved.scaleX?.double == 4)
-      #expect(saved.scaleY?.double == 1)
+      expectEqual(saved.translationX?.num, 480)
+      expectEqual(saved.translationY?.num, 540)
+      expectEqual(saved.scaleX?.double, 4)
+      expectEqual(saved.scaleY?.double, 1)
     }
 
     @Test("LUB-1072: A Web Widget moves and scales from its viewport size")
@@ -132,24 +132,24 @@ extension AppUIComponentTestSuite.Shard1 {
         $0.viewportWidth = 480
         $0.viewportHeight = 270
       }
-      let landscape = try #require(frame(.webWidget(widget), transform(x: 960, y: 540)))
-      #expect(landscape.rect == CGRect(x: 0.5, y: 0.5, width: 0.25, height: 0.25))
+      let landscape = try require(frame(.webWidget(widget), transform(x: 960, y: 540)))
+      expectEqual(landscape.rect, CGRect(x: 0.5, y: 0.5, width: 0.25, height: 0.25))
       // On Portrait the same viewport covers a larger share of the narrower canvas.
-      let portrait = try #require(
+      let portrait = try require(
         frame(.webWidget(widget), transform(), width: 1_080, height: 1_920))
-      #expect(portrait.width == 480.0 / 1_080)
-      #expect(portrait.height == 270.0 / 1_920)
+      expectEqual(portrait.width, 480.0 / 1_080)
+      expectEqual(portrait.height, 270.0 / 1_920)
 
       let resized = landscape.moved(dx: -0.25, dy: -0.25)
         .resized(corner: .bottomRight, to: CGPoint(x: 0.75, y: 0.75), keepsAspectRatio: true)
       let saved = resized.applied(to: .init(), canvasWidth: 1_920, canvasHeight: 1_080)
-      #expect(saved.translationX?.num == 480)
-      #expect(saved.translationY?.num == 270)
-      #expect(saved.scaleX?.double == 2)
-      #expect(saved.scaleY?.double == 2)
+      expectEqual(saved.translationX?.num, 480)
+      expectEqual(saved.translationY?.num, 270)
+      expectEqual(saved.scaleX?.double, 2)
+      expectEqual(saved.scaleY?.double, 2)
 
       // A viewport that saving would reject has no frame to drag.
-      #expect(try frame(.webWidget(.init()), transform()) == nil)
+      try expectTrue(frame(.webWidget(.init()), transform()) == nil)
     }
 
     @Test("LUB-1048: A dragged frame saves rounded values as one Undo step")
@@ -158,7 +158,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let undoManager = UndoManager()
       undoManager.groupsByEvent = false
       fixture.editor.selectedLayerID = 2
-      let start = try #require(fixture.editor.selectedFrame)
+      let start = try require(fixture.editor.selectedFrame)
       undoManager.beginUndoGrouping()
       fixture.editor.commitSelectedFrame(
         start.moved(dx: 0.25, dy: 0.5)
@@ -166,20 +166,20 @@ extension AppUIComponentTestSuite.Shard1 {
             corner: .bottomRight, to: CGPoint(x: 0.6251, y: 0.75), keepsAspectRatio: false),
         undoManager: undoManager)
       undoManager.endUndoGrouping()
-      let saved = try #require(fixture.editor.preferences.videoLayerTransforms[2])
-      #expect(saved.translationX?.num == 480)
-      #expect(saved.translationX?.den == 1_920)
-      #expect(saved.translationY?.num == 540)
-      #expect(saved.scaleX?.double == 0.375)
-      #expect(saved.scaleY?.double == 0.25)
-      #expect(
-        fixture.editor.rows[2]?.strings == ["480", "540", "0.375", "0.25", "0", "0", "0", "0"])
+      let saved = try require(fixture.editor.preferences.videoLayerTransforms[2])
+      expectEqual(saved.translationX?.num, 480)
+      expectEqual(saved.translationX?.den, 1_920)
+      expectEqual(saved.translationY?.num, 540)
+      expectEqual(saved.scaleX?.double, 0.375)
+      expectEqual(saved.scaleY?.double, 0.25)
+      expectEqual(
+        fixture.editor.rows[2]?.strings, ["480", "540", "0.375", "0.25", "0", "0", "0", "0"])
       undoManager.undo()
-      #expect(fixture.editor.preferences.videoLayerTransforms[2] == nil)
+      expectTrue(fixture.editor.preferences.videoLayerTransforms[2] == nil)
 
       fixture.editor.selectedLayerID = nil
       fixture.editor.commitSelectedFrame(start.moved(dx: 0.5, dy: 0))
-      #expect(fixture.editor.preferences.videoLayerTransforms[2] == nil)
+      expectTrue(fixture.editor.preferences.videoLayerTransforms[2] == nil)
     }
   }
 }

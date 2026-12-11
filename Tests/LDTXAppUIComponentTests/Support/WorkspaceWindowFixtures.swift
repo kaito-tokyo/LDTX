@@ -31,10 +31,10 @@ func settleWorkspaceToolbar(_ window: NSWindow) async {
 
 @MainActor
 func performWorkspaceToolbarAction(_ item: NSToolbarItem) throws {
-  let menuItem = try #require(item.menuFormRepresentation)
+  let menuItem = try require(item.menuFormRepresentation)
   guard menuItem.isEnabled else { return }
-  let action = try #require(menuItem.action)
-  #expect(NSApp.sendAction(action, to: menuItem.target, from: menuItem))
+  let action = try require(menuItem.action)
+  expectTrue(NSApp.sendAction(action, to: menuItem.target, from: menuItem))
 }
 
 @MainActor

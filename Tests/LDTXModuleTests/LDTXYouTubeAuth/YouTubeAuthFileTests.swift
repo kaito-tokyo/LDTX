@@ -20,15 +20,15 @@ struct YouTubeAuthFileIntegrationTestSuite {
     try FileManager.default.createDirectory(
       at: applicationDirectory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    #expect(
+    expectTrue(
       YouTubeAuthorizationService.existingApplicationFile(
         applicationSupportDirectory: directory, bundleIdentifier: bundleID) == nil)
     let url = applicationDirectory.appendingPathComponent(".YouTubeAuth")
     try Data().write(to: url)
-    #expect(
+    expectEqual(
       YouTubeAuthorizationService.existingApplicationFile(
-        applicationSupportDirectory: directory, bundleIdentifier: bundleID) == url)
-    #expect(
+        applicationSupportDirectory: directory, bundleIdentifier: bundleID), url)
+    expectTrue(
       YouTubeAuthorizationService.existingApplicationFile(
         applicationSupportDirectory: directory, bundleIdentifier: "other.bundle") == nil)
   }
@@ -43,7 +43,7 @@ struct YouTubeAuthFileIntegrationTestSuite {
     let file = YouTubeAuthFile(url: url)
     let oauth = OAuthClientConfigurationStore(file: file)
     let authorization = YouTubeAuthorizationStore(file: file)
-    #expect(try oauth.load() == nil)
+    try expectTrue(oauth.load() == nil)
     try oauth.save(clientJSON)
     let state = YouTubeAuthorizationState(
       accessToken: "access-token",
@@ -51,16 +51,17 @@ struct YouTubeAuthFileIntegrationTestSuite {
       expirationDate: Date(timeIntervalSince1970: 1_800_000_000))
     try authorization.save(state, clientID: "local-test")
     let reopenedFile = YouTubeAuthFile(url: url)
-    #expect(try OAuthClientConfigurationStore(file: reopenedFile).load()?.clientID == "local-test")
-    #expect(
-      try YouTubeAuthorizationStore(file: reopenedFile).load(clientID: "local-test") == state)
+    try expectEqual(
+      OAuthClientConfigurationStore(file: reopenedFile).load()?.clientID, "local-test")
+    try expectEqual(
+      YouTubeAuthorizationStore(file: reopenedFile).load(clientID: "local-test"), state)
     try authorization.delete(clientID: "local-test")
-    #expect(try oauth.load()?.clientID == "local-test")
-    #expect(try authorization.load(clientID: "local-test") == nil)
+    try expectEqual(oauth.load()?.clientID, "local-test")
+    try expectTrue(authorization.load(clientID: "local-test") == nil)
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    expectEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     try oauth.delete()
-    #expect(try oauth.load() == nil)
+    try expectTrue(oauth.load() == nil)
   }
 
   @Test("LUB-1018: Existing AppAuth archives require reauthorization")
@@ -72,7 +73,7 @@ struct YouTubeAuthFileIntegrationTestSuite {
     try Data().write(to: url)
     let file = YouTubeAuthFile(url: url)
     try file.update { $0.authorizations["local-test"] = Data("bplist00old-appauth-state".utf8) }
-    #expect(try YouTubeAuthorizationStore(file: file).load(clientID: "local-test") == nil)
+    try expectTrue(YouTubeAuthorizationStore(file: file).load(clientID: "local-test") == nil)
   }
 
   @Test("LUB-1018: Corrupt file does not fall back or get overwritten")
@@ -84,6 +85,6 @@ struct YouTubeAuthFileIntegrationTestSuite {
     let store = OAuthClientConfigurationStore(file: YouTubeAuthFile(url: url))
     #expect(throws: (any Error).self) { try store.load() }
     #expect(throws: (any Error).self) { try store.save(clientJSON) }
-    #expect(try Data(contentsOf: url) == corrupt)
+    try expectEqual(Data(contentsOf: url), corrupt)
   }
 }

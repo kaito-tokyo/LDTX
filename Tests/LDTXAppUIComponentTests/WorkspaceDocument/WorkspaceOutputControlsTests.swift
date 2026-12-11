@@ -20,7 +20,7 @@ extension AppUIComponentTestSuite.Shard2 {
         Issue.record("The first Cut should stall after an operation failure")
         return
       }
-      #expect(coordinator.transactionalCommands.isStalled)
+      expectTrue(coordinator.transactionalCommands.isStalled)
 
       var retried = false
       let retry = await coordinator.cutRecording(using: { retried = true })
@@ -28,8 +28,8 @@ extension AppUIComponentTestSuite.Shard2 {
         Issue.record("An explicit Cut retry should reopen the stalled command queue")
         return
       }
-      #expect(retried)
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectTrue(retried)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       await coordinator.shutdown()
     }
 
@@ -67,10 +67,10 @@ extension AppUIComponentTestSuite.Shard2 {
         return
       }
       await finish.value
-      #expect(!cutExecuted)
-      #expect(!coordinator.transactionalCommands.isStalled)
+      expectTrue(!cutExecuted)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
       if !closing { await coordinator.shutdown() }
-      #expect(document.isClosed)
+      expectTrue(document.isClosed)
     }
 
     @Test(
@@ -114,19 +114,19 @@ extension AppUIComponentTestSuite.Shard2 {
         Issue.record("Expected failed close")
         return
       }
-      #expect(error.localizedDescription == "Cleanup failed")
-      #expect(error.localizedFailureReason?.contains("Screenshot write failed") == true)
-      #expect(error.localizedRecoverySuggestion == "Retry cleanup")
-      let displayed = try #require(document.operationErrors.last)
-      #expect(displayed.localizedFailureReason?.contains("Screenshot write failed") == true)
-      #expect(!released)
-      #expect(coordinator.takeShutdownFailureForPresentation() == nil)
+      expectEqual(error.localizedDescription, "Cleanup failed")
+      expectEqual(error.localizedFailureReason?.contains("Screenshot write failed"), true)
+      expectEqual(error.localizedRecoverySuggestion, "Retry cleanup")
+      let displayed = try require(document.operationErrors.last)
+      expectEqual(displayed.localizedFailureReason?.contains("Screenshot write failed"), true)
+      expectTrue(!released)
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
       guard case .succeeded = await coordinator.closeWorkspace() else {
         Issue.record("Retry should close")
         return
       }
-      #expect(released)
-      #expect(releasedError == nil)
+      expectTrue(released)
+      expectTrue(releasedError == nil)
     }
 
     @Test(
@@ -150,7 +150,7 @@ extension AppUIComponentTestSuite.Shard2 {
       while resumes[firstID] == nil { await Task.yield() }
       target = second
       deck.refresh()
-      #expect(deck.published.enabled[2])
+      expectTrue(deck.published.enabled[2])
       let secondFrame = deck.published
       var started = false
       let secondCapture = Task {
@@ -158,25 +158,25 @@ extension AppUIComponentTestSuite.Shard2 {
         await deck.pressed(2, frame: secondFrame, generation: 1)
       }
       while !started { await Task.yield() }
-      #expect(resumes.count == 2)
+      expectEqual(resumes.count, 2)
       target = first
       deck.refresh()
-      #expect(!deck.published.enabled[2])
+      expectTrue(!deck.published.enabled[2])
       target = second
       deck.refresh()
-      #expect(!deck.published.enabled[2])
+      expectTrue(!deck.published.enabled[2])
       resumes[firstID]?.resume()
       await firstCapture.value
       deck.refresh()
-      #expect(!deck.published.enabled[2])
+      expectTrue(!deck.published.enabled[2])
       target = first
       deck.refresh()
-      #expect(deck.published.enabled[2])
+      expectTrue(deck.published.enabled[2])
       resumes[secondID]?.resume()
       await secondCapture.value
       target = second
       deck.refresh()
-      #expect(deck.published.enabled[2])
+      expectTrue(deck.published.enabled[2])
       await first.shutdown()
       await second.shutdown()
     }
@@ -199,8 +199,8 @@ extension AppUIComponentTestSuite.Shard2 {
       do {
         _ = try await coordinator.captureScreenshots { throw CocoaError(.fileReadUnknown) }
       } catch { coordinator.reportError(error) }
-      #expect(document.operationErrors.count == 1)
-      #expect(coordinator.takeShutdownFailureForPresentation() == nil)
+      expectEqual(document.operationErrors.count, 1)
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
       var notifications = 0
       coordinator.screenshotsDidSave = { _ in notifications += 1 }
       let messages = [
@@ -240,13 +240,13 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       // Failures are presented in arrival order, with duplicate messages removed.
       let expectedMessages = distinctErrors ? completionOrder.map { messages[$0] } : [messages[0]]
-      #expect(releasedError == expectedMessages.joined(separator: "\n\n"))
-      #expect(document.operationErrors.isEmpty)
-      #expect(coordinator.takeShutdownFailureForPresentation() == nil)
-      #expect(notifications == 0)
+      expectEqual(releasedError, expectedMessages.joined(separator: "\n\n"))
+      expectTrue(document.operationErrors.isEmpty)
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
+      expectEqual(notifications, 0)
       let next = WorkspaceAppletCoordinator(document: WorkspaceDocument())
       await next.shutdown()
-      #expect(next.takeShutdownFailureForPresentation() == nil)
+      expectTrue(next.takeShutdownFailureForPresentation() == nil)
     }
 
     @Test(
@@ -288,9 +288,9 @@ extension AppUIComponentTestSuite.Shard2 {
       while !coordinator.isClosing && !released { await Task.yield() }
       // Let unrelated shutdown stages finish; the accepted save remains blocked.
       try await Task.sleep(for: .seconds(1))
-      #expect(!released)
-      #expect(!document.isClosed)
-      #expect(notifications == 0)
+      expectTrue(!released)
+      expectTrue(!document.isClosed)
+      expectEqual(notifications, 0)
       var lateCaptureStarted = false
       do {
         _ = try await coordinator.captureScreenshots {
@@ -299,17 +299,17 @@ extension AppUIComponentTestSuite.Shard2 {
         }
         Issue.record("Closing must reject new captures")
       } catch {}
-      #expect(!lateCaptureStarted)
+      expectTrue(!lateCaptureStarted)
       resume?.resume()
       _ = await capture.result
-      #expect(!released)
-      #expect(notifications == (fails ? 0 : 1))
+      expectTrue(!released)
+      expectEqual(notifications, (fails ? 0 : 1))
       secondResume?.resume()
       _ = await second.result
       await shutdown.value
-      #expect(released)
-      #expect(document.isClosed)
-      #expect(notifications == (fails ? 1 : 2))
+      expectTrue(released)
+      expectTrue(document.isClosed)
+      expectEqual(notifications, (fails ? 1 : 2))
     }
 
     @Test(
@@ -339,27 +339,27 @@ extension AppUIComponentTestSuite.Shard2 {
       while resume == nil { await Task.yield() }
       deck.refresh()
       let savingFrame = deck.published
-      #expect(savingFrame.enabled[0])
-      #expect(savingFrame.enabled[1])
-      #expect(!savingFrame.enabled[2])
+      expectTrue(savingFrame.enabled[0])
+      expectTrue(savingFrame.enabled[1])
+      expectTrue(!savingFrame.enabled[2])
       await deck.pressed(2, frame: savingFrame, generation: 1)
       await deck.pressed(outputKey, frame: savingFrame, generation: 2)
       var wrongTarget = savingFrame
       wrongTarget.target = UUID()
       await deck.pressed(outputKey, frame: wrongTarget, generation: 1)
-      #expect(actions == [.captureScreenshots])
+      expectEqual(actions, [.captureScreenshots])
       let output = Task { await deck.pressed(outputKey, frame: savingFrame, generation: 1) }
       while outputResume == nil { await Task.yield() }
-      #expect(actions == [.captureScreenshots, outputKey == 0 ? .stopOutput : .startPauseOutput])
+      expectEqual(actions, [.captureScreenshots, outputKey == 0 ? .stopOutput : .startPauseOutput])
       resume?.resume()
       await capture.value
       deck.refresh()
       // A completed capture must not clear the overlapping output command's lock.
-      #expect(deck.published.enabled.allSatisfy { !$0 })
+      expectTrue(deck.published.enabled.allSatisfy { !$0 })
       outputResume?.resume()
       await output.value
       deck.refresh()
-      #expect(deck.published.enabled[2])
+      expectTrue(deck.published.enabled[2])
       await coordinator.shutdown()
     }
 
@@ -380,11 +380,11 @@ extension AppUIComponentTestSuite.Shard2 {
         hasWebWidgets: { _ in hasWebWidgets }, reloadWebWidgets: { _ in reloads += 1 })
       // Without a Web Widget the key is disabled and does nothing.
       deck.refresh()
-      #expect(!deck.published.enabled[key])
+      expectTrue(!deck.published.enabled[key])
       var forced = deck.published
       forced.enabled[key] = true
       await deck.pressed(key, frame: forced, generation: 1)
-      #expect(reloads == 0)
+      expectEqual(reloads, 0)
 
       hasWebWidgets = true
       deck.refresh()
@@ -393,10 +393,10 @@ extension AppUIComponentTestSuite.Shard2 {
       while outputResume == nil { await Task.yield() }
       deck.refresh()
       // Output keys wait for the running action, but reloading does not.
-      #expect(Array(deck.published.enabled.prefix(4)).allSatisfy { !$0 })
-      #expect(deck.published.enabled[key])
+      expectTrue(Array(deck.published.enabled.prefix(4)).allSatisfy { !$0 })
+      expectTrue(deck.published.enabled[key])
       await deck.pressed(key, frame: deck.published, generation: 1)
-      #expect(reloads == 1)
+      expectEqual(reloads, 1)
       outputResume?.resume()
       await output.value
       await coordinator.shutdown()
@@ -420,19 +420,19 @@ extension AppUIComponentTestSuite.Shard2 {
         }
       }
       while resume == nil { await Task.yield() }
-      #expect(notifications.isEmpty)
+      expectTrue(notifications.isEmpty)
       resume?.resume()
       let result = try await task.value
-      #expect(result.map(\.url) == [screenshot.url])
-      #expect(notifications.count == 1)
-      #expect(notifications.first?.map(\.url) == [screenshot.url])
+      expectEqual(result.map(\.url), [screenshot.url])
+      expectEqual(notifications.count, 1)
+      expectEqual(notifications.first?.map(\.url), [screenshot.url])
       do {
         _ = try await coordinator.captureScreenshots {
           await Task.yield()
           throw CocoaError(.fileWriteUnknown)
         }
         Issue.record("A failed save must propagate its error")
-      } catch { #expect(notifications.count == 1) }
+      } catch { expectEqual(notifications.count, 1) }
       await coordinator.shutdown()
     }
 
@@ -443,20 +443,20 @@ extension AppUIComponentTestSuite.Shard2 {
       var notifications = 0
       coordinator.screenshotsDidSave = { _ in notifications += 1 }
       document.outputFailureMessage = "Existing output failure"
-      #expect(coordinator.actionState(.captureScreenshots).isEnabled)
+      expectTrue(coordinator.actionState(.captureScreenshots).isEnabled)
       let failed = await coordinator.perform(.captureScreenshots)
-      #expect(failed == nil)
-      #expect(notifications == 0)
-      #expect(document.outputFailureMessage == "Existing output failure")
+      expectTrue(failed == nil)
+      expectEqual(notifications, 0)
+      expectEqual(document.outputFailureMessage, "Existing output failure")
       await coordinator.shutdown()
       let errorCount = document.operationErrors.count
       for action in WorkspaceAction.allCases {
-        #expect(!coordinator.actionState(action).isEnabled)
+        expectTrue(!coordinator.actionState(action).isEnabled)
         let result = await coordinator.perform(action)
-        #expect(result == nil)
+        expectTrue(result == nil)
       }
-      #expect(document.operationErrors.count == errorCount)
-      #expect(notifications == 0)
+      expectEqual(document.operationErrors.count, errorCount)
+      expectEqual(notifications, 0)
     }
   }
 
@@ -472,31 +472,31 @@ extension AppUIComponentTestSuite.Shard2 {
         document.recordingState = state
         let saved = WorkspaceOutputControls(stateService: document, hasSavedURL: true)
         let unsaved = WorkspaceOutputControls(stateService: document, hasSavedURL: false)
-        #expect(saved.showsPause == (state == .recording))
-        #expect(saved.stopEnabled == state.canStop)
-        #expect(saved.startPauseEnabled == (state.canStart || state == .recording))
-        #expect(unsaved.startPauseEnabled == (state == .recording))
-        #expect(saved.screenshotEnabled)
-        #expect(saved.state(for: .stopOutput, hasRecording: true).isEnabled == state.canStop)
-        #expect(
-          saved.state(for: .startPauseOutput, hasRecording: true).isEnabled
-            == (state.canStart || state == .recording))
-        #expect(saved.state(for: .captureScreenshots, hasRecording: false).isEnabled)
-        #expect(saved.state(for: .showRecordingInFinder, hasRecording: true).isEnabled)
-        #expect(!saved.state(for: .showRecordingInFinder, hasRecording: false).isEnabled)
+        expectEqual(saved.showsPause, (state == .recording))
+        expectEqual(saved.stopEnabled, state.canStop)
+        expectEqual(saved.startPauseEnabled, (state.canStart || state == .recording))
+        expectEqual(unsaved.startPauseEnabled, (state == .recording))
+        expectTrue(saved.screenshotEnabled)
+        expectEqual(saved.state(for: .stopOutput, hasRecording: true).isEnabled, state.canStop)
+        expectEqual(
+          saved.state(for: .startPauseOutput, hasRecording: true).isEnabled,
+          (state.canStart || state == .recording))
+        expectTrue(saved.state(for: .captureScreenshots, hasRecording: false).isEnabled)
+        expectTrue(saved.state(for: .showRecordingInFinder, hasRecording: true).isEnabled)
+        expectTrue(!saved.state(for: .showRecordingInFinder, hasRecording: false).isEnabled)
         let closing = WorkspaceOutputControls(
           stateService: document, hasSavedURL: true, isClosing: true)
-        #expect(!document.isClosed)
-        #expect(!closing.stopEnabled && !closing.startPauseEnabled && !closing.screenshotEnabled)
+        expectTrue(!document.isClosed)
+        expectTrue(!closing.stopEnabled && !closing.startPauseEnabled && !closing.screenshotEnabled)
         for action in WorkspaceAction.allCases {
-          #expect(!closing.state(for: action, hasRecording: true).isEnabled)
+          expectTrue(!closing.state(for: action, hasRecording: true).isEnabled)
         }
       }
       document.isClosed = true
       let closed = WorkspaceOutputControls(stateService: document, hasSavedURL: true)
-      #expect(!closed.stopEnabled && !closed.startPauseEnabled && !closed.screenshotEnabled)
+      expectTrue(!closed.stopEnabled && !closed.startPauseEnabled && !closed.screenshotEnabled)
       for action in WorkspaceAction.allCases {
-        #expect(!closed.state(for: action, hasRecording: true).isEnabled)
+        expectTrue(!closed.state(for: action, hasRecording: true).isEnabled)
       }
     }
   }

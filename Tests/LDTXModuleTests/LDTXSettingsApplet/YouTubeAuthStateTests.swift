@@ -17,8 +17,8 @@ struct YouTubeAuthStateIntegrationTestSuite {
     provider.configuration = GoogleOAuthClientConfiguration(
       clientID: "client-id",
       clientSecret: nil,
-      authURI: try #require(URL(string: "https://example.com/auth")),
-      tokenURI: try #require(URL(string: "https://example.com/token")),
+      authURI: try require(URL(string: "https://example.com/auth")),
+      tokenURI: try require(URL(string: "https://example.com/token")),
       redirectURIs: []
     )
     provider.channelID = "test-channel"
@@ -32,9 +32,9 @@ struct YouTubeAuthStateIntegrationTestSuite {
         && second.authorizationStatus == "Authorized, channel test-cha..."
     }
 
-    #expect(first !== second)
-    #expect(first.oauthStatus == second.oauthStatus)
-    #expect(first.authorizationStatus == second.authorizationStatus)
+    expectTrue(first !== second)
+    expectEqual(first.oauthStatus, second.oauthStatus)
+    expectEqual(first.authorizationStatus, second.authorizationStatus)
   }
 
   @Test("LUB-1069: Importing o auth client updates only the settings instance")
@@ -45,8 +45,8 @@ struct YouTubeAuthStateIntegrationTestSuite {
     let configuration = GoogleOAuthClientConfiguration(
       clientID: "client-id",
       clientSecret: nil,
-      authURI: try #require(URL(string: "https://example.com/auth")),
-      tokenURI: try #require(URL(string: "https://example.com/token")),
+      authURI: try require(URL(string: "https://example.com/auth")),
+      tokenURI: try require(URL(string: "https://example.com/token")),
       redirectURIs: []
     )
 
@@ -54,9 +54,9 @@ struct YouTubeAuthStateIntegrationTestSuite {
       .appendingPathComponent(UUID().uuidString)
     try Data("oauth".utf8).write(to: url)
     defer { try? FileManager.default.removeItem(at: url) }
-    #expect(first.loadOAuthClient(from: url))
-    #expect(provider.configuration == configuration)
-    #expect(second.oauthStatus == "No OAuth client")
+    expectTrue(first.loadOAuthClient(from: url))
+    expectEqual(provider.configuration, configuration)
+    expectEqual(second.oauthStatus, "No OAuth client")
   }
 
   @Test("LUB-1069: Authorization restore failure preserves loaded o auth client status")
@@ -65,8 +65,8 @@ struct YouTubeAuthStateIntegrationTestSuite {
     provider.configuration = GoogleOAuthClientConfiguration(
       clientID: "client-id",
       clientSecret: nil,
-      authURI: try #require(URL(string: "https://example.com/auth")),
-      tokenURI: try #require(URL(string: "https://example.com/token")),
+      authURI: try require(URL(string: "https://example.com/auth")),
+      tokenURI: try require(URL(string: "https://example.com/token")),
       redirectURIs: []
     )
     provider.restoreAuthorizationError = NSError(
@@ -79,8 +79,8 @@ struct YouTubeAuthStateIntegrationTestSuite {
       model.authorizationStatus.contains("Stored authorization is unavailable")
     }
 
-    #expect(model.oauthStatus == "OAuth client loaded: loaded")
-    #expect(model.canAuthorize)
+    expectEqual(model.oauthStatus, "OAuth client loaded: loaded")
+    expectTrue(model.canAuthorize)
   }
 
   @Test("LUB-1069: Older authorization restore cannot overwrite imported o auth client state")
@@ -99,7 +99,7 @@ struct YouTubeAuthStateIntegrationTestSuite {
 
     model.restoreAuthorization()
     try await waitUntil { provider.hasPendingRestore(for: "client-a") }
-    #expect(model.loadOAuthClient(from: url))
+    expectTrue(model.loadOAuthClient(from: url))
     model.restoreAuthorization()
     try await waitUntil {
       model.authorizationStatus.contains("Client B restore failed")
@@ -109,8 +109,8 @@ struct YouTubeAuthStateIntegrationTestSuite {
       for: "client-a", with: .success(.authorized(accessToken: "stale-token")))
     try await Task.sleep(for: .milliseconds(30))
 
-    #expect(model.authorizationStatus == "Authorization restore failed: Client B restore failed")
-    #expect(model.oauthStatus == "OAuth client loaded: loaded")
+    expectEqual(model.authorizationStatus, "Authorization restore failed: Client B restore failed")
+    expectEqual(model.oauthStatus, "OAuth client loaded: loaded")
   }
 
   @Test(
@@ -125,12 +125,12 @@ struct YouTubeAuthStateIntegrationTestSuite {
     let configuration = GoogleOAuthClientConfiguration(
       clientID: "test-client",
       clientSecret: nil,
-      authURI: try #require(URL(string: "https://example.com/auth")),
-      tokenURI: try #require(URL(string: "https://example.com/token")),
+      authURI: try require(URL(string: "https://example.com/auth")),
+      tokenURI: try require(URL(string: "https://example.com/token")),
       redirectURIs: []
     )
 
-    #expect(try provider.restorePersistedOAuthClient() == nil)
+    try expectTrue(provider.restorePersistedOAuthClient() == nil)
     let restoredAuthorization = try await provider.restoreStoredAuthorization(
       configuration: configuration)
     if case .notAuthorized = restoredAuthorization {
@@ -157,7 +157,7 @@ struct YouTubeAuthStateIntegrationTestSuite {
       model.authorizationStatus == "Authorized, channel UC123456..."
     }
 
-    #expect(model.authorizationStatus == "Authorized, channel UC123456...")
+    expectEqual(model.authorizationStatus, "Authorized, channel UC123456...")
   }
 
   @Test("LUB-1069: Restored authorization reports missing channel")
@@ -169,7 +169,7 @@ struct YouTubeAuthStateIntegrationTestSuite {
     model.restoreAuthorization()
     try await waitUntil { model.authorizationStatus == "Authorized, no channel" }
 
-    #expect(model.authorizationStatus == "Authorized, no channel")
+    expectEqual(model.authorizationStatus, "Authorized, no channel")
   }
 
   @Test("LUB-1069: Restored authorization reports channel lookup failure")
@@ -186,16 +186,15 @@ struct YouTubeAuthStateIntegrationTestSuite {
       model.authorizationStatus.contains("Channel lookup failed")
     }
 
-    #expect(
-      model.authorizationStatus == "Authorized, channel unavailable: Channel lookup failed")
+    expectEqual(model.authorizationStatus, "Authorized, channel unavailable: Channel lookup failed")
   }
 
   private func makeConfiguration(clientID: String) throws -> GoogleOAuthClientConfiguration {
     GoogleOAuthClientConfiguration(
       clientID: clientID,
       clientSecret: nil,
-      authURI: try #require(URL(string: "https://example.com/auth")),
-      tokenURI: try #require(URL(string: "https://example.com/token")),
+      authURI: try require(URL(string: "https://example.com/auth")),
+      tokenURI: try require(URL(string: "https://example.com/token")),
       redirectURIs: []
     )
   }

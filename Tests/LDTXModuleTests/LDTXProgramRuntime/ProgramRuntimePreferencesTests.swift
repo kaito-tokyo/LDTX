@@ -14,16 +14,16 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     let initialRevision = state.opaqueRevisionID
     state.replace(with: runtimeConfiguration(componentName: "First"))
 
-    #expect(state.read { $0?.composite.steps.first?.name } == "First")
+    expectEqual(state.read { $0?.composite.steps.first?.name }, "First")
     let firstRevision = state.opaqueRevisionID
-    #expect(firstRevision == initialRevision + 1)
+    expectEqual(firstRevision, initialRevision + 1)
 
     state.replace(with: runtimeConfiguration(componentName: "First"))
-    #expect(state.opaqueRevisionID == firstRevision)
+    expectEqual(state.opaqueRevisionID, firstRevision)
 
     state.replace(with: runtimeConfiguration(componentName: "Second"))
-    #expect(state.read { $0?.composite.steps.first?.name } == "Second")
-    #expect(state.opaqueRevisionID == firstRevision + 1)
+    expectEqual(state.read { $0?.composite.steps.first?.name }, "Second")
+    expectEqual(state.opaqueRevisionID, firstRevision + 1)
   }
 
   @Test("LUB-1052: Shared program state preserves runtime values without serialization")
@@ -46,11 +46,11 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     configuration.audioChannels = [ProgramAudioChannel(component: .silentAudio)]
     configuration.outputProfile = configuration.outputProfile.withVideoBitRate(12_345_678)
     let state = ProgramRuntimeState(configuration: configuration)
-    let stored = try #require(state.read { $0 })
-    #expect(stored.composite.steps == [configuration.composite.steps[0]])
-    #expect(stored.composite.audioChannels == configuration.audioChannels)
-    #expect(stored.audioChannels == configuration.audioChannels)
-    #expect(stored.outputProfile == configuration.outputProfile)
+    let stored = try require(state.read { $0 })
+    expectEqual(stored.composite.steps, [configuration.composite.steps[0]])
+    expectEqual(stored.composite.audioChannels, configuration.audioChannels)
+    expectEqual(stored.audioChannels, configuration.audioChannels)
+    expectEqual(stored.outputProfile, configuration.outputProfile)
   }
 
   @Test("LUB-1052: Output profile only updates replace the runtime configuration")
@@ -65,11 +65,11 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     configuration.outputProfile = configuration.outputProfile.withVideoBitRate(12_345_678)
     runtime.updateProgram(configuration)
 
-    let stored = try #require(runtime.programState.read { $0 })
-    #expect(stored.outputProfile == configuration.outputProfile)
-    #expect(runtime.programState.opaqueRevisionID == revision + 1)
+    let stored = try require(runtime.programState.read { $0 })
+    expectEqual(stored.outputProfile, configuration.outputProfile)
+    expectEqual(runtime.programState.opaqueRevisionID, revision + 1)
     runtime.updateProgram(configuration)
-    #expect(runtime.programState.opaqueRevisionID == revision + 1)
+    expectEqual(runtime.programState.opaqueRevisionID, revision + 1)
   }
 
   @Test("LUB-1052: Output consumption does not freeze or replace the shared program")
@@ -81,7 +81,7 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     runtime.beginOutput()
     runtime.updateProgram(runtimeConfiguration(componentName: "During Output"))
 
-    #expect(runtime.programState.read { $0?.composite.steps.first?.name } == "During Output")
+    expectEqual(runtime.programState.read { $0?.composite.steps.first?.name }, "During Output")
     runtime.endOutput()
   }
 
@@ -101,8 +101,8 @@ struct ProgramRuntimePreferencesUnitTestSuite {
       ProgramPreferences(videoHiddenByInputDeviceName: ["Camera": true])
     )
 
-    #expect(first.programPreferencesState === second.programPreferencesState)
-    #expect(second.programPreferencesState.read { $0.isVideoHidden(inputDeviceName: "Camera") })
+    expectTrue(first.programPreferencesState === second.programPreferencesState)
+    expectTrue(second.programPreferencesState.read { $0.isVideoHidden(inputDeviceName: "Camera") })
   }
 
   @Test("LUB-1052: Visibility updates do not rebuild the video input pipeline")
@@ -110,17 +110,17 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     let renderer = ActiveProgramRenderer(
       captureSessionCoordinator: WorkspaceCaptureSessionCoordinator()
     )
-    let initialPipelineID = try #require(renderer.videoPipelineIDForTesting)
+    let initialPipelineID = try require(renderer.videoPipelineIDForTesting)
 
     renderer.updateProgramPreferences(
       ProgramPreferences(videoHiddenByInputDeviceName: ["Camera": true])
     )
-    #expect(renderer.videoPipelineIDForTesting == initialPipelineID)
+    expectEqual(renderer.videoPipelineIDForTesting, initialPipelineID)
 
     renderer.updateProgramPreferences(
       ProgramPreferences(videoHiddenByInputDeviceName: ["Camera": false])
     )
-    #expect(renderer.videoPipelineIDForTesting == initialPipelineID)
+    expectEqual(renderer.videoPipelineIDForTesting, initialPipelineID)
   }
 
   @Test("LUB-1052: Hidden layers are removed from composition including camera inputs")
@@ -156,8 +156,8 @@ struct ProgramRuntimePreferencesUnitTestSuite {
       programName: "Other"
     )
 
-    #expect(main.steps.isEmpty)
-    #expect(other.steps == composite.steps)
+    expectTrue(main.steps.isEmpty)
+    expectEqual(other.steps, composite.steps)
   }
 
   @Test("LUB-1052: Destination updates do not replace the input pipeline state")
@@ -172,9 +172,9 @@ struct ProgramRuntimePreferencesUnitTestSuite {
 
     runtime.updateProgram(runtimeConfiguration(componentName: "Camera", destinationX: 120))
 
-    #expect(runtime.programState.opaqueRevisionID == pipelineRevision)
-    #expect(runtime.programDestinationState.opaqueRevisionID == destinationRevision + 1)
-    #expect(runtime.programDestinationState.destination(forStepNamed: "Camera")?.x == 120)
+    expectEqual(runtime.programState.opaqueRevisionID, pipelineRevision)
+    expectEqual(runtime.programDestinationState.opaqueRevisionID, destinationRevision + 1)
+    expectEqual(runtime.programDestinationState.destination(forStepNamed: "Camera")?.x, 120)
   }
 
   @Test("LUB-1052: Duplicate destination step names use the first destination")
@@ -193,8 +193,8 @@ struct ProgramRuntimePreferencesUnitTestSuite {
 
     runtime.updateProgram(configuration)
 
-    #expect(runtime.programDestinationState.destination(forStepNamed: privateName)?.x == 120)
-    #expect(runtime.programState.read { $0?.composite.steps.count } == 1)
+    expectEqual(runtime.programDestinationState.destination(forStepNamed: privateName)?.x, 120)
+    expectEqual(runtime.programState.read { $0?.composite.steps.count }, 1)
   }
 
   @Test(
@@ -224,16 +224,16 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     runtime.updateDestinations(from: updated.composite)
 
     let applied = runtime.programDestinationState.applying(to: initial.composite)
-    let component = try #require(applied.steps.first?.component)
+    let component = try require(applied.steps.first?.component)
     guard case .clock(let clock) = component else {
       Issue.record("Expected Clock")
       return
     }
-    #expect(runtime.programState.opaqueRevisionID == pipelineRevision)
-    #expect(clock.destinationX == 0.3)
-    #expect(clock.destinationY == 0.4)
-    #expect(clock.destinationWidth == 0.5)
-    #expect(clock.destinationHeight == 0.6)
+    expectEqual(runtime.programState.opaqueRevisionID, pipelineRevision)
+    expectEqual(clock.destinationX, 0.3)
+    expectEqual(clock.destinationY, 0.4)
+    expectEqual(clock.destinationWidth, 0.5)
+    expectEqual(clock.destinationHeight, 0.6)
   }
 
   private func runtimeConfiguration(

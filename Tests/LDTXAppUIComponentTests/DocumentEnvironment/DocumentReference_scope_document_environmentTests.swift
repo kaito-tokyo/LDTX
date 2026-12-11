@@ -40,7 +40,7 @@ extension AppUIComponentTestSuite.Shard1 {
       window.contentViewController = NSHostingController(rootView: root)
       window.orderFront(nil)
       for _ in 0..<100 where !probe.appeared { try await Task.sleep(for: .milliseconds(10)) }
-      #expect(probe.appeared)
+      expectTrue(probe.appeared)
       return window
     }
 
@@ -60,14 +60,14 @@ extension AppUIComponentTestSuite.Shard1 {
         first.close()
         second.close()
       }
-      #expect(firstProbe.readURL() == nil)
+      expectTrue(firstProbe.readURL() == nil)
       first.fileURL = URL(fileURLWithPath: "/tmp/First.ldtxworkspace")
       second.fileURL = URL(fileURLWithPath: "/tmp/Second.ldtxrecord")
-      #expect(firstProbe.readURL() == first.fileURL)
-      #expect(secondProbe.readURL() == second.fileURL)
+      expectEqual(firstProbe.readURL(), first.fileURL)
+      expectEqual(secondProbe.readURL(), second.fileURL)
       first.fileURL = URL(fileURLWithPath: "/tmp/Moved.ldtxworkspace")
-      #expect(firstProbe.readURL() == first.fileURL)
-      #expect(secondProbe.readURL() == second.fileURL)
+      expectEqual(firstProbe.readURL(), first.fileURL)
+      expectEqual(secondProbe.readURL(), second.fileURL)
     }
 
     @Test("LUB-1030: Hosted views do not retain the Document")
@@ -78,9 +78,9 @@ extension AppUIComponentTestSuite.Shard1 {
       let window = try await host(document, probe: probe)
       defer { window.close() }
       document = nil
-      #expect(weakDocument == nil)
-      #expect(probe.readURL() == nil)
-      #expect(window.contentViewController != nil)
+      expectTrue(weakDocument == nil)
+      expectTrue(probe.readURL() == nil)
+      expectTrue(window.contentViewController != nil)
     }
 
     @Test("LUB-1030: A missing Explicit Document is safe")
@@ -88,7 +88,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let probe = Probe()
       let window = try await host(nil, probe: probe)
       defer { window.close() }
-      #expect(probe.readURL() == nil)
+      expectTrue(probe.readURL() == nil)
     }
   }
 }

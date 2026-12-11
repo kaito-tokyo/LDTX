@@ -13,15 +13,15 @@ extension OutputTestSuite {
   struct OutputSettingsModelUnitTestSuite {
     @Test("LUB-1066: Sdr1080p60 accepts positive canvas bit rates")
     func sdr1080p60AcceptsPositiveCanvasBitRates() {
-      #expect(ProgramOutputConfiguration.sdr1080p60.isSupportedOutputProfile)
+      expectTrue(ProgramOutputConfiguration.sdr1080p60.isSupportedOutputProfile)
       var configuration = ProgramOutputConfiguration.sdr1080p60
       configuration.videoBitRate = 9_000_000
-      #expect(configuration.isSupportedOutputProfile)
+      expectTrue(configuration.isSupportedOutputProfile)
       configuration.videoBitRate = 0
-      #expect(!configuration.isSupportedOutputProfile)
+      expectTrue(!configuration.isSupportedOutputProfile)
       configuration.videoBitRate = 9_000_000
       configuration.portraitVideoBitRate = 0
-      #expect(!configuration.isSupportedOutputProfile)
+      expectTrue(!configuration.isSupportedOutputProfile)
     }
 
     @MainActor
@@ -29,43 +29,43 @@ extension OutputTestSuite {
     func allDisabledDestinationIsPreservedForStartTimeValidation() {
       let model = OutputDestination(recordsLocally: false, streamsToYouTube: false)
 
-      #expect(model.enabledCaptureOutputMode == nil)
-      #expect(model.normalized() == model)
+      expectTrue(model.enabledCaptureOutputMode == nil)
+      expectEqual(model.normalized(), model)
     }
 
     @Test("LUB-1066: Enabling output folder override requires a selected folder")
     func enablingOutputFolderOverrideRequiresASelectedFolder() {
       let original = OutputDestination(recordsLocally: true)
 
-      #expect(
+      expectEqual(
         OutputFolderOverrideSelection.applying(
           enabled: true,
           selectedURL: nil,
           to: original
-        ) == nil)
+        ), nil)
     }
 
     @Test("LUB-1066: Output folder override selection and removal are atomic")
     func outputFolderOverrideSelectionAndRemovalAreAtomic() throws {
       let original = OutputDestination(recordsLocally: true)
-      let selected = try #require(
+      let selected = try require(
         OutputFolderOverrideSelection.applying(
           enabled: true,
           selectedURL: URL(fileURLWithPath: "/tmp/old/../recordings", isDirectory: true),
           to: original
         ))
 
-      #expect(selected.overridesOutputFolder)
-      #expect(selected.outputFolderPath == "/tmp/recordings")
+      expectTrue(selected.overridesOutputFolder)
+      expectEqual(selected.outputFolderPath, "/tmp/recordings")
 
-      let disabled = try #require(
+      let disabled = try require(
         OutputFolderOverrideSelection.applying(
           enabled: false,
           selectedURL: nil,
           to: selected
         ))
-      #expect(!disabled.overridesOutputFolder)
-      #expect(disabled.outputFolderPath == nil)
+      expectTrue(!disabled.overridesOutputFolder)
+      expectTrue(disabled.outputFolderPath == nil)
     }
 
     @MainActor
@@ -73,10 +73,10 @@ extension OutputTestSuite {
     func runtimeServiceSelectionIsDerivedFromDestination() {
       var model = OutputDestination(recordsLocally: true, streamsToYouTube: false)
 
-      #expect(model.enabledCaptureOutputMode == .record)
+      expectEqual(model.enabledCaptureOutputMode, .record)
 
       model.streamsToYouTube = true
-      #expect(model.enabledCaptureOutputMode == .youtubeAndRecord)
+      expectEqual(model.enabledCaptureOutputMode, .youtubeAndRecord)
     }
   }
 }

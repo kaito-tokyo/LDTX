@@ -14,14 +14,13 @@ struct AudioInputDeviceUnitTestSuite {
       name: "USB Microphone",
       inputChannelCount: 2
     )
-    #expect(
-      device
-        == AudioInputDevice(uid: "core-audio-uid", name: "USB Microphone", inputChannelCount: 2))
-    #expect(device?.id == "core-audio-uid")
-    #expect(
+    expectEqual(
+      device, AudioInputDevice(uid: "core-audio-uid", name: "USB Microphone", inputChannelCount: 2))
+    expectEqual(device?.id, "core-audio-uid")
+    expectTrue(
       CoreAudioInputDeviceEnumerator.makeInputDevice(
         uid: "core-audio-uid", name: "Output Only", inputChannelCount: 0) == nil)
-    #expect(
+    expectTrue(
       CoreAudioInputDeviceEnumerator.makeInputDevice(
         uid: "", name: "Unnamed Device", inputChannelCount: 1) == nil)
   }

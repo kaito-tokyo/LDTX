@@ -17,7 +17,7 @@ struct OneShotCompletionUnitTestSuite {
     DispatchQueue.concurrentPerform(iterations: 64) { _ in completion() }
     completion()
 
-    #expect(count.withLock { $0 } == 1)
+    expectEqual(count.withLock { $0 }, 1)
   }
 
   @Test("The body may call the completion again without deadlocking", .timeLimit(.minutes(1)))
@@ -32,6 +32,6 @@ struct OneShotCompletionUnitTestSuite {
 
     instance()
 
-    #expect(count.withLock { $0 } == 1)
+    expectEqual(count.withLock { $0 }, 1)
   }
 }

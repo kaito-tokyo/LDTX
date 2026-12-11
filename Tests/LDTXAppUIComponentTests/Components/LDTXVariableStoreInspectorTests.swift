@@ -50,26 +50,26 @@ extension AppUIComponentTestSuite.Shard1 {
         return strings(hosting).joined(separator: "\n")
       }
       let initial = await displayed()
-      #expect(initial.contains("visions/11/text"))
-      #expect(initial.contains("\"\""))
-      #expect(initial.split(separator: "\n").contains("0"))
+      expectTrue(initial.contains("visions/11/text"))
+      expectTrue(initial.contains("\"\""))
+      expectTrue(initial.split(separator: "\n").contains("0"))
       try runtime.store.update([
         .init(visionID: 11, item: .text): "recognized text",
         .init(visionID: 22, item: .confidence): "0.75",
       ])
       let updated = await displayed()
-      #expect(updated.contains("recognized text"), "Displayed: \(updated)")
-      #expect(updated.split(separator: "\n").contains("0.75"))
+      expectTrue(updated.contains("recognized text"), "Displayed: \(updated)")
+      expectTrue(updated.split(separator: "\n").contains("0.75"))
       runtime.store = runtime.store.mapValues { _ in "" }
       runtime.store[.init(visionID: 22, item: .confidence)] = "0"
       let reset = await displayed()
-      #expect(!reset.contains("recognized text"))
-      #expect(reset.contains("\"\""))
-      #expect(reset.split(separator: "\n").contains("0"))
+      expectTrue(!reset.contains("recognized text"))
+      expectTrue(reset.contains("\"\""))
+      expectTrue(reset.split(separator: "\n").contains("0"))
       runtime.store = [:]
       let empty = await displayed()
-      #expect(empty.contains("No variables"))
-      #expect(!empty.contains("visions/11/text"))
+      expectTrue(empty.contains("No variables"))
+      expectTrue(!empty.contains("visions/11/text"))
     }
   }
 }

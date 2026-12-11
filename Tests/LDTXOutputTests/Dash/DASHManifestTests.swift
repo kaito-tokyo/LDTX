@@ -26,17 +26,17 @@ extension OutputTestSuite {
 
       let xml = try DASHManifestGenerator.xml(configuration: configuration)
 
-      #expect(xml.contains(#"type="dynamic""#))
-      #expect(xml.contains(#"minimumUpdatePeriod="PT5S""#))
-      #expect(!xml.contains(#" duration=""#))
-      #expect(xml.contains(#"<S t="200" d="200"/>"#))
-      #expect(xml.contains(#"<S t="1400" d="2040"/>"#))
-      #expect(xml.contains(#"media="media$Number%09d$.mp4""#))
-      #expect(xml.contains(#"initialization="data:video/mp4;base64,AAEC""#))
-      #expect(xml.contains(#"ContentComponent id="1" contentType="video""#))
-      #expect(xml.contains(#"ContentComponent id="2" contentType="audio""#))
-      #expect(xml.contains(#"codecs="avc1.64002a,mp4a.40.2""#))
-      #expect(xml.contains(#"audioSamplingRate="48000""#))
+      expectTrue(xml.contains(#"type="dynamic""#))
+      expectTrue(xml.contains(#"minimumUpdatePeriod="PT5S""#))
+      expectTrue(!xml.contains(#" duration=""#))
+      expectTrue(xml.contains(#"<S t="200" d="200"/>"#))
+      expectTrue(xml.contains(#"<S t="1400" d="2040"/>"#))
+      expectTrue(xml.contains(#"media="media$Number%09d$.mp4""#))
+      expectTrue(xml.contains(#"initialization="data:video/mp4;base64,AAEC""#))
+      expectTrue(xml.contains(#"ContentComponent id="1" contentType="video""#))
+      expectTrue(xml.contains(#"ContentComponent id="2" contentType="audio""#))
+      expectTrue(xml.contains(#"codecs="avc1.64002a,mp4a.40.2""#))
+      expectTrue(xml.contains(#"audioSamplingRate="48000""#))
     }
 
     @Test("LUB-1014: Rejects you tube invalid update period")
@@ -65,11 +65,11 @@ extension OutputTestSuite {
 
       let xml = try DASHManifestGenerator.xml(configuration: configuration)
 
-      #expect(xml.contains(#"type="static""#))
-      #expect(xml.contains(#"mediaPresentationDuration="PT6S""#))
-      #expect(xml.contains(#"initialization="init.mp4""#))
-      #expect(!xml.contains("availabilityStartTime"))
-      #expect(!xml.contains("minimumUpdatePeriod"))
+      expectTrue(xml.contains(#"type="static""#))
+      expectTrue(xml.contains(#"mediaPresentationDuration="PT6S""#))
+      expectTrue(xml.contains(#"initialization="init.mp4""#))
+      expectTrue(!xml.contains("availabilityStartTime"))
+      expectTrue(!xml.contains("minimumUpdatePeriod"))
     }
 
     @Test("LUB-1014: Rejects missing reversed and noncontiguous timeline")

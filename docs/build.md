@@ -15,18 +15,21 @@ Debug skips framework module verification. Release and Distribution retain it;
 use `ENABLE_MODULE_VERIFIER=YES` to enable it explicitly for a Debug build.
 
 Debug enables compiler caching and path normalization, including generated
-module maps. CI applies these settings to package targets and preserves
-`.derivedData/CompilationCache.noindex` between runs. A clean build can reuse
-this cache; the first build still compiles uncached inputs. Release and
-Distribution keep their existing cache settings.
+module maps. CI builds with `COMPILATION_CACHE_ENABLE_CACHING=NO` and does not
+preserve the cache between runs. Release and Distribution keep their existing
+cache settings.
 Use `COMPILATION_CACHE_ENABLE_CACHING=NO` to build without compiler-result reuse.
 
-The CI build-for-testing step uses `ci_scripts/production-swift-batching.xcconfig`
-to limit Debug production Swift targets and package library dependencies to four
-compiler batches. Test bundles retain their existing compiler flags and batch
-selection. Local builds, Release, and Distribution keep their defaults. CI logs
-include Xcode's build timing summary; its parallel task totals are not wall-clock
-build times.
+The CI build-for-testing step uses `ci_scripts/ci-build-for-testing.xcconfig`.
+It includes `ci_scripts/production-swift-batching.xcconfig`, which limits Debug
+production Swift targets and package library dependencies to four compiler
+batches. It compiles every Swift target except LDTXWorkspaceAppletUI as a whole
+module, because Debug batch jobs repeat declaration checking and Swift Testing
+macro expansion. A whole-module LDTXWorkspaceAppletUI leaves
+LDTXAppUIComponentTests with an undefined SwiftUI opaque type descriptor. The
+file also turns off debug symbols and explicit modules. Local builds, Release,
+and Distribution keep their defaults. CI logs include Xcode's build timing
+summary; its parallel task totals are not wall-clock build times.
 
 **Set up Protobuf tools when needed:**
 

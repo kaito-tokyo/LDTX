@@ -19,27 +19,27 @@ struct ResourceTaskQueueIntegrationTestSuite {
     let values = ResourceTaskQueueTestValues()
     let queue = makeQueue(values: values, started: started)
 
-    #expect(queue.post(.suspendThenAppend(1, release)))
-    #expect(queue.post(.append(2)))
+    expectTrue(queue.post(.suspendThenAppend(1, release)))
+    expectTrue(queue.post(.append(2)))
     await started.wait()
-    #expect(values.snapshot == [])
+    expectEqual(values.snapshot, [])
 
     release.signal()
     await queue.finishAfterDraining()
-    #expect(values.snapshot == [1, 2])
+    expectEqual(values.snapshot, [1, 2])
   }
 
   @Test("LUB-1006: Finish drains accepted commands and rejects new commands")
   func finishDrainsAcceptedCommandsAndRejectsNewCommands() async {
     let values = ResourceTaskQueueTestValues()
     let queue = makeQueue(values: values)
-    #expect(queue.post(.append(1)))
-    #expect(queue.post(.append(2)))
+    expectTrue(queue.post(.append(1)))
+    expectTrue(queue.post(.append(2)))
 
     await queue.finishAfterDraining()
 
-    #expect(values.snapshot == [1, 2])
-    #expect(queue.post(.append(3)) == false)
+    expectEqual(values.snapshot, [1, 2])
+    expectEqual(queue.post(.append(3)), false)
     await queue.finishAfterDraining()
   }
 
@@ -61,18 +61,18 @@ struct ResourceTaskQueueIntegrationTestSuite {
         values.append(value)
       }
     }
-    #expect(queue.post(.suspendThenAppend(1, release)))
-    #expect(queue.post(.append(2)))
+    expectTrue(queue.post(.suspendThenAppend(1, release)))
+    expectTrue(queue.post(.append(2)))
     await started.wait()
 
     let stopping = Task { await queue.stop() }
     while !queue.stopToken.isStopRequested { await Task.yield() }
-    #expect(queue.post(.append(3)) == false)
+    expectEqual(queue.post(.append(3)), false)
     release.signal()
     await stopping.value
 
-    #expect(observedStop.value)
-    #expect(values.snapshot == [1])
+    expectTrue(observedStop.value)
+    expectEqual(values.snapshot, [1])
   }
 
   private func makeQueue(

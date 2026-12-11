@@ -30,18 +30,18 @@ extension OutputTestSuite {
       session.state = .recording
       let failure = Task { await session.fail(NSError(domain: "native-fault", code: 5)) }
       for _ in 0..<1000 where session.state != .stopping { await Task.yield() }
-      try #require(session.state == .stopping)
+      try require(session.state == .stopping)
       var returned = false
       let switching = Task {
         try await session.reconfigureProgramOutputAndWait()
         returned = true
       }
       for _ in 0..<100 { await Task.yield() }
-      #expect(!returned)
+      expectTrue(!returned)
       release.signal()
       await failure.value
       try await switching.value
-      #expect(returned)
+      expectTrue(returned)
     }
 
     @Test(
@@ -62,7 +62,7 @@ extension OutputTestSuite {
       session.state = .failed("Same message")
       let stopping = Task { await session.stopWithResult() }
       for _ in 0..<1_000 where session.state != .stopping { await Task.yield() }
-      try #require(session.state == .stopping)
+      try require(session.state == .stopping)
       await session.fail(
         NSError(
           domain: "current-stop", code: 94,
@@ -72,13 +72,13 @@ extension OutputTestSuite {
         Issue.record("A new failure must not be hidden by equal error text")
         return
       }
-      #expect(error.code == 94)
-      #expect(session.state == .failed("Same message"))
+      expectEqual(error.code, 94)
+      expectEqual(session.state, .failed("Same message"))
       guard case .success = await session.stopWithResult() else {
         Issue.record("A retained error must not fail the next stop operation")
         return
       }
-      #expect(session.state == .failed("Same message"))
+      expectEqual(session.state, .failed("Same message"))
     }
 
     @Test("LUB-1070: Stop joins existing pause through archive drain", .timeLimit(.minutes(1)))
@@ -97,14 +97,14 @@ extension OutputTestSuite {
       session.state = .recording
       let pausing = Task { await session.pause() }
       for _ in 0..<1_000 where session.state != .pausing { await Task.yield() }
-      try #require(session.state == .pausing)
+      try require(session.state == .pausing)
       let stopping = Task { await session.stop() }
       await Task.yield()
-      #expect(session.state == .pausing)
+      expectEqual(session.state, .pausing)
       release.signal()
       await pausing.value
       await stopping.value
-      #expect(session.state == .idle)
+      expectEqual(session.state, .idle)
     }
 
     @Test(
@@ -137,13 +137,13 @@ extension OutputTestSuite {
       second.state = .recording
       let stopping = Task { await first.stop() }
       for _ in 0..<1_000 where first.state != .stopping { await Task.yield() }
-      try #require(first.state == .stopping)
+      try require(first.state == .stopping)
       await second.stop()
-      #expect(second.state == .idle)
-      #expect(first.state == .stopping)
+      expectEqual(second.state, .idle)
+      expectEqual(first.state, .stopping)
       release.signal()
       await stopping.value
-      #expect(first.state == .idle)
+      expectEqual(first.state, .idle)
     }
 
     @Test("LUB-1070: Archive write failure is reported when stopping")
@@ -171,12 +171,12 @@ extension OutputTestSuite {
         Issue.record("Archive write failure was not reported")
         return
       }
-      #expect(!message.isEmpty)
+      expectTrue(!message.isEmpty)
       guard case .success = await session.stopWithResult() else {
         Issue.record("Prior finalization failure must not become a new stop failure")
         return
       }
-      #expect(session.state == .failed(message))
+      expectEqual(session.state, .failed(message))
     }
 
     @Test("LUB-1070: Stop waits for queued vision archives") func stopWaitsForQueuedVisionArchives()
@@ -196,13 +196,13 @@ extension OutputTestSuite {
       runtime.visionArchiveHandler = { _, _, _ in }
       let stopping = Task { await session.stop() }
       for _ in 0..<100 where session.state != .stopping { await Task.yield() }
-      #expect(session.state == .stopping)
+      expectEqual(session.state, .stopping)
       for _ in 0..<100 where runtime.visionArchiveHandler != nil { await Task.yield() }
-      #expect(runtime.visionArchiveHandler == nil)
-      #expect(session.state == .stopping)
+      expectTrue(runtime.visionArchiveHandler == nil)
+      expectEqual(session.state, .stopping)
       release.signal()
       await stopping.value
-      #expect(session.state == .idle)
+      expectEqual(session.state, .idle)
     }
 
     @Test("LUB-1029: Startup keeps captured settings until cleanup and next start")
@@ -239,15 +239,15 @@ extension OutputTestSuite {
         }
       }
       await session.start()
-      #expect(changed)
-      #expect(session.sessionOutputSettings == original)
-      #expect(runtime.workspace.outputSettings.youtubeSettings?.ingestMode == .portraitRtmps)
+      expectTrue(changed)
+      expectEqual(session.sessionOutputSettings, original)
+      expectEqual(runtime.workspace.outputSettings.youtubeSettings?.ingestMode, .portraitRtmps)
       await session.stop()
-      #expect(session.sessionOutputSettings == nil)
+      expectTrue(session.sessionOutputSettings == nil)
       await session.start()
-      #expect(session.sessionOutputSettings == workspace.outputSettings)
+      expectEqual(session.sessionOutputSettings, workspace.outputSettings)
       await session.stop()
-      #expect(session.sessionOutputSettings == nil)
+      expectTrue(session.sessionOutputSettings == nil)
     }
   }
 }

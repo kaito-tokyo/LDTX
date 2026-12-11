@@ -17,7 +17,7 @@ import Testing
     }
     await withCheckedContinuation { stopped in
       first.enqueue { finish in
-        #expect(state.lock.withLock { state.released })
+        expectTrue(state.lock.withLock { state.released })
         stopped.resume()
         finish()
       }
@@ -43,7 +43,7 @@ import Testing
         finish()
       }
       queue.enqueue { finish in
-        #expect(state.lock.withLock { state.released })
+        expectTrue(state.lock.withLock { state.released })
         stopped.resume()
         finish()
       }

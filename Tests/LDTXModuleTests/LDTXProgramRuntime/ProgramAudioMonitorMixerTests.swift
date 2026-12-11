@@ -19,8 +19,8 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
   func missingPhysicalInputDoesNotClaimAudioFence() {
     let engine = WorkspaceAudioEngine(hardwareEnabled: false)
     engine.synchronizePhysicalInputs(["disconnected-device"])
-    #expect(!engine.hasActivePhysicalInput(uid: "disconnected-device"))
-    #expect(!engine.hasActivePhysicalInput(uid: "unassigned-device"))
+    expectTrue(!engine.hasActivePhysicalInput(uid: "disconnected-device"))
+    expectTrue(!engine.hasActivePhysicalInput(uid: "unassigned-device"))
   }
 
   @Test("LUB-1055: No input still emits clocked silence after deadline")
@@ -32,16 +32,16 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
     defer { subscription.cancel() }
     LDTXAudioAdvance(engine.native, 1_000_000_000)
     LDTXAudioAdvance(engine.native, 1_199_999_999)
-    #expect(samples.values.isEmpty)
+    expectTrue(samples.values.isEmpty)
     LDTXAudioAdvance(engine.native, 1_200_000_000)
-    let first = try #require(samples.values.first)
-    #expect(first.numSamples == 1024)
-    #expect(first.presentationTimeStamp == CMTime(value: 1, timescale: 1))
-    let data = try #require(first.dataBuffer)
+    let first = try require(samples.values.first)
+    expectEqual(first.numSamples, 1024)
+    expectEqual(first.presentationTimeStamp, CMTime(value: 1, timescale: 1))
+    let data = try require(first.dataBuffer)
     var pcm = [Float](repeating: 1, count: 2048)
-    #expect(
-      CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: 8192, destination: &pcm) == noErr)
-    #expect(pcm.allSatisfy { $0 == 0 })
+    expectEqual(
+      CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: 8192, destination: &pcm), noErr)
+    expectTrue(pcm.allSatisfy { $0 == 0 })
   }
 
   @Test("LUB-1055: Catch up is bounded and unsubscribe fences delivery")
@@ -52,13 +52,13 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
     let subscription = engine.subscribe(source: bus, raw: false, handler: samples.append)
     LDTXAudioAdvance(engine.native, 1_000_000_000)
     LDTXAudioAdvance(engine.native, 2_000_000_000)
-    #expect(samples.values.count == 8)
+    expectEqual(samples.values.count, 8)
     for pair in zip(samples.values, samples.values.dropFirst()) {
-      #expect(pair.0.presentationTimeStamp < pair.1.presentationTimeStamp)
+      expectTrue(pair.0.presentationTimeStamp < pair.1.presentationTimeStamp)
     }
     subscription.cancel()
     LDTXAudioAdvance(engine.native, 3_000_000_000)
-    #expect(samples.values.count == 8)
+    expectEqual(samples.values.count, 8)
   }
 
   @Test("LUB-1055: Stop is idempotent and waits for notifications")
@@ -72,7 +72,7 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
     await withCheckedContinuation { continuation in engine.stop { continuation.resume() } }
     await withCheckedContinuation { continuation in engine.stop { continuation.resume() } }
     LDTXAudioAdvance(engine.native, 2_000_000_000)
-    #expect(samples.values.count == 1)
+    expectEqual(samples.values.count, 1)
     subscription.cancel()
   }
   @Test("LUB-1055: Concurrent cancellation both wait for active notification")
@@ -111,13 +111,13 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
         finished.leave()
       }
     }
-    #expect(started.wait(timeout: .now() + 30) == .success)
-    #expect(returned.wait(timeout: .now() + 0.2) == .timedOut)
+    expectEqual(started.wait(timeout: .now() + 30), .success)
+    expectEqual(returned.wait(timeout: .now() + 0.2), .timedOut)
     release.signal()
-    #expect(finished.wait(timeout: .now() + 30) == .success)
-    #expect(rendered.wait(timeout: .now() + 30) == .success)
+    expectEqual(finished.wait(timeout: .now() + 30), .success)
+    expectEqual(rendered.wait(timeout: .now() + 30), .success)
     LDTXAudioAdvance(engine.native, 1_400_000_000)
-    #expect(entered.wait(timeout: .now()) == .timedOut)
+    expectEqual(entered.wait(timeout: .now()), .timedOut)
   }
 
 }

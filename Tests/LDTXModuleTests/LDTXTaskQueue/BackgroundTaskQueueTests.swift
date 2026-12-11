@@ -13,16 +13,16 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.serial")
 
-    #expect(
+    expectTrue(
       queue.submit(key: SessionTaskKey("first"), source: .normal, task(named: "first", log: log)))
-    #expect(
+    expectTrue(
       queue.submit(
         key: SessionTaskKey("second"), source: .normal, task(named: "second", log: log)))
-    #expect(log.waitForStarts(1))
-    #expect(log.started == ["first"])
+    expectTrue(log.waitForStarts(1))
+    expectEqual(log.started, ["first"])
     log.completeNext()
-    #expect(log.waitForStarts(2))
-    #expect(log.started == ["first", "second"])
+    expectTrue(log.waitForStarts(2))
+    expectEqual(log.started, ["first", "second"])
     log.completeNext()
   }
 
@@ -31,23 +31,23 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.deduplicate")
 
-    #expect(
+    expectTrue(
       queue.submit(key: SessionTaskKey("vision"), source: .normal, task(named: "first", log: log)))
-    #expect(log.waitForStarts(1))
-    #expect(
+    expectTrue(log.waitForStarts(1))
+    expectTrue(
       !queue.submit(
         key: SessionTaskKey("vision"), source: .normal, task(named: "duplicate", log: log)))
-    #expect(
+    expectTrue(
       queue.submit(
         key: SessionTaskKey("screenshot"), source: .normal,
         task(named: "second", log: log)))
-    #expect(
+    expectTrue(
       !queue.submit(
         key: SessionTaskKey("screenshot"), source: .normal,
         task(named: "duplicate-pending", log: log)))
     log.completeNext()
-    #expect(log.waitForStarts(2))
-    #expect(log.started == ["first", "second"])
+    expectTrue(log.waitForStarts(2))
+    expectEqual(log.started, ["first", "second"])
     log.completeNext()
   }
 
@@ -55,11 +55,11 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.when-idle")
 
-    #expect(
+    expectTrue(
       queue.submit(
         key: SessionTaskKey("manual"), source: .normal, task(named: "manual", log: log)))
-    #expect(log.waitForStarts(1))
-    #expect(
+    expectTrue(log.waitForStarts(1))
+    expectTrue(
       !queue.submit(
         key: SessionTaskKey("periodic"),
         source: .whenIdle,
@@ -73,44 +73,44 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.cancel")
 
-    #expect(
+    expectTrue(
       queue.submit(
         key: SessionTaskKey("running"), source: .normal, task(named: "running", log: log)))
-    #expect(
+    expectTrue(
       queue.submit(
         key: SessionTaskKey("pending"), source: .normal, task(named: "pending", log: log)))
-    #expect(log.waitForStarts(1))
+    expectTrue(log.waitForStarts(1))
 
     await withCheckedContinuation { continuation in
       queue.stop {
         MainActor.preconditionIsolated()
         continuation.resume()
       }
-      #expect(waitUntil { queue.stopToken.isStopRequested })
-      #expect(
+      expectTrue(waitUntil { queue.stopToken.isStopRequested })
+      expectTrue(
         !queue.submit(
           key: SessionTaskKey("rejected"), source: .normal,
           task(named: "rejected", log: log)))
       log.completeNext()
     }
 
-    #expect(log.started == ["running"])
+    expectEqual(log.started, ["running"])
   }
 
   @Test("LUB-1006: Completion is one shot") func completionIsOneShot() {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.oneshot")
-    #expect(
+    expectTrue(
       queue.submit(key: SessionTaskKey("first"), source: .normal, task(named: "first", log: log)))
-    #expect(
+    expectTrue(
       queue.submit(
         key: SessionTaskKey("second"), source: .normal, task(named: "second", log: log)))
-    #expect(log.waitForStarts(1))
+    expectTrue(log.waitForStarts(1))
     let completion = log.removeNextCompletion()
     completion?()
     completion?()
-    #expect(log.waitForStarts(2))
-    #expect(log.started == ["first", "second"])
+    expectTrue(log.waitForStarts(2))
+    expectEqual(log.started, ["first", "second"])
     log.completeNext()
   }
 
@@ -127,7 +127,7 @@ struct SessionTaskQueueIntegrationTestSuite {
     let releaseFirst = DispatchSemaphore(value: 0)
     let finishCompleted = TaskQueueAsyncSignal()
 
-    #expect(
+    expectTrue(
       queue.submit(key: SessionTaskKey("first"), source: .normal) { completion in
         { _ in
           firstStarted.signal()
@@ -142,10 +142,10 @@ struct SessionTaskQueueIntegrationTestSuite {
     }
     let acceptedLater = queue.submit(
       key: SessionTaskKey("later"), source: .normal, laterTask)
-    #expect(!acceptedLater)
+    expectTrue(!acceptedLater)
     try await Task.sleep(for: .milliseconds(10))
-    #expect(!finishCompleted.isSignaled)
-    #expect(!finalizerStarted.isSignaled)
+    expectTrue(!finishCompleted.isSignaled)
+    expectTrue(!finalizerStarted.isSignaled)
     releaseFirst.signal()
     await finalizerStarted.wait()
     await finishCompleted.wait()

@@ -32,25 +32,24 @@ extension OutputTestSuite {
         sourceTimescale: 48_000, destinationTimescale: 48_000,
         map: { CMTimeAdd($0, CMTime(value: 1, timescale: 48_000)) }, trackID: 1)
       let result = try MP4TimingBox.parse(clock.fragment(input))
-      #expect(result.last?.payload == media)
-      let moof = try #require(result.first)
-      let traf = try #require(MP4TimingBox.parse(moof.payload).first)
+      expectEqual(result.last?.payload, media)
+      let moof = try require(result.first)
+      let traf = try require(MP4TimingBox.parse(moof.payload).first)
       let rewritten = try MP4TimingBox.parse(traf.payload)
-      let decode = try #require(rewritten.first { $0.type == MP4TimingBox.fourCC("tfdt") })
-      let durations = try #require(rewritten.first { $0.type == MP4TimingBox.fourCC("trun") })
-      #expect(try MP4TimingBox.read(decode.payload, at: 4, bytes: 8) == 1)
-      #expect(
-        try MP4TimingBox.read(durations.payload, at: 8, bytes: 4)
-          == UInt64(try moof.encoded().count + 8))
-      #expect(try MP4TimingBox.read(durations.payload, at: 12, bytes: 4) == 1_024)
-      #expect(try MP4TimingBox.read(durations.payload, at: 16, bytes: 4) == 1_024)
+      let decode = try require(rewritten.first { $0.type == MP4TimingBox.fourCC("tfdt") })
+      let durations = try require(rewritten.first { $0.type == MP4TimingBox.fourCC("trun") })
+      try expectEqual(MP4TimingBox.read(decode.payload, at: 4, bytes: 8), 1)
+      try expectEqual(
+        MP4TimingBox.read(durations.payload, at: 8, bytes: 4), UInt64(try moof.encoded().count + 8))
+      try expectEqual(MP4TimingBox.read(durations.payload, at: 12, bytes: 4), 1_024)
+      try expectEqual(MP4TimingBox.read(durations.payload, at: 16, bytes: 4), 1_024)
       let absent = RecordingAudioFragmentClock(
         sourceTimescale: 48_000, destinationTimescale: 48_000,
         map: { _ in
           Issue.record("Absent audio track must not map timestamps")
           return .zero
         }, trackID: 2)
-      #expect(try absent.fragment(input) == input)
+      try expectEqual(absent.fragment(input), input)
     }
 
     @Test("LUB-1013: Initialization uses sample based audio and common movie clocks")
@@ -89,32 +88,32 @@ extension OutputTestSuite {
         sourceTimescale: 48_000, destinationTimescale: 48_000,
         map: { $0 }, trackID: 2)
       let output = try MP4TimingBox.parse(clock.initialization(input))
-      let movie = try #require(output.first { $0.type == MP4TimingBox.fourCC("moov") })
+      let movie = try require(output.first { $0.type == MP4TimingBox.fourCC("moov") })
       let children = try MP4TimingBox.parse(movie.payload)
-      let rewrittenMovieHeader = try #require(
+      let rewrittenMovieHeader = try require(
         children.first { $0.type == MP4TimingBox.fourCC("mvhd") })
-      #expect(try MP4TimingBox.read(rewrittenMovieHeader.payload, at: 12, bytes: 4) == 48_000)
-      #expect(try MP4TimingBox.read(rewrittenMovieHeader.payload, at: 16, bytes: 4) == 48_000)
-      let rewrittenVideo = try #require(
+      try expectEqual(MP4TimingBox.read(rewrittenMovieHeader.payload, at: 12, bytes: 4), 48_000)
+      try expectEqual(MP4TimingBox.read(rewrittenMovieHeader.payload, at: 16, bytes: 4), 48_000)
+      let rewrittenVideo = try require(
         children.first { $0.type == MP4TimingBox.fourCC("trak") })
-      let videoMedia = try #require(
+      let videoMedia = try require(
         MP4TimingBox.parse(rewrittenVideo.payload).first { $0.type == MP4TimingBox.fourCC("mdia") })
-      let videoHeader = try #require(
+      let videoHeader = try require(
         MP4TimingBox.parse(videoMedia.payload).first { $0.type == MP4TimingBox.fourCC("mdhd") })
-      #expect(try MP4TimingBox.read(videoHeader.payload, at: 12, bytes: 4) == 600)
-      let rewrittenAudio = try #require(
+      try expectEqual(MP4TimingBox.read(videoHeader.payload, at: 12, bytes: 4), 600)
+      let rewrittenAudio = try require(
         children.last { $0.type == MP4TimingBox.fourCC("trak") })
       let audioChildren = try MP4TimingBox.parse(rewrittenAudio.payload)
-      let audioMedia = try #require(audioChildren.first { $0.type == MP4TimingBox.fourCC("mdia") })
-      let audioHeader = try #require(
+      let audioMedia = try require(audioChildren.first { $0.type == MP4TimingBox.fourCC("mdia") })
+      let audioHeader = try require(
         MP4TimingBox.parse(audioMedia.payload).first { $0.type == MP4TimingBox.fourCC("mdhd") })
-      #expect(try MP4TimingBox.read(audioHeader.payload, at: 12, bytes: 4) == 48_000)
-      let edit = try #require(
+      try expectEqual(MP4TimingBox.read(audioHeader.payload, at: 12, bytes: 4), 48_000)
+      let edit = try require(
         audioChildren.first { $0.type == MP4TimingBox.fourCC("edts") })
-      let entry = try #require(
+      let entry = try require(
         MP4TimingBox.parse(edit.payload).first { $0.type == MP4TimingBox.fourCC("elst") })
-      #expect(try MP4TimingBox.read(entry.payload, at: 8, bytes: 4) == 48_000)
-      #expect(try MP4TimingBox.read(entry.payload, at: 12, bytes: 4) == 896)
+      try expectEqual(MP4TimingBox.read(entry.payload, at: 8, bytes: 4), 48_000)
+      try expectEqual(MP4TimingBox.read(entry.payload, at: 12, bytes: 4), 896)
     }
 
     @Test("LUB-1013: Round trip preserves unknown payloads")
@@ -124,14 +123,14 @@ extension OutputTestSuite {
         MP4TimingBox(type: MP4TimingBox.fourCC("mdat"), payload: Data(repeating: 42, count: 100)),
       ]
       let encoded = try boxes.reduce(into: Data()) { try $0.append($1.encoded()) }
-      #expect(try MP4TimingBox.parse(encoded) == boxes)
-      #expect(try MP4TimingBox.parse(Data(encoded.dropFirst(11))) == [boxes[1]])
+      try expectEqual(MP4TimingBox.parse(encoded), boxes)
+      try expectEqual(MP4TimingBox.parse(Data(encoded.dropFirst(11))), [boxes[1]])
     }
 
     @Test("LUB-1013: Extended and remaining sizes") func extendedAndRemainingSizes() throws {
       let extended = Data([0, 0, 0, 1, 102, 114, 101, 101, 0, 0, 0, 0, 0, 0, 0, 17, 42])
       let remaining = Data([0, 0, 0, 0, 102, 114, 101, 101, 42])
-      #expect(try MP4TimingBox.parse(extended) == MP4TimingBox.parse(remaining))
+      try expectEqual(MP4TimingBox.parse(extended), MP4TimingBox.parse(remaining))
     }
 
     @Test("LUB-1013: Rejects malformed sizes") func rejectsMalformedSizes() {
@@ -149,7 +148,7 @@ extension OutputTestSuite {
     func integerBoundsAndNonzeroDataIndices() throws {
       var data = Data([9, 0, 0, 0, 0, 9]).dropFirst().dropLast()
       try MP4TimingBox.write(0x1234_5678, to: &data, at: 0, bytes: 4)
-      #expect(try MP4TimingBox.read(data, at: 0, bytes: 4) == 0x1234_5678)
+      try expectEqual(MP4TimingBox.read(data, at: 0, bytes: 4), 0x1234_5678)
       #expect(throws: (any Error).self) { try MP4TimingBox.read(data, at: -1, bytes: 4) }
       #expect(throws: (any Error).self) { try MP4TimingBox.read(data, at: Int.max, bytes: 8) }
       #expect(throws: (any Error).self) {

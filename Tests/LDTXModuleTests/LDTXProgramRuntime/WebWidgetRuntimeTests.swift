@@ -71,7 +71,7 @@ struct WebWidgetRuntimeIntegrationTestSuite {
   private func makePool(clock: VirtualClock = VirtualClock()) throws -> (
     WebWidgetSessionPool, SessionBox
   ) {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let box = SessionBox()
     let pool = WebWidgetSessionPool(board: WebWidgetPublicationBoard()) { name, component, board in
       let session = FakePageSession()
@@ -102,13 +102,13 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let (pool, box) = try makePool()
     defer { pool.retireAll() }
     pool.synchronize(["v4-1": Self.component()])
-    let session = try #require(box.sessions["v4-1"])
+    let session = try require(box.sessions["v4-1"])
     try await waitUntil { session.advanceTimes.count >= 3 }
-    #expect(session.renderTimes.isEmpty)
-    #expect(session.loads == [URL(string: "https://example.com/a")!])
+    expectTrue(session.renderTimes.isEmpty)
+    expectEqual(session.loads, [URL(string: "https://example.com/a")!])
     // Page time follows the clock one frame at a time and never goes back.
-    #expect(Array(session.advanceTimes.prefix(3)) == [0, 1_000.0 / 60, 2_000.0 / 60])
-    #expect(session.advanceTimes == session.advanceTimes.sorted())
+    expectEqual(Array(session.advanceTimes.prefix(3)), [0, 1_000.0 / 60, 2_000.0 / 60])
+    expectEqual(session.advanceTimes, session.advanceTimes.sorted())
   }
 
   @Test("LUB-1072: A Web Widget shown on two canvases publishes one frame to both")
@@ -129,23 +129,23 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     pool.board.attach("v4-1", store: portrait, generation: portraitGeneration, scale: 1)
 
     pool.synchronize(["v4-1": Self.component()])
-    #expect(pool.runtimeNames == ["v4-1"])
-    let session = try #require(box.sessions["v4-1"])
+    expectEqual(pool.runtimeNames, ["v4-1"])
+    let session = try require(box.sessions["v4-1"])
     try await waitUntil {
       landscape.snapshot()["v4-1"] != nil && portrait.snapshot()["v4-1"] != nil
     }
-    #expect(!session.renderTimes.isEmpty)
-    let landscapeTexture = try #require(landscape.snapshot()["v4-1"])
-    let portraitTexture = try #require(portrait.snapshot()["v4-1"])
-    #expect(landscapeTexture.destinationRect == SIMD4(0, 0, 32, 32))
-    #expect(portraitTexture.destinationRect == SIMD4(8, 8, 40, 40))
-    #expect(landscapeTexture.colorTexture.width == 32)
+    expectTrue(!session.renderTimes.isEmpty)
+    let landscapeTexture = try require(landscape.snapshot()["v4-1"])
+    let portraitTexture = try require(portrait.snapshot()["v4-1"])
+    expectEqual(landscapeTexture.destinationRect, SIMD4(0, 0, 32, 32))
+    expectEqual(portraitTexture.destinationRect, SIMD4(8, 8, 40, 40))
+    expectEqual(landscapeTexture.colorTexture.width, 32)
 
     // Detaching one canvas leaves the other drawing; detaching both only advances.
     pool.board.detach("v4-1", store: landscape)
-    #expect(pool.board.demand("v4-1").isVisible)
+    expectTrue(pool.board.demand("v4-1").isVisible)
     pool.board.detach("v4-1", store: portrait)
-    #expect(!pool.board.demand("v4-1").isVisible)
+    expectTrue(!pool.board.demand("v4-1").isVisible)
   }
 
   @Test("LUB-1072: Web Widget runtimes follow the saved components")
@@ -154,41 +154,41 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let (pool, box) = try makePool(clock: clock)
     defer { pool.retireAll() }
     pool.synchronize(["v4-1": Self.component(), "v4-2": Self.component()])
-    #expect(pool.runtimeNames == ["v4-1", "v4-2"])
-    let first = try #require(box.sessions["v4-1"])
+    expectEqual(pool.runtimeNames, ["v4-1", "v4-2"])
+    let first = try require(box.sessions["v4-1"])
     try await waitUntil { first.loads.count == 1 }
 
     // A viewport change lays the page out again without reloading it.
     pool.synchronize([
       "v4-1": Self.component(width: 64, height: 48), "v4-2": Self.component(),
     ])
-    #expect(first.viewports == [CGSize(width: 64, height: 48)])
+    expectEqual(first.viewports, [CGSize(width: 64, height: 48)])
     // A frame rate change only changes the pacing.
     pool.synchronize([
       "v4-1": Self.component(width: 64, height: 48, frameRate: 10), "v4-2": Self.component(),
     ])
-    #expect(pool.runtime(named: "v4-1")?.component.frameRate == 10)
+    expectEqual(pool.runtime(named: "v4-1")?.component.frameRate, 10)
     let changed = clock.now
     try await waitUntil { clock.now >= changed + .seconds(1) }
-    #expect(first.loads.count == 1)
+    expectEqual(first.loads.count, 1)
     // A URL change reloads.
     pool.synchronize([
       "v4-1": Self.component(url: "https://example.com/b", width: 64, height: 48, frameRate: 10),
       "v4-2": Self.component(),
     ])
     try await waitUntil { first.loads.count == 2 }
-    #expect(first.loads.last == URL(string: "https://example.com/b"))
+    expectEqual(first.loads.last, URL(string: "https://example.com/b"))
 
     // A removed component's runtime is retired and can no longer publish.
-    let removed = try #require(pool.runtime(named: "v4-2"))
+    let removed = try require(pool.runtime(named: "v4-2"))
     pool.synchronize(["v4-1": Self.component(url: "https://example.com/b")])
-    #expect(pool.runtimeNames == ["v4-1"])
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    expectEqual(pool.runtimeNames, ["v4-1"])
+    let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 1, height: 1, mipmapped: false)
     let texture = try ClockOverlayTexture(
-      colorTexture: try #require(device.makeTexture(descriptor: descriptor)))
-    #expect(!pool.board.publish(texture, name: "v4-2", generation: removed.generation))
+      colorTexture: try require(device.makeTexture(descriptor: descriptor)))
+    expectTrue(!pool.board.publish(texture, name: "v4-2", generation: removed.generation))
   }
 
   @Test("LUB-1072: Web Widget load failures back off and timeouts reload the page")
@@ -196,17 +196,17 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let clock = VirtualClock()
     let (pool, box) = try makePool(clock: clock)
     defer { pool.retireAll() }
-    #expect(WebWidgetOverlayRuntime.backoff(failures: 1) == .seconds(1))
-    #expect(WebWidgetOverlayRuntime.backoff(failures: 3) == .seconds(4))
-    #expect(WebWidgetOverlayRuntime.backoff(failures: 7) == .seconds(60))
-    #expect(WebWidgetOverlayRuntime.backoff(failures: 30) == .seconds(60))
+    expectEqual(WebWidgetOverlayRuntime.backoff(failures: 1), .seconds(1))
+    expectEqual(WebWidgetOverlayRuntime.backoff(failures: 3), .seconds(4))
+    expectEqual(WebWidgetOverlayRuntime.backoff(failures: 7), .seconds(60))
+    expectEqual(WebWidgetOverlayRuntime.backoff(failures: 30), .seconds(60))
 
     pool.synchronize(["v4-1": Self.component()])
-    let session = try #require(box.sessions["v4-1"])
+    let session = try require(box.sessions["v4-1"])
     session.readyError = WebWidgetError.notReady
     try await waitUntil { session.loads.count >= 3 }
     // Every sleep so far is a backoff: the page never became ready.
-    #expect(Array(clock.sleeps.prefix(2)) == [.seconds(1), .seconds(2)])
+    expectEqual(Array(clock.sleeps.prefix(2)), [.seconds(1), .seconds(2)])
 
     // Once ready, ten timed-out frames in a row reload the page.
     session.readyError = nil
@@ -219,11 +219,11 @@ struct WebWidgetRuntimeIntegrationTestSuite {
   func statusAndReload() async throws {
     let (pool, box) = try makePool()
     defer { pool.retireAll() }
-    #expect(pool.status(named: "v4-1") == nil)
+    expectTrue(pool.status(named: "v4-1") == nil)
     pool.synchronize(["v4-1": Self.component()])
-    let session = try #require(box.sessions["v4-1"])
+    let session = try require(box.sessions["v4-1"])
     session.readyError = WebWidgetError.notReady
-    #expect(pool.status(named: "v4-1") == .loading)
+    expectEqual(pool.status(named: "v4-1"), .loading)
     func failures() -> Int {
       guard case .retrying(let failures) = pool.status(named: "v4-1") else { return 0 }
       return failures
@@ -233,14 +233,14 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     session.readyError = nil
     try await waitUntil { pool.status(named: "v4-1") == .running }
     let loads = session.loads.count
-    #expect(pool.runtime(named: "v4-1")?.loadFailures == 0)
+    expectEqual(pool.runtime(named: "v4-1")?.loadFailures, 0)
 
     // Reload starts from the beginning without changing the component.
     session.readyError = WebWidgetError.notReady
     pool.reload(named: "v4-1")
     try await waitUntil { session.loads.count > loads && failures() >= 1 }
-    #expect(session.loads.last == URL(string: "https://example.com/a"))
-    #expect(pool.runtime(named: "v4-1")?.component == Self.component())
+    expectEqual(session.loads.last, URL(string: "https://example.com/a"))
+    expectEqual(pool.runtime(named: "v4-1")?.component, Self.component())
     pool.reload(named: "v4-unknown")
   }
 
@@ -248,28 +248,28 @@ struct WebWidgetRuntimeIntegrationTestSuite {
   func reloadAll() async throws {
     let (pool, box) = try makePool()
     defer { pool.retireAll() }
-    #expect(!pool.hasRuntimes)
+    expectTrue(!pool.hasRuntimes)
     pool.reloadAll()
     pool.synchronize([
       "v4-1": Self.component(), "v4-2": Self.component(url: "https://example.com/b"),
     ])
-    #expect(pool.hasRuntimes)
-    let first = try #require(box.sessions["v4-1"])
-    let second = try #require(box.sessions["v4-2"])
+    expectTrue(pool.hasRuntimes)
+    let first = try require(box.sessions["v4-1"])
+    let second = try require(box.sessions["v4-2"])
     try await waitUntil { first.loads.count == 1 && second.loads.count == 1 }
 
     pool.reloadAll()
     try await waitUntil { first.loads.count == 2 && second.loads.count == 2 }
-    #expect(first.loads.last == URL(string: "https://example.com/a"))
-    #expect(second.loads.last == URL(string: "https://example.com/b"))
-    #expect(pool.runtimeNames == ["v4-1", "v4-2"])
+    expectEqual(first.loads.last, URL(string: "https://example.com/a"))
+    expectEqual(second.loads.last, URL(string: "https://example.com/b"))
+    expectEqual(pool.runtimeNames, ["v4-1", "v4-2"])
   }
 
   @Test("LUB-1072: Web Widget raster scale follows the most magnified canvas")
   func rasterScaleFollowsCanvases() {
-    #expect(WebWidgetOverlayRuntime.rasterScale(demanded: 1, width: 1920, height: 1080) == 1)
-    #expect(WebWidgetOverlayRuntime.rasterScale(demanded: 1.5, width: 400, height: 300) == 2)
-    #expect(WebWidgetOverlayRuntime.rasterScale(demanded: 2, width: 1920, height: 1080) == 2)
-    #expect(WebWidgetOverlayRuntime.rasterScale(demanded: 2, width: 2048, height: 1080) == 1)
+    expectEqual(WebWidgetOverlayRuntime.rasterScale(demanded: 1, width: 1920, height: 1080), 1)
+    expectEqual(WebWidgetOverlayRuntime.rasterScale(demanded: 1.5, width: 400, height: 300), 2)
+    expectEqual(WebWidgetOverlayRuntime.rasterScale(demanded: 2, width: 1920, height: 1080), 2)
+    expectEqual(WebWidgetOverlayRuntime.rasterScale(demanded: 2, width: 2048, height: 1080), 1)
   }
 }

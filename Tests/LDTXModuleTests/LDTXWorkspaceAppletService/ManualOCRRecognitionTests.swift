@@ -12,7 +12,7 @@ import Testing
 struct ManualOCRRecognitionIntegrationTestSuite {
   @Test("LUB-1023: Recognizes rendered text through manual submission")
   func recognizesRenderedTextThroughManualSubmission() async throws {
-    let bitmap = try #require(
+    let bitmap = try require(
       NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 200, bitsPerSample: 8,
         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -25,7 +25,7 @@ struct ManualOCRRecognitionIntegrationTestSuite {
       at: NSPoint(x: 30, y: 70),
       withAttributes: [.font: NSFont.systemFont(ofSize: 64), .foregroundColor: NSColor.black])
     NSGraphicsContext.restoreGraphicsState()
-    let image = CIImage(cgImage: try #require(bitmap.cgImage))
+    let image = CIImage(cgImage: try require(bitmap.cgImage))
     let vision = Ldtx_Workspace_V4_OcrVision.with {
       $0.internalID = 11
       $0.recognitionLanguages = ["en-US"]
@@ -41,8 +41,8 @@ struct ManualOCRRecognitionIntegrationTestSuite {
       completion = nil
       feature.runOCR(visionInternalID: 11)
       while !feature.canRunOCR(visionInternalID: 11) { await Task.yield() }
-      let result = try #require(completion).get()
-      #expect(result.contains("Manual OCR Example"), "Actual OCR output: \(result)")
+      let result = try require(completion).get()
+      expectTrue(result.contains("Manual OCR Example"), "Actual OCR output: \(result)")
     }
     await feature.stop()
   }

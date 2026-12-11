@@ -13,7 +13,7 @@ import Testing
 struct ProgramRuntimeStateUnitTestSuite {
   @Test("LUB-1059: Video PTS uses host clock when no workspace master is selected")
   func videoPTSUsesHostClockWhenNoWorkspaceMasterIsSelected() {
-    #expect(
+    expectTrue(
       workspaceVideoPTSMasterCameraID(
         masterInputDeviceID: nil,
         workspaceInputDevices: []
@@ -30,11 +30,11 @@ struct ProgramRuntimeStateUnitTestSuite {
       )
     ]
 
-    #expect(
+    expectEqual(
       workspaceVideoPTSMasterCameraID(
         masterInputDeviceID: "Selected Camera",
         workspaceInputDevices: inputDevices
-      ) == "selected-camera")
+      ), "selected-camera")
   }
 
   @Test("LUB-1059: Video PTS does not use audio input as master")
@@ -47,7 +47,7 @@ struct ProgramRuntimeStateUnitTestSuite {
       )
     ]
 
-    #expect(
+    expectTrue(
       workspaceVideoPTSMasterCameraID(
         masterInputDeviceID: "Microphone",
         workspaceInputDevices: inputDevices

@@ -34,33 +34,33 @@ struct WorkspaceAudioCoordinatorIntegrationTestSuite {
       peakMeter: .init(), completionHandler: { _ in })
     defer { monitor.stop() }
     let original = engine.monitorRouteValues
-    #expect(original.count == 2)
-    #expect(original[0].input == original[1].input)
+    expectEqual(original.count, 2)
+    expectEqual(original[0].input, original[1].input)
     var preferences = ProgramPreferences()
     preferences.audioChannelGainsByName = [keys[0]: 0.25, keys[1]: 0.75]
     // Preference projection order must not replace the configured route order.
     monitor.updateValues(audioChannels: channels.reversed(), preferences: preferences)
     let updated = engine.monitorRouteValues
-    #expect(updated.map(\.gain) == [0.25, 0.75])
-    #expect(updated.map(\.connected) == original.map(\.connected))
-    #expect(updated.map(\.input) == original.map(\.input))
+    expectEqual(updated.map(\.gain), [0.25, 0.75])
+    expectEqual(updated.map(\.connected), original.map(\.connected))
+    expectEqual(updated.map(\.input), original.map(\.input))
   }
 
   @Test("LUB-1055: Output device preference notifies owner only when device changes")
   func outputDevicePreferenceNotifiesOwnerOnlyWhenDeviceChanges() throws {
     let suite = "monitor-preference-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = try require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let engine = WorkspaceAudioEngine(hardwareEnabled: false, defaults: defaults)
     let notifications = Mutex(0)
     engine.setMonitorDeviceChangeHandler { notifications.withLock { $0 += 1 } }
     defaults.set(1, forKey: "unrelated")
     engine.notifyMonitorDeviceChange()
-    #expect(notifications.withLock { $0 } == 0)
+    expectEqual(notifications.withLock { $0 }, 0)
     defaults.set("new-output", forKey: WorkspaceAudioEngine.outputDevicePreferenceKey)
     engine.notifyMonitorDeviceChange()
     engine.notifyMonitorDeviceChange()
-    #expect(notifications.withLock { $0 } == 1)
+    expectEqual(notifications.withLock { $0 }, 1)
   }
 
   @Test("LUB-1055: Monitor value updates do not construct new inputs")
@@ -77,10 +77,10 @@ struct WorkspaceAudioCoordinatorIntegrationTestSuite {
         channels.inputAudioDeviceMappingKey(for: second): "unconfigured-input",
       ], programPreferences: .init(), inputPassthroughChannelKeys: [], peakMeter: .init(),
       completionHandler: { _ in })
-    #expect(engine.existingInput(uid: "existing-input") != nil)
-    #expect(engine.existingInput(uid: "unconfigured-input") == nil)
+    expectTrue(engine.existingInput(uid: "existing-input") != nil)
+    expectTrue(engine.existingInput(uid: "unconfigured-input") == nil)
     monitor.updateValues(audioChannels: channels, preferences: .init())
-    #expect(engine.existingInput(uid: "unconfigured-input") == nil)
+    expectTrue(engine.existingInput(uid: "unconfigured-input") == nil)
     monitor.stop()
   }
 
@@ -103,7 +103,7 @@ struct WorkspaceAudioCoordinatorIntegrationTestSuite {
       Issue.record("New restart must not cancel accepted work")
       return
     }
-    #expect(!first.isCancelled)
+    expectTrue(!first.isCancelled)
     await coordinator.stopAndReset()
   }
 
@@ -129,8 +129,8 @@ struct WorkspaceAudioCoordinatorIntegrationTestSuite {
       Issue.record("Cancelled restart must not report success")
       return
     }
-    #expect(restart.isCancelled)
-    #expect(checks.withLock { $0 } == 0)
-    #expect(coordinator.isFullyStopped())
+    expectTrue(restart.isCancelled)
+    expectEqual(checks.withLock { $0 }, 0)
+    expectTrue(coordinator.isFullyStopped())
   }
 }

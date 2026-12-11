@@ -46,20 +46,20 @@ extension AppUIComponentTestSuite.Shard1 {
       let state = Self.makeState()
       state.inspectorSelector = .init(kind: .audioInputDevice, internalID: 10)
       AudioInputDeviceDeletion.delete(10, from: state)
-      #expect(state.workspaceDefinition.audioDevices.compactMap(\.internalID) == [20])
-      #expect(state.workspacePreferences.audioChannelGainsDecibels.keys.sorted() == [20])
-      #expect(state.inspectorSelector == nil)
+      expectEqual(state.workspaceDefinition.audioDevices.compactMap(\.internalID), [20])
+      expectEqual(state.workspacePreferences.audioChannelGainsDecibels.keys.sorted(), [20])
+      expectTrue(state.inspectorSelector == nil)
       for preferences in [
         state.workspacePreferences.landscapeProgramPreferences,
         state.workspacePreferences.portraitProgramPreferences,
       ] {
         for id: Int64 in [100, 200] {
-          let value = try #require(preferences[id])
-          #expect(value.audioChannelMuted == [20: false])
-          #expect(value.audioMasterVolumeDecibels == .with { $0.set(num: -30, den: 10) })
+          let value = try require(preferences[id])
+          expectEqual(value.audioChannelMuted, [20: false])
+          expectEqual(value.audioMasterVolumeDecibels, .with { $0.set(num: -30, den: 10) })
         }
       }
-      #expect(
+      expectTrue(
         WorkspaceBundleValidatorV4.validationIssues(
           in: state.workspaceDefinition,
           preferences: state.workspacePreferences
@@ -72,10 +72,10 @@ extension AppUIComponentTestSuite.Shard1 {
       let original = state.editingWorkspace
       let undoManager = UndoManager()
       AudioInputDeviceDeletion.delete(10, from: state, undoManager: undoManager)
-      #expect(state.editingWorkspace != original)
+      expectTrue(state.editingWorkspace != original)
       undoManager.undo()
-      #expect(state.editingWorkspace == original)
-      #expect(!undoManager.canUndo)
+      expectEqual(state.editingWorkspace, original)
+      expectTrue(!undoManager.canUndo)
     }
 
     struct DeletionState: Sendable, Codable {
@@ -96,9 +96,9 @@ extension AppUIComponentTestSuite.Shard1 {
       let original = state.editingWorkspace
       state.isOutputActive = data.outputActive
       state.isClosed = data.closed
-      #expect(!AudioInputDeviceDeletion.canDelete(data.targetID, in: state))
+      expectTrue(!AudioInputDeviceDeletion.canDelete(data.targetID, in: state))
       AudioInputDeviceDeletion.delete(data.targetID, from: state)
-      #expect(state.editingWorkspace == original)
+      expectEqual(state.editingWorkspace, original)
     }
   }
 }

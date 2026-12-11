@@ -10,17 +10,17 @@ import Testing
 struct ProgramPairPreviewRendererIntegrationTestSuite {
   @Test("LUB-1058: Direct region rendering preserves neighbors and uses both chroma planes")
   func directRegionRenderingPreservesNeighborsAndUsesBothChromaPlanes() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let pipeline = try PreviewRegionPipeline.make(device: device)
-    let queue = try #require(device.makeCommandQueue())
-    let command = try #require(queue.makeCommandBuffer())
+    let queue = try require(device.makeCommandQueue())
+    let command = try require(queue.makeCommandBuffer())
     func texture(_ format: MTLPixelFormat, width: Int, height: Int) throws -> MTLTexture {
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: format,
         width: width, height: height, mipmapped: false)
       descriptor.storageMode = .shared
       descriptor.usage = [.shaderRead, .shaderWrite]
-      return try #require(device.makeTexture(descriptor: descriptor))
+      return try require(device.makeTexture(descriptor: descriptor))
     }
     let y = try texture(.r8Uint, width: 2, height: 2)
     let uv = try texture(.rg8Uint, width: 1, height: 1)
@@ -50,7 +50,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
         region: MTLRegionMake2D(0, 0, 12, 4), mipmapLevel: 0,
         withBytes: $0.baseAddress!, bytesPerRow: 48)
     }
-    let encoder = try #require(command.makeComputeCommandEncoder())
+    let encoder = try require(command.makeComputeCommandEncoder())
     encoder.setComputePipelineState(pipeline)
     encoder.setTexture(y, index: 0)
     encoder.setTexture(uv, index: 1)
@@ -72,7 +72,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     encoder.endEncoding()
     command.commit()
     command.waitUntilCompleted()
-    #expect(command.status == .completed)
+    expectEqual(command.status, .completed)
     var pixels = [UInt8](repeating: 0, count: 192)
     pixels.withUnsafeMutableBytes {
       output.getBytes(
@@ -82,15 +82,15 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     func pixel(_ x: Int, _ y: Int) -> [UInt8] {
       Array(pixels[(y * 12 + x) * 4..<(y * 12 + x + 1) * 4])
     }
-    #expect(pixel(0, 0) == [17, 17, 17, 17])
-    #expect(pixel(3, 1)[0] > 240)
-    #expect(pixel(3, 1)[2] < 40)
-    #expect(pixel(1, 1)[2] > 240)  // Colored red, rather than luma-only gray.
-    #expect(pixel(1, 1)[0] < 30)
-    #expect(pixel(5, 1) == [64, 64, 64, 255])
-    #expect(pixel(7, 1) == [0, 0, 0, 255])
-    #expect(pixel(9, 1) == [128, 128, 128, 255])
-    #expect(pixel(11, 3) == [17, 17, 17, 17])
+    expectEqual(pixel(0, 0), [17, 17, 17, 17])
+    expectTrue(pixel(3, 1)[0] > 240)
+    expectTrue(pixel(3, 1)[2] < 40)
+    expectTrue(pixel(1, 1)[2] > 240)  // Colored red, rather than luma-only gray.
+    expectTrue(pixel(1, 1)[0] < 30)
+    expectEqual(pixel(5, 1), [64, 64, 64, 255])
+    expectEqual(pixel(7, 1), [0, 0, 0, 255])
+    expectEqual(pixel(9, 1), [128, 128, 128, 255])
+    expectEqual(pixel(11, 3), [17, 17, 17, 17])
 
     let pairOutput = try texture(.bgra8Unorm, width: 64, height: 32)
     let transparent = [UInt8](repeating: 0, count: 64 * 32 * 4)
@@ -104,8 +104,8 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
       landscapeSize: CGSize(width: 16, height: 9),
       portraitSize: CGSize(width: 9, height: 16)
     )
-    let pairCommand = try #require(queue.makeCommandBuffer())
-    let pairEncoder = try #require(pairCommand.makeComputeCommandEncoder())
+    let pairCommand = try require(queue.makeCommandBuffer())
+    let pairEncoder = try require(pairCommand.makeComputeCommandEncoder())
     pairEncoder.setComputePipelineState(pipeline)
     pairEncoder.setTexture(y, index: 0)
     pairEncoder.setTexture(uv, index: 1)
@@ -125,7 +125,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     pairEncoder.endEncoding()
     pairCommand.commit()
     pairCommand.waitUntilCompleted()
-    #expect(pairCommand.status == .completed)
+    expectEqual(pairCommand.status, .completed)
     var pairPixels = [UInt8](repeating: 0, count: 64 * 32 * 4)
     pairPixels.withUnsafeMutableBytes {
       pairOutput.getBytes(
@@ -133,15 +133,15 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
         from: MTLRegionMake2D(0, 0, 64, 32), mipmapLevel: 0)
     }
     let gapPixelOffset = (16 * 64 + Int(pairRegions.gap.midX)) * 4
-    #expect(pairPixels[gapPixelOffset + 3] == 0)
+    expectEqual(pairPixels[gapPixelOffset + 3], 0)
   }
 
   @Test("LUB-1058: Region rendering expands video-range frames")
   func regionRenderingExpandsVideoRangeFrames() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let pipeline = try PreviewRegionPipeline.make(device: device)
-    let queue = try #require(device.makeCommandQueue())
-    let command = try #require(queue.makeCommandBuffer())
+    let queue = try require(device.makeCommandQueue())
+    let command = try require(queue.makeCommandBuffer())
     func texture(_ format: MTLPixelFormat, width: Int, height: Int, bytes: [UInt8]) throws
       -> MTLTexture
     {
@@ -149,7 +149,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
         pixelFormat: format, width: width, height: height, mipmapped: false)
       descriptor.storageMode = .shared
       descriptor.usage = [.shaderRead, .shaderWrite]
-      let texture = try #require(device.makeTexture(descriptor: descriptor))
+      let texture = try require(device.makeTexture(descriptor: descriptor))
       bytes.withUnsafeBytes {
         texture.replace(
           region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
@@ -162,7 +162,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     let uv = try texture(.rg8Uint, width: 1, height: 1, bytes: [128, 128])
     let output = try texture(
       .bgra8Unorm, width: 4, height: 2, bytes: [UInt8](repeating: 17, count: 32))
-    let encoder = try #require(command.makeComputeCommandEncoder())
+    let encoder = try require(command.makeComputeCommandEncoder())
     encoder.setComputePipelineState(pipeline)
     encoder.setTexture(y, index: 0)
     encoder.setTexture(uv, index: 1)
@@ -181,7 +181,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     encoder.endEncoding()
     command.commit()
     command.waitUntilCompleted()
-    #expect(command.status == .completed)
+    expectEqual(command.status, .completed)
     var pixels = [UInt8](repeating: 0, count: 32)
     pixels.withUnsafeMutableBytes {
       output.getBytes(
@@ -190,7 +190,7 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     for x in 0..<4 {
       let blue = Int(pixels[x * 4])
       let expected = x % 2 == 0 ? 0 : 255
-      #expect(abs(blue - expected) <= 2, "x=\(x) \(pixels[x * 4..<x * 4 + 4])")
+      expectTrue(abs(blue - expected) <= 2, "x=\(x) \(pixels[x * 4..<x * 4 + 4])")
     }
   }
 }

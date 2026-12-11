@@ -115,9 +115,9 @@ struct WebWidgetRendererIntegrationTestSuite {
     paints entries: [(LDTXWebWidgetItem, WebWidgetPaint)], width: Int = 64, height: Int = 64,
     scale: Float = 1
   ) throws -> Image {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
-    let output = try #require(
+    let output = try require(
       try renderer.render(Self.list(entries), width: width, height: height, scale: scale))
     return try read(output, device: device)
   }
@@ -126,31 +126,31 @@ struct WebWidgetRendererIntegrationTestSuite {
     _ items: [LDTXWebWidgetItem], glyphs: [LDTXWebWidgetGlyph] = [], canvasColor: UInt32 = 0,
     width: Int = 64, height: Int = 64, scale: Float = 1
   ) throws -> Image {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
     let list = WebWidgetDisplayList(
       items: items, glyphs: glyphs, strings: Self.strings, canvasColor: canvasColor)
-    let output = try #require(try renderer.render(list, width: width, height: height, scale: scale))
+    let output = try require(try renderer.render(list, width: width, height: height, scale: scale))
     return try read(output, device: device)
   }
 
   private func read(_ output: ClockOverlayTexture, device: MTLDevice) throws -> Image {
     let width = output.colorTexture.width
     let height = output.colorTexture.height
-    let colorBuffer = try #require(
+    let colorBuffer = try require(
       device.makeBuffer(length: width * height * 2, options: .storageModeShared))
-    let alphaBuffer = try #require(
+    let alphaBuffer = try require(
       device.makeBuffer(length: width * height, options: .storageModeShared))
-    let queue = try #require(device.makeCommandQueue())
-    let commands = try #require(queue.makeCommandBuffer())
-    let blit = try #require(commands.makeBlitCommandEncoder())
+    let queue = try require(device.makeCommandQueue())
+    let commands = try require(queue.makeCommandBuffer())
+    let blit = try require(commands.makeBlitCommandEncoder())
     blit.copy(
       from: output.colorTexture, sourceSlice: 0, sourceLevel: 0,
       sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: width, height: height, depth: 1),
       to: colorBuffer, destinationOffset: 0, destinationBytesPerRow: width * 2,
       destinationBytesPerImage: width * height * 2)
     blit.copy(
-      from: try #require(output.alphaTexture), sourceSlice: 0, sourceLevel: 0,
+      from: try require(output.alphaTexture), sourceSlice: 0, sourceLevel: 0,
       sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: width, height: height, depth: 1),
       to: alphaBuffer, destinationOffset: 0, destinationBytesPerRow: width,
       destinationBytesPerImage: width * height)
@@ -331,7 +331,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     expect(image.pixel(16, 40), red: 1, green: 0, blue: 0, alpha: 1)
     let near = image.pixel(25, 40).alpha
     let far = image.pixel(30, 40).alpha
-    #expect(near > far && far > 0 && near < 1, "\(near) \(far)")
+    expectTrue(near > far && far > 0 && near < 1, "\(near) \(far)")
     // An inset shadow moved right and down lines the top and left.
     expect(image.pixel(42, 16), red: 0, green: 1, blue: 0, alpha: 1)
     expect(image.pixel(48, 10), red: 0, green: 1, blue: 0, alpha: 1)
@@ -373,8 +373,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         Self.painted(0, 0, 64, 46, .text(Self.helvetica("O"), color: Self.red, stroke: 2, blur: 0))
       ], width: 64, height: 64)
     let outline = Self.inked(stroked, (0, 0, 64, 64))
-    #expect(outline.count > 100)
-    #expect(outline.allSatisfy { $0.red == 1 && $0.green == 0 && $0.blue == 0 })
+    expectTrue(outline.count > 100)
+    expectTrue(outline.allSatisfy { $0.red == 1 && $0.green == 0 && $0.blue == 0 })
     // The stroke only: the middle of the O is empty.
     expect(stroked.pixel(15, 23), red: 0, green: 0, blue: 0, alpha: 0)
 
@@ -383,9 +383,9 @@ struct WebWidgetRendererIntegrationTestSuite {
         Self.painted(0, 0, 64, 46, .text(Self.helvetica("I"), color: Self.blue, stroke: 0, blur: 8))
       ], width: 64, height: 64)
     let blurred = Self.inked(shadow, (0, 0, 64, 64))
-    #expect(blurred.allSatisfy { $0.red == 0 && $0.green == 0 && $0.blue == 1 })
-    #expect(blurred.contains { $0.alpha > 0 && $0.alpha < 0.5 })
-    #expect(blurred.count > 300)
+    expectTrue(blurred.allSatisfy { $0.red == 0 && $0.green == 0 && $0.blue == 1 })
+    expectTrue(blurred.contains { $0.alpha > 0 && $0.alpha < 0.5 })
+    expectTrue(blurred.count > 300)
   }
 
   @Test("Web Widget paints follow their item's transform, opacity and clip")
@@ -408,22 +408,22 @@ struct WebWidgetRendererIntegrationTestSuite {
 
   @Test("Web Widget paints each painting once and keeps it under its byte budget")
   func paintsAreCached() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let painter = WebWidgetPainter(
       device: device, limits: .init(maximumCacheByteCount: 64 * 64 * 4 * 2))
     func paint(_ color: UInt32) -> WebWidgetPaint {
       WebWidgetPaint(.blurredFill(color: color, deviation: 0), width: 64, height: 64)
     }
-    let first = try #require(painter.painted(paint(Self.red), scale: 1))
-    #expect(painter.painted(paint(Self.red), scale: 1)?.texture === first.texture)
-    #expect(painter.painted(paint(Self.red), scale: 2)?.texture !== first.texture)
+    let first = try require(painter.painted(paint(Self.red), scale: 1))
+    expectTrue(painter.painted(paint(Self.red), scale: 1)?.texture === first.texture)
+    expectTrue(painter.painted(paint(Self.red), scale: 2)?.texture !== first.texture)
     _ = painter.painted(paint(Self.blue), scale: 1)
     _ = painter.painted(paint(Self.green), scale: 1)
-    #expect(painter.cachedByteCount <= 64 * 64 * 4 * 2)
-    #expect(painter.painted(paint(Self.red), scale: 1)?.texture !== first.texture)
-    #expect(WebWidgetPainter.paintScale(for: 1) == 1)
-    #expect(WebWidgetPainter.paintScale(for: 2) == 2)
-    #expect(abs(WebWidgetPainter.paintScale(for: 1.1) - exp2(Float(0.25))) < 1e-5)
+    expectTrue(painter.cachedByteCount <= 64 * 64 * 4 * 2)
+    expectTrue(painter.painted(paint(Self.red), scale: 1)?.texture !== first.texture)
+    expectEqual(WebWidgetPainter.paintScale(for: 1), 1)
+    expectEqual(WebWidgetPainter.paintScale(for: 2), 2)
+    expectTrue(abs(WebWidgetPainter.paintScale(for: 1.1) - exp2(Float(0.25))) < 1e-5)
   }
 
   @Test("LUB-1072: Web Widget items follow their transform, opacity and clip")
@@ -447,8 +447,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     let image = try render(
       [Self.box(0, 0, 8, 8, fill: Self.red)], canvasColor: Self.rgba("rgb(0, 0, 255)"), width: 16,
       height: 16, scale: 2)
-    #expect(image.width == 32)
-    #expect(image.height == 32)
+    expectEqual(image.width, 32)
+    expectEqual(image.height, 32)
     expect(image.pixel(8, 8), red: 1, green: 0, blue: 0, alpha: 1)
     expect(image.pixel(24, 24), red: 0, green: 0, blue: 1, alpha: 1)
   }
@@ -487,8 +487,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         expect(image.pixel(x, y), red: 1, green: 1, blue: 1, alpha: image.pixel(x, y).alpha)
       }
     }
-    #expect(inside > 40)
-    #expect(outside == 0)
+    expectTrue(inside > 40)
+    expectEqual(outside, 0)
   }
 
   @Test("LUB-1072: Web Widget draws one cached line at each of its positions")
@@ -521,20 +521,20 @@ struct WebWidgetRendererIntegrationTestSuite {
     func ink(_ rows: Range<Int>) -> Int {
       rows.reduce(0) { sum, y in sum + (0..<64).filter { image.pixel($0, y).alpha > 0.5 }.count }
     }
-    #expect(ink(0..<32) > 40)
-    #expect(ink(0..<32) == ink(32..<64))
+    expectTrue(ink(0..<32) > 40)
+    expectEqual(ink(0..<32), ink(32..<64))
   }
 
   @Test("LUB-1072: Web Widget lines drawn from cached glyph rasters match drawing every glyph")
   func glyphRastersMatchDrawingEveryGlyph() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let strings = [
       "rgb(0, 0, 0)", "rgba(220, 20, 60, 0.6)", "system-ui", "\"Hiragino Sans\"", "Chalkduster",
       "Times", "Illuminate 123 文字", "東京都の天気は晴れ", "The quick brown fox",
     ]
     func bytes(_ texture: MTLTexture?) throws -> [UInt8] {
       guard let texture else { return [] }
-      let shared = try #require(
+      let shared = try require(
         device.makeTexture(
           descriptor: {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -545,8 +545,8 @@ struct WebWidgetRendererIntegrationTestSuite {
             descriptor.storageMode = .shared
             return descriptor
           }()))
-      let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
-      let blit = try #require(commands.makeBlitCommandEncoder())
+      let commands = try require(device.makeCommandQueue()?.makeCommandBuffer())
+      let blit = try require(commands.makeBlitCommandEncoder())
       blit.copy(from: texture, to: shared)
       blit.endEncoding()
       commands.commit()
@@ -600,32 +600,32 @@ struct WebWidgetRendererIntegrationTestSuite {
         }
         let list = WebWidgetDisplayList(items: [], glyphs: glyphs, strings: strings)
         let plain = WebWidgetTextRasterizer(device: device, cachesGlyphs: false)
-        let expected = try #require(plain.line(for: item, in: list, targetScale: 2))
-        let actual = try #require(cached.line(for: item, in: list, targetScale: 2))
-        #expect(actual.rect == expected.rect, "\(font) phase \(phase)")
-        #expect(try bytes(actual.coverage) == bytes(expected.coverage), "\(font) phase \(phase)")
+        let expected = try require(plain.line(for: item, in: list, targetScale: 2))
+        let actual = try require(cached.line(for: item, in: list, targetScale: 2))
+        expectEqual(actual.rect, expected.rect, "\(font) phase \(phase)")
+        try expectEqual(bytes(actual.coverage), bytes(expected.coverage), "\(font) phase \(phase)")
       }
     }
     // Fifty lines of 7 to 19 glyphs, four impressions for bold: phases share glyph rasters.
-    #expect(try #require(cached.glyphRasters).count < 200)
+    try expectTrue(#require(cached.glyphRasters).count < 200)
   }
 
   @Test("LUB-1072: Web Widget lines drawn from the glyph atlas match lines drawn from textures")
   func glyphAtlasMatchesLineTextures() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let strings = [
       "rgb(0, 0, 0)", "rgb(255, 255, 255)", "rgba(220, 20, 60, 0.6)", "system-ui",
       "\"Hiragino Sans\"", "Chalkduster", "Times", "Illuminate 123 文字", "東京都の天気は晴れ",
       "AVAWAY ffi fl Tj", "Hi 😀 ok", "rgb(40, 90, 200)",
     ]
     func canvas(_ renderer: MetalWebWidgetRenderer) throws -> [UInt8] {
-      let canvas = try #require(renderer.canvas)
+      let canvas = try require(renderer.canvas)
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
         pixelFormat: .rgba8Unorm, width: canvas.width, height: canvas.height, mipmapped: false)
       descriptor.storageMode = .shared
-      let shared = try #require(device.makeTexture(descriptor: descriptor))
-      let commands = try #require(device.makeCommandQueue()?.makeCommandBuffer())
-      let blit = try #require(commands.makeBlitCommandEncoder())
+      let shared = try require(device.makeTexture(descriptor: descriptor))
+      let commands = try require(device.makeCommandQueue()?.makeCommandBuffer())
+      let blit = try require(commands.makeBlitCommandEncoder())
       blit.copy(from: canvas, to: shared)
       blit.endEncoding()
       commands.commit()
@@ -697,18 +697,18 @@ struct WebWidgetRendererIntegrationTestSuite {
         let expected = try canvas(textures)
         let differing = drawn.indices.filter { drawn[$0] != expected[$0] }
         let width = Int(320 * scale)
-        #expect(
+        expectTrue(
           differing.isEmpty,
           "scale \(scale) frame \(frame): \(differing.count) bytes differ, first at x \(differing.first.map { $0 / 4 % width } ?? 0) y \(differing.first.map { $0 / 4 / width } ?? 0) channel \(differing.first.map { $0 % 4 } ?? 0): \(differing.first.map { drawn[$0] } ?? 0) from the atlas, \(differing.first.map { expected[$0] } ?? 0) from textures"
         )
       }
-      #expect(try #require(atlas.text.atlas).count > 0)
+      try expectTrue(#require(atlas.text.atlas).count > 0)
     }
   }
 
   @Test("LUB-1072: Web Widget text cache evicts the least recently used line")
   func textCacheEvictsLeastRecentlyUsed() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let strings = ["rgb(255, 255, 255)", "Helvetica", "AAAA", "BBBB", "CCCC", "DDDD"]
     func line(_ source: UInt32) -> LDTXWebWidgetItem {
       var item = LDTXWebWidgetItem()
@@ -729,28 +729,28 @@ struct WebWidgetRendererIntegrationTestSuite {
     let probe = WebWidgetTextRasterizer(device: device, usesAtlas: false)
     _ = probe.line(for: line(2), in: list, targetScale: 1)
     let lineBytes = probe.cachedByteCount
-    #expect(lineBytes > 0)
+    expectTrue(lineBytes > 0)
     // Room for three of the four lines, which rasterize to the same size.
     let text = WebWidgetTextRasterizer(device: device, byteLimit: lineBytes * 3, usesAtlas: false)
     func texture(_ source: UInt32) throws -> MTLTexture {
-      let line = try #require(text.line(for: line(source), in: list, targetScale: 1))
-      return try #require(line.coverage ?? line.color)
+      let line = try require(text.line(for: line(source), in: list, targetScale: 1))
+      return try require(line.coverage ?? line.color)
     }
     let a = try texture(2)
     let b = try texture(3)
     _ = try texture(4)
     // Using A again leaves B the least recently used, so D evicts B.
-    #expect(try texture(2) === a)
+    try expectTrue(texture(2) === a)
     _ = try texture(5)
-    #expect(text.cachedLineCount == 3)
-    #expect(text.cachedByteCount <= lineBytes * 3)
-    #expect(try texture(2) === a)
-    #expect(try texture(3) !== b)
+    expectEqual(text.cachedLineCount, 3)
+    expectTrue(text.cachedByteCount <= lineBytes * 3)
+    try expectTrue(texture(2) === a)
+    try expectTrue(texture(3) !== b)
   }
 
   @Test("LUB-1072: Web Widget composites text over the canvas in Core Graphics' 8-bit steps")
   func textCompositesAsCoreGraphics() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     // Bold Chalkduster is synthesized, so its coverage has four impressions; Helvetica is not.
     // An alpha of 0.7 is 178.5 / 255, which Core Graphics rounds up.
     for (family, weight, fill) in [(6, 700, 8), (5, 400, 9), (6, 700, 10)]
@@ -782,12 +782,12 @@ struct WebWidgetRendererIntegrationTestSuite {
       let list = WebWidgetDisplayList(
         items: [Self.box(0, 0, 64, 40, fill: Self.rgba(Self.strings[7])), text], glyphs: glyphs,
         strings: Self.strings)
-      _ = try #require(try renderer.render(list, width: 64, height: 40, scale: 2))
-      let canvas = try readCanvas(try #require(renderer.canvas), device: device)
+      _ = try require(try renderer.render(list, width: 64, height: 40, scale: 2))
+      let canvas = try readCanvas(try require(renderer.canvas), device: device)
 
       // The same line's coverage composited over the box on the CPU.
-      let line = try #require(renderer.text.line(for: text, in: list, targetScale: 2))
-      let coverage = try #require(line.coverage)
+      let line = try require(renderer.text.line(for: text, in: list, targetScale: 2))
+      let coverage = try require(line.coverage)
       let slices = (0..<coverage.arrayLength).map { slice in
         var bytes = [UInt8](repeating: 0, count: coverage.width * coverage.height)
         coverage.getBytes(
@@ -801,7 +801,7 @@ struct WebWidgetRendererIntegrationTestSuite {
         Int(($0 / color.alpha * 255).rounded())
       }
       let alpha = Int((color.alpha * 255).rounded(.toNearestOrAwayFromZero))
-      if fill == 10 { #expect(alpha == 179) }
+      if fill == 10 { expectEqual(alpha, 179) }
       let originX = Int((line.rect.x * 2).rounded())
       let originY = Int((line.rect.y * 2).rounded())
       var expected = [UInt8](repeating: 0, count: 128 * 80 * 4)
@@ -824,11 +824,11 @@ struct WebWidgetRendererIntegrationTestSuite {
           }
         }
       }
-      #expect(drawn > 100)
+      expectTrue(drawn > 100)
       // Synthetic bold draws four impressions over the middle of its strokes, and neighboring
       // glyphs overlap at their antialiased edges.
-      #expect(coverage.arrayLength >= (weight == 700 ? 4 : 2))
-      #expect(canvas == expected, "\(Self.strings[Int(family)])")
+      expectTrue(coverage.arrayLength >= (weight == 700 ? 4 : 2))
+      expectEqual(canvas, expected, "\(Self.strings[Int(family)])")
     }
   }
 
@@ -837,10 +837,10 @@ struct WebWidgetRendererIntegrationTestSuite {
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .rgba8Unorm, width: canvas.width, height: canvas.height, mipmapped: false)
     descriptor.storageMode = .shared
-    let shared = try #require(device.makeTexture(descriptor: descriptor))
-    let queue = try #require(device.makeCommandQueue())
-    let commands = try #require(queue.makeCommandBuffer())
-    let blit = try #require(commands.makeBlitCommandEncoder())
+    let shared = try require(device.makeTexture(descriptor: descriptor))
+    let queue = try require(device.makeCommandQueue())
+    let commands = try require(queue.makeCommandBuffer())
+    let blit = try require(commands.makeBlitCommandEncoder())
     blit.copy(from: canvas, to: shared)
     blit.endEncoding()
     commands.commit()
@@ -854,7 +854,7 @@ struct WebWidgetRendererIntegrationTestSuite {
 
   @Test("LUB-1072: Web Widget output textures are reused only when unreferenced")
   func outputTexturesAreReusedOnlyWhenUnreferenced() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
     // Each frame draws another list, as an unchanged one returns the last output.
     func list(_ frame: Int) -> WebWidgetDisplayList {
@@ -863,30 +863,30 @@ struct WebWidgetRendererIntegrationTestSuite {
     }
     var held: [ClockOverlayTexture] = []
     for frame in 0..<MetalWebWidgetRenderer.outputPoolSize {
-      held.append(try #require(try renderer.render(list(frame), width: 8, height: 8, scale: 1)))
+      held.append(try require(try renderer.render(list(frame), width: 8, height: 8, scale: 1)))
     }
-    #expect(Set(held.map { ObjectIdentifier($0) }).count == MetalWebWidgetRenderer.outputPoolSize)
-    #expect(try renderer.render(list(3), width: 8, height: 8, scale: 1) == nil)
+    expectEqual(Set(held.map { ObjectIdentifier($0) }).count, MetalWebWidgetRenderer.outputPoolSize)
+    try expectTrue(renderer.render(list(3), width: 8, height: 8, scale: 1) == nil)
     let released = ObjectIdentifier(held.removeFirst())
-    let reused = try #require(try renderer.render(list(4), width: 8, height: 8, scale: 1))
-    #expect(ObjectIdentifier(reused) == released)
+    let reused = try require(try renderer.render(list(4), width: 8, height: 8, scale: 1))
+    expectEqual(ObjectIdentifier(reused), released)
   }
 
   @Test("LUB-1072: Web Widget returns the last output for an unchanged list")
   func unchangedListsReturnTheLastOutput() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
     func list(_ x: Float) -> WebWidgetDisplayList {
       WebWidgetDisplayList(items: [Self.box(x, 0, 4, 4, fill: Self.red)], strings: Self.strings)
     }
-    let first = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
-    let same = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
-    #expect(same === first)
-    let resized = try #require(try renderer.render(list(0), width: 8, height: 8, scale: 2))
-    #expect(resized !== first)
-    let moved = try #require(try renderer.render(list(1), width: 8, height: 8, scale: 2))
-    #expect(moved !== resized)
-    #expect(try read(moved, device: device).pixel(0, 0).alpha == 0)
+    let first = try require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
+    let same = try require(try renderer.render(list(0), width: 8, height: 8, scale: 1))
+    expectTrue(same === first)
+    let resized = try require(try renderer.render(list(0), width: 8, height: 8, scale: 2))
+    expectTrue(resized !== first)
+    let moved = try require(try renderer.render(list(1), width: 8, height: 8, scale: 2))
+    expectTrue(moved !== resized)
+    try expectEqual(read(moved, device: device).pixel(0, 0).alpha, 0)
 
     // A frame with an image still loading is drawn again, as the image may have loaded since.
     var noFetches = WebWidgetImageCache.Limits()
@@ -896,14 +896,14 @@ struct WebWidgetRendererIntegrationTestSuite {
     let image = WebWidgetDisplayList(
       items: [Self.image(0, 0, 4, 4, source: UInt32(Self.strings.count))],
       strings: Self.strings + [source])
-    let pending = try #require(try unloaded.render(image, width: 8, height: 8, scale: 1))
-    let again = try #require(try unloaded.render(image, width: 8, height: 8, scale: 1))
-    #expect(again !== pending)
+    let pending = try require(try unloaded.render(image, width: 8, height: 8, scale: 1))
+    let again = try require(try unloaded.render(image, width: 8, height: 8, scale: 1))
+    expectTrue(again !== pending)
   }
 
   @Test("LUB-1072: Web Widget draws only what changed and matches drawing everything")
   func damagedFramesMatchFullFrames() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     func text(_ source: UInt32, _ strings: [String], x: Float, y: Float, size: Float)
       -> (LDTXWebWidgetItem, Int)
     {
@@ -958,27 +958,27 @@ struct WebWidgetRendererIntegrationTestSuite {
       var held: [ClockOverlayTexture] = []
       for frame in 0..<8 {
         let next = list(frame, extraLine: frame == 5)
-        let output = try #require(try damaged.render(next, width: 320, height: 240, scale: scale))
+        let output = try require(try damaged.render(next, width: 320, height: 240, scale: scale))
         let drawn = try read(output, device: device)
         held.append(output)
         if held.count > holds { held.removeFirst() }
         let expected = try read(
-          try #require(try full.render(next, width: 320, height: 240, scale: scale)),
+          try require(try full.render(next, width: 320, height: 240, scale: scale)),
           device: device)
         // Frames whose output holds no frame yet, or a frame with another line count, are drawn
         // in full.
         let whole = holds == 0 ? [0, 5, 6] : [0, 1, 2, 5]
-        #expect(
-          (damaged.lastDamage == nil) == whole.contains(frame), "holds \(holds) frame \(frame)")
-        #expect(drawn.color == expected.color, "scale \(scale) frame \(frame) color")
-        #expect(drawn.alpha == expected.alpha, "scale \(scale) frame \(frame) alpha")
+        expectEqual(
+          (damaged.lastDamage == nil), whole.contains(frame), "holds \(holds) frame \(frame)")
+        expectEqual(drawn.color, expected.color, "scale \(scale) frame \(frame) color")
+        expectEqual(drawn.alpha, expected.alpha, "scale \(scale) frame \(frame) alpha")
       }
     }
   }
 
   @Test("Web Widget frames whose changes span nothing or everything match drawing everything")
   func damageWithoutFiniteExtentMatchesFullFrames() throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let still = Self.box(4, 4, 8, 8, fill: Self.red)
     var offscale = Self.box(16, 4, 8, 8, fill: Self.blue)
     offscale.m = (.infinity, 0, 0, 1, 0, 0)
@@ -998,11 +998,11 @@ struct WebWidgetRendererIntegrationTestSuite {
     let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
     for (index, list) in lists.enumerated() {
       let drawn = try read(
-        try #require(try damaged.render(list, width: 32, height: 16, scale: 1)), device: device)
+        try require(try damaged.render(list, width: 32, height: 16, scale: 1)), device: device)
       let expected = try read(
-        try #require(try full.render(list, width: 32, height: 16, scale: 1)), device: device)
-      #expect(drawn.color == expected.color, "list \(index) color")
-      #expect(drawn.alpha == expected.alpha, "list \(index) alpha")
+        try require(try full.render(list, width: 32, height: 16, scale: 1)), device: device)
+      expectEqual(drawn.color, expected.color, "list \(index) color")
+      expectEqual(drawn.alpha, expected.alpha, "list \(index) alpha")
     }
   }
 
@@ -1010,19 +1010,19 @@ struct WebWidgetRendererIntegrationTestSuite {
   private static func pngDataURL(
     width: Int, height: Int, red: CGFloat, green: CGFloat, blue: CGFloat
   ) throws -> String {
-    let context = try #require(
+    let context = try require(
       CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: 1))
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-    let image = try #require(context.makeImage())
+    let image = try require(context.makeImage())
     let data = NSMutableData()
-    let destination = try #require(
+    let destination = try require(
       CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
     CGImageDestinationAddImage(destination, image, nil)
-    #expect(CGImageDestinationFinalize(destination))
+    expectTrue(CGImageDestinationFinalize(destination))
     return "data:image/png;base64," + (data as Data).base64EncodedString()
   }
 
@@ -1046,12 +1046,12 @@ struct WebWidgetRendererIntegrationTestSuite {
     {
       try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(renderer.images.texture(for: source) != nil)
+    expectTrue(renderer.images.texture(for: source) != nil)
   }
 
   @Test("LUB-1072: Web Widget images draw once loaded, with rounded corners, transform and opacity")
   func imagesDrawOnceLoaded() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let renderer = try MetalWebWidgetRenderer(device: device)
     let red = try Self.pngDataURL(width: 8, height: 8, red: 1, green: 0, blue: 0)
     let green = try Self.pngDataURL(width: 4, height: 4, red: 0, green: 1, blue: 0)
@@ -1073,14 +1073,14 @@ struct WebWidgetRendererIntegrationTestSuite {
     noFetches.maximumConcurrentFetches = 0
     let unloaded = try MetalWebWidgetRenderer(device: device, imageLimits: noFetches)
     let first = try read(
-      try #require(try unloaded.render(list, width: 64, height: 64, scale: 1)), device: device)
+      try require(try unloaded.render(list, width: 64, height: 64, scale: 1)), device: device)
     expect(first.pixel(16, 20), red: 0, green: 0, blue: 0, alpha: 0)
     expect(first.pixel(16, 8), red: 0, green: 0, blue: 1, alpha: 1)
 
     try await waitForImage(renderer, red)
     try await waitForImage(renderer, green)
     let image = try read(
-      try #require(try renderer.render(list, width: 64, height: 64, scale: 1)), device: device)
+      try require(try renderer.render(list, width: 64, height: 64, scale: 1)), device: device)
     expect(image.pixel(16, 16), red: 1, green: 0, blue: 0, alpha: 1)
     expect(image.pixel(16, 28), red: 1, green: 0, blue: 0, alpha: 1)
     // Outside the circle the box underneath shows, and below it nothing.
@@ -1092,7 +1092,7 @@ struct WebWidgetRendererIntegrationTestSuite {
 
   @Test("LUB-1072: Web Widget images over a limit or undecodable are never drawn")
   func imagesOverLimitsAreSkipped() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     var limits = WebWidgetImageCache.Limits()
     limits.maximumDimension = 8
     let cache = WebWidgetImageCache(device: device, limits: limits)
@@ -1107,8 +1107,8 @@ struct WebWidgetRendererIntegrationTestSuite {
     {
       try await Task.sleep(for: .milliseconds(10))
     }
-    for source in sources { #expect(cache.hasFailed(source)) }
-    #expect(cache.texture(for: small) != nil)
+    for source in sources { expectTrue(cache.hasFailed(source)) }
+    expectTrue(cache.texture(for: small) != nil)
 
     var tight = WebWidgetImageCache.Limits()
     tight.maximumByteCount = 16
@@ -1121,7 +1121,7 @@ struct WebWidgetRendererIntegrationTestSuite {
 
   @Test("LUB-1072: A Web Widget image cache can go away while its downloads start")
   func imageCacheReleasedDuringDownloads() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     let source = try Self.pngDataURL(width: 8, height: 8, red: 1, green: 0, blue: 0)
     // Each cache is released right after starting a download, before the download has
     // created its URL session task. Starting a task on an invalidated session aborts the process.
@@ -1135,7 +1135,7 @@ struct WebWidgetRendererIntegrationTestSuite {
 
   @Test("LUB-1072: Web Widget image cache evicts the least recently used images")
   func imageCacheEvictsLeastRecentlyUsed() async throws {
-    let device = try #require(MTLCreateSystemDefaultDevice())
+    let device = try require(MTLCreateSystemDefaultDevice())
     var limits = WebWidgetImageCache.Limits()
     // Two 8 × 8 images fit; a third evicts the least recently used.
     limits.maximumCacheByteCount = 8 * 8 * 4 * 2
@@ -1154,26 +1154,27 @@ struct WebWidgetRendererIntegrationTestSuite {
     try await load(sources[1])
     _ = cache.texture(for: sources[0])
     try await load(sources[2])
-    #expect(cache.cachedByteCount == 8 * 8 * 4 * 2)
+    expectEqual(cache.cachedByteCount, 8 * 8 * 4 * 2)
     // Reading without fetching: `texture(for:)` would start fetching the evicted image again,
     // and that fetch can finish before it returns.
-    #expect(cache.cachedTexture(for: sources[0]) != nil)
-    #expect(cache.cachedTexture(for: sources[2]) != nil)
-    #expect(cache.cachedTexture(for: sources[1]) == nil)
+    expectTrue(cache.cachedTexture(for: sources[0]) != nil)
+    expectTrue(cache.cachedTexture(for: sources[2]) != nil)
+    expectTrue(cache.cachedTexture(for: sources[1]) == nil)
   }
 
   @Test("LUB-1072: Web Widget text raster scale is a power of two")
   func textRasterScaleIsPowerOfTwo() {
-    #expect(WebWidgetTextRasterizer.scaleExponent(m: (1, 0, 0, 1), targetScale: 1) == 0)
-    #expect(WebWidgetTextRasterizer.scaleExponent(m: (1.5, 0, 0, 1.5), targetScale: 1) == 1)
-    #expect(WebWidgetTextRasterizer.scaleExponent(m: (0.3, 0, 0, 0.3), targetScale: 1) == -1)
-    #expect(WebWidgetTextRasterizer.scaleExponent(m: (100, 0, 0, 100), targetScale: 1) == 3)
-    #expect(
-      WebWidgetTextRasterizer.families("'Open Sans', \"A B\" , serif") == [
+    expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (1, 0, 0, 1), targetScale: 1), 0)
+    expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (1.5, 0, 0, 1.5), targetScale: 1), 1)
+    expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (0.3, 0, 0, 0.3), targetScale: 1), -1)
+    expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (100, 0, 0, 100), targetScale: 1), 3)
+    expectEqual(
+      WebWidgetTextRasterizer.families("'Open Sans', \"A B\" , serif"),
+      [
         "Open Sans", "A B", "serif",
       ])
-    #expect(WebWidgetTextRasterizer.cssWeight(400) == 0)
-    #expect(WebWidgetTextRasterizer.cssWeight(700) == 0.4)
-    #expect(abs(WebWidgetTextRasterizer.cssWeight(650) - 0.35) < 1e-6)
+    expectEqual(WebWidgetTextRasterizer.cssWeight(400), 0)
+    expectEqual(WebWidgetTextRasterizer.cssWeight(700), 0.4)
+    expectTrue(abs(WebWidgetTextRasterizer.cssWeight(650) - 0.35) < 1e-6)
   }
 }

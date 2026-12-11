@@ -16,21 +16,20 @@ extension AppUIComponentTestSuite.Shard1 {
       let element = PreviewImageAccessibilityElement(
         host: host, store: nil,
         selectLandscape: { landscape += 1 }, selectPortrait: { portrait += 1 })
-      #expect(!element.accessibilityIsIgnored())
-      #expect(element.accessibilityAttributeValue(.identifier) as? String == "canvasPairPreview")
-      #expect(
-        element.accessibilityAttributeValue(.role) as? String == NSAccessibility.Role.image.rawValue
-      )
-      #expect(
+      expectTrue(!element.accessibilityIsIgnored())
+      expectEqual(element.accessibilityAttributeValue(.identifier) as? String, "canvasPairPreview")
+      expectEqual(
+        element.accessibilityAttributeValue(.role) as? String, NSAccessibility.Role.image.rawValue)
+      expectTrue(
         element.accessibilityParameterizedAttributeNames().contains(.init(rawValue: "AXImageData")))
-      let actions = try #require(
+      let actions = try require(
         element.accessibilityAttributeValue(.init(rawValue: "AXCustomActions"))
           as? [NSAccessibilityCustomAction])
-      #expect(actions.count == 2)
-      #expect(actions[0].handler?() == true)
-      #expect(actions[1].handler?() == true)
-      #expect(landscape == 1 && portrait == 1)
-      #expect(
+      expectEqual(actions.count, 2)
+      expectEqual(actions[0].handler?(), true)
+      expectEqual(actions[1].handler?(), true)
+      expectTrue(landscape == 1 && portrait == 1)
+      expectTrue(
         element.accessibilityAttributeValue(
           .init(rawValue: "AXImageData"),
           forParameter: ["AXImageDataFormat": "RGBA"]) == nil)

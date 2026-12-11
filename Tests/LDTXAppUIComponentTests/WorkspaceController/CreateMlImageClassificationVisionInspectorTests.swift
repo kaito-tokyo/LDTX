@@ -22,9 +22,9 @@ extension AppUIComponentTestSuite.Shard1 {
       var inspector = LdtxSceneDetectorVisionInspector(
         videoComponents: [], inputSize: nil, vision: .constant(.init()),
         modelURL: .constant(source), persistedModelURL: embedded)
-      #expect(inspector.modelInformationURL == embedded)
+      expectEqual(inspector.modelInformationURL, embedded)
       inspector.persistedModelURL = nil
-      #expect(inspector.modelInformationURL == source)
+      expectEqual(inspector.modelInformationURL, source)
     }
 
     @Test("LUB-1048: Classifier addition rejects zero sized input")
@@ -43,7 +43,7 @@ extension AppUIComponentTestSuite.Shard1 {
         try WorkspaceResourceAddition.add(
           sheet: .vision, draft: draft, devices: [], stateService: store)
       }
-      #expect(store.workspaceDefinition.visions.isEmpty)
+      expectTrue(store.workspaceDefinition.visions.isEmpty)
       store.editWorkspace(undoManager: nil) { workspace in
         guard case .vfxSource(var source) = workspace.definition.videoComponents[0].videoComponent
         else {
@@ -64,7 +64,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       _ = try WorkspaceResourceAddition.add(
         sheet: .vision, draft: draft, devices: [], stateService: store)
-      #expect(store.workspaceDefinition.visions.count == 1)
+      expectEqual(store.workspaceDefinition.visions.count, 1)
     }
 
     @Test("LUB-1048: Revert validation follows output state")
@@ -81,11 +81,11 @@ extension AppUIComponentTestSuite.Shard1 {
         for state: WorkspaceRecordingState in [.starting, .recording, .pausing, .stopping] {
           store.recordingState = state
           store.isOutputActive = state.isOutputActive
-          #expect(!responder.validateUserInterfaceItem(item))
+          expectTrue(!responder.validateUserInterfaceItem(item))
         }
         store.recordingState = .idle
         store.isOutputActive = false
-        #expect(responder.validateUserInterfaceItem(item))
+        expectTrue(responder.validateUserInterfaceItem(item))
       }
     }
 
@@ -119,30 +119,30 @@ extension AppUIComponentTestSuite.Shard1 {
         stateService: store, dispatcher: dispatcher, documentContext: context)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
-      let items = try #require(window.toolbar).items
+      let items = try require(window.toolbar).items
       // The primary toolbar side holds only the Inspector toggle.
-      #expect(!items.contains { $0.itemIdentifier.rawValue == "workspace.runInference" })
+      expectTrue(!items.contains { $0.itemIdentifier.rawValue == "workspace.runInference" })
       func canRun() -> Bool {
         store.canRunInference(
           document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: true)
       }
-      #expect(!canRun())
+      expectTrue(!canRun())
       store.setVisionModelURL(URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 2, undoManager: nil)
-      #expect(!canRun())
+      expectTrue(!canRun())
       context.adopt(store)
       // Source and persisted URLs differ, but both refer to the same model ID.
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.visionModels[5] = URL(fileURLWithPath: "/tmp/model.mlmodel")
       }
-      #expect(canRun())
-      #expect(
+      expectTrue(canRun())
+      expectTrue(
         !store.canRunInference(
           document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: false))
       window.runInference()
       await settleWorkspaceToolbar(window)
-      #expect(store.visionResults[2] == "Test classification")
+      expectEqual(store.visionResults[2], "Test classification")
       store.inspectorSelector = .init(kind: .workspaceCanvas)
-      #expect(!canRun())
+      expectTrue(!canRun())
     }
 
     @Test(
@@ -181,7 +181,7 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { window.close() }
       window.runInference()
       await settleWorkspaceToolbar(window)
-      let pending = try #require(completion)
+      let pending = try require(completion)
       switch change {
       case "input":
         store.editWorkspace(undoManager: nil) { workspace in
@@ -215,8 +215,8 @@ extension AppUIComponentTestSuite.Shard1 {
         pending.resume(returning: "Obsolete result")
       }
       await settleWorkspaceToolbar(window)
-      #expect(store.visionResults[2] == nil)
-      #expect(store.visionFailureMessages[2] == nil)
+      expectTrue(store.visionResults[2] == nil)
+      expectTrue(store.visionFailureMessages[2] == nil)
     }
 
     @Test("LUB-1048: ROI editing preserves absent fields for image-size defaults")
@@ -224,18 +224,17 @@ extension AppUIComponentTestSuite.Shard1 {
       var rational: Ldtx_Workspace_V4_Rational32? = nil
       let binding = Binding(get: { rational }, set: { rational = $0 })
       let numerator = RegionOfInterestEditor.numeratorBinding(binding)
-      #expect(numerator.wrappedValue == nil && rational == nil)
+      expectTrue(numerator.wrappedValue == nil && rational == nil)
       numerator.wrappedValue = 320
-      #expect(rational?.num == 320 && rational?.den == nil)
+      expectTrue(rational?.num == 320 && rational?.den == nil)
       var region = Ldtx_Workspace_V4_VisionRegionOfInterest()
       region.x = rational
-      #expect(
-        try region.resolved(inputSize: (1920, 1080)).x?.double == 1.0 / 6)
+      try expectEqual(region.resolved(inputSize: (1920, 1080)).x?.double, 1.0 / 6)
       rational?.den = 1080
       numerator.wrappedValue = 180
-      #expect(rational?.den == 1080)
+      expectEqual(rational?.den, 1080)
       numerator.wrappedValue = nil
-      #expect(rational?.num == nil && rational?.den == 1080)
+      expectTrue(rational?.num == nil && rational?.den == 1080)
     }
 
     @Test("LUB-1048: Classifier Inspector receives the resolved input size")
@@ -259,12 +258,12 @@ extension AppUIComponentTestSuite.Shard1 {
         videoComponents: videoComponents, inputSize: configuredSource.renderingSize,
         vision: .constant(vision),
         modelURL: .constant(nil))
-      #expect(inspector.inputSize?.width == 1280)
-      #expect(inspector.inputSize?.height == 720)
+      expectEqual(inspector.inputSize?.width, 1280)
+      expectEqual(inspector.inputSize?.height, 720)
       let value: Ldtx_Workspace_V4_Rational32 = .with { $0.set(num: 1, den: 7) }
       let fields = RationalFractionInput.fields(for: value, defaultDenominator: 1920)
-      #expect(fields.numerator == "1")
-      #expect(fields.denominator == "7")
+      expectEqual(fields.numerator, "1")
+      expectEqual(fields.denominator, "7")
 
     }
 
@@ -278,7 +277,7 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       let boundStore = Bindable(wrappedValue: store)
-      let binding = try #require(boundStore.ldtxSceneDetectorVision(internalID: 2))
+      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: 2))
       let width = binding.regionOfInterest.defaulting(to: .init()).width.defaulting(to: .init())
       width.num.wrappedValue = 3
       width.den.wrappedValue = 4
@@ -287,8 +286,7 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Missing classifier")
         return
       }
-      #expect(
-        updated.regionOfInterest?.width?.double == 0.75)
+      expectEqual(updated.regionOfInterest?.width?.double, 0.75)
     }
 
     @Test("LUB-1048: Classifier added through the sheet flow saves and reopens with its settings")
@@ -327,10 +325,9 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.videoComponentID = 1
       let id = try WorkspaceResourceAddition.add(
         sheet: .vision, draft: draft, devices: [], stateService: store)
-      #expect(
-        store.inspectorSelector == .init(kind: .ldtxSceneDetectorVision, internalID: id))
+      expectEqual(store.inspectorSelector, .init(kind: .ldtxSceneDetectorVision, internalID: id))
       let boundStore = Bindable(wrappedValue: store)
-      let binding = try #require(boundStore.ldtxSceneDetectorVision(internalID: id))
+      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: id))
       binding.wrappedValue.regionOfInterest = .with {
         $0.x = .with { $0.set(num: 2, den: 10) }
         $0.y = .with { $0.set(num: 1, den: 10) }
@@ -341,14 +338,14 @@ extension AppUIComponentTestSuite.Shard1 {
       try await saveWorkspaceDocument(document, to: url)
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
-      #expect(
-        reopened.stateService.workspaceDefinition.visions == store.workspaceDefinition.visions)
-      #expect(binding.wrappedValue.videoComponentInternalID == 1)
+      expectEqual(
+        reopened.stateService.workspaceDefinition.visions, store.workspaceDefinition.visions)
+      expectEqual(binding.wrappedValue.videoComponentInternalID, 1)
       guard case .intervalTrigger(let trigger) = binding.wrappedValue.triggers.first?.trigger else {
         Issue.record("Missing interval trigger")
         return
       }
-      #expect(trigger.intervalSeconds?.double == 5)
+      expectEqual(trigger.intervalSeconds?.double, 5)
     }
 
     @Test(
@@ -362,7 +359,7 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       let boundStore = Bindable(wrappedValue: store)
-      let binding = try #require(boundStore.ldtxSceneDetectorVision(internalID: 2))
+      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: 2))
       let invalidRegion: Ldtx_Workspace_V4_VisionRegionOfInterest = .with {
         $0.x = .with { $0.set(num: 8, den: 10) }
         $0.y = .with { $0.set(num: 0, den: 10) }
@@ -378,8 +375,8 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       binding.wrappedValue.displayName = "Removed classifier"
-      #expect(store.workspaceDefinition.visions.first?.displayName == "OCR")
-      #expect(boundStore.ldtxSceneDetectorVision(internalID: 2) == nil)
+      expectEqual(store.workspaceDefinition.visions.first?.displayName, "OCR")
+      expectTrue(boundStore.ldtxSceneDetectorVision(internalID: 2) == nil)
     }
   }
 }

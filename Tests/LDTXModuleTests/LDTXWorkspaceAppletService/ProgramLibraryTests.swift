@@ -15,8 +15,8 @@ struct ProgramLibraryUnitTestSuite {
 
     let record = try library.appendEmpty(named: "Program")
 
-    #expect(record.landscape.composite.audioChannels.map(\.component) == [.silentAudio])
-    #expect(record.portrait.composite.audioChannels.map(\.component) == [.silentAudio])
+    expectEqual(record.landscape.composite.audioChannels.map(\.component), [.silentAudio])
+    expectEqual(record.portrait.composite.audioChannels.map(\.component), [.silentAudio])
   }
 
   @Test("LUB-1065: Move changes only the program order") func moveChangesOnlyTheProgramOrder()
@@ -27,10 +27,10 @@ struct ProgramLibraryUnitTestSuite {
     _ = try library.appendEmpty(named: "Two")
     _ = try library.appendEmpty(named: "Three")
 
-    #expect(try library.move(named: "Two", by: 1))
+    try expectTrue(library.move(named: "Two", by: 1))
 
-    #expect(library.records.map(\.name) == ["One", "Three", "Two"])
-    #expect(library.selectedRecordName == "Three")
+    expectEqual(library.records.map(\.name), ["One", "Three", "Two"])
+    expectEqual(library.selectedRecordName, "Three")
   }
 
   @Test("LUB-1065: Move at boundary does not persist an invalid order")
@@ -39,8 +39,8 @@ struct ProgramLibraryUnitTestSuite {
     _ = try library.appendEmpty(named: "One")
     _ = try library.appendEmpty(named: "Two")
 
-    #expect(try !library.move(named: "One", by: -1))
-    #expect(try !library.move(named: "Two", by: 1))
-    #expect(library.records.map(\.name) == ["One", "Two"])
+    try expectTrue(!library.move(named: "One", by: -1))
+    try expectTrue(!library.move(named: "Two", by: 1))
+    expectEqual(library.records.map(\.name), ["One", "Two"])
   }
 }

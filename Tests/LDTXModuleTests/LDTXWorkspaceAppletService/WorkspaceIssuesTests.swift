@@ -42,12 +42,12 @@ struct WorkspaceIssuesUnitTestSuite {
       definition: definition(), physicalDeviceID: devices, unavailableCameraIDs: ["gone"],
       visionFailureMessages: [4: "Model could not be prepared."],
       outputFailureMessage: "Recording stopped.")
-    #expect(issues.map(\.id) == ["camera-2", "camera-3", "vision-4", "output"])
-    #expect(issues.map(\.subject) == ["Disconnected", "Unassigned", "Score", "Output"])
-    #expect(issues.allSatisfy { $0.severity == .error })
-    #expect(issues[0].selector == .init(kind: .vfxVideoComponent, internalID: 2))
-    #expect(issues[2].selector == .init(kind: .ocrVision, internalID: 4))
-    #expect(issues[3].selector == .init(kind: .workspaceOutput))
+    expectEqual(issues.map(\.id), ["camera-2", "camera-3", "vision-4", "output"])
+    expectEqual(issues.map(\.subject), ["Disconnected", "Unassigned", "Score", "Output"])
+    expectTrue(issues.allSatisfy { $0.severity == .error })
+    expectEqual(issues[0].selector, .init(kind: .vfxVideoComponent, internalID: 2))
+    expectEqual(issues[2].selector, .init(kind: .ocrVision, internalID: 4))
+    expectEqual(issues[3].selector, .init(kind: .workspaceOutput))
   }
 
   @Test("Resolved failures leave no issues")
@@ -55,6 +55,6 @@ struct WorkspaceIssuesUnitTestSuite {
     let issues = WorkspaceIssues.make(
       definition: definition(), physicalDeviceID: { _ in .avCaptureDevice(uniqueID: "present") },
       unavailableCameraIDs: [], visionFailureMessages: [:], outputFailureMessage: nil)
-    #expect(issues.isEmpty)
+    expectTrue(issues.isEmpty)
   }
 }

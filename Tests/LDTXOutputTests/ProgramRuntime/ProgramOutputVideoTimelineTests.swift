@@ -20,9 +20,9 @@ extension OutputTestSuite {
       heldFrame.update(from: source)
       fillFirstLumaByte(of: source, with: 99)
 
-      let copy = try #require(heldFrame.pixelBuffer)
-      #expect(copy !== source)
-      #expect(firstLumaByte(of: copy) == 17)
+      let copy = try require(heldFrame.pixelBuffer)
+      expectTrue(copy !== source)
+      expectEqual(firstLumaByte(of: copy), 17)
     }
 
     @Test("LUB-1059: Missing source PTS advances at nominal frame rate")
@@ -40,8 +40,8 @@ extension OutputTestSuite {
         pipelineID: pipelineID
       )
 
-      #expect(first == .zero)
-      #expect(second == CMTime(value: 1, timescale: 30))
+      expectEqual(first, .zero)
+      expectEqual(second, CMTime(value: 1, timescale: 30))
     }
 
     @Test("LUB-1059: Missing source PTS preserves skipped frame cadence")
@@ -61,7 +61,7 @@ extension OutputTestSuite {
         frameID: 14
       )
 
-      #expect(coalesced == CMTime(value: 4, timescale: 30))
+      expectEqual(coalesced, CMTime(value: 4, timescale: 30))
     }
 
     @Test("LUB-1059: New pipeline does not use previous frame ID sequence")
@@ -80,7 +80,7 @@ extension OutputTestSuite {
         frameID: 10_000
       )
 
-      #expect(switched == CMTime(value: 1, timescale: 30))
+      expectEqual(switched, CMTime(value: 1, timescale: 30))
     }
 
     @Test("LUB-1059: New pipeline is rebased without continuing capture PTS")
@@ -102,9 +102,9 @@ extension OutputTestSuite {
         pipelineID: secondPipelineID
       )
 
-      #expect(first == CMTime(value: 300, timescale: 30))
-      #expect(held == CMTime(value: 301, timescale: 30))
-      #expect(restarted == CMTime(value: 302, timescale: 30))
+      expectEqual(first, CMTime(value: 300, timescale: 30))
+      expectEqual(held, CMTime(value: 301, timescale: 30))
+      expectEqual(restarted, CMTime(value: 302, timescale: 30))
     }
 
     @Test("LUB-1059: Repeated source PTS uses frame hold cadence")
@@ -122,7 +122,7 @@ extension OutputTestSuite {
         pipelineID: pipelineID
       )
 
-      #expect(repeated == CMTime(value: 43, timescale: 60))
+      expectEqual(repeated, CMTime(value: 43, timescale: 60))
     }
 
     private func makeNV12PixelBuffer() throws -> CVPixelBuffer {
@@ -134,8 +134,8 @@ extension OutputTestSuite {
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
         &pixelBuffer)
-      #expect(status == kCVReturnSuccess)
-      return try #require(pixelBuffer)
+      expectEqual(status, kCVReturnSuccess)
+      return try require(pixelBuffer)
     }
 
     private func fillFirstLumaByte(of pixelBuffer: CVPixelBuffer, with value: UInt8) {

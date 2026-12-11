@@ -18,7 +18,7 @@ extension OutputTestSuite {
     func startsForOnlyTheConfiguredLandscapeCanvas() async throws {
       let publisher = FakeDualRTMPSPublisher()
       let destination = try YouTubeRTMPSDestination(
-        ingestionURL: try #require(URL(string: "rtmps://a.rtmp.youtube.com/live2")),
+        ingestionURL: try require(URL(string: "rtmps://a.rtmp.youtube.com/live2")),
         streamName: "landscape")
       let service = YouTubeRTMPSWorkspaceService(
         destinations: try YouTubeRTMPSDestinations(landscape: destination),
@@ -35,10 +35,10 @@ extension OutputTestSuite {
 
       if case .failure(let error) = result { Issue.record("unexpected failure: \(error)") }
       let snapshot = await publisher.snapshot()
-      #expect(snapshot.startCount == 1)
-      #expect(snapshot.videoCanvases == [.landscape])
-      #expect(snapshot.audioCanvases.contains(.landscape))
-      #expect(!snapshot.audioCanvases.contains(.portrait))
+      expectEqual(snapshot.startCount, 1)
+      expectEqual(snapshot.videoCanvases, [.landscape])
+      expectTrue(snapshot.audioCanvases.contains(.landscape))
+      expectTrue(!snapshot.audioCanvases.contains(.portrait))
     }
 
     @Test("LUB-1016: Starts after both canvas formats and delivers buffered media in order")
@@ -61,13 +61,13 @@ extension OutputTestSuite {
 
       if case .failure(let error) = result { Issue.record("unexpected failure: \(error)") }
       let snapshot = await publisher.snapshot()
-      #expect(snapshot.startCount == 1)
-      #expect(snapshot.stopCount == 1)
-      #expect(snapshot.videoCanvases == [.landscape, .portrait])
-      #expect(snapshot.audioCanvases.contains(.landscape))
-      #expect(snapshot.audioCanvases.contains(.portrait))
-      #expect(!snapshot.landscapeAudioSpecificConfig.isEmpty)
-      #expect(!snapshot.portraitAudioSpecificConfig.isEmpty)
+      expectEqual(snapshot.startCount, 1)
+      expectEqual(snapshot.stopCount, 1)
+      expectEqual(snapshot.videoCanvases, [.landscape, .portrait])
+      expectTrue(snapshot.audioCanvases.contains(.landscape))
+      expectTrue(snapshot.audioCanvases.contains(.portrait))
+      expectTrue(!snapshot.landscapeAudioSpecificConfig.isEmpty)
+      expectTrue(!snapshot.portraitAudioSpecificConfig.isEmpty)
     }
 
     @Test("LUB-1016: Publishing wait fails when service finishes before formats arrive")
@@ -84,7 +84,7 @@ extension OutputTestSuite {
         try await waiter.value
         Issue.record("expected stopped error")
       } catch {
-        #expect(error as? YouTubeRTMPSWorkspaceServiceError == .stopped)
+        expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .stopped)
       }
     }
 
@@ -97,33 +97,33 @@ extension OutputTestSuite {
         publisher: publisher,
         pendingMediaLimit: 1,
         failureHandler: { error in
-          #expect(error as? YouTubeRTMPSWorkspaceServiceError == .pendingMediaLimitExceeded)
+          expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .pendingMediaLimitExceeded)
           failure.signal()
         })
       let video = try await makeVideoSample()
 
       service.appendLandscapeVideo(video)
       service.appendPortraitVideo(video)
-      #expect(await waits(for: failure, timeout: 2))
+      await expectTrue(waits(for: failure, timeout: 2))
       let result = await service.finish()
 
       guard case .failure(let error) = result else {
         Issue.record("expected failure")
         return
       }
-      #expect(error as? YouTubeRTMPSWorkspaceServiceError == .pendingMediaLimitExceeded)
+      expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .pendingMediaLimitExceeded)
       let snapshot = await publisher.snapshot()
-      #expect(snapshot.startCount == 0)
-      #expect(snapshot.stopCount >= 1)
+      expectEqual(snapshot.startCount, 0)
+      expectTrue(snapshot.stopCount >= 1)
     }
 
     private func destinations() throws -> YouTubeDualRTMPSDestinations {
       try YouTubeDualRTMPSDestinations(
         landscape: YouTubeRTMPSDestination(
-          ingestionURL: try #require(URL(string: "rtmps://a.rtmp.youtube.com/live2")),
+          ingestionURL: try require(URL(string: "rtmps://a.rtmp.youtube.com/live2")),
           streamName: "landscape"),
         portrait: YouTubeRTMPSDestination(
-          ingestionURL: try #require(URL(string: "rtmps://b.rtmp.youtube.com/live2")),
+          ingestionURL: try require(URL(string: "rtmps://b.rtmp.youtube.com/live2")),
           streamName: "portrait"))
     }
 
@@ -140,7 +140,7 @@ extension OutputTestSuite {
       try await withCheckedThrowingContinuation { continuation in
         encoder.finish { continuation.resume(with: $0) }
       }
-      return try #require(try output.sampleBuffers().first)
+      return try require(try output.sampleBuffers().first)
     }
 
     private func makePixelBuffer(width: Int, height: Int) throws -> CVPixelBuffer {
@@ -150,8 +150,8 @@ extension OutputTestSuite {
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary,
         &pixelBuffer)
-      #expect(status == kCVReturnSuccess)
-      return try #require(pixelBuffer)
+      expectEqual(status, kCVReturnSuccess)
+      return try require(pixelBuffer)
     }
 
     private func makePCMSample(frameCount: Int) throws -> CMSampleBuffer {
@@ -167,15 +167,15 @@ extension OutputTestSuite {
         dataLength: data.count,
         flags: 0,
         blockBufferOut: &blockBuffer)
-      #expect(blockStatus == kCMBlockBufferNoErr)
-      let buffer = try #require(blockBuffer)
+      expectEqual(blockStatus, kCMBlockBufferNoErr)
+      let buffer = try require(blockBuffer)
       data.withUnsafeBytes { bytes in
         let replaceStatus = CMBlockBufferReplaceDataBytes(
           with: bytes.baseAddress!,
           blockBuffer: buffer,
           offsetIntoDestination: 0,
           dataLength: data.count)
-        #expect(replaceStatus == kCMBlockBufferNoErr)
+        expectEqual(replaceStatus, kCMBlockBufferNoErr)
       }
       var stream = AudioStreamBasicDescription(
         mSampleRate: 48_000,
@@ -197,7 +197,7 @@ extension OutputTestSuite {
         magicCookie: nil,
         extensions: nil,
         formatDescriptionOut: &format)
-      #expect(formatStatus == noErr)
+      expectEqual(formatStatus, noErr)
       var timing = CMSampleTimingInfo(
         duration: CMTime(value: 1, timescale: 48_000),
         presentationTimeStamp: CMTime(value: 48_000, timescale: 48_000),
@@ -213,8 +213,8 @@ extension OutputTestSuite {
         sampleSizeEntryCount: 0,
         sampleSizeArray: nil,
         sampleBufferOut: &sample)
-      #expect(sampleStatus == noErr)
-      return try #require(sample)
+      expectEqual(sampleStatus, noErr)
+      return try require(sample)
     }
 
     private func waits(for semaphore: DispatchSemaphore, timeout: TimeInterval) async -> Bool {

@@ -43,7 +43,7 @@ struct WorkspaceCameraConnectionObserverUnitTestSuite {
     let count = Retries()
     let observer = makeObserver(center: center, pending: pending, retries: count)
     await connect(connected, on: center)
-    #expect(count.count == retries)
+    expectEqual(count.count, retries)
     observer.invalidate()
   }
 
@@ -54,6 +54,6 @@ struct WorkspaceCameraConnectionObserverUnitTestSuite {
     let observer = makeObserver(center: center, pending: ["camera-a"], retries: count)
     observer.invalidate()
     await connect("camera-a", on: center)
-    #expect(count.count == 0)
+    expectEqual(count.count, 0)
   }
 }

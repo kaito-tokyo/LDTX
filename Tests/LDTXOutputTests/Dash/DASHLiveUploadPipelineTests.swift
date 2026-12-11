@@ -40,7 +40,7 @@ extension OutputTestSuite {
         pipeline,
         SegmentedMP4Segment(kind: .initialization, data: Data([0x00, 0x01, 0x02]))
       )
-      #expect(await recorder.requests.isEmpty)
+      await expectTrue(recorder.requests.isEmpty)
       let mediaEvent = try await upload(
         pipeline,
         SegmentedMP4Segment(
@@ -48,23 +48,23 @@ extension OutputTestSuite {
           durationSeconds: 1, earliestPresentationTimeSeconds: 1)
       )
 
-      #expect(
-        initializationEvent == .initializationPrepared(byteCount: 3))
-      #expect(mediaEvent == .mediaSegmentUploaded(number: 1, byteCount: 2))
+      expectEqual(initializationEvent, .initializationPrepared(byteCount: 3))
+      expectEqual(mediaEvent, .mediaSegmentUploaded(number: 1, byteCount: 2))
 
       let requests = await recorder.requests
-      #expect(
-        requests.map(\.url?.absoluteString) == [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000001.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
         ])
-      #expect(requests.first?.value(forHTTPHeaderField: "Content-Type") == "video/mp4")
-      #expect(requests.last?.value(forHTTPHeaderField: "Content-Type") == "application/dash+xml")
-      #expect(
-        String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?.contains("AAEC") == true)
-      #expect(
+      expectEqual(requests.first?.value(forHTTPHeaderField: "Content-Type"), "video/mp4")
+      expectEqual(requests.last?.value(forHTTPHeaderField: "Content-Type"), "application/dash+xml")
+      expectEqual(
+        String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?.contains("AAEC"), true)
+      expectEqual(
         String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?
-          .contains("codecs=\"avc1.640c2a,mp4a.40.2\"") == true)
+          .contains("codecs=\"avc1.640c2a,mp4a.40.2\""), true)
     }
 
     @Test("LUB-1014: Rejects media before initialization") func rejectsMediaBeforeInitialization()
@@ -94,7 +94,7 @@ extension OutputTestSuite {
         )
         Issue.record("Expected media-before-initialization error")
       } catch let error as DASHLiveUploadPipelineError {
-        #expect(error == .mediaSegmentBeforeInitialization(1))
+        expectEqual(error, .mediaSegmentBeforeInitialization(1))
       }
     }
 
@@ -130,8 +130,9 @@ extension OutputTestSuite {
       }
 
       let requests = await recorder.requests
-      #expect(
-        requests.map(\.url?.absoluteString) == [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000001.mp4"
         ])
     }
@@ -188,18 +189,19 @@ extension OutputTestSuite {
           durationSeconds: 1.5, earliestPresentationTimeSeconds: 81.25)
       )
 
-      #expect(event == .mediaSegmentUploaded(number: 42, byteCount: 2))
+      expectEqual(event, .mediaSegmentUploaded(number: 42, byteCount: 2))
       let requests = await recorder.requests
-      #expect(
-        requests.map(\.url?.absoluteString) == [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000042.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000042.mp4",
         ])
       let refreshedManifest = String(data: requests[1].httpBody ?? Data(), encoding: .utf8) ?? ""
-      #expect(refreshedManifest.contains(#"startNumber="42""#))
-      #expect(refreshedManifest.contains(#"availabilityStartTime="2027-01-15T08:00:00Z""#))
-      #expect(refreshedManifest.contains("AAEC"))
+      expectTrue(refreshedManifest.contains(#"startNumber="42""#))
+      expectTrue(refreshedManifest.contains(#"availabilityStartTime="2027-01-15T08:00:00Z""#))
+      expectTrue(refreshedManifest.contains("AAEC"))
     }
 
     @Test("LUB-1014: Retracts recovery manifest when retried media fails")
@@ -253,17 +255,17 @@ extension OutputTestSuite {
       }
 
       let requests = await recorder.requests
-      #expect(requests.count == 6)
-      #expect(requests[2].url?.absoluteString == mediaURL)
-      #expect(requests[3].url?.absoluteString.hasSuffix("file=source.mpd") == true)
-      #expect(requests[4].url?.absoluteString == mediaURL)
-      #expect(requests[5].url?.absoluteString.hasSuffix("file=source.mpd") == true)
+      expectEqual(requests.count, 6)
+      expectEqual(requests[2].url?.absoluteString, mediaURL)
+      expectEqual(requests[3].url?.absoluteString.hasSuffix("file=source.mpd"), true)
+      expectEqual(requests[4].url?.absoluteString, mediaURL)
+      expectEqual(requests[5].url?.absoluteString.hasSuffix("file=source.mpd"), true)
       let advertisedManifest = String(data: requests[3].httpBody ?? Data(), encoding: .utf8) ?? ""
       let retractedManifest = String(data: requests[5].httpBody ?? Data(), encoding: .utf8) ?? ""
-      #expect(advertisedManifest.contains(#"<S t="100000" d="1000"/>"#))
-      #expect(!advertisedManifest.contains(#"<S t="0" d="1000"/>"#))
-      #expect(retractedManifest.contains(#"<S t="0" d="1000"/>"#))
-      #expect(!retractedManifest.contains(#"<S t="100000" d="1000"/>"#))
+      expectTrue(advertisedManifest.contains(#"<S t="100000" d="1000"/>"#))
+      expectTrue(!advertisedManifest.contains(#"<S t="0" d="1000"/>"#))
+      expectTrue(retractedManifest.contains(#"<S t="0" d="1000"/>"#))
+      expectTrue(!retractedManifest.contains(#"<S t="100000" d="1000"/>"#))
     }
 
     @Test("LUB-1014: Publishes actual timeline before every media segment")
@@ -312,8 +314,9 @@ extension OutputTestSuite {
       }
 
       let requests = await recorder.requests
-      #expect(
-        requests.map(\.url?.absoluteString) == [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000010.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000011.mp4",
@@ -324,14 +327,14 @@ extension OutputTestSuite {
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
         ])
       let refreshedManifest = String(data: requests[7].httpBody ?? Data(), encoding: .utf8) ?? ""
-      #expect(refreshedManifest.contains(#"startNumber="10""#))
-      #expect(refreshedManifest.contains(#"availabilityStartTime="2024-01-01T00:00:00Z""#))
-      #expect(refreshedManifest.contains(#"<S t="1000" d="200"/>"#))
-      #expect(refreshedManifest.contains(#"<S t="4240" d="4200"/>"#))
-      #expect(!refreshedManifest.contains(#" duration=""#))
+      expectTrue(refreshedManifest.contains(#"startNumber="10""#))
+      expectTrue(refreshedManifest.contains(#"availabilityStartTime="2024-01-01T00:00:00Z""#))
+      expectTrue(refreshedManifest.contains(#"<S t="1000" d="200"/>"#))
+      expectTrue(refreshedManifest.contains(#"<S t="4240" d="4200"/>"#))
+      expectTrue(!refreshedManifest.contains(#" duration=""#))
       let states = manifestStates.values
-      #expect(states.last?.startNumber == 10)
-      #expect(states.last?.availabilityStartTime == Date(timeIntervalSince1970: 1_704_067_200))
+      expectEqual(states.last?.startNumber, 10)
+      expectEqual(states.last?.availabilityStartTime, Date(timeIntervalSince1970: 1_704_067_200))
     }
 
     @Test("LUB-1014: Conflict recovery keeps periodically advanced manifest timeline")
@@ -387,11 +390,11 @@ extension OutputTestSuite {
       let manifests = requests.filter {
         $0.url?.absoluteString.hasSuffix("file=source.mpd") == true
       }
-      #expect(manifests.count == 7)
+      expectEqual(manifests.count, 7)
       let recoveryManifest = String(data: manifests[5].httpBody ?? Data(), encoding: .utf8) ?? ""
-      #expect(recoveryManifest.contains(#"startNumber="10""#))
-      #expect(recoveryManifest.contains(#"<S t="6000" d="600"/>"#))
-      #expect(recoveryManifest.contains(#"availabilityStartTime="2024-01-01T00:00:00Z""#))
+      expectTrue(recoveryManifest.contains(#"startNumber="10""#))
+      expectTrue(recoveryManifest.contains(#"<S t="6000" d="600"/>"#))
+      expectTrue(recoveryManifest.contains(#"availabilityStartTime="2024-01-01T00:00:00Z""#))
     }
 
     @Test("LUB-1014: Initial manifest failure is reported when first media arrives")
@@ -423,7 +426,7 @@ extension OutputTestSuite {
         pipeline,
         SegmentedMP4Segment(kind: .initialization, data: Data([0x00, 0x01, 0x02]))
       )
-      #expect(await recorder.requests.isEmpty)
+      await expectTrue(recorder.requests.isEmpty)
 
       do {
         _ = try await upload(
@@ -449,16 +452,16 @@ extension OutputTestSuite {
           Issue.record("Unexpected error: \(error)")
           return
         }
-        #expect(objectName == "source.mpd")
-        #expect(byteCount > 0)
-        #expect(statusCode == 409)
-        #expect(body == Data("conflict".utf8))
+        expectEqual(objectName, "source.mpd")
+        expectTrue(byteCount > 0)
+        expectEqual(statusCode, 409)
+        expectEqual(body, Data("conflict".utf8))
       }
 
       let requests = await recorder.requests
-      #expect(requests.count == 2)
-      #expect(requests[0].url?.absoluteString.hasSuffix("file=media000000001.mp4") == true)
-      #expect(requests[1].url?.absoluteString.hasSuffix("file=source.mpd") == true)
+      expectEqual(requests.count, 2)
+      expectEqual(requests[0].url?.absoluteString.hasSuffix("file=media000000001.mp4"), true)
+      expectEqual(requests[1].url?.absoluteString.hasSuffix("file=source.mpd"), true)
     }
 
     @Test(
@@ -503,10 +506,10 @@ extension OutputTestSuite {
         $0.url?.absoluteString.hasSuffix("file=source.mpd") == true
       }
       let latest = String(data: manifests.last?.httpBody ?? Data(), encoding: .utf8) ?? ""
-      #expect(latest.contains(#"startNumber="8""#))
-      #expect(latest.contains(#"<S t="63000" d="500"/>"#))
-      #expect(!latest.contains(#"<S t="1000" d="1000"/>"#))
-      #expect(latest.contains(#"availabilityStartTime="2024-01-01T00:00:00Z""#))
+      expectTrue(latest.contains(#"startNumber="8""#))
+      expectTrue(latest.contains(#"<S t="63000" d="500"/>"#))
+      expectTrue(!latest.contains(#"<S t="1000" d="1000"/>"#))
+      expectTrue(latest.contains(#"availabilityStartTime="2024-01-01T00:00:00Z""#))
     }
 
     @Test("LUB-1014: Rejects missing timing and noncontiguous segment numbers")
@@ -531,7 +534,7 @@ extension OutputTestSuite {
           pipeline, SegmentedMP4Segment(kind: .media(number: 1), data: Data([1])))
         Issue.record("Expected missing timing error")
       } catch let error as DASHLiveUploadPipelineError {
-        #expect(error == .mediaSegmentMissingTiming(1))
+        expectEqual(error, .mediaSegmentMissingTiming(1))
       }
 
       _ = try await upload(
@@ -547,7 +550,7 @@ extension OutputTestSuite {
             earliestPresentationTimeSeconds: 1))
         Issue.record("Expected noncontiguous numbering error")
       } catch let error as DASHLiveUploadPipelineError {
-        #expect(error == .noncontiguousMediaSegment(expected: 2, actual: 3))
+        expectEqual(error, .noncontiguousMediaSegment(expected: 2, actual: 3))
       }
     }
 
@@ -583,15 +586,16 @@ extension OutputTestSuite {
             earliestPresentationTimeSeconds: 0))
         Issue.record("Expected nonmonotonic timing error")
       } catch let error as DASHLiveUploadPipelineError {
-        #expect(
-          error
-            == .nonmonotonicMediaSegment(
-              number: 2, previousStart: 2_168.933, actualStart: 0))
+        expectEqual(
+          error,
+          .nonmonotonicMediaSegment(
+            number: 2, previousStart: 2_168.933, actualStart: 0))
       }
 
       let requests = await recorder.requests
-      #expect(
-        requests.map(\.url?.absoluteString) == [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000001.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
         ])

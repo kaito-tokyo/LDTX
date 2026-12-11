@@ -167,11 +167,11 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
               CMTime(value: subsampleMainStart ?? 0, timescale: 1_000_000_000)),
             decodeTimeStamp: .invalid)
           var shifted: CMSampleBuffer?
-          try #require(
+          try require(
             CMSampleBufferCreateCopyWithNewTiming(
               allocator: kCFAllocatorDefault, sampleBuffer: mainInput, sampleTimingEntryCount: 1,
               sampleTimingArray: &timing, sampleBufferOut: &shifted) == noErr)
-          pipeline.appendAudio(try #require(shifted))
+          pipeline.appendAudio(try require(shifted))
         } else {
           pipeline.appendAudio(mainInput)
         }
@@ -194,11 +194,11 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
                 CMTime(value: subsampleSideStart ?? 0, timescale: 1_000_000_000)),
               decodeTimeStamp: .invalid)
             var shifted: CMSampleBuffer?
-            try #require(
+            try require(
               CMSampleBufferCreateCopyWithNewTiming(
                 allocator: kCFAllocatorDefault, sampleBuffer: input, sampleTimingEntryCount: 1,
                 sampleTimingArray: &timing, sampleBufferOut: &shifted) == noErr)
-            sideRecorder?.append(try #require(shifted))
+            sideRecorder?.append(try require(shifted))
           } else {
             sideRecorder?.append(input)
           }
@@ -212,36 +212,36 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           sideRecorder.finish(at: endingAt) { continuation.resume() }
         }
       }
-      try #require(failures.values.isEmpty)
+      try require(failures.values.isEmpty)
       try package.finish()
 
       let fragmentedMainURL = directory.appendingPathComponent("main.fragmented.mp4")
-      #expect(FileManager.default.fileExists(atPath: fragmentedMainURL.path))
-      #expect(
+      expectTrue(FileManager.default.fileExists(atPath: fragmentedMainURL.path))
+      expectTrue(
         !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("main.mp4").path))
-      #expect(
+      expectTrue(
         !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("output-video.mp4").path))
-      #expect(
+      expectTrue(
         !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("output-audio.mp4").path))
       let fragmentedMainAsset = AVURLAsset(url: fragmentedMainURL)
-      #expect(try await fragmentedMainAsset.loadTracks(withMediaType: .video).count == 1)
+      try await expectEqual(fragmentedMainAsset.loadTracks(withMediaType: .video).count, 1)
       let fragmentedAudioTracks = try await fragmentedMainAsset.loadTracks(withMediaType: .audio)
-      #expect(fragmentedAudioTracks.count == 1)
+      expectEqual(fragmentedAudioTracks.count, 1)
       try assertSyntheticRecordingTimingClocks(Data(contentsOf: fragmentedMainURL))
-      let audioTrack = try #require(fragmentedAudioTracks.first)
-      let audioFormat = try #require(try await audioTrack.load(.formatDescriptions).first)
+      let audioTrack = try require(fragmentedAudioTracks.first)
+      let audioFormat = try require(try await audioTrack.load(.formatDescriptions).first)
       var audioSpecificConfigSize = 0
-      #expect(
+      expectTrue(
         CMAudioFormatDescriptionGetMagicCookie(
           audioFormat,
           sizeOut: &audioSpecificConfigSize) != nil)
-      #expect(audioSpecificConfigSize > 0)
+      expectTrue(audioSpecificConfigSize > 0)
 
       let recording = try RecordingPackage(contentsOf: directory)
-      #expect(recording.isFinalized)
+      expectTrue(recording.isFinalized)
       try await RecordingPackageVerifier().verify(recording)
       try await RecordingRemuxer().remux(package: recording, to: outputURL)
 
@@ -249,19 +249,21 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let videoTracks = try await asset.loadTracks(withMediaType: .video)
       let audioTracks = try await asset.loadTracks(withMediaType: .audio)
       let duration = try await asset.load(.duration)
-      #expect(videoTracks.count == 1)
-      #expect(audioTracks.count == 2)
+      expectEqual(videoTracks.count, 1)
+      expectEqual(audioTracks.count, 2)
       if let subsampleMainStart {
         let segments = try await audioTracks[0].load(.segments)
-        let firstMedia = try #require(segments.first { !$0.isEmpty })
+        let firstMedia = try require(segments.first { !$0.isEmpty })
         let expected = CMTime(value: subsampleMainStart, timescale: 1_000_000_000)
-        #expect(abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
+        expectTrue(
+          abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
       }
       if let subsampleSideStart {
         let segments = try await audioTracks[1].load(.segments)
-        let firstMedia = try #require(segments.first { !$0.isEmpty })
+        let firstMedia = try require(segments.first { !$0.isEmpty })
         let expected = CMTime(value: subsampleSideStart, timescale: 1_000_000_000)
-        #expect(abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
+        expectTrue(
+          abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
       }
       if sourceClockDrift || mainClockDrift {
         let source =
@@ -274,7 +276,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           let reader = try AVAssetReader(asset: asset)
           let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
           reader.add(output)
-          try #require(reader.startReading())
+          try require(reader.startReading())
           var result: [CMTime] = []
           while let buffer = output.copyNextSampleBuffer() {
             for index in 0..<CMSampleBufferGetNumSamples(buffer) {
@@ -282,23 +284,23 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
               if (0.5..<2.5).contains(time.seconds) { result.append(time) }
             }
           }
-          try #require(reader.status == .completed)
+          try require(reader.status == .completed)
           return result
         }
-        let before = try times(source, #require(sourceTracks.first))
+        let before = try times(source, require(sourceTracks.first))
         let after = try times(asset, audioTracks[mainClockDrift ? 0 : 1])
-        try #require(before.count > 50 && before.count == after.count)
-        let beforeElapsed = CMTimeSubtract(try #require(before.last), try #require(before.first))
-        let afterElapsed = CMTimeSubtract(try #require(after.last), try #require(after.first))
+        try require(before.count > 50 && before.count == after.count)
+        let beforeElapsed = CMTimeSubtract(try require(before.last), try require(before.first))
+        let afterElapsed = CMTimeSubtract(try require(after.last), try require(after.first))
         if mainClockDrift {
           let expected = CMTime(value: Int64(before.count - 1) * 1_024_100, timescale: 48_000_000)
-          #expect(abs(CMTimeSubtract(beforeElapsed, expected).seconds) <= 1.0 / 48_000)
+          expectTrue(abs(CMTimeSubtract(beforeElapsed, expected).seconds) <= 1.0 / 48_000)
         }
-        #expect(abs(CMTimeSubtract(beforeElapsed, afterElapsed).seconds) <= 1e-9)
+        expectTrue(abs(CMTimeSubtract(beforeElapsed, afterElapsed).seconds) <= 1e-9)
       }
       if disconnect != 0 {
         let sideRange = try await audioTracks[1].load(.timeRange)
-        #expect(CMTimeRangeGetEnd(sideRange).seconds > 2.8)
+        expectTrue(CMTimeRangeGetEnd(sideRange).seconds > 2.8)
       }
       if disconnect == 2 {
         let reader = try AVAssetReader(asset: asset)
@@ -310,29 +312,29 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
             AVLinearPCMIsNonInterleaved: false,
           ])
         reader.add(output)
-        #expect(reader.startReading())
+        expectTrue(reader.startReading())
         var frames = 0
         var peak: Float = 0
         while let sample = output.copyNextSampleBuffer() {
-          let block = try #require(sample.dataBuffer)
+          let block = try require(sample.dataBuffer)
           var values = Array(repeating: Float(0), count: CMBlockBufferGetDataLength(block) / 4)
           let status = values.withUnsafeMutableBytes {
             CMBlockBufferCopyDataBytes(
               block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
           }
-          #expect(status == noErr)
+          expectEqual(status, noErr)
           frames += sample.numSamples
           peak = max(peak, values.map { abs($0) }.max() ?? 0)
         }
-        #expect(reader.status == .completed)
-        #expect(frames >= 48_000 * 2)
-        #expect(peak < 0.0001)
+        expectEqual(reader.status, .completed)
+        expectTrue(frames >= 48_000 * 2)
+        expectTrue(peak < 0.0001)
       }
       // AVAssetWriter may extend a fragmented track to the next fragment boundary under load.
       // Keep this bound tight enough to catch the historical multi-hour timestamp regression.
-      #expect(duration.seconds > 2.8 && duration.seconds < 5)
-      #expect(try await audioTracks[0].load(.isEnabled))
-      #expect(!(try await audioTracks[1].load(.isEnabled)))
+      expectTrue(duration.seconds > 2.8 && duration.seconds < 5)
+      try await expectTrue(audioTracks[0].load(.isEnabled))
+      expectTrue(!(try await audioTracks[1].load(.isEnabled)))
     }
 
     @Test("LUB-1060: Failed track prevents finalized marker")
@@ -366,13 +368,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       #expect(throws: TestRecordingFailure.self) {
         try package.finish()
       }
-      #expect(
+      expectTrue(
         !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent(
             RecordingPackage.finalizedMarkerFileName
           ).path
-        )
-      )
+        ))
     }
 
     @Test("LUB-1060: Incomplete main program prevents finalization")
@@ -406,20 +407,19 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
-      #expect(
-        failures.values.first?.localizedDescription
-          == SessionRecordingPipelineError.incompleteMainProgram.localizedDescription)
+      expectEqual(failures.values.count, 1)
+      expectEqual(
+        failures.values.first?.localizedDescription,
+        SessionRecordingPipelineError.incompleteMainProgram.localizedDescription)
       #expect(throws: SessionRecordingPipelineError.self) {
         try package.finish()
       }
-      #expect(
+      expectTrue(
         !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent(
             RecordingPackage.finalizedMarkerFileName
           ).path
-        )
-      )
+        ))
     }
 
     @Test("LUB-1060: Audio buffered before video produces a muxed main program")
@@ -452,12 +452,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
 
       await finishSyntheticPipeline(pipeline)
-      try #require(failures.values.isEmpty)
+      try require(failures.values.isEmpty)
       try package.finish()
 
       let asset = AVURLAsset(url: directory.appendingPathComponent("main.fragmented.mp4"))
-      #expect(try await asset.loadTracks(withMediaType: .video).count == 1)
-      #expect(try await asset.loadTracks(withMediaType: .audio).count == 1)
+      try await expectEqual(asset.loadTracks(withMediaType: .video).count, 1)
+      try await expectEqual(asset.loadTracks(withMediaType: .audio).count, 1)
     }
 
     @MainActor @Test("LUB-1060: Embedded main mix ignores the video manifest offset")
@@ -489,7 +489,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
 
       await finishSyntheticPipeline(pipeline)
-      try #require(failures.values.isEmpty)
+      try require(failures.values.isEmpty)
       try package.finish()
       let shiftedVideoManifest = """
         <MPD><Period start="PT5S"><AdaptationSet><Representation>
@@ -503,23 +503,23 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       let recording = try RecordingPackage(contentsOf: directory)
       let sourceAsset = AVURLAsset(url: recording.mainMediaURL)
-      let sourceAudio = try #require(
+      let sourceAudio = try require(
         try await sourceAsset.loadTracks(withMediaType: .audio).first)
       let nativeStart = try await sourceAudio.load(.timeRange).start
       let composition = try await RecordingCompositionLoader().load(package: recording)
-      let compositionAudio = try #require(
+      let compositionAudio = try require(
         composition.tracks(withMediaType: .audio).first)
-      let compositionStart = try #require(
+      let compositionStart = try require(
         compositionAudio.segments.first(where: { !$0.isEmpty })
       ).timeMapping.target.start
 
-      #expect(abs(compositionStart.seconds - nativeStart.seconds) < 0.001)
-      let compositionVideo = try #require(
+      expectTrue(abs(compositionStart.seconds - nativeStart.seconds) < 0.001)
+      let compositionVideo = try require(
         composition.tracks(withMediaType: .video).first)
-      let compositionVideoStart = try #require(
+      let compositionVideoStart = try require(
         compositionVideo.segments.first(where: { !$0.isEmpty })
       ).timeMapping.target.start
-      #expect(abs(compositionVideoStart.seconds - 5) < 0.001)
+      expectTrue(abs(compositionVideoStart.seconds - 5) < 0.001)
     }
 
     @Test("LUB-1060: Video without main mix prevents finalization")
@@ -545,9 +545,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       #expect(throws: SessionRecordingPipelineError.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Video pending main mix is bounded by duration")
@@ -567,11 +567,11 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         failureHandler: { failures.append($0) }
       )
       let samples = try await makeSyntheticVideoSamples(frameCount: 2)
-      pipeline.appendVideo(try #require(samples.first))
+      pipeline.appendVideo(try require(samples.first))
       pipeline.appendVideo(
-        try retimeSyntheticSample(try #require(samples.last), presentationTime: 31))
+        try retimeSyntheticSample(try require(samples.last), presentationTime: 31))
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       guard let error = failures.values.first as? SessionRecordingPipelineError,
         case .pendingMainMixExceededLimit = error
       else {
@@ -580,7 +580,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
       await finishSyntheticPipeline(pipeline)
       #expect(throws: SessionRecordingPipelineError.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Muxed backlog is bounded when main mix stalls after startup")
@@ -600,7 +600,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         failureHandler: { failures.append($0) }
       )
       let samples = try await makeSyntheticVideoSamples(frameCount: 3)
-      pipeline.appendVideo(try #require(samples.first))
+      pipeline.appendVideo(try require(samples.first))
       pipeline.appendAudio(try makeSyntheticAudioSample(startFrame: 0, frameCount: 1_024))
       pipeline.appendVideo(
         try retimeSyntheticSample(samples[1], presentationTime: 31))
@@ -608,7 +608,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         try retimeSyntheticSample(samples[2], presentationTime: 62))
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       guard let error = failures.values.first as? MuxedPassthroughSegmentedMP4WriterError,
         case .pendingSamplesExceededLimit = error
       else {
@@ -616,7 +616,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         return
       }
       #expect(throws: Error.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Muxed backlog is bounded when video stalls after startup")
@@ -636,7 +636,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         timelineNormalizer: RecordingTimelineNormalizer(origin: .zero),
         failureHandler: { failures.append($0) }
       )
-      pipeline.appendVideo(try #require(try await makeSyntheticVideoSamples(frameCount: 1).first))
+      pipeline.appendVideo(try require(try await makeSyntheticVideoSamples(frameCount: 1).first))
       pipeline.appendAudio(try makeSyntheticAudioSample(startFrame: 0, frameCount: 1_024))
       for startFrame in stride(from: 1_024, to: 32 * 48_000, by: 1_024) {
         pipeline.appendAudio(
@@ -644,7 +644,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       guard let error = failures.values.first as? MuxedPassthroughSegmentedMP4WriterError,
         case .pendingSamplesExceededLimit = error
       else {
@@ -652,7 +652,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         return
       }
       #expect(throws: Error.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Cut with only cached main mix format prevents finalization")
@@ -672,19 +672,19 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         timelineNormalizer: RecordingTimelineNormalizer(origin: .zero),
         failureHandler: { failures.append($0) }
       )
-      let firstVideo = try #require(
+      let firstVideo = try require(
         try await makeSyntheticVideoSamples(frameCount: 1).first)
       let cachedMainMix = try makeSyntheticAudioSample(startFrame: 0, frameCount: 1_024)
-      let formatDescription = try #require(cachedMainMix.formatDescription)
+      let formatDescription = try require(cachedMainMix.formatDescription)
 
       try pipeline.appendFirstVideo(
         firstVideo,
         mainAudioFormatDescription: formatDescription)
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       #expect(throws: SessionRecordingPipelineError.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Main mix without video prevents finalization")
@@ -708,9 +708,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       #expect(throws: SessionRecordingPipelineError.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Repeated audio encoder failure is reported only once")
@@ -733,16 +733,16 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         timelineNormalizer: RecordingTimelineNormalizer(origin: .zero),
         failureHandler: { failures.append($0) }
       )
-      let invalidAudioSample = try #require(
+      let invalidAudioSample = try require(
         try await makeSyntheticVideoSamples(frameCount: 1).first)
 
       pipeline.appendAudio(invalidAudioSample)
       pipeline.appendAudio(invalidAudioSample)
       await finishSyntheticPipeline(pipeline)
 
-      #expect(failures.values.count == 1)
+      expectEqual(failures.values.count, 1)
       #expect(throws: Error.self) { try package.finish() }
-      #expect(!hasFinalizedMarker(in: directory))
+      expectTrue(!hasFinalizedMarker(in: directory))
     }
 
     @Test("LUB-1060: Finalized marker is written only after the finalization hook succeeds")
@@ -768,14 +768,14 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         markerExistedDuringHook = hasFinalizedMarker(in: successfulDirectory)
       }
 
-      #expect(!markerExistedDuringHook)
-      #expect(hasFinalizedMarker(in: successfulDirectory))
+      expectTrue(!markerExistedDuringHook)
+      expectTrue(hasFinalizedMarker(in: successfulDirectory))
 
       let failedPackage = try makeCompleteSyntheticPackage(directory: failedDirectory)
       #expect(throws: TestRecordingFailure.self) {
         try failedPackage.finish { throw TestRecordingFailure() }
       }
-      #expect(!hasFinalizedMarker(in: failedDirectory))
+      expectTrue(!hasFinalizedMarker(in: failedDirectory))
     }
 
     @Test("LUB-1060: Recording package uses muxed fragmented main program")
@@ -819,35 +819,35 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           durationSeconds: 1.7, earliestPresentationTimeSeconds: 100.3))
       try package.finish()
 
-      #expect(
+      expectTrue(
         FileManager.default.fileExists(
           atPath: directory.appendingPathComponent(
             RecordingPackage.finalizedMarkerFileName
           ).path
-        )
-      )
+        ))
 
       let readme = try String(
         contentsOf: directory.appendingPathComponent(RecordingPackage.readmeFileName),
         encoding: .utf8
       )
-      #expect(readme == RecordingPackage.remuxReadme)
+      expectEqual(readme, RecordingPackage.remuxReadme)
 
       let infoData = try Data(contentsOf: directory.appendingPathComponent("Info.plist"))
       let info = try PropertyListDecoder().decode(RecordingMetadata.self, from: infoData)
-      #expect(info.bundleIdentifier == "tokyo.kaito.ldtx.record")
-      #expect(info.infoDictionaryVersion == "6.0")
-      #expect(info.bundleName == "test")
-      #expect(info.packageType == "BNDL")
-      #expect(info.formatVersion == 2)
-      #expect(info.identifier == "test")
-      #expect(info.manifestFile == "manifest.mpd")
-      #expect(info.masterPlaylist == nil)
-      #expect(info.mainPlaylist == nil)
-      #expect(info.mainMediaFile == "main.fragmented.mp4")
+      expectEqual(info.bundleIdentifier, "tokyo.kaito.ldtx.record")
+      expectEqual(info.infoDictionaryVersion, "6.0")
+      expectEqual(info.bundleName, "test")
+      expectEqual(info.packageType, "BNDL")
+      expectEqual(info.formatVersion, 2)
+      expectEqual(info.identifier, "test")
+      expectEqual(info.manifestFile, "manifest.mpd")
+      expectTrue(info.masterPlaylist == nil)
+      expectTrue(info.mainPlaylist == nil)
+      expectEqual(info.mainMediaFile, "main.fragmented.mp4")
       let audioTracks = info.audioTracks
-      #expect(
-        audioTracks == [
+      expectEqual(
+        audioTracks,
+        [
           [
             "Identifier": "side",
             "Name": "Desk / Microphone",
@@ -859,15 +859,15 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         contentsOf: directory.appendingPathComponent("manifest.mpd"),
         encoding: .utf8
       )
-      #expect(manifest.contains("type=\"static\""))
-      #expect(manifest.contains("presentationTimeOffset=\"100000000000\""))
-      #expect(manifest.contains("<S t=\"100000000000\" d=\"2000000000\"/>"))
-      #expect(manifest.contains("<ContentComponent id=\"1\" contentType=\"video\"/>"))
-      #expect(manifest.contains("<ContentComponent id=\"2\" contentType=\"audio\"/>"))
-      #expect(manifest.contains("codecs=\"avc1.64002a,mp4a.40.2\""))
-      #expect(manifest.contains("<Label>Desk / Microphone</Label>"))
-      #expect(manifest.contains("media=\"main.fragmented.mp4\""))
-      #expect(manifest.contains("media=\"InputDevices/Desk%2520%252F%2520Microphone.m4a\""))
+      expectTrue(manifest.contains("type=\"static\""))
+      expectTrue(manifest.contains("presentationTimeOffset=\"100000000000\""))
+      expectTrue(manifest.contains("<S t=\"100000000000\" d=\"2000000000\"/>"))
+      expectTrue(manifest.contains("<ContentComponent id=\"1\" contentType=\"video\"/>"))
+      expectTrue(manifest.contains("<ContentComponent id=\"2\" contentType=\"audio\"/>"))
+      expectTrue(manifest.contains("codecs=\"avc1.64002a,mp4a.40.2\""))
+      expectTrue(manifest.contains("<Label>Desk / Microphone</Label>"))
+      expectTrue(manifest.contains("media=\"main.fragmented.mp4\""))
+      expectTrue(manifest.contains("media=\"InputDevices/Desk%2520%252F%2520Microphone.m4a\""))
     }
 
     @Test("LUB-1060: Writes initialization before media and drains before finish returns")
@@ -911,14 +911,14 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let media = try Data(
         contentsOf: directory.appendingPathComponent("InputDevices/Desk%20Microphone.mp4")
       )
-      #expect(media == Data("initializationmedia".utf8))
+      expectEqual(media, Data("initializationmedia".utf8))
 
       let snapshot = recorder.snapshot()
-      #expect(snapshot.initialization == MP4ByteRange(offset: 0, length: 14))
-      #expect(snapshot.segments.count == 1)
-      #expect(snapshot.segments.first?.range == MP4ByteRange(offset: 14, length: 5))
-      #expect(snapshot.segments.first?.durationSeconds == 1)
-      #expect(snapshot.segments.first?.earliestPresentationTimeSeconds == 42)
+      expectEqual(snapshot.initialization, MP4ByteRange(offset: 0, length: 14))
+      expectEqual(snapshot.segments.count, 1)
+      expectEqual(snapshot.segments.first?.range, MP4ByteRange(offset: 14, length: 5))
+      expectEqual(snapshot.segments.first?.durationSeconds, 1)
+      expectEqual(snapshot.segments.first?.earliestPresentationTimeSeconds, 42)
     }
 
     @Test("LUB-1060: Snapshot uses the pre writer presentation start")
@@ -943,7 +943,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       let snapshot = recorder.snapshot()
 
-      #expect(snapshot.segments.first?.earliestPresentationTimeSeconds == 0.625)
+      expectEqual(snapshot.segments.first?.earliestPresentationTimeSeconds, 0.625)
     }
 
     @Test("LUB-1060: Perform is serialized with segment writes")
@@ -975,7 +975,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
 
       let events = eventLog.snapshot()
-      #expect(events == ["segment-1", "rotate", "segment-2"])
+      expectEqual(events, ["segment-1", "rotate", "segment-2"])
     }
   }
 }
@@ -995,9 +995,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         try track.write(SegmentedMP4Segment(kind: .initialization, data: Data([1])))
         Issue.record("A failed track must not accept bytes")
       } catch {
-        #expect((error as NSError) === primary)
+        expectTrue((error as NSError) === primary)
       }
-      #expect(try Data(contentsOf: root.appendingPathComponent("side.m4a")).isEmpty)
+      try expectTrue(Data(contentsOf: root.appendingPathComponent("side.m4a")).isEmpty)
     }
 
     @Test(
@@ -1014,10 +1014,10 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let holder = Mutex<AudioSideStreamSegmentPipeline?>(nil)
       defer { holder.withLock { $0 = nil } }
       let pipeline = AudioSideStreamSegmentPipeline { error in
-        #expect((error as NSError) === primary)
+        expectTrue((error as NSError) === primary)
         // Reentering the fault gate proves notification is outside its lock.
         let pipeline = holder.withLock { $0 }
-        #expect(pipeline?.hasFailed == true)
+        expectEqual(pipeline?.hasFailed, true)
         pipeline?.fail(NSError(domain: "reentrant", code: 2))
         events.withLock { $0.append("failure") }
       }
@@ -1026,7 +1026,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         guard case .media(let number) = segment.kind else { return }
         events.withLock { $0.append("write-\(number)") }
         entered.continuation.yield(())
-        #expect(release.wait(timeout: .now() + 10) == .success)
+        expectEqual(release.wait(timeout: .now() + 10), .success)
         if !externalFault { throw primary }
       }
       pipeline.yield(SegmentedMP4Segment(kind: .media(number: 1), data: Data([1])))
@@ -1050,8 +1050,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       _ = await completions.next()
       pipeline.yield(SegmentedMP4Segment(kind: .media(number: 3), data: Data([3])))
       await withCheckedContinuation { continuation in pipeline.drain { continuation.resume() } }
-      #expect(events.withLock { $0 } == ["write-1", "failure", "finish", "finish"])
-      #expect(pipeline.hasFailed)
+      expectEqual(events.withLock { $0 }, ["write-1", "failure", "finish", "finish"])
+      expectTrue(pipeline.hasFailed)
     }
 
     @Test(
@@ -1081,11 +1081,11 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         recorder.append(try makeSyntheticAudioSample(startFrame: 0, frameCount: 1_024))
       }
       var errors = failures.stream.makeAsyncIterator()
-      #expect(await errors.next() === primary)
+      await expectTrue(errors.next() === primary)
       recorder.append(try makeSyntheticAudioSample(startFrame: 1_024, frameCount: 1_024))
       await finishSyntheticSideRecorder(recorder)
       await finishSyntheticSideRecorder(recorder)
-      #expect(creations.withLock { $0 } == 1)
+      expectEqual(creations.withLock { $0 }, 1)
       #expect(throws: (any Error).self) { try track.validateForFinalization() }
     }
 
@@ -1132,7 +1132,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
       var finishing = writer.finishing.stream.makeAsyncIterator()
       _ = await finishing.next()
-      #expect(writer.finishCount.withLock { $0 } == 1)
+      expectEqual(writer.finishCount.withLock { $0 }, 1)
       if timing == .duringFinish {
         writer.fault(primary)
         writer.fault(NSError(domain: "later", code: 90))
@@ -1148,12 +1148,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         writer.complete(.failure(NSError(domain: "finish", code: 91)))
       }
       await stopping.value
-      #expect(failures.withLock { $0.count } == 1)
-      #expect(failures.withLock { $0.first } === primary)
-      #expect(
-        (failures.withLock { $0.first }?.userInfo[NSUnderlyingErrorKey] as? NSError)?.code == 28)
-      #expect(writer.appendCount.withLock { $0 } == 1)
-      #expect(try Data(contentsOf: root.appendingPathComponent("side.m4a")).isEmpty)
+      expectEqual(failures.withLock { $0.count }, 1)
+      expectTrue(failures.withLock { $0.first } === primary)
+      expectEqual(
+        (failures.withLock { $0.first }?.userInfo[NSUnderlyingErrorKey] as? NSError)?.code, 28)
+      expectEqual(writer.appendCount.withLock { $0 }, 1)
+      try expectTrue(Data(contentsOf: root.appendingPathComponent("side.m4a")).isEmpty)
       #expect(throws: (any Error).self) { try track.validateForFinalization() }
     }
 
@@ -1172,12 +1172,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         try makeSyntheticAudioSample(startFrame: 30 * 48_000, frameCount: 1_024))
       recorder.advanceLiveSilenceNow()
       // Most of the span is already written before stop is requested.
-      #expect(await waitForWrittenAudioSeconds(track, atLeast: 20) >= 20)
+      await expectTrue(waitForWrittenAudioSeconds(track, atLeast: 20) >= 20)
       await withCheckedContinuation { continuation in
         recorder.finish(at: end) { continuation.resume() }
       }
       try track.validateForFinalization()
-      #expect(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
+      expectTrue(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
     }
 
     @Test(
@@ -1194,17 +1194,17 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       _ = timeline.normalized(
         try makeSyntheticAudioSample(startFrame: 10 * 48_000, frameCount: 1_024))
       recorder.advanceLiveSilenceNow()
-      #expect(await waitForWrittenAudioSeconds(track, atLeast: 6) >= 6)
+      await expectTrue(waitForWrittenAudioSeconds(track, atLeast: 6) >= 6)
       // The device comes back at 7 s, inside the silence written up to about 8 s.
       recorder.append(try makeSyntheticAudioSample(startFrame: 7 * 48_000, frameCount: 96_000))
       await withCheckedContinuation { continuation in
         recorder.finish(at: end) { continuation.resume() }
       }
       try track.validateForFinalization()
-      #expect(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
+      expectTrue(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
       let segments = track.snapshot().segments
       for (previous, next) in zip(segments, segments.dropFirst()) {
-        #expect(
+        expectTrue(
           abs(
             previous.earliestPresentationTimeSeconds + previous.durationSeconds
               - next.earliestPresentationTimeSeconds) < 0.01)
@@ -1233,10 +1233,10 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         })
       recorder.append(try makeSyntheticAudioSample(startFrame: 0, frameCount: 1_024))
       var writers = created.stream.makeAsyncIterator()
-      let writer = try #require(await writers.next())
+      let writer = try require(await writers.next())
       writer.cancel(with: primary)
       var errors = failures.stream.makeAsyncIterator()
-      #expect(await errors.next() === primary)
+      await expectTrue(errors.next() === primary)
       await finishSyntheticSideRecorder(recorder)
       #expect(throws: (any Error).self) { try track.validateForFinalization() }
     }
@@ -1276,7 +1276,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       session.adoptStartedRecordingService(service)
       session.state = .recording
       let videos = try await makeSyntheticVideoSamples(frameCount: 1)
-      try service.acceptFirstVideo(try #require(videos.first))
+      try service.acceptFirstVideo(try require(videos.first))
       let sample = try makeSyntheticAudioSample(startFrame: 0, frameCount: 1_024)
       service.appendMainAudioMix(sample)
       let package = service.packageDirectory
@@ -1287,13 +1287,13 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           try makeSyntheticAudioSample(startFrame: start, frameCount: 1_024), trackID: "side")
       }
       var errors = delivered.stream.makeAsyncIterator()
-      let first = try #require(await errors.next())
-      #expect(first.domain == NSCocoaErrorDomain)
-      #expect(first.code == NSFileNoSuchFileError)
+      let first = try require(await errors.next())
+      expectEqual(first.domain, NSCocoaErrorDomain)
+      expectEqual(first.code, NSFileNoSuchFileError)
       // This callback arrives without requesting finish or failing the Main Mix.
       while session.state == .recording { await Task.yield() }
       _ = await session.stopWithResult()
-      #expect(session.outputFailures.primary === first)
+      expectTrue(session.outputFailures.primary === first)
       let finalization = await withCheckedContinuation { continuation in
         service.stop { continuation.resume(returning: $0) }
       }
@@ -1301,8 +1301,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         Issue.record("The failed audio track must prevent successful finalization")
         return
       }
-      #expect((finalError as NSError) === first)
-      #expect(!hasFinalizedMarker(in: package))
+      expectTrue((finalError as NSError) === first)
+      expectTrue(!hasFinalizedMarker(in: package))
     }
   }
 }
@@ -1460,27 +1460,27 @@ private func hasFinalizedMarker(in directory: URL) -> Bool {
 
 private func assertSyntheticRecordingTimingClocks(_ data: Data) throws {
   let boxes = try MP4TimingBox.parse(data)
-  let movie = try #require(boxes.first { $0.type == MP4TimingBox.fourCC("moov") })
+  let movie = try require(boxes.first { $0.type == MP4TimingBox.fourCC("moov") })
   let tracks = try MP4TimingBox.parse(movie.payload)
-  let movieHeader = try #require(tracks.first { $0.type == MP4TimingBox.fourCC("mvhd") })
-  #expect(try MP4TimingBox.read(movieHeader.payload, at: 12, bytes: 4) == 48_000)
+  let movieHeader = try require(tracks.first { $0.type == MP4TimingBox.fourCC("mvhd") })
+  try expectEqual(MP4TimingBox.read(movieHeader.payload, at: 12, bytes: 4), 48_000)
   for track in tracks where track.type == MP4TimingBox.fourCC("trak") {
     let trackChildren = try MP4TimingBox.parse(track.payload)
-    let media = try #require(
+    let media = try require(
       trackChildren.first { $0.type == MP4TimingBox.fourCC("mdia") })
     let mediaChildren = try MP4TimingBox.parse(media.payload)
-    let handler = try #require(
+    let handler = try require(
       mediaChildren.first { $0.type == MP4TimingBox.fourCC("hdlr") })
-    let mediaHeader = try #require(
+    let mediaHeader = try require(
       mediaChildren.first { $0.type == MP4TimingBox.fourCC("mdhd") })
     let version = try MP4TimingBox.read(mediaHeader.payload, at: 0, bytes: 1)
     let timescaleOffset = version == 0 ? 12 : 20
     let timescale = try MP4TimingBox.read(mediaHeader.payload, at: timescaleOffset, bytes: 4)
     let handlerType = try MP4TimingBox.read(handler.payload, at: 8, bytes: 4)
     if handlerType == UInt64(MP4TimingBox.fourCC("soun")) {
-      #expect(timescale == 48_000)
+      expectEqual(timescale, 48_000)
     } else if handlerType == UInt64(MP4TimingBox.fourCC("vide")) {
-      #expect(timescale == 600)
+      expectEqual(timescale, 600)
     }
   }
 }

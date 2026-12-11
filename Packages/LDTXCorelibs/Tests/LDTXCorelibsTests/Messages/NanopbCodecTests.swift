@@ -15,8 +15,8 @@ struct NanopbCodecUnitTestSuite {
   @Test("Oneof cases retain their native enum representation in binary and Codable")
   func oneofRoundTrips() throws {
     func check<T: NanopbMessage>(_ value: T) throws {
-      #expect(try T(serializedBytes: value.serializedData()) == value)
-      #expect(try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)) == value)
+      try expectEqual(T(serializedBytes: value.serializedData()), value)
+      try expectEqual(JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)), value)
     }
     for value: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent in [
       .solidColorFill(.init()), .linearGradientFill(.init()), .radialGradientFill(.init()),
@@ -52,15 +52,15 @@ struct NanopbCodecUnitTestSuite {
   @Test("Absence differs from explicit scalar, bytes and empty message values")
   func optionalPresence() throws {
     func roundTrip<T: NanopbMessage>(_ value: T) throws {
-      #expect(try T(serializedBytes: value.serializedData()) == value)
-      #expect(try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)) == value)
+      try expectEqual(T(serializedBytes: value.serializedData()), value)
+      try expectEqual(JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)), value)
     }
     let absent = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4()
     let present = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4.with {
       $0.recordingEnabled = false
       $0.recordingSettings = .init()
     }
-    #expect(absent != present)
+    expectTrue(absent != present)
     try roundTrip(absent)
     try roundTrip(present)
     try roundTrip(Ldtx_Envelope_WorkspaceDefinitionEnvelope.with { $0.externalID = Data() })
@@ -75,12 +75,12 @@ struct NanopbCodecUnitTestSuite {
   func mapDefaults() throws {
     // ProgramPreferences.audio_channel_muted is field 2. Empty entry => 0:false.
     let empty = try Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: Data([0x12, 0]))
-    #expect(empty.audioChannelMuted == [0: false])
+    expectEqual(empty.audioChannelMuted, [0: false])
     let first = Ldtx_Workspace_V4_ProgramPreferences.with { $0.audioChannelMuted[7] = true }
     let last = Ldtx_Workspace_V4_ProgramPreferences.with { $0.audioChannelMuted[7] = false }
     let decoded = try Ldtx_Workspace_V4_ProgramPreferences(
       serializedBytes: first.serializedData() + last.serializedData())
-    #expect(decoded == last)
+    expectEqual(decoded, last)
   }
 
   @Test("Failed encoding releases previously constructed C fields")
@@ -107,7 +107,8 @@ struct NanopbCodecUnitTestSuite {
       $0.customWords = (0..<1_000).map { "word-\($0)" }
       $0.recognitionLanguages = ["ja-JP", "en-US"]
     }
-    #expect(try Ldtx_Workspace_V4_OcrVision(serializedBytes: original.serializedData()) == original)
+    try expectEqual(
+      Ldtx_Workspace_V4_OcrVision(serializedBytes: original.serializedData()), original)
 
     let first = Ldtx_Workspace_V4_VisionWrapper.with { $0.vision = .ocrVision(original) }
     let other = Ldtx_Workspace_V4_VisionWrapper.with {
@@ -118,7 +119,7 @@ struct NanopbCodecUnitTestSuite {
     }
     let bytes = try first.serializedData() + other.serializedData() + last.serializedData()
     let result = try Ldtx_Workspace_V4_VisionWrapper(serializedBytes: bytes)
-    #expect(result == last)
+    expectEqual(result, last)
   }
 
   @Test("String fields copy from C storage, including NUL and long UTF-8")
@@ -127,8 +128,8 @@ struct NanopbCodecUnitTestSuite {
       let original = Ldtx_Workspace_V4_ProgramDefinition.with { $0.displayName = text }
       let decoded = try Ldtx_Workspace_V4_ProgramDefinition(
         serializedBytes: original.serializedData())
-      #expect(decoded == original)
-      #expect((decoded.displayName != nil))
+      expectEqual(decoded, original)
+      expectTrue((decoded.displayName != nil))
     }
   }
 
@@ -151,7 +152,7 @@ struct NanopbCodecUnitTestSuite {
   func scalarDecoders() throws {
     let settings = try Ldtx_Workspace_V4_WorkspaceOutputSettingsV4(
       serializedBytes: Data([8, 2]))
-    #expect(settings.recordingEnabled == true)
+    expectEqual(settings.recordingEnabled, true)
     #expect(throws: (any Error).self) {
       _ = try Ldtx_Workspace_V4_Rational32(
         serializedBytes: Data([16, 0x80, 0x80, 0x80, 0x80, 0x10]))
@@ -177,13 +178,12 @@ struct NanopbCodecUnitTestSuite {
       let value = Ldtx_Workspace_V4_YouTubeOutputSettings.with {
         $0.ingestMode = .unrecognized(rawValue)
       }
-      #expect(
-        try Ldtx_Workspace_V4_YouTubeOutputSettings(serializedBytes: value.serializedData())
-          == value)
-      #expect(
-        try JSONDecoder().decode(
+      try expectEqual(
+        Ldtx_Workspace_V4_YouTubeOutputSettings(serializedBytes: value.serializedData()), value)
+      try expectEqual(
+        JSONDecoder().decode(
           Ldtx_Workspace_V4_YouTubeOutputSettings.self,
-          from: JSONEncoder().encode(value)) == value)
+          from: JSONEncoder().encode(value)), value)
     }
   }
 
@@ -191,13 +191,13 @@ struct NanopbCodecUnitTestSuite {
   func wireFixture() throws {
     let rational = try Ldtx_Workspace_V4_Rational32(
       serializedBytes: [UInt8](arrayLiteral: 8, 3, 16, 7))
-    #expect(rational.num == -2)
-    #expect(rational.den == 7)
-    #expect(try rational.serializedData() == Data([8, 3, 16, 7]))
+    expectEqual(rational.num, -2)
+    expectEqual(rational.den, 7)
+    try expectEqual(rational.serializedData(), Data([8, 3, 16, 7]))
     let zero = try Ldtx_Workspace_V4_Rational32(serializedBytes: [UInt8](arrayLiteral: 8, 0))
-    #expect((zero.num != nil))
-    #expect((zero.den == nil))
-    #expect(zero.den == nil)
+    expectTrue((zero.num != nil))
+    expectTrue((zero.den == nil))
+    expectTrue(zero.den == nil)
   }
 
   @Test("Nested messages merge repeated occurrences")
@@ -206,17 +206,17 @@ struct NanopbCodecUnitTestSuite {
     let value = try Ldtx_Workspace_V4_ClockComponent(
       serializedBytes:
         Data([0x62, 2, 8, 96, 0x62, 2, 16, 2]))
-    #expect(value.fontSize?.num == 48)
-    #expect(value.fontSize?.den == 2)
+    expectEqual(value.fontSize?.num, 48)
+    expectEqual(value.fontSize?.den, 2)
   }
 
   @Test("Packed fixed64 and unpacked fields decode equivalently")
   func packed() throws {
     let packed = Data([0x1a, 16, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0])
     let value = try Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: packed)
-    #expect(value.videoLayerInternalIds == [1, 2])
-    #expect(
-      try Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: value.serializedData()) == value)
+    expectEqual(value.videoLayerInternalIds, [1, 2])
+    try expectEqual(
+      Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: value.serializedData()), value)
   }
 
   @Test("Maps serialize deterministically regardless of insertion order")
@@ -228,8 +228,8 @@ struct NanopbCodecUnitTestSuite {
     a.audioChannelMuted[1] = false
     b.audioChannelMuted[1] = false
     b.audioChannelMuted[9] = true
-    #expect(try a.serializedData() == b.serializedData())
-    #expect(try Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: a.serializedData()) == a)
+    try expectEqual(a.serializedData(), b.serializedData())
+    try expectEqual(Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: a.serializedData()), a)
   }
 
   @Test("Codable JSON retains int64 precision, enums, bytes and presence")
@@ -239,26 +239,25 @@ struct NanopbCodecUnitTestSuite {
       $0.displayName = "日本語"
     }
     let json = try JSONEncoder().encode(original)
-    #expect(String(decoding: json, as: UTF8.self).contains("9223372036854775807"))
-    #expect(
-      try JSONDecoder().decode(Ldtx_Workspace_V4_ProgramDefinition.self, from: json) == original)
+    expectTrue(String(decoding: json, as: UTF8.self).contains("9223372036854775807"))
+    try expectEqual(
+      JSONDecoder().decode(Ldtx_Workspace_V4_ProgramDefinition.self, from: json), original)
     let color = Ldtx_Workspace_V4_Color.with {
       $0.red = 1.25
       $0.alpha = 1
     }
-    #expect(
-      try JSONDecoder().decode(Ldtx_Workspace_V4_Color.self, from: JSONEncoder().encode(color))
-        == color)
+    try expectEqual(
+      JSONDecoder().decode(Ldtx_Workspace_V4_Color.self, from: JSONEncoder().encode(color)), color)
     let output = Ldtx_Workspace_V4_YouTubeOutputSettings.with { $0.ingestMode = .dualRtmps }
-    #expect(
-      try JSONDecoder().decode(
-        Ldtx_Workspace_V4_YouTubeOutputSettings.self, from: JSONEncoder().encode(output)) == output)
+    try expectEqual(
+      JSONDecoder().decode(
+        Ldtx_Workspace_V4_YouTubeOutputSettings.self, from: JSONEncoder().encode(output)), output)
     let envelope = Ldtx_Envelope_WorkspaceDefinitionEnvelope.with {
       $0.externalID = Data([0, 0xff, 7])
     }
-    #expect(
-      try JSONDecoder().decode(
-        Ldtx_Envelope_WorkspaceDefinitionEnvelope.self, from: JSONEncoder().encode(envelope))
-        == envelope)
+    try expectEqual(
+      JSONDecoder().decode(
+        Ldtx_Envelope_WorkspaceDefinitionEnvelope.self, from: JSONEncoder().encode(envelope)),
+      envelope)
   }
 }

@@ -15,7 +15,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: root) }
-      let image = try #require(
+      let image = try require(
         NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -23,7 +23,7 @@ extension AppUIComponentTestSuite.Shard2 {
       for x in 0..<2 {
         for y in 0..<2 { image.setColor(.red, atX: x, y: y) }
       }
-      let data = try #require(image.representation(using: .png, properties: [:]))
+      let data = try require(image.representation(using: .png, properties: [:]))
       let landscape = root.appendingPathComponent("Landscape.png")
       let portrait = root.appendingPathComponent("Portrait.png")
       try data.write(to: landscape)
@@ -35,28 +35,28 @@ extension AppUIComponentTestSuite.Shard2 {
             .init(url: portrait, programCanvas: .portrait, capturedAt: capturedAt),
             .init(url: landscape, programCanvas: .landscape, capturedAt: capturedAt),
           ], attachmentDirectory: root.appendingPathComponent("Attachment"))
-        #expect(content.title == "Landscape Program screenshot saved")
-        #expect(content.body == capturedAt.formatted(date: .numeric, time: .standard))
-        let attachment = try #require(content.attachments.first)
-        #expect(content.attachments.count == 1)
-        #expect(attachment.identifier == "landscapeProgram")
-        #expect(attachment.url.lastPathComponent == "Landscape.png")
-        #expect(attachment.url != landscape)
-        #expect(try Data(contentsOf: landscape) == data)
-        #expect(try Data(contentsOf: portrait) == data)
-        #expect(
-          content.userInfo["screenshotPaths"] as? [String] == [portrait.path, landscape.path])
+        expectEqual(content.title, "Landscape Program screenshot saved")
+        expectEqual(content.body, capturedAt.formatted(date: .numeric, time: .standard))
+        let attachment = try require(content.attachments.first)
+        expectEqual(content.attachments.count, 1)
+        expectEqual(attachment.identifier, "landscapeProgram")
+        expectEqual(attachment.url.lastPathComponent, "Landscape.png")
+        expectTrue(attachment.url != landscape)
+        try expectEqual(Data(contentsOf: landscape), data)
+        try expectEqual(Data(contentsOf: portrait), data)
+        expectEqual(
+          content.userInfo["screenshotPaths"] as? [String], [portrait.path, landscape.path])
       }.value
     }
 
     @Test("LUB-1073: Notification callbacks are exposed to objective c")
     func notificationCallbacksAreExposedToObjectiveC() {
       // Optional delegate methods must match the SDK to be exposed to Objective-C.
-      #expect(
+      expectTrue(
         WorkspaceNotifications.instancesRespond(
           to: NSSelectorFromString(
             "userNotificationCenter:willPresentNotification:withCompletionHandler:")))
-      #expect(
+      expectTrue(
         WorkspaceNotifications.instancesRespond(
           to: NSSelectorFromString(
             "userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:")))
@@ -82,15 +82,15 @@ extension AppUIComponentTestSuite.Shard2 {
         presentFailure: { _, error in
           presented.append((error as NSError).localizedFailureReason ?? "")
         })
-      #expect(!termination.isTerminationPending)
-      #expect(termination.applicationShouldTerminate(.shared) == .terminateLater)
+      expectTrue(!termination.isTerminationPending)
+      expectEqual(termination.applicationShouldTerminate(.shared), .terminateLater)
       // Complete an already-closing window synchronously, before the scheduled task runs.
-      #expect(termination.isTerminationPending)
+      expectTrue(termination.isTerminationPending)
       if termination.isTerminationPending { failures.append("Window cleanup failed") }
       while replies.isEmpty { await Task.yield() }
-      #expect(presented == ["Window cleanup failed"])
-      #expect(replies == [false])
-      #expect(!termination.isTerminationPending)
+      expectEqual(presented, ["Window cleanup failed"])
+      expectEqual(replies, [false])
+      expectTrue(!termination.isTerminationPending)
     }
 
     @Test("LUB-1033: Idle application terminates immediately")
@@ -103,7 +103,7 @@ extension AppUIComponentTestSuite.Shard2 {
         },
         reply: { _, _ in Issue.record("Unexpected reply") },
         presentFailure: { _, _ in Issue.record("Unexpected failure") })
-      #expect(delegate.applicationShouldTerminate(.shared) == .terminateNow)
+      expectEqual(delegate.applicationShouldTerminate(.shared), .terminateNow)
     }
 
     @Test("LUB-1033: Repeated quit waits for one shutdown") func repeatedQuitWaitsForOneShutdown()
@@ -120,14 +120,14 @@ extension AppUIComponentTestSuite.Shard2 {
           return []
         }, reply: { _, allowed in replies.append(allowed) },
         presentFailure: { _, _ in Issue.record("Unexpected failure") })
-      #expect(delegate.applicationShouldTerminate(.shared) == .terminateLater)
+      expectEqual(delegate.applicationShouldTerminate(.shared), .terminateLater)
       while continuation == nil { await Task.yield() }
-      #expect(delegate.applicationShouldTerminate(.shared) == .terminateLater)
-      #expect(calls == 1)
-      #expect(replies.isEmpty)
+      expectEqual(delegate.applicationShouldTerminate(.shared), .terminateLater)
+      expectEqual(calls, 1)
+      expectTrue(replies.isEmpty)
       continuation?.resume()
       while replies.isEmpty { await Task.yield() }
-      #expect(replies == [true])
+      expectEqual(replies, [true])
     }
 
     @Test("LUB-1033: Failure is presented before cancelling quit and can retry")
@@ -142,16 +142,16 @@ extension AppUIComponentTestSuite.Shard2 {
         },
         reply: { _, allowed in events.append(allowed ? "allow" : "cancel") },
         presentFailure: { _, error in
-          #expect((error as NSError).localizedFailureReason == "Upload failed\nRecording failed")
+          expectEqual((error as NSError).localizedFailureReason, "Upload failed\nRecording failed")
           events.append("error")
         })
-      #expect(delegate.applicationShouldTerminate(.shared) == .terminateLater)
+      expectEqual(delegate.applicationShouldTerminate(.shared), .terminateLater)
       while events.count < 2 { await Task.yield() }
-      #expect(events == ["error", "cancel"])
-      #expect(delegate.applicationShouldTerminate(.shared) == .terminateLater)
+      expectEqual(events, ["error", "cancel"])
+      expectEqual(delegate.applicationShouldTerminate(.shared), .terminateLater)
       while events.count < 3 { await Task.yield() }
-      #expect(events == ["error", "cancel", "allow"])
-      #expect(attempts == 2)
+      expectEqual(events, ["error", "cancel", "allow"])
+      expectEqual(attempts, 2)
     }
 
   }
@@ -167,9 +167,9 @@ extension AppUIComponentTestSuite.Shard2 {
       await second.shutdown()
       first.queueShutdownFailure("First recording failed")
       second.queueShutdownFailure("Second recording failed")
-      #expect(first.takeShutdownFailureForPresentation() == "First recording failed")
-      #expect(first.takeShutdownFailureForPresentation() == nil)
-      #expect(second.takeShutdownFailureForPresentation() == "Second recording failed")
+      expectEqual(first.takeShutdownFailureForPresentation(), "First recording failed")
+      expectTrue(first.takeShutdownFailureForPresentation() == nil)
+      expectEqual(second.takeShutdownFailureForPresentation(), "Second recording failed")
     }
 
     @Test("LUB-1033: Concurrent shutdown releases resources once after cleanup")
@@ -182,15 +182,15 @@ extension AppUIComponentTestSuite.Shard2 {
         portraitRuntime: resources.portrait, metalView: resources.metalView,
         captureSessionCoordinator: resources.capture,
         onShutdown: {
-          #expect(resources.metalView.delegate == nil)
-          #expect(resources.metalView.isPaused)
+          expectTrue(resources.metalView.delegate == nil)
+          expectTrue(resources.metalView.isPaused)
           releases += 1
         })
       let closing = Task { await coordinator.shutdown() }
       await coordinator.shutdown()
       await closing.value
       await coordinator.shutdown()
-      #expect(releases == 1)
+      expectEqual(releases, 1)
     }
 
   }
@@ -243,18 +243,18 @@ extension AppUIComponentTestSuite.Shard2 {
       termination.request(proceed: proceed)
       termination.request(proceed: proceed)
       await Task.yield()
-      #expect(calls == 0)
+      expectEqual(calls, 0)
       firstActivity.finish()
       await Task.yield()
-      #expect(calls == 0)
+      expectEqual(calls, 0)
       secondActivity.finish()
       var iterator = finished.stream.makeAsyncIterator()
       _ = await iterator.next()
-      #expect(calls == 1)
+      expectEqual(calls, 1)
       // A cancelled standard review must allow a later independent Quit.
       termination.request(proceed: proceed)
       _ = await iterator.next()
-      #expect(calls == 2)
+      expectEqual(calls, 2)
       finished.continuation.finish()
     }
 
@@ -282,11 +282,11 @@ extension AppUIComponentTestSuite.Shard2 {
       documents.append(second)
       firstActivity.finish()
       await Task.yield()
-      #expect(!proceeded)
+      expectTrue(!proceeded)
       secondActivity.finish()
       var iterator = finished.stream.makeAsyncIterator()
       _ = await iterator.next()
-      #expect(proceeded)
+      expectTrue(proceeded)
       finished.continuation.finish()
     }
 
@@ -331,12 +331,12 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       var changes = changed.stream.makeAsyncIterator()
       _ = await changes.next()
-      #expect(!proceeded)
+      expectTrue(!proceeded)
       secondActivity.finish()
       var completion = finished.stream.makeAsyncIterator()
       _ = await completion.next()
-      #expect(proceeded)
-      #expect(inventory.reads >= 5)
+      expectTrue(proceeded)
+      expectTrue(inventory.reads >= 5)
       changed.continuation.finish()
       finished.continuation.finish()
     }
