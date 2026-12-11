@@ -165,7 +165,9 @@ private.
 ## Audio capture
 
 A `WebWidgetHost` made with an `audioOutput` captures the audio its page plays instead of letting
-it reach the speakers. The app does not make such hosts yet, so widget audio is still silent.
+it reach the speakers. The app makes such a host for a widget whose `capturesAudio` is on (see
+[Audio in the Program](#audio-in-the-program)). No saved Workspace setting turns it on yet, so
+widget audio is still silent.
 
 WebKit lets audio run only in a view that is in a window, so such a host keeps its view in a
 borderless window that is never ordered on screen and stays out of the Window menu, window
@@ -224,6 +226,26 @@ and marks the chunk discontinuous, when:
 The page cannot move these times earlier than its messages arrive.
 
 Chunks and stream endings reach `audioOutput` on one serial queue per host, in arrival order.
+
+### Audio in the Program
+
+A widget's audio reaches the Program through a `.webWidget` audio channel that names the widget's
+step. `WebWidgetSessionPool` gives each runtime whose `WebWidgetComponent.capturesAudio` is on a
+`WebWidgetAudioFeed`. Turning `capturesAudio` on or off starts the widget's page again, because a
+host captures from its start or not at all.
+
+- **Slots:** each widget has four pushed-stream inputs in the Workspace audio engine
+  (`docs/audio-monitor.md`), opened at 48 kHz. A channel routes all four with the channel's gain
+  and mute, so the routes stay the same while the page opens and closes streams.
+- **Streams:** the feed gives a stream the first free slot at its first chunk and keeps it until
+  the stream ends. A stream at another rate reopens its slot at that rate; the slot keeps its
+  input ID, and what it is pushed until the engine reopens it is lost. Streams beyond four are
+  dropped until a slot frees.
+- **Delivery:** chunks are pushed from the host's audio queue, so the main thread is not involved.
+  A slot that no bus or Monitor routes is removed, and pushes to it are dropped.
+- **Level:** the channel's level is the loudest of its slots. The Monitor plays the channel
+  without the passthrough opt-in that Audio Input Devices need.
+- **Retire:** retiring the runtime removes the widget's inputs.
 
 ## Drawing in LDTX
 

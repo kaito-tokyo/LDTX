@@ -56,7 +56,7 @@ public final class WorkspaceWindowRuntime {
     self.physicalDeviceIDsProvider = physicalDeviceIDs
     self.localStateProvider = localState
     self.selectProgramHandler = selectProgram
-    let webWidgets = WebWidgetSessionPool()
+    let webWidgets = WebWidgetSessionPool(audioEngine: captureSessionCoordinator.audioEngine)
     self.webWidgets = webWidgets
     landscapeOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
     portraitOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)

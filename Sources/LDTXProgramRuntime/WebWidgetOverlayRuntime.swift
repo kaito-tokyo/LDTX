@@ -118,6 +118,8 @@ final class WebWidgetOverlayRuntime {
   @ObservationIgnored private let worker: WebWidgetRenderWorker
   @ObservationIgnored private let session: any WebWidgetPageSession
   @ObservationIgnored private let clock: WebWidgetRuntimeClock
+  /// Carries the page's audio into the Workspace audio engine, when the widget captures audio.
+  @ObservationIgnored let audioFeed: WebWidgetAudioFeed?
   @ObservationIgnored private var task: Task<Void, Never>?
   /// Restarts the page when it changes.
   @ObservationIgnored private var loadGeneration = 0
@@ -128,7 +130,7 @@ final class WebWidgetOverlayRuntime {
   init(
     name: String, component: WebWidgetComponent, board: WebWidgetPublicationBoard,
     worker: WebWidgetRenderWorker, session: any WebWidgetPageSession,
-    clock: WebWidgetRuntimeClock = .continuous()
+    clock: WebWidgetRuntimeClock = .continuous(), audioFeed: WebWidgetAudioFeed? = nil
   ) {
     self.name = name
     self.component = component
@@ -136,6 +138,7 @@ final class WebWidgetOverlayRuntime {
     self.worker = worker
     self.session = session
     self.clock = clock
+    self.audioFeed = audioFeed
     session.loopbackPolicy = WebWidgetLoopbackPolicy(component.loopbackFetch)
     board.register(name, generation: generation)
   }
@@ -189,11 +192,13 @@ final class WebWidgetOverlayRuntime {
     start()
   }
 
-  /// Stops the page and its frames. Frames still being drawn are not published.
+  /// Stops the page and its frames. Frames still being drawn are not published, and the page's
+  /// audio inputs are removed.
   func retire() {
     task?.cancel()
     task = nil
     board.retire(name, generation: generation)
+    audioFeed?.close()
   }
 
   private func run(loadGeneration: Int) async {
@@ -277,15 +282,25 @@ public final class WebWidgetSessionPool {
     @MainActor (String, WebWidgetComponent, WebWidgetPublicationBoard) throws
       -> WebWidgetOverlayRuntime
 
-  public convenience init() {
+  /// Makes a pool whose widgets that capture audio feed `audioEngine`. Without an engine, no
+  /// page audio is captured.
+  public convenience init(audioEngine: WorkspaceAudioEngine? = nil) {
     let device = MTLCreateSystemDefaultDevice()
     self.init(board: WebWidgetPublicationBoard()) { name, component, board in
       guard let device else { throw MetalWebWidgetRendererError.textureCreationFailed }
+      var feed: WebWidgetAudioFeed?
+      var audioOutput: (@Sendable (WebWidgetAudioEvent) -> Void)?
+      if component.capturesAudio, let audioEngine {
+        let created = WebWidgetAudioFeed(engine: audioEngine, widget: name)
+        feed = created
+        audioOutput = { event in created.receive(event) }
+      }
       let session = try WebWidgetHost(
-        viewportSize: CGSize(width: component.viewportWidth, height: component.viewportHeight))
+        viewportSize: CGSize(width: component.viewportWidth, height: component.viewportHeight),
+        audioOutput: audioOutput)
       return WebWidgetOverlayRuntime(
         name: name, component: component, board: board,
-        worker: try WebWidgetRenderWorker(device: device), session: session)
+        worker: try WebWidgetRenderWorker(device: device), session: session, audioFeed: feed)
     }
   }
 
@@ -318,9 +333,11 @@ public final class WebWidgetSessionPool {
     for runtime in runtimes.values { runtime.reload() }
   }
 
-  /// Matches the runtimes to the saved Web Widget components, keyed by step name.
+  /// Matches the runtimes to the saved Web Widget components, keyed by step name. Turning audio
+  /// capture on or off starts the widget's page again, since its host captures from the start.
   public func synchronize(_ components: [String: WebWidgetComponent]) {
-    for (name, runtime) in runtimes where components[name] == nil {
+    for (name, runtime) in runtimes
+    where components[name]?.capturesAudio != runtime.component.capturesAudio {
       runtime.retire()
       runtimes.removeValue(forKey: name)
     }
