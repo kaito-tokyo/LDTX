@@ -85,7 +85,7 @@ jobs:
             -configuration Debug \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath .derivedData \
-            -xcconfig ci_scripts/production-swift-batching.xcconfig \
+            -xcconfig ci_scripts/ci-build-for-testing.xcconfig \
             -showBuildTimingSummary \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY=- \

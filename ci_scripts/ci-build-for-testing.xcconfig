@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+// SPDX-License-Identifier: Apache-2.0
+
+// CI-only override for the Debug build-for-testing step. Every CI build is
+// clean, so these settings trade incremental-build behavior for less total work.
+
+#include "production-swift-batching.xcconfig"
+
+// Compile each module in one frontend job. Debug batch jobs otherwise repeat
+// declaration checking and Swift Testing macro expansion for every batch.
+// LDTXWorkspaceAppletUI stays in batch mode: whole-module builds of it leave
+// LDTXAppUIComponentTests with an undefined SwiftUI opaque type descriptor.
+SWIFT_COMPILATION_MODE = $(LDTX_CI_SWIFT_COMPILATION_MODE_$(TARGET_NAME):default=wholemodule)
+LDTX_CI_SWIFT_COMPILATION_MODE_LDTXWorkspaceAppletUI = singlefile
+
+// CI does not debug the products it builds.
+GCC_GENERATE_DEBUGGING_SYMBOLS = NO
+
+// Implicit modules avoid a dependency scan per target, which costs more than
+// the modules it lets the build share on hosted runners.
+SWIFT_ENABLE_EXPLICIT_MODULES = NO
+CLANG_ENABLE_EXPLICIT_MODULES = NO
