@@ -28,7 +28,8 @@ import Testing
     expectEqual(CVPixelBufferGetPixelFormatType(frame.pixelBuffer), format)
     expectTrue(abs(Int(firstLuma(frame.pixelBuffer)) - Int(black)) <= 1)
     expectTrue(frame.pixelBuffer !== input)
-    expectTrue(CFEqual(
+    expectTrue(
+      CFEqual(
         CVBufferCopyAttachment(frame.pixelBuffer, kCVImageBufferTransferFunctionKey, nil),
         kCVImageBufferTransferFunction_ITU_R_709_2))
   }

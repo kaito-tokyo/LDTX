@@ -24,12 +24,15 @@ extension OutputTestSuite {
 
       expectEqual(store.loadApplicationOutputPreferences(), expected)
       expectEqual(expected.screenshotsDirectory.path, "/tmp/pictures")
-      expectEqual(ApplicationOutputPreferences().screenshotsDirectory, URL.moviesDirectory.resolvingSymlinksInPath())
+      expectEqual(
+        ApplicationOutputPreferences().screenshotsDirectory,
+        URL.moviesDirectory.resolvingSymlinksInPath())
       expectTrue(ApplicationOutputPreferences().defaultOutputDirectory == nil)
       let data = try require(
         defaults.data(forKey: ApplicationSettingsStore.applicationOutputPreferencesKey))
       expectTrue(data.starts(with: Data("bplist".utf8)))
-      try expectEqual(PropertyListDecoder().decode(ApplicationOutputPreferences.self, from: data), expected)
+      try expectEqual(
+        PropertyListDecoder().decode(ApplicationOutputPreferences.self, from: data), expected)
     }
 
     @Test("Selected output folders persist a security-scoped bookmark with their path")
@@ -56,8 +59,12 @@ extension OutputTestSuite {
       expectEqual(restored.defaultOutputFolderPath, recordings.standardizedFileURL.path)
       expectTrue(restored.defaultOutputFolderBookmark != nil)
       expectTrue(restored.screenshotsFolderBookmark != nil)
-      expectEqual(restored.defaultOutputDirectory?.resolvingSymlinksInPath().path, recordings.resolvingSymlinksInPath().path)
-      expectEqual(restored.screenshotsDirectory.resolvingSymlinksInPath().path, pictures.resolvingSymlinksInPath().path)
+      expectEqual(
+        restored.defaultOutputDirectory?.resolvingSymlinksInPath().path,
+        recordings.resolvingSymlinksInPath().path)
+      expectEqual(
+        restored.screenshotsDirectory.resolvingSymlinksInPath().path,
+        pictures.resolvingSymlinksInPath().path)
 
       preferences.setDefaultOutputFolder(nil)
       preferences.setScreenshotsFolder(nil)
@@ -98,7 +105,9 @@ extension OutputTestSuite {
       defaults.set(
         Data([0xFF, 0x00]), forKey: ApplicationSettingsStore.applicationOutputPreferencesKey)
 
-      expectEqual(ApplicationSettingsStore(userDefaults: defaults).loadApplicationOutputPreferences(), ApplicationOutputPreferences())
+      expectEqual(
+        ApplicationSettingsStore(userDefaults: defaults).loadApplicationOutputPreferences(),
+        ApplicationOutputPreferences())
     }
 
   }

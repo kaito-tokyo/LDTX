@@ -46,7 +46,8 @@ struct ProgramComponentPersistenceUnitTestSuite {
     expectEqual(decoded, component)
     expectEqual(component.definition, .webWidget)
     expectTrue(ProgramComponentDefinition.allCases.contains(.webWidget))
-    expectEqual(ProgramComponent.defaultComponent(for: .webWidget), .webWidget(WebWidgetComponent()))
+    expectEqual(
+      ProgramComponent.defaultComponent(for: .webWidget), .webWidget(WebWidgetComponent()))
   }
 
   @Test("LUB-1072: Web Widget without a frame rate uses the default frame rate")

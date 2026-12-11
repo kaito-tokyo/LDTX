@@ -146,14 +146,20 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.den = 1
       }, programInternalID: id, target: .landscape)
     expectTrue(old.preferences.videoLayerTransforms.isEmpty)
-    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.videoLayerTransforms[first], transform)
-    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -60, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id]?.videoLayerTransforms[first], transform)
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels,
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -60, den: 10)
+      })
     expectEqual(runtime.preferences.portraitProgramPreferences[id]?.videoLayerHidden[second], true)
-    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.videoLayerTransforms.isEmpty, true)
-    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.videoLayerInternalIds, [first, second])
-    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.videoLayerInternalIds, [second, first])
+    expectEqual(
+      runtime.preferences.portraitProgramPreferences[id]?.videoLayerTransforms.isEmpty, true)
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id]?.videoLayerInternalIds, [first, second])
+    expectEqual(
+      runtime.preferences.portraitProgramPreferences[id]?.videoLayerInternalIds, [second, first])
   }
 
   @Test("LUB-1052: edits and removes independent canvas preferences")
@@ -170,23 +176,31 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         $0.num = -9
         $0.den = 1
       }, programInternalID: id, target: .portrait)
-    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -32, den: 10)
-        })
-    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -90, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels,
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -32, den: 10)
+      })
+    expectEqual(
+      runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels,
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -90, den: 10)
+      })
     try runtime.setMasterVolume(
       .with {
         $0.num = -6
         $0.den = 1
       }, programInternalID: id, target: .landscape)
-    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -60, den: 10)
-        })
-    expectEqual(runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -90, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels,
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -60, den: 10)
+      })
+    expectEqual(
+      runtime.preferences.portraitProgramPreferences[id]?.audioMasterVolumeDecibels,
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -90, den: 10)
+      })
     let invalidValues: [Ldtx_Workspace_V4_Rational32] = [
       .with { $0.set(num: 1, den: 0) }, .with { $0.set(num: Int32.max, den: 1) },
     ]
@@ -195,34 +209,42 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         try runtime.setMasterVolume(invalid, programInternalID: id, target: .landscape)
       }
     }
-    expectEqual(runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels, Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -60, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id]?.audioMasterVolumeDecibels,
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -60, den: 10)
+      })
     let inputID = try runtime.addAudioInputDevice(displayName: "Microphone")
     try runtime.setAudioChannelGain(
       .with {
         $0.num = -617
         $0.den = 50
       }, forAudioInputDeviceInternalID: inputID)
-    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: -123, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.audioChannelGainsDecibels[inputID],
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: -123, den: 10)
+      })
     try runtime.setAudioChannelGain(
       .with {
         $0.num = 63
         $0.den = 50
       }, forAudioInputDeviceInternalID: inputID)
-    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: 13, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.audioChannelGainsDecibels[inputID],
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: 13, den: 10)
+      })
     for invalid in invalidValues {
       #expect(throws: WorkspaceRuntimeError.invalidAudioChannelGain) {
         try runtime.setAudioChannelGain(invalid, forAudioInputDeviceInternalID: inputID)
       }
     }
-    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: 13, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.audioChannelGainsDecibels[inputID],
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: 13, den: 10)
+      })
     #expect(
       performing: {
         try runtime.setAudioChannelGain(
@@ -239,9 +261,11 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     try runtime.removeProgram(internalID: id)
     expectTrue(runtime.preferences.landscapeProgramPreferences[id] == nil)
     expectTrue(runtime.preferences.portraitProgramPreferences[id] == nil)
-    expectEqual(runtime.preferences.audioChannelGainsDecibels[inputID], Ldtx_Workspace_V4_Rational32.with {
-          $0.set(num: 13, den: 10)
-        })
+    expectEqual(
+      runtime.preferences.audioChannelGainsDecibels[inputID],
+      Ldtx_Workspace_V4_Rational32.with {
+        $0.set(num: 13, den: 10)
+      })
     try runtime.removeInputDevice(internalID: inputID)
     expectTrue(runtime.preferences.audioChannelGainsDecibels[inputID] == nil)
   }
@@ -398,8 +422,11 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     appletData.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "camera-id"), for: videoComponentID)
     windowRuntime.updateRuntimes()
 
-    expectEqual(appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
-    expectEqual(programRuntime.programState.read { $0?.cameraIDsByInputKey }, ["v4-\(videoComponentID)": "camera-id"])
+    expectEqual(
+      appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
+    expectEqual(
+      programRuntime.programState.read { $0?.cameraIDsByInputKey },
+      ["v4-\(videoComponentID)": "camera-id"])
   }
 
   @Test("LUB-1052: uses local state at the document-provided URL")
@@ -430,8 +457,10 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     appletData.copyState(from: originalURL, to: destination)
     runtime.persistenceCoordinator.setDocumentURL(destination)
 
-    expectEqual(appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
-    expectEqual(appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
+    expectEqual(
+      appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
+    expectEqual(
+      appletData.physicalDeviceID(for: videoComponentID), .avCaptureDevice(uniqueID: "camera-id"))
   }
 
   @Test("LUB-1026: rejects V4 recording before a Program is selected")
@@ -456,7 +485,8 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
 
     await recording.start()
 
-    expectEqual(recording.state, .failed("Enable recording or YouTube streaming in Output settings."))
+    expectEqual(
+      recording.state, .failed("Enable recording or YouTube streaming in Output settings."))
   }
 
   @Test("LUB-1052: does not start V4 YouTube output without a selected Program runtime")

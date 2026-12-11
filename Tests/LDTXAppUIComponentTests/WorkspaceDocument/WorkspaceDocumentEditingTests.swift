@@ -401,7 +401,8 @@ extension AppUIComponentTestSuite.Shard2 {
           snapshot: snapshot, to: destination, previous: nil,
           progress: progress.subprogress(assigningCount: 1))
         expectTrue(!fail)
-        try expectEqual(WorkspaceBundleReaderV4(at: destination).read().definition.displayName, "Captured")
+        try expectEqual(
+          WorkspaceBundleReaderV4(at: destination).read().definition.displayName, "Captured")
       } catch {
         expectTrue(fail)
       }

@@ -29,7 +29,8 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     }
 
     firstMailbox.submit(try frame(id: 1))
-    await expectEqual(Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
       }.value, .success)
     firstMailbox.submit(try frame(id: 2))
@@ -86,7 +87,8 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
       blockerStarted.signal()
       releaseBlocker.wait()
     }
-    await expectEqual(Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(blockerStarted, timeout: .now() + 1)
       }.value, .success)
 
@@ -124,7 +126,8 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     }
 
     mailbox.submit(try frame(id: 1))
-    await expectEqual(Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
       }.value, .success)
     mailbox.submit(try frame(id: 2))
@@ -152,18 +155,21 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     }
 
     mailbox.submit(try frame(id: 1))
-    await expectEqual(Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(deliveryStarted, timeout: .now() + 1)
       }.value, .success)
     mailbox.submit(try frame(id: 2))
     mailbox.close()
     let drain = Task { await mailbox.drain() }
-    await expectEqual(Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(deliveryFinished, timeout: .now() + 0.02)
       }.value, .timedOut)
     releaseDelivery.signal()
     await drain.value
-    await expectEqual(Task.detached {
+    await expectEqual(
+      Task.detached {
         waitForFrameSemaphore(deliveryFinished, timeout: .now() + 1)
       }.value, .success)
   }

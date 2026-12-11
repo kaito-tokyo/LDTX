@@ -208,13 +208,16 @@ extension AppUIComponentTestSuite.Shard2 {
       undo.undo()
       expectEqual(document.workspace, original)
       expectEqual(controls.name.wrappedValue, "Source")
-      expectEqual(controls.colors.map { Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: $0.wrappedValue) }, colors)
+      expectEqual(
+        controls.colors.map { Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: $0.wrappedValue) },
+        colors)
       expectEqual(controls.geometry.map { $0.wrappedValue }, geometry)
       expectTrue(undo.canRedo)
       undo.redo()
       expectEqual(document.workspace, edited)
       expectEqual(controls.name.wrappedValue, "Edited")
-      expectTrue(controls.geometry.allSatisfy {
+      expectTrue(
+        controls.geometry.allSatisfy {
           $0.wrappedValue == .with { $0.set(num: 1, den: 4) }
         })
       undo.undo()

@@ -15,7 +15,8 @@ struct WorkspaceResourceQueueIntegrationTestSuite {
     let releaseFirst = WorkspaceResourceQueueTestSignal()
     let queue = WorkspaceResourceQueue(label: "test.workspace-resources")
 
-    expectTrue(queue.enqueue(key: .init("first")) {
+    expectTrue(
+      queue.enqueue(key: .init("first")) {
         log.append("first-start")
         firstStarted.signal()
         await releaseFirst.wait()

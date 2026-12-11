@@ -51,7 +51,8 @@ extension AppUIComponentTestSuite.Shard1 {
       let before = state.workspacePreferences
       try editWorkspaceField(field, text: data.input, window: window)
       await settleWorkspaceToolbar(window)
-      expectEqual(state.workspacePreferences.landscapeProgramPreferences[100]?
+      expectEqual(
+        state.workspacePreferences.landscapeProgramPreferences[100]?
           .audioMasterVolumeDecibels, .with { $0.set(num: data.expectedNumerator, den: 10) })
       if !data.accepted {
         expectEqual(state.workspacePreferences, before)
@@ -88,14 +89,16 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       try editWorkspaceField(firstField(), text: "-12", window: window)
       await settleWorkspaceToolbar(window)
-      expectEqual(state.workspacePreferences.landscapeProgramPreferences[200]?.audioMasterVolumeDecibels?
+      expectEqual(
+        state.workspacePreferences.landscapeProgramPreferences[200]?.audioMasterVolumeDecibels?
           .double, -12)
       expectTrue(state.workspacePreferences.landscapeProgramPreferences[100] == nil)
       data.updateState(for: url) { $0.selectedProgramInternalID = 100 }
       await settleWorkspaceToolbar(window)
       try editWorkspaceField(firstField(), text: "-6", window: window)
       await settleWorkspaceToolbar(window)
-      expectEqual(state.workspacePreferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels?
+      expectEqual(
+        state.workspacePreferences.landscapeProgramPreferences[100]?.audioMasterVolumeDecibels?
           .double, -6)
       window.makeFirstResponder(nil)
       await settleWorkspaceToolbar(window)

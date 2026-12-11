@@ -32,7 +32,8 @@ import Testing
       expectEqual(document, restored)
     }
     let expanded = try document.expanded { _ in "{{literal}} <b>text</b>" }
-    expectEqual(expanded.string, "日本e\u{301}👨‍👩‍👧‍👦\n" + String(repeating: "{{literal}} <b>text</b>", count: 2))
+    expectEqual(
+      expanded.string, "日本e\u{301}👨‍👩‍👧‍👦\n" + String(repeating: "{{literal}} <b>text</b>", count: 2))
     expectTrue(expanded.attribute(.attachment, at: expanded.length - 1, effectiveRange: nil) == nil)
   }
 

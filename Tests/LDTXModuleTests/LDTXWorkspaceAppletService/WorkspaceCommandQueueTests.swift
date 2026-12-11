@@ -236,7 +236,8 @@ struct WorkspaceCommandQueueIntegrationTestSuite {
     expectTrue(!ranRejectedOperation)
     expectTrue(ranNewOperation)
     expectEqual(reportCount, 2)
-    expectEqual(notificationBatches.map { $0.map(\.command) }, [[.switchProgram], [.startOutputSession]])
+    expectEqual(
+      notificationBatches.map { $0.map(\.command) }, [[.switchProgram], [.startOutputSession]])
     expectTrue(!queue.isStalled)
     expectEqual(queue.retryNumber, 1)
   }

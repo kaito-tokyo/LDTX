@@ -81,10 +81,16 @@ extension AppUIComponentTestSuite.Shard2 {
     func integerInput(_ data: IntegerInput) {
       let signed = IntegerField<Int32>.IntegerFormatter()
       let unsigned = IntegerField<UInt32>.IntegerFormatter()
-      expectEqual(signed.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil), data.signedDraft)
-      expectEqual(unsigned.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil), data.unsignedDraft)
-      expectEqual(signed.getObjectValue(nil, for: data.input, errorDescription: nil), data.signedValue)
-      expectEqual(unsigned.getObjectValue(nil, for: data.input, errorDescription: nil), data.unsignedValue)
+      expectEqual(
+        signed.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil),
+        data.signedDraft)
+      expectEqual(
+        unsigned.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil),
+        data.unsignedDraft)
+      expectEqual(
+        signed.getObjectValue(nil, for: data.input, errorDescription: nil), data.signedValue)
+      expectEqual(
+        unsigned.getObjectValue(nil, for: data.input, errorDescription: nil), data.unsignedValue)
     }
 
     @Test("LUB-1048: Formatter round-trips full Int32 and UInt32 values without loss")

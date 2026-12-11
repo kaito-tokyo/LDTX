@@ -88,7 +88,8 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     expectEqual(reloaded.definition.displayName, "Edited")
     expectEqual(reloaded.definitionExternalID, snapshot.definitionExternalID)
     expectEqual(reloaded.preferencesExternalID, snapshot.preferencesExternalID)
-    try expectEqual(Data(contentsOf: original.appendingPathComponent("Resources/image.bin")), resource)
+    try expectEqual(
+      Data(contentsOf: original.appendingPathComponent("Resources/image.bin")), resource)
   }
 
   @Test("LUB-1002: Partial save leaves other files untouched and retries after failure")
@@ -113,7 +114,8 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     #expect(throws: (any Error).self) { try WorkspaceBundleWriterV4().write(workspace, to: url) }
     try expectEqual(Data(contentsOf: info), oldInfo)
     try expectEqual(Data(contentsOf: resource), Data("Resource".utf8))
-    try expectEqual(FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
+    try expectEqual(
+      FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
         as? NSNumber, oldResourceAttributes[.systemFileNumber] as? NSNumber)
     try FileManager.default.removeItem(at: preferences)
     try oldPreferences.write(to: preferences)
@@ -124,7 +126,8 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     expectEqual(saved.definitionExternalID, workspace.definitionExternalID)
     expectEqual(saved.preferencesExternalID, workspace.preferencesExternalID)
     try expectEqual(Data(contentsOf: info), oldInfo)
-    try expectEqual(FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
+    try expectEqual(
+      FileManager.default.attributesOfItem(atPath: resource.path)[.systemFileNumber]
         as? NSNumber, oldResourceAttributes[.systemFileNumber] as? NSNumber)
   }
 }

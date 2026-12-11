@@ -242,7 +242,8 @@ extension AppUIComponentTestSuite.Shard2 {
       expectProgramSelection(inspector.programSelection.wrappedValue, equals: nil)
       expectProgramSelection(binding.wrappedValue, equals: nil)
       binding.wrappedValue = nil
-      expectTrue(content.appletData.selectedProgram(
+      expectTrue(
+        content.appletData.selectedProgram(
           in: content.stateService.workspaceDefinition, for: content.stateService.localStateURL)
           == nil)
       expectProgramSelection(data.state(for: url).selectedProgramInternalID, equals: 22)
@@ -701,12 +702,15 @@ extension AppUIComponentTestSuite.Shard2 {
       {
         try await Task.sleep(for: .milliseconds(10))
       }
-      expectEqual(firstRuntime.programState.read { $0?.cameraIDsByInputKey["v4-\(input)"] }, "test-camera")
-      expectEqual(secondRuntime.programState.read { $0?.cameraIDsByInputKey["v4-\(input)"] }, "test-camera")
+      expectEqual(
+        firstRuntime.programState.read { $0?.cameraIDsByInputKey["v4-\(input)"] }, "test-camera")
+      expectEqual(
+        secondRuntime.programState.read { $0?.cameraIDsByInputKey["v4-\(input)"] }, "test-camera")
       firstWindow.adoptDocumentURL(
         URL(fileURLWithPath: "/tmp/MovedAssignments-\(UUID()).ldtxworkspace"))
       try await Task.sleep(for: .milliseconds(20))
-      try expectEqual(firstWindow.windowRuntime.runtimeProjection(
+      try expectEqual(
+        firstWindow.windowRuntime.runtimeProjection(
           programInternalID: program, target: .landscape
         )
         .configuration.cameraIDsByInputKey["v4-\(input)"], "test-camera")
@@ -716,7 +720,8 @@ extension AppUIComponentTestSuite.Shard2 {
       where secondRuntime.programState.read({ $0?.cameraIDsByInputKey.isEmpty }) != true {
         try await Task.sleep(for: .milliseconds(10))
       }
-      expectEqual(firstRuntime.programState.read { $0?.cameraIDsByInputKey["v4-\(input)"] }, "test-camera")
+      expectEqual(
+        firstRuntime.programState.read { $0?.cameraIDsByInputKey["v4-\(input)"] }, "test-camera")
       expectEqual(secondRuntime.programState.read { $0?.cameraIDsByInputKey.isEmpty }, true)
       await secondWindow.shutdown()
     }

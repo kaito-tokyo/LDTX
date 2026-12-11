@@ -25,7 +25,9 @@ extension AppUIComponentTestSuite.Shard2 {
         workspace.definition.programs = []
       }
       row.onSetHidden(true, nil)
-      expectEqual(fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerHidden[1], false)
+      expectEqual(
+        fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerHidden[1],
+        false)
     }
   }
 }

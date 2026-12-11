@@ -16,7 +16,8 @@ extension OutputTestSuite {
 
       let url = endpoint.url(for: .manifest)
 
-      expectEqual(url.absoluteString, "https://upload.youtube.com/dash_upload?cid=abc&copy=0&file=source.mpd")
+      expectEqual(
+        url.absoluteString, "https://upload.youtube.com/dash_upload?cid=abc&copy=0&file=source.mpd")
     }
 
     @Test("LUB-1014: Appends object name to path endpoint") func appendsObjectNameToPathEndpoint()

@@ -217,11 +217,14 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       let fragmentedMainURL = directory.appendingPathComponent("main.fragmented.mp4")
       expectTrue(FileManager.default.fileExists(atPath: fragmentedMainURL.path))
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("main.mp4").path))
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("output-video.mp4").path))
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("output-audio.mp4").path))
       let fragmentedMainAsset = AVURLAsset(url: fragmentedMainURL)
       try await expectEqual(fragmentedMainAsset.loadTracks(withMediaType: .video).count, 1)
@@ -231,7 +234,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let audioTrack = try require(fragmentedAudioTracks.first)
       let audioFormat = try require(try await audioTrack.load(.formatDescriptions).first)
       var audioSpecificConfigSize = 0
-      expectTrue(CMAudioFormatDescriptionGetMagicCookie(
+      expectTrue(
+        CMAudioFormatDescriptionGetMagicCookie(
           audioFormat,
           sizeOut: &audioSpecificConfigSize) != nil)
       expectTrue(audioSpecificConfigSize > 0)
@@ -251,13 +255,15 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         let segments = try await audioTracks[0].load(.segments)
         let firstMedia = try require(segments.first { !$0.isEmpty })
         let expected = CMTime(value: subsampleMainStart, timescale: 1_000_000_000)
-        expectTrue(abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
+        expectTrue(
+          abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
       }
       if let subsampleSideStart {
         let segments = try await audioTracks[1].load(.segments)
         let firstMedia = try require(segments.first { !$0.isEmpty })
         let expected = CMTime(value: subsampleSideStart, timescale: 1_000_000_000)
-        expectTrue(abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
+        expectTrue(
+          abs(CMTimeSubtract(firstMedia.timeMapping.target.start, expected).seconds) < 0.5e-9)
       }
       if sourceClockDrift || mainClockDrift {
         let source =
@@ -362,7 +368,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       #expect(throws: TestRecordingFailure.self) {
         try package.finish()
       }
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent(
             RecordingPackage.finalizedMarkerFileName
           ).path
@@ -401,11 +408,14 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       await finishSyntheticPipeline(pipeline)
 
       expectEqual(failures.values.count, 1)
-      expectEqual(failures.values.first?.localizedDescription, SessionRecordingPipelineError.incompleteMainProgram.localizedDescription)
+      expectEqual(
+        failures.values.first?.localizedDescription,
+        SessionRecordingPipelineError.incompleteMainProgram.localizedDescription)
       #expect(throws: SessionRecordingPipelineError.self) {
         try package.finish()
       }
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent(
             RecordingPackage.finalizedMarkerFileName
           ).path
@@ -809,7 +819,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           durationSeconds: 1.7, earliestPresentationTimeSeconds: 100.3))
       try package.finish()
 
-      expectTrue(FileManager.default.fileExists(
+      expectTrue(
+        FileManager.default.fileExists(
           atPath: directory.appendingPathComponent(
             RecordingPackage.finalizedMarkerFileName
           ).path
@@ -834,7 +845,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       expectTrue(info.mainPlaylist == nil)
       expectEqual(info.mainMediaFile, "main.fragmented.mp4")
       let audioTracks = info.audioTracks
-      expectEqual(audioTracks, [
+      expectEqual(
+        audioTracks,
+        [
           [
             "Identifier": "side",
             "Name": "Desk / Microphone",
@@ -1137,7 +1150,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       await stopping.value
       expectEqual(failures.withLock { $0.count }, 1)
       expectTrue(failures.withLock { $0.first } === primary)
-      expectEqual((failures.withLock { $0.first }?.userInfo[NSUnderlyingErrorKey] as? NSError)?.code, 28)
+      expectEqual(
+        (failures.withLock { $0.first }?.userInfo[NSUnderlyingErrorKey] as? NSError)?.code, 28)
       expectEqual(writer.appendCount.withLock { $0 }, 1)
       try expectTrue(Data(contentsOf: root.appendingPathComponent("side.m4a")).isEmpty)
       #expect(throws: (any Error).self) { try track.validateForFinalization() }
@@ -1190,7 +1204,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       expectTrue(abs(writtenAudioSeconds(track) - end.seconds) < 0.1)
       let segments = track.snapshot().segments
       for (previous, next) in zip(segments, segments.dropFirst()) {
-        expectTrue(abs(
+        expectTrue(
+          abs(
             previous.earliestPresentationTimeSeconds + previous.durationSeconds
               - next.earliestPresentationTimeSeconds) < 0.01)
       }

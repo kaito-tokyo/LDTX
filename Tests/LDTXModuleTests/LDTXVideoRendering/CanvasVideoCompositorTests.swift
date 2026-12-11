@@ -34,7 +34,9 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     for (name, components) in fixture.compositions {
       let fullBuffer = try full.renderCommands(components)
       let videoBuffer = try video.renderCommands(components)
-      expectEqual(CVPixelBufferGetPixelFormatType(videoBuffer), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+      expectEqual(
+        CVPixelBufferGetPixelFormatType(videoBuffer),
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
       let fullPlanes = try Planes(fullBuffer)
       let videoPlanes = try Planes(videoBuffer)
       let expectedLuma = fullPlanes.luma.map { 16 + Double($0) * 219 / 255 }
@@ -341,7 +343,8 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       )
     ])
 
-    expectEqual(CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+    expectEqual(
+      CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
     expectEqual(CVPixelBufferGetWidth(output), 64)
     expectEqual(CVPixelBufferGetHeight(output), 48)
     expectEqual(CVPixelBufferGetPlaneCount(output), 2)
@@ -435,7 +438,8 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       let output = try compositor.render(components)
 
       expectEqual(components.count, 1)
-      expectEqual(CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+      expectEqual(
+        CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
       expectEqual(CVPixelBufferGetWidth(output), 128)
       expectEqual(CVPixelBufferGetHeight(output), 72)
       expectEqual(CVPixelBufferGetPlaneCount(output), 2)

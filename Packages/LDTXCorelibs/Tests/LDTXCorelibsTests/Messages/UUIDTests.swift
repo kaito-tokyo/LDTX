@@ -16,10 +16,12 @@ struct UUIDUnitTestSuite {
     let uuid = try require(UUID(uuidString: "01912345-6789-7abc-8def-0123456789ab"))
     var definition = Ldtx_Envelope_WorkspaceDefinitionEnvelope()
     definition.externalIDAsUUID = uuid
-    expectEqual(definition.externalID, Data([
-          0x01, 0x91, 0x23, 0x45, 0x67, 0x89, 0x7a, 0xbc,
-          0x8d, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
-        ]))
+    expectEqual(
+      definition.externalID,
+      Data([
+        0x01, 0x91, 0x23, 0x45, 0x67, 0x89, 0x7a, 0xbc,
+        0x8d, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
+      ]))
     expectEqual(definition.externalIDAsUUID, uuid)
     let restored = try Ldtx_Envelope_WorkspaceDefinitionEnvelope(
       serializedBytes: definition.serializedData())
@@ -27,7 +29,8 @@ struct UUIDUnitTestSuite {
     expectEqual(restored.externalIDAsUUID, uuid)
     var preferences = Ldtx_Envelope_WorkspacePreferencesEnvelope()
     preferences.externalIDAsUUID = uuid
-    try expectEqual(Ldtx_Envelope_WorkspacePreferencesEnvelope(
+    try expectEqual(
+      Ldtx_Envelope_WorkspacePreferencesEnvelope(
         serializedBytes: preferences.serializedData()
       ).externalIDAsUUID, uuid)
   }
@@ -51,7 +54,8 @@ struct UUIDUnitTestSuite {
     expectTrue(preferences.externalID == nil)
     expectTrue(output.externalID == nil)
     expectTrue(definition.externalIDAsUUID == nil)
-    expectTrue((definition.externalID == nil) && (preferences.externalID == nil)
+    expectTrue(
+      (definition.externalID == nil) && (preferences.externalID == nil)
         && (output.externalID == nil))
     try expectTrue(definition.serializedData().isEmpty)
     try expectTrue(preferences.serializedData().isEmpty)

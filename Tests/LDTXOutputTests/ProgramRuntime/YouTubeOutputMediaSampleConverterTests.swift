@@ -18,7 +18,8 @@ extension OutputTestSuite {
     func keepsRawAACAudioSpecificConfigMagicCookie() {
       let cookie = Data([0x11, 0x90])
 
-      expectEqual(YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie), cookie)
+      expectEqual(
+        YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie), cookie)
     }
 
     @Test("LUB-1067: Extracts AAC audio specific config from ESDS magic cookie")
@@ -29,13 +30,16 @@ extension OutputTestSuite {
         0x05, 0x80, 0x80, 0x80, 0x02, 0x11, 0x90, 0x06, 0x80, 0x80, 0x80, 0x01, 0x02,
       ])
 
-      expectEqual(YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie), Data([0x11, 0x90]))
+      expectEqual(
+        YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie),
+        Data([0x11, 0x90]))
     }
 
     @Test("LUB-1067: Rejects malformed ESDS magic cookie") func rejectsMalformedESDSMagicCookie() {
       let cookie = Data([0x03, 0x80, 0x80, 0x80, 0x01, 0x05, 0x82, 0x01])
 
-      expectTrue(YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie) == nil)
+      expectTrue(
+        YouTubeOutputMediaSampleConverter.audioSpecificConfig(fromMagicCookie: cookie) == nil)
     }
 
     @Test("LUB-1067: Converts high resolution time without intermediate overflow")
@@ -104,12 +108,17 @@ extension OutputTestSuite {
       expectTrue(!format.audioSpecificConfig.isEmpty)
       expectEqual(packets.count, CMSampleBufferGetNumSamples(sample))
       expectTrue(packets.allSatisfy { !$0.rawAACData.isEmpty })
-      expectEqual(packets.first?.presentationTime.milliseconds, sample.presentationTimeStamp.value * 1_000
+      expectEqual(
+        packets.first?.presentationTime.milliseconds,
+        sample.presentationTimeStamp.value * 1_000
           / Int64(sample.presentationTimeStamp.timescale))
       for index in packets.indices {
         var timing = CMSampleTimingInfo()
-        expectEqual(CMSampleBufferGetSampleTimingInfo(sample, at: index, timingInfoOut: &timing), noErr)
-        expectEqual(packets[index].presentationTime.milliseconds, timing.presentationTimeStamp.value * 1_000
+        expectEqual(
+          CMSampleBufferGetSampleTimingInfo(sample, at: index, timingInfoOut: &timing), noErr)
+        expectEqual(
+          packets[index].presentationTime.milliseconds,
+          timing.presentationTimeStamp.value * 1_000
             / Int64(timing.presentationTimeStamp.timescale))
       }
     }

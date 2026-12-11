@@ -697,7 +697,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         let expected = try canvas(textures)
         let differing = drawn.indices.filter { drawn[$0] != expected[$0] }
         let width = Int(320 * scale)
-        expectTrue(differing.isEmpty,
+        expectTrue(
+          differing.isEmpty,
           "scale \(scale) frame \(frame): \(differing.count) bytes differ, first at x \(differing.first.map { $0 / 4 % width } ?? 0) y \(differing.first.map { $0 / 4 / width } ?? 0) channel \(differing.first.map { $0 % 4 } ?? 0): \(differing.first.map { drawn[$0] } ?? 0) from the atlas, \(differing.first.map { expected[$0] } ?? 0) from textures"
         )
       }
@@ -967,7 +968,8 @@ struct WebWidgetRendererIntegrationTestSuite {
         // Frames whose output holds no frame yet, or a frame with another line count, are drawn
         // in full.
         let whole = holds == 0 ? [0, 5, 6] : [0, 1, 2, 5]
-        expectEqual((damaged.lastDamage == nil), whole.contains(frame), "holds \(holds) frame \(frame)")
+        expectEqual(
+          (damaged.lastDamage == nil), whole.contains(frame), "holds \(holds) frame \(frame)")
         expectEqual(drawn.color, expected.color, "scale \(scale) frame \(frame) color")
         expectEqual(drawn.alpha, expected.alpha, "scale \(scale) frame \(frame) alpha")
       }
@@ -1166,7 +1168,9 @@ struct WebWidgetRendererIntegrationTestSuite {
     expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (1.5, 0, 0, 1.5), targetScale: 1), 1)
     expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (0.3, 0, 0, 0.3), targetScale: 1), -1)
     expectEqual(WebWidgetTextRasterizer.scaleExponent(m: (100, 0, 0, 100), targetScale: 1), 3)
-    expectEqual(WebWidgetTextRasterizer.families("'Open Sans', \"A B\" , serif"), [
+    expectEqual(
+      WebWidgetTextRasterizer.families("'Open Sans', \"A B\" , serif"),
+      [
         "Open Sans", "A B", "serif",
       ])
     expectEqual(WebWidgetTextRasterizer.cssWeight(400), 0)

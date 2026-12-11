@@ -33,9 +33,12 @@ extension AppUIComponentTestSuite.Shard1 {
       ])
     func digitInput(_ data: DigitInput) {
       let formatter = Rational32TextField.DigitsFormatter()
-      expectEqual(formatter.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil), data.accepted)
+      expectEqual(
+        formatter.isPartialStringValid(data.input, newEditingString: nil, errorDescription: nil),
+        data.accepted)
       var object: AnyObject?
-      expectEqual(formatter.getObjectValue(&object, for: data.input, errorDescription: nil), data.accepted)
+      expectEqual(
+        formatter.getObjectValue(&object, for: data.input, errorDescription: nil), data.accepted)
       if data.accepted { expectEqual(object as? String, data.input) }
     }
 

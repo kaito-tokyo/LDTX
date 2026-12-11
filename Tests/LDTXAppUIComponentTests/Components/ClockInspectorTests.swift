@@ -54,7 +54,9 @@ extension AppUIComponentTestSuite.Shard1 {
       undo.undo()
       expectEqual(document.workspace, edited)
       expectEqual(width.wrappedValue?.num, 7)
-      expectEqual(Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: color.wrappedValue), outlines(in: edited)[0].extendedSrgbColor)
+      expectEqual(
+        Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: color.wrappedValue),
+        outlines(in: edited)[0].extendedSrgbColor)
       undo.redo()
       edit { view.removeOutline(at: 0, undoManager: undo) }
       expectTrue(outlines(in: document.workspace).isEmpty)
@@ -139,12 +141,15 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(well.sendAction(well.action, to: well.target))
       undo.endUndoGrouping()
       await settleWorkspaceToolbar(window)
-      expectEqual(outlines(in: document.workspace)[0].extendedSrgbColor, Ldtx_Workspace_V4_Color(extendedSRGBNSColor: color))
+      expectEqual(
+        outlines(in: document.workspace)[0].extendedSrgbColor,
+        Ldtx_Workspace_V4_Color(extendedSRGBNSColor: color))
       let editedColor = outlines(in: document.workspace)[0]
         .extendedSrgbColor
       undo.undo()
       await settleWorkspaceToolbar(window)
-      expectTrue(outlines(in: document.workspace)[0].extendedSrgbColor
+      expectTrue(
+        outlines(in: document.workspace)[0].extendedSrgbColor
           != editedColor)
       undo.redo()
       await settleWorkspaceToolbar(window)
@@ -163,7 +168,8 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(count(), 2)
       document.isOutputActive = true
       await settleWorkspaceToolbar(window)
-      expectTrue(views(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+      expectTrue(
+        views(hosting).compactMap { $0 as? NSTextField }.filter(\.isEditable)
           .allSatisfy { !$0.isEnabled })
       expectTrue(views(hosting).compactMap { $0 as? NSColorWell }.allSatisfy { !$0.isEnabled })
       document.isOutputActive = false

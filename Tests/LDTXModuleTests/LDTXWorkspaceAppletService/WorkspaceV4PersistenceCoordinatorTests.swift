@@ -206,9 +206,12 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     expectEqual(reopened.state(for: second).selectedProgramInternalID, 7)
     reopened.setPhysicalDeviceID(nil, for: 3)
     expectTrue(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 3) == nil)
-    expectEqual(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 5), .coreAudioDevice(uid: "mic"))
+    expectEqual(
+      WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 5),
+      .coreAudioDevice(uid: "mic"))
     defaults.set(Data([0xff]), forKey: "tokyo.kaito.ldtx.input-device-assignments.v1")
-    expectTrue(WorkspaceAppletData(userDefaults: defaults).physicalDeviceIDsByResourceInternalID.isEmpty)
+    expectTrue(
+      WorkspaceAppletData(userDefaults: defaults).physicalDeviceIDsByResourceInternalID.isEmpty)
   }
 
   @Test("LUB-1057: Discards old Protobuf store and persists new local state")
@@ -300,7 +303,8 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     try appletData.saveYouTubeStreamKeyConfigurations(configurations)
 
     expectEqual(Array(keychain.items.keys), [key])
-    expectEqual(keychain.items[key]?.accessibility, DataProtectionKeychainItem.accessibility as String)
+    expectEqual(
+      keychain.items[key]?.accessibility, DataProtectionKeychainItem.accessibility as String)
   }
 
   @Test("Deletes a legacy stream key collection instead of migrating it")

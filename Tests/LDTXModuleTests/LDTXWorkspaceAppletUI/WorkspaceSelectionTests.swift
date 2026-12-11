@@ -9,15 +9,20 @@ import Testing
 @Suite(.tags(.easy)) struct WorkspaceSelectionUnitTestSuite {
   @Test("LUB-1068: Discovery failure blocks selection but allows clearing")
   func discoveryFailureBlocksSelectionButAllowsClearing() {
-    expectTrue(WorkspaceSelectionRules.canSubmit(
+    expectTrue(
+      WorkspaceSelectionRules.canSubmit(
         nil as Int?, availableIDs: [], isEditable: true, loadError: "Discovery failed"))
-    expectTrue(!WorkspaceSelectionRules.canSubmit(
+    expectTrue(
+      !WorkspaceSelectionRules.canSubmit(
         1, availableIDs: [1], isEditable: true, loadError: "Discovery failed"))
-    expectTrue(!WorkspaceSelectionRules.canSubmit(
+    expectTrue(
+      !WorkspaceSelectionRules.canSubmit(
         nil as Int?, availableIDs: [], isEditable: false, loadError: "Discovery failed"))
-    expectTrue(!WorkspaceSelectionRules.canSubmit(
+    expectTrue(
+      !WorkspaceSelectionRules.canSubmit(
         2, availableIDs: [1], isEditable: true, loadError: nil))
-    expectTrue(WorkspaceSelectionRules.canSubmit(
+    expectTrue(
+      WorkspaceSelectionRules.canSubmit(
         1, availableIDs: [1], isEditable: true, loadError: nil))
   }
 
@@ -34,7 +39,8 @@ import Testing
       WorkspaceSelectionOption(id: Int64(2), name: "Same"),
     ]
     expectEqual(options.map(\.id), [1, 2])
-    expectTrue(WorkspaceSelectionRules.reconciled(nil as Int64?, availableIDs: options.map(\.id)) == nil)
+    expectTrue(
+      WorkspaceSelectionRules.reconciled(nil as Int64?, availableIDs: options.map(\.id)) == nil)
   }
 
   @Test("LUB-1068: Dynamic candidates never select themselves")
@@ -48,10 +54,16 @@ import Testing
   @Test("LUB-1068: Restored value can be displayed before and after discovery")
   func restoredValueCanBeDisplayedBeforeAndAfterDiscovery() {
     let options = [WorkspaceSelectionOption(id: 1, name: "Camera")]
-    expectEqual(WorkspaceSelectionRules.displayName(selection: 1, options: [], loaded: false), "Checking…")
-    expectEqual(WorkspaceSelectionRules.displayName(selection: 1, options: options, loaded: true), "Camera")
-    expectEqual(WorkspaceSelectionRules.displayName(selection: 2, options: options, loaded: true), "Unavailable")
-    expectEqual(WorkspaceSelectionRules.displayName(selection: nil, options: options, loaded: true), "Unassigned")
+    expectEqual(
+      WorkspaceSelectionRules.displayName(selection: 1, options: [], loaded: false), "Checking…")
+    expectEqual(
+      WorkspaceSelectionRules.displayName(selection: 1, options: options, loaded: true), "Camera")
+    expectEqual(
+      WorkspaceSelectionRules.displayName(selection: 2, options: options, loaded: true),
+      "Unavailable")
+    expectEqual(
+      WorkspaceSelectionRules.displayName(selection: nil, options: options, loaded: true),
+      "Unassigned")
   }
 
 }

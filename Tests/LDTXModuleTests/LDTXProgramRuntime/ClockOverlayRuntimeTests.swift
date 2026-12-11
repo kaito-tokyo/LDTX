@@ -39,9 +39,11 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
     synchronize()
     let moved = try require(registry.retainedTexture(forStepNamed: "clock"))
     expectTrue(moved.colorTexture === previous.colorTexture)
-    expectEqual(moved.destinationRect, SIMD4(
-          480, 135, 480 + UInt32(previous.colorTexture.width / 2),
-          135 + UInt32(previous.colorTexture.height * 2)))
+    expectEqual(
+      moved.destinationRect,
+      SIMD4(
+        480, 135, 480 + UInt32(previous.colorTexture.width / 2),
+        135 + UInt32(previous.colorTexture.height * 2)))
     component.destinationX = -0.01
     synchronize()
     let clipped = try require(registry.retainedTexture(forStepNamed: "clock"))

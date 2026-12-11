@@ -16,7 +16,8 @@ struct ScreenCaptureServiceIntegrationTestSuite {
     let global = root.appendingPathComponent("Pictures")
     let recording = root.appendingPathComponent("Recording.ldtxrecord/Screenshots")
     var buffer: CVPixelBuffer?
-    expectEqual(CVPixelBufferCreate(
+    expectEqual(
+      CVPixelBufferCreate(
         kCFAllocatorDefault, 2, 2, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
     let pixelBuffer = try require(buffer)
     let service = ScreenCaptureService()
@@ -50,7 +51,8 @@ struct ScreenCaptureServiceIntegrationTestSuite {
     let fileManager = CaptureThreadFileManager()
     let service = ScreenCaptureService(fileManager: fileManager, captureQueue: queue)
     var buffer: CVPixelBuffer?
-    expectEqual(CVPixelBufferCreate(
+    expectEqual(
+      CVPixelBufferCreate(
         kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA,
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer), kCVReturnSuccess)
     let original = try require(buffer)
@@ -96,7 +98,9 @@ struct ScreenCaptureServiceIntegrationTestSuite {
       capturedAt: Date(timeIntervalSince1970: 0), outputDirectories: [root])
     expectEqual(one.screenshots.first?.programCanvas, .landscape)
     expectEqual(two.outputURLs.first?.lastPathComponent.contains("-2.jpg"), true)
-    try expectEqual(Data(contentsOf: #require(one.outputURLs.first)), Data(contentsOf: #require(two.outputURLs.first)))
+    try expectEqual(
+      Data(contentsOf: #require(one.outputURLs.first)),
+      Data(contentsOf: #require(two.outputURLs.first)))
   }
 
   @Test("LUB-1046: Workspaces sharing destination keep distinct captures")
@@ -106,7 +110,9 @@ struct ScreenCaptureServiceIntegrationTestSuite {
     let firstService = ScreenCaptureService()
     let secondService = ScreenCaptureService()
     var buffer: CVPixelBuffer?
-    expectEqual(CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+    expectEqual(
+      CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA, nil, &buffer),
+      kCVReturnSuccess)
     let source = try firstService.snapshot(pixelBuffer: require(buffer), name: "Landscape")
     async let first = firstService.enqueueCapture(
       sources: [source],
@@ -129,7 +135,9 @@ struct ScreenCaptureServiceIntegrationTestSuite {
     let service = ScreenCaptureService(
       fileManager: ReplacedDestinationFileManager(destination: failed))
     var buffer: CVPixelBuffer?
-    expectEqual(CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+    expectEqual(
+      CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA, nil, &buffer),
+      kCVReturnSuccess)
     let source = try service.snapshot(pixelBuffer: require(buffer), name: "Landscape")
     do {
       _ = try await service.enqueueCapture(
@@ -149,7 +157,9 @@ struct ScreenCaptureServiceIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: root) }
     let service = ScreenCaptureService()
     var buffer: CVPixelBuffer?
-    expectEqual(CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+    expectEqual(
+      CVPixelBufferCreate(kCFAllocatorDefault, 16, 16, kCVPixelFormatType_32BGRA, nil, &buffer),
+      kCVReturnSuccess)
     let source = try service.snapshot(pixelBuffer: require(buffer), name: "Landscape")
     // NAME_MAX is exceeded only at write time, after the first image was written.
     do {

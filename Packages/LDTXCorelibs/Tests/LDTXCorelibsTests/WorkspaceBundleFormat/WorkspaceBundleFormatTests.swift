@@ -84,7 +84,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let packageURL = rootURL.appendingPathComponent("Workspace.ldtxworkspace", isDirectory: true)
     var writer = try require(WorkspaceBundleWriterV4(at: packageURL))
     let identifier = writer.makeExternalID()
-    try expectEqual(writer.write(
+    try expectEqual(
+      writer.write(
         definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4(), externalID: identifier), identifier)
 
     expectEqual(identifier.uuidString.lowercased().split(separator: "-")[2].first, "7")
@@ -114,10 +115,12 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       return
     }
     try expectEqual(v4Reader.read(), workspace)
-    expectTrue(FileManager.default.fileExists(
+    expectTrue(
+      FileManager.default.fileExists(
         atPath: packageURL.appendingPathComponent("definition.pb").path
       ))
-    expectTrue(FileManager.default.fileExists(
+    expectTrue(
+      FileManager.default.fileExists(
         atPath: packageURL.appendingPathComponent(
           "preferences.pb"
         ).path
@@ -138,9 +141,12 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     invalidDefinition.videoComponents = [componentWrapper]
     let definitionID = writer.makeExternalID()
     let preferencesID = writer.makeExternalID()
-    try expectEqual(writer.write(definition: invalidDefinition, externalID: definitionID), definitionID)
-    try expectEqual(writer.write(
-        preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4(), externalID: preferencesID), preferencesID)
+    try expectEqual(
+      writer.write(definition: invalidDefinition, externalID: definitionID), definitionID)
+    try expectEqual(
+      writer.write(
+        preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4(), externalID: preferencesID),
+      preferencesID)
 
     try writer.write(outputSettings: .init(), externalID: writer.makeExternalID())
     #expect(throws: WorkspaceV4ValidationError.self) {
@@ -289,7 +295,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let workspace = makeWorkspace()
     try WorkspaceBundleWriterV4().write(workspace, to: destination)
     try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
-    expectTrue(FileManager.default.fileExists(
+    expectTrue(
+      FileManager.default.fileExists(
         atPath: destination.appendingPathComponent("output_settings.pb").path))
   }
 
@@ -373,7 +380,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let loaded = try WorkspaceBundleReaderV4(at: bundle).read()
     expectEqual(loaded.definition, workspace.definition)
     expectEqual(Set(loaded.visionModels.keys), [9])
-    expectEqual(loaded.visionModels[9]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
+    expectEqual(
+      loaded.visionModels[9]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
     try FileManager.default.removeItem(at: source)
     var edited = loaded
     edited.definition.displayName = "Edited after removing the source"
@@ -411,10 +419,12 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     expectEqual(embedded.lastPathComponent, name)
     try FileManager.default.removeItem(at: source)
     try WorkspaceBundleWriterV4().write(loaded, to: bundle)
-    try expectEqual(Data(contentsOf: embedded.appendingPathComponent("Data/model.bin")), Data([1, 2, 3]))
+    try expectEqual(
+      Data(contentsOf: embedded.appendingPathComponent("Data/model.bin")), Data([1, 2, 3]))
     let copied = root.appendingPathComponent("Copy.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(loaded, to: copied)
-    try expectEqual(Data(
+    try expectEqual(
+      Data(
         contentsOf: copied.appendingPathComponent(
           "VisionModels/9/\(name)/Data/model.bin")), Data([1, 2, 3]))
   }
@@ -449,12 +459,15 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       Issue.record("Expected detector")
       return
     }
-    expectEqual(WorkspaceModelFiles.modelURL(
+    expectEqual(
+      WorkspaceModelFiles.modelURL(
         for: detector,
         in: loaded.visionModels)?.resolvingSymlinksInPath(), first.resolvingSymlinksInPath())
     try WorkspaceBundleWriterV4().write(loaded, to: bundle)
     try expectEqual(Data(contentsOf: first), Data([2]))
-    try expectEqual(WorkspaceBundleReaderV4(at: bundle).read().visionModels[9]?.resolvingSymlinksInPath(), first.resolvingSymlinksInPath())
+    try expectEqual(
+      WorkspaceBundleReaderV4(at: bundle).read().visionModels[9]?.resolvingSymlinksInPath(),
+      first.resolvingSymlinksInPath())
   }
 
   @Test("LUB-1002: Writes a complete package that does not depend on its model sources")
@@ -472,7 +485,9 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try WorkspaceBundleWriterV4().write(loaded, to: destination)
     try FileManager.default.removeItem(at: original)
     try FileManager.default.removeItem(at: source)
-    try expectEqual(Set(FileManager.default.contentsOfDirectory(atPath: destination.path)), ["Info.plist", "VisionModels", "definition.pb", "output_settings.pb", "preferences.pb"])
+    try expectEqual(
+      Set(FileManager.default.contentsOfDirectory(atPath: destination.path)),
+      ["Info.plist", "VisionModels", "definition.pb", "output_settings.pb", "preferences.pb"])
     let saved = try WorkspaceBundleReaderV4(at: destination).read()
     expectEqual(saved.definition, loaded.definition)
     expectEqual(saved.preferences, loaded.preferences)
@@ -632,11 +647,16 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       try workspace.preferencesExternalID.map {
         try require(UUID(uuidString: $0))
       } ?? writer.makeExternalID()
-    try expectEqual(writer.write(definition: workspace.definition, externalID: definitionExternalID), definitionExternalID)
-    try expectEqual(writer.write(preferences: workspace.preferences, externalID: preferencesExternalID), preferencesExternalID)
+    try expectEqual(
+      writer.write(definition: workspace.definition, externalID: definitionExternalID),
+      definitionExternalID)
+    try expectEqual(
+      writer.write(preferences: workspace.preferences, externalID: preferencesExternalID),
+      preferencesExternalID)
     let outputIDString = try require(workspace.outputSettingsExternalID)
     let outputID = try require(UUID(uuidString: outputIDString))
-    try expectEqual(writer.write(outputSettings: workspace.outputSettings, externalID: outputID), outputID)
+    try expectEqual(
+      writer.write(outputSettings: workspace.outputSettings, externalID: outputID), outputID)
     expectEqual(definitionExternalID.uuidString.lowercased(), workspace.definitionExternalID)
     expectEqual(preferencesExternalID.uuidString.lowercased(), workspace.preferencesExternalID)
   }

@@ -76,7 +76,9 @@ struct RecordingPackageIntegrationTestSuite {
     expectEqual(package.manifestURL?.lastPathComponent, "manifest.mpd")
     expectTrue(package.masterPlaylistURL == nil)
     expectEqual(package.audioTracks.map(\.identifier), ["main-mix", "main", "microphone"])
-    expectEqual(package.audioTracks.map(\.mediaURL.lastPathComponent), [
+    expectEqual(
+      package.audioTracks.map(\.mediaURL.lastPathComponent),
+      [
         "main-stream.mp4", "main-audio.mp4", "side-track.mp4",
       ])
   }
@@ -379,7 +381,8 @@ struct RecordingPackageIntegrationTestSuite {
     let timeline = try RecordingDASHManifestTimeline(contentsOf: manifestURL)
     expectEqual(timeline.presentationStart(for: "output-video.mp4"), 0)
     expectEqual(timeline.presentationStart(for: "InputDevices/Desk%20Mic.mp4"), 200_000_000)
-    expectEqual(timeline.audioPresentationStart(for: "output-video.mp4"), audioStart.flatMap(Int64.init))
+    expectEqual(
+      timeline.audioPresentationStart(for: "output-video.mp4"), audioStart.flatMap(Int64.init))
     expectTrue(timeline.audioPresentationStart(for: "InputDevices/Desk%20Mic.mp4") == nil)
   }
 

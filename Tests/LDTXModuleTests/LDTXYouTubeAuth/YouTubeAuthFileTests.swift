@@ -20,13 +20,16 @@ struct YouTubeAuthFileIntegrationTestSuite {
     try FileManager.default.createDirectory(
       at: applicationDirectory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    expectTrue(YouTubeAuthorizationService.existingApplicationFile(
+    expectTrue(
+      YouTubeAuthorizationService.existingApplicationFile(
         applicationSupportDirectory: directory, bundleIdentifier: bundleID) == nil)
     let url = applicationDirectory.appendingPathComponent(".YouTubeAuth")
     try Data().write(to: url)
-    expectEqual(YouTubeAuthorizationService.existingApplicationFile(
+    expectEqual(
+      YouTubeAuthorizationService.existingApplicationFile(
         applicationSupportDirectory: directory, bundleIdentifier: bundleID), url)
-    expectTrue(YouTubeAuthorizationService.existingApplicationFile(
+    expectTrue(
+      YouTubeAuthorizationService.existingApplicationFile(
         applicationSupportDirectory: directory, bundleIdentifier: "other.bundle") == nil)
   }
 
@@ -48,8 +51,10 @@ struct YouTubeAuthFileIntegrationTestSuite {
       expirationDate: Date(timeIntervalSince1970: 1_800_000_000))
     try authorization.save(state, clientID: "local-test")
     let reopenedFile = YouTubeAuthFile(url: url)
-    try expectEqual(OAuthClientConfigurationStore(file: reopenedFile).load()?.clientID, "local-test")
-    try expectEqual(YouTubeAuthorizationStore(file: reopenedFile).load(clientID: "local-test"), state)
+    try expectEqual(
+      OAuthClientConfigurationStore(file: reopenedFile).load()?.clientID, "local-test")
+    try expectEqual(
+      YouTubeAuthorizationStore(file: reopenedFile).load(clientID: "local-test"), state)
     try authorization.delete(clientID: "local-test")
     try expectEqual(oauth.load()?.clientID, "local-test")
     try expectTrue(authorization.load(clientID: "local-test") == nil)

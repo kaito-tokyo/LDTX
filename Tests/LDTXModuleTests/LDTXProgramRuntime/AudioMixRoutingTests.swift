@@ -25,7 +25,8 @@ struct AudioMixRoutingUnitTestSuite {
     expectTrue(abs(portrait.outputAudioChannelGain(for: channel, in: [channel]) - 0.3) < 0.00001)
     landscape.setAudioMuted(true, inputDeviceName: "Mic")
     expectEqual(landscape.outputAudioChannelGain(for: channel, in: [channel]), 0)
-    expectTrue(abs(landscape.monitorMixPreferences.outputAudioChannelGain(for: channel, in: [channel]) - 0.1)
+    expectTrue(
+      abs(landscape.monitorMixPreferences.outputAudioChannelGain(for: channel, in: [channel]) - 0.1)
         < 0.00001)
     expectEqual(portrait.masterVolume, 0.75)
   }
@@ -33,7 +34,8 @@ struct AudioMixRoutingUnitTestSuite {
   @Test("LUB-1055: Audio mix settings round trip") func audioMixSettingsRoundTrip() throws {
     var source = ProgramPreferences(masterVolume: 0.5, monitorVolume: 0.25)
     source.setAudioMuted(true, inputDeviceName: "Mic")
-    try expectEqual(JSONDecoder().decode(ProgramPreferences.self, from: JSONEncoder().encode(source)), source)
+    try expectEqual(
+      JSONDecoder().decode(ProgramPreferences.self, from: JSONEncoder().encode(source)), source)
     let defaults = ProgramPreferences()
     expectEqual(defaults.masterVolume, 1)
     expectEqual(defaults.monitorVolume, 1)

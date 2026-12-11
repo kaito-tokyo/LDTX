@@ -181,7 +181,8 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(runtime.visionResults[5], (publishNew ? "New result" : nil))
       expectTrue(runtime.visionFailureMessages[5] == nil)
       try expectEqual(runtime.readVariable(key), (publishNew ? "New label" : ""))
-      try expectEqual(runtime.readVariable(.init(visionID: 5, item: .confidence)), (publishNew ? "0.9" : "0"))
+      try expectEqual(
+        runtime.readVariable(.init(visionID: 5, item: .confidence)), (publishNew ? "0.9" : "0"))
       await document.shutdown()
     }
 
@@ -245,7 +246,8 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       _ = await (try controller.selectProgram(internalID: newProgramID)).value
       expectEqual(controller.appletData.state(for: url).selectedProgramInternalID, newProgramID)
-      expectTrue(!controller.windowRuntime.definition.programs.contains { $0.internalID == newProgramID })
+      expectTrue(
+        !controller.windowRuntime.definition.programs.contains { $0.internalID == newProgramID })
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs.removeAll { $0.internalID == newProgramID }
       }
@@ -320,7 +322,8 @@ extension AppUIComponentTestSuite.Shard1 {
 
       _ = await (try coordinator.runtimeCoordinator.selectProgram(internalID: 7)).value
       let localURL = try require(state.localStateURL)
-      expectEqual(coordinator.runtimeCoordinator.appletData.state(for: localURL)
+      expectEqual(
+        coordinator.runtimeCoordinator.appletData.state(for: localURL)
           .selectedProgramInternalID, 7)
       expectTrue(first.fileURL == nil)
       expectTrue(first.workspaceSnapshot == nil)
@@ -431,8 +434,11 @@ extension AppUIComponentTestSuite.Shard1 {
           $0.audioMasterVolumeDecibels = .with { $0.set(num: -50, den: 10) }
         }
       }
-      expectEqual(document.persistenceCoordinator.runtimeWorkspace.preferences, document.stateService.workspacePreferences)
-      expectTrue(document.persistenceCoordinator.runtimeWorkspace.definition
+      expectEqual(
+        document.persistenceCoordinator.runtimeWorkspace.preferences,
+        document.stateService.workspacePreferences)
+      expectTrue(
+        document.persistenceCoordinator.runtimeWorkspace.definition
           != document.stateService.workspaceDefinition)
     }
 
@@ -669,8 +675,12 @@ extension AppUIComponentTestSuite.Shard1 {
         try expectEqual(Data(contentsOf: copy), data)
       }
       let reloaded = try WorkspaceBundleReaderV4(at: url).read()
-      expectEqual(reloaded.visionModels[firstID]?.resolvingSymlinksInPath(), firstURL.resolvingSymlinksInPath())
-      expectEqual(reloaded.visionModels[secondID]?.resolvingSymlinksInPath(), secondURL.resolvingSymlinksInPath())
+      expectEqual(
+        reloaded.visionModels[firstID]?.resolvingSymlinksInPath(),
+        firstURL.resolvingSymlinksInPath())
+      expectEqual(
+        reloaded.visionModels[secondID]?.resolvingSymlinksInPath(),
+        secondURL.resolvingSymlinksInPath())
       try expectEqual(Data(contentsOf: firstURL), Data([1]))
       try expectEqual(Data(contentsOf: secondURL), Data([2]))
       state.setVisionModelURL(nil, for: 5, undoManager: nil)
@@ -818,7 +828,9 @@ extension AppUIComponentTestSuite.Shard1 {
       expectDisplayName(
         coordinator.runtimeCoordinator.stateService.workspaceDefinition.displayName,
         equals: "Loaded")
-      expectEqual(coordinator.runtimeCoordinator.persistenceCoordinator.runtimeWorkspace, document.workspaceSnapshot)
+      expectEqual(
+        coordinator.runtimeCoordinator.persistenceCoordinator.runtimeWorkspace,
+        document.workspaceSnapshot)
       await coordinator.shutdown()
       await original.shutdown()
     }

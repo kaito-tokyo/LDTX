@@ -31,7 +31,8 @@ extension OutputTestSuite {
       let initializationEvent = try pipeline.write(
         SegmentedMP4Segment(kind: .initialization, data: Data([0x00, 0x01, 0x02]))
       )
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("manifest.mpd").path))
       let mediaEvent = try pipeline.write(
         SegmentedMP4Segment(
@@ -108,8 +109,10 @@ extension OutputTestSuite {
       try FileManager.default.removeItem(at: manifestURL)
       let event = try pipeline.write(media)
 
-      expectEqual(event, .mediaSegmentWritten(
-            directory.appendingPathComponent("media000000001.mp4"), number: 1, byteCount: 1))
+      expectEqual(
+        event,
+        .mediaSegmentWritten(
+          directory.appendingPathComponent("media000000001.mp4"), number: 1, byteCount: 1))
       expectTrue(FileManager.default.fileExists(atPath: manifestURL.path))
     }
   }

@@ -15,10 +15,13 @@ extension AppUIComponentTestSuite.Shard1 {
     func switchingShowsSelectedDevice() async throws {
       let audio10 = WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: 10)
       let audio20 = WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: 20)
-      expectEqual(WorkspaceInspectorContainer.identity(of: audio10), WorkspaceInspectorContainer.identity(of: audio20))
+      expectEqual(
+        WorkspaceInspectorContainer.identity(of: audio10),
+        WorkspaceInspectorContainer.identity(of: audio20))
       let clock10 = WorkspaceInspectorSelector(kind: .clockVideoComponent, internalID: 10)
       let clock20 = WorkspaceInspectorSelector(kind: .clockVideoComponent, internalID: 20)
-      expectTrue(WorkspaceInspectorContainer.identity(of: clock10)
+      expectTrue(
+        WorkspaceInspectorContainer.identity(of: clock10)
           != WorkspaceInspectorContainer.identity(of: clock20))
 
       let state = WorkspaceDocument()

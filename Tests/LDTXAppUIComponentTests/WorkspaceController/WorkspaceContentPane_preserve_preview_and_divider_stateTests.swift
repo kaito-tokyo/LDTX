@@ -165,7 +165,8 @@ extension AppUIComponentTestSuite.Shard1 {
       await settleWorkspaceToolbar(window)
       let all = workspaceDescendants(window.contentView!)
       let scrolls = all.compactMap { $0 as? NSScrollView }
-      expectTrue(scrolls.contains {
+      expectTrue(
+        scrolls.contains {
           ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height
         })
       let scroll = try require(

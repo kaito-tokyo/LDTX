@@ -80,9 +80,11 @@ extension OutputTestSuite {
       resumeFrame?.resume()
       try await expectEqual(classification.value, "scene: 100.0%")
       await fixture.drainArchives()
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: previousPackage.appendingPathComponent("Visions").path))
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: replacementPackage.appendingPathComponent("Visions").path))
     }
 
@@ -170,7 +172,8 @@ extension OutputTestSuite {
       } else {
         try result.get()
         expectTrue(fixture.isFinalized)
-        expectEqual(fixture.runtime.visionArchivePackageURL?.lastPathComponent, "replacement.ldtxrecord")
+        expectEqual(
+          fixture.runtime.visionArchivePackageURL?.lastPathComponent, "replacement.ldtxrecord")
       }
       expectEqual(fixture.session.state, .recording)
       releaseOCR?.resume()
@@ -190,7 +193,8 @@ extension OutputTestSuite {
       expectTrue(fixture.isFinalized)
       expectEqual(fixture.hasArchives, failReplacement)
       if !failReplacement {
-        expectTrue(!FileManager.default.fileExists(
+        expectTrue(
+          !FileManager.default.fileExists(
             atPath: fixture.root
               .appendingPathComponent("replacement.ldtxrecord/Visions").path))
       }
@@ -203,7 +207,8 @@ extension OutputTestSuite {
           package.appendingPathComponent("landscape.fragmented.mp4"))
         expectEqual(CMTimeCompare(landscapeTiming.start, .zero), 0)
         // AAC padding can differ from the video endpoint by one packet.
-        expectTrue(abs(CMTimeSubtract(landscapeTiming.videoDuration, landscapeTiming.audioDuration).seconds)
+        expectTrue(
+          abs(CMTimeSubtract(landscapeTiming.videoDuration, landscapeTiming.audioDuration).seconds)
             <= 1024.0 / 48000 + 0.001)
         if dualCanvas {
           let portraitTiming = try await mediaTiming(
@@ -515,7 +520,8 @@ extension OutputTestSuite {
       }
       try (await fixture.session.stopWithResult()).get()
       expectTrue(fixture.isFinalized)
-      expectTrue(FileManager.default.fileExists(
+      expectTrue(
+        FileManager.default.fileExists(
           atPath: replacement.packageDirectory
             .appendingPathComponent(RecordingPackage.finalizedMarkerFileName).path))
     }
@@ -620,7 +626,8 @@ extension OutputTestSuite {
       timing.presentationTimeStamp = CMTime(value: frame, timescale: timescale)
       timing.decodeTimeStamp = .invalid
       var copy: CMSampleBuffer?
-      expectEqual(CMSampleBufferCreateCopyWithNewTiming(
+      expectEqual(
+        CMSampleBufferCreateCopyWithNewTiming(
           allocator: kCFAllocatorDefault,
           sampleBuffer: sample, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
           sampleBufferOut: &copy), noErr)
@@ -990,7 +997,9 @@ extension OutputTestSuite {
       defer { manager.release.signal() }
       let other = ScreenCaptureService(fileManager: manager)
       var buffer: CVPixelBuffer?
-      expectEqual(CVPixelBufferCreate(kCFAllocatorDefault, 8, 8, kCVPixelFormatType_32BGRA, nil, &buffer), kCVReturnSuccess)
+      expectEqual(
+        CVPixelBufferCreate(kCFAllocatorDefault, 8, 8, kCVPixelFormatType_32BGRA, nil, &buffer),
+        kCVReturnSuccess)
       let source = try other.snapshot(pixelBuffer: require(buffer), name: "OtherWorkspace")
       let otherCapture = Task {
         try await other.enqueueCapture(
@@ -1574,7 +1583,8 @@ extension OutputTestSuite {
 
       func screenshot() async throws {
         var buffer: CVPixelBuffer?
-        expectEqual(CVPixelBufferCreate(
+        expectEqual(
+          CVPixelBufferCreate(
             kCFAllocatorDefault, 8, 8, kCVPixelFormatType_32BGRA,
             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer), kCVReturnSuccess)
         let pixelBuffer = try require(buffer)
@@ -1588,7 +1598,8 @@ extension OutputTestSuite {
           capturedAt: Date(timeIntervalSince1970: 1),
           globalDirectory: root.appendingPathComponent("global"))
         expectEqual(screenshots.count, 1)
-        expectEqual(screenshots.first?.url.deletingLastPathComponent(), root.appendingPathComponent("global"))
+        expectEqual(
+          screenshots.first?.url.deletingLastPathComponent(), root.appendingPathComponent("global"))
       }
 
       func globalScreenshots() throws -> [URL] {
@@ -1681,7 +1692,8 @@ extension OutputTestSuite {
         duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: .zero,
         decodeTimeStamp: .invalid)
       var sample: CMSampleBuffer?
-      expectEqual(CMSampleBufferCreateReady(
+      expectEqual(
+        CMSampleBufferCreateReady(
           allocator: kCFAllocatorDefault, dataBuffer: block,
           formatDescription: try #require(format),
           sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
@@ -1696,7 +1708,8 @@ extension OutputTestSuite {
         mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8,
         mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
       var format: CMAudioFormatDescription?
-      expectEqual(CMAudioFormatDescriptionCreate(
+      expectEqual(
+        CMAudioFormatDescriptionCreate(
           allocator: kCFAllocatorDefault, asbd: &stream, layoutSize: 0, layout: nil,
           magicCookieSize: 0, magicCookie: nil, extensions: nil,
           formatDescriptionOut: &format), noErr)
@@ -1704,7 +1717,8 @@ extension OutputTestSuite {
         duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: .zero,
         decodeTimeStamp: .invalid)
       var sample: CMSampleBuffer?
-      expectEqual(CMSampleBufferCreateReady(
+      expectEqual(
+        CMSampleBufferCreateReady(
           allocator: kCFAllocatorDefault, dataBuffer: try dataBlock(Data(count: frameCount * 8)),
           formatDescription: try #require(format), sampleCount: frameCount,
           sampleTimingEntryCount: 1, sampleTimingArray: &timing,
@@ -1714,12 +1728,14 @@ extension OutputTestSuite {
 
     private func dataBlock(_ data: Data) throws -> CMBlockBuffer {
       var block: CMBlockBuffer?
-      expectEqual(CMBlockBufferCreateWithMemoryBlock(
+      expectEqual(
+        CMBlockBufferCreateWithMemoryBlock(
           allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count,
           blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
           dataLength: data.count, flags: 0, blockBufferOut: &block), noErr)
       let buffer = try require(block)
-      expectEqual(data.withUnsafeBytes {
+      expectEqual(
+        data.withUnsafeBytes {
           CMBlockBufferReplaceDataBytes(
             with: $0.baseAddress!, blockBuffer: buffer, offsetIntoDestination: 0,
             dataLength: data.count)

@@ -27,7 +27,9 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
     expectEqual(channels.map(\.name), ["v4-7"])
     let monitor = WorkspaceV4RenderGraph.monitorPreferences(
       definition: definition, preferences: preferences, volumeDecibels: -6)
-    expectEqual(monitor.audioChannelGainsByName["v4-7"], ProgramPreferences.linearAudioChannelGain(fromDecibels: -12))
+    expectEqual(
+      monitor.audioChannelGainsByName["v4-7"],
+      ProgramPreferences.linearAudioChannelGain(fromDecibels: -12))
     expectEqual(monitor.masterVolume, ProgramPreferences.linearAudioChannelGain(fromDecibels: -6))
     expectTrue(monitor.audioMutedByInputDeviceName.isEmpty)
     definition.programs = [.with { $0.internalID = 100 }]
@@ -123,7 +125,8 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       expectEqual(value.fontSize, 48)
       expectEqual(value.destinationWidth, 1)
       expectEqual(value.destinationHeight, 1)
-      expectTrue(value.foregroundRed == 0.25 && value.foregroundGreen == 0.5
+      expectTrue(
+        value.foregroundRed == 0.25 && value.foregroundGreen == 0.5
           && value.foregroundBlue == 1 && value.foregroundAlpha == 0.75)
     }
   }
@@ -224,16 +227,24 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
     expectEqual(graph.layerPreferences.first?.destinationX, 0.25)
     expectEqual(graph.layerPreferences.first?.destinationScaleY, 0.6)
     expectEqual(graph.composite.audioChannels.map(\.name), ["v4-12"])
-    expectEqual(graph.audioPreferences.masterVolume, ProgramPreferences.linearAudioChannelGain(fromDecibels: -3.2))
-    expectEqual(graph.audioPreferences.audioChannelGainsByName["v4-12"], ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
+    expectEqual(
+      graph.audioPreferences.masterVolume,
+      ProgramPreferences.linearAudioChannelGain(fromDecibels: -3.2))
+    expectEqual(
+      graph.audioPreferences.audioChannelGainsByName["v4-12"],
+      ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
     expectEqual(graph.audioPreferences.audioMutedByInputDeviceName["v4-12"], true)
 
     let portraitGraph = try WorkspaceV4RenderGraph(
       definition: definition,
       canvas: try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: .portrait))
-    expectEqual(portraitGraph.audioPreferences.masterVolume, ProgramPreferences.linearAudioChannelGain(fromDecibels: -9.1))
-    expectEqual(portraitGraph.audioPreferences.audioChannelGainsByName["v4-12"], ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
+    expectEqual(
+      portraitGraph.audioPreferences.masterVolume,
+      ProgramPreferences.linearAudioChannelGain(fromDecibels: -9.1))
+    expectEqual(
+      portraitGraph.audioPreferences.audioChannelGainsByName["v4-12"],
+      ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
     expectEqual(portraitGraph.audioPreferences.audioMutedByInputDeviceName["v4-12"], false)
 
     let configuration = try WorkspaceV4RenderGraph.runtimeConfiguration(
@@ -332,7 +343,8 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
 
     // Preferences list layers back to front; composite steps list them front to back.
     expectEqual(graph.composite.steps.map(\.name), ["v4-23", "v4-22", "v4-21", "v4-20"])
-    expectEqual(graph.composite.steps.map { step in
+    expectEqual(
+      graph.composite.steps.map { step in
         switch step.component {
         case .fillSolidColor: "solid"
         case .fillLinearGradient: "linear"

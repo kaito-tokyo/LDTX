@@ -103,13 +103,15 @@ extension OutputTestSuite {
     @Test("Frame rate change re-anchors the grid")
     func frameRateChangeReanchorsTheGrid() {
       var selector = ProgramVideoPTSSelector()
-      expectEqual(selector.select(
+      expectEqual(
+        selector.select(
           masterCameraID: "master-camera",
           masterPresentationTime: CMTime(value: 600, timescale: 600),
           frameDuration: Self.frameDuration
         ), .advanced(CMTime(value: 600, timescale: 600)))
       let reanchoredPTS = CMTime(value: 623, timescale: 600)
-      expectEqual(selector.select(
+      expectEqual(
+        selector.select(
           masterCameraID: "master-camera",
           masterPresentationTime: reanchoredPTS,
           frameDuration: CMTime(value: 1, timescale: 30)

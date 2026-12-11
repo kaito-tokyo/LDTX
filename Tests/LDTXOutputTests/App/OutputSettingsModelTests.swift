@@ -37,7 +37,8 @@ extension OutputTestSuite {
     func enablingOutputFolderOverrideRequiresASelectedFolder() {
       let original = OutputDestination(recordsLocally: true)
 
-      expectEqual(OutputFolderOverrideSelection.applying(
+      expectEqual(
+        OutputFolderOverrideSelection.applying(
           enabled: true,
           selectedURL: nil,
           to: original

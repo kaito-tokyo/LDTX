@@ -52,14 +52,18 @@ extension OutputTestSuite {
       expectEqual(mediaEvent, .mediaSegmentUploaded(number: 1, byteCount: 2))
 
       let requests = await recorder.requests
-      expectEqual(requests.map(\.url?.absoluteString), [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000001.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
         ])
       expectEqual(requests.first?.value(forHTTPHeaderField: "Content-Type"), "video/mp4")
       expectEqual(requests.last?.value(forHTTPHeaderField: "Content-Type"), "application/dash+xml")
-      expectEqual(String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?.contains("AAEC"), true)
-      expectEqual(String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?
+      expectEqual(
+        String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?.contains("AAEC"), true)
+      expectEqual(
+        String(data: requests.last?.httpBody ?? Data(), encoding: .utf8)?
           .contains("codecs=\"avc1.640c2a,mp4a.40.2\""), true)
     }
 
@@ -126,7 +130,9 @@ extension OutputTestSuite {
       }
 
       let requests = await recorder.requests
-      expectEqual(requests.map(\.url?.absoluteString), [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000001.mp4"
         ])
     }
@@ -185,7 +191,9 @@ extension OutputTestSuite {
 
       expectEqual(event, .mediaSegmentUploaded(number: 42, byteCount: 2))
       let requests = await recorder.requests
-      expectEqual(requests.map(\.url?.absoluteString), [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000042.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000042.mp4",
@@ -306,7 +314,9 @@ extension OutputTestSuite {
       }
 
       let requests = await recorder.requests
-      expectEqual(requests.map(\.url?.absoluteString), [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000010.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000011.mp4",
@@ -576,12 +586,16 @@ extension OutputTestSuite {
             earliestPresentationTimeSeconds: 0))
         Issue.record("Expected nonmonotonic timing error")
       } catch let error as DASHLiveUploadPipelineError {
-        expectEqual(error, .nonmonotonicMediaSegment(
-              number: 2, previousStart: 2_168.933, actualStart: 0))
+        expectEqual(
+          error,
+          .nonmonotonicMediaSegment(
+            number: 2, previousStart: 2_168.933, actualStart: 0))
       }
 
       let requests = await recorder.requests
-      expectEqual(requests.map(\.url?.absoluteString), [
+      expectEqual(
+        requests.map(\.url?.absoluteString),
+        [
           "https://upload.youtube.com/dash_upload?cid=abc&file=media000000001.mp4",
           "https://upload.youtube.com/dash_upload?cid=abc&file=source.mpd",
         ])

@@ -39,7 +39,8 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
     expectEqual(first.presentationTimeStamp, CMTime(value: 1, timescale: 1))
     let data = try require(first.dataBuffer)
     var pcm = [Float](repeating: 1, count: 2048)
-    expectEqual(CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: 8192, destination: &pcm), noErr)
+    expectEqual(
+      CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: 8192, destination: &pcm), noErr)
     expectTrue(pcm.allSatisfy { $0 == 0 })
   }
 

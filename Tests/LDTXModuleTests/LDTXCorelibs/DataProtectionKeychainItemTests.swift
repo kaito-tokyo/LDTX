@@ -23,7 +23,8 @@ struct DataProtectionKeychainItemUnitTestSuite {
 
     try item.save(Data("first".utf8))
 
-    expectEqual(keychain.items, [modern: .init(data: Data("first".utf8), accessibility: Self.accessibility)])
+    expectEqual(
+      keychain.items, [modern: .init(data: Data("first".utf8), accessibility: Self.accessibility)])
     try expectEqual(item.load(), Data("first".utf8))
   }
 
@@ -36,7 +37,8 @@ struct DataProtectionKeychainItemUnitTestSuite {
 
     try item.save(Data("new".utf8))
 
-    expectEqual(keychain.items[modern], .init(data: Data("new".utf8), accessibility: Self.accessibility))
+    expectEqual(
+      keychain.items[modern], .init(data: Data("new".utf8), accessibility: Self.accessibility))
   }
 
   @Test("A missing item deletes the legacy item and requires the credential again")

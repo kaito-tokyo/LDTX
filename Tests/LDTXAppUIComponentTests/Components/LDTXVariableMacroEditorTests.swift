@@ -50,7 +50,8 @@ extension AppUIComponentTestSuite.Shard2 {
       controller.editor.setSelectedRange(NSRange(location: 0, length: 1))
       expectEqual(controller.editor.selectedRange(), NSRange(location: 0, length: 1))
       let replacement = variables.items[1]
-      expectTrue(NSApp.sendAction(
+      expectTrue(
+        NSApp.sendAction(
           try #require(replacement.action), to: replacement.target, from: replacement))
       try expectEqual(richExpressions(controller.editor.document), [.variable(second)])
       controller.editor.update(
@@ -71,7 +72,8 @@ extension AppUIComponentTestSuite.Shard2 {
           isEnabled: true)
         editor.setSelectedRange(NSRange(location: 5, length: 0))
         editor.insertVariable(first)
-        try expectEqual(richExpressions(editor.document), [.text("前 🙂 "), .variable(first), .text("後")])
+        try expectEqual(
+          richExpressions(editor.document), [.text("前 🙂 "), .variable(first), .text("後")])
         editor.setSelectedRange(NSRange(location: 5, length: 1))
         editor.insertVariable(second)
         try expectEqual(richExpressions(editor.document)[1], .variable(second))
@@ -82,7 +84,8 @@ extension AppUIComponentTestSuite.Shard2 {
           as? NSTextAttachment
         expectTrue(attachment?.attachmentCell != nil)
         expectEqual(attachment?.allowsTextAttachmentView, false)
-        try expectEqual(richExpressions(editor.document), [.text("前 🙂 L"), .variable(second), .text("R後")])
+        try expectEqual(
+          richExpressions(editor.document), [.text("前 🙂 L"), .variable(second), .text("R後")])
         editor.insertText("", replacementRange: NSRange(location: 6, length: 1))
         try expectEqual(richExpressions(editor.document), [.text("前 🙂 LR後")])
         expectTrue(editor.textLayoutManager != nil)
@@ -185,7 +188,8 @@ extension AppUIComponentTestSuite.Shard2 {
         as? NSTextAttachment
       editor.update(
         document: document, keys: [first, second], names: editor.names, isEnabled: true)
-      expectTrue(editor.attributedString().attribute(.attachment, at: 0, effectiveRange: nil)
+      expectTrue(
+        editor.attributedString().attribute(.attachment, at: 0, effectiveRange: nil)
           as? NSTextAttachment === attachment)
       editor.setSelectedRange(NSRange(location: 1, length: 0))
       editor.setMarkedText(
@@ -295,8 +299,10 @@ extension AppUIComponentTestSuite.Shard2 {
         Issue.record("Missing dynamic text")
         return
       }
-      try expectEqual(native.document, (try LDTXRichTextDocument(
-            rtfd: #require(storedText.rtfdDocument))))
+      try expectEqual(
+        native.document,
+        (try LDTXRichTextDocument(
+          rtfd: #require(storedText.rtfdDocument))))
       native.update(
         document: richDocument([.text("New document"), .variable(first)]),
         keys: [first, second], names: native.names, isEnabled: true)

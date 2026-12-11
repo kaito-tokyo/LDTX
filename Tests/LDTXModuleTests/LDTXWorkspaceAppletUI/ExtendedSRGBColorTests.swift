@@ -35,7 +35,8 @@ struct ExtendedSRGBColorUnitTestSuite {
   func usesDefaultsForOpaqueBlack() throws {
     let color = Ldtx_Workspace_V4_Color.with { $0.alpha = 1 }
     let converted = try require(color.extendedSRGBNSColor)
-    expectTrue(converted.redComponent == 0 && converted.greenComponent == 0 && converted.blueComponent == 0)
+    expectTrue(
+      converted.redComponent == 0 && converted.greenComponent == 0 && converted.blueComponent == 0)
     expectEqual(converted.alphaComponent, 1)
     expectTrue((color.red == nil) && (color.green == nil) && (color.blue == nil))
   }
@@ -51,7 +52,8 @@ struct ExtendedSRGBColorUnitTestSuite {
     let nsColor = try require(source.extendedSRGBNSColor)
     expectEqual(nsColor.colorSpace, .extendedSRGB)
     let restored = try require(Ldtx_Workspace_V4_Color(extendedSRGBNSColor: nsColor))
-    expectTrue((restored.red != nil) && (restored.green != nil) && (restored.blue != nil)
+    expectTrue(
+      (restored.red != nil) && (restored.green != nil) && (restored.blue != nil)
         && (restored.alpha != nil))
     expectEqual(restored.red, source.red)
     expectEqual(restored.green, source.green)

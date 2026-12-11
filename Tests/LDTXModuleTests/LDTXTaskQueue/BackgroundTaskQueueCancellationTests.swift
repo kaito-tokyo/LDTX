@@ -14,7 +14,8 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
     let runningStarted = DispatchSemaphore(value: 0)
     let releaseRunning = DispatchSemaphore(value: 0)
 
-    expectTrue(queue.submit(key: .init("first"), source: .periodic) { finish in
+    expectTrue(
+      queue.submit(key: .init("first"), source: .periodic) { finish in
         { _ in
           runningStarted.signal()
           releaseRunning.wait()
@@ -22,10 +23,12 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
         }
       })
     expectEqual(runningStarted.wait(timeout: .now() + 1), .success)
-    expectTrue(queue.submit(key: .init("second"), source: .periodic) { finish in
+    expectTrue(
+      queue.submit(key: .init("second"), source: .periodic) { finish in
         { _ in finish() }
       })
-    expectTrue(!queue.submit(key: .init("second"), source: .periodic) { finish in
+    expectTrue(
+      !queue.submit(key: .init("second"), source: .periodic) { finish in
         { _ in finish() }
       })
     releaseRunning.signal()
@@ -37,7 +40,8 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
     let runningStarted = TaskQueueAsyncSignal()
     let pendingStarted = TaskQueueAsyncSignal()
 
-    expectTrue(queue.submit(key: .init("running"), source: .manual) { finish in
+    expectTrue(
+      queue.submit(key: .init("running"), source: .manual) { finish in
         { stopToken in
           runningStarted.signal()
           while !stopToken.isStopRequested {
@@ -46,7 +50,8 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
           finish()
         }
       })
-    expectTrue(queue.submit(key: .init("pending"), source: .manual) { finish in
+    expectTrue(
+      queue.submit(key: .init("pending"), source: .manual) { finish in
         { _ in
           pendingStarted.signal()
           finish()
@@ -68,7 +73,8 @@ struct BackgroundTaskQueueCancellationIntegrationTestSuite {
 
     queue.stop()
 
-    expectTrue(!queue.submit(key: .init("late"), source: .manual) { finish in
+    expectTrue(
+      !queue.submit(key: .init("late"), source: .manual) { finish in
         { _ in finish() }
       })
     await withCheckedContinuation { continuation in

@@ -80,7 +80,9 @@ struct SceneDetectorIntegrationTestSuite {
         creatorDefined: ["tokyo.kaito.LDTX.cropAndScale": value])
       expectEqual(information.cropAndScaleAction, expected)
     }
-    expectEqual(VisionImageClassifierService.ModelInformation(creatorDefined: [:]).cropAndScaleAction, .centerCrop)
+    expectEqual(
+      VisionImageClassifierService.ModelInformation(creatorDefined: [:]).cropAndScaleAction,
+      .centerCrop)
   }
 
   @Test("LUB-1024: Reads class folders and exports model") func readsClassFoldersAndExportsModel()
@@ -131,7 +133,9 @@ struct SceneDetectorIntegrationTestSuite {
     let metadata = loaded.modelDescription.metadata[.creatorDefinedKey] as? [String: String] ?? [:]
     let service = try VisionImageClassifierService(model: loaded)
     expectEqual(information.cropAndScaleAction, service.modelInformation.cropAndScaleAction)
-    expectEqual(service.modelInformation.cropAndScaleAction, VisionImageClassifierService.ModelInformation(creatorDefined: metadata)
+    expectEqual(
+      service.modelInformation.cropAndScaleAction,
+      VisionImageClassifierService.ModelInformation(creatorDefined: metadata)
         .cropAndScaleAction)
     expectEqual(service.modelInformation.inputWidth, 360)
     expectEqual(service.modelInformation.inputHeight, 360)

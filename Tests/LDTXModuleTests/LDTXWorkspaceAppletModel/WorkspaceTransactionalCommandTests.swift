@@ -10,7 +10,9 @@ import Testing
 struct WorkspaceTransactionalCommandUnitTestSuite {
   @Test("LUB-1027: Output active permissions and starting stop match the confirmed contract")
   func outputActivePermissionsAndStartingStopMatchTheConfirmedContract() {
-    expectEqual(WorkspaceTransactionalCommand.allCases.map(\.isAllowedDuringOutput), [
+    expectEqual(
+      WorkspaceTransactionalCommand.allCases.map(\.isAllowedDuringOutput),
+      [
         false, false, true, false, true, true, false,
       ])
     expectTrue(WorkspaceRecordingState.starting.canStop)
@@ -46,7 +48,8 @@ struct WorkspaceTransactionalCommandUnitTestSuite {
       expectEqual(error.code, 73)
       expectEqual(error.localizedFailureReason?.contains("An actionable cause."), true)
       expectEqual(error.localizedRecoverySuggestion?.contains("Force Quit"), true)
-      expectEqual(error.localizedRecoverySuggestion?.contains("Check the underlying resource."), true)
+      expectEqual(
+        error.localizedRecoverySuggestion?.contains("Check the underlying resource."), true)
       expectEqual(error.localizedRecoverySuggestion?.contains("unsaved edits and recordings"), true)
     }
     let stop = WorkspaceCommandFailureNotification.stalledCommands([.stopOutputSession])[0]
@@ -59,11 +62,15 @@ struct WorkspaceTransactionalCommandUnitTestSuite {
     let commands = WorkspaceTransactionalCommand.allCases
     let notifications = WorkspaceCommandFailureNotification.stalledCommands(commands)
     expectEqual(notifications.map(\.command), commands)
-    expectEqual(notifications.map(\.dialog), [
+    expectEqual(
+      notifications.map(\.dialog),
+      [
         .commandError, .commandError, .commandError, .commandError, .commandError, .stopFailed,
         .closeFailed,
       ])
-    expectEqual(commands.filter(\.requiresConsistencyRepair), [
+    expectEqual(
+      commands.filter(\.requiresConsistencyRepair),
+      [
         .reconstructRuntime, .updateDeviceAssignment, .switchProgram,
       ])
   }

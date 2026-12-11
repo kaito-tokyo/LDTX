@@ -27,11 +27,13 @@ struct CommandsSystemTestSuite {
 
   @Test("LUB-1039: tokenizes options, combined values, and positional arguments")
   func tokenizesCommandLineArguments() {
-    expectEqual(parseArgs(["--name=Studio", "--strict", "workspace.ldtxworkspace", "--", "--literal"][...]), [
-          .opt(key: "--name", value: "Studio", combined: true),
-          .opt(key: "--strict", value: "workspace.ldtxworkspace", combined: false),
-          .posArg("--literal"),
-        ])
+    expectEqual(
+      parseArgs(["--name=Studio", "--strict", "workspace.ldtxworkspace", "--", "--literal"][...]),
+      [
+        .opt(key: "--name", value: "Studio", combined: true),
+        .opt(key: "--strict", value: "workspace.ldtxworkspace", combined: false),
+        .posArg("--literal"),
+      ])
   }
 
   @Test("LUB-1039: accepts boolean flags before positional arguments")
@@ -43,11 +45,14 @@ struct CommandsSystemTestSuite {
 
   @Test("LUB-1039: parses the Workspace command tree")
   func parsesWorkspaceCommands() throws {
-    try expectTrue(LdtxCLI.parseAsRoot(["workspace", "create", "new.ldtxworkspace"])
+    try expectTrue(
+      LdtxCLI.parseAsRoot(["workspace", "create", "new.ldtxworkspace"])
         is WorkspaceCommand.Create)
-    try expectTrue(LdtxCLI.parseAsRoot(["workspace", "dump", "workspace.ldtxworkspace"])
+    try expectTrue(
+      LdtxCLI.parseAsRoot(["workspace", "dump", "workspace.ldtxworkspace"])
         is WorkspaceCommand.Dump)
-    try expectTrue(LdtxCLI.parseAsRoot(["workspace", "validate", "workspace.ldtxworkspace"])
+    try expectTrue(
+      LdtxCLI.parseAsRoot(["workspace", "validate", "workspace.ldtxworkspace"])
         is WorkspaceCommand.Validate)
     #expect(throws: Error.self) {
       try LdtxCLI.parseAsRoot(["workspace", "unknown", "workspace.ldtxworkspace"])
@@ -76,7 +81,8 @@ struct CommandsSystemTestSuite {
       let packageURL = root.appendingPathComponent("Workspace.ldtxworkspace")
       var command = try WorkspaceCommand.Create.parse([packageURL.path, "--name", "Studio"])
       try await command.run()
-      try expectEqual(WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Studio")
+      try expectEqual(
+        WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Studio")
     }
   }
 
@@ -139,7 +145,8 @@ struct CommandsSystemTestSuite {
       try writeWorkspace(makeWorkspace(displayName: "Original"), to: packageURL)
       var command = try WorkspaceCommand.Create.parse([packageURL.path])
       await expectTrue(asyncThrows { try await command.run() })
-      try expectEqual(WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Original")
+      try expectEqual(
+        WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Original")
     }
   }
 
@@ -153,7 +160,8 @@ struct CommandsSystemTestSuite {
           packageURL.path, "--name", "Replacement", "--replace",
         ])
       }
-      try expectEqual(WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Original")
+      try expectEqual(
+        WorkspaceBundleReaderV4(at: packageURL).read().definition.displayName, "Original")
     }
   }
 

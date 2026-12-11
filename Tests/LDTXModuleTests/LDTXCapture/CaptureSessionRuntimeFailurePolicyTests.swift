@@ -9,7 +9,8 @@ import Testing
 struct CaptureSessionRuntimeFailurePolicyUnitTestSuite {
   @Test("LUB-1008: Media services reset restarts current session")
   func mediaServicesResetRestartsCurrentSession() {
-    expectEqual(CaptureSessionRuntimeFailurePolicy.action(
+    expectEqual(
+      CaptureSessionRuntimeFailurePolicy.action(
         errorCode: CaptureSessionRuntimeFailurePolicy.mediaServicesWereResetErrorCode,
         observedSessionIsCurrent: true
       ), .restart)
@@ -17,11 +18,13 @@ struct CaptureSessionRuntimeFailurePolicyUnitTestSuite {
 
   @Test("LUB-1008: Errors from replaced session are discarded")
   func errorsFromReplacedSessionAreDiscarded() {
-    expectEqual(CaptureSessionRuntimeFailurePolicy.action(
+    expectEqual(
+      CaptureSessionRuntimeFailurePolicy.action(
         errorCode: CaptureSessionRuntimeFailurePolicy.mediaServicesWereResetErrorCode,
         observedSessionIsCurrent: false
       ), .discard)
-    expectEqual(CaptureSessionRuntimeFailurePolicy.action(
+    expectEqual(
+      CaptureSessionRuntimeFailurePolicy.action(
         errorCode: -1,
         observedSessionIsCurrent: false
       ), .discard)
@@ -29,7 +32,8 @@ struct CaptureSessionRuntimeFailurePolicyUnitTestSuite {
 
   @Test("LUB-1008: Other current session errors are reported")
   func otherCurrentSessionErrorsAreReported() {
-    expectEqual(CaptureSessionRuntimeFailurePolicy.action(
+    expectEqual(
+      CaptureSessionRuntimeFailurePolicy.action(
         errorCode: -1,
         observedSessionIsCurrent: true
       ), .report)

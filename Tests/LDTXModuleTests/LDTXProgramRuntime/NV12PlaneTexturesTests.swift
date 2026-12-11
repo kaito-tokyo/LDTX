@@ -102,7 +102,8 @@ struct NV12PlaneTexturesUnitTestSuite {
         nil, 8, 4, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, nil, &cpuOnly)
         == kCVReturnSuccess)
     let buffer = try require(cpuOnly)
-    expectTrue(IOSurfacePlaneTexture.make(
+    expectTrue(
+      IOSurfacePlaneTexture.make(
         pixelBuffer: buffer, plane: 0, pixelFormat: .r8Uint, device: device)
         == nil)
     #expect(throws: NV12PlaneTextures.Failure.missingIOSurface) {

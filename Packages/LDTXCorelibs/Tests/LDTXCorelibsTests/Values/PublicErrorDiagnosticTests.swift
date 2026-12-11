@@ -116,7 +116,8 @@ struct PublicErrorDiagnosticUnitTestSuite {
       expectTrue(diagnostic.typeName.hasSuffix("FixtureError"))
       expectTrue(!diagnostic.typeName.contains("unknown context"))
       expectTrue(diagnostic.domain == nil)
-      expectEqual(diagnostic.code, PublicErrorDiagnostic(FixtureError.folderUnavailable(path: "")).code)
+      expectEqual(
+        diagnostic.code, PublicErrorDiagnostic(FixtureError.folderUnavailable(path: "")).code)
       expectEqual(wrapped.domain, "WorkspaceOutput")
       expectEqual(wrapped.underlying.first?.typeName.hasSuffix("FixtureError"), true)
       expectTrue(!wrapped.description.contains("fixture-user"))

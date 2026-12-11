@@ -39,7 +39,8 @@ extension OutputTestSuite {
       let decode = try require(rewritten.first { $0.type == MP4TimingBox.fourCC("tfdt") })
       let durations = try require(rewritten.first { $0.type == MP4TimingBox.fourCC("trun") })
       try expectEqual(MP4TimingBox.read(decode.payload, at: 4, bytes: 8), 1)
-      try expectEqual(MP4TimingBox.read(durations.payload, at: 8, bytes: 4), UInt64(try moof.encoded().count + 8))
+      try expectEqual(
+        MP4TimingBox.read(durations.payload, at: 8, bytes: 4), UInt64(try moof.encoded().count + 8))
       try expectEqual(MP4TimingBox.read(durations.payload, at: 12, bytes: 4), 1_024)
       try expectEqual(MP4TimingBox.read(durations.payload, at: 16, bytes: 4), 1_024)
       let absent = RecordingAudioFragmentClock(

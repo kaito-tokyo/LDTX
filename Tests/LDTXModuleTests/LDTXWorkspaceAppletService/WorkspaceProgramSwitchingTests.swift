@@ -108,7 +108,8 @@ struct WorkspaceProgramSwitchingIntegrationTestSuite {
     ] {
       let expected = try runtime.runtimeProjection(programInternalID: second, target: target)
       let actual = try require(installedRuntime?.programState.read { $0 })
-      expectEqual(actual.composite.steps.map(\.id), expected.configuration.composite.steps.map(\.id))
+      expectEqual(
+        actual.composite.steps.map(\.id), expected.configuration.composite.steps.map(\.id))
       expectEqual(actual.audioChannels.count, 1)
     }
     try await Task.sleep(for: .milliseconds(350))
@@ -133,9 +134,11 @@ struct WorkspaceProgramSwitchingIntegrationTestSuite {
     }
     let packages = try recordingPackages()
     expectEqual(packages.map { $0.resolvingSymlinksInPath() }, [package.resolvingSymlinksInPath()])
-    expectTrue(FileManager.default.fileExists(
+    expectTrue(
+      FileManager.default.fileExists(
         atPath: package.appendingPathComponent("landscape.fragmented.mp4").path))
-    expectTrue(FileManager.default.fileExists(
+    expectTrue(
+      FileManager.default.fileExists(
         atPath: package.appendingPathComponent("portrait.fragmented.mp4").path))
     landscape.stopPreview()
     portrait.stopPreview()

@@ -73,7 +73,9 @@ extension OutputTestSuite {
         try archive(VisionResultArchiver(currentDate: { date }), at: root)
       }
       try expectEqual(Data(contentsOf: existing), sentinel)
-      try expectEqual(FileManager.default.contentsOfDirectory(atPath: directory.path), [
+      try expectEqual(
+        FileManager.default.contentsOfDirectory(atPath: directory.path),
+        [
           existing.lastPathComponent
         ])
     }
@@ -95,7 +97,8 @@ extension OutputTestSuite {
       } catch {
         expectTrue(((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
       }
-      try expectTrue(FileManager.default.contentsOfDirectory(
+      try expectTrue(
+        FileManager.default.contentsOfDirectory(
           atPath: root.appendingPathComponent("Visions").path
         ).isEmpty)
     }
@@ -137,10 +140,13 @@ extension OutputTestSuite {
         try JSONSerialization.jsonObject(
           with: Data(contentsOf: directory.appendingPathComponent("vision-41-123000.json")))
         as? [String: String]
-      expectEqual(metadata, [
+      expectEqual(
+        metadata,
+        [
           "visionID": "41", "output": "private OCR text", "recordingTimelineMilliseconds": "99",
         ])
-      try expectTrue(!Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
+      try expectTrue(
+        !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
     }
 
     @Test("Archivers share one Core Image context across images")

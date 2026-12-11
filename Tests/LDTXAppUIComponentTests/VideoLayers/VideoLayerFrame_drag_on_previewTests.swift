@@ -56,7 +56,8 @@ extension AppUIComponentTestSuite.Shard1 {
       dynamicText.height = Ldtx_Workspace_V4_Rational32()
       dynamicText.height?.set(num: 1, den: 8)
       let text = Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent.dynamicText(dynamicText)
-      try expectEqual(#require(frame(text, transform())).rect.size, CGSize(width: 0.25, height: 0.125))
+      try expectEqual(
+        #require(frame(text, transform())).rect.size, CGSize(width: 0.25, height: 0.125))
       let portrait = try require(frame(text, transform(), width: 1_080, height: 1_920))
       expectTrue(abs(portrait.rect.width - 0.25 * 1_920 / 1_080) < 1e-9)
       expectTrue(abs(portrait.rect.height - 0.125 * 1_080 / 1_920) < 1e-9)
@@ -68,7 +69,8 @@ extension AppUIComponentTestSuite.Shard1 {
           canvasWidth: 1_920, canvasHeight: 1_080,
           clockPixelSize: CGSize(width: 192, height: 108)))
       expectEqual(clock.rect, CGRect(x: 0.5, y: 0, width: 0.2, height: 0.05))
-      expectTrue(VideoLayerFrame(
+      expectTrue(
+        VideoLayerFrame(
           component: .clock(.init()), transform: try transform(),
           canvasWidth: 1_920, canvasHeight: 1_080, clockPixelSize: .zero) == nil)
       try expectTrue(frame(nil, transform()) == nil)
@@ -170,7 +172,8 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(saved.translationY?.num, 540)
       expectEqual(saved.scaleX?.double, 0.375)
       expectEqual(saved.scaleY?.double, 0.25)
-      expectEqual(fixture.editor.rows[2]?.strings, ["480", "540", "0.375", "0.25", "0", "0", "0", "0"])
+      expectEqual(
+        fixture.editor.rows[2]?.strings, ["480", "540", "0.375", "0.25", "0", "0", "0", "0"])
       undoManager.undo()
       expectTrue(fixture.editor.preferences.videoLayerTransforms[2] == nil)
 

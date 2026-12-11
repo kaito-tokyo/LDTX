@@ -72,9 +72,11 @@ extension AppUIComponentTestSuite.Shard2 {
 
     @Test("LUB-1056: Both existing recording type identifiers remain supported")
     func recordingTypes() {
-      expectTrue(RecordPlayerDocument.readableContentTypes.contains(
+      expectTrue(
+        RecordPlayerDocument.readableContentTypes.contains(
           UTType(importedAs: RecordingPackageInfo.typeIdentifier, conformingTo: .package)))
-      expectTrue(RecordPlayerDocument.readableContentTypes.contains(
+      expectTrue(
+        RecordPlayerDocument.readableContentTypes.contains(
           UTType(importedAs: RecordingPackageInfo.legacyTypeIdentifier, conformingTo: .package)))
     }
 

@@ -59,7 +59,8 @@ extension AppUIComponentTestSuite.Shard1 {
           expectEqual(value.audioMasterVolumeDecibels, .with { $0.set(num: -30, den: 10) })
         }
       }
-      expectTrue(WorkspaceBundleValidatorV4.validationIssues(
+      expectTrue(
+        WorkspaceBundleValidatorV4.validationIssues(
           in: state.workspaceDefinition,
           preferences: state.workspacePreferences
         ).isEmpty)

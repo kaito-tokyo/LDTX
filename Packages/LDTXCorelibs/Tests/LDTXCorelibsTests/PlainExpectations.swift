@@ -37,7 +37,8 @@ func expectEqual<T: Equatable>(
   fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column
 ) {
   if actual != expected {
-    var message = "Expectation failed: \(String(describing: actual)) == \(String(describing: expected))"
+    var message =
+      "Expectation failed: \(String(describing: actual)) == \(String(describing: expected))"
     if let comment { message += ": \(comment.rawValue)" }
     Issue.record(
       Comment(rawValue: message), sourceLocation: location(fileID, filePath, line, column))
@@ -52,7 +53,8 @@ func require<T>(
 ) throws -> T {
   guard let value else {
     throw RequirementFailure(
-      description: "\(comment?.rawValue ?? "Required value was nil") at \(fileID):\(line):\(column)")
+      description: "\(comment?.rawValue ?? "Required value was nil") at \(fileID):\(line):\(column)"
+    )
   }
   return value
 }

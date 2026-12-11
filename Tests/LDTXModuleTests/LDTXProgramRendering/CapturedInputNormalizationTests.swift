@@ -55,7 +55,8 @@ import Testing
       input, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_SMPTE_240M_1995,
       .shouldPropagate)
     try expectTrue(fixture.normalizer.normalize(fixture.frame(input)).pixelBuffer === input)
-    expectTrue(CFEqual(
+    expectTrue(
+      CFEqual(
         CVBufferCopyAttachment(input, kCVImageBufferTransferFunctionKey, nil),
         kCVImageBufferTransferFunction_SMPTE_240M_1995))
   }
@@ -146,7 +147,8 @@ import Testing
     expectEqual(CVPixelBufferGetPixelFormatType(output), CVPixelBufferGetPixelFormatType(input))
     let actual = try fixture.values(output)
     expectEqual(actual, [81, 90, 240], "\(actual)")
-    expectTrue(CFEqual(
+    expectTrue(
+      CFEqual(
         CVBufferCopyAttachment(output, kCVImageBufferYCbCrMatrixKey, nil),
         kCVImageBufferYCbCrMatrix_ITU_R_709_2))
     expectTrue(CVBufferCopyAttachment(input, kCVImageBufferYCbCrMatrixKey, nil) == nil)
@@ -268,7 +270,8 @@ import Testing
       captureSessionCoordinator: workspace,
       backgroundRemovalPreprocessorFactory: { _ in PreparingBackgroundRemoval() })
     renderer.beginSession(1)
-    try expectTrue(renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
+    try expectTrue(
+      renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
         .isPreparingRenderResources)
     renderer.endSession(1)
     await withCheckedContinuation { continuation in workspace.stopAndReset { continuation.resume() }

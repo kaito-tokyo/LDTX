@@ -18,8 +18,10 @@ extension AppUIComponentTestSuite.Shard1 {
         selectLandscape: { landscape += 1 }, selectPortrait: { portrait += 1 })
       expectTrue(!element.accessibilityIsIgnored())
       expectEqual(element.accessibilityAttributeValue(.identifier) as? String, "canvasPairPreview")
-      expectEqual(element.accessibilityAttributeValue(.role) as? String, NSAccessibility.Role.image.rawValue)
-      expectTrue(element.accessibilityParameterizedAttributeNames().contains(.init(rawValue: "AXImageData")))
+      expectEqual(
+        element.accessibilityAttributeValue(.role) as? String, NSAccessibility.Role.image.rawValue)
+      expectTrue(
+        element.accessibilityParameterizedAttributeNames().contains(.init(rawValue: "AXImageData")))
       let actions = try require(
         element.accessibilityAttributeValue(.init(rawValue: "AXCustomActions"))
           as? [NSAccessibilityCustomAction])
@@ -27,7 +29,8 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(actions[0].handler?(), true)
       expectEqual(actions[1].handler?(), true)
       expectTrue(landscape == 1 && portrait == 1)
-      expectTrue(element.accessibilityAttributeValue(
+      expectTrue(
+        element.accessibilityAttributeValue(
           .init(rawValue: "AXImageData"),
           forParameter: ["AXImageDataFormat": "RGBA"]) == nil)
     }

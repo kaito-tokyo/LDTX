@@ -33,7 +33,9 @@ struct VisionRegionUnitTestSuite {
   func projectsUsingImageOriginAndSize() throws {
     let value = region()
     let before = try value.serializedData()
-    expectEqual(value.rect(in: CGRect(x: 100, y: -20, width: 800, height: 400)), CGRect(x: 300, y: 180, width: 400, height: 100))
+    expectEqual(
+      value.rect(in: CGRect(x: 100, y: -20, width: 800, height: 400)),
+      CGRect(x: 300, y: 180, width: 400, height: 100))
     try expectEqual(value.serializedData(), before)
   }
 
@@ -63,6 +65,8 @@ struct VisionRegionUnitTestSuite {
     value.width = .with { $0.num = 640 }
     value.height = .with { $0.num = 180 }
     let resolved = try value.resolved(inputSize: (1920, 1080))
-    expectEqual(resolved.rect(in: CGRect(x: 0, y: 0, width: 1920, height: 1080)), CGRect(x: 320, y: 0, width: 640, height: 180))
+    expectEqual(
+      resolved.rect(in: CGRect(x: 0, y: 0, width: 1920, height: 1080)),
+      CGRect(x: 320, y: 0, width: 640, height: 180))
   }
 }

@@ -450,7 +450,8 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       expectEqual(document.editingWorkspace, baseline)
       expectEqual(document.operationErrors.count, 1)
-      expectEqual(document.operationErrors.first?.localizedRecoverySuggestion?.contains("save"), true)
+      expectEqual(
+        document.operationErrors.first?.localizedRecoverySuggestion?.contains("save"), true)
       await coordinator.shutdown()
     }
 
@@ -464,7 +465,9 @@ extension AppUIComponentTestSuite.Shard1 {
         _ = await (try coordinator.selectProgram(internalID: .max)).value
         Issue.record("Expected missing Program")
       } catch {
-        expectEqual((error as NSError).localizedRecoverySuggestion?.contains("select the Program again"), true)
+        expectEqual(
+          (error as NSError).localizedRecoverySuggestion?.contains("select the Program again"), true
+        )
       }
       expectEqual(document.editingWorkspace, baseline)
       try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)

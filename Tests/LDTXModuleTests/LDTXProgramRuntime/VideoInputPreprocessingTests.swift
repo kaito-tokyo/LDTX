@@ -212,7 +212,8 @@ struct VideoInputPreprocessingIntegrationTestSuite {
       backgroundRemovalPreprocessorFactory: { _ in spy }
     )
     let captureSessionID = UUID()
-    expectTrue(pipeline.synchronize(specifications: [
+    expectTrue(
+      pipeline.synchronize(specifications: [
         "input": VideoInputPipelineSpecification(
           cameraID: "camera",
           captureSessionID: captureSessionID,

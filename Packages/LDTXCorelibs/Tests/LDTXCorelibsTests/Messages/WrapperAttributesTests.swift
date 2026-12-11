@@ -75,7 +75,8 @@ struct WrapperAttributesUnitTestSuite {
       wrapper.videoComponent = value
       expectEqual(wrapper.internalID, (index < 9 ? nil : 0))
       expectEqual(wrapper.displayName, (index < 9 ? nil : ""))
-      try expectEqual(Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData()), wrapper)
+      try expectEqual(
+        Ldtx_Workspace_V4_VideoComponentWrapper(serializedBytes: wrapper.serializedData()), wrapper)
     }
   }
 

@@ -14,7 +14,8 @@ struct WorkspaceVisionScheduleUnitTestSuite {
     live.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [3, 5, 5]
     let baseline = live
     live.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [5, 3, 5]
-    expectEqual(WorkspaceV4PersistenceCoordinator.preferencesDuringOutput(live, membership: baseline), live)
+    expectEqual(
+      WorkspaceV4PersistenceCoordinator.preferencesDuringOutput(live, membership: baseline), live)
     live.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [3, 7]
     live.landscapeProgramPreferences[1, default: .init()].audioMasterVolumeDecibels = .with {
       $0.set(num: -100, den: 10)
@@ -40,9 +41,13 @@ struct WorkspaceVisionScheduleUnitTestSuite {
     live.preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [
       3, 7,
     ]
-    expectEqual(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds, [3, 5])
+    expectEqual(
+      coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?
+        .videoLayerInternalIds, [3, 5])
     coordinator.setOutputActive(false)
-    expectEqual(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds, [3, 7])
+    expectEqual(
+      coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1]?
+        .videoLayerInternalIds, [3, 7])
   }
   @Test("LUB-1029: Distributes phases and places without overlap")
   func distributesPhasesAndPlacesWithoutOverlap() {
@@ -56,7 +61,8 @@ struct WorkspaceVisionScheduleUnitTestSuite {
     expectEqual(plan.dropped, 0)
     expectEqual(plan.entries.prefix(2).map(\.offsetMilliseconds), [0, 2500])
     expectEqual(plan.entries.count, 12)
-    expectTrue(zip(plan.entries, plan.entries.dropFirst()).allSatisfy {
+    expectTrue(
+      zip(plan.entries, plan.entries.dropFirst()).allSatisfy {
         $1.offsetMilliseconds - $0.offsetMilliseconds >= 3
       })
   }
@@ -66,9 +72,13 @@ struct WorkspaceVisionScheduleUnitTestSuite {
     var schedule = WorkspaceVisionSchedule(
       triggers: [.init(visionID: 1, periodMilliseconds: 70000.25)], random: { _ in 500_000 })
     expectTrue(schedule.plan(startMilliseconds: 0, random: { _ in 0 }).entries.isEmpty)
-    expectEqual(schedule.plan(startMilliseconds: 30000, random: { _ in 0 }).entries.first?.offsetMilliseconds, 5000)
+    expectEqual(
+      schedule.plan(startMilliseconds: 30000, random: { _ in 0 }).entries.first?.offsetMilliseconds,
+      5000)
     expectTrue(schedule.plan(startMilliseconds: 60000, random: { _ in 0 }).entries.isEmpty)
-    expectEqual(schedule.plan(startMilliseconds: 90000, random: { _ in 0 }).entries.first?.offsetMilliseconds, 15000)
+    expectEqual(
+      schedule.plan(startMilliseconds: 90000, random: { _ in 0 }).entries.first?.offsetMilliseconds,
+      15000)
   }
 
   @Test("LUB-1029: Multiple triggers for one vision remain separate")

@@ -15,7 +15,9 @@ extension OutputTestSuite {
         "AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
           + "AAC sampleRate=48000.0 channels=2 asc=1190")
 
-      expectEqual(event.logDescription, "format detected: AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
+      expectEqual(
+        event.logDescription,
+        "format detected: AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
           + "AAC sampleRate=48000.0 channels=2 asc=1190")
     }
 

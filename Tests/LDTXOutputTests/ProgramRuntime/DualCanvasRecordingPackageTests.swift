@@ -50,7 +50,8 @@ extension OutputTestSuite {
       let portraitURL = directory.appendingPathComponent("portrait.fragmented.mp4")
       expectEqual(FileManager.default.fileExists(atPath: landscapeURL.path), enabled.0)
       expectEqual(FileManager.default.fileExists(atPath: portraitURL.path), enabled.1)
-      expectTrue(!FileManager.default.fileExists(
+      expectTrue(
+        !FileManager.default.fileExists(
           atPath: directory.appendingPathComponent("main.fragmented.mp4").path))
 
       let info = try PropertyListDecoder().decode(

@@ -17,7 +17,9 @@ struct VisionOCRConfigurationUnitTestSuite {
         recognitionLanguages: ["en-US", "ja-JP"],
         usesLanguageCorrection: true, customWords: ["LDTX"], minimumTextHeight: 0.1))
     expectEqual(request.recognitionLevel, .accurate)
-    expectEqual(request.recognitionLanguages, [
+    expectEqual(
+      request.recognitionLanguages,
+      [
         Locale.Language(identifier: "en-US"), Locale.Language(identifier: "ja-JP"),
       ])
     expectTrue(request.usesLanguageCorrection)

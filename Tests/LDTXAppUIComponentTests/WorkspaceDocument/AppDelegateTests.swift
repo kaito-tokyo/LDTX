@@ -44,17 +44,20 @@ extension AppUIComponentTestSuite.Shard2 {
         expectTrue(attachment.url != landscape)
         try expectEqual(Data(contentsOf: landscape), data)
         try expectEqual(Data(contentsOf: portrait), data)
-        expectEqual(content.userInfo["screenshotPaths"] as? [String], [portrait.path, landscape.path])
+        expectEqual(
+          content.userInfo["screenshotPaths"] as? [String], [portrait.path, landscape.path])
       }.value
     }
 
     @Test("LUB-1073: Notification callbacks are exposed to objective c")
     func notificationCallbacksAreExposedToObjectiveC() {
       // Optional delegate methods must match the SDK to be exposed to Objective-C.
-      expectTrue(WorkspaceNotifications.instancesRespond(
+      expectTrue(
+        WorkspaceNotifications.instancesRespond(
           to: NSSelectorFromString(
             "userNotificationCenter:willPresentNotification:withCompletionHandler:")))
-      expectTrue(WorkspaceNotifications.instancesRespond(
+      expectTrue(
+        WorkspaceNotifications.instancesRespond(
           to: NSSelectorFromString(
             "userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:")))
     }

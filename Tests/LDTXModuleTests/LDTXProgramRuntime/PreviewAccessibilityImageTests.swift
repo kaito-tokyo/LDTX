@@ -38,17 +38,21 @@ import Testing
     expectEqual(Array(cropped), [255, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     expectTrue(store.data(for: ["AXImageDataFormat": "PNG"]) == nil)
     for value: NSNumber in [-1, 1.5, .init(value: Double.nan), 16385, true] {
-      expectTrue(store.data(for: ["AXImageDataFormat": "RGBA", "AXImageDataResizeWidth": value]) == nil)
+      expectTrue(
+        store.data(for: ["AXImageDataFormat": "RGBA", "AXImageDataResizeWidth": value]) == nil)
     }
-    expectTrue(store.data(for: [
+    expectTrue(
+      store.data(for: [
         "AXImageDataFormat": "RGBA", "AXImageDataWidth": 16384,
         "AXImageDataHeight": 16384,
       ]) == nil)
-    expectEqual(store.data(for: [
+    expectEqual(
+      store.data(for: [
         "AXImageDataFormat": "RGBA", "AXImageDataResizeWidth": 4,
         "AXImageDataResizeHeight": 4,
       ])?.count, 64)
-    expectEqual(store.data(for: [
+    expectEqual(
+      store.data(for: [
         "AXImageDataFormat": "RGBA", "AXImageDataResizeWidth": 16384,
         "AXImageDataResizeHeight": 16384,
       ])?.count, 4_000_000 * 4)

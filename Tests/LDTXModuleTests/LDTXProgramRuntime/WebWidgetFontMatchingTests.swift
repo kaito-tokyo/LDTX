@@ -85,10 +85,14 @@ struct WebWidgetFontResolutionIntegrationTestSuite {
   func facesByWeightClass() {
     // Hiragino Sans W3 has weight trait 0 but usWeightClass 300, so CSS 400 is W4.
     expectEqual(Self.postScriptName(Self.resolve("'Hiragino Sans'")), "HiraginoSans-W4")
-    expectEqual(Self.postScriptName(Self.resolve("'Hiragino Sans'", weight: 300)), "HiraginoSans-W3")
-    expectEqual(Self.postScriptName(Self.resolve("\"Helvetica Neue\"", weight: 600)), "HelveticaNeue-Bold")
-    expectEqual(Self.postScriptName(Self.resolve("Helvetica Neue", weight: 500)), "HelveticaNeue-Medium")
-    expectEqual(Self.postScriptName(Self.resolve("Helvetica Neue", italic: true)), "HelveticaNeue-Italic")
+    expectEqual(
+      Self.postScriptName(Self.resolve("'Hiragino Sans'", weight: 300)), "HiraginoSans-W3")
+    expectEqual(
+      Self.postScriptName(Self.resolve("\"Helvetica Neue\"", weight: 600)), "HelveticaNeue-Bold")
+    expectEqual(
+      Self.postScriptName(Self.resolve("Helvetica Neue", weight: 500)), "HelveticaNeue-Medium")
+    expectEqual(
+      Self.postScriptName(Self.resolve("Helvetica Neue", italic: true)), "HelveticaNeue-Italic")
   }
 
   @Test("LUB-1072: Web Widget generic families follow WebKit's defaults")
@@ -170,7 +174,8 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
     expectTrue(!system.synthesis.bold(runic))
     let tifinagh = CTFontCreateForString(
       system.font, "ⵜ" as CFString, CFRange(location: 0, length: 1))
-    expectTrue(!system.synthesis.systemCascade.contains(CTFontCopyPostScriptName(tifinagh) as String))
+    expectTrue(
+      !system.synthesis.systemCascade.contains(CTFontCopyPostScriptName(tifinagh) as String))
     expectTrue(system.synthesis.bold(tifinagh))
     // Oblique is still synthesized for the cascade list.
     let italic = Self.synthesis("system-ui", weight: 700, italic: true)
@@ -423,7 +428,8 @@ struct WebWidgetFontSynthesisIntegrationTestSuite {
           text, family: family, size: size, weight: weight, color: color,
           background: background)
         expectTrue(result.ink > 0)
-        expectEqual(result.mismatches, 0,
+        expectEqual(
+          result.mismatches, 0,
           "\(family) \(size) \(color) over \(background): \(result.mismatches)")
       }
     }
@@ -526,8 +532,10 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     let regular = Rasterizer.Synthesis(weight: 400, italic: false)
     let exact = Self.laidOut("Illuminate", font: font)
     // WebKit's client rects floor each offset to a whole CSS pixel.
-    expectEqual(Self.offsets(
-        "Illuminate", font: font, captured: exact.map { $0.rounded(.down) }, synthesis: regular), exact)
+    expectEqual(
+      Self.offsets(
+        "Illuminate", font: font, captured: exact.map { $0.rounded(.down) }, synthesis: regular),
+      exact)
     // Synthetic bold widens every advance by size / 36.
     let bold = Rasterizer.Synthesis(weight: 700, italic: false)
     let widened = Self.laidOut("Illuminate", font: font, extra: 32 / 36)
@@ -537,7 +545,8 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     // Where WebKit's layout differs from CoreText's, WebKit's offset is kept.
     var spaced = exact.map { $0.rounded(.down) }
     spaced[3] += 5
-    expectEqual(Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3], spaced[3])
+    expectEqual(
+      Self.offsets("Illuminate", font: font, captured: spaced, synthesis: regular)[3], spaced[3])
   }
 
   @Test("Web Widget drops the kerning after a space, as WebKit does")
@@ -609,7 +618,8 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
               string: String(decoding: units[range], as: UTF16.self), attributes: attributes)),
           synthesis: synthesis)
         expectEqual(runs.map(\.glyphs), alone.map(\.glyphs))
-        expectTrue(zip(runs.flatMap(\.positions), alone.flatMap(\.positions)).allSatisfy {
+        expectTrue(
+          zip(runs.flatMap(\.positions), alone.flatMap(\.positions)).allSatisfy {
             abs($0.x - $1.x) < 1e-3 && abs($0.y - $1.y) < 1e-3
           })
       }
@@ -621,7 +631,8 @@ struct WebWidgetTextPlacementIntegrationTestSuite {
     var clusters = (0..<0x80).map { String(UnicodeScalar(UInt8($0))) }
     clusters += [" \t", "\u{a0}", "\u{3000}", "\u{2003}", "\u{85}", "a b", "文", "😀", "e\u{301}"]
     for cluster in clusters {
-      expectEqual(Rasterizer.isWhitespace(ArraySlice(cluster.utf16)), cluster.allSatisfy(\.isWhitespace),
+      expectEqual(
+        Rasterizer.isWhitespace(ArraySlice(cluster.utf16)), cluster.allSatisfy(\.isWhitespace),
         "\(cluster.unicodeScalars.map { $0.value })")
     }
   }

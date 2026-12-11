@@ -51,10 +51,12 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     data.registerTransientState(at: transient)
     data.setState(.init(selectedProgramInternalID: 42), for: transient)
     expectEqual(data.state(for: transient).selectedProgramInternalID, 42)
-    expectTrue(WorkspaceAppletData(userDefaults: defaults).state(for: transient).selectedProgramInternalID
+    expectTrue(
+      WorkspaceAppletData(userDefaults: defaults).state(for: transient).selectedProgramInternalID
         == nil)
     data.copyState(from: transient, to: saved)
-    expectEqual(WorkspaceAppletData(userDefaults: defaults).state(for: saved).selectedProgramInternalID, 42)
+    expectEqual(
+      WorkspaceAppletData(userDefaults: defaults).state(for: saved).selectedProgramInternalID, 42)
   }
 
   @Test("LUB-1057: Runtime state uses external assignments without changing path state")
@@ -121,7 +123,9 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
 
     expectEqual(state.recordingFolderPath, folder.standardizedFileURL.path)
     expectTrue(state.recordingFolderBookmark != nil)
-    expectEqual(state.recordingFolderURL?.resolvingSymlinksInPath().path, folder.resolvingSymlinksInPath().path)
+    expectEqual(
+      state.recordingFolderURL?.resolvingSymlinksInPath().path,
+      folder.resolvingSymlinksInPath().path)
 
     restored.recordingFolderPaths[externalID] = "/tmp/other-recordings"
     let changed = WorkspaceAppletData(userDefaults: defaults)
@@ -162,9 +166,11 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
   func persistsMonitorVolumeWithLocalState() throws {
     let state = WorkspaceLocalState(monitorVolume: -12.5)
     let data = try PropertyListEncoder().encode(state)
-    try expectEqual(PropertyListDecoder().decode(WorkspaceLocalState.self, from: data).monitorVolume, -12.5)
+    try expectEqual(
+      PropertyListDecoder().decode(WorkspaceLocalState.self, from: data).monitorVolume, -12.5)
     let legacy = try PropertyListEncoder().encode(WorkspaceLocalState())
-    try expectTrue(PropertyListDecoder().decode(WorkspaceLocalState.self, from: legacy).monitorVolume == nil)
+    try expectTrue(
+      PropertyListDecoder().decode(WorkspaceLocalState.self, from: legacy).monitorVolume == nil)
   }
 
   @Test("LUB-1057: Ignores legacy assignments while retaining other local fields")

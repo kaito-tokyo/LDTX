@@ -79,7 +79,8 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
         try model.delete(id: "main")
       }
       expectEqual(keychain.items, stored)
-      expectEqual(model.loadErrorMessage, YouTubeStreamKeyConfigurationError.loadFailed.localizedDescription)
+      expectEqual(
+        model.loadErrorMessage, YouTubeStreamKeyConfigurationError.loadFailed.localizedDescription)
     }
   }
 
@@ -127,14 +128,21 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
     }
     expectEqual(message(.init(name: " ", streamURL: Self.url, streamKey: "k")), "Enter a name.")
     expectEqual(message(.init(name: "A", streamURL: "", streamKey: "k")), "Enter a stream URL.")
-    expectEqual(message(.init(name: "A", streamURL: Self.url, streamKey: " ")), "Enter a stream key.")
-    expectEqual(message(.init(name: "A", streamURL: "rtmp://a.rtmp.youtube.com/live2", streamKey: "k"))?
+    expectEqual(
+      message(.init(name: "A", streamURL: Self.url, streamKey: " ")), "Enter a stream key.")
+    expectEqual(
+      message(.init(name: "A", streamURL: "rtmp://a.rtmp.youtube.com/live2", streamKey: "k"))?
         .hasPrefix("The stream URL"), true)
-    expectEqual(message(
+    expectEqual(
+      message(
         .init(name: "A", streamURL: Self.url, backupServerURL: "https://x/live2", streamKey: "k"))?
         .hasPrefix("The backup server URL"), true)
-    expectEqual(message(.init(name: "Main ", streamURL: Self.url, streamKey: "k")), "Another stream key already uses this name.")
-    expectEqual(message(.init(name: "A", streamURL: Self.url, streamKey: "key-1\n")), "Another configuration already uses this stream key.")
+    expectEqual(
+      message(.init(name: "Main ", streamURL: Self.url, streamKey: "k")),
+      "Another stream key already uses this name.")
+    expectEqual(
+      message(.init(name: "A", streamURL: Self.url, streamKey: "key-1\n")),
+      "Another configuration already uses this stream key.")
     expectTrue(message(existing) == nil)
     expectTrue(message(.init(name: "A", streamURL: Self.url, streamKey: "key-2")) == nil)
   }

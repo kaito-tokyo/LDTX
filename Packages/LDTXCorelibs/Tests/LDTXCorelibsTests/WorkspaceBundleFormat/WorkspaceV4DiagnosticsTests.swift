@@ -48,7 +48,8 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     expectEqual(issues.count, 6)
     expectTrue(issues.allSatisfy { $0.entityID == 11 })
     expectEqual(issues.filter { $0.error == .invalidRational }.count, 3)
-    expectTrue(issues.contains { $0.path == "definition.visions[0].ocr_vision.region_of_interest.x.den" })
+    expectTrue(
+      issues.contains { $0.path == "definition.visions[0].ocr_vision.region_of_interest.x.den" })
     expectTrue(!issues.contains { $0.path.contains("+") })
     guard case .ocrVision(let vision) = workspace.definition.visions[0].vision else {
       Issue.record("Expected OCR vision")
@@ -68,7 +69,8 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
       try WorkspaceBundleValidatorV4.validateRegionOfInterest(region)
       Issue.record("Expected diagnostics")
     } catch let error as WorkspaceV4ValidationError {
-      expectEqual(error.diagnostics.map(\.path), ["region_of_interest.x.den", "region_of_interest.y.den"])
+      expectEqual(
+        error.diagnostics.map(\.path), ["region_of_interest.x.den", "region_of_interest.y.den"])
       expectTrue(error.localizedDescription.contains("region_of_interest.x.den"))
       expectTrue(error.localizedDescription.contains("region_of_interest.y.den"))
     }
@@ -130,7 +132,8 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
     expectTrue(issues.contains { $0.error == .invalidModelID(-1) })
     expectTrue(issues.contains { $0.error == .missingVisionModel(17) && $0.entityID == 13 })
-    expectTrue(issues.contains { issue in
+    expectTrue(
+      issues.contains { issue in
         guard issue.path == "visionModels[-1]" else { return false }
         if case .invalidModelResource = issue.error { return true }
         return false
@@ -149,11 +152,15 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     workspace.definitionExternalID = "invalid"
     workspace.preferencesExternalID = "invalid"
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
-    expectEqual(issues.filter { $0.error == .duplicateInternalID }.map(\.path), [
+    expectEqual(
+      issues.filter { $0.error == .duplicateInternalID }.map(\.path),
+      [
         "definition.programs[0].internal_id", "definition.programs[1].internal_id",
       ])
     expectEqual(issues.filter { $0.error == .duplicateDisplayName("Program") }.count, 2)
-    expectEqual(issues.filter { $0.error == .invalidEnvelopeID }.map(\.path), [
+    expectEqual(
+      issues.filter { $0.error == .invalidEnvelopeID }.map(\.path),
+      [
         "definitionExternalID", "preferencesExternalID",
       ])
   }

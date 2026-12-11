@@ -478,7 +478,9 @@ extension AppUIComponentTestSuite.Shard2 {
         expectEqual(unsaved.startPauseEnabled, (state == .recording))
         expectTrue(saved.screenshotEnabled)
         expectEqual(saved.state(for: .stopOutput, hasRecording: true).isEnabled, state.canStop)
-        expectEqual(saved.state(for: .startPauseOutput, hasRecording: true).isEnabled, (state.canStart || state == .recording))
+        expectEqual(
+          saved.state(for: .startPauseOutput, hasRecording: true).isEnabled,
+          (state.canStart || state == .recording))
         expectTrue(saved.state(for: .captureScreenshots, hasRecording: false).isEnabled)
         expectTrue(saved.state(for: .showRecordingInFinder, hasRecording: true).isEnabled)
         expectTrue(!saved.state(for: .showRecordingInFinder, hasRecording: false).isEnabled)

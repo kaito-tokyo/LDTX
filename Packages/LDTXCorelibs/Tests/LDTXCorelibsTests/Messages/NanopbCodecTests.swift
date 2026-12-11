@@ -107,7 +107,8 @@ struct NanopbCodecUnitTestSuite {
       $0.customWords = (0..<1_000).map { "word-\($0)" }
       $0.recognitionLanguages = ["ja-JP", "en-US"]
     }
-    try expectEqual(Ldtx_Workspace_V4_OcrVision(serializedBytes: original.serializedData()), original)
+    try expectEqual(
+      Ldtx_Workspace_V4_OcrVision(serializedBytes: original.serializedData()), original)
 
     let first = Ldtx_Workspace_V4_VisionWrapper.with { $0.vision = .ocrVision(original) }
     let other = Ldtx_Workspace_V4_VisionWrapper.with {
@@ -177,8 +178,10 @@ struct NanopbCodecUnitTestSuite {
       let value = Ldtx_Workspace_V4_YouTubeOutputSettings.with {
         $0.ingestMode = .unrecognized(rawValue)
       }
-      try expectEqual(Ldtx_Workspace_V4_YouTubeOutputSettings(serializedBytes: value.serializedData()), value)
-      try expectEqual(JSONDecoder().decode(
+      try expectEqual(
+        Ldtx_Workspace_V4_YouTubeOutputSettings(serializedBytes: value.serializedData()), value)
+      try expectEqual(
+        JSONDecoder().decode(
           Ldtx_Workspace_V4_YouTubeOutputSettings.self,
           from: JSONEncoder().encode(value)), value)
     }
@@ -212,7 +215,8 @@ struct NanopbCodecUnitTestSuite {
     let packed = Data([0x1a, 16, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0])
     let value = try Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: packed)
     expectEqual(value.videoLayerInternalIds, [1, 2])
-    try expectEqual(Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: value.serializedData()), value)
+    try expectEqual(
+      Ldtx_Workspace_V4_ProgramPreferences(serializedBytes: value.serializedData()), value)
   }
 
   @Test("Maps serialize deterministically regardless of insertion order")
@@ -236,19 +240,24 @@ struct NanopbCodecUnitTestSuite {
     }
     let json = try JSONEncoder().encode(original)
     expectTrue(String(decoding: json, as: UTF8.self).contains("9223372036854775807"))
-    try expectEqual(JSONDecoder().decode(Ldtx_Workspace_V4_ProgramDefinition.self, from: json), original)
+    try expectEqual(
+      JSONDecoder().decode(Ldtx_Workspace_V4_ProgramDefinition.self, from: json), original)
     let color = Ldtx_Workspace_V4_Color.with {
       $0.red = 1.25
       $0.alpha = 1
     }
-    try expectEqual(JSONDecoder().decode(Ldtx_Workspace_V4_Color.self, from: JSONEncoder().encode(color)), color)
+    try expectEqual(
+      JSONDecoder().decode(Ldtx_Workspace_V4_Color.self, from: JSONEncoder().encode(color)), color)
     let output = Ldtx_Workspace_V4_YouTubeOutputSettings.with { $0.ingestMode = .dualRtmps }
-    try expectEqual(JSONDecoder().decode(
+    try expectEqual(
+      JSONDecoder().decode(
         Ldtx_Workspace_V4_YouTubeOutputSettings.self, from: JSONEncoder().encode(output)), output)
     let envelope = Ldtx_Envelope_WorkspaceDefinitionEnvelope.with {
       $0.externalID = Data([0, 0xff, 7])
     }
-    try expectEqual(JSONDecoder().decode(
-        Ldtx_Envelope_WorkspaceDefinitionEnvelope.self, from: JSONEncoder().encode(envelope)), envelope)
+    try expectEqual(
+      JSONDecoder().decode(
+        Ldtx_Envelope_WorkspaceDefinitionEnvelope.self, from: JSONEncoder().encode(envelope)),
+      envelope)
   }
 }

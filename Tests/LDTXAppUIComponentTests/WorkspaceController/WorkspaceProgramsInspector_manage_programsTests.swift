@@ -113,7 +113,8 @@ extension AppUIComponentTestSuite.Shard2 {
       let selectionBeforeDelete = controller.programSelectionState.value
       try controller.removeProgram(internalID: 101)
       expectEqual(controller.programSelectionState.value, 100)
-      expectTrue(controller.windowRuntime.definition.programs.contains {
+      expectTrue(
+        controller.windowRuntime.definition.programs.contains {
           $0.internalID == selectionBeforeDelete
         })
       expectEqual(service.workspaceDefinition.programs.map(\.internalID), [100])

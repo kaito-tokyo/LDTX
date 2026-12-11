@@ -20,8 +20,10 @@ import Testing
     expectEqual(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full, video]), video)
     expectEqual(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra, full]), full)
     expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: [bgra]) == nil)
-    expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_422YpCbCr8]) == nil)
-    expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_32ARGB]) == nil)
+    expectTrue(
+      CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_422YpCbCr8]) == nil)
+    expectTrue(
+      CaptureSessionManager.preferredVideoPixelFormat(from: [kCVPixelFormatType_32ARGB]) == nil)
     expectTrue(CaptureSessionManager.preferredVideoPixelFormat(from: []) == nil)
   }
 

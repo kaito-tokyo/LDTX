@@ -135,7 +135,8 @@ extension AppUIComponentTestSuite.Shard1 {
         workspace.visionModels[5] = URL(fileURLWithPath: "/tmp/model.mlmodel")
       }
       expectTrue(canRun())
-      expectTrue(!store.canRunInference(
+      expectTrue(
+        !store.canRunInference(
           document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: false))
       window.runInference()
       await settleWorkspaceToolbar(window)
@@ -337,7 +338,8 @@ extension AppUIComponentTestSuite.Shard1 {
       try await saveWorkspaceDocument(document, to: url)
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
-      expectEqual(reopened.stateService.workspaceDefinition.visions, store.workspaceDefinition.visions)
+      expectEqual(
+        reopened.stateService.workspaceDefinition.visions, store.workspaceDefinition.visions)
       expectEqual(binding.wrappedValue.videoComponentInternalID, 1)
       guard case .intervalTrigger(let trigger) = binding.wrappedValue.triggers.first?.trigger else {
         Issue.record("Missing interval trigger")

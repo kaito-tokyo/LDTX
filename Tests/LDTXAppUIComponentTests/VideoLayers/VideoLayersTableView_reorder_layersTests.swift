@@ -33,7 +33,9 @@ extension AppUIComponentTestSuite.Shard1 {
         fixture.state.editWorkspace(undoManager: nil) { $0.definition.programs = [] }
       }
       fixture.editor.move(fromOffsets: IndexSet(data.source), toOffset: data.destination)
-      expectEqual(fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds, data.expected)
+      expectEqual(
+        fixture.state.workspacePreferences.landscapeProgramPreferences[100]?.videoLayerInternalIds,
+        data.expected)
     }
 
     struct SelectedLayerMove: Sendable, Codable {

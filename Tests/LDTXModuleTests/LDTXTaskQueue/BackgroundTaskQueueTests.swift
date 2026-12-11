@@ -13,8 +13,10 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.serial")
 
-    expectTrue(queue.submit(key: SessionTaskKey("first"), source: .normal, task(named: "first", log: log)))
-    expectTrue(queue.submit(
+    expectTrue(
+      queue.submit(key: SessionTaskKey("first"), source: .normal, task(named: "first", log: log)))
+    expectTrue(
+      queue.submit(
         key: SessionTaskKey("second"), source: .normal, task(named: "second", log: log)))
     expectTrue(log.waitForStarts(1))
     expectEqual(log.started, ["first"])
@@ -29,14 +31,18 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.deduplicate")
 
-    expectTrue(queue.submit(key: SessionTaskKey("vision"), source: .normal, task(named: "first", log: log)))
+    expectTrue(
+      queue.submit(key: SessionTaskKey("vision"), source: .normal, task(named: "first", log: log)))
     expectTrue(log.waitForStarts(1))
-    expectTrue(!queue.submit(
+    expectTrue(
+      !queue.submit(
         key: SessionTaskKey("vision"), source: .normal, task(named: "duplicate", log: log)))
-    expectTrue(queue.submit(
+    expectTrue(
+      queue.submit(
         key: SessionTaskKey("screenshot"), source: .normal,
         task(named: "second", log: log)))
-    expectTrue(!queue.submit(
+    expectTrue(
+      !queue.submit(
         key: SessionTaskKey("screenshot"), source: .normal,
         task(named: "duplicate-pending", log: log)))
     log.completeNext()
@@ -49,10 +55,12 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.when-idle")
 
-    expectTrue(queue.submit(
+    expectTrue(
+      queue.submit(
         key: SessionTaskKey("manual"), source: .normal, task(named: "manual", log: log)))
     expectTrue(log.waitForStarts(1))
-    expectTrue(!queue.submit(
+    expectTrue(
+      !queue.submit(
         key: SessionTaskKey("periodic"),
         source: .whenIdle,
         task(named: "periodic", log: log)
@@ -65,9 +73,11 @@ struct SessionTaskQueueIntegrationTestSuite {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.cancel")
 
-    expectTrue(queue.submit(
+    expectTrue(
+      queue.submit(
         key: SessionTaskKey("running"), source: .normal, task(named: "running", log: log)))
-    expectTrue(queue.submit(
+    expectTrue(
+      queue.submit(
         key: SessionTaskKey("pending"), source: .normal, task(named: "pending", log: log)))
     expectTrue(log.waitForStarts(1))
 
@@ -77,7 +87,8 @@ struct SessionTaskQueueIntegrationTestSuite {
         continuation.resume()
       }
       expectTrue(waitUntil { queue.stopToken.isStopRequested })
-      expectTrue(!queue.submit(
+      expectTrue(
+        !queue.submit(
           key: SessionTaskKey("rejected"), source: .normal,
           task(named: "rejected", log: log)))
       log.completeNext()
@@ -89,8 +100,10 @@ struct SessionTaskQueueIntegrationTestSuite {
   @Test("LUB-1006: Completion is one shot") func completionIsOneShot() {
     let log = BackgroundQueueTestLog()
     let queue = SessionTaskQueue(label: "test.session.oneshot")
-    expectTrue(queue.submit(key: SessionTaskKey("first"), source: .normal, task(named: "first", log: log)))
-    expectTrue(queue.submit(
+    expectTrue(
+      queue.submit(key: SessionTaskKey("first"), source: .normal, task(named: "first", log: log)))
+    expectTrue(
+      queue.submit(
         key: SessionTaskKey("second"), source: .normal, task(named: "second", log: log)))
     expectTrue(log.waitForStarts(1))
     let completion = log.removeNextCompletion()
@@ -114,7 +127,8 @@ struct SessionTaskQueueIntegrationTestSuite {
     let releaseFirst = DispatchSemaphore(value: 0)
     let finishCompleted = TaskQueueAsyncSignal()
 
-    expectTrue(queue.submit(key: SessionTaskKey("first"), source: .normal) { completion in
+    expectTrue(
+      queue.submit(key: SessionTaskKey("first"), source: .normal) { completion in
         { _ in
           firstStarted.signal()
           releaseFirst.wait()

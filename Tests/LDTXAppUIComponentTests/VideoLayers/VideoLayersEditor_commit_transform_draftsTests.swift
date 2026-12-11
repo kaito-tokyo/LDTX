@@ -52,7 +52,9 @@ extension AppUIComponentTestSuite.Shard2 {
         (before.scaleX ?? .init()).double,
         (before.scaleY ?? .init()).double,
       ]
-      expectEqual(values[data.field.rawValue], Double(data.expectedNumerator)
+      expectEqual(
+        values[data.field.rawValue],
+        Double(data.expectedNumerator)
           / Double(data.expectedDenominator))
       for field in 0..<4 where field != data.field.rawValue {
         expectEqual(values[field], original[field])
@@ -140,7 +142,8 @@ extension AppUIComponentTestSuite.Shard2 {
       let window = hostWorkspaceView(List { root })
       defer { window.close() }
       await settleWorkspaceToolbar(window)
-      expectTrue(workspaceDescendants(window.contentView!)
+      expectTrue(
+        workspaceDescendants(window.contentView!)
           .compactMap { $0 as? NSTextField }.filter(\.isEditable).isEmpty)
       fixture.editor.selectedLayerID = 1
       await settleWorkspaceToolbar(window)

@@ -99,7 +99,8 @@ extension AppUIComponentTestSuite.Shard1 {
           expectEqual(value.audioMasterVolumeDecibels, program.audioMasterVolumeDecibels)
         }
       }
-      expectTrue(WorkspaceBundleValidatorV4.validationIssues(
+      expectTrue(
+        WorkspaceBundleValidatorV4.validationIssues(
           in: state.workspaceDefinition,
           preferences: state.workspacePreferences
         ).isEmpty)

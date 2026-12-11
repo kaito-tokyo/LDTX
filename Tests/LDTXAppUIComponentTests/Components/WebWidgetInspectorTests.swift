@@ -171,8 +171,11 @@ extension AppUIComponentTestSuite.Shard2 {
     func statusDescriptions() {
       expectEqual(WebWidgetInspector.statusDescription(.running), "Running")
       expectEqual(WebWidgetInspector.statusDescription(.loading), "Loading…")
-      expectEqual(WebWidgetInspector.statusDescription(.retrying(failures: 1)), "Failed to load. Retrying…")
-      expectEqual(WebWidgetInspector.statusDescription(nil), "Not running. Save the Workspace to start the page.")
+      expectEqual(
+        WebWidgetInspector.statusDescription(.retrying(failures: 1)), "Failed to load. Retrying…")
+      expectEqual(
+        WebWidgetInspector.statusDescription(nil),
+        "Not running. Save the Workspace to start the page.")
     }
 
     @Test("LUB-1072: A Web Widget row in the Sidebar selects its Inspector")

@@ -39,7 +39,8 @@ import Testing
     expectTrue(zero.float == 0 && one.float == 0.5)
     expectTrue(zero.decimal == 0 && one.decimal == 0.5)
     expectTrue(zero.num == nil && one.num == nil)
-    try expectEqual(Ldtx_Workspace_V4_Rational32DefaultOne(
+    try expectEqual(
+      Ldtx_Workspace_V4_Rational32DefaultOne(
         serializedBytes: one.serializedData()), one)
     let numeratorOnly = Ldtx_Workspace_V4_Rational32DefaultOne.with { $0.num = -3 }
     expectTrue(numeratorOnly.double == -3 && numeratorOnly.den == nil)
@@ -47,8 +48,10 @@ import Testing
 
   @Test("LUB-1000: Conversions preserve absence")
   func conversionsPreserveTheRepresentedValue() {
-    expectTrue(Ldtx_Workspace_V4_Rational32DefaultOne(value: Ldtx_Workspace_V4_Rational32()).num == nil)
-    expectTrue(Ldtx_Workspace_V4_Rational32(value: Ldtx_Workspace_V4_Rational32DefaultOne()).num == nil)
+    expectTrue(
+      Ldtx_Workspace_V4_Rational32DefaultOne(value: Ldtx_Workspace_V4_Rational32()).num == nil)
+    expectTrue(
+      Ldtx_Workspace_V4_Rational32(value: Ldtx_Workspace_V4_Rational32DefaultOne()).num == nil)
   }
 
   @Test("LUB-1000: Shares decimal encoding and allows zero denominator")
@@ -57,7 +60,8 @@ import Testing
     try value.set(decimal: Decimal(string: "-1.25")!)
     expectEqual(value.double, -1.25)
     value.set(num: 0, den: 0)
-    expectTrue(value.double.isNaN
+    expectTrue(
+      value.double.isNaN
         && value.float.isNaN
         && value.decimal.isNaN)
     let restored = try Ldtx_Workspace_V4_Rational32DefaultOne(

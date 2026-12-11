@@ -88,7 +88,9 @@ struct Rational32UnitTestSuite {
       $0.den = UInt32.max
     }
     expectEqual(extreme.float, -0.5)
-    expectEqual(extreme.double, Double(Int32.min)
+    expectEqual(
+      extreme.double,
+      Double(Int32.min)
         / Double(UInt32.max))
   }
 

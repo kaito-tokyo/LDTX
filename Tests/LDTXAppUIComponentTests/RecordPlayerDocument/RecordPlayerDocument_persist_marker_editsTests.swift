@@ -43,11 +43,14 @@ extension AppUIComponentTestSuite.Shard1 {
         at: CMTime(value: 1, timescale: 1), note: "Unrelated")
       try await saveRecordingTestDocument(document, to: url)
       expectEqual(document.markers.first?.fileName, staleName)
-      try expectEqual(String(contentsOf: directory.appendingPathComponent(diskName), encoding: .utf8), "Local\n")
+      try expectEqual(
+        String(contentsOf: directory.appendingPathComponent(diskName), encoding: .utf8), "Local\n")
       try document.deleteMarker(try require(document.markers.first))
       try await saveRecordingTestDocument(document, to: url)
-      expectTrue(!FileManager.default.fileExists(atPath: directory.appendingPathComponent(diskName).path))
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Unrelated"])
+      expectTrue(
+        !FileManager.default.fileExists(atPath: directory.appendingPathComponent(diskName).path))
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Unrelated"])
     }
 
     @Test(
@@ -80,7 +83,8 @@ extension AppUIComponentTestSuite.Shard1 {
       let next = try await document.snapshot(
         contentType: RecordPlayerDocument.readableContentTypes[0])
       try await write(next, previous: deletion)
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["External"])
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["External"])
       undo.undo()
       undo.redo()
       let repeated = try await document.snapshot(
@@ -107,7 +111,8 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(reopened.markers.map(\.note), ["Saved"])
       try document.deleteMarker(try require(document.markers.first))
       expectTrue(document.markers.isEmpty)
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Saved"])
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Saved"])
       try await saveRecordingTestDocument(document, to: url)
       try expectTrue(RecordingMarkerStore(recordingDirectoryURL: url).markers().isEmpty)
     }
@@ -161,9 +166,11 @@ extension AppUIComponentTestSuite.Shard1 {
       try document.createMarker(note: "Staged", at: .zero)
       try FileManager.default.copyItem(at: url, to: staging)
       try await saveRecordingTestDocument(document, to: staging)
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: staging).markers().map(\.note), ["Staged"])
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: staging).markers().map(\.note), ["Staged"])
       try expectTrue(RecordingMarkerStore(recordingDirectoryURL: url).markers().isEmpty)
-      expectTrue(FileManager.default.fileExists(atPath: staging.appendingPathComponent("main.mp4").path))
+      expectTrue(
+        FileManager.default.fileExists(atPath: staging.appendingPathComponent("main.mp4").path))
     }
 
     @Test("LUB-1056: Canonical collisions preserve the original filename")
@@ -178,7 +185,8 @@ extension AppUIComponentTestSuite.Shard1 {
       try document.createMarker(note: "New", at: CMTime(value: 1, timescale: 10000))
       expectEqual(document.markers.first?.fileName, name)
       try await saveRecordingTestDocument(document, to: url)
-      try expectEqual(String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8), "New\n")
+      try expectEqual(
+        String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8), "New\n")
     }
 
     @Test("LUB-1056: Reload discards all pending marker edits and deletion tokens")
@@ -246,7 +254,8 @@ extension AppUIComponentTestSuite.Shard1 {
       try document.deleteMarker(try require(document.markers.first), undoManager: undo)
       undo.endUndoGrouping()
       expectTrue(document.markers.isEmpty)
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Original"])
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Original"])
       undo.undo()
       expectEqual(document.markers.map(\.note), ["Updated"])
       undo.undo()
@@ -260,7 +269,8 @@ extension AppUIComponentTestSuite.Shard1 {
       undo.undo()
       expectEqual(document.markers.map(\.note), ["Updated"])
       try await saveRecordingTestDocument(document, to: url)
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Updated"])
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["Updated"])
     }
 
     @Test("LUB-1056: Saving a deletion preserves unrelated external markers")
@@ -274,7 +284,8 @@ extension AppUIComponentTestSuite.Shard1 {
       _ = try RecordingMarkerStore(recordingDirectoryURL: url).createMarker(
         at: CMTime(seconds: 1, preferredTimescale: 1000), note: "External")
       try await saveRecordingTestDocument(document, to: url)
-      try expectEqual(RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["External"])
+      try expectEqual(
+        RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["External"])
     }
   }
 }

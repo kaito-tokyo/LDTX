@@ -35,7 +35,9 @@ struct ProgramPreferencesUnitTestSuite {
     ])
 
     preferences.renameInputDevice(from: "Camera A", to: "Camera B")
-    expectEqual(preferences.videoLayers(forProgramNamed: "Program").map(\.componentName), [
+    expectEqual(
+      preferences.videoLayers(forProgramNamed: "Program").map(\.componentName),
+      [
         "Camera B", "Title",
       ])
     expectTrue(preferences.isVideoLayerHidden(componentName: "Camera B", programName: "Program"))
@@ -55,7 +57,9 @@ struct ProgramPreferencesUnitTestSuite {
       named: "Camera", fromProgramNamed: "Program A")
 
     expectTrue(preferences.videoLayers(forProgramNamed: "Program A").isEmpty)
-    expectEqual(preferences.videoLayers(forProgramNamed: "Program B"), [
+    expectEqual(
+      preferences.videoLayers(forProgramNamed: "Program B"),
+      [
         VideoLayerPreference(componentName: "Camera")
       ])
   }
@@ -86,7 +90,8 @@ struct ProgramPreferencesUnitTestSuite {
 
     preferences.setVideoHidden(true, inputDeviceName: "Camera 端末/%")
 
-    expectEqual(preferences.videoHiddenByInputDeviceName, ["Camera%20%E7%AB%AF%E6%9C%AB%2F%25": true])
+    expectEqual(
+      preferences.videoHiddenByInputDeviceName, ["Camera%20%E7%AB%AF%E6%9C%AB%2F%25": true])
     expectTrue(preferences.isVideoHidden(inputDeviceName: "Camera 端末/%"))
   }
 
@@ -115,17 +120,21 @@ struct ProgramPreferencesUnitTestSuite {
 
   @Test("LUB-1001: Audio channel gain decibel conversion uses expected range")
   func audioChannelGainDecibelConversionUsesExpectedRange() {
-    expectTrue(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: -80) - 0.0001) <= 0.000_000_1)
+    expectTrue(
+      abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: -80) - 0.0001) <= 0.000_000_1)
     expectTrue(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 0) - 1.0) <= 0.000_000_1)
-    expectTrue(abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 20) - 10.0) <= 0.000_000_1)
+    expectTrue(
+      abs(ProgramPreferences.linearAudioChannelGain(fromDecibels: 20) - 10.0) <= 0.000_000_1)
   }
 
   @Test("LUB-1001: Audio channel gain clamps to minus80 through plus20 decibels")
   func audioChannelGainClampsToMinus80ThroughPlus20Decibels() {
-    expectTrue(abs(
+    expectTrue(
+      abs(
         ProgramPreferences.clampedAudioChannelGain(0) - ProgramPreferences.minimumAudioChannelGain)
         <= 0.000_000_1)
-    expectTrue(abs(
+    expectTrue(
+      abs(
         ProgramPreferences.clampedAudioChannelGain(100) - ProgramPreferences.maximumAudioChannelGain
       ) <= 0.000_000_1)
     expectEqual(ProgramPreferences.clampedAudioChannelGain(.nan), 1.0)
@@ -170,7 +179,8 @@ struct ProgramPreferencesUnitTestSuite {
       return
     }
     expectEqual(payload.inputDeviceID, "Desk Mic")
-    expectEqual(workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])[0].id, resolvedChannels[0].id)
+    expectEqual(
+      workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])[0].id, resolvedChannels[0].id)
   }
 
   @Test(
