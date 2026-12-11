@@ -28,29 +28,24 @@ public final class ProgramAudioMonitor: @unchecked Sendable {
     audioChannels: [ProgramAudioChannel], preferences: ProgramPreferences,
     inputPassthroughChannelKeys: Set<String>
   ) {
-    let routes = audioChannels.compactMap { channel -> WorkspaceAudioEngine.Route? in
+    let routes = audioChannels.flatMap { channel -> [WorkspaceAudioEngine.Route] in
       let key = audioChannels.audioChannelKey(for: channel)
-      let input: UInt64
+      let inputs: [UInt64]
       let connected: Bool
-      switch channel.component.definition {
-      case .inputAudioDevice:
+      if case .inputAudioDevice = channel.component {
         guard let uid = mappings[audioChannels.inputAudioDeviceMappingKey(for: channel)] else {
-          return nil
+          return []
         }
-        input = engine.input(uid: uid)
+        inputs = [engine.input(uid: uid)]
         connected = inputPassthroughChannelKeys.contains(key)
-      case .testPatternAudio:
-        input = engine.input(uid: key, kind: 1)
-        connected = true
-      case .silentAudio:
-        input = engine.input(uid: key, kind: 2)
+      } else {
+        inputs = engine.unmappedInputs(for: channel, key: key)
         connected = true
       }
-      return WorkspaceAudioEngine.Route(
-        channelKey: key,
-        input: input,
-        gain: Float(preferences.audioChannelGain(for: channel, in: audioChannels)),
-        connected: connected)
+      let gain = Float(preferences.audioChannelGain(for: channel, in: audioChannels))
+      return inputs.map {
+        WorkspaceAudioEngine.Route(channelKey: key, input: $0, gain: gain, connected: connected)
+      }
     }
     engine.configureMonitor(
       routes: routes,

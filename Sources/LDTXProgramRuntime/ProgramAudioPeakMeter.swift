@@ -17,7 +17,7 @@ public final class ProgramAudioPeakMeter: ProgramAudioPeakMeterPresenting, @unch
   private let owners = [UUID(), UUID()]
   private var buses: [UInt64] = []
   private var peakCache: [String: (UInt64, Float)] = [:]
-  private var inputIDs: [String: UInt64] = [:]
+  private var inputIDs: [String: [UInt64]] = [:]
   public init() {}
   public func updateMasterGains(
     landscapeChannels: [ProgramAudioChannel], portraitChannels: [ProgramAudioChannel],
@@ -49,19 +49,18 @@ public final class ProgramAudioPeakMeter: ProgramAudioPeakMeterPresenting, @unch
           channels: masterChannels[index], mappings: mappings, preferences: preference),
         master: Float(preference.masterVolume))
     }
-    var inputEntries: [(String, UInt64)] = []
+    var inputEntries: [(String, [UInt64])] = []
     var seenKeys = Set<String>()
     for channel in channels {
       let key = channels.audioChannelKey(for: channel)
       guard seenKeys.insert(key).inserted else { continue }
-      switch channel.component.definition {
-      case .inputAudioDevice:
+      if case .inputAudioDevice = channel.component {
         guard let uid = mappings[channels.inputAudioDeviceMappingKey(for: channel)] else {
           continue
         }
-        inputEntries.append((key, engine.input(uid: uid)))
-      case .testPatternAudio: inputEntries.append((key, engine.input(uid: key, kind: 1)))
-      case .silentAudio: inputEntries.append((key, engine.input(uid: key, kind: 2)))
+        inputEntries.append((key, [engine.input(uid: uid)]))
+      } else {
+        inputEntries.append((key, engine.unmappedInputs(for: channel, key: key)))
       }
     }
     inputIDs = Dictionary(uniqueKeysWithValues: inputEntries)
@@ -75,8 +74,9 @@ public final class ProgramAudioPeakMeter: ProgramAudioPeakMeterPresenting, @unch
   }
   public func peak(for channelKey: String) -> Float {
     lock.withLock {
-      guard let engine, let input = inputIDs[channelKey] else { return 0 }
-      return cachedPeak(engine: engine, source: input, raw: true)
+      guard let engine, let inputs = inputIDs[channelKey] else { return 0 }
+      // A Web Widget channel has one input per stream slot; its level is the loudest.
+      return inputs.map { cachedPeak(engine: engine, source: $0, raw: true) }.max() ?? 0
     }
   }
   private func cachedPeak(engine: WorkspaceAudioEngine, source: UInt64, raw: Bool) -> Float {

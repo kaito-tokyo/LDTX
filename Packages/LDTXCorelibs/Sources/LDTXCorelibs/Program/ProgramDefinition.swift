@@ -569,7 +569,7 @@ extension [ProgramInputDeviceRecord] {
           continue
         }
         resolvedAudioChannels.append(channel)
-      case .silentAudio, .testPatternAudio:
+      case .silentAudio, .testPatternAudio, .webWidget:
         resolvedAudioChannels.append(channel)
       }
     }
@@ -653,6 +653,7 @@ public enum ProgramAudioChannelDefinition: String, CaseIterable, Identifiable, C
   case inputAudioDevice
   case silentAudio
   case testPatternAudio
+  case webWidget
 
   public var id: String { rawValue }
 
@@ -664,6 +665,8 @@ public enum ProgramAudioChannelDefinition: String, CaseIterable, Identifiable, C
       "Dummy Audio Source (Silence)"
     case .testPatternAudio:
       "Test Pattern Audio"
+    case .webWidget:
+      "Web Widget"
     }
   }
 
@@ -671,7 +674,7 @@ public enum ProgramAudioChannelDefinition: String, CaseIterable, Identifiable, C
     switch self {
     case .inputAudioDevice:
       true
-    case .silentAudio, .testPatternAudio:
+    case .silentAudio, .testPatternAudio, .webWidget:
       false
     }
   }
@@ -721,6 +724,8 @@ public enum ProgramAudioChannelComponent: Codable, Equatable, Sendable {
   case inputAudioDevice(InputAudioDeviceComponent)
   case silentAudio
   case testPatternAudio
+  /// The audio a Web Widget's page plays, captured while the widget runs.
+  case webWidget(WebWidgetAudioChannelComponent)
 
   enum CodingKeys: String, CodingKey {
     case id
@@ -740,6 +745,11 @@ public enum ProgramAudioChannelComponent: Codable, Equatable, Sendable {
       self = .silentAudio
     case .testPatternAudio:
       self = .testPatternAudio
+    case .webWidget:
+      self = .webWidget(
+        try container.decodeIfPresent(WebWidgetAudioChannelComponent.self, forKey: .parameters)
+          ?? WebWidgetAudioChannelComponent()
+      )
     }
   }
 
@@ -757,6 +767,8 @@ public enum ProgramAudioChannelComponent: Codable, Equatable, Sendable {
       try EmptyProgramComponentParameters().encodeComponentParameters(to: encoder)
     case .testPatternAudio:
       try EmptyProgramComponentParameters().encodeComponentParameters(to: encoder)
+    case .webWidget(let payload):
+      try payload.encodeComponentParameters(to: encoder)
     }
   }
 
@@ -770,6 +782,8 @@ public enum ProgramAudioChannelComponent: Codable, Equatable, Sendable {
       .silentAudio
     case .testPatternAudio:
       .testPatternAudio
+    case .webWidget:
+      .webWidget(WebWidgetAudioChannelComponent())
     }
   }
 
@@ -781,7 +795,27 @@ public enum ProgramAudioChannelComponent: Codable, Equatable, Sendable {
       .silentAudio
     case .testPatternAudio:
       .testPatternAudio
+    case .webWidget:
+      .webWidget
     }
+  }
+}
+
+/// Names the Web Widget whose page audio a channel carries: the step name of its runtime.
+public struct WebWidgetAudioChannelComponent: ProgramComponentParameters {
+  public var widgetName: String
+
+  enum CodingKeys: String, CodingKey {
+    case widgetName
+  }
+
+  public init(widgetName: String = "") {
+    self.widgetName = widgetName
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    widgetName = try container.decodeIfPresent(String.self, forKey: .widgetName) ?? ""
   }
 }
 
@@ -1455,6 +1489,8 @@ public struct WebWidgetComponent: ProgramComponentParameters {
   public var viewportHeight: Int
   public var frameRate: Int
   public var loopbackFetch: WebWidgetLoopbackFetchAccess
+  /// Whether the page's audio is captured for its audio channel. Off by default.
+  public var capturesAudio: Bool
   public var destinationX: Float
   public var destinationY: Float
   public var destinationWidth: Float
@@ -1466,6 +1502,7 @@ public struct WebWidgetComponent: ProgramComponentParameters {
     case viewportHeight
     case frameRate
     case loopbackFetch
+    case capturesAudio
     case destinationX
     case destinationY
     case destinationWidth
@@ -1478,6 +1515,7 @@ public struct WebWidgetComponent: ProgramComponentParameters {
     viewportHeight: Int = 0,
     frameRate: Int = WebWidgetComponent.defaultFrameRate,
     loopbackFetch: WebWidgetLoopbackFetchAccess = .allPorts,
+    capturesAudio: Bool = false,
     destinationX: Float = 0,
     destinationY: Float = 0,
     destinationWidth: Float = 0,
@@ -1488,6 +1526,7 @@ public struct WebWidgetComponent: ProgramComponentParameters {
     self.viewportHeight = viewportHeight
     self.frameRate = frameRate
     self.loopbackFetch = loopbackFetch
+    self.capturesAudio = capturesAudio
     self.destinationX = destinationX
     self.destinationY = destinationY
     self.destinationWidth = destinationWidth
@@ -1504,6 +1543,7 @@ public struct WebWidgetComponent: ProgramComponentParameters {
     loopbackFetch =
       try container.decodeIfPresent(WebWidgetLoopbackFetchAccess.self, forKey: .loopbackFetch)
       ?? .allPorts
+    capturesAudio = try container.decodeIfPresent(Bool.self, forKey: .capturesAudio) ?? false
     destinationX = try container.decodeIfPresent(Float.self, forKey: .destinationX) ?? 0
     destinationY = try container.decodeIfPresent(Float.self, forKey: .destinationY) ?? 0
     destinationWidth = try container.decodeIfPresent(Float.self, forKey: .destinationWidth) ?? 0
@@ -1517,6 +1557,7 @@ public struct WebWidgetComponent: ProgramComponentParameters {
     try container.encode(viewportHeight, forKey: .viewportHeight)
     try container.encode(frameRate, forKey: .frameRate)
     try container.encode(loopbackFetch, forKey: .loopbackFetch)
+    try container.encode(capturesAudio, forKey: .capturesAudio)
     try container.encode(destinationX, forKey: .destinationX)
     try container.encode(destinationY, forKey: .destinationY)
     try container.encode(destinationWidth, forKey: .destinationWidth)

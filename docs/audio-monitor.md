@@ -68,7 +68,9 @@ timestamps are mapped, it is normalized, it is placed with the same
 jitter and drift handling, and it is mixed, monitored and published raw. The
 producer is responsible for timestamps that describe when the audio was made.
 Arrival time is not one: a Web Widget estimates its stream's clock from frame
-numbers instead, as `docs/web-widget.md` describes.
+numbers instead, as `docs/web-widget.md` describes. A `.webWidget` channel routes a
+fixed set of four pushed inputs per widget, one per stream the page can play at
+once, so streams that come and go do not reconfigure buses.
 
 ## Ownership and worker
 

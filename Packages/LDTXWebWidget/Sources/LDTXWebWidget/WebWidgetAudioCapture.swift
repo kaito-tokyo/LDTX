@@ -27,6 +27,18 @@ public struct WebWidgetAudioChunk: Sendable, Equatable {
   public var isDiscontinuous: Bool
 
   public var frameCount: Int { samples.count / 2 }
+
+  public init(
+    stream: String, sampleRate: Double, firstFrame: Int64, samples: [Float], hostTime: UInt64,
+    isDiscontinuous: Bool
+  ) {
+    self.stream = stream
+    self.sampleRate = sampleRate
+    self.firstFrame = firstFrame
+    self.samples = samples
+    self.hostTime = hostTime
+    self.isDiscontinuous = isDiscontinuous
+  }
 }
 
 /// What a web widget host reports about the audio its page plays.

@@ -35,6 +35,9 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
   private var monitorDeviceChangeHandler: (@Sendable () -> Void)?
   private let id = UUID()
   private var inputs: [String: UInt64] = [:]
+  /// The rate each Web Widget slot was last claimed at, by slot UID. It outlives the slot's input,
+  /// so a slot reopened for a route keeps the rate its stream pushes at.
+  private var webWidgetSlotRates: [String: Double] = [:]
   private var busOwners: [UUID: Bus] = [:]
   private var observer: NSObjectProtocol?
   private var monitorRoutes: [Route] = []
@@ -147,6 +150,49 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
       LDTXAudioRemoveInput(native, input)
     }
   }
+  /// The number of streams of one Web Widget that can play at once. Each has a pushed-stream
+  /// input, so a widget's routes stay the same while its page opens and closes streams.
+  static let webWidgetSlotCount = 4
+  static let webWidgetSlotPrefix = "web-widget:"
+  /// The rate a slot opens at before any stream claims it.
+  static let webWidgetDefaultSampleRate: Double = 48_000
+  static func webWidgetSlotUID(widget: String, slot: Int) -> String {
+    "\(webWidgetSlotPrefix)\(slot):\(widget)"
+  }
+  /// The pushed-stream inputs of the Web Widget named `widget`, one per slot, opened at the rate
+  /// last claimed for each, or 48 kHz.
+  func webWidgetInputs(widget: String) -> [UInt64] {
+    lock.withLock {
+      (0..<Self.webWidgetSlotCount).map { slot in
+        let uid = Self.webWidgetSlotUID(widget: widget, slot: slot)
+        return pushedInput(
+          uid: uid, sampleRate: webWidgetSlotRates[uid] ?? Self.webWidgetDefaultSampleRate)
+      }
+    }
+  }
+  /// Gives slot `slot` of the Web Widget named `widget` to a stream at `sampleRate`, reopening its
+  /// input when the rate differs, and returns its ID. The ID never changes for a slot.
+  func claimWebWidgetSlot(widget: String, slot: Int, sampleRate: Double) -> UInt64 {
+    lock.withLock {
+      let uid = Self.webWidgetSlotUID(widget: widget, slot: slot)
+      let previous =
+        webWidgetSlotRates.updateValue(sampleRate, forKey: uid) ?? Self.webWidgetDefaultSampleRate
+      // Reopening drops what is pushed until the worker opens the input again.
+      if previous != sampleRate { removePushedInput(uid: uid) }
+      return pushedInput(uid: uid, sampleRate: sampleRate)
+    }
+  }
+  /// Removes the inputs of the Web Widget named `widget` and forgets their rates, as when its page
+  /// stops for good.
+  func releaseWebWidget(widget: String) {
+    lock.withLock {
+      for slot in 0..<Self.webWidgetSlotCount {
+        let uid = Self.webWidgetSlotUID(widget: widget, slot: slot)
+        webWidgetSlotRates[uid] = nil
+        removePushedInput(uid: uid)
+      }
+    }
+  }
   /// Pushes interleaved stereo samples to a pushed-stream input, without waiting for the engine
   /// worker. `firstFrame` numbers the first frame on the source's own clock, and
   /// `hostTimeNanoseconds` is its host time in nanoseconds of `CLOCK_UPTIME_RAW`. Each input takes
@@ -192,25 +238,37 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
   func routes(
     channels: [ProgramAudioChannel], mappings: [String: String], preferences: ProgramPreferences
   ) -> [Route] {
-    channels.compactMap { channel in
+    channels.flatMap { channel -> [Route] in
       let key = channels.audioChannelKey(for: channel)
-      let inputID: UInt64
+      let inputIDs: [UInt64]
       var connected = true
-      switch channel.component.definition {
-      case .inputAudioDevice:
+      switch channel.component {
+      case .inputAudioDevice(let payload):
         guard let uid = mappings[channels.inputAudioDeviceMappingKey(for: channel)], !uid.isEmpty
-        else { return nil }
-        inputID = input(uid: uid)
-        if case .inputAudioDevice(let payload) = channel.component, let name = payload.inputDeviceID
-        {
+        else { return [] }
+        inputIDs = [input(uid: uid)]
+        if let name = payload.inputDeviceID {
           connected = !preferences.isAudioMuted(inputDeviceName: name)
         }
-      case .testPatternAudio: inputID = input(uid: key, kind: 1)
-      case .silentAudio: inputID = input(uid: key, kind: 2)
+      case .testPatternAudio: inputIDs = [input(uid: key, kind: 1)]
+      case .silentAudio: inputIDs = [input(uid: key, kind: 2)]
+      case .webWidget(let payload):
+        guard !payload.widgetName.isEmpty else { return [] }
+        inputIDs = webWidgetInputs(widget: payload.widgetName)
+        connected = !preferences.isAudioMuted(inputDeviceName: channel.name)
       }
-      return Route(
-        input: inputID, gain: Float(preferences.audioChannelGain(for: channel, in: channels)),
-        connected: connected)
+      let gain = Float(preferences.audioChannelGain(for: channel, in: channels))
+      return inputIDs.map { Route(input: $0, gain: gain, connected: connected) }
+    }
+  }
+  /// The inputs of a channel that need no mapping: generated signals and Web Widget slots.
+  func unmappedInputs(for channel: ProgramAudioChannel, key: String) -> [UInt64] {
+    switch channel.component {
+    case .inputAudioDevice: []
+    case .testPatternAudio: [input(uid: key, kind: 1)]
+    case .silentAudio: [input(uid: key, kind: 2)]
+    case .webWidget(let payload):
+      payload.widgetName.isEmpty ? [] : webWidgetInputs(widget: payload.widgetName)
     }
   }
   @discardableResult
@@ -244,7 +302,8 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
       busOwners.values.flatMap { $0.routes.map(\.input) } + monitorRoutes.map(\.input))
     for (key, id) in inputs
     where
-      (key.hasPrefix("1:") || key.hasPrefix("2:")) && !referenced.contains(id)
+      (key.hasPrefix("1:") || key.hasPrefix("2:")
+      || key.hasPrefix("4:\(Self.webWidgetSlotPrefix)")) && !referenced.contains(id)
     {
       LDTXAudioRemoveInput(native, id)
       inputs[key] = nil

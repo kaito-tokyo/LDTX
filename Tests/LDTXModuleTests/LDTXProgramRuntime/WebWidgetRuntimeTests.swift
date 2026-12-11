@@ -192,6 +192,31 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     expectTrue(!pool.board.publish(texture, name: "v4-2", generation: removed.generation))
   }
 
+  @Test("Turning Web Widget audio capture on or off starts a new runtime")
+  func audioCaptureChangeStartsANewRuntime() throws {
+    let (pool, _) = try makePool()
+    defer { pool.retireAll() }
+    pool.synchronize(["v4-1": Self.component()])
+    let silent = try require(pool.runtime(named: "v4-1"))
+    var capturing = Self.component()
+    capturing.capturesAudio = true
+    pool.synchronize(["v4-1": capturing])
+    let audible = try require(pool.runtime(named: "v4-1"))
+    expectTrue(audible !== silent)
+    expectTrue(audible.component.capturesAudio)
+    // The replaced runtime is retired and can no longer publish.
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .b5g6r5Unorm, width: 1, height: 1, mipmapped: false)
+    let texture = try ClockOverlayTexture(
+      colorTexture: try require(device.makeTexture(descriptor: descriptor)))
+    expectTrue(!pool.board.publish(texture, name: "v4-1", generation: silent.generation))
+    // Other changes keep the runtime.
+    capturing.frameRate = 10
+    pool.synchronize(["v4-1": capturing])
+    expectTrue(pool.runtime(named: "v4-1") === audible)
+  }
+
   @Test("LUB-1072: Web Widget loopback access applies without a reload")
   func loopbackAccessAppliesWithoutReload() async throws {
     let (pool, box) = try makePool()
