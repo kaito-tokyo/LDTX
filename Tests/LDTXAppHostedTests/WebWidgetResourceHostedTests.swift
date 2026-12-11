@@ -7,7 +7,7 @@ import LDTXWebWidget
 import XCTest
 
 /// Checks that the LDTXWebWidget package's resource bundle is embedded in `LDTX.app`, so the
-/// host finds its bundled clock.js and capture.js scripts at run time.
+/// host finds its bundled clock.js, capture.js and loopback-fetch.js scripts at run time.
 @MainActor
 final class WebWidgetResourceHostedTests: XCTestCase {
   func testBundledScriptsResolveInTheAppHost() throws {
