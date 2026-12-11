@@ -193,6 +193,15 @@ capture.
   context therefore sends a constant 1e-6 (-120 dBFS) to the real destination.
 - A context that is not running is resumed on every tick, which counts as a user gesture,
   unless the page suspended it itself. Closing a context ends its stream.
+- WebKit sometimes stops a media element whose output goes through Web Audio right after a seek,
+  most often when a loop wraps: `currentTime` stays put while the element is not paused, has
+  data (`readyState` of at least `HAVE_FUTURE_DATA`) and fires neither `waiting` nor `stalled`,
+  and seeking again does not start it. In tests in a plain `WKWebView`, most of eight one-second
+  loops routed this way stopped within a minute, a few of them even without Web Audio, and
+  showing the window did not help. `pause()` followed by `play()` starts the element again, so
+  on every tick a playing element that has not moved for one second of audio time, measured on
+  the clock of a running context because page time does not run on its own, is restarted that
+  way. The page sees the `pause` and `play` events this causes.
 
 `WebWidgetAudioCapture` treats every message as untrusted. Malformed messages are dropped, and so
 are:
