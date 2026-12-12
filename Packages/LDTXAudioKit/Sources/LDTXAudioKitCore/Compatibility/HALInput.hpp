@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <thread>
 
@@ -160,9 +161,29 @@ class MonitorReader {
   bool held = false;
   LDTXAudioBufferList scratch;
   std::atomic<uint32_t> inFlight{0};
+  // A pushed stream arrives in bursts, whenever its producer gets to run, so
+  // the monitor holds `prefill` frames back and plays them at the output's
+  // pace. It drops the oldest frames once more than `ceiling` are waiting, so
+  // the delay stays bounded when the producer runs faster than the output.
+  // Other inputs arrive on a device clock and play as soon as they arrive.
+  static constexpr size_t pendingCapacity = 128;
+  std::array<Descriptor, pendingCapacity> pending{};
+  size_t pendingStart = 0, pendingCount = 0;
+  uint64_t pendingFrames = 0;
+  bool buffering = true;
+
+  void dropOldestPending() {
+    pendingFrames -= pending[pendingStart].frames;
+    pendingStart = (pendingStart + 1) % pendingCapacity;
+    --pendingCount;
+  }
 
 public:
-  explicit MonitorReader(HALInput &i) : input(i), scratch(i.channels, 65536) {}
+  static constexpr double pushedPrefillSeconds = 0.08, pushedCeilingSeconds = 0.2;
+  const uint32_t prefill, ceiling;
+  explicit MonitorReader(HALInput &i)
+      : input(i), scratch(i.channels, 65536), prefill(i.kind == 4 ? uint32_t(i.rate * pushedPrefillSeconds) : 0),
+        ceiling(i.kind == 4 ? uint32_t(i.rate * pushedCeilingSeconds) : 0) {}
   ~MonitorReader() {
     if (held)
       input.storage->releaseMonitor(current);
@@ -191,6 +212,69 @@ public:
       output->mBuffers[c].mDataByteSize = frames * sizeof(float);
       memset(output->mBuffers[c].mData, 0, frames * sizeof(float));
     }
+    uint32_t copied = prefill ? readPaced(frames, output) : readLatest(frames, output);
+    if (!copied)
+      *flags |= kAudioUnitRenderAction_OutputIsSilence;
+    else
+      *flags &= ~kAudioUnitRenderAction_OutputIsSilence;
+    return noErr;
+  }
+
+private:
+  void copy(AudioBufferList *output, uint32_t at, uint32_t count) {
+    for (uint32_t c = 0; c < input.channels; ++c)
+      memcpy(static_cast<float *>(output->mBuffers[c].mData) + at, input.storage->plane(current, c) + offset,
+             count * sizeof(float));
+    offset += count;
+    if (offset == current.frames) {
+      input.storage->releaseMonitor(current);
+      held = false;
+    }
+  }
+
+  uint32_t readPaced(uint32_t frames, AudioBufferList *output) {
+    Descriptor d;
+    while (input.storage->monitorQueue.pop(d)) {
+      if (pendingCount == pendingCapacity)
+        dropOldestPending();
+      pending[(pendingStart + pendingCount) % pendingCapacity] = d;
+      ++pendingCount;
+      pendingFrames += d.frames;
+    }
+    uint64_t buffered = pendingFrames + (held ? current.frames - offset : 0);
+    if (buffering) {
+      if (buffered < prefill)
+        return 0;
+      buffering = false;
+    }
+    if (buffered > ceiling)
+      while (pendingCount && buffered - pending[pendingStart].frames >= prefill) {
+        buffered -= pending[pendingStart].frames;
+        dropOldestPending();
+      }
+    uint32_t copied = 0;
+    while (copied < frames) {
+      if (!held) {
+        if (!pendingCount) {
+          // Ran dry: wait for a full prefill again rather than play every chunk late.
+          buffering = true;
+          break;
+        }
+        current = pending[pendingStart];
+        dropOldestPending();
+        if (!input.storage->acquireMonitor(current))
+          continue;
+        offset = 0;
+        held = true;
+      }
+      auto count = std::min(frames - copied, current.frames - offset);
+      copy(output, copied, count);
+      copied += count;
+    }
+    return copied;
+  }
+
+  uint32_t readLatest(uint32_t frames, AudioBufferList *output) {
     uint32_t copied = 0;
     while (copied < frames) {
       if (!held) {
@@ -215,20 +299,9 @@ public:
           break;
       }
       auto count = std::min(frames - copied, current.frames - offset);
-      for (uint32_t c = 0; c < input.channels; ++c)
-        memcpy(static_cast<float *>(output->mBuffers[c].mData) + copied, input.storage->plane(current, c) + offset,
-               count * sizeof(float));
+      copy(output, copied, count);
       copied += count;
-      offset += count;
-      if (offset == current.frames) {
-        input.storage->releaseMonitor(current);
-        held = false;
-      }
     }
-    if (!copied)
-      *flags |= kAudioUnitRenderAction_OutputIsSilence;
-    else
-      *flags &= ~kAudioUnitRenderAction_OutputIsSilence;
-    return noErr;
+    return copied;
   }
 };

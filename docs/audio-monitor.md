@@ -44,7 +44,7 @@ AudioUnitRender's buffer into preallocated slots. Both callbacks avoid heap
 allocation, locks, logging and Swift calls. Monitor obtains a generation-checked
 lease by CAS, reads partial blocks and releases the lease. On acquiring a new
 block it discards backlog older than the newest two descriptors. Missing frames
-are silence. This bounded backlog policy does not correct input clock skew and
+are silence. A pushed-stream input is paced instead, as described below. This bounded backlog policy does not correct input clock skew and
 must not be used for recording's timeline.
 
 ## Pushed streams
@@ -65,7 +65,17 @@ waits for the worker.
 
 From the slots on, a pushed input is treated like a physical one. Its
 timestamps are mapped, it is normalized, it is placed with the same
-jitter and drift handling, and it is mixed, monitored and published raw. The
+jitter and drift handling, and it is mixed, monitored and published raw.
+
+Monitor is the exception. A pushed stream arrives in bursts, whenever its
+producer gets to run: a Web Widget's audio waits for the app's main thread,
+which stalls for tens of milliseconds when the app becomes active or inactive.
+Playing each block as it arrives would leave a gap at every stall. Monitor
+instead holds 80 ms of a pushed stream back before it plays, then plays at the
+output's pace. When more than 200 ms waits, it drops the oldest blocks down to
+about 80 ms, which bounds the delay when the producer's clock runs faster than
+the output. When it runs dry, it waits for 80 ms again. Monitor therefore plays
+a Web Widget about 80 ms later than a physical input. The
 producer is responsible for timestamps that describe when the audio was made.
 Arrival time is not one: a Web Widget estimates its stream's clock from frame
 numbers instead, as `docs/web-widget.md` describes. A `.webWidget` channel routes a
@@ -120,7 +130,7 @@ mix and Monitor consumers, overflow, timestamp mapping, 44.1/48 kHz conversion,
 mono duplication, cancellation, two gain stages, deadline silence, catch-up limits,
 reconnection, subscription time fences and pushed streams. For pushed streams it
 covers continuity across chunk sizes, 44.1 kHz input, re-anchoring, late audio,
-bursts, and pushes while the worker is blocked. Run it outside the sandbox with:
+bursts, pushes while the worker is blocked, and Monitor's pacing. Run it outside the sandbox with:
 
 ```sh
 cmake -S . \

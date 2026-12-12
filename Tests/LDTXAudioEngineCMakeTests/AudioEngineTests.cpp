@@ -221,6 +221,81 @@ TEST_CASE("LUB-1007: Read timestamped PCM from bounded ring storage") {
   CHECK(full.dropped == 4);
 }
 
+namespace {
+// Pushes `chunks` mono chunks of 1024 frames, each filled with its chunk number.
+void pushChunks(HALInput &input, int first, int chunks) {
+  LDTXAudioBufferList b(1, 1024);
+  for (int i = first; i < first + chunks; ++i) {
+    std::fill_n(static_cast<float *>(b.get()->mBuffers[0].mData), 1024, float(i));
+    CHECK(input.storage->write(b.get(), timestamp(1000000000 + uint64_t(i) * 21333333, i * 1024.0)));
+  }
+}
+
+// Renders `frames` frames from the monitor and returns them.
+std::vector<float> renderMonitor(MonitorReader &reader, uint32_t frames) {
+  LDTXAudioBufferList b(1, frames);
+  AudioUnitRenderActionFlags flags = 0;
+  CHECK(reader.read(&flags, frames, b.get()) == noErr);
+  auto *p = static_cast<const float *>(b.get()->mBuffers[0].mData);
+  return {p, p + frames};
+}
+} // namespace
+
+TEST_CASE("Monitor holds a pushed stream back until it can play evenly") {
+  HALInput input("pushed-monitor", 4, 48000, 1, false);
+  MonitorReader reader(input);
+  REQUIRE(reader.prefill == 3840);
+  pushChunks(input, 1, 3);
+  CHECK(renderMonitor(reader, 512) == std::vector<float>(512, 0.0f));
+  pushChunks(input, 4, 1);
+  auto played = renderMonitor(reader, 512);
+  CHECK(played.front() == 1.0f);
+  CHECK(played.back() == 1.0f);
+}
+
+TEST_CASE("Monitor plays a pushed stream through a late burst without a gap") {
+  HALInput input("pushed-monitor-burst", 4, 48000, 1, false);
+  MonitorReader reader(input);
+  pushChunks(input, 1, 4);
+  std::vector<float> played;
+  for (int i = 0; i < 4; ++i) {
+    auto block = renderMonitor(reader, 512);
+    played.insert(played.end(), block.begin(), block.end());
+  }
+  // The producer stalls for 2048 frames, then catches up at once.
+  pushChunks(input, 5, 2);
+  for (int i = 0; i < 8; ++i) {
+    auto block = renderMonitor(reader, 512);
+    played.insert(played.end(), block.begin(), block.end());
+  }
+  REQUIRE(played.size() == 6144);
+  for (size_t f = 0; f < played.size(); ++f)
+    REQUIRE(played[f] == float(1 + f / 1024));
+}
+
+TEST_CASE("Monitor drops the oldest pushed audio once too much waits") {
+  HALInput input("pushed-monitor-ceiling", 4, 48000, 1, false);
+  MonitorReader reader(input);
+  REQUIRE(reader.ceiling == 9600);
+  pushChunks(input, 1, 12);
+  auto played = renderMonitor(reader, 512);
+  // 12288 frames waited; the oldest chunks go until less than one chunk past the prefill remains.
+  CHECK(played.front() == 9.0f);
+}
+
+TEST_CASE("Monitor waits for a full prefill again after a pushed stream runs dry") {
+  HALInput input("pushed-monitor-dry", 4, 48000, 1, false);
+  MonitorReader reader(input);
+  pushChunks(input, 1, 4);
+  for (int i = 0; i < 8; ++i)
+    CHECK(renderMonitor(reader, 512).front() == float(1 + i / 2));
+  CHECK(renderMonitor(reader, 512) == std::vector<float>(512, 0.0f));
+  pushChunks(input, 5, 1);
+  CHECK(renderMonitor(reader, 512) == std::vector<float>(512, 0.0f));
+  pushChunks(input, 6, 3);
+  CHECK(renderMonitor(reader, 512).front() == 5.0f);
+}
+
 TEST_CASE("LUB-1007: Fixed PCM capacity rejects oversized blocks") {
   PCMStorage storage(kAudioMaxFramesPerBlock, 1, 1);
   LDTXAudioBufferList oversized(1, kAudioMaxFramesPerBlock);
