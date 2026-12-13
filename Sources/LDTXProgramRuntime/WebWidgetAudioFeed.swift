@@ -22,6 +22,12 @@ final class WebWidgetAudioFeed: @unchecked Sendable {
     Array(repeating: nil, count: WorkspaceAudioEngine.webWidgetSlotCount)
   private var inputs: [UInt64?] =
     Array(repeating: nil, count: WorkspaceAudioEngine.webWidgetSlotCount)
+  /// How far each slot's sample times are moved from its stream's frame numbers. The engine
+  /// starts a new run only where sample times or host times jump, and follows a small host-time
+  /// jump on contiguous frames as drift, one frame at a time. So each chunk that starts a new run
+  /// moves its slot's sample times by one more frame.
+  private var sampleTimeShifts: [Int64] =
+    Array(repeating: 0, count: WorkspaceAudioEngine.webWidgetSlotCount)
   private var overflowedStreams = Set<String>()
   private var isClosed = false
 
@@ -42,8 +48,10 @@ final class WebWidgetAudioFeed: @unchecked Sendable {
     switch event {
     case .chunk(let chunk):
       guard let slot = slot(for: chunk), let input = inputs[slot] else { return }
+      if chunk.isDiscontinuous { sampleTimeShifts[slot] += 1 }
       _ = engine.push(
-        interleaved: chunk.samples, to: input, firstFrame: chunk.firstFrame,
+        interleaved: chunk.samples, to: input,
+        firstFrame: chunk.firstFrame + sampleTimeShifts[slot],
         hostTimeNanoseconds: chunk.hostTime)
     case .ended(let stream):
       overflowedStreams.remove(stream)
