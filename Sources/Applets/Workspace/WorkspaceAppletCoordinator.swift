@@ -1050,6 +1050,30 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     }
   }
 
+  public func openLauncherEntry(_ entry: WorkspaceLauncherEntry) {
+    guard let url = entry.openableURL else {
+      reportError(WorkspaceLauncherOpenError(name: entry.name, isInvalidURL: true))
+      return
+    }
+    let workspace = NSWorkspace.shared
+    let applicationURL = entry.applicationBundleIdentifier.flatMap {
+      workspace.urlForApplication(withBundleIdentifier: $0)
+    }
+    guard let applicationURL else {
+      if !workspace.open(url) { reportError(WorkspaceLauncherOpenError(name: entry.name)) }
+      return
+    }
+    let name = entry.name
+    workspace.open(
+      [url], withApplicationAt: applicationURL, configuration: NSWorkspace.OpenConfiguration()
+    ) { _, error in
+      guard let error else { return }
+      Task { @MainActor [weak self] in
+        self?.reportError(WorkspaceLauncherOpenError(name: name, underlyingError: error))
+      }
+    }
+  }
+
   public var latestRecordingBundleURL: URL? {
     recordingSession.latestRecordingBundleURL
   }
@@ -1319,5 +1343,28 @@ extension WorkspaceAppletCoordinator {
         // Restart completion reports orchestration errors; hardware errors arrive via status.
         reportError(error)
       })
+  }
+}
+
+/// A launcher entry could not be opened.
+struct WorkspaceLauncherOpenError: LocalizedError, CustomNSError {
+  let name: String
+  var isInvalidURL = false
+  var underlyingError: (any Error)?
+
+  var errorDescription: String? {
+    name.isEmpty
+      ? String(localized: "The launcher link could not be opened.")
+      : String(localized: "“\(name)” could not be opened.")
+  }
+
+  var failureReason: String? {
+    isInvalidURL ? String(localized: "The link must be an http or https URL.") : nil
+  }
+
+  var errorUserInfo: [String: Any] {
+    var userInfo: [String: Any] = [:]
+    if let underlyingError { userInfo[NSUnderlyingErrorKey] = underlyingError as NSError }
+    return userInfo
   }
 }

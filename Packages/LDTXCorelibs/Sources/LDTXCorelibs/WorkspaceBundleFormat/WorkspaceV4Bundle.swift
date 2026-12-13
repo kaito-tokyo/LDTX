@@ -16,6 +16,8 @@ public struct WorkspaceV4Bundle: Equatable, Sendable {
   public var preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4
   public var outputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
   public var visionModels: [Int64: URL]
+  /// Links the user opens with this Workspace. Not part of output; see `WorkspaceLauncher`.
+  public var launcher: WorkspaceLauncher
 
   public init(
     definitionExternalID: String? = nil,
@@ -24,7 +26,8 @@ public struct WorkspaceV4Bundle: Equatable, Sendable {
     preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4,
     outputSettingsExternalID: String? = nil,
     outputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4 = .init(),
-    visionModels: [Int64: URL] = [:]
+    visionModels: [Int64: URL] = [:],
+    launcher: WorkspaceLauncher = WorkspaceLauncher()
   ) {
     self.definitionExternalID = definitionExternalID
     self.preferencesExternalID = preferencesExternalID
@@ -33,5 +36,6 @@ public struct WorkspaceV4Bundle: Equatable, Sendable {
     self.outputSettingsExternalID = outputSettingsExternalID
     self.outputSettings = outputSettings
     self.visionModels = visionModels
+    self.launcher = launcher
   }
 }

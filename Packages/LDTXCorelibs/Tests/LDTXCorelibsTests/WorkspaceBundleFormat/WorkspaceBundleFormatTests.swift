@@ -684,3 +684,90 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     return url
   }
 }
+
+extension WorkspaceBundleFormatIntegrationTestSuite {
+  @Test("Workspace launcher round-trips through launcher.json")
+  func launcherRoundTrip() throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
+    var workspace = makeWorkspace()
+    workspace.launcher.entries = [
+      WorkspaceLauncherEntry(
+        name: "YouTube Studio", url: "https://studio.youtube.com/",
+        applicationBundleIdentifier: "com.apple.Safari"),
+      WorkspaceLauncherEntry(name: "Chat", url: "https://example.com/chat"),
+    ]
+    try WorkspaceBundleWriterV4().write(workspace, to: destination)
+    try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
+    expectTrue(
+      FileManager.default.fileExists(
+        atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
+  }
+
+  @Test("Workspace launcher is not written when empty and reads as empty when missing")
+  func emptyLauncherIsOmitted() throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
+    try WorkspaceBundleWriterV4().write(makeWorkspace(), to: destination)
+    expectTrue(
+      !FileManager.default.fileExists(
+        atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
+    try expectEqual(WorkspaceBundleReaderV4(at: destination).read().launcher, WorkspaceLauncher())
+  }
+
+  @Test("Workspace launcher never prevents a Workspace from opening")
+  func unreadableLauncherIsEmpty() throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
+    let workspace = makeWorkspace()
+    try WorkspaceBundleWriterV4().write(workspace, to: destination)
+    try Data("not json".utf8).write(
+      to: destination.appendingPathComponent(WorkspaceLauncher.fileName))
+    try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
+  }
+
+  @Test("Workspace launcher decodes permissively")
+  func launcherDecodesPermissively() {
+    let launcher = WorkspaceLauncher.decode(
+      Data(
+        """
+        {
+          "version": 99,
+          "entries": [
+            {"name": "Studio", "url": "https://studio.youtube.com/", "color": "red"},
+            42,
+            {"url": "https://example.com/", "applicationBundleIdentifier": ""},
+            {"name": 7, "url": "https://example.com/name"},
+            "text"
+          ]
+        }
+        """.utf8))
+    expectEqual(
+      launcher.entries,
+      [
+        WorkspaceLauncherEntry(name: "Studio", url: "https://studio.youtube.com/"),
+        WorkspaceLauncherEntry(url: "https://example.com/"),
+        WorkspaceLauncherEntry(url: "https://example.com/name"),
+      ])
+    expectEqual(WorkspaceLauncher.decode(Data("{}".utf8)), WorkspaceLauncher())
+    expectEqual(WorkspaceLauncher.decode(Data("[]".utf8)), WorkspaceLauncher())
+  }
+
+  @Test(
+    "Workspace launcher opens only http and https URLs with a host",
+    arguments: [
+      ("https://studio.youtube.com/", true),
+      ("  HTTP://example.com/path  ", true),
+      ("", false),
+      ("studio.youtube.com", false),
+      ("file:///etc/hosts", false),
+      ("javascript:alert(1)", false),
+      ("https://", false),
+    ])
+  func launcherOpenableURL(url: String, isOpenable: Bool) {
+    expectEqual(WorkspaceLauncherEntry(url: url).openableURL != nil, isOpenable)
+  }
+}

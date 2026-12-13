@@ -44,6 +44,9 @@ public struct WorkspaceToolbar: ToolbarContent {
       .disabled(!(runtimeActions()?.hasWebWidgets ?? false))
       .accessibilityIdentifier("workspace.reloadWebWidgets")
     }
+    ToolbarItem(id: "workspace.launcher", placement: .primaryAction) {
+      WorkspaceLauncherMenu(stateService: stateService, runtimeActions: runtimeActions)
+    }
     ToolbarItem(id: "workspace.toggleInspector", placement: .primaryAction) {
       Button("Toggle Inspector", systemImage: "sidebar.right") {
         stateService.isInspectorVisible.toggle()

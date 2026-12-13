@@ -76,7 +76,8 @@ filesystem work; `write(_:to:)` validates the bundle and serializes all three
 envelopes before creating metadata, placing models, and writing the documents.
 It writes a complete package from the WorkspaceV4Bundle alone: it never reads
 the destination, always writes `Info.plist`, all models, and all three
-documents, and does not carry over resources that the bundle does not hold.
+documents, writes `launcher.json` when the launcher has entries, and does not
+carry over resources that the bundle does not hold.
 WorkspaceDocument defines inline Reader and Writer wrappers that choose their
 async execution behavior and delegate package I/O to Corelibs. WriterV4 has no
 SwiftUI dependency or retroactive DocumentWriter conformance.
@@ -132,6 +133,48 @@ envelopes. The application opens v4 packages through the owning
 `WorkspaceWindowRuntime`, directly from the v4 protobuf documents. It persists the
 Workspace definition and mutable preferences directly through the two v4
 envelopes.
+
+## Launcher
+
+The launcher is a list of links the user opens while working with a Workspace,
+such as YouTube Studio or a popped-out chat. It is not part of output, and
+`definition.pb` and `preferences.pb` hold only what output uses, so the launcher
+is stored outside the protobuf documents, as `launcher.json` in the package. It
+does not affect the Workspace version: compatibility of this file is
+deliberately loose.
+
+```json
+{
+  "entries" : [
+    {
+      "applicationBundleIdentifier" : "com.apple.Safari",
+      "name" : "YouTube Studio",
+      "url" : "https://studio.youtube.com/"
+    }
+  ]
+}
+```
+
+`WorkspaceLauncher` in `LDTXCorelibs/WorkspaceBundleFormat` is the
+WorkspaceV4Bundle field and its codec. Decoding is permissive: unknown keys are
+ignored, missing or mistyped fields take their defaults, entries that are not
+objects are dropped, and a missing or unreadable file is an empty launcher, so
+the launcher never prevents a Workspace from opening. An unreadable file is
+replaced by the launcher in memory on the next save. The validator does not
+check the launcher. The Writer omits the file when there are no entries.
+
+Each entry has a name, a URL and an optional application bundle identifier.
+Only absolute `http` and `https` URLs with a host can be opened. The
+application is stored by bundle identifier rather than path, so the Workspace
+keeps working on another Mac; when no application is named or the named one is
+not installed, the URL opens in the default application.
+
+The Launcher toolbar menu of the Workspace window lists the entries, opens all
+of them with Open All, and edits them in a sheet. Edits commit to the Document
+like other Workspace edits and take part in Undo. Opening goes through
+`WorkspaceRuntimeActions.openLauncherEntry(_:)`, implemented by the
+Coordinator with `NSWorkspace`, and reports a failure to the Workspace error
+alert. Opening and editing stay available during output.
 
 ## Audio devices, VFX Sources, and OCR
 
