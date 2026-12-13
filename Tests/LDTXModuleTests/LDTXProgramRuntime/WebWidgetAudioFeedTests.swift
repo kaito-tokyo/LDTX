@@ -17,14 +17,14 @@ private final class FeedSamples: @unchecked Sendable {
 
 private func chunk(
   _ stream: String, left: Float, right: Float, frames: Int = 2048, firstFrame: Int64 = 0,
-  sampleRate: Double = 48_000, hostTime: UInt64 = 1_000_000_000
+  sampleRate: Double = 48_000, hostTime: UInt64 = 1_000_000_000, isDiscontinuous: Bool = true
 ) -> WebWidgetAudioEvent {
   var samples: [Float] = []
   for _ in 0..<frames { samples += [left, right] }
   return .chunk(
     WebWidgetAudioChunk(
       stream: stream, sampleRate: sampleRate, firstFrame: firstFrame, samples: samples,
-      hostTime: hostTime, isDiscontinuous: true))
+      hostTime: hostTime, isDiscontinuous: isDiscontinuous))
 }
 
 private func widgetChannel(_ widget: String, name: String = "widget") -> ProgramAudioChannel {
@@ -87,6 +87,42 @@ struct WebWidgetAudioFeedIntegrationTestSuite {
     expectEqual(feed.activeStreamCount, 1)
     feed.close()
     expectEqual(feed.activeStreamCount, 0)
+  }
+
+  @Test("A Web Widget chunk that starts a new run is spliced at its own host time")
+  func newRunIsSplicedAtItsHostTime() throws {
+    let engine = WorkspaceAudioEngine(hardwareEnabled: false)
+    let routes = engine.routes(
+      channels: [widgetChannel("v4-9")], mappings: [:], preferences: ProgramPreferences())
+    _ = LDTXAudioGetStatistics(engine.native, routes[0].input)
+    let bus = engine.configureBus(owner: UUID(), routes: routes, master: 1)
+    let mixed = FeedSamples()
+    let subscription = engine.subscribe(source: bus, raw: false, handler: mixed.append)
+    defer { subscription.cancel() }
+    LDTXAudioAdvance(engine.native, 1_000_000_000)
+
+    let feed = WebWidgetAudioFeed(engine: engine, widget: "v4-9")
+    defer { feed.close() }
+    feed.receive(chunk("a", left: 0.25, right: 0.25))
+    // The next frames follow on the stream's clock, but its host time moved 76 frames earlier.
+    // Followed as drift, the engine would place them right after the first chunk and drop a
+    // frame now and then; a new run places them at their host time, over the first chunk's end.
+    feed.receive(
+      chunk(
+        "a", left: 0.5, right: 0.5, frames: 1024, firstFrame: 2048,
+        hostTime: 1_000_000_000 + 1972 * 1_000_000_000 / 48_000))
+    LDTXAudioAdvance(engine.native, 1_200_000_000 + 2048 * 1_000_000_000 / 48_000 + 1)
+
+    let second = try require(mixed.values.dropFirst().first)
+    expectEqual(second.presentationTimeStamp, CMTime(value: 49_024, timescale: 48_000))
+    let data = try require(second.dataBuffer)
+    var mix = [Float](repeating: .nan, count: 2048)
+    expectEqual(
+      CMBlockBufferCopyDataBytes(data, atOffset: 0, dataLength: 2048 * 4, destination: &mix),
+      noErr)
+    let firstOfNewRun = (1972 - 1024) * 2
+    expectTrue(mix[..<firstOfNewRun].allSatisfy { $0 == 0.25 })
+    expectTrue(mix[firstOfNewRun...].allSatisfy { $0 == 0.5 })
   }
 
   @Test("Web Widget streams beyond the slots are dropped until a slot frees")

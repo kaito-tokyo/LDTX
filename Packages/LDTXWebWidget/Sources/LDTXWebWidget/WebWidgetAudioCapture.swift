@@ -22,8 +22,8 @@ public struct WebWidgetAudioChunk: Sendable, Equatable {
   /// The estimated host time of the first frame, in nanoseconds of `CLOCK_UPTIME_RAW` (the
   /// timebase of `mach_absolute_time`).
   public var hostTime: UInt64
-  /// Whether this chunk starts a new run: its frames do not follow the previous chunk, or the
-  /// stream's clock was re-estimated.
+  /// Whether this chunk starts a new run: its frames do not follow the previous chunk, the
+  /// stream's clock was re-estimated, or its host time jumps from where the previous chunk ended.
   public var isDiscontinuous: Bool
 
   public var frameCount: Int { samples.count / 2 }
@@ -108,10 +108,14 @@ enum WebWidgetAudioMessage: Sendable, Equatable {
 /// engine treats a contiguous input whose host times move against its frames as clock drift and
 /// repeats or drops a frame for every frame of it, which is an audible click. So each chunk
 /// follows the previous one of its run by its nominal duration, and the times move toward the
-/// line only by as much as the line strays beyond `tolerance` from them. During the first
-/// `settling` of a run, while the line still finds the least delayed arrivals, they move that far
-/// at once; after it, by at most `maximumSlew` of each chunk's duration, which follows real drift
-/// between the stream's clock and the host clock.
+/// line only when the line strays beyond `tolerance` from them.
+///
+/// During the first `settling` of a run the line still finds the least delayed arrivals, and a
+/// late first chunk leaves the times a few milliseconds behind it. Followed as drift, that is a
+/// click every few hundredths of a second for several seconds, so the times jump to the line at
+/// once instead and the chunk is marked discontinuous: the engine starts a new run there, with
+/// one splice. After settling, the times move by at most `maximumSlew` of each chunk's duration,
+/// which follows real drift between the stream's clock and the host clock.
 struct WebWidgetAudioClock {
   let sampleRate: Double
   /// How much arrival history the line is fitted to, in frames.
@@ -180,10 +184,17 @@ struct WebWidgetAudioClock {
     if runFrames > 0 {
       time = nextTime
       let error = target - time
-      let excess =
-        error > tolerance ? error - tolerance : error < -tolerance ? error + tolerance : 0
-      let limit = runFrames < settlingFrames ? .infinity : nominal * maximumSlew
-      time += min(max(excess, -limit), limit)
+      if runFrames < settlingFrames {
+        if abs(error) > tolerance {
+          time = target
+          isDiscontinuous = true
+        }
+      } else {
+        let excess =
+          error > tolerance ? error - tolerance : error < -tolerance ? error + tolerance : 0
+        let limit = nominal * maximumSlew
+        time += min(max(excess, -limit), limit)
+      }
     }
     nextTime = time + nominal
     runFrames += Int64(frameCount)

@@ -101,6 +101,23 @@ import Testing
     #expect(abs(placed[placed.count - 1].error) <= clock.tolerance + 1)
   }
 
+  @Test func jumpsOnceToTheLineWhenTheFirstChunkWasLate() {
+    var clock = WebWidgetAudioClock(sampleRate: rate)
+    // The first chunk arrives 3.6 ms late, as when the page is still busy loading. Followed
+    // a little at a time, the times would move 88 frames over the first second.
+    let placed = run(count: 500, clock: &clock) {
+      1e12 + Double($0 + 1) * chunkNanos + ($0 == 0 ? 3.6e6 : 0)
+    }
+    let jumps = placed.enumerated().dropFirst().filter(\.element.isDiscontinuous).map(\.offset)
+    #expect(jumps.count == 1)
+    let jump = try! #require(jumps.first)
+    #expect(jump < 10)
+    // Every other chunk follows the previous one by exactly its duration.
+    let steps = zip(placed, placed.dropFirst()).map { $1.error - $0.error }
+    #expect(steps.enumerated().filter { abs($0.element) > 1 }.map(\.offset) == [jump - 1])
+    #expect(placed[jump...].allSatisfy { abs($0.error) < clock.tolerance })
+  }
+
   @Test func startsAgainWhenFramesSkip() {
     var clock = WebWidgetAudioClock(sampleRate: rate)
     _ = run(count: 10, clock: &clock) { 1e12 + Double($0 + 1) * chunkNanos }
@@ -137,7 +154,10 @@ import Testing
       let stalled = ($0 % 94) < 9 ? Double(9 - $0 % 94) * chunkNanos : 0
       return 1e12 + Double($0 + 1) * chunkNanos + stalled
     }
-    #expect(placed.dropFirst().allSatisfy { !$0.isDiscontinuous })
+    // The chunks backed up behind the first stall arrive together, each a chunk earlier than
+    // the times placed so far, so each jumps to the line. Later stalls move nothing.
+    let jumps = placed.enumerated().dropFirst().filter(\.element.isDiscontinuous).map(\.offset)
+    #expect(jumps.allSatisfy { $0 < 10 })
     #expect(placed.dropFirst(10).allSatisfy { abs($0.error) < clock.tolerance + 1e6 })
   }
 }
