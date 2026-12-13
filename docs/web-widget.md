@@ -222,10 +222,26 @@ numbers:
 - Its rate is kept within 200 ppm of nominal.
 - It is moved down to the earliest arrival.
 
-A chunk's time is that line at its first frame: the time the earliest-arriving chunks would have
-started. Measured on real streams, consecutive times differ from the chunk duration by 0.04 ms
-at p99, after one larger step while the second chunk settles the line. The estimate starts again,
-and marks the chunk discontinuous, when:
+The line at a chunk's first frame is the time the earliest-arriving chunks would have started.
+It moves a little with every arrival, by up to a few tenths of a millisecond on real streams. The
+audio engine follows a contiguous input whose times move against its frames as clock drift, and
+repeats or drops one frame for each frame of it. Each of those is a small click, so chunk times do
+not follow the line directly:
+
+- A run's first chunk takes the line's time, and each later chunk follows the previous one by its
+  nominal duration.
+- The times move toward the line only by as much as it strays more than 2 ms from them.
+- During the first 2 s of a run, while the line still finds the least delayed arrivals, they move
+  that far at once. After that they move by at most 500 ppm of elapsed time, which follows real
+  drift between the stream's clock and the host clock.
+
+A chunk's time is therefore within about 2 ms of the line. Captured chunks of a page with two
+streams were replayed through the engine. When each chunk took the line's time, the engine
+repeated or dropped a frame 51 and 68 times in 40 s, about once a second for the whole stream.
+With contiguous times, three of four 60 s captures had none. In the fourth, whose first chunk
+arrived 2.5 ms late, the streams had 31 and 36 in their first 6.5 s and none after that.
+
+The estimate starts again, and marks the chunk discontinuous, when:
 
 - frames skip;
 - a chunk arrives more than 50 ms before the line;

@@ -56,10 +56,49 @@ import Testing
     let drift = 1 + 100e-6
     let placed = run(count: 2000, clock: &clock) { 1e12 + Double($0 + 1) * chunkNanos * drift }
     #expect(placed.dropFirst().allSatisfy { !$0.isDiscontinuous })
-    // The render times themselves drift; compare with the drifting truth.
+    // The render times themselves drift; compare with the drifting truth. Contiguous times
+    // follow it only once it strays more than the tolerance.
     let last = placed.count - 1
     let expected = Double(last) * chunkNanos * (drift - 1)
-    #expect(abs(placed[last].error - expected) < 100_000)
+    #expect(abs(placed[last].error - expected) < clock.tolerance + 100_000)
+  }
+
+  @Test func keepsContiguousChunksContiguousWhileTheLineWanders() {
+    var clock = WebWidgetAudioClock(sampleRate: rate)
+    var generator = SplitMix(seed: 11)
+    var times: [UInt64] = []
+    for i in 0..<1000 {
+      // Up to 2 ms of delay, and the undelayed arrivals wander by 0.2 ms over five seconds.
+      let wander = 200_000 * sin(Double(i) * chunkNanos / 5e9 * 2 * .pi)
+      let delay = i % 10 == 0 ? 0 : Double(generator.next() % 2_000_000)
+      let arrival = 1e12 + Double(i + 1) * chunkNanos + 2e6 + wander + delay
+      let placed = clock.place(
+        firstFrame: Int64(i * chunk), frameCount: chunk, arrival: UInt64(arrival.rounded()))
+      #expect(i == 0 || !placed.isDiscontinuous)
+      times.append(placed.hostTime)
+    }
+    // Each chunk follows the previous one by exactly its duration. While the line still finds
+    // the least delayed arrivals, the times may move with it; after that, a time moves only now
+    // and then, by a small part of a frame.
+    let steps = zip(times, times.dropFirst()).map { Double($1) - Double($0) - chunkNanos }
+    let settled = steps.dropFirst(Int(2 * rate) / chunk)
+    #expect(settled.filter { abs($0) > 1 }.count <= 5)
+    #expect(settled.allSatisfy { abs($0) <= chunkNanos * clock.maximumSlew + 1 })
+  }
+
+  @Test func movesContiguousTimesTowardTheLineAtTheSlewLimit() {
+    var clock = WebWidgetAudioClock(sampleRate: rate)
+    // After settling, the stream turns out to run 3 ms earlier than it first seemed.
+    let placed = run(count: 1200, clock: &clock) {
+      1e12 + Double($0 + 1) * chunkNanos + ($0 < 200 ? 3e6 : 0)
+    }
+    #expect(placed.dropFirst().allSatisfy { !$0.isDiscontinuous })
+    // Times are whole nanoseconds, so each step may be off by one.
+    let limit = chunkNanos * clock.maximumSlew + 1
+    let steps = zip(placed[200...], placed[201...]).map { $1.error - $0.error }
+    #expect(steps.allSatisfy { abs($0) <= limit })
+    #expect(steps.contains { $0 < -limit + 2 })
+    #expect(abs(placed[placed.count - 1].error) <= clock.tolerance + 1)
   }
 
   @Test func startsAgainWhenFramesSkip() {
@@ -99,7 +138,7 @@ import Testing
       return 1e12 + Double($0 + 1) * chunkNanos + stalled
     }
     #expect(placed.dropFirst().allSatisfy { !$0.isDiscontinuous })
-    #expect(placed.dropFirst(10).allSatisfy { abs($0.error) < 1e6 })
+    #expect(placed.dropFirst(10).allSatisfy { abs($0.error) < clock.tolerance + 1e6 })
   }
 }
 

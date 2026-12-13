@@ -100,9 +100,18 @@ enum WebWidgetAudioMessage: Sendable, Equatable {
 /// Arrival times jitter by tens of milliseconds, so they are not used directly. A least-squares
 /// line through the last `window` of arrivals against frame numbers gives the stream clock's rate
 /// against the host clock, and the line is moved down to the earliest arrival, which had the
-/// least delay. A chunk's time is that line at its first frame. The estimate starts again when
-/// frames are not contiguous, when a chunk arrives earlier than the line allows, or when chunks
-/// keep arriving late for a second, which is what a stalled or throttled stream looks like.
+/// least delay. The estimate starts again when frames are not contiguous, when a chunk arrives
+/// earlier than the line allows, or when chunks keep arriving late for a second, which is what a
+/// stalled or throttled stream looks like.
+///
+/// The line moves a little with every arrival, by up to a few tenths of a millisecond. The audio
+/// engine treats a contiguous input whose host times move against its frames as clock drift and
+/// repeats or drops a frame for every frame of it, which is an audible click. So each chunk
+/// follows the previous one of its run by its nominal duration, and the times move toward the
+/// line only by as much as the line strays beyond `tolerance` from them. During the first
+/// `settling` of a run, while the line still finds the least delayed arrivals, they move that far
+/// at once; after it, by at most `maximumSlew` of each chunk's duration, which follows real drift
+/// between the stream's clock and the host clock.
 struct WebWidgetAudioClock {
   let sampleRate: Double
   /// How much arrival history the line is fitted to, in frames.
@@ -115,15 +124,27 @@ struct WebWidgetAudioClock {
   /// How far above the earliest arrival, in nanoseconds, an arrival still counts as undelayed
   /// for fitting the rate.
   var envelopeBand: Double = 5_000_000
+  /// How long after a run starts its times may move toward the line without a slew limit, in
+  /// frames.
+  let settlingFrames: Int64
+  /// How far the line may stray from the contiguous times, in nanoseconds, before they follow it.
+  var tolerance: Double = 2_000_000
+  /// How fast contiguous times may move toward the line, as a fraction of elapsed time.
+  var maximumSlew = 500e-6
 
   private var points: [(frame: Int64, arrival: UInt64)] = []
   private var start = 0
   private var nextFrame: Int64?
   private var lateFrames: Int64 = 0
+  /// The host time of `nextFrame` in the current run, in nanoseconds, and how many frames the
+  /// run has placed.
+  private var nextTime: Double = 0
+  private var runFrames: Int64 = 0
 
-  init(sampleRate: Double, window: Double = 10) {
+  init(sampleRate: Double, window: Double = 10, settling: Double = 2) {
     self.sampleRate = sampleRate
     windowFrames = Int64(sampleRate * window)
+    settlingFrames = Int64(sampleRate * settling)
   }
 
   /// Returns the host time of the chunk's first frame and whether the chunk starts a new run.
@@ -143,6 +164,7 @@ struct WebWidgetAudioClock {
       points.removeAll(keepingCapacity: true)
       start = 0
       lateFrames = 0
+      runFrames = 0
     }
     nextFrame = end
     points.append((end, arrival))
@@ -152,7 +174,19 @@ struct WebWidgetAudioClock {
       start = 0
     }
     let line = fit()!
-    let time = Double(line.origin.arrival) + line.at(firstFrame)
+    let target = Double(line.origin.arrival) + line.at(firstFrame)
+    let nominal = Double(frameCount) * 1e9 / sampleRate
+    var time = target
+    if runFrames > 0 {
+      time = nextTime
+      let error = target - time
+      let excess =
+        error > tolerance ? error - tolerance : error < -tolerance ? error + tolerance : 0
+      let limit = runFrames < settlingFrames ? .infinity : nominal * maximumSlew
+      time += min(max(excess, -limit), limit)
+    }
+    nextTime = time + nominal
+    runFrames += Int64(frameCount)
     return (UInt64(max(0, time.rounded())), isDiscontinuous)
   }
 
