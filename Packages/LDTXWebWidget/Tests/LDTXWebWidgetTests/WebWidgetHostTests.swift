@@ -164,7 +164,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
 
 @Suite(.serialized) @MainActor struct WebWidgetHostTests {
   @Test func pageTimeAdvancesOnlyThroughTheHost() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 480))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 640, height: 480))
     host.loadHTMLString(page, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     // Let the iframe load. Page time does not advance meanwhile.
@@ -201,7 +201,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func advanceMovesPageTimeWithoutCapturing() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 320, height: 240))
     host.loadHTMLString(timerPage, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
 
@@ -219,7 +219,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func advanceTicksEveryFrame() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 240))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 320, height: 240))
     host.loadHTMLString(framesPage, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     try await Task.sleep(for: .milliseconds(500))
@@ -232,7 +232,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func busyFramesTimeOut() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 100, height: 100))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 100, height: 100))
     host.loadHTMLString(busyPage, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     host.frameTimeout = .milliseconds(200)
@@ -247,7 +247,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func capturesOverTheLimitsAreRejected() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 200, height: 100))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 200, height: 100))
     host.loadHTMLString(twoBoxesPage, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     #expect(try await host.renderFrame(at: 0).items.count == 2)
@@ -256,7 +256,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func emojiSequencesAreSingleGlyphs() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 100))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 320, height: 100))
     host.loadHTMLString(emojiPage, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let list = try await host.renderFrame(at: 0)
@@ -293,7 +293,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
     let page =
       "<!doctype html><meta charset=utf-8><style>.c{text-transform:capitalize}</style><body>"
       + cases.map { "<section>\($0)</section>" }.joined()
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 800, height: 600))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 800, height: 600))
     host.loadHTMLString(page, baseURL: URL(string: "https://widget.invalid/"))
     try await host.waitUntilReady()
     let shown = try #require(
@@ -308,8 +308,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func animatedFramesArriveAsDeltasAndMatchWholeCaptures() async throws {
-    let partial = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
-    let whole = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+    let partial = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 640, height: 400))
+    let whole = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 640, height: 400))
     whole.capturesWholeFrames = true
     for host in [partial, whole] {
       host.loadHTMLString(animatedPage, baseURL: URL(string: "https://widget.invalid/"))
@@ -359,13 +359,13 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
       "document.getElementById('c').style.transform = 'rotate(10deg)'",
       "document.getElementById('c').style.left = '13px'",
     ]
-    let warm = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+    let warm = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 640, height: 400))
     warm.loadHTMLString(linesPage, baseURL: URL(string: "https://widget.invalid/"))
     try await warm.waitUntilReady()
     for (step, change) in changes.enumerated() {
       _ = try await warm.webView.evaluateJavaScript(change + ";0")
       let list = try await warm.renderFrame(at: Double(step))
-      let fresh = try WebWidgetHost(viewportSize: CGSize(width: 640, height: 400))
+      let fresh = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 640, height: 400))
       fresh.loadHTMLString(linesPage, baseURL: URL(string: "https://widget.invalid/"))
       try await fresh.waitUntilReady()
       _ = try await fresh.webView.evaluateJavaScript(changes[...step].joined(separator: ";") + ";0")
@@ -382,7 +382,7 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   @Test func renderingBeforeLoadFails() async throws {
-    let host = try WebWidgetHost(viewportSize: CGSize(width: 100, height: 100))
+    let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 100, height: 100))
     await #expect(throws: WebWidgetError.notReady) { try await host.renderFrame(at: 0) }
     await #expect(throws: WebWidgetError.notReady) { try await host.advance(to: 0) }
   }

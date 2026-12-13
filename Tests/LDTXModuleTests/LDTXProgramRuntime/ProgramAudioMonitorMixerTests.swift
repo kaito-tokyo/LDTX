@@ -85,14 +85,17 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
     let started = DispatchGroup()
     let finished = DispatchGroup()
     let rendered = DispatchGroup()
-    let queue = DispatchQueue(label: "ldtx.audio-cancellation-test", attributes: .concurrent)
+    // Dedicated threads, not a concurrent queue: GCD starts no new work on a concurrent queue
+    // while its thread pool is full of blocked work, which other tests in this process can
+    // cause. The render then waits for them, and the notification does not start in 30 s.
+    let background = { (work: @escaping @Sendable () -> Void) in Thread(block: work).start() }
     let subscription = engine.subscribe(source: bus, raw: false) { _ in
       entered.signal()
       release.wait()
     }
     LDTXAudioAdvance(engine.native, 1_000_000_000)
     rendered.enter()
-    queue.async {
+    background {
       LDTXAudioAdvance(engine.native, 1_200_000_000)
       rendered.leave()
     }
@@ -104,7 +107,7 @@ struct ProgramAudioMonitorMixerIntegrationTestSuite {
     for _ in 0..<2 {
       started.enter()
       finished.enter()
-      queue.async {
+      background {
         started.leave()
         subscription.cancel()
         returned.signal()

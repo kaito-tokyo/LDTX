@@ -109,7 +109,7 @@ private func run(_ host: WebWidgetHost, _ body: String) async throws -> String {
 private func secureHost(
   policy: WebWidgetLoopbackPolicy = .allowAll, html: String = "<!doctype html><body>"
 ) async throws -> WebWidgetHost {
-  let host = try WebWidgetHost(viewportSize: CGSize(width: 100, height: 100))
+  let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 100, height: 100))
   host.loopbackPolicy = policy
   host.loadHTMLString(html, baseURL: URL(string: "https://widget.invalid/"))
   try await host.waitUntilReady()

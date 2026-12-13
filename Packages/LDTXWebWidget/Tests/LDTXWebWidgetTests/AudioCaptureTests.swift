@@ -305,7 +305,7 @@ extension WebWidgetHostTests {
     private func run(
       _ body: String, events: Events, until done: @escaping () -> Bool
     ) async throws -> WebWidgetHost {
-      let host = try WebWidgetHost(
+      let host = try WebWidgetHost.forTesting(
         viewportSize: CGSize(width: 320, height: 180), audioOutput: events.output)
       host.loadHTMLString(
         "<!doctype html><body>\(body)", baseURL: URL(string: "https://widget.invalid/"))
@@ -452,7 +452,7 @@ extension WebWidgetHostTests {
     }
 
     @Test func leavesAudioAloneWithoutAnOutput() async throws {
-      let host = try WebWidgetHost(viewportSize: CGSize(width: 320, height: 180))
+      let host = try WebWidgetHost.forTesting(viewportSize: CGSize(width: 320, height: 180))
       host.loadHTMLString("<!doctype html><body>", baseURL: URL(string: "https://widget.invalid/"))
       try await host.waitUntilReady()
       let wrapped = try await host.webView.callAsyncJavaScript(
