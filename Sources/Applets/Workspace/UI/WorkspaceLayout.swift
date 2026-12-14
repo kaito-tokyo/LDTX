@@ -26,6 +26,8 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
   public var body: some View {
     NavigationSplitView(columnVisibility: sidebarVisibility) {
       sidebar
+        // The Workspace toolbar has its own Sidebar toggle at a fixed position.
+        .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(min: 200, ideal: 240)
     } detail: {
       content
@@ -38,8 +40,6 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
             .inspectorColumnWidth(min: 240, ideal: 320, max: 480)
         }
     }
-    // The Workspace toolbar has its own Sidebar toggle at a fixed position.
-    .toolbar(removing: .sidebarToggle)
     .frame(minHeight: 400)
   }
 
