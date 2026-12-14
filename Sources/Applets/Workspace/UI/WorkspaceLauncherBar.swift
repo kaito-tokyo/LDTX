@@ -7,8 +7,11 @@ import LDTXWorkspaceAppletInterface
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Opens the links of the Workspace launcher, and edits them in a sheet.
-struct WorkspaceLauncherMenu: View {
+/// A row above the Content that opens the Workspace launcher's links and edits them in a sheet.
+///
+/// The bar keeps launcher links out of the window toolbar, so the number of links does not
+/// compete with the toolbar's own controls.
+struct WorkspaceLauncherBar: View {
   let stateService: WorkspaceDocument
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   @Environment(\.undoManager) private var undoManager
@@ -16,28 +19,100 @@ struct WorkspaceLauncherMenu: View {
 
   var body: some View {
     let entries = stateService.workspace.launcher.entries
-    Menu("Launcher", systemImage: "arrow.up.forward.app") {
-      ForEach(entries.indices, id: \.self) { index in
-        let entry = entries[index]
-        Button(entry.menuTitle) { runtimeActions()?.openLauncherEntry(entry) }
-          .disabled(entry.openableURL == nil)
-      }
-      if entries.count > 1 {
-        Divider()
-        Button("Open All") {
-          for entry in entries where entry.openableURL != nil {
-            runtimeActions()?.openLauncherEntry(entry)
+    HStack(spacing: 6) {
+      if entries.isEmpty {
+        Button("Add Launcher Links…", systemImage: "plus") { isEditing = true }
+          .buttonStyle(.borderless)
+          .foregroundStyle(.secondary)
+          .accessibilityIdentifier("workspace.launcherBar.add")
+        Spacer(minLength: 0)
+      } else {
+        ScrollView(.horizontal) {
+          HStack(spacing: 6) {
+            ForEach(entries.indices, id: \.self) { index in
+              entryButton(entries[index])
+            }
           }
+          .padding(.vertical, 1)
         }
-        .disabled(!entries.contains { $0.openableURL != nil })
+        .scrollIndicators(.never)
+        if entries.count > 1 {
+          Button("Open All", systemImage: "square.stack") {
+            Self.openAll(entries, with: runtimeActions())
+          }
+          .labelStyle(.iconOnly)
+          .help("Open All Links")
+          .disabled(!entries.contains { $0.openableURL != nil })
+          .accessibilityIdentifier("workspace.launcherBar.openAll")
+        }
+        Button("Edit Launcher…", systemImage: "pencil") { isEditing = true }
+          .labelStyle(.iconOnly)
+          .help("Edit Launcher Links")
+          .accessibilityIdentifier("workspace.launcherBar.edit")
       }
-      if !entries.isEmpty { Divider() }
-      Button("Edit Launcher…") { isEditing = true }
     }
-    .accessibilityIdentifier("workspace.launcher")
+    .buttonStyle(.borderless)
+    .controlSize(.small)
+    .padding(.horizontal, 8)
+    .frame(height: 28)
     .disabled(stateService.isClosed)
     .sheet(isPresented: $isEditing) {
       WorkspaceLauncherEditor(stateService: stateService, undoManager: undoManager)
+    }
+  }
+
+  private func entryButton(_ entry: WorkspaceLauncherEntry) -> some View {
+    Button {
+      runtimeActions()?.openLauncherEntry(entry)
+    } label: {
+      Label {
+        Text(entry.menuTitle).lineLimit(1)
+      } icon: {
+        if let icon = applicationIcon(entry.applicationBundleIdentifier) {
+          Image(nsImage: icon).resizable().frame(width: 14, height: 14)
+        } else {
+          Image(systemName: "link")
+        }
+      }
+    }
+    .buttonStyle(.bordered)
+    .help(entry.url)
+    .disabled(entry.openableURL == nil)
+    .contextMenu {
+      Button("Edit Launcher…") { isEditing = true }
+    }
+    .accessibilityIdentifier("workspace.launcherBar.entry")
+  }
+
+  /// Opens every entry with a valid URL, in order, skipping the rest.
+  static func openAll(
+    _ entries: [WorkspaceLauncherEntry], with actions: (any WorkspaceRuntimeActions)?
+  ) {
+    guard let actions else { return }
+    for entry in entries where entry.openableURL != nil {
+      actions.openLauncherEntry(entry)
+    }
+  }
+
+  /// The installed application's icon, or nil when the entry opens with the default application.
+  private func applicationIcon(_ identifier: String?) -> NSImage? {
+    guard let identifier,
+      let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
+    else { return nil }
+    return NSWorkspace.shared.icon(forFile: url.path)
+  }
+}
+
+extension View {
+  /// Puts the Workspace Launcher Bar above this view, which is the Content pane of a Workspace.
+  public func workspaceLauncherBar(
+    stateService: WorkspaceDocument,
+    runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
+  ) -> some View {
+    VStack(spacing: 0) {
+      WorkspaceLauncherBar(stateService: stateService, runtimeActions: runtimeActions)
+      Divider()
+      self
     }
   }
 }
@@ -54,7 +129,7 @@ struct WorkspaceLauncherEditor: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Launcher")
         .font(.headline)
-      Text("Links opened from the toolbar while working with this Workspace.")
+      Text("Links opened from the Launcher Bar while working with this Workspace.")
         .font(.callout)
         .foregroundStyle(.secondary)
       if entries.isEmpty {

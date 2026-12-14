@@ -143,6 +143,11 @@ is stored outside the protobuf documents, as `launcher.json` in the package. It
 does not affect the Workspace version: compatibility of this file is
 deliberately loose.
 
+The Launcher Bar, a row above the Content pane, shows one button per link and
+opens it in the chosen application or the default browser. The bar also opens
+all links at once and edits the list in a sheet; edits are Document edits with
+Undo.
+
 ```json
 {
   "entries" : [

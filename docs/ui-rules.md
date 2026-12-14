@@ -115,6 +115,15 @@ Implementation, tests, and reviews should follow these rules alongside the
   column views after the window closes, and a strong capture there keeps the
   Document alive.
 
+## User links go in the Launcher Bar, not the toolbar
+
+- The window toolbar holds a fixed set of Workspace controls. Links the user
+  adds, such as the launcher's, go in the Launcher Bar above the Content pane,
+  where their number does not crowd the toolbar.
+- The Launcher Bar scrolls horizontally when its links do not fit, so it never
+  raises the Content pane's minimum width.
+- An empty Launcher Bar shows a single button that opens the launcher editor.
+
 ## Persistent failures are shown as state, not alerts
 
 - Separate two kinds of failure. A one-shot failure is the result of an

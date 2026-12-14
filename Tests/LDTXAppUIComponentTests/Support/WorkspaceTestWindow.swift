@@ -43,7 +43,8 @@ final class WorkspaceTestWindow: NSWindow {
       sidebar: WorkspaceSidebar(
         stateService: stateService, deviceRegistry: deviceRegistry,
         appletData: appletData, document: document, runtimeActions: runtimeActions),
-      content: contentPane,
+      content: contentPane.workspaceLauncherBar(
+        stateService: stateService, runtimeActions: runtimeActions),
       inspector: WorkspaceInspectorContainer(
         deviceRegistry: deviceRegistry, stateService: stateService, appletData: appletData,
         document: document, runtimeWorkspace: { [weak document] in document?.runtimeWorkspace },
