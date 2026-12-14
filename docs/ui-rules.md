@@ -83,8 +83,9 @@ Implementation, tests, and reviews should follow these rules alongside the
 ## The Content pane keeps a measured minimum width
 
 - `WorkspaceDocument.minimumContentWidth` is the single source of the Content
-  pane's minimum width. The Workspace layout, the Content pane, and the minimum
-  window width all derive from it.
+  pane's minimum width. The Workspace layout and the Content pane derive from
+  it. The window minimum width is computed by the NavigationSplitView from this
+  value and the current widths of the visible side panes.
 - The value is the narrowest width at which every Content editor stays usable,
   not an initial or preferred width. It is 320 points: the selected layer's
   Placement grid is the widest editor and needs about 308 points, so narrower
@@ -94,6 +95,25 @@ Implementation, tests, and reviews should follow these rules alongside the
   accessibility labels rather than titled checkboxes.
 - When an editor change needs more width, measure it at the narrowest widths
   before changing the value, and update this rule with the new limiting editor.
+
+## Side panes use NavigationSplitView behavior
+
+- The Workspace window is a NavigationSplitView: the Sidebar is its sidebar
+  column and the Inspector is an `.inspector` column of the Content. Pane
+  widths are owned and restored by the split view.
+- Shrinking the window never collapses a side pane: Content absorbs resizing
+  down to its minimum width, then the window stops shrinking.
+- Dragging a side pane's divider to the window edge collapses that pane, as in
+  other Mac apps. The collapse is reported through `isSidebarVisible` and
+  `isInspectorVisible`, and showing the pane again restores its previous width.
+- The Sidebar is at least 200 points wide. The Inspector is between 240 and 480
+  points wide. Content never extends beneath a side pane.
+- The Sidebar and Inspector toggles stay at fixed positions in the Workspace
+  toolbar; the split view's own sidebar toggle is removed.
+- Bindings and callbacks inside the split view, such as List selections and
+  preview callbacks, capture the Document weakly. The split view can keep its
+  column views after the window closes, and a strong capture there keeps the
+  Document alive.
 
 ## Persistent failures are shown as state, not alerts
 

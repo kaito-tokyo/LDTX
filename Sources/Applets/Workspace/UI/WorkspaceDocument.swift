@@ -55,10 +55,6 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// The narrowest width at which the Content pane's editors stay usable.
   public static let minimumContentWidth: CGFloat = 320
 
-  public var minimumWindowWidth: CGFloat {
-    Self.minimumContentWidth + (isSidebarVisible ? 201 : 0) + (isInspectorVisible ? 241 : 0)
-  }
-
   public var isClosed = false
   public var isInferring = false
   public var operationErrors: [NSError] = []

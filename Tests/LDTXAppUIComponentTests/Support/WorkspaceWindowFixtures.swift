@@ -62,8 +62,8 @@ func makeWorkspaceTestWindow(
     prefersColor: true)
   let preview = ProgramCanvasPairedPreview(
     metalView: MTKView(frame: .zero, device: renderer.device), delegate: renderer,
-    onSelectLandscape: { state.selectedAudioMix = .landscape },
-    onSelectPortrait: { state.selectedAudioMix = .portrait })
+    onSelectLandscape: { [weak state] in state?.selectedAudioMix = .landscape },
+    onSelectPortrait: { [weak state] in state?.selectedAudioMix = .portrait })
   let context =
     documentContext
     ?? WorkspaceTestDocumentContext(

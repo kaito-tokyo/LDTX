@@ -67,8 +67,8 @@
       let delegate = PreviewDelegate()
       let pairedPreview = ProgramCanvasPairedPreview(
         metalView: MTKView(frame: .zero, device: delegate.device), delegate: delegate,
-        onSelectLandscape: { service.selectedAudioMix = .landscape },
-        onSelectPortrait: { service.selectedAudioMix = .portrait })
+        onSelectLandscape: { [weak service] in service?.selectedAudioMix = .landscape },
+        onSelectPortrait: { [weak service] in service?.selectedAudioMix = .portrait })
       pairedPreview.metalView.isPaused = true
       pairedPreview.metalView.enableSetNeedsDisplay = true
       pane = WorkspaceContentPane(

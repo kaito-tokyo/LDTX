@@ -417,21 +417,34 @@ extension AppUIComponentTestSuite.Shard2 {
       }
     }
 
-    @Test("LUB-1049: Hidden side panes lower the SwiftUI minimum width")
+    @Test("LUB-1049: Hidden side panes lower the window minimum width")
     func minimumWidthFollowsVisiblePanes() async {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
-      let host = NSHostingView(
+      let host = NSHostingController(
         rootView: WorkspaceLayout(
           stateService: state,
           sidebar: Text("Sidebar"), content: Text("Content"), inspector: Text("Inspector")))
+      let window = NSWindow(contentViewController: host)
+      window.isReleasedWhenClosed = false
+      window.setContentSize(.init(width: 1062, height: 700))
+      window.orderFront(nil)
+      defer { window.close() }
+      // Sidebar ideal 240, Content minimum 320, Inspector ideal 320. The split view adds a few
+      // points of divider in some combinations.
       for (sidebar, inspector, expected): (Bool, Bool, CGFloat) in [
-        (true, true, 762), (false, true, 561), (true, false, 521), (false, false, 320),
+        (true, true, 880), (false, true, 640), (true, false, 560), (false, false, 320),
       ] {
         state.isSidebarVisible = sidebar
         state.isInspectorVisible = inspector
-        await drainWorkspaceTestTasks()
-        expectEqual(state.minimumWindowWidth, expected)
-        expectTrue(abs(host.fittingSize.width - expected) <= 1)
+        // Showing and hiding panes animates; the minimum settles when the animation ends.
+        for _ in 0..<20 where abs(window.minSize.width - expected) > 10 {
+          await settleWorkspaceToolbar(window)
+        }
+        expectTrue(abs(window.minSize.width - expected) <= 10)
+        window.setContentSize(.init(width: 100, height: 700))
+        await settleWorkspaceToolbar(window)
+        expectTrue(abs(window.contentLayoutRect.width - window.minSize.width) <= 1)
+        window.setContentSize(.init(width: 1062, height: 700))
       }
     }
 

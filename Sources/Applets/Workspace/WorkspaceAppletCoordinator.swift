@@ -326,8 +326,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     metalView.device = previewRenderer.device
     let pairedPreview = ProgramCanvasPairedPreview(
       metalView: metalView, delegate: previewRenderer,
-      onSelectLandscape: { stateService.selectedAudioMix = .landscape },
-      onSelectPortrait: { stateService.selectedAudioMix = .portrait })
+      onSelectLandscape: { [weak stateService] in stateService?.selectedAudioMix = .landscape },
+      onSelectPortrait: { [weak stateService] in stateService?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
     self.recordingSession = recordingSession

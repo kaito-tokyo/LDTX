@@ -43,6 +43,14 @@ public struct WorkspaceSidebar: View {
     }
   }
 
+  // NavigationSplitView keeps List selection bindings after the window closes; capturing the
+  // Document weakly keeps them from retaining it.
+  private var inspectorSelection: Binding<WorkspaceInspectorSelector?> {
+    Binding(
+      get: { [weak stateService] in stateService?.inspectorSelector },
+      set: { [weak stateService] in stateService?.inspectorSelector = $0 })
+  }
+
   public var body: some View {
     let inputDevices = Self.rows(stateService.workspaceDefinition.audioDevices) {
       ($0.internalID != nil) ? $0.internalID : nil
@@ -53,7 +61,7 @@ public struct WorkspaceSidebar: View {
     let visions = Self.rows(stateService.workspaceDefinition.visions) { $0.internalID }
 
     VStack {
-      List(selection: $stateService.inspectorSelector) {
+      List(selection: inspectorSelection) {
         Section {
           Label("Programs", systemImage: "rectangle.stack")
             .tag(WorkspaceInspectorSelector(kind: .workspacePrograms))
