@@ -94,7 +94,8 @@ public struct WorkspaceBundleWriterV4 {
     let outputSettingsData = try Self.encode(
       outputSettings: workspace.outputSettings,
       externalID: Self.envelopeIdentifier(workspace.outputSettingsExternalID))
-    let launcherData = workspace.launcher.entries.isEmpty
+    let launcherData =
+      workspace.launcher.entries.isEmpty
       ? nil : try workspace.launcher.encodedData()
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
     try WorkspaceBundleInfoV4().encodedData().write(
