@@ -469,7 +469,8 @@ extension AppUIComponentTestSuite.Shard2 {
       // A column minimum that follows its content can make split view layout loop.
       func minimumHeights(in view: NSView) -> [CGFloat] {
         view.constraints.filter {
-          $0.firstItem === view && $0.firstAttribute == .height && $0.relation == .greaterThanOrEqual
+          $0.firstItem === view && $0.firstAttribute == .height
+            && $0.relation == .greaterThanOrEqual
         }.map(\.constant) + view.subviews.flatMap(minimumHeights)
       }
       let heights = minimumHeights(in: host.view)
