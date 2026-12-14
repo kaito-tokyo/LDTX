@@ -440,12 +440,41 @@ extension AppUIComponentTestSuite.Shard2 {
         for _ in 0..<20 where abs(window.minSize.width - expected) > 10 {
           await settleWorkspaceToolbar(window)
         }
-        expectTrue(abs(window.minSize.width - expected) <= 10)
+        expectTrue(
+          abs(window.minSize.width - expected) <= 10,
+          "minimum \(window.minSize.width) for sidebar \(sidebar), inspector \(inspector)")
         window.setContentSize(.init(width: 100, height: 700))
         await settleWorkspaceToolbar(window)
-        expectTrue(abs(window.contentLayoutRect.width - window.minSize.width) <= 1)
+        expectTrue(
+          abs(window.contentLayoutRect.width - window.minSize.width) <= 1,
+          "width \(window.contentLayoutRect.width), minimum \(window.minSize.width)")
         window.setContentSize(.init(width: 1062, height: 700))
       }
+    }
+
+    @Test("LUB-1049: Pane content does not set column minimum heights")
+    func paneContentDoesNotSetColumnMinimumHeights() async {
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
+      let tall = Color.clear.frame(minHeight: 2000)
+      // The split view mirrors each column's minimum size into constraints on its host view.
+      let host = NSHostingController(
+        rootView: WorkspaceLayout(
+          stateService: state, sidebar: tall, content: tall, inspector: tall))
+      let window = NSWindow(contentViewController: host)
+      window.isReleasedWhenClosed = false
+      window.setContentSize(.init(width: 1062, height: 700))
+      window.orderFront(nil)
+      defer { window.close() }
+      await settleWorkspaceToolbar(window)
+      // A column minimum that follows its content can make split view layout loop.
+      func minimumHeights(in view: NSView) -> [CGFloat] {
+        view.constraints.filter {
+          $0.firstItem === view && $0.firstAttribute == .height
+            && $0.relation == .greaterThanOrEqual
+        }.map(\.constant) + view.subviews.flatMap(minimumHeights)
+      }
+      let heights = minimumHeights(in: host.view)
+      expectTrue(!heights.contains { $0 >= 2000 }, "\(heights)")
     }
 
     @Test("LUB-1066: An unsaved Workspace disables output without disabling editing")
