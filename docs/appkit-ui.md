@@ -58,10 +58,11 @@ RootView, and no separate view-state or presentation model.
 UI views read WorkspaceDocument directly. WorkspaceAppletCoordinator owns manual
 inference tasks; isInferring, isClosed, results, failures, and queued operation
 errors are observable Document facts. The alert owns its current error in
-State, and the screenshot button owns its popover result in State. WorkspaceLayout
-owns pane widths; WorkspaceContentPane owns its preview height and canvas tab.
-Reconstructing views preserves those SwiftUI State values and injected runtimes.
-Horizontal and vertical pane resizing share WorkspaceDivider.
+State, and the screenshot button owns its popover result in State. The
+NavigationSplitView in WorkspaceLayout owns pane widths; WorkspaceContentPane
+owns its preview height and canvas tab. Reconstructing views preserves those
+SwiftUI State values and injected runtimes. The preview height uses
+WorkspaceDivider.
 The runtime controller holds the framework's window weakly and does not replace
 its delegate or install its own restoration policy. Window closure finalizes
 output and tears down capture, audio, Vision, and preview resources asynchronously.
@@ -197,9 +198,10 @@ under `Sources/Applets/Workspace/UI/Inspector`. Physical-device assignment is
 owned by the video and audio input Inspectors, which share
 WorkspacePhysicalDeviceField for selecting, clearing, and refreshing devices.
 
-WorkspaceLayout presents a SwiftUI horizontal layout containing Sidebar,
-Content, and Inspector, with draggable dividers. Its View observes window-local
-pane visibility and widths directly.
+WorkspaceLayout presents a NavigationSplitView whose sidebar column is the
+Sidebar and whose detail column is the Content with the Inspector as an
+`.inspector` column. Window-local pane visibility binds to the split view in
+both directions; see the side pane rule in [UI Rules](ui-rules.md).
 WorkspaceDocument exposes shared UI and runtime state. Window attachment uses the preview bridge;
 DocumentGroup owns the window and SwiftUI installs the toolbar directly.
 Record Player lives under Sources/Applets/RecordPlayer in the
@@ -278,8 +280,10 @@ the inspector width ranges from 240 to 480 points. Toolbar buttons update
 window-local sidebar visibility and the Store's inspector visibility.
 Hiding a side pane preserves its last expanded width. Divider gestures and
 accessibility adjustments update these window-local widths without touching the document.
-The minimum window width includes only visible panes: 320 points for Content,
-201 for Sidebar and its divider, and 241 for Inspector and its divider.
+The minimum window width includes only visible panes: 320 points for Content
+plus the current widths of the Sidebar (at least 200) and the Inspector (at
+least 240). WorkspaceLayout measures the side panes and applies the minimum to
+the whole split view rather than to a column.
 The Sidebar and Inspector stay mounted at zero visible width while collapsed,
 retaining local editing drafts, scroll state, and task results without accepting interaction.
 

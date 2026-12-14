@@ -117,9 +117,11 @@ public struct WorkspaceContentPane: View {
       case .landscape: landscapeEditor
       case .portrait: portraitEditor
       }
+    // NavigationSplitView keeps List selection bindings after the window closes; capturing the
+    // editor weakly keeps them from retaining the Document.
     return Binding(
-      get: { editor?.selectedLayerID },
-      set: { editor?.selectedLayerID = $0 })
+      get: { [weak editor] in editor?.selectedLayerID },
+      set: { [weak editor] in editor?.selectedLayerID = $0 })
   }
 }
 

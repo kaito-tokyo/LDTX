@@ -18,7 +18,7 @@ public struct WorkspaceDocumentContent: View {
     ZStack {
       if let connection { workspace(connection.runtimeCoordinator) }
     }
-    .frame(minWidth: document.stateService.minimumWindowWidth, minHeight: 400)
+    .frame(minWidth: WorkspaceDocument.minimumContentWidth, minHeight: 400)
     .focusedSceneValue(\.workspaceUndoDisabled, document.stateService.isOutputActive)
     .focusedSceneValue(\.streamDeckWorkspace, connection?.runtimeCoordinator)
     .task {

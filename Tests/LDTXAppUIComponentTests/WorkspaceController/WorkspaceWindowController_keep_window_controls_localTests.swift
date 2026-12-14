@@ -417,22 +417,66 @@ extension AppUIComponentTestSuite.Shard2 {
       }
     }
 
-    @Test("LUB-1049: Hidden side panes lower the SwiftUI minimum width")
+    @Test("LUB-1049: Hidden side panes lower the window minimum width")
     func minimumWidthFollowsVisiblePanes() async {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
-      let host = NSHostingView(
+      let host = NSHostingController(
         rootView: WorkspaceLayout(
           stateService: state,
           sidebar: Text("Sidebar"), content: Text("Content"), inspector: Text("Inspector")))
+      let window = NSWindow(contentViewController: host)
+      window.isReleasedWhenClosed = false
+      window.setContentSize(.init(width: 1062, height: 700))
+      window.orderFront(nil)
+      defer { window.close() }
+      // Sidebar ideal 240, Content minimum 320, Inspector ideal 320.
       for (sidebar, inspector, expected): (Bool, Bool, CGFloat) in [
-        (true, true, 762), (false, true, 561), (true, false, 521), (false, false, 320),
+        (true, true, 880), (false, true, 640), (true, false, 560), (false, false, 320),
       ] {
         state.isSidebarVisible = sidebar
         state.isInspectorVisible = inspector
-        await drainWorkspaceTestTasks()
-        expectEqual(state.minimumWindowWidth, expected)
-        expectTrue(abs(host.fittingSize.width - expected) <= 1)
+        // Showing and hiding panes animates; the minimum settles when the animation ends.
+        for _ in 0..<20 where abs(window.minSize.width - expected) > 10 {
+          await settleWorkspaceToolbar(window)
+        }
+        expectTrue(
+          abs(window.minSize.width - expected) <= 10,
+          "minimum \(window.minSize.width) for sidebar \(sidebar), inspector \(inspector)")
+        window.setContentSize(.init(width: 100, height: 700))
+        await settleWorkspaceToolbar(window)
+        expectTrue(
+          abs(window.contentLayoutRect.width - window.minSize.width) <= 1,
+          "width \(window.contentLayoutRect.width), minimum \(window.minSize.width)")
+        // Shrinking the window to its minimum never collapses a visible pane.
+        expectEqual(state.isSidebarVisible, sidebar)
+        expectEqual(state.isInspectorVisible, inspector)
+        window.setContentSize(.init(width: 1062, height: 700))
       }
+    }
+
+    @Test("LUB-1049: Pane content does not set column minimum heights")
+    func paneContentDoesNotSetColumnMinimumHeights() async {
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
+      let tall = Color.clear.frame(minHeight: 2000)
+      // The split view mirrors each column's minimum size into constraints on its host view.
+      let host = NSHostingController(
+        rootView: WorkspaceLayout(
+          stateService: state, sidebar: tall, content: tall, inspector: tall))
+      let window = NSWindow(contentViewController: host)
+      window.isReleasedWhenClosed = false
+      window.setContentSize(.init(width: 1062, height: 700))
+      window.orderFront(nil)
+      defer { window.close() }
+      await settleWorkspaceToolbar(window)
+      // A column minimum that follows its content can make split view layout loop.
+      func minimumHeights(in view: NSView) -> [CGFloat] {
+        view.constraints.filter {
+          $0.firstItem === view && $0.firstAttribute == .height
+            && $0.relation == .greaterThanOrEqual
+        }.map(\.constant) + view.subviews.flatMap(minimumHeights)
+      }
+      let heights = minimumHeights(in: host.view)
+      expectTrue(!heights.contains { $0 >= 2000 }, "\(heights)")
     }
 
     @Test("LUB-1066: An unsaved Workspace disables output without disabling editing")

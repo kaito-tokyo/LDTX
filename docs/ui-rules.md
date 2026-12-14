@@ -83,8 +83,9 @@ Implementation, tests, and reviews should follow these rules alongside the
 ## The Content pane keeps a measured minimum width
 
 - `WorkspaceDocument.minimumContentWidth` is the single source of the Content
-  pane's minimum width. The Workspace layout, the Content pane, and the minimum
-  window width all derive from it.
+  pane's minimum width. The Workspace layout and the Content pane derive from
+  it. The window minimum width is this value plus the current widths of the
+  visible side panes.
 - The value is the narrowest width at which every Content editor stays usable,
   not an initial or preferred width. It is 320 points: the selected layer's
   Placement grid is the widest editor and needs about 308 points, so narrower
@@ -94,6 +95,34 @@ Implementation, tests, and reviews should follow these rules alongside the
   accessibility labels rather than titled checkboxes.
 - When an editor change needs more width, measure it at the narrowest widths
   before changing the value, and update this rule with the new limiting editor.
+
+## Side panes use NavigationSplitView behavior
+
+- The Workspace window is a NavigationSplitView: the Sidebar is its sidebar
+  column and the Inspector is an `.inspector` column of the Content. Pane
+  widths are owned and restored by the split view.
+- Shrinking the window never collapses or narrows a side pane: the split view
+  keeps side pane widths, and the window minimum width is the visible side
+  panes' current widths plus the Content minimum, so Content absorbs resizing
+  down to its minimum and then the window stops shrinking.
+- Column minimum sizes are fixed values, never measured from content. The
+  window minimum width is applied to the whole layout outside the split view,
+  from side pane widths measured inside their columns. On macOS 27.0, a detail
+  column that measures its own minimum counts the Sidebar it extends beneath in
+  some layout passes and not in others, and a window narrower than its panes
+  keeps SwiftUI updating safe areas; either makes the split view update
+  constraints until AppKit raises an exception.
+- Dragging a side pane's divider to the window edge collapses that pane, as in
+  other Mac apps. The collapse is reported through `isSidebarVisible` and
+  `isInspectorVisible`, and showing the pane again restores its previous width.
+- The Sidebar is at least 200 points wide. The Inspector is between 240 and 480
+  points wide. Content never extends beneath a side pane.
+- The Sidebar and Inspector toggles stay at fixed positions in the Workspace
+  toolbar; the split view's own sidebar toggle is removed.
+- Bindings and callbacks inside the split view, such as List selections and
+  preview callbacks, capture the Document weakly. The split view can keep its
+  column views after the window closes, and a strong capture there keeps the
+  Document alive.
 
 ## Persistent failures are shown as state, not alerts
 
