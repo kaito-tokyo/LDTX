@@ -24,8 +24,12 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
   }
 
   public var body: some View {
+    // Every column fixes its minimum height instead of deriving it from its content. A column
+    // whose minimum follows content that resizes with the column makes the split view update
+    // constraints without end, which AppKit stops with an exception on macOS 27.0.
     NavigationSplitView(columnVisibility: sidebarVisibility) {
       sidebar
+        .frame(minHeight: 0, maxHeight: .infinity)
         // The Workspace toolbar has its own Sidebar toggle at a fixed position.
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(min: 200, ideal: 240)
@@ -33,10 +37,11 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
       content
         .frame(
           minWidth: WorkspaceDocument.minimumContentWidth, maxWidth: .infinity,
-          maxHeight: .infinity
+          minHeight: 0, maxHeight: .infinity
         )
         .inspector(isPresented: inspectorVisibility) {
           inspector
+            .frame(minHeight: 0, maxHeight: .infinity)
             .inspectorColumnWidth(min: 240, ideal: 320, max: 480)
         }
     }
