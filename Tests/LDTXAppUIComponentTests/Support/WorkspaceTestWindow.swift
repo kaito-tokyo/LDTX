@@ -7,7 +7,6 @@ import LDTXProgramRuntime
 @testable import LDTXWorkspaceAppletController
 @testable import LDTXWorkspaceAppletUI
 import SwiftUI
-import Testing
 
 @MainActor
 final class WorkspaceTestWindow: NSWindow {
@@ -35,8 +34,6 @@ final class WorkspaceTestWindow: NSWindow {
       contentRect: NSRect(x: 0, y: 0, width: 1062, height: 700),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     isReleasedWhenClosed = false
-    diagnosticCreator = Test.current?.name ?? "?"
-    NSLog("LDTXDIAG create window=%p creator=%@", self, diagnosticCreator)
     pairedPreview.attachWindow = { [weak stateService] _ in
       guard let stateService else { return nil }
       return WorkspaceDocumentActions(stateService: stateService)
@@ -63,49 +60,6 @@ final class WorkspaceTestWindow: NSWindow {
     setContentSize(NSSize(width: 1062, height: 700))
   }
 
-  // TEMPORARY CI diagnostics for the split view constraint loop on macOS 27.0.
-  private var diagnosticCreator = "?"
-  private var diagnosticClosed = false
-  private var diagnosticPassesAfterClose = 0
-
-  override func updateConstraintsIfNeeded() {
-    if diagnosticClosed || !isVisible {
-      diagnosticPassesAfterClose += 1
-      if diagnosticPassesAfterClose <= 3 || diagnosticPassesAfterClose % 100 == 0 {
-        NSLog(
-          "LDTXDIAG constraints-after-close window=%p creator=%@ closed=%d visible=%d passes=%d current=%@ frame=%@",
-          self, diagnosticCreator, diagnosticClosed, isVisible, diagnosticPassesAfterClose,
-          Test.current?.name ?? "?", NSStringFromRect(frame))
-        if let contentView {
-          NSLog("LDTXDIAG columns window=%p %@", self, Self.diagnosticColumns(contentView, 0))
-        }
-      }
-    }
-    super.updateConstraintsIfNeeded()
-  }
-
-  private static func diagnosticColumns(_ view: NSView, _ depth: Int) -> String {
-    let mins = view.constraints.filter {
-      $0.firstItem === view && $0.secondItem == nil
-        && ($0.firstAttribute == .width || $0.firstAttribute == .height)
-    }.map {
-      "\($0.firstAttribute == .width ? "w" : "h")\($0.relation.rawValue)\(Int($0.constant))"
-    }
-    let name = String(String(describing: type(of: view)).prefix(48))
-    let line =
-      mins.isEmpty
-      ? "" : "[\(depth) \(name) \(Int(view.frame.width))x\(Int(view.frame.height)) \(mins)]"
-    guard depth < 12 else { return line }
-    return line + view.subviews.map { diagnosticColumns($0, depth + 1) }.joined()
-  }
-
-  override func layoutIfNeeded() {
-    if diagnosticClosed {
-      NSLog("LDTXDIAG layout-after-close window=%p creator=%@", self, diagnosticCreator)
-    }
-    super.layoutIfNeeded()
-  }
-
   func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
     item.menuFormRepresentation?.isEnabled ?? false
   }
@@ -130,8 +84,6 @@ final class WorkspaceTestWindow: NSWindow {
     Task { await runtimeActions()?.stopOutput() }
   }
   override func close() {
-    NSLog("LDTXDIAG close window=%p creator=%@ visible=%d", self, diagnosticCreator, isVisible)
-    diagnosticClosed = true
     stateService.isClosed = true
     stateService.operationErrors.removeAll()
     super.close()
