@@ -84,8 +84,8 @@ Implementation, tests, and reviews should follow these rules alongside the
 
 - `WorkspaceDocument.minimumContentWidth` is the single source of the Content
   pane's minimum width. The Workspace layout and the Content pane derive from
-  it. The window minimum width is computed by the NavigationSplitView from this
-  value and the current widths of the visible side panes.
+  it. The window minimum width is this value plus the minimum widths of the
+  visible side panes.
 - The value is the narrowest width at which every Content editor stays usable,
   not an initial or preferred width. It is 320 points: the selected layer's
   Placement grid is the widest editor and needs about 308 points, so narrower
@@ -101,8 +101,14 @@ Implementation, tests, and reviews should follow these rules alongside the
 - The Workspace window is a NavigationSplitView: the Sidebar is its sidebar
   column and the Inspector is an `.inspector` column of the Content. Pane
   widths are owned and restored by the split view.
-- Shrinking the window never collapses a side pane: Content absorbs resizing
-  down to its minimum width, then the window stops shrinking.
+- Shrinking the window never collapses a side pane: the window minimum width is
+  the sum of the visible panes' minimum widths, so the window stops shrinking
+  before any pane would have to.
+- Column minimum sizes are fixed values, never measured from content. The
+  Content minimum width is applied to the whole layout outside the split view:
+  a detail column that measures its own minimum counts the Sidebar it extends
+  beneath in some layout passes and not in others, and the split view then
+  updates constraints until AppKit raises an exception.
 - Dragging a side pane's divider to the window edge collapses that pane, as in
   other Mac apps. The collapse is reported through `isSidebarVisible` and
   `isInspectorVisible`, and showing the pane again restores its previous width.

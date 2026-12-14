@@ -281,7 +281,8 @@ window-local sidebar visibility and the Store's inspector visibility.
 Hiding a side pane preserves its last expanded width. Divider gestures and
 accessibility adjustments update these window-local widths without touching the document.
 The minimum window width includes only visible panes: 320 points for Content,
-201 for Sidebar and its divider, and 241 for Inspector and its divider.
+200 for Sidebar, and 240 for Inspector. WorkspaceLayout applies it to the whole
+split view rather than to a column.
 The Sidebar and Inspector stay mounted at zero visible width while collapsed,
 retaining local editing drafts, scroll state, and task results without accepting interaction.
 
