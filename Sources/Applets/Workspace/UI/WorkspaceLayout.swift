@@ -25,13 +25,16 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
 
   public var body: some View {
     // Column minimums are fixed values that never depend on content or on other columns, and
-    // the window minimum width is set once, outside the split view. A detail column that measured
-    // its minimum from its content counted the Sidebar it extends under in some layout passes and
-    // not in others, so the split view updated constraints without end, which AppKit stops with
-    // an exception on macOS 27.0.
+    // the window minimum width is set once, outside the split view, from the side pane widths the
+    // split view laid out. A detail column that measured its minimum from its content counted the
+    // Sidebar it extends under in some layout passes and not in others, and a window narrower
+    // than the side panes and the Content minimum kept SwiftUI updating safe areas. On macOS 27.0
+    // both make the split view update constraints without end, which AppKit stops with an
+    // exception.
     NavigationSplitView(columnVisibility: sidebarVisibility) {
       sidebar
-        .frame(minHeight: 0, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { sidebarWidth = $0 }
         // The Workspace toolbar has its own Sidebar toggle at a fixed position.
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(min: Self.sidebarMinimumWidth, ideal: 240)
@@ -40,12 +43,10 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .inspector(isPresented: inspectorVisibility) {
           inspector
-            .frame(minHeight: 0, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { inspectorWidth = $0 }
             .inspectorColumnWidth(min: Self.inspectorMinimumWidth, ideal: 320, max: 480)
         }
-        // The detail column reports a fixed minimum. Measured from its children, it includes the
-        // Sidebar it extends beneath in some passes, and the split view then counts the Sidebar
-        // twice.
         .frame(minWidth: 0, maxWidth: .infinity)
     }
     .frame(minWidth: minimumWidth, minHeight: 400)
@@ -54,11 +55,16 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
   static var sidebarMinimumWidth: CGFloat { 200 }
   static var inspectorMinimumWidth: CGFloat { 240 }
 
-  /// The narrowest window that fits the visible panes at their minimum widths.
+  @State private var sidebarWidth: CGFloat = 240
+  @State private var inspectorWidth: CGFloat = 320
+
+  /// The narrowest window that keeps the Content minimum width beside the visible side panes.
+  /// The split view keeps side pane widths when the window shrinks, so their laid-out widths
+  /// count, never less than their minimums.
   private var minimumWidth: CGFloat {
     WorkspaceDocument.minimumContentWidth
-      + (stateService.isSidebarVisible ? Self.sidebarMinimumWidth : 0)
-      + (stateService.isInspectorVisible ? Self.inspectorMinimumWidth : 0)
+      + (stateService.isSidebarVisible ? max(sidebarWidth, Self.sidebarMinimumWidth) : 0)
+      + (stateService.isInspectorVisible ? max(inspectorWidth, Self.inspectorMinimumWidth) : 0)
   }
 
   // The split view keeps these bindings after the window closes, so they must not retain the

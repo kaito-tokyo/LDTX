@@ -429,9 +429,9 @@ extension AppUIComponentTestSuite.Shard2 {
       window.setContentSize(.init(width: 1062, height: 700))
       window.orderFront(nil)
       defer { window.close() }
-      // Sidebar minimum 200, Content minimum 320, Inspector minimum 240.
+      // Sidebar ideal 240, Content minimum 320, Inspector ideal 320.
       for (sidebar, inspector, expected): (Bool, Bool, CGFloat) in [
-        (true, true, 760), (false, true, 560), (true, false, 520), (false, false, 320),
+        (true, true, 880), (false, true, 640), (true, false, 560), (false, false, 320),
       ] {
         state.isSidebarVisible = sidebar
         state.isInspectorVisible = inspector
