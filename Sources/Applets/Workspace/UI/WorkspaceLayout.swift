@@ -43,6 +43,10 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
             .frame(minHeight: 0, maxHeight: .infinity)
             .inspectorColumnWidth(min: Self.inspectorMinimumWidth, ideal: 320, max: 480)
         }
+        // The detail column reports a fixed minimum. Measured from its children, it includes the
+        // Sidebar it extends beneath in some passes, and the split view then counts the Sidebar
+        // twice.
+        .frame(minWidth: 0, maxWidth: .infinity)
     }
     .frame(minWidth: minimumWidth, minHeight: 400)
   }
