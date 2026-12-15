@@ -53,7 +53,9 @@ public struct WorkspaceDocumentContent: View {
         stateService: stateService, appletData: runtime.appletData, peakMeter: runtime.peakMeter,
         reportError: { [weak runtime] in runtime?.reportError($0) },
         pairedPreview: runtime.pairedPreview, layerMeasurer: runtime.layerMeasurer,
-        runtimeActions: actions),
+        runtimeActions: actions
+      )
+      .workspaceLauncherBar(stateService: stateService, runtimeActions: actions),
       inspector: WorkspaceInspectorContainer(
         deviceRegistry: runtime.deviceRegistry, stateService: stateService,
         appletData: runtime.appletData, document: document,
@@ -65,6 +67,9 @@ public struct WorkspaceDocumentContent: View {
     .toolbar {
       WorkspaceToolbar(stateService: stateService, runtimeActions: actions)
     }
+    // The toolbar holds Workspace controls only. The document name stays the window title, shown
+    // in the Window menu and Mission Control, but takes no toolbar space from the controls.
+    .toolbar(removing: .title)
     .workspaceErrorAlert(stateService: stateService)
   }
 }

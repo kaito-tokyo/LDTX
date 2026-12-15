@@ -49,6 +49,9 @@ public protocol WorkspaceRuntimeActions: AnyObject {
   /// Loads the pages of all saved Web Widgets again, clearing whatever they show, such as chat
   /// messages that were deleted at their source. The Workspace is not changed.
   @MainActor func reloadAllWebWidgets()
+  /// Opens the URL of a launcher entry in its application, or in the default application when
+  /// it names none or that application is not installed. The Workspace is not changed.
+  @MainActor func openLauncherEntry(_ entry: WorkspaceLauncherEntry)
 }
 
 /// What the runtime is doing with a saved Web Widget's page.
@@ -67,4 +70,5 @@ extension WorkspaceRuntimeActions {
   @MainActor public func reloadWebWidget(internalID: Int64) {}
   @MainActor public var hasWebWidgets: Bool { false }
   @MainActor public func reloadAllWebWidgets() {}
+  @MainActor public func openLauncherEntry(_ entry: WorkspaceLauncherEntry) {}
 }
