@@ -8,7 +8,8 @@
   import Foundation
 #endif
 
-/// A link the user opens while working with a Workspace, such as YouTube Studio.
+/// A link the user opens while working with a Workspace, such as YouTube Studio, or an
+/// application the user opens without a URL.
 ///
 /// The launcher is not part of output, so it is kept outside the protobuf documents and is
 /// decoded permissively: unknown keys are ignored, missing keys take defaults, and entries that
@@ -16,7 +17,8 @@
 public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
   public var name: String
   public var url: String
-  /// The application that opens `url`. `nil` opens it in the default application.
+  /// The application that opens `url`. `nil` opens it in the default application. With an empty
+  /// `url`, the application is opened by itself.
   public var applicationBundleIdentifier: String?
 
   public init(name: String = "", url: String = "", applicationBundleIdentifier: String? = nil) {
@@ -33,6 +35,15 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
     else { return nil }
     return url
   }
+
+  /// Whether the entry opens its application without a URL: `url` is empty and an application
+  /// is named.
+  public var opensApplicationOnly: Bool {
+    url.trimmingCharacters(in: .whitespaces).isEmpty && applicationBundleIdentifier != nil
+  }
+
+  /// Whether the entry can be opened: it has an openable URL or opens its application only.
+  public var isOpenable: Bool { openableURL != nil || opensApplicationOnly }
 
   private enum CodingKeys: String, CodingKey {
     case name, url, applicationBundleIdentifier

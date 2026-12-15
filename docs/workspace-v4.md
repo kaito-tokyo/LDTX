@@ -136,8 +136,8 @@ envelopes.
 
 ## Launcher
 
-The launcher is a list of links the user opens while working with a Workspace,
-such as YouTube Studio or a popped-out chat. It is not part of output, and
+The launcher is a list of links and applications the user opens while working
+with a Workspace, such as YouTube Studio or a popped-out chat. It is not part of output, and
 `definition.pb` and `preferences.pb` hold only what output uses, so the launcher
 is stored outside the protobuf documents, as `launcher.json` in the package. It
 does not affect the Workspace version: compatibility of this file is
@@ -172,7 +172,11 @@ Each entry has a name, a URL and an optional application bundle identifier.
 Only absolute `http` and `https` URLs with a host can be opened. The
 application is stored by bundle identifier rather than path, so the Workspace
 keeps working on another Mac; when no application is named or the named one is
-not installed, the URL opens in the default application.
+not installed, the URL opens in the default application. An entry with an empty
+URL and an application opens only that application, such as a chat or
+streaming companion app; with no URL there is no default to fall back to, so
+an application that is not installed is reported as an error. An entry with
+neither cannot be opened.
 
 The Launcher toolbar menu of the Workspace window lists the entries, opens all
 of them with Open All, and edits them in a sheet. Edits commit to the Document

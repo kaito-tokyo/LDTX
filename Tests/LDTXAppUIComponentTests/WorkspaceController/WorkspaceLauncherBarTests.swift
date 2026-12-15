@@ -28,7 +28,7 @@ extension AppUIComponentTestSuite.Shard2 {
         WorkspaceAction.allCases.filter(\.isOutputControl), [.stopOutput, .startPauseOutput])
     }
 
-    @Test("Open All opens every valid link in order")
+    @Test("Open All opens every valid link and application-only entry in order")
     func openAllOpensValidLinksInOrder() {
       let dispatcher = ToolbarDispatcher()
       WorkspaceLauncherBar.openAll(
@@ -36,8 +36,10 @@ extension AppUIComponentTestSuite.Shard2 {
           .init(name: "Studio", url: "https://studio.youtube.com/"),
           .init(name: "Broken", url: "not a url"),
           .init(name: "Chat", url: " https://example.com/chat "),
+          .init(name: "Empty"),
+          .init(name: "App", applicationBundleIdentifier: "com.example.app"),
         ], with: dispatcher)
-      expectEqual(dispatcher.actions, ["open:Studio", "open:Chat"])
+      expectEqual(dispatcher.actions, ["open:Studio", "open:Chat", "open:App"])
       WorkspaceLauncherBar.openAll([.init(name: "Studio", url: "https://a.example/")], with: nil)
     }
 

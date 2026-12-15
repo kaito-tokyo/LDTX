@@ -42,7 +42,7 @@ struct WorkspaceLauncherBar: View {
           }
           .labelStyle(.iconOnly)
           .help("Open All Links")
-          .disabled(!entries.contains { $0.openableURL != nil })
+          .disabled(!entries.contains(where: \.isOpenable))
           .accessibilityIdentifier("workspace.launcherBar.openAll")
         }
         Button("Edit Launcher…", systemImage: "pencil") { isEditing = true }
@@ -76,20 +76,20 @@ struct WorkspaceLauncherBar: View {
       }
     }
     .buttonStyle(.bordered)
-    .help(entry.url)
-    .disabled(entry.openableURL == nil)
+    .help(entry.opensApplicationOnly ? entry.menuTitle : entry.url)
+    .disabled(!entry.isOpenable)
     .contextMenu {
       Button("Edit Launcher…") { isEditing = true }
     }
     .accessibilityIdentifier("workspace.launcherBar.entry")
   }
 
-  /// Opens every entry with a valid URL, in order, skipping the rest.
+  /// Opens every entry with a valid URL or with only an application, in order, skipping the rest.
   static func openAll(
     _ entries: [WorkspaceLauncherEntry], with actions: (any WorkspaceRuntimeActions)?
   ) {
     guard let actions else { return }
-    for entry in entries where entry.openableURL != nil {
+    for entry in entries where entry.isOpenable {
       actions.openLauncherEntry(entry)
     }
   }
@@ -132,9 +132,11 @@ struct WorkspaceLauncherEditor: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Launcher")
         .font(.headline)
-      Text("Links opened from the Launcher Bar while working with this Workspace.")
-        .font(.callout)
-        .foregroundStyle(.secondary)
+      Text(
+        "Links opened from the Launcher Bar while working with this Workspace. Leave the URL empty to open only the application."
+      )
+      .font(.callout)
+      .foregroundStyle(.secondary)
       if entries.isEmpty {
         Text("No links")
           .foregroundStyle(.secondary)
@@ -251,19 +253,31 @@ struct WorkspaceLauncherEditor: View {
   /// The installed application's name, or the bundle identifier when it is not installed.
   private func applicationName(_ identifier: String?) -> String {
     guard let identifier else { return String(localized: "Default Application") }
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
+    guard let name = installedApplicationName(identifier) else {
       return String(localized: "\(identifier) (not installed)")
     }
-    return FileManager.default.displayName(atPath: url.path)
+    return name
   }
 }
 
+/// The display name of the installed application, or nil when it is not installed.
+private func installedApplicationName(_ identifier: String) -> String? {
+  guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
+    return nil
+  }
+  return FileManager.default.displayName(atPath: url.path)
+}
+
 extension WorkspaceLauncherEntry {
-  /// The name, or the URL when the entry has no name.
+  /// The name, or the URL when the entry has no name, or the application when it has no URL.
   var menuTitle: String {
     let name = name.trimmingCharacters(in: .whitespaces)
     if !name.isEmpty { return name }
     let url = url.trimmingCharacters(in: .whitespaces)
-    return url.isEmpty ? String(localized: "Untitled Link") : url
+    if !url.isEmpty { return url }
+    if let identifier = applicationBundleIdentifier {
+      return installedApplicationName(identifier) ?? identifier
+    }
+    return String(localized: "Untitled Link")
   }
 }

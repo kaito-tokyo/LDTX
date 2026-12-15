@@ -786,4 +786,26 @@ extension WorkspaceBundleFormatIntegrationTestSuite {
   func launcherOpenableURL(url: String, isOpenable: Bool) {
     expectEqual(WorkspaceLauncherEntry(url: url).openableURL != nil, isOpenable)
   }
+
+  @Test("Workspace launcher entry with an application and no URL opens only the application")
+  func launcherApplicationOnly() {
+    let application = WorkspaceLauncherEntry(url: "  ", applicationBundleIdentifier: "com.example")
+    expectTrue(application.opensApplicationOnly)
+    expectTrue(application.isOpenable)
+    expectEqual(application.openableURL, nil)
+
+    let empty = WorkspaceLauncherEntry()
+    expectTrue(!empty.opensApplicationOnly)
+    expectTrue(!empty.isOpenable)
+
+    let link = WorkspaceLauncherEntry(
+      url: "https://example.com/", applicationBundleIdentifier: "com.example")
+    expectTrue(!link.opensApplicationOnly)
+    expectTrue(link.isOpenable)
+
+    let invalid = WorkspaceLauncherEntry(
+      url: "not a url", applicationBundleIdentifier: "com.example")
+    expectTrue(!invalid.opensApplicationOnly)
+    expectTrue(!invalid.isOpenable)
+  }
 }
