@@ -76,7 +76,7 @@ struct WorkspaceLauncherBar: View {
       }
     }
     .buttonStyle(.bordered)
-    .help(entry.opensApplicationOnly ? entry.menuTitle : entry.url)
+    .help(entry.helpText)
     .disabled(!entry.isOpenable)
     .contextMenu {
       Button("Edit Launcher…") { isEditing = true }
@@ -269,15 +269,18 @@ private func installedApplicationName(_ identifier: String) -> String? {
 }
 
 extension WorkspaceLauncherEntry {
-  /// The name, or the URL when the entry has no name, or the application when it has no URL.
+  /// The name, or the URL when the entry has no name. The name is only what the user entered;
+  /// it is never derived from the application.
   var menuTitle: String {
     let name = name.trimmingCharacters(in: .whitespaces)
     if !name.isEmpty { return name }
     let url = url.trimmingCharacters(in: .whitespaces)
-    if !url.isEmpty { return url }
-    if let identifier = applicationBundleIdentifier {
-      return installedApplicationName(identifier) ?? identifier
-    }
-    return String(localized: "Untitled Link")
+    return url.isEmpty ? String(localized: "Untitled Link") : url
+  }
+
+  /// The URL, or the application for an entry that opens only its application.
+  var helpText: String {
+    guard opensApplicationOnly, let identifier = applicationBundleIdentifier else { return url }
+    return installedApplicationName(identifier) ?? identifier
   }
 }

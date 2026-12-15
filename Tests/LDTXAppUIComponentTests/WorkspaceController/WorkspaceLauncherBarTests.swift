@@ -43,6 +43,15 @@ extension AppUIComponentTestSuite.Shard2 {
       WorkspaceLauncherBar.openAll([.init(name: "Studio", url: "https://a.example/")], with: nil)
     }
 
+    @Test("An entry's title is only the name the user entered, never the application's")
+    func applicationOnlyEntryTitleIsNotDerived() {
+      let unnamed = WorkspaceLauncherEntry(applicationBundleIdentifier: "com.apple.calculator")
+      expectEqual(unnamed.menuTitle, "Untitled Link")
+      let named = WorkspaceLauncherEntry(
+        name: "Calc", applicationBundleIdentifier: "com.apple.calculator")
+      expectEqual(named.menuTitle, "Calc")
+    }
+
     @Test("The Launcher Bar sits above the Content in a fixed-height row")
     func launcherBarHasFixedHeight() {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
