@@ -696,7 +696,8 @@ extension WorkspaceBundleFormatIntegrationTestSuite {
       WorkspaceLauncherEntry(
         name: "YouTube Studio", url: "https://studio.youtube.com/",
         applicationBundleIdentifier: "com.apple.Safari"),
-      WorkspaceLauncherEntry(name: "Chat", url: "https://example.com/chat"),
+      WorkspaceLauncherEntry(name: "Chat", url: "https://example.com/chat", color: .purple),
+      WorkspaceLauncherEntry(name: "Calc", applicationBundleIdentifier: "com.apple.calculator"),
     ]
     try WorkspaceBundleWriterV4().write(workspace, to: destination)
     try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
@@ -753,9 +754,9 @@ extension WorkspaceBundleFormatIntegrationTestSuite {
         {
           "version": 99,
           "entries": [
-            {"name": "Studio", "url": "https://studio.youtube.com/", "color": "red"},
+            {"name": "Studio", "url": "https://studio.youtube.com/", "color": "red", "icon": 1},
             42,
-            {"url": "https://example.com/", "applicationBundleIdentifier": ""},
+            {"url": "https://example.com/", "applicationBundleIdentifier": "", "color": "teal"},
             {"name": 7, "url": "https://example.com/name"},
             "text"
           ]
@@ -764,7 +765,7 @@ extension WorkspaceBundleFormatIntegrationTestSuite {
     expectEqual(
       launcher.entries,
       [
-        WorkspaceLauncherEntry(name: "Studio", url: "https://studio.youtube.com/"),
+        WorkspaceLauncherEntry(name: "Studio", url: "https://studio.youtube.com/", color: .red),
         WorkspaceLauncherEntry(url: "https://example.com/"),
         WorkspaceLauncherEntry(url: "https://example.com/name"),
       ])

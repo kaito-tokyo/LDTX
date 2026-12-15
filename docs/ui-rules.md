@@ -141,6 +141,9 @@ Implementation, tests, and reviews should follow these rules alongside the
 - The Launcher Bar scrolls horizontally when its links do not fit, so it never
   raises the Content pane's minimum width.
 - An empty Launcher Bar shows a single button that opens the launcher editor.
+- Launcher Bar buttons show only their title, with no icon. The user may give
+  a button a color from the launcher's fixed palette; the title, not the
+  color, identifies the link.
 
 ## Persistent failures are shown as state, not alerts
 

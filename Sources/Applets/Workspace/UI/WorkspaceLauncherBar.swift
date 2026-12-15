@@ -61,21 +61,22 @@ struct WorkspaceLauncherBar: View {
     }
   }
 
+  /// A text-only button. A colored entry is a prominent button in its color; the title carries
+  /// the meaning, so the color is never the only signal.
+  @ViewBuilder
   private func entryButton(_ entry: WorkspaceLauncherEntry) -> some View {
-    Button {
+    let button = Button {
       runtimeActions()?.openLauncherEntry(entry)
     } label: {
-      Label {
-        Text(entry.menuTitle).lineLimit(1)
-      } icon: {
-        if let icon = applicationIcon(entry.applicationBundleIdentifier) {
-          Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-        } else {
-          Image(systemName: "link")
-        }
+      Text(entry.menuTitle).lineLimit(1)
+    }
+    Group {
+      if let color = entry.color {
+        button.buttonStyle(.borderedProminent).tint(color.swiftUIColor)
+      } else {
+        button.buttonStyle(.bordered)
       }
     }
-    .buttonStyle(.bordered)
     .help(entry.helpText)
     .disabled(!entry.isOpenable)
     .contextMenu {
@@ -94,13 +95,6 @@ struct WorkspaceLauncherBar: View {
     }
   }
 
-  /// The installed application's icon, or nil when the entry opens with the default application.
-  private func applicationIcon(_ identifier: String?) -> NSImage? {
-    guard let identifier,
-      let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
-    else { return nil }
-    return NSWorkspace.shared.icon(forFile: url.path)
-  }
 }
 
 extension View {
@@ -227,7 +221,38 @@ struct WorkspaceLauncherEditor: View {
           .disabled(entry.applicationBundleIdentifier == nil)
         }
       }
+      GridRow {
+        Text("Color")
+        Picker("Color", selection: colorField(index)) {
+          Text("None").tag(WorkspaceLauncherColor?.none)
+          Divider()
+          ForEach(WorkspaceLauncherColor.allCases, id: \.self) { color in
+            Label {
+              Text(color.title)
+            } icon: {
+              Image(systemName: "circle.fill").foregroundStyle(color.swiftUIColor)
+            }
+            .tag(WorkspaceLauncherColor?.some(color))
+          }
+        }
+        .labelsHidden()
+        .fixedSize()
+      }
     }
+  }
+
+  private func colorField(_ index: Int) -> Binding<WorkspaceLauncherColor?> {
+    Binding(
+      get: {
+        let entries = stateService.workspace.launcher.entries
+        return entries.indices.contains(index) ? entries[index].color : nil
+      },
+      set: { value in
+        edit { entries in
+          guard entries.indices.contains(index) else { return }
+          entries[index].color = value
+        }
+      })
   }
 
   private func field(_ index: Int, _ keyPath: WritableKeyPath<WorkspaceLauncherEntry, String>)
@@ -282,5 +307,34 @@ extension WorkspaceLauncherEntry {
   var helpText: String {
     guard opensApplicationOnly, let identifier = applicationBundleIdentifier else { return url }
     return installedApplicationName(identifier) ?? identifier
+  }
+}
+
+extension WorkspaceLauncherColor {
+  /// The system color, which adapts to light and dark appearance.
+  var swiftUIColor: Color {
+    switch self {
+    case .red: .red
+    case .orange: .orange
+    case .yellow: .yellow
+    case .green: .green
+    case .blue: .blue
+    case .purple: .purple
+    case .pink: .pink
+    case .gray: .gray
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .red: String(localized: "Red")
+    case .orange: String(localized: "Orange")
+    case .yellow: String(localized: "Yellow")
+    case .green: String(localized: "Green")
+    case .blue: String(localized: "Blue")
+    case .purple: String(localized: "Purple")
+    case .pink: String(localized: "Pink")
+    case .gray: String(localized: "Gray")
+    }
   }
 }

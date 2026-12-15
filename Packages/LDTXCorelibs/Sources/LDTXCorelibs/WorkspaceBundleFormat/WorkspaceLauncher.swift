@@ -8,6 +8,12 @@
   import Foundation
 #endif
 
+/// The color of a launcher entry's button, chosen from a fixed palette of system colors so the
+/// title stays readable in light and dark appearance.
+public enum WorkspaceLauncherColor: String, Codable, CaseIterable, Sendable {
+  case red, orange, yellow, green, blue, purple, pink, gray
+}
+
 /// A link the user opens while working with a Workspace, such as YouTube Studio, or an
 /// application the user opens without a URL.
 ///
@@ -20,11 +26,17 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
   /// The application that opens `url`. `nil` opens it in the default application. With an empty
   /// `url`, the application is opened by itself.
   public var applicationBundleIdentifier: String?
+  /// The color of the entry's button. `nil` is the standard button color.
+  public var color: WorkspaceLauncherColor?
 
-  public init(name: String = "", url: String = "", applicationBundleIdentifier: String? = nil) {
+  public init(
+    name: String = "", url: String = "", applicationBundleIdentifier: String? = nil,
+    color: WorkspaceLauncherColor? = nil
+  ) {
     self.name = name
     self.url = url
     self.applicationBundleIdentifier = applicationBundleIdentifier
+    self.color = color
   }
 
   /// `url` when it is an absolute `http` or `https` URL with a host; otherwise `nil`.
@@ -46,7 +58,7 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
   public var isOpenable: Bool { openableURL != nil || opensApplicationOnly }
 
   private enum CodingKeys: String, CodingKey {
-    case name, url, applicationBundleIdentifier
+    case name, url, applicationBundleIdentifier, color
   }
 
   public init(from decoder: any Decoder) throws {
@@ -56,6 +68,9 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
     let application = try? container.decodeIfPresent(
       String.self, forKey: .applicationBundleIdentifier)
     applicationBundleIdentifier = application.flatMap { $0.isEmpty ? nil : $0 }
+    // An unknown color name, such as one from a later version, is the standard color.
+    color = (try? container.decodeIfPresent(String.self, forKey: .color))
+      .flatMap(WorkspaceLauncherColor.init(rawValue:))
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -63,6 +78,7 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
     try container.encode(name, forKey: .name)
     try container.encode(url, forKey: .url)
     try container.encodeIfPresent(applicationBundleIdentifier, forKey: .applicationBundleIdentifier)
+    try container.encodeIfPresent(color, forKey: .color)
   }
 }
 
