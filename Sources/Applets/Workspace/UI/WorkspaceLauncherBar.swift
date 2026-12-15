@@ -42,7 +42,7 @@ struct WorkspaceLauncherBar: View {
           }
           .labelStyle(.iconOnly)
           .help("Open All Links")
-          .disabled(!entries.contains { $0.openableURL != nil })
+          .disabled(!entries.contains(where: \.isOpenable))
           .accessibilityIdentifier("workspace.launcherBar.openAll")
         }
         Button("Edit Launcher…", systemImage: "pencil") { isEditing = true }
@@ -61,46 +61,40 @@ struct WorkspaceLauncherBar: View {
     }
   }
 
+  /// A text-only button. A colored entry is a prominent button in its color; the title carries
+  /// the meaning, so the color is never the only signal.
+  @ViewBuilder
   private func entryButton(_ entry: WorkspaceLauncherEntry) -> some View {
-    Button {
+    let button = Button {
       runtimeActions()?.openLauncherEntry(entry)
     } label: {
-      Label {
-        Text(entry.menuTitle).lineLimit(1)
-      } icon: {
-        if let icon = applicationIcon(entry.applicationBundleIdentifier) {
-          Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-        } else {
-          Image(systemName: "link")
-        }
+      Text(entry.menuTitle).lineLimit(1)
+    }
+    Group {
+      if let color = entry.color {
+        button.buttonStyle(.borderedProminent).tint(color.swiftUIColor)
+      } else {
+        button.buttonStyle(.bordered)
       }
     }
-    .buttonStyle(.bordered)
-    .help(entry.url)
-    .disabled(entry.openableURL == nil)
+    .help(entry.helpText)
+    .disabled(!entry.isOpenable)
     .contextMenu {
       Button("Edit Launcher…") { isEditing = true }
     }
     .accessibilityIdentifier("workspace.launcherBar.entry")
   }
 
-  /// Opens every entry with a valid URL, in order, skipping the rest.
+  /// Opens every entry with a valid URL or with only an application, in order, skipping the rest.
   static func openAll(
     _ entries: [WorkspaceLauncherEntry], with actions: (any WorkspaceRuntimeActions)?
   ) {
     guard let actions else { return }
-    for entry in entries where entry.openableURL != nil {
+    for entry in entries where entry.isOpenable {
       actions.openLauncherEntry(entry)
     }
   }
 
-  /// The installed application's icon, or nil when the entry opens with the default application.
-  private func applicationIcon(_ identifier: String?) -> NSImage? {
-    guard let identifier,
-      let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
-    else { return nil }
-    return NSWorkspace.shared.icon(forFile: url.path)
-  }
 }
 
 extension View {
@@ -132,9 +126,11 @@ struct WorkspaceLauncherEditor: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Launcher")
         .font(.headline)
-      Text("Links opened from the Launcher Bar while working with this Workspace.")
-        .font(.callout)
-        .foregroundStyle(.secondary)
+      Text(
+        "Links opened from the Launcher Bar while working with this Workspace. Leave the URL empty to open only the application."
+      )
+      .font(.callout)
+      .foregroundStyle(.secondary)
       if entries.isEmpty {
         Text("No links")
           .foregroundStyle(.secondary)
@@ -225,7 +221,38 @@ struct WorkspaceLauncherEditor: View {
           .disabled(entry.applicationBundleIdentifier == nil)
         }
       }
+      GridRow {
+        Text("Color")
+        Picker("Color", selection: colorField(index)) {
+          Text("None").tag(WorkspaceLauncherColor?.none)
+          Divider()
+          ForEach(WorkspaceLauncherColor.allCases, id: \.self) { color in
+            Label {
+              Text(color.title)
+            } icon: {
+              Image(systemName: "circle.fill").foregroundStyle(color.swiftUIColor)
+            }
+            .tag(WorkspaceLauncherColor?.some(color))
+          }
+        }
+        .labelsHidden()
+        .fixedSize()
+      }
     }
+  }
+
+  private func colorField(_ index: Int) -> Binding<WorkspaceLauncherColor?> {
+    Binding(
+      get: {
+        let entries = stateService.workspace.launcher.entries
+        return entries.indices.contains(index) ? entries[index].color : nil
+      },
+      set: { value in
+        edit { entries in
+          guard entries.indices.contains(index) else { return }
+          entries[index].color = value
+        }
+      })
   }
 
   private func field(_ index: Int, _ keyPath: WritableKeyPath<WorkspaceLauncherEntry, String>)
@@ -251,19 +278,63 @@ struct WorkspaceLauncherEditor: View {
   /// The installed application's name, or the bundle identifier when it is not installed.
   private func applicationName(_ identifier: String?) -> String {
     guard let identifier else { return String(localized: "Default Application") }
-    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
+    guard let name = installedApplicationName(identifier) else {
       return String(localized: "\(identifier) (not installed)")
     }
-    return FileManager.default.displayName(atPath: url.path)
+    return name
   }
 }
 
+/// The display name of the installed application, or nil when it is not installed.
+private func installedApplicationName(_ identifier: String) -> String? {
+  guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else {
+    return nil
+  }
+  return FileManager.default.displayName(atPath: url.path)
+}
+
 extension WorkspaceLauncherEntry {
-  /// The name, or the URL when the entry has no name.
+  /// The name, or the URL when the entry has no name. The name is only what the user entered;
+  /// it is never derived from the application.
   var menuTitle: String {
     let name = name.trimmingCharacters(in: .whitespaces)
     if !name.isEmpty { return name }
     let url = url.trimmingCharacters(in: .whitespaces)
     return url.isEmpty ? String(localized: "Untitled Link") : url
+  }
+
+  /// The URL, or the application for an entry that opens only its application.
+  var helpText: String {
+    guard opensApplicationOnly, let identifier = applicationBundleIdentifier else { return url }
+    return installedApplicationName(identifier) ?? identifier
+  }
+}
+
+extension WorkspaceLauncherColor {
+  /// The system color, which adapts to light and dark appearance.
+  var swiftUIColor: Color {
+    switch self {
+    case .red: .red
+    case .orange: .orange
+    case .yellow: .yellow
+    case .green: .green
+    case .blue: .blue
+    case .purple: .purple
+    case .pink: .pink
+    case .gray: .gray
+    }
+  }
+
+  var title: String {
+    switch self {
+    case .red: String(localized: "Red")
+    case .orange: String(localized: "Orange")
+    case .yellow: String(localized: "Yellow")
+    case .green: String(localized: "Green")
+    case .blue: String(localized: "Blue")
+    case .purple: String(localized: "Purple")
+    case .pink: String(localized: "Pink")
+    case .gray: String(localized: "Gray")
+    }
   }
 }

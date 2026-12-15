@@ -13,7 +13,14 @@ import Testing
     // errorUserInfo adds only the underlying error.
     let error = WorkspaceLauncherOpenError(name: "Studio", isInvalidURL: true) as NSError
     expectEqual(error.localizedDescription, "“Studio” could not be opened.")
-    expectEqual(error.localizedFailureReason, "The link must be an http or https URL.")
+    expectEqual(
+      error.localizedFailureReason,
+      "The link must be an http or https URL, or empty to open only the application.")
+
+    let missing =
+      WorkspaceLauncherOpenError(name: "OBS", isApplicationMissing: true) as NSError
+    expectEqual(missing.localizedDescription, "“OBS” could not be opened.")
+    expectEqual(missing.localizedFailureReason, "The application is not installed.")
 
     let underlying = CocoaError(.fileNoSuchFile)
     let opened = WorkspaceLauncherOpenError(name: "Chat", underlyingError: underlying) as NSError
