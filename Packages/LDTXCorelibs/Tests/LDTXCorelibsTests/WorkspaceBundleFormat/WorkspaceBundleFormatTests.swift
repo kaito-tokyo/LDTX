@@ -717,6 +717,22 @@ extension WorkspaceBundleFormatIntegrationTestSuite {
     try expectEqual(WorkspaceBundleReaderV4(at: destination).read().launcher, WorkspaceLauncher())
   }
 
+  @Test("Writing an empty launcher over a package removes its old launcher.json")
+  func emptyLauncherReplacesOldLinks() throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
+    var workspace = makeWorkspace()
+    workspace.launcher.entries = [WorkspaceLauncherEntry(name: "Chat", url: "https://example.com/")]
+    try WorkspaceBundleWriterV4().write(workspace, to: destination)
+    workspace.launcher = WorkspaceLauncher()
+    try WorkspaceBundleWriterV4().write(workspace, to: destination)
+    expectTrue(
+      !FileManager.default.fileExists(
+        atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
+    try expectEqual(WorkspaceBundleReaderV4(at: destination).read().launcher, WorkspaceLauncher())
+  }
+
   @Test("Workspace launcher never prevents a Workspace from opening")
   func unreadableLauncherIsEmpty() throws {
     let root = try makeTemporaryDirectory()

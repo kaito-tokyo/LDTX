@@ -122,7 +122,10 @@ struct WorkspaceLauncherEditor: View {
   let stateService: WorkspaceDocument
   let undoManager: UndoManager?
   @Environment(\.dismiss) private var dismiss
-  @State private var choosingApplicationIndex: Int?
+  // fileImporter sets isPresented to false before calling its completion, so the row being
+  // edited is kept apart from the presentation flag.
+  @State private var isChoosingApplication = false
+  @State private var applicationTargetIndex: Int?
 
   var body: some View {
     let entries = stateService.workspace.launcher.entries
@@ -158,13 +161,11 @@ struct WorkspaceLauncherEditor: View {
     }
     .padding()
     .frame(width: 520)
-    .fileImporter(
-      isPresented: Binding(
-        get: { choosingApplicationIndex != nil },
-        set: { if !$0 { choosingApplicationIndex = nil } }),
-      allowedContentTypes: [.application]
-    ) { result in
-      guard let index = choosingApplicationIndex, case .success(let url) = result else { return }
+    .fileImporter(isPresented: $isChoosingApplication, allowedContentTypes: [.application]) {
+      result in
+      let target = applicationTargetIndex
+      applicationTargetIndex = nil
+      guard let index = target, case .success(let url) = result else { return }
       let isAccessing = url.startAccessingSecurityScopedResource()
       defer { if isAccessing { url.stopAccessingSecurityScopedResource() } }
       guard let identifier = Bundle(url: url)?.bundleIdentifier else { return }
@@ -211,7 +212,10 @@ struct WorkspaceLauncherEditor: View {
           Text(applicationName(entry.applicationBundleIdentifier))
             .foregroundStyle(entry.applicationBundleIdentifier == nil ? .secondary : .primary)
           Spacer()
-          Button("Choose…") { choosingApplicationIndex = index }
+          Button("Choose…") {
+            applicationTargetIndex = index
+            isChoosingApplication = true
+          }
           Button("Use Default") {
             edit { entries in
               guard entries.indices.contains(index) else { return }
