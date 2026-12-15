@@ -67,6 +67,9 @@ public struct WorkspaceDocumentContent: View {
     .toolbar {
       WorkspaceToolbar(stateService: stateService, runtimeActions: actions)
     }
+    // The toolbar holds Workspace controls only. The document name stays the window title, shown
+    // in the Window menu and Mission Control, but takes no toolbar space from the controls.
+    .toolbar(removing: .title)
     .workspaceErrorAlert(stateService: stateService)
   }
 }

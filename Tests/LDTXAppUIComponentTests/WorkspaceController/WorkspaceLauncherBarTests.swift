@@ -22,6 +22,12 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(!toolbarIDs.contains { $0.hasPrefix("workspace.launcher") })
     }
 
+    @Test("Only output start, pause and stop are output controls")
+    func outputControlsKeepToolbarPriority() {
+      expectEqual(
+        WorkspaceAction.allCases.filter(\.isOutputControl), [.stopOutput, .startPauseOutput])
+    }
+
     @Test("Open All opens every valid link in order")
     func openAllOpensValidLinksInOrder() {
       let dispatcher = ToolbarDispatcher()

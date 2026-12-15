@@ -124,6 +124,15 @@ Implementation, tests, and reviews should follow these rules alongside the
   column views after the window closes, and a strong capture there keeps the
   Document alive.
 
+## The toolbar holds controls, not the document title
+
+- The Workspace window toolbar shows no document title. The document name stays
+  the window title for the Window menu and Mission Control, but toolbar space
+  belongs to the Workspace controls.
+- Start/Pause Output and Stop Output have high toolbar visibility priority, so
+  they are the last controls to move into the overflow menu when the window
+  narrows.
+
 ## User links go in the Launcher Bar, not the toolbar
 
 - The window toolbar holds a fixed set of Workspace controls. Links the user

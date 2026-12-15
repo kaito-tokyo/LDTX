@@ -29,6 +29,8 @@ public struct WorkspaceToolbar: ToolbarContent {
         WorkspaceActionButton(
           action: action, runtimeActions: runtimeActions)
       }
+      // Output controls must stay reachable in a narrow window, ahead of the document title.
+      .visibilityPriority(action.isOutputControl ? .high : .automatic)
     }
     ToolbarItem(id: "workspace.cutRecording", placement: .navigation) {
       Button("Cut Recording", systemImage: "scissors") {
@@ -67,5 +69,15 @@ private struct WorkspaceActionButton: View {
     }
     .disabled(!state.isEnabled)
     .accessibilityIdentifier("workspace.\(action.rawValue)")
+  }
+}
+
+extension WorkspaceAction {
+  /// Whether the action starts, pauses or stops output.
+  var isOutputControl: Bool {
+    switch self {
+    case .stopOutput, .startPauseOutput: true
+    case .captureScreenshots, .showRecordingInFinder: false
+    }
   }
 }
