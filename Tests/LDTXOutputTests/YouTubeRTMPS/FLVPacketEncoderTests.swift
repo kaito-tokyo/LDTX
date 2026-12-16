@@ -9,6 +9,61 @@ import Testing
 extension OutputTestSuite {
   @Suite
   struct FLVPacketEncoderUnitTestSuite {
+    struct MultitrackCase: Sendable, CustomTestStringConvertible {
+      var packet: String
+      var trackID: UInt8
+      var encode: @Sendable () throws -> FLVPacket
+      var header: [UInt8]
+      var testDescription: String { "\(packet) of track \(trackID)" }
+
+      static let format = YouTubeRTMPSVideoFormat(
+        sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]), pictureParameterSet: Data([0x68]))
+      static let avc1 = Array("avc1".utf8)
+
+      static let all = [
+        MultitrackCase(
+          packet: "sequence start", trackID: 2,
+          encode: { try FLVPacketEncoder.multitrackAVCSequenceStart(format, trackID: 2) },
+          header: [0x96, 0x00] + avc1 + [2, 1, 0x64, 0, 0x2A]),
+        MultitrackCase(
+          packet: "key frame without CTO", trackID: 2,
+          encode: {
+            try FLVPacketEncoder.video(
+              .init(
+                avccData: Data([9]), presentationTime: .init(milliseconds: 40),
+                decodeTime: .init(milliseconds: 40), isKeyFrame: true), trackID: 2)
+          },
+          header: [0x96, 0x03] + avc1 + [2, 9]),
+        MultitrackCase(
+          packet: "inter frame with CTO", trackID: 2,
+          encode: {
+            try FLVPacketEncoder.video(
+              .init(
+                avccData: Data([9]), presentationTime: .init(milliseconds: 50),
+                decodeTime: .init(milliseconds: 40), isKeyFrame: false), trackID: 2)
+          },
+          header: [0xA6, 0x01] + avc1 + [2, 0, 0, 10, 9]),
+        MultitrackCase(
+          packet: "key frame", trackID: 0,
+          encode: {
+            try FLVPacketEncoder.video(
+              .init(
+                avccData: Data([9]), presentationTime: .init(milliseconds: 40),
+                decodeTime: .init(milliseconds: 40), isKeyFrame: true), trackID: 0)
+          },
+          header: [0x17, 0x01, 0, 0, 0, 9]),
+      ]
+    }
+
+    @Test(
+      "LUB-1016: Package additional H.264 tracks as Enhanced RTMP multitrack",
+      arguments: MultitrackCase.all)
+    func packageAdditionalTracksAsMultitrack(_ testCase: MultitrackCase) throws {
+      let packet = try testCase.encode()
+      #expect(packet.typeID == 9)
+      #expect(Array(packet.payload.prefix(testCase.header.count)) == testCase.header)
+    }
+
     @Test("LUB-1016: Metadata describes the media without destination data")
     func metadataDescribesTheMediaWithoutDestinationData() {
       let packet = FLVPacketEncoder.metadata(

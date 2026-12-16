@@ -51,21 +51,25 @@ enum FLVPacketEncoder {
   }
 
   static func avcSequenceHeader(_ format: YouTubeRTMPSVideoFormat) throws -> FLVPacket {
-    let sps = Data(format.sequenceParameterSet)
-    let pps = Data(format.pictureParameterSet)
-    guard sps.count >= 4, !pps.isEmpty, format.nalUnitHeaderLength == 4,
-      sps.count <= Int(UInt16.max), pps.count <= Int(UInt16.max)
-    else { throw YouTubeRTMPSError.invalidVideoFormat }
-    var payload = Data([0x17, 0, 0, 0, 0, 1, sps[1], sps[2], sps[3], 0xFF, 0xE1])
-    payload.appendUInt16(UInt16(sps.count))
-    payload.append(sps)
-    payload.append(1)
-    payload.appendUInt16(UInt16(pps.count))
-    payload.append(pps)
-    return FLVPacket(typeID: 9, timestamp: 0, payload: payload)
+    FLVPacket(
+      typeID: 9, timestamp: 0,
+      payload: Data([0x17, 0, 0, 0, 0]) + (try avcDecoderConfigurationRecord(format)))
   }
 
-  static func video(_ sample: YouTubeRTMPSVideoSample) throws -> FLVPacket {
+  /// The Enhanced RTMP v2 sequence start of an additional H.264 track: a Multitrack OneTrack
+  /// packet with FourCC `avc1` and the track ID, carrying the decoder configuration record.
+  static func multitrackAVCSequenceStart(
+    _ format: YouTubeRTMPSVideoFormat, trackID: UInt8
+  ) throws -> FLVPacket {
+    FLVPacket(
+      typeID: 9, timestamp: 0,
+      payload: multitrackHeader(isKeyFrame: true, packetType: 0, trackID: trackID)
+        + (try avcDecoderConfigurationRecord(format)))
+  }
+
+  /// A video sample of the given track. Track 0 is classic AVC, which every RTMP server reads;
+  /// other tracks are Enhanced RTMP v2 Multitrack OneTrack packets with FourCC `avc1`.
+  static func video(_ sample: YouTubeRTMPSVideoSample, trackID: UInt8 = 0) throws -> FLVPacket {
     let timestamp = try rtmpTimestamp(sample.decodeTime.milliseconds)
     let (composition, overflow) = sample.presentationTime.milliseconds.subtractingReportingOverflow(
       sample.decodeTime.milliseconds)
@@ -75,10 +79,44 @@ enum FLVPacketEncoder {
       throw YouTubeRTMPSError.invalidTimestamp
     }
     let value = UInt32(bitPattern: Int32(composition)) & 0x00FF_FFFF
-    var payload = Data([sample.isKeyFrame ? 0x17 : 0x27, 1])
-    payload.appendUInt24(value)
+    var payload: Data
+    if trackID == 0 {
+      payload = Data([sample.isKeyFrame ? 0x17 : 0x27, 1])
+      payload.appendUInt24(value)
+    } else if composition == 0 {
+      // CodedFramesX: a zero composition time offset is implied.
+      payload = multitrackHeader(isKeyFrame: sample.isKeyFrame, packetType: 3, trackID: trackID)
+    } else {
+      payload = multitrackHeader(isKeyFrame: sample.isKeyFrame, packetType: 1, trackID: trackID)
+      payload.appendUInt24(value)
+    }
     payload.append(sample.avccData)
     return FLVPacket(typeID: 9, timestamp: timestamp, payload: payload)
+  }
+
+  /// `IsExHeader | FrameType | PacketType=Multitrack`, `OneTrack | packetType`, `avc1`, trackID.
+  private static func multitrackHeader(
+    isKeyFrame: Bool, packetType: UInt8, trackID: UInt8
+  ) -> Data {
+    let frameType: UInt8 = isKeyFrame ? 1 : 2
+    return Data([0x80 | frameType << 4 | 6, packetType]) + Data("avc1".utf8) + Data([trackID])
+  }
+
+  private static func avcDecoderConfigurationRecord(
+    _ format: YouTubeRTMPSVideoFormat
+  ) throws -> Data {
+    let sps = Data(format.sequenceParameterSet)
+    let pps = Data(format.pictureParameterSet)
+    guard sps.count >= 4, !pps.isEmpty, format.nalUnitHeaderLength == 4,
+      sps.count <= Int(UInt16.max), pps.count <= Int(UInt16.max)
+    else { throw YouTubeRTMPSError.invalidVideoFormat }
+    var record = Data([1, sps[1], sps[2], sps[3], 0xFF, 0xE1])
+    record.appendUInt16(UInt16(sps.count))
+    record.append(sps)
+    record.append(1)
+    record.appendUInt16(UInt16(pps.count))
+    record.append(pps)
+    return record
   }
 
   static func aacSequenceHeader(_ format: YouTubeRTMPSAudioFormat) throws -> FLVPacket {

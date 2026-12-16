@@ -64,6 +64,10 @@ Implementation, tests, and reviews should follow these rules alongside the
   user picks another.
 - The limits are disabled in the Standard mode, and the Canvas selection is
   disabled in Enhanced Broadcasting and Dual Format, where it does not apply.
+- While an Enhanced Broadcasting stream runs, the section shows what is sent
+  in place of the mode description: each track's Canvas, size, frame rate and bit
+  rate, then the track count and total bit rate with their configured maximums
+  (Auto when unset).
 
 ## Output warnings ask before output starts
 

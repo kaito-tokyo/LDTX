@@ -335,6 +335,9 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       onSelectPortrait: { [weak stateService] in stateService?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
+    recordingSession.twitchEnhancedBroadcastingDidChange = { [weak stateService] summary in
+      stateService?.twitchEnhancedBroadcasting = summary
+    }
     recordingSession.confirmOutputWarning = { [weak stateService] title, message in
       await stateService?.confirmOutputWarning(.init(title: title, message: message)) ?? false
     }
