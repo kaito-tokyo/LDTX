@@ -16,6 +16,7 @@ struct WorkspaceOutputInspector: View {
   @Environment(\.openSettings) private var openSettings
   @State private var isAddingCustomField = false
   @State private var streamKeyLoadError: String?
+  @State private var twitchStreamKeyLoadError: String?
   @State private var newCustomFieldKey = ""
 
   private var recording: Binding<Ldtx_Workspace_V4_RecordingOutputSettings> {
@@ -81,7 +82,29 @@ struct WorkspaceOutputInspector: View {
           Text("No stream keys. Add stream keys in Settings.")
             .font(.caption).foregroundStyle(.secondary)
         }
-        Button("Edit Stream Keys in Settings…", action: openStreamKeySettings)
+        Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
+      }
+      Section("Twitch") {
+        Toggle("Stream to Twitch", isOn: $outputSettings.twitchEnabled.defaulting(to: false))
+        Picker(
+          "Twitch Canvas",
+          selection: $outputSettings.twitchSettings.defaulting(to: .init()).canvas.defaulting(
+            to: .landscape)
+        ) {
+          Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
+          Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
+        }
+        streamKeyPicker(
+          "Twitch Stream Key", assignment: $appletData.twitchStreamKeyIDs[externalID],
+          candidates: appletData.twitchStreamKeyConfigurations.map { ($0.id, $0.name) },
+          select: selectTwitchStreamKey)
+        if let twitchStreamKeyLoadError {
+          Text(twitchStreamKeyLoadError).font(.caption).foregroundStyle(.red)
+        } else if appletData.twitchStreamKeyConfigurations.isEmpty {
+          Text("No Twitch stream keys. Add stream keys in Settings.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
       }
     }
     .disabled(isOutputActive)
@@ -118,20 +141,30 @@ struct WorkspaceOutputInspector: View {
   /// listed as an unavailable, unselectable item, so it stays visible and is not rewritten
   /// until the user picks another stream key or None.
   private func streamKeyPicker(_ title: String, assignment: Binding<String?>) -> some View {
+    streamKeyPicker(
+      title, assignment: assignment,
+      candidates: appletData.youtubeStreamKeyConfigurations.map { ($0.id, $0.name) },
+      select: selectStreamKey)
+  }
+
+  private func streamKeyPicker(
+    _ title: String, assignment: Binding<String?>, candidates: [(id: String, name: String)],
+    select: @escaping (String?, Binding<String?>) throws -> Void
+  ) -> some View {
     Picker(
       title,
       selection: Binding(
         get: { assignment.wrappedValue },
         set: { selected in
-          do { try selectStreamKey(selected, assignment: assignment) } catch { reportError(error) }
+          do { try select(selected, assignment) } catch { reportError(error) }
         })
     ) {
       Text("None").tag(String?.none)
-      ForEach(appletData.youtubeStreamKeyConfigurations) { configuration in
-        Text(configuration.name).tag(Optional(configuration.id))
+      ForEach(candidates, id: \.id) { candidate in
+        Text(candidate.name).tag(Optional(candidate.id))
       }
       if let assigned = assignment.wrappedValue,
-        !appletData.youtubeStreamKeyConfigurations.contains(where: { $0.id == assigned })
+        !candidates.contains(where: { $0.id == assigned })
       {
         Text("Unavailable").tag(Optional(assigned)).disabled(true)
       }
@@ -139,7 +172,8 @@ struct WorkspaceOutputInspector: View {
     .pickerStyle(.menu)
   }
 
-  private func openStreamKeySettings() {
+  private func openStreamKeySettings(_ service: StreamKeysSettingsService) {
+    UserDefaults.standard.set(service.rawValue, forKey: StreamKeysSettingsService.defaultsKey)
     UserDefaults.standard.set(
       ApplicationSettingsTab.streamKeys.rawValue, forKey: ApplicationSettingsTab.defaultsKey)
     openSettings()
@@ -151,6 +185,13 @@ struct WorkspaceOutputInspector: View {
       streamKeyLoadError = nil
     } catch {
       streamKeyLoadError = error.localizedDescription
+      reportError(error)
+    }
+    do {
+      _ = try appletData.loadTwitchStreamKeyConfigurations()
+      twitchStreamKeyLoadError = nil
+    } catch {
+      twitchStreamKeyLoadError = error.localizedDescription
       reportError(error)
     }
   }
@@ -169,6 +210,19 @@ struct WorkspaceOutputInspector: View {
     assignment.wrappedValue = selected
   }
 
+  func selectTwitchStreamKey(_ selected: String?, assignment: Binding<String?>) throws {
+    guard !isOutputActive else {
+      throw WorkspaceSelectionError(message: "Stop output before changing a stream key.")
+    }
+    if selected != nil { _ = try appletData.loadTwitchStreamKeyConfigurations() }
+    guard
+      selected == nil
+        || appletData.twitchStreamKeyConfigurations.contains(where: { $0.id == selected })
+    else {
+      throw WorkspaceSelectionError(message: "The selected stream key no longer exists.")
+    }
+    assignment.wrappedValue = selected
+  }
 }
 
 private struct RecordingFolderPicker: View {

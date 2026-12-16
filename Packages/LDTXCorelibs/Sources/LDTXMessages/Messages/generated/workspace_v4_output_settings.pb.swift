@@ -60,6 +60,35 @@ public enum Ldtx_Workspace_V4_YouTubeIngestMode: Hashable, Sendable, CaseIterabl
   ]
 }
 
+public enum Ldtx_Workspace_V4_TwitchCanvas: Hashable, Sendable, CaseIterable, NanopbEnumeration {
+  case unspecified
+  case landscape
+  case portrait
+  case unrecognized(Int)
+
+  public init() { self = .unspecified }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .landscape
+    case 2: self = .portrait
+    default: self = .unrecognized(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .landscape: return 1
+    case .portrait: return 2
+    case .unrecognized(let value): return value
+    }
+  }
+
+  public static let allCases: [Self] = [.unspecified, .landscape, .portrait]
+}
+
 public struct Ldtx_Workspace_V4_WorkspaceOutputSettingsV4: NanopbMessage {
   public init() {}
 
@@ -67,6 +96,8 @@ public struct Ldtx_Workspace_V4_WorkspaceOutputSettingsV4: NanopbMessage {
   public var recordingSettings: Ldtx_Workspace_V4_RecordingOutputSettings?
   public var youtubeEnabled: Bool?
   public var youtubeSettings: Ldtx_Workspace_V4_YouTubeOutputSettings?
+  public var twitchEnabled: Bool?
+  public var twitchSettings: Ldtx_Workspace_V4_TwitchOutputSettings?
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
     self = try Self.decode(bytes)
@@ -98,6 +129,13 @@ extension Ldtx_Workspace_V4_WorkspaceOutputSettingsV4: NanopbConvertibleMessage 
       youtubeSettings = try Ldtx_Workspace_V4_YouTubeOutputSettings(
         cMessage: cMessage.youtube_settings)
     }
+    if cMessage.has_twitch_enabled {
+      twitchEnabled = cMessage.twitch_enabled
+    }
+    if cMessage.has_twitch_settings {
+      twitchSettings = try Ldtx_Workspace_V4_TwitchOutputSettings(
+        cMessage: cMessage.twitch_settings)
+    }
   }
 
   func write(to message: inout ldtx_workspace_v4_WorkspaceOutputSettingsV4) throws {
@@ -116,6 +154,14 @@ extension Ldtx_Workspace_V4_WorkspaceOutputSettingsV4: NanopbConvertibleMessage 
     if let value = youtubeSettings {
       message.youtube_settings = try value.makeCMessage()
       message.has_youtube_settings = true
+    }
+    if let value = twitchEnabled {
+      message.twitch_enabled = value
+      message.has_twitch_enabled = true
+    }
+    if let value = twitchSettings {
+      message.twitch_settings = try value.makeCMessage()
+      message.has_twitch_settings = true
     }
   }
 }
@@ -242,6 +288,40 @@ extension Ldtx_Workspace_V4_YouTubeOutputSettings: NanopbConvertibleMessage {
       message.ingest_mode = try NanopbCodec.encodeEnum(
         value, as: ldtx_workspace_v4_YouTubeIngestMode.self)
       message.has_ingest_mode = true
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_TwitchOutputSettings: NanopbMessage {
+  public init() {}
+
+  public var canvas: Ldtx_Workspace_V4_TwitchCanvas?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_TwitchOutputSettings: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_TwitchOutputSettings {
+    ldtx_workspace_v4_TwitchOutputSettings()
+  }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_TwitchOutputSettings_msg }
+
+  init(cMessage: ldtx_workspace_v4_TwitchOutputSettings) throws {
+    self.init()
+    if cMessage.has_canvas {
+      canvas = try NanopbCodec.decodeEnum(cMessage.canvas, as: Ldtx_Workspace_V4_TwitchCanvas.self)
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_TwitchOutputSettings) throws {
+    if let value = canvas {
+      message.canvas = try NanopbCodec.encodeEnum(value, as: ldtx_workspace_v4_TwitchCanvas.self)
+      message.has_canvas = true
     }
   }
 }

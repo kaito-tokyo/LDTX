@@ -298,7 +298,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
           for: stateService.localStateURL,
           externalID: stateService.externalID.flatMap(UUID.init(uuidString:)))
       },
-      streamKeyConfigurations: { try appletData.loadYouTubeStreamKeyConfigurations() })
+      streamKeyConfigurations: { try appletData.loadYouTubeStreamKeyConfigurations() },
+      twitchStreamKeyConfigurations: { try appletData.loadTwitchStreamKeyConfigurations() })
     let audioCoordinator = WorkspaceAudioCoordinator(
       captureSessionCoordinator: captureSessionCoordinator)
     let visionFeature = WorkspaceV4VisionFeature()
@@ -718,7 +719,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       (output.recordingEnabled == true
         && (output.recordingSettings?.recordsLandscape == true
           || output.recordingSettings?.recordsPortrait == true))
-        || output.youtubeEnabled == true
+        || output.youtubeEnabled == true || output.twitchEnabled == true
     else {
       throw NSError(
         domain: "WorkspaceOutput", code: 2,

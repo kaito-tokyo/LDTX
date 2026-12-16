@@ -7,7 +7,7 @@ import Foundation
 /// Diagnostics for one output attempt. Cleanup never replaces the initiating error.
 struct WorkspaceOutputFailures {
   enum Phase: String {
-    case output, visionArchive, recordingFinalization, youtubeFinalization
+    case output, visionArchive, recordingFinalization, youtubeFinalization, twitchFinalization
   }
 
   struct Secondary {

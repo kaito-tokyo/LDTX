@@ -18,6 +18,11 @@ PB_BIND(ldtx_workspace_v4_RecordingOutputSettings_CustomFieldsEntry, ldtx_worksp
 PB_BIND(ldtx_workspace_v4_YouTubeOutputSettings, ldtx_workspace_v4_YouTubeOutputSettings, AUTO)
 
 
+PB_BIND(ldtx_workspace_v4_TwitchOutputSettings, ldtx_workspace_v4_TwitchOutputSettings, AUTO)
+
+
+
+
 
 
 

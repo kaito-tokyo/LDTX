@@ -23,9 +23,10 @@ H.264 and AAC to YouTube:
 - FLV AVC and AAC sequence headers and media packets.
 
 It does not support clear-text RTMP, receiving, playback, server operation,
-proxying, non-AVC video, non-AAC audio, or compatibility with other services.
-The module consumes a typed destination but does not depend on OAuth or the
-YouTube Live API.
+proxying, non-AVC video, or non-AAC audio. Other services are supported only
+where they accept this subset; [Twitch RTMPS output](twitch-rtmps.md) uses the
+same publisher. The module consumes a typed destination but does not depend on
+OAuth or the YouTube Live API.
 
 The Stream Keys tab in Settings manages named configurations. Each
 configuration contains an RTMPS Stream URL, an optional Backup Server URL, and a

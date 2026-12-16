@@ -42,6 +42,8 @@ Implementation, tests, and reviews should follow these rules alongside the
   configuration appears as a disabled Unavailable item. Because the selection
   never lacks a matching item, the Picker has no invalid state to resolve, and
   the saved ID is written only when the user chooses another item.
+- The Twitch stream key assignment in the Output inspector follows the same
+  rule, with the Twitch configurations managed in Settings as its candidates.
 
 ## Video Components are deleted from their Inspectors
 

@@ -28,6 +28,7 @@ private enum WorkspaceV4RecordingSessionError: Error, LocalizedError {
 }
 
 private let rtmpsEventLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "YouTubeRTMPS")
+private let twitchEventLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "TwitchRTMPS")
 
 private final class VisionArchiveFailure: Sendable {
   let error = Mutex<(any Error)?>(nil)
@@ -43,6 +44,7 @@ public final class WorkspaceV4RecordingSession {
   private let physicalDeviceIDsProvider: () -> [Int64: WorkspacePhysicalDeviceID]
   private let localStateProvider: () -> WorkspaceLocalState
   private let streamKeyConfigurationsProvider: () throws -> [YouTubeRTMPSStreamKeyConfiguration]
+  private let twitchStreamKeyConfigurationsProvider: () throws -> [TwitchStreamKeyConfiguration]
   private var activeSession: ActiveDualProgramOutputSession?
   private var recordService: (any SessionRecordServicing)?
   @ObservationIgnored private var recordMediaCore = WorkspaceRecordMediaCore()
@@ -61,6 +63,7 @@ public final class WorkspaceV4RecordingSession {
   private let cutFinalizationTimeout: Duration
   public private(set) var latestRecordingBundleURL: URL?
   private var youtubeRTMPSService: YouTubeRTMPSWorkspaceService?
+  private var twitchRTMPSService: YouTubeRTMPSWorkspaceService?
   private(set) var sessionOutputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4?
   private let visionArchiveQueue: DispatchQueue
   @ObservationIgnored private let visionArchiveFailure = VisionArchiveFailure()
@@ -70,6 +73,8 @@ public final class WorkspaceV4RecordingSession {
   private var portraitHub: ProgramOutputMediaHub?
   private var youtubeLandscapeSubscription: ProgramOutputMediaHub.Subscription?
   private var youtubePortraitSubscription: ProgramOutputMediaHub.Subscription?
+  private var twitchSubscription: ProgramOutputMediaHub.Subscription?
+  private var twitchHub: ProgramOutputMediaHub?
   private var inputAudioSubscriptions: [WorkspaceCaptureSessionCoordinator.AudioSubscription] = []
   @ObservationIgnored private var stoppingTask: Task<Result<Void, NSError>, Never>?
   @ObservationIgnored private(set) var outputFailures = WorkspaceOutputFailures()
@@ -84,8 +89,8 @@ public final class WorkspaceV4RecordingSession {
 
   /// The startup operation in progress, logged with failures that interrupt it.
   private enum StartStep: String {
-    case outputFolder, captureAccess, youtubeDestination, recordingPackage, inputAudio
-    case outputSession, youtubePublishing
+    case outputFolder, captureAccess, youtubeDestination, twitchDestination, recordingPackage
+    case inputAudio, outputSession, youtubePublishing, twitchPublishing
   }
   private let screenCaptureService: ScreenCaptureService
   @ObservationIgnored private var pendingScreenshotCount = 0
@@ -110,7 +115,8 @@ public final class WorkspaceV4RecordingSession {
     visionArchiveQueue: DispatchQueue = DispatchQueue(label: "tokyo.kaito.ldtx.v4-vision-archive"),
     cutBoundaryTimeout: Duration = .seconds(10),
     cutFinalizationTimeout: Duration = .seconds(30),
-    streamKeyConfigurations: @escaping () throws -> [YouTubeRTMPSStreamKeyConfiguration] = { [] }
+    streamKeyConfigurations: @escaping () throws -> [YouTubeRTMPSStreamKeyConfiguration] = { [] },
+    twitchStreamKeyConfigurations: @escaping () throws -> [TwitchStreamKeyConfiguration] = { [] }
   ) {
     self.screenCaptureService = screenCaptureService
     self.windowRuntime = windowRuntime
@@ -120,6 +126,7 @@ public final class WorkspaceV4RecordingSession {
     self.cutBoundaryTimeout = cutBoundaryTimeout
     self.cutFinalizationTimeout = cutFinalizationTimeout
     self.streamKeyConfigurationsProvider = streamKeyConfigurations
+    self.twitchStreamKeyConfigurationsProvider = twitchStreamKeyConfigurations
   }
 
   public var isRecording: Bool { state.isOutputActive }
@@ -155,14 +162,17 @@ public final class WorkspaceV4RecordingSession {
       (output.recordingEnabled == true) && (output.recordingSettings?.recordsLandscape == true)
     let recordsPortrait =
       (output.recordingEnabled == true) && (output.recordingSettings?.recordsPortrait == true)
-    guard recordsLandscape || recordsPortrait || (output.youtubeEnabled == true) else {
+    let streamsToTwitch = output.twitchEnabled == true
+    let twitchCanvas = output.twitchSettings?.canvas ?? .unspecified
+    guard recordsLandscape || recordsPortrait || (output.youtubeEnabled == true) || streamsToTwitch
+    else {
       logStartRejected("outputDisabled")
-      state = .failed("Enable recording or YouTube streaming in Output settings.")
+      state = .failed("Enable recording or streaming in Output settings.")
       return .failure(
         NSError(
           domain: "WorkspaceOutput", code: 1,
           userInfo: [
-            NSLocalizedDescriptionKey: "Enable recording or YouTube streaming in Output settings."
+            NSLocalizedDescriptionKey: "Enable recording or streaming in Output settings."
           ]))
     }
     guard let landscapeRuntime = windowRuntime.landscapeRuntime,
@@ -194,12 +204,14 @@ public final class WorkspaceV4RecordingSession {
       recordsLandscape
       || ((output.youtubeEnabled == true)
         && (output.youtubeSettings?.ingestMode ?? .unspecified).usesLandscapeRTMPS)
+      || (streamsToTwitch && twitchCanvas.usesLandscape)
     let runsPortrait =
       recordsPortrait
       || ((output.youtubeEnabled == true)
         && (output.youtubeSettings?.ingestMode ?? .unspecified).usesPortraitRTMPS)
+      || (streamsToTwitch && twitchCanvas.usesPortrait)
     Self.outputLogger.notice(
-      "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
+      "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) twitch=\(streamsToTwitch, privacy: .public) twitchCanvas=\(twitchCanvas.rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
     )
     do {
       if recordsLandscape || recordsPortrait {
@@ -225,10 +237,13 @@ public final class WorkspaceV4RecordingSession {
     }
 
     let youtubeService: YouTubeRTMPSWorkspaceService?
+    let twitchService: YouTubeRTMPSWorkspaceService?
     do {
       startStep = .youtubeDestination
       youtubeService =
         (output.youtubeEnabled == true) ? try makeYouTubeRTMPSService(for: output) : nil
+      startStep = .twitchDestination
+      twitchService = streamsToTwitch ? try makeTwitchRTMPSService(for: output) : nil
     } catch {
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
@@ -308,6 +323,18 @@ public final class WorkspaceV4RecordingSession {
         youtubeService, landscapeHub: landscapeHub, portraitHub: portraitHub)
       youtubeRTMPSService = youtubeService
     }
+    if let twitchService {
+      let hub = twitchCanvas.usesPortrait ? portraitHub : landscapeHub
+      let subscription = hub.subscribe(
+        mainVideo: twitchCanvas.usesPortrait
+          ? twitchService.appendPortraitVideo : twitchService.appendLandscapeVideo,
+        mainAudioMix: twitchCanvas.usesPortrait
+          ? twitchService.appendPortraitAudioMix : twitchService.appendLandscapeAudioMix,
+        failureHandler: twitchService.failMediaDelivery)
+      twitchHub = hub
+      twitchSubscription = subscription
+      twitchRTMPSService = twitchService
+    }
     activeSession = outputSession
     self.landscapeHub = landscapeHub
     self.portraitHub = portraitHub
@@ -322,6 +349,10 @@ public final class WorkspaceV4RecordingSession {
       if let youtubeRTMPSService {
         startStep = .youtubePublishing
         try await youtubeRTMPSService.waitUntilPublishing()
+      }
+      if let twitchRTMPSService {
+        startStep = .twitchPublishing
+        try await twitchRTMPSService.waitUntilPublishing()
       }
       guard state == .starting else { return await interruptedStartResult() }
       startStep = nil
@@ -645,6 +676,13 @@ public final class WorkspaceV4RecordingSession {
     if let youtubeRTMPSService {
       await finishYouTubeOutput { await youtubeRTMPSService.finish() }
     }
+    if let twitchRTMPSService {
+      cleanupPhase("twitch", completed: false)
+      if case .failure(let error) = await twitchRTMPSService.finish() {
+        recordFailure(error, phase: .twitchFinalization)
+      }
+      cleanupPhase("twitch", completed: true)
+    }
     cleanupPhase("vision-archive", completed: false)
     await withCheckedContinuation { continuation in
       visionArchiveQueue.async { continuation.resume() }
@@ -909,6 +947,9 @@ public final class WorkspaceV4RecordingSession {
     if let portraitHub, let youtubePortraitSubscription {
       _ = await portraitHub.unsubscribeAndDrain(youtubePortraitSubscription)
     }
+    if let twitchHub, let twitchSubscription {
+      _ = await twitchHub.unsubscribeAndDrain(twitchSubscription)
+    }
     let subscriptions = inputAudioSubscriptions
     inputAudioSubscriptions = []
     for subscription in subscriptions {
@@ -1006,6 +1047,9 @@ public final class WorkspaceV4RecordingSession {
     preparingRecordingPackages.removeAll()
     preparingRecordingFailures.removeAll()
     youtubeRTMPSService = nil
+    twitchRTMPSService = nil
+    twitchSubscription = nil
+    twitchHub = nil
     landscapeSubscription = nil
     portraitSubscription = nil
     youtubeLandscapeSubscription = nil
@@ -1165,6 +1209,26 @@ public final class WorkspaceV4RecordingSession {
       eventHandler: { canvas, event in
         // Event descriptions contain fixed phases, counts and media dimensions only.
         rtmpsEventLogger.notice(
+          "RTMPS event attempt=\(attemptID, privacy: .public) canvas=\(canvas.rawValue, privacy: .public) event=\(event.logDescription, privacy: .public)"
+        )
+      },
+      failureHandler: { [weak self] error in
+        Task { @MainActor in await self?.fail(error) }
+      })
+  }
+
+  private func makeTwitchRTMPSService(
+    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
+  ) throws -> YouTubeRTMPSWorkspaceService {
+    let destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
+      output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
+      streamKeyID: localStateProvider().twitchStreamKeyID)
+    let attemptID = outputAttemptID
+    return YouTubeRTMPSWorkspaceService(
+      destinations: destinations,
+      eventHandler: { canvas, event in
+        // Event descriptions contain fixed phases, counts and media dimensions only.
+        twitchEventLogger.notice(
           "RTMPS event attempt=\(attemptID, privacy: .public) canvas=\(canvas.rawValue, privacy: .public) event=\(event.logDescription, privacy: .public)"
         )
       },

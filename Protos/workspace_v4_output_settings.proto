@@ -18,6 +18,10 @@ message WorkspaceOutputSettingsV4 {
   bool youtube_enabled = 3;
   // The YouTube streaming configuration, retained when YouTube output is disabled.
   YouTubeOutputSettings youtube_settings = 4;
+  // Whether Twitch streaming output is enabled.
+  bool twitch_enabled = 5;
+  // The Twitch streaming configuration, retained when Twitch output is disabled.
+  TwitchOutputSettings twitch_settings = 6;
 }
 
 message RecordingOutputSettings {
@@ -53,4 +57,19 @@ enum YouTubeIngestMode {
   YOUTUBE_INGEST_MODE_LANDSCAPE_DASH = 6;
   // Sends the Portrait output using DASH ingest.
   YOUTUBE_INGEST_MODE_PORTRAIT_DASH = 7;
+}
+
+message TwitchOutputSettings {
+  // The Canvas sent to Twitch over RTMPS.
+  TwitchCanvas canvas = 1;
+}
+
+// The Canvas sent to Twitch.
+enum TwitchCanvas {
+  // No Canvas is specified; the Landscape output is sent.
+  TWITCH_CANVAS_UNSPECIFIED = 0;
+  // Sends the Landscape output.
+  TWITCH_CANVAS_LANDSCAPE = 1;
+  // Sends the Portrait output.
+  TWITCH_CANVAS_PORTRAIT = 2;
 }
