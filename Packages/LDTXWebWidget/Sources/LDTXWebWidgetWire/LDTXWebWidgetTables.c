@@ -432,7 +432,7 @@ static int type_valid(LDTXWebWidgetTable table, const uint8_t *r) {
   return g.shape != LDTXWebWidgetGradientRadial || (g.geometry[2] >= 0 && g.geometry[3] >= 0);
 }
 
-// Every text shadow is placed under a translation (H139). A patched placement can break it for a
+// Every text shadow is placed under a translation. A patched placement can break it for a
 // text shadow the message does not send, so every text shadow is checked.
 static int text_shadows_valid(const Message *m) {
   uint32_t length = m->measure.lengths[LDTXWebWidgetTableTextShadow];

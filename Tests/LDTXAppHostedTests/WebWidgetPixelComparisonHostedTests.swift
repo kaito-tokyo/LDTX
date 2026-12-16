@@ -141,7 +141,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
       Row(
         name: "tifinagh-gray", style: "font: 700 24px system-ui;color:rgba(10,200,90,0.7)",
         background: (100, 100, 100), text: "Ab ⵜⵉⴼⵉⵏⴰⵖ"))
-    // Ligatures, which a typeset line draws as WebKit does (H30).
+    // Ligatures, which a typeset line draws as WebKit does.
     for (name, family) in [
       ("liga-helv16", "16px Helvetica"), ("liga-times22", "22px Times"),
       ("liga-sys18", "18px system-ui"),
@@ -151,7 +151,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           name: name, style: "font: 400 \(family);color:rgb(0,0,0)", background: (255, 255, 255),
           text: "fluffy fi ffl office waffle"))
     }
-    // Text transforms, which the capture applies to the text it sends (H31).
+    // Text transforms, which the capture applies to the text it sends.
     for (name, transform, sample) in [
       ("upper-sys18", "uppercase", "Breaking news: straße 123 ﬁ"),
       ("lower-sys18", "lowercase", "HELLO WORLD ΟΔΥΣΣΕΥΣ"),
@@ -163,7 +163,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           style: "font: 400 18px system-ui;color:rgb(0,0,0);text-transform:\(transform)",
           background: (255, 255, 255), text: sample))
     }
-    // Word-spaced text, whose spaces LDTX widens (H32).
+    // Word-spaced text, whose spaces LDTX widens.
     for (name, style, sample) in [
       ("words6-sys18", "400 18px system-ui;word-spacing:6px", "Illuminate 123 office AVA 文字"),
       ("words13-helv16", "400 16px Helvetica;word-spacing:1.3px", "Wave fluffy\u{a0}fi ffl 123"),
@@ -178,7 +178,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
           text: sample))
     }
-    // Letter-spaced text, laid out with CoreText's kern (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H29).
+    // Letter-spaced text, laid out with CoreText's kern.
     for (name, style, sample) in [
       ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),
       ("spaced13-helv16", "400 16px Helvetica;letter-spacing:1.3px", "Wave fluffy fi ffl 123"),
