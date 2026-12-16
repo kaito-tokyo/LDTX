@@ -72,8 +72,8 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Easy | `YouTubeLiveAPIClientUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTube/YouTubeLiveAPIClientTests.swift` |
 | Easy | `YouTubeStreamKeyConfigurationImportUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTube/YouTubeStreamKeyConfigurationImportTests.swift` |
 | Easy | `GoogleOAuthClientConfigurationUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTubeAuth/GoogleOAuthClientConfigurationTests.swift` |
-| Output | `FLVPacketEncoderUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/FLVPacketEncoderTests.swift` |
-| Output | `RTMPEncodingUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/RTMPEncodingTests.swift` |
+| Output | `YouTubeRTMPSDestinationUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSDestinationTests.swift` |
+| Output | `YouTubeRTMPSPacketsUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSPacketsTests.swift` |
 | Output | `YouTubeRTMPSPublisherIntegrationTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSPublisherTests.swift` |
 | Output | `YouTubeRTMPSStreamKeyConfigurationUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSStreamKeyConfigurationTests.swift` |
 | Medium | `AudioMixRoutingUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/AudioMixRoutingTests.swift` |

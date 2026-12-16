@@ -25,6 +25,11 @@ H.264 and AAC to YouTube:
   video and audio data rates. The Workspace supplies each Canvas's configured
   frame rate and video bit rate, because encoded samples carry neither.
 
+AMF0, RTMP chunk framing and the FLV packet bodies are written by the
+`LDTXEnhancedRTMPFormat` module of the `Packages/LDTXEnhancedRTMP` Swift package,
+which depends only on Foundation and is tested with `swift test`;
+`LDTXYouTubeRTMPS` maps the publisher's media values and errors onto it.
+
 It does not support clear-text RTMP, receiving, playback, server operation,
 proxying, non-AVC video, or non-AAC audio. Other services are supported only
 where they accept this subset; [Twitch RTMPS output](twitch-rtmps.md) uses the

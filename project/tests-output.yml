@@ -26,6 +26,8 @@ targets:
       - target: LDTXWorkspaceAppletUI
       - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
+      - package: LDTXEnhancedRTMP
+        product: LDTXEnhancedRTMPFormat
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
