@@ -45,6 +45,18 @@ extension OutputTestSuite {
       #expect(interleaver.count == 2)
     }
 
+    @Test("LUB-1077: The VOD audio track is a stream of its own, released after the live audio")
+    func vodAudioTrackIsAStreamOfItsOwn() {
+      var interleaver = TwitchMultitrackInterleaver(audioTrackIDs: [0, 1], videoTrackIDs: [0])
+      interleaver.append(Self.video(trackID: 0, at: 0))
+      interleaver.append(Self.audio(at: 0))
+      #expect(interleaver.drainReady().isEmpty)
+      interleaver.append(Self.audio(at: 0, trackID: 1))
+      let released = interleaver.drainReady()
+
+      #expect(released.map(\.stream) == [-1, -2, 0])
+    }
+
     static func video(trackID: UInt8, at milliseconds: Int64)
       -> TwitchMultitrackInterleaver.Media
     {
@@ -55,10 +67,13 @@ extension OutputTestSuite {
         trackID: trackID, arrival: Date())
     }
 
-    static func audio(at milliseconds: Int64) -> TwitchMultitrackInterleaver.Media {
+    static func audio(at milliseconds: Int64, trackID: UInt8 = 0)
+      -> TwitchMultitrackInterleaver.Media
+    {
       .audio(
         YouTubeRTMPSAudioSample(
-          rawAACData: Data([1]), presentationTime: .init(milliseconds: milliseconds)))
+          rawAACData: Data([1]), presentationTime: .init(milliseconds: milliseconds)),
+        trackID: trackID)
     }
   }
 }

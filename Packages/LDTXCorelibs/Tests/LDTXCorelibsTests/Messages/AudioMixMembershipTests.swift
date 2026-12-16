@@ -47,4 +47,16 @@ struct AudioMixMembershipUnitTestSuite {
       #expect(preferences.isAudioChannelSilent(7, in: mix))
     }
   }
+
+  @Test("Two mixes differ only when some source joins one but not the other")
+  func mixesDifferByMembership() {
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    preferences.audioChannelMuted[7] = true
+    #expect(!preferences.audioMix(.vod, differsFrom: .landscape))
+    preferences.setAudioChannel(7, joins: false, mix: .portrait)
+    #expect(!preferences.audioMix(.vod, differsFrom: .landscape))
+    #expect(preferences.audioMix(.portrait, differsFrom: .landscape))
+    preferences.setAudioChannel(8, joins: false, mix: .vod)
+    #expect(preferences.audioMix(.vod, differsFrom: .landscape))
+  }
 }

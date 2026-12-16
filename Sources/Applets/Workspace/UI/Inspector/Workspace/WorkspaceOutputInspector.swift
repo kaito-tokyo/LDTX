@@ -253,6 +253,10 @@ struct WorkspaceOutputInspector: View {
           "\(Self.megabits(summary.aggregateBitRate)) (maximum \(summary.maximumAggregateBitrateKbps.map { Self.megabits($0 * 1000) } ?? "Auto"))"
         )
       }
+      LabeledContent("VOD Audio") {
+        Text(summary.vodAudioBitRate.map { "Separate track, \($0 / 1000) kbps" } ?? "Live audio")
+          .monospacedDigit()
+      }
     }
     .font(.caption)
     .accessibilityElement(children: .combine)

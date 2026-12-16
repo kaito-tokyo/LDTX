@@ -123,6 +123,28 @@ specification requires. The package's
 [session conformance matrix](../../../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
 records which of these Twitch has been seen to accept.
 
+### VOD audio track
+
+Twitch can keep a separate AAC track for the VOD, so that the VOD leaves out
+sources such as music while the live audio keeps them. Each audio source chooses
+in its Inspector whether it joins the Twitch VOD Track, like the Landscape and
+Portrait mixes. LDTX sets `preferences.vod_track_audio` in the request only when
+some source joins the Landscape mix or the VOD mix but not both, because
+otherwise the VOD track would repeat the live audio. Twitch then answers with
+`audio_configurations.vod`; it plans none for some stream keys, and the
+broadcast goes on without one. A VOD track must be stereo AAC with a nonzero
+track ID, or startup ends with an error.
+
+The Canvas output session of the live audio runs a second mixer over the same
+sources with the VOD membership, the same gains and Mute, and that Program's
+master volume. Its hub carries that mix beside the live mix to subscribers that
+ask for it. `TwitchMultitrackRTMPSService` encodes it with a second AAC encoder
+at the VOD bit rate and sends it as Multitrack OneTrack audio with FourCC `mp4a`
+and Twitch's track ID, after its sequence start; `connect` declares `mp4a` and
+`onMetaData` describes the track in `audioTrackIdInfoMap`. Publishing waits for
+the first VOD sample, as it waits for every video track. The Output Inspector
+shows whether the VOD gets a separate track.
+
 Every key frame carries Twitch's Broadcast Performance Metrics: three
 user-data-unregistered SEI NAL units placed before the frame's slices. The
 timestamps message gives the time the encoded frame reached the Twitch output

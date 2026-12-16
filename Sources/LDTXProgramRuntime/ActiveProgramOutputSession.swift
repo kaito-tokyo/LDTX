@@ -130,6 +130,11 @@ public final class ActiveProgramOutputSession {
   /// hardware encode on video nobody reads.
   private let encodesMainVideo: Bool
   private let audioMixer: any ProgramMainAudioMixing
+  /// Mixes the same sources with the VOD membership for the Twitch VOD track; `nil` when this
+  /// Canvas does not carry it.
+  private let vodAudioMixer: (any ProgramMainAudioMixing)?
+  private var vodAudioSampleHandlerID: UUID?
+  private var latestVODPreferences = ProgramPreferences()
   private var lifecycleState: LifecycleState = .idle
   private var frameSubscription: ProgramFrameSubscription?
   private let frameDeliveryExecutor = ProgramFrameDeliveryExecutor(
@@ -155,6 +160,7 @@ public final class ActiveProgramOutputSession {
     mediaHub: ProgramOutputMediaHub,
     additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
     encodesMainVideo: Bool = true,
+    producesVODAudioMix: Bool = false,
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
@@ -164,6 +170,9 @@ public final class ActiveProgramOutputSession {
     self.additionalVideoEncodings = additionalVideoEncodings
     self.encodesMainVideo = encodesMainVideo
     audioMixer = ProgramMainAudioMixer(captureSessionCoordinator: captureSessionCoordinator)
+    vodAudioMixer =
+      producesVODAudioMix
+      ? ProgramMainAudioMixer(captureSessionCoordinator: captureSessionCoordinator) : nil
     self.programRuntimeTransitionStateHandler = programRuntimeTransitionStateHandler
   }
 
@@ -174,6 +183,7 @@ public final class ActiveProgramOutputSession {
     additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
     encodesMainVideo: Bool = true,
     audioMixer: any ProgramMainAudioMixing,
+    vodAudioMixer: (any ProgramMainAudioMixing)? = nil,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     self.id = id
@@ -182,6 +192,7 @@ public final class ActiveProgramOutputSession {
     self.additionalVideoEncodings = additionalVideoEncodings
     self.encodesMainVideo = encodesMainVideo
     self.audioMixer = audioMixer
+    self.vodAudioMixer = vodAudioMixer
     self.programRuntimeTransitionStateHandler = programRuntimeTransitionStateHandler
   }
 
@@ -335,13 +346,40 @@ public final class ActiveProgramOutputSession {
           guard let self else { return }
           switch result {
           case .success:
-            self.activate(
-              outputConfiguration: outputConfiguration,
-              eventHandler: eventHandler
-            )
+            self.startVODAudioMixer(
+              audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+              completionHandler: { [weak self] result in
+                switch result {
+                case .success:
+                  self?.activate(
+                    outputConfiguration: outputConfiguration, eventHandler: eventHandler)
+                case .failure(let error): self?.failStart(error)
+                }
+              })
           case .failure(let error): self.failStart(error)
           }
         }
+      })
+  }
+
+  /// Starts the VOD mixer with the current channels, or completes at once without one.
+  private func startVODAudioMixer(
+    audioDeviceIDsByInputKey: [String: String],
+    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
+  ) {
+    guard let vodAudioMixer else {
+      completionHandler(.success(()))
+      return
+    }
+    vodAudioMixer.start(
+      audioChannels: audioChannels,
+      inputAudioDeviceMappings: audioDeviceIDsByInputKey,
+      programPreferences: latestVODPreferences,
+      failureHandler: { [weak self] error in
+        dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
+      },
+      completionHandler: { result in
+        dispatchToProgramOutputMainActor { completionHandler(result) }
       })
   }
 
@@ -355,6 +393,8 @@ public final class ActiveProgramOutputSession {
         audioChannels: audioChannels,
         programPreferences: latestProgramPreferences
       )
+      vodAudioMixer?.updateGains(
+        audioChannels: audioChannels, programPreferences: latestVODPreferences)
       let mainTargets = videoEncoder.map {
         [ProgramOutputVideoEncoderTarget(encoder: $0, frameSelector: nil)]
       }
@@ -367,9 +407,13 @@ public final class ActiveProgramOutputSession {
         [hubs] sampleBuffer in
         for hub in hubs { hub.publishMainAudioMix(sampleBuffer) }
       }
+      vodAudioSampleHandlerID = vodAudioMixer?.addMainAudioMixHandler {
+        [hubs] sampleBuffer in
+        for hub in hubs { hub.publishVODAudioMix(sampleBuffer) }
+      }
       let frameSink = ProgramOutputVideoFrameSink(
         targets: (mainTargets ?? []) + additionalVideoEncoders,
-        audioMixer: audioMixer,
+        audioMixers: [audioMixer] + (vodAudioMixer.map { [$0] } ?? []),
         frameRate: outputConfiguration.frameRate)
       videoFrameSink = frameSink
       let runtime = currentProgramRuntime
@@ -436,6 +480,9 @@ public final class ActiveProgramOutputSession {
     if let audioOutputSampleHandlerID {
       audioMixer.removeMainAudioMixHandler(id: audioOutputSampleHandlerID)
     }
+    if let vodAudioSampleHandlerID {
+      vodAudioMixer?.removeMainAudioMixHandler(id: vodAudioSampleHandlerID)
+    }
     Task { [weak self] in
       for subscription in subscriptionsToDrain { await subscription.cancelAndDrain() }
       guard let self else { return }
@@ -445,10 +492,18 @@ public final class ActiveProgramOutputSession {
 
   private func finishMediaShutdownAfterFrameDrain() {
     let encoders = (videoEncoder.map { [$0] } ?? []) + additionalVideoEncoders.map(\.encoder)
-    audioMixer.stop { [weak self] in
-      dispatchToProgramOutputMainActor {
-        self?.finishEncoders(encoders[...])
+    let audioMixer = audioMixer
+    let stopMain: @Sendable () -> Void = { [weak self] in
+      audioMixer.stop {
+        dispatchToProgramOutputMainActor {
+          self?.finishEncoders(encoders[...])
+        }
       }
+    }
+    if let vodAudioMixer {
+      vodAudioMixer.stop(completionHandler: stopMain)
+    } else {
+      stopMain()
     }
   }
 
@@ -476,9 +531,17 @@ public final class ActiveProgramOutputSession {
     )
   }
 
+  /// Records the VOD mix preferences: mute, gain and the VOD membership of each source.
+  public func updateVODPreferences(_ preferences: ProgramPreferences) {
+    latestVODPreferences = preferences
+    guard lifecycleState == .running else { return }
+    vodAudioMixer?.updateGains(audioChannels: audioChannels, programPreferences: preferences)
+  }
+
   @discardableResult
   public func reconfigureAudio(
     programPreferences: ProgramPreferences,
+    vodPreferences: ProgramPreferences? = nil,
     audioDeviceIDsByInputKey: [String: String],
     completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void = { _ in }
   ) -> Bool {
@@ -487,6 +550,12 @@ public final class ActiveProgramOutputSession {
     else { return false }
     audioChannels = configuration.audioChannels
     latestProgramPreferences = programPreferences
+    if let vodPreferences { latestVODPreferences = vodPreferences }
+    startVODAudioMixer(
+      audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+      completionHandler: { [weak self] result in
+        if case .failure(let error) = result { self?.handleOutputFailure(error) }
+      })
     audioMixer.start(
       audioChannels: audioChannels,
       inputAudioDeviceMappings: audioDeviceIDsByInputKey,
@@ -506,11 +575,13 @@ public final class ActiveProgramOutputSession {
   /// A rejected reconfiguration has no callback; accepted work owns its callback
   /// until the mixer reaches a terminal result.
   public func reconfigureAudioAndWait(
-    programPreferences: ProgramPreferences, audioDeviceIDsByInputKey: [String: String]
+    programPreferences: ProgramPreferences, vodPreferences: ProgramPreferences? = nil,
+    audioDeviceIDsByInputKey: [String: String]
   ) async throws {
     try await withCheckedThrowingContinuation { continuation in
       let accepted = reconfigureAudio(
-        programPreferences: programPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+        programPreferences: programPreferences, vodPreferences: vodPreferences,
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
         completionHandler: { continuation.resume(with: $0) })
       if !accepted {
         continuation.resume(throwing: ActiveProgramOutputSessionError.missingProgramConfiguration)
@@ -758,7 +829,7 @@ struct ProgramOutputClockAlignedFrameSelector: Equatable {
 private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
   private let encoders: [H264VideoEncoder]
   private var frameSelectors: [ProgramOutputClockAlignedFrameSelector?]
-  private let audioMixer: any ProgramMainAudioMixing
+  private let audioMixers: [any ProgramMainAudioMixing]
   private let stateLock = NSLock()
   private var timeline: ProgramOutputVideoTimeline
   private let heldFrame = ProgramOutputHeldVideoFrame()
@@ -767,12 +838,12 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
 
   init(
     targets: [ProgramOutputVideoEncoderTarget],
-    audioMixer: any ProgramMainAudioMixing,
+    audioMixers: [any ProgramMainAudioMixing],
     frameRate: Int
   ) {
     encoders = targets.map(\.encoder)
     frameSelectors = targets.map(\.frameSelector)
-    self.audioMixer = audioMixer
+    self.audioMixers = audioMixers
     timeline = ProgramOutputVideoTimeline(frameRate: frameRate)
   }
 
@@ -811,7 +882,7 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
       lastVideoPixelBuffer = frame.pixelBuffer
       return (presentationTime, frame.pixelBuffer, decisions)
     }
-    audioMixer.noteVideoPresentationTime(presentationTime)
+    for audioMixer in audioMixers { audioMixer.noteVideoPresentationTime(presentationTime) }
     for (encoder, decision) in zip(encoders, decisions) {
       if let decision, !decision.encodes { continue }
       encoder.encode(
