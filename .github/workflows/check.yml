@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 10
 
     container:
-      image: swift:6.4.0-trixie
+      image: public.ecr.aws/docker/library/swift:6.4.0-trixie
 
     permissions:
       contents: read
