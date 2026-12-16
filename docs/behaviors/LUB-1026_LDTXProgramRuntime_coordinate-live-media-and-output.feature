@@ -29,3 +29,10 @@ Feature: LDTXProgramRuntime coordinate live media and output
     Given a runtime with Clock or Dynamic Text overlays
     When overlay content changes while no Program frame is requested
     Then overlay generation publishes a new texture without invoking composition
+
+  @LUB-1026.5 @Integration
+  Scenario: Encode a Canvas only when something reads it
+    Given an output session whose Canvas encoding has no reader, such as Twitch Enhanced Broadcasting without recording or YouTube
+    When the session starts with its additional encodings
+    Then no Canvas encoder is created, and the additional encodings' hubs still receive the audio mix
+    And a session with neither a Canvas encoding nor additional encodings refuses to start

@@ -167,6 +167,74 @@ extension OutputTestSuite {
         pictureParameterSet: Data([0x68, 0xEE]))
     }
 
+    @Test("LUB-1016: Start additional tracks after track 0")
+    func startAdditionalTracksAfterTrackZero() async throws {
+      let transport = MockRTMPTransport()
+      let publisher = YouTubeRTMPSPublisher(transport: transport)
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat,
+        additionalVideoFormats: [(trackID: 1, format: videoFormat)])
+      let baseline = await transport.writes.count
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0), trackID: 1)
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
+      try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 16), trackID: 1)
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 33), trackID: 1)
+      try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 50), trackID: 1)
+      let mediaWrites = Array(await transport.writes.dropFirst(baseline))
+      #expect(mediaWrites.map { $0[7] } == [18, 9, 9, 8, 9, 9, 9])
+      #expect(mediaWrites.map { $0[12] } == [2, 0x17, 0x96, 0xAF, 0x17, 0x96, 0xA6])
+      #expect(mediaWrites[2][13] == 0x00)
+      #expect(Array(mediaWrites[5][1...3]) == [0, 0, 33])
+      await publisher.finish()
+    }
+
+    @Test("LUB-1016: Unpublish before closing")
+    func unpublishBeforeClosing() async throws {
+      let transport = MockRTMPTransport()
+      let publisher = YouTubeRTMPSPublisher(transport: transport, unpublishesOnFinish: true)
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
+      let baseline = await transport.writes.count
+      await publisher.finish()
+      let commands = Array(await transport.writes.dropFirst(baseline))
+      #expect(commands.count == 2)
+      #expect(commands.first?.range(of: Data("FCUnpublish".utf8)) != nil)
+      #expect(commands.first?.range(of: Data("secret".utf8)) != nil)
+      #expect(commands.last?.range(of: Data("deleteStream".utf8)) != nil)
+      await expectEqual(publisher.state, .stopped)
+    }
+
+    @Test("LUB-1016: Stop instead of reconnecting right after publish")
+    func stopInsteadOfReconnectingRightAfterPublish() async throws {
+      let transport = MockRTMPTransport()
+      let publisher = YouTubeRTMPSPublisher(
+        transport: transport, reconnectDelays: [.zero], earlyDisconnectWindow: .seconds(60))
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
+      await transport.failNextWriteAndPrepareReconnect()
+      await #expect(throws: YouTubeRTMPSError.protocolFailure("publish")) {
+        try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 1))
+      }
+      await expectEqual(publisher.state, .stopped)
+      await #expect(throws: YouTubeRTMPSError.protocolFailure("publish")) {
+        try await publisher.appendAudio(
+          YouTubeRTMPSAudioSample(rawAACData: Data([1]), presentationTime: .init(milliseconds: 2)))
+      }
+      #expect(await transport.connectCount == 1)
+      await publisher.finish()
+    }
+
+    @Test("LUB-1016: Back off exponentially with jitter")
+    func backOffExponentiallyWithJitter() {
+      let longest = YouTubeRTMPSPublisherOptions.exponentialBackoffDelays(
+        attempts: 8, jitter: { $0.upperBound })
+      let shortest = YouTubeRTMPSPublisherOptions.exponentialBackoffDelays(
+        attempts: 2, jitter: { $0.lowerBound })
+      #expect(longest == [1, 2, 4, 8, 16, 32, 60, 60].map { Duration.seconds($0) })
+      #expect(shortest == [.milliseconds(800), .milliseconds(1_600)])
+    }
+
     private var audioFormat: YouTubeRTMPSAudioFormat {
       YouTubeRTMPSAudioFormat(audioSpecificConfig: Data([0x11, 0x90]))
     }

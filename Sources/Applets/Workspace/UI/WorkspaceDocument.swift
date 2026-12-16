@@ -70,6 +70,8 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// ``confirmOutputWarning(_:)``.
   public private(set) var pendingOutputWarning: WorkspaceOutputWarning?
   @ObservationIgnored private var outputWarningContinuation: CheckedContinuation<Bool, Never>?
+  /// The Twitch Enhanced Broadcasting stream being sent; runtime status, not undoable.
+  public var twitchEnhancedBroadcasting: TwitchEnhancedBroadcastingSummary?
   public var visionResults: [Int64: String] = [:]
   public var visionFailureMessages: [Int64: String] = [:]
   public var modelPreparationGeneration: UInt64 = 0

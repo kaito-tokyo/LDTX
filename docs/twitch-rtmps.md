@@ -85,9 +85,56 @@ stream is published under the configuration's authentication value with
 
 Twitch rates the Mac in the answer. An error ends startup with Twitch's message.
 A warning, such as a GPU below Twitch's recommendation, asks the user whether to
-continue on every start; cancelling ends startup without a failure. Sending the
-tracks over Enhanced RTMP multitrack is not available yet, so an accepted
-configuration currently ends startup with an error that asks for Standard.
+continue on every start; cancelling ends startup without a failure.
+
+### Sending the tracks
+
+Each track is encoded by its own VideoToolbox encoder from its Canvas, scaled
+inside VideoToolbox and thinned to its frame rate on the Workspace clock, so the
+key frames of every track fall on the same clock ticks and carry the same
+presentation time. The tracks run as additional encodings of the Canvas output
+sessions, each with a media hub of its own; the hub of the first Landscape track
+also supplies the audio, the Landscape mix encoded as AAC at the configuration's
+bit rate. Recording and YouTube keep the Canvases' own encodings; a Canvas
+encoding that neither reads is not created, because the hardware encoder is
+limited by pixel rate and an unread 1080p60 encoding costs as much as a track.
+On an M2 Pro the H.264 encoder sustains about 400 Mpx/s; the five tracks of a
+typical Dual Format configuration need about 320. An encoder that falls more
+than a second behind stops the output with an error (see
+[design principles](design-principles.md)), and every encoder logs its frames
+in flight and encode latency to the Unified Logger every five seconds.
+
+`TwitchMultitrackRTMPSService` publishes the tracks over one RTMPS connection
+with Enhanced RTMP v2. Track 0 is sent as classic AVC, which every RTMP server
+reads; every other track is a Multitrack OneTrack packet with FourCC `avc1` and
+its track ID, `CodedFramesX` when the composition time offset is zero. All
+sequence starts are sent with track 0's, before media. Encoders deliver
+independently, so media is interleaved by decode time: the earliest waiting item
+is sent once no stream can still deliver an earlier one, or once the waiting
+media spans half a second, so a stalled encoder cannot hold the others back.
+Additional tracks start at their first key frame at or after track 0's.
+
+Every key frame carries Twitch's Broadcast Performance Metrics: three
+user-data-unregistered SEI NAL units placed before the frame's slices. The
+timestamps message gives the time the encoded frame reached the Twitch output
+and the time it was interleaved for sending, in RFC 3339 UTC. The session and
+rendition messages give counters since the previous key frame of the same track,
+zero at the first: frames received and sent by the Twitch output for track 0 and
+for the track. LDTX does not stamp composition or encode request times, and does
+not report lagged or dropped Canvas frames, which it does not count per stream.
+
+Stopping sends `FCUnpublish` and `deleteStream` before closing the connection,
+within two seconds. A disconnect reconnects with exponential backoff from one
+second, doubling to at most a minute, each delay shortened by up to a fifth at
+random, for up to 25 attempts; media resumes at track 0's next key frame. Twitch
+closes a connection right after publishing when the tracks do not match the
+configuration it issued. A disconnect within ten seconds of publishing therefore
+ends the output with an error that asks to start again, which fetches a new
+configuration, instead of reconnecting with the same tracks.
+
+While the stream runs, the Twitch section of the Output inspector shows each
+track's Canvas, size, frame rate and bit rate, the number of tracks and the total
+bit rate, each with its configured maximum.
 
 The stream key is sent only to Twitch in the request body. Error descriptions
 quote at most the start of a rejected response with the stream key removed, and

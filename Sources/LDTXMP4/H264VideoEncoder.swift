@@ -5,7 +5,77 @@
 @preconcurrency import CoreMedia
 @preconcurrency import CoreVideo
 import Foundation
+import OSLog
 import VideoToolbox
+
+/// Bounds the frames an encoder has in flight, and keeps the statistics the encoder logs.
+///
+/// Every frame in flight holds its Canvas pixel buffer, so an encoder that cannot keep up must
+/// not queue frames without limit: an unbounded queue once grew to 33 GB of IOSurfaces before
+/// rendering and encoding failed. As with the media hub's channel backlog, exceeding the limit
+/// fails the output once, so the user is told and the output stops; frames are never dropped
+/// silently. The limit is one second of frames, and at least 8. Measured on an M2 Pro, healthy
+/// sessions under load peaked at 12 frames in flight at 60 fps and 6 at 30 fps, so only an
+/// encoder that has fallen behind for a sustained period reaches it.
+struct H264VideoEncoderAdmission: Sendable {
+  enum Outcome: Equatable, Sendable {
+    case accepted
+    /// The frame exceeds the limit; `reportsFailure` is true for the first such frame only.
+    case rejected(reportsFailure: Bool)
+  }
+
+  struct Statistics: Equatable, Sendable {
+    var inFlight = 0
+    var maximumInFlight = 0
+    var encodedFrames = 0
+    var latencyTotal: Duration = .zero
+    var maximumLatency: Duration = .zero
+
+    var averageLatency: Duration {
+      encodedFrames > 0 ? latencyTotal / encodedFrames : .zero
+    }
+  }
+
+  let maximumFramesInFlight: Int
+  private(set) var statistics = Statistics()
+  private(set) var hasExceededLimit = false
+
+  init(maximumFramesInFlight: Int) {
+    precondition(maximumFramesInFlight > 0)
+    self.maximumFramesInFlight = maximumFramesInFlight
+  }
+
+  init(frameRate: Int) {
+    self.init(maximumFramesInFlight: max(8, frameRate))
+  }
+
+  mutating func admit() -> Outcome {
+    guard !hasExceededLimit, statistics.inFlight < maximumFramesInFlight else {
+      defer { hasExceededLimit = true }
+      return .rejected(reportsFailure: !hasExceededLimit)
+    }
+    statistics.inFlight += 1
+    statistics.maximumInFlight = max(statistics.maximumInFlight, statistics.inFlight)
+    return .accepted
+  }
+
+  /// Records a frame VideoToolbox returned, or `latency: nil` for one it never accepted.
+  mutating func complete(latency: Duration?) {
+    statistics.inFlight = max(statistics.inFlight - 1, 0)
+    guard let latency else { return }
+    statistics.encodedFrames += 1
+    statistics.latencyTotal += latency
+    statistics.maximumLatency = max(statistics.maximumLatency, latency)
+  }
+
+  /// Returns the statistics since the previous call and starts a new period, keeping the
+  /// frames still in flight.
+  mutating func takeStatistics() -> Statistics {
+    let taken = statistics
+    statistics = Statistics(inFlight: taken.inFlight, maximumInFlight: taken.inFlight)
+    return taken
+  }
+}
 
 /// The H.264 profile of an encoder. Both are encoded at level 4.2.
 public enum H264VideoEncoderProfile: Equatable, Sendable {
@@ -51,6 +121,10 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   /// VideoToolbox scales each frame down inside the compression session.
   public var sourceWidth: Int
   public var sourceHeight: Int
+  /// Whether frames in flight are bounded (see `H264VideoEncoderAdmission`). A real-time output
+  /// keeps the bound; a caller that encodes a finite clip faster than real time, such as a test
+  /// fixture, turns it off.
+  public var boundsBacklog: Bool
 
   public init(
     width: Int,
@@ -61,7 +135,8 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     requiresHardwareAcceleration: Bool = true,
     profile: H264VideoEncoderProfile = .high,
     sourceWidth: Int? = nil,
-    sourceHeight: Int? = nil
+    sourceHeight: Int? = nil,
+    boundsBacklog: Bool = true
   ) {
     self.width = width
     self.height = height
@@ -72,6 +147,7 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     self.profile = profile
     self.sourceWidth = sourceWidth ?? width
     self.sourceHeight = sourceHeight ?? height
+    self.boundsBacklog = boundsBacklog
   }
 
   var scalesSource: Bool { sourceWidth != width || sourceHeight != height }
@@ -106,6 +182,7 @@ public enum H264VideoEncoderError: Error, LocalizedError {
   case unexpectedBitstreamProfile(String)
   case unexpectedFullRangeStream
   case invalidPixelBuffer
+  case backlogLimitExceeded(width: Int, height: Int, frameRate: Int)
 
   public var errorDescription: String? {
     switch self {
@@ -125,15 +202,27 @@ public enum H264VideoEncoderError: Error, LocalizedError {
       "The H.264 encoder produced a full-range stream, not required video range."
     case .invalidPixelBuffer:
       "The H.264 encoder requires a video-range NV12 pixel buffer of its source size."
+    case .backlogLimitExceeded(let width, let height, let frameRate):
+      "The \(width)x\(height) \(frameRate) fps H.264 encoder fell more than a second behind. "
+        + "The Mac's hardware encoder cannot keep up with the outputs; send fewer or smaller "
+        + "streams."
     }
   }
 }
 
 // @unchecked Sendable: `compressionSession`, `forceNextKeyFrame` and `isFinished` are used
-// only on the serial `queue` (or in `init`/`deinit`, which have exclusive access); the
-// VideoToolbox output callback touches only the immutable `outputHandler`.
+// only on the serial `queue` (or in `init`/`deinit`, which have exclusive access);
+// `admission` and `lastStatisticsReport` only under `admissionLock`. The VideoToolbox output
+// callback touches only those and the immutable `outputHandler`.
 public final class H264VideoEncoder: @unchecked Sendable {
   public typealias OutputHandler = @Sendable (Result<CMSampleBuffer, any Error>) -> Void
+
+  private static let logger = Logger(subsystem: "tokyo.kaito.ldtx", category: "H264VideoEncoder")
+  private static let statisticsInterval: Duration = .seconds(5)
+  private let admissionLock = NSLock()
+  private var admission: H264VideoEncoderAdmission
+  private let maximumFramesInFlight: Int
+  private var lastStatisticsReport = ContinuousClock.now
 
   private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.H264VideoEncoder")
   private let configuration: H264VideoEncoderConfiguration
@@ -149,6 +238,11 @@ public final class H264VideoEncoder: @unchecked Sendable {
     try configuration.validate()
     self.configuration = configuration
     self.outputHandler = outputHandler
+    admission =
+      configuration.boundsBacklog
+      ? H264VideoEncoderAdmission(frameRate: configuration.frameRate)
+      : H264VideoEncoderAdmission(maximumFramesInFlight: .max)
+    maximumFramesInFlight = admission.maximumFramesInFlight
 
     var session: VTCompressionSession?
     let encoderSpecification: CFDictionary? =
@@ -310,9 +404,26 @@ public final class H264VideoEncoder: @unchecked Sendable {
       outputHandler(.failure(H264VideoEncoderError.invalidPixelBuffer))
       return
     }
+    switch admissionLock.withLock({ admission.admit() }) {
+    case .accepted: break
+    case .rejected(let reportsFailure):
+      if reportsFailure {
+        Self.logger.error(
+          "encoder backlog limit exceeded size=\(self.configuration.width, privacy: .public)x\(self.configuration.height, privacy: .public) fps=\(self.configuration.frameRate, privacy: .public) limit=\(self.maximumFramesInFlight, privacy: .public)"
+        )
+        outputHandler(
+          .failure(
+            H264VideoEncoderError.backlogLimitExceeded(
+              width: configuration.width, height: configuration.height,
+              frameRate: configuration.frameRate)))
+      }
+      return
+    }
     let pixelBuffer = SendablePixelBuffer(value: pixelBuffer)
+    let submittedAt = ContinuousClock.now
     queue.async { [self] in
       guard !isFinished, let compressionSession else {
+        admissionLock.withLock { admission.complete(latency: nil) }
         outputHandler(.failure(H264VideoEncoderError.finished))
         return
       }
@@ -323,16 +434,20 @@ public final class H264VideoEncoder: @unchecked Sendable {
           nil
         }
       forceNextKeyFrame = false
+      let submission = Unmanaged.passRetained(SubmissionTime(submittedAt))
       let status = VTCompressionSessionEncodeFrame(
         compressionSession,
         imageBuffer: pixelBuffer.value,
         presentationTimeStamp: presentationTime,
         duration: duration,
         frameProperties: frameProperties,
-        sourceFrameRefcon: nil,
+        sourceFrameRefcon: submission.toOpaque(),
         infoFlagsOut: nil
       )
       if status != noErr {
+        // VideoToolbox never calls back for a frame it did not accept.
+        submission.release()
+        admissionLock.withLock { admission.complete(latency: nil) }
         outputHandler(
           .failure(
             H264VideoEncoderError.videoToolbox(
@@ -383,10 +498,12 @@ public final class H264VideoEncoder: @unchecked Sendable {
   }
 
   private func didEncode(
+    submittedAt: ContinuousClock.Instant?,
     status: OSStatus,
     infoFlags: VTEncodeInfoFlags,
     sampleBuffer: CMSampleBuffer?
   ) {
+    recordCompletion(submittedAt: submittedAt)
     guard status == noErr else {
       outputHandler(
         .failure(
@@ -418,6 +535,26 @@ public final class H264VideoEncoder: @unchecked Sendable {
       return
     }
     outputHandler(.success(sampleBuffer))
+  }
+
+  private func recordCompletion(submittedAt: ContinuousClock.Instant?) {
+    let now = ContinuousClock.now
+    let report: H264VideoEncoderAdmission.Statistics? = admissionLock.withLock {
+      admission.complete(latency: submittedAt.map { now - $0 })
+      guard now - lastStatisticsReport >= Self.statisticsInterval else { return nil }
+      lastStatisticsReport = now
+      return admission.takeStatistics()
+    }
+    guard let statistics = report else { return }
+    let latencyAverage = Self.milliseconds(statistics.averageLatency)
+    let latencyMaximum = Self.milliseconds(statistics.maximumLatency)
+    Self.logger.info(
+      "encoder stats size=\(self.configuration.width, privacy: .public)x\(self.configuration.height, privacy: .public) fps=\(self.configuration.frameRate, privacy: .public) bitRate=\(self.configuration.bitRate, privacy: .public) encoded=\(statistics.encodedFrames, privacy: .public) inFlight=\(statistics.inFlight, privacy: .public) maxInFlight=\(statistics.maximumInFlight, privacy: .public) limit=\(self.maximumFramesInFlight, privacy: .public) latencyAvgMs=\(latencyAverage, privacy: .public) latencyMaxMs=\(latencyMaximum, privacy: .public)"
+    )
+  }
+
+  private static func milliseconds(_ duration: Duration) -> Int {
+    Int(duration / .milliseconds(1))
   }
 
   /// RFC 6381 AVC codec identifier derived from the first SPS in an AVCC sample.
@@ -467,15 +604,19 @@ public final class H264VideoEncoder: @unchecked Sendable {
 
   private static let outputCallback: VTCompressionOutputCallback = {
     outputCallbackRefCon,
-    _,
+    sourceFrameRefCon,
     status,
     infoFlags,
     sampleBuffer in
+    let submittedAt = sourceFrameRefCon.map {
+      Unmanaged<SubmissionTime>.fromOpaque($0).takeRetainedValue().instant
+    }
     guard let outputCallbackRefCon else { return }
     let encoder = Unmanaged<H264VideoEncoder>
       .fromOpaque(outputCallbackRefCon)
       .takeUnretainedValue()
     encoder.didEncode(
+      submittedAt: submittedAt,
       status: status,
       infoFlags: infoFlags,
       sampleBuffer: sampleBuffer
@@ -536,6 +677,13 @@ public final class H264VideoEncoder: @unchecked Sendable {
         actual: String(describing: actual))
     }
   }
+}
+
+/// The time a frame was handed to the encoder, passed through VideoToolbox as the frame's
+/// `sourceFrameRefcon`.
+private final class SubmissionTime: Sendable {
+  let instant: ContinuousClock.Instant
+  init(_ instant: ContinuousClock.Instant) { self.instant = instant }
 }
 
 // @unchecked Sendable: The `CVPixelBuffer` is a finished frame handed once from

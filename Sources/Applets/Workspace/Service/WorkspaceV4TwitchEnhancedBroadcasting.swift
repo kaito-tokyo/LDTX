@@ -6,18 +6,6 @@ import Foundation
 import LDTXCorelibs
 import LDTXTwitchEnhancedBroadcasting
 
-public enum WorkspaceV4TwitchEnhancedBroadcastingError: LocalizedError, Equatable {
-  /// The configuration was fetched and accepted, but LDTX cannot send its tracks yet.
-  case publishingUnavailable
-
-  public var errorDescription: String? {
-    switch self {
-    case .publishingUnavailable:
-      "Enhanced Broadcasting and Dual Format cannot be sent yet. Choose Standard in the Twitch output settings."
-    }
-  }
-}
-
 /// Builds a Workspace's GetClientConfiguration request and validates Twitch's answer.
 public struct WorkspaceV4TwitchEnhancedBroadcasting: Sendable {
   public var client: TwitchClientConfigurationClient

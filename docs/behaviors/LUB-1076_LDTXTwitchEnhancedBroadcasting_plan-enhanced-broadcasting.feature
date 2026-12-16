@@ -58,3 +58,15 @@ Feature: Plan Twitch Enhanced Broadcasting
     Given Twitch answers HTTP 400 with a body that repeats the stream key
     When the configuration is fetched
     Then the error carries the status and the body with the stream key redacted
+
+  @LUB-1076.6 @Unit
+  Scenario: Describe a key frame with Broadcast Performance Metrics
+    Given a key frame's stage times and cumulative counters
+    When the Broadcast Performance Metrics SEI is built
+    Then it holds a timestamps, a session metrics and a rendition metrics SEI NAL unit, each length-prefixed, with RFC 3339 UTC times and emulation prevention
+
+  @LUB-1076.7 @Unit
+  Scenario: Report counters since the previous key frame of the same track
+    Given a track has reported counters at a key frame
+    When its next key frame reports larger cumulative counters
+    Then the SEI carries the differences, and the first key frame of each track carries zeros

@@ -25,6 +25,41 @@ private actor EstablishmentRace {
   }
 }
 
+/// How a publisher recovers from disconnects and ends a stream.
+public struct YouTubeRTMPSPublisherOptions: Sendable {
+  /// The wait before each reconnect attempt; empty stops at the first disconnect.
+  public var reconnectDelays: [Duration]
+  /// Whether finishing a publishing stream sends `FCUnpublish` and `deleteStream` first.
+  public var unpublishesOnFinish: Bool
+  /// A disconnect this soon after publishing started ends the stream with
+  /// ``YouTubeRTMPSError/protocolFailure(_:)`` for `publish` instead of reconnecting: the
+  /// server refused what was published, and reconnecting would send it again.
+  public var earlyDisconnectWindow: Duration?
+
+  public init(
+    reconnectDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(2)],
+    unpublishesOnFinish: Bool = false,
+    earlyDisconnectWindow: Duration? = nil
+  ) {
+    self.reconnectDelays = reconnectDelays
+    self.unpublishesOnFinish = unpublishesOnFinish
+    self.earlyDisconnectWindow = earlyDisconnectWindow
+  }
+
+  /// Exponential backoff from one second, doubling to at most a minute, each delay shortened
+  /// by up to a fifth at random so clients do not reconnect in step.
+  public static func exponentialBackoffDelays(
+    attempts: Int, initial: Duration = .seconds(1), maximum: Duration = .seconds(60),
+    jitter: (ClosedRange<Double>) -> Double = { Double.random(in: $0) }
+  ) -> [Duration] {
+    var delay = initial
+    return (0..<max(attempts, 0)).map { _ in
+      defer { delay = min(delay * 2, maximum) }
+      return delay * jitter(0.8...1.0)
+    }
+  }
+}
+
 public actor YouTubeRTMPSPublisher {
   public typealias StateHandler = @Sendable (YouTubeRTMPSPublisherState) -> Void
   public typealias EventHandler = @Sendable (YouTubeRTMPSPublisherEvent) -> Void
@@ -37,6 +72,10 @@ public actor YouTubeRTMPSPublisher {
   private var chunkDecoder = RTMPChunkDecoder()
   private var destination: YouTubeRTMPSDestination?
   private var videoFormat: YouTubeRTMPSVideoFormat?
+  /// Enhanced RTMP multitrack video tracks after track 0, by track ID.
+  private var additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = []
+  /// Additional tracks that wait for a key frame after their sequence start.
+  private var additionalTracksAwaitingKeyFrame: Set<UInt8> = []
   private var audioFormat: YouTubeRTMPSAudioFormat?
   private var sentVideoHeader = false
   private var sentAudioHeader = false
@@ -62,17 +101,25 @@ public actor YouTubeRTMPSPublisher {
   private var sessionGeneration: UInt64 = 0
   private var connectionGeneration: UInt64 = 0
   private let reconnectDelays: [Duration]
+  private let unpublishesOnFinish: Bool
+  private let earlyDisconnectWindow: Duration?
+  private var publishStartedAt: ContinuousClock.Instant?
+  /// Why the stream stopped on its own, reported to later appends.
+  private var terminalFailure: YouTubeRTMPSError?
   private let establishmentTimeout: Duration
   private let mediaSendTimeout: Duration
 
   public init(
+    options: YouTubeRTMPSPublisherOptions = .init(),
     stateHandler: @escaping StateHandler = { _ in },
     eventHandler: @escaping EventHandler = { _ in }
   ) {
     transport = NetworkRTMPTransport()
     self.stateHandler = stateHandler
     self.eventHandler = eventHandler
-    reconnectDelays = [.milliseconds(250), .seconds(1), .seconds(2)]
+    reconnectDelays = options.reconnectDelays
+    unpublishesOnFinish = options.unpublishesOnFinish
+    earlyDisconnectWindow = options.earlyDisconnectWindow
     establishmentTimeout = .seconds(15)
     mediaSendTimeout = .seconds(10)
   }
@@ -80,6 +127,8 @@ public actor YouTubeRTMPSPublisher {
   init(
     transport: any RTMPTransport,
     reconnectDelays: [Duration] = [],
+    unpublishesOnFinish: Bool = false,
+    earlyDisconnectWindow: Duration? = nil,
     establishmentTimeout: Duration = .seconds(15),
     mediaSendTimeout: Duration = .seconds(10),
     stateHandler: @escaping StateHandler = { _ in },
@@ -89,25 +138,40 @@ public actor YouTubeRTMPSPublisher {
     self.stateHandler = stateHandler
     self.eventHandler = eventHandler
     self.reconnectDelays = reconnectDelays
+    self.unpublishesOnFinish = unpublishesOnFinish
+    self.earlyDisconnectWindow = earlyDisconnectWindow
     self.establishmentTimeout = establishmentTimeout
     self.mediaSendTimeout = mediaSendTimeout
   }
 
+  /// Connects and publishes. `additionalVideoFormats` adds Enhanced RTMP v2 multitrack H.264
+  /// tracks after track 0, each with a distinct nonzero track ID.
   public func connect(
     to destination: YouTubeRTMPSDestination,
     videoFormat: YouTubeRTMPSVideoFormat,
-    audioFormat: YouTubeRTMPSAudioFormat
+    audioFormat: YouTubeRTMPSAudioFormat,
+    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = []
   ) async throws {
     guard finishTask == nil, state == .idle || state == .stopped else {
       throw YouTubeRTMPSError.protocolFailure("start")
     }
     try Self.validate(videoFormat: videoFormat, audioFormat: audioFormat)
+    let trackIDs = additionalVideoFormats.map(\.trackID)
+    guard !trackIDs.contains(0), Set(trackIDs).count == trackIDs.count else {
+      throw YouTubeRTMPSError.invalidVideoFormat
+    }
+    for additional in additionalVideoFormats {
+      try Self.validate(videoFormat: additional.format, audioFormat: audioFormat)
+    }
     eventHandler(.formatDetected(Self.formatDescription(video: videoFormat, audio: audioFormat)))
+    terminalFailure = nil
     self.destination = destination
     sessionGeneration &+= 1
     connectionGeneration &+= 1
     let generation = sessionGeneration
     self.videoFormat = videoFormat
+    self.additionalVideoFormats = additionalVideoFormats
+    additionalTracksAwaitingKeyFrame = Set(trackIDs)
     self.audioFormat = audioFormat
     sentVideoHeader = false
     sentAudioHeader = false
@@ -125,6 +189,7 @@ public actor YouTubeRTMPSPublisher {
         throw YouTubeRTMPSError.notPublishing
       }
       setState(.publishing)
+      publishStartedAt = .now
       startControlReader()
     } catch {
       if sessionGeneration == generation {
@@ -138,9 +203,17 @@ public actor YouTubeRTMPSPublisher {
     }
   }
 
-  public func appendVideo(_ sample: YouTubeRTMPSVideoSample) async throws {
+  /// Sends a video sample of `trackID`. Track 0 drives the stream: it sets the timestamp
+  /// origin and resumes a reconnect at its key frame. Each additional track starts at its own
+  /// first key frame after track 0, and its samples are dropped while track 0 waits.
+  public func appendVideo(_ sample: YouTubeRTMPSVideoSample, trackID: UInt8 = 0) async throws {
     guard sample.presentationTime.milliseconds >= 0, sample.decodeTime.milliseconds >= 0 else {
       throw YouTubeRTMPSError.invalidTimestamp
+    }
+    if let terminalFailure { throw terminalFailure }
+    if trackID != 0 {
+      try await appendAdditionalVideo(sample, trackID: trackID)
+      return
     }
     let appendGeneration = sessionGeneration
     let appendConnection = connectionGeneration
@@ -190,9 +263,13 @@ public actor YouTubeRTMPSPublisher {
       eventHandler(.metadataSent)
     }
     if !sentVideoHeader {
-      let header = try FLVPacketEncoder.avcSequenceHeader(videoFormat)
+      let headers =
+        [try FLVPacketEncoder.avcSequenceHeader(videoFormat)]
+        + (try additionalVideoFormats.map {
+          try FLVPacketEncoder.multitrackAVCSequenceStart($0.format, trackID: $0.trackID)
+        })
       do {
-        try await send(header)
+        for header in headers { try await send(header) }
       } catch {
         let failure = sanitized(error)
         if failure != .connectionFailed { throw failure }
@@ -243,6 +320,7 @@ public actor YouTubeRTMPSPublisher {
   }
 
   public func appendAudio(_ sample: YouTubeRTMPSAudioSample) async throws {
+    if let terminalFailure { throw terminalFailure }
     if case .reconnecting = state { return }
     if awaitingReconnectKeyFrame { return }
     guard state == .publishing, let audioFormat else { throw YouTubeRTMPSError.notPublishing }
@@ -300,6 +378,9 @@ public actor YouTubeRTMPSPublisher {
   private func finishSession(generation: UInt64) async {
     controlTask?.cancel()
     controlTask = nil
+    if unpublishesOnFinish, state == .publishing, messageStreamID != 0 {
+      await unpublish()
+    }
     reconnectTask?.cancel()
     reconnectTask = nil
     reconnectTaskGeneration = nil
@@ -404,9 +485,19 @@ public actor YouTubeRTMPSPublisher {
     }
     if case .reconnecting = state { return }
     guard state == .publishing else { throw YouTubeRTMPSError.notPublishing }
+    if let earlyDisconnectWindow, let publishStartedAt,
+      publishStartedAt.duration(to: .now) < earlyDisconnectWindow
+    {
+      rtmpsLogger.error("RTMPS disconnected right after publishing; not reconnecting")
+      terminalFailure = .protocolFailure("publish")
+      clearSession()
+      setState(.stopped)
+      throw YouTubeRTMPSError.protocolFailure("publish")
+    }
     sentVideoHeader = false
     sentAudioHeader = false
     sentMetadata = false
+    additionalTracksAwaitingKeyFrame = Set(additionalVideoFormats.map(\.trackID))
     connectionGeneration &+= 1
     awaitingReconnectKeyFrame = true
     setState(.reconnecting(attempt: 0))
@@ -466,6 +557,7 @@ public actor YouTubeRTMPSPublisher {
           throw YouTubeRTMPSError.notPublishing
         }
         setState(.publishing)
+        publishStartedAt = .now
         startControlReader()
         return
       } catch {
@@ -495,6 +587,63 @@ public actor YouTubeRTMPSPublisher {
     try validateEstablishment(generation)
     guard response.first == 3 else { throw YouTubeRTMPSError.protocolFailure("handshake") }
     try await transport.send(response.subdata(in: 1..<1_537))
+  }
+
+  /// Tells the server the stream ends, as encoders do before closing, within a short deadline.
+  private func unpublish() async {
+    guard let destination else { return }
+    let race = EstablishmentRace()
+    let transport = transport
+    let deadline = Task {
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled else { return }
+      if await race.expire() { await transport.close() }
+    }
+    do {
+      try await command(
+        "FCUnpublish", transaction: 5, streamID: 0,
+        arguments: [.null, .string(destination.streamName)])
+      try await command(
+        "deleteStream", transaction: 6, streamID: 0,
+        arguments: [.null, .number(Double(messageStreamID))])
+      if await race.complete() { eventHandler(.commandCompleted("FCUnpublish")) }
+    } catch {
+      _ = await race.complete()
+    }
+    deadline.cancel()
+    await deadline.value
+  }
+
+  private func appendAdditionalVideo(
+    _ sample: YouTubeRTMPSVideoSample, trackID: UInt8
+  ) async throws {
+    guard additionalVideoFormats.contains(where: { $0.trackID == trackID }) else {
+      throw YouTubeRTMPSError.invalidVideoFormat
+    }
+    // Track 0 sends every sequence start; until then, and while it waits after a reconnect,
+    // additional tracks have nothing to attach to.
+    guard state == .publishing, !awaitingReconnectKeyFrame, sentVideoHeader,
+      let timestampOriginMilliseconds,
+      sample.decodeTime.milliseconds >= timestampOriginMilliseconds
+    else { return }
+    if additionalTracksAwaitingKeyFrame.contains(trackID) {
+      guard sample.isKeyFrame else { return }
+    }
+    let generation = sessionGeneration
+    let connection = connectionGeneration
+    let packet = try FLVPacketEncoder.video(
+      try normalized(sample, origin: timestampOriginMilliseconds), trackID: trackID)
+    do {
+      try await send(packet)
+    } catch {
+      let failure = sanitized(error)
+      if failure != .connectionFailed { throw failure }
+      try await beginReconnect(generation: generation, connection: connection)
+      return
+    }
+    if sessionGeneration == generation, connectionGeneration == connection {
+      additionalTracksAwaitingKeyFrame.remove(trackID)
+    }
   }
 
   private func setOutboundChunkSize() async throws {
@@ -792,6 +941,9 @@ public actor YouTubeRTMPSPublisher {
     controlTask = nil
     destination = nil
     videoFormat = nil
+    additionalVideoFormats = []
+    additionalTracksAwaitingKeyFrame = []
+    publishStartedAt = nil
     audioFormat = nil
     messageStreamID = 0
     sentVideoHeader = false

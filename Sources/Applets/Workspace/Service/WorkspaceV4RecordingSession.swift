@@ -70,6 +70,12 @@ public final class WorkspaceV4RecordingSession {
   public private(set) var latestRecordingBundleURL: URL?
   private var youtubeRTMPSService: YouTubeRTMPSWorkspaceService?
   private var twitchRTMPSService: YouTubeRTMPSWorkspaceService?
+  private var twitchMultitrackService: TwitchMultitrackRTMPSService?
+  private var twitchMultitrackSubscriptions:
+    [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] = []
+  /// The Enhanced Broadcasting stream being sent, for display; `nil` when none runs.
+  @ObservationIgnored public var twitchEnhancedBroadcastingDidChange:
+    (@MainActor (TwitchEnhancedBroadcastingSummary?) -> Void)?
   private(set) var sessionOutputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4?
   private let visionArchiveQueue: DispatchQueue
   @ObservationIgnored private let visionArchiveFailure = VisionArchiveFailure()
@@ -248,10 +254,15 @@ public final class WorkspaceV4RecordingSession {
       return .failure(primary)
     }
 
+    var twitchPlan: TwitchEnhancedBroadcastingPlan?
     if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
-      return await startTwitchEnhancedBroadcasting(
+      switch await prepareTwitchEnhancedBroadcasting(
         output: output, mode: twitchMode, landscape: landscapeConfiguration,
         portrait: portraitConfiguration)
+      {
+      case .success(let plan): twitchPlan = plan
+      case .failure(let error): return .failure(error)
+      }
     }
 
     let youtubeService: YouTubeRTMPSWorkspaceService?
@@ -271,7 +282,7 @@ public final class WorkspaceV4RecordingSession {
         ? try makeYouTubeRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
       startStep = .twitchDestination
       twitchService =
-        streamsToTwitch
+        streamsToTwitch && twitchPlan == nil
         ? try makeTwitchRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
     } catch {
       sleepInhibitor.stop()
@@ -349,20 +360,47 @@ public final class WorkspaceV4RecordingSession {
         "twitch encoding attempt=\(self.outputAttemptID, privacy: .public) canvasBitRate=\(twitchCanvasBitRate, privacy: .public) dedicated=\(twitchEncoding != nil, privacy: .public)"
       )
     }
+    let twitchMultitrack = twitchPlan.map { makeTwitchMultitrackOutput(plan: $0) }
+    // A Canvas's own encoding runs only when something reads its hub's video: recording,
+    // YouTube, or Standard Twitch without a dedicated encoding. Enhanced Broadcasting reads only
+    // its rendition encodings, and an unread Canvas encoding still costs a hardware encode.
+    let youtubeIngestMode = output.youtubeSettings?.ingestMode ?? .unspecified
+    let twitchReadsCanvasHub = twitchService != nil && twitchEncoding == nil
+    let encodesLandscapeMainVideo =
+      recordsLandscape
+      || (youtubeService != nil && youtubeIngestMode.usesLandscapeRTMPS)
+      || (twitchReadsCanvasHub && twitchCanvas.usesLandscape)
+    let encodesPortraitMainVideo =
+      recordsPortrait
+      || (youtubeService != nil && youtubeIngestMode.usesPortraitRTMPS)
+      || (twitchReadsCanvasHub && twitchCanvas.usesPortrait)
+    let landscapeAdditionalEncodings =
+      (twitchCanvas.usesLandscape ? [twitchEncoding].compactMap { $0 } : [])
+      + (twitchMultitrack?.landscapeEncodings ?? [])
+    let portraitAdditionalEncodings =
+      (twitchCanvas.usesPortrait ? [twitchEncoding].compactMap { $0 } : [])
+      + (twitchMultitrack?.portraitEncodings ?? [])
+    Self.outputLogger.notice(
+      "output canvas encodings attempt=\(self.outputAttemptID, privacy: .public) landscape=\(encodesLandscapeMainVideo, privacy: .public) portrait=\(encodesPortraitMainVideo, privacy: .public)"
+    )
     let outputSession = ActiveDualProgramOutputSession(
       landscapeRuntime: landscapeRuntime,
       portraitRuntime: portraitRuntime,
       captureSessionCoordinator: windowRuntime.captureSessionCoordinator,
       landscapeMediaHub: landscapeHub,
       portraitMediaHub: portraitHub,
-      landscapeAdditionalVideoEncodings: twitchCanvas.usesLandscape
-        ? [twitchEncoding].compactMap { $0 } : [],
-      portraitAdditionalVideoEncodings: twitchCanvas.usesPortrait
-        ? [twitchEncoding].compactMap { $0 } : [],
+      landscapeAdditionalVideoEncodings: landscapeAdditionalEncodings,
+      portraitAdditionalVideoEncodings: portraitAdditionalEncodings,
       portraitPreferences: portraitPreferences(for: selectedProgramInternalID),
       portraitAudioDeviceIDsByInputKey: audioDeviceIDsByInputKey(),
-      runsLandscape: runsLandscape,
-      runsPortrait: runsPortrait)
+      // A Canvas with no encoding at all has nothing to send, such as a Dual Format
+      // configuration that gives the Portrait Canvas no track.
+      runsLandscape: runsLandscape
+        && (encodesLandscapeMainVideo || !landscapeAdditionalEncodings.isEmpty),
+      runsPortrait: runsPortrait
+        && (encodesPortraitMainVideo || !portraitAdditionalEncodings.isEmpty),
+      encodesLandscapeMainVideo: encodesLandscapeMainVideo,
+      encodesPortraitMainVideo: encodesPortraitMainVideo)
     if let service {
       installRecordingSubscriptions(
         service: service, landscapeHub: landscapeHub, portraitHub: portraitHub,
@@ -384,6 +422,10 @@ public final class WorkspaceV4RecordingSession {
       twitchHub = hub
       twitchSubscription = subscription
       twitchRTMPSService = twitchService
+    }
+    if let twitchMultitrack {
+      twitchMultitrackSubscriptions = twitchMultitrack.subscribe()
+      twitchMultitrackService = twitchMultitrack.service
     }
     activeSession = outputSession
     self.landscapeHub = landscapeHub
@@ -408,6 +450,14 @@ public final class WorkspaceV4RecordingSession {
           throw WorkspaceStreamingOutputError.twitch(tagging: error)
         }
       }
+      if let twitchMultitrackService, let twitchPlan {
+        startStep = .twitchPublishing
+        do { try await twitchMultitrackService.waitUntilPublishing() } catch {
+          throw WorkspaceStreamingOutputError.twitch(tagging: error)
+        }
+        twitchEnhancedBroadcastingDidChange?(
+          Self.summary(of: twitchPlan, settings: output.twitchSettings))
+      }
       guard state == .starting else { return await interruptedStartResult() }
       startStep = nil
       state = .recording
@@ -429,14 +479,13 @@ public final class WorkspaceV4RecordingSession {
   }
 
   /// Fetches and validates the Twitch Enhanced Broadcasting configuration, then asks the user
-  /// about a warning. Sending its tracks is not available yet, so an accepted configuration
-  /// ends the start with ``WorkspaceV4TwitchEnhancedBroadcastingError/publishingUnavailable``.
-  private func startTwitchEnhancedBroadcasting(
+  /// about a warning. A cancelled warning ends the start without a failure.
+  private func prepareTwitchEnhancedBroadcasting(
     output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
     mode: Ldtx_Workspace_V4_TwitchBroadcastMode,
     landscape: ProgramRuntimeConfiguration,
     portrait: ProgramRuntimeConfiguration
-  ) async -> Result<Void, NSError> {
+  ) async -> Result<TwitchEnhancedBroadcastingPlan, NSError> {
     let attemptID = outputAttemptID
     do {
       startStep = .twitchConfiguration
@@ -463,7 +512,7 @@ public final class WorkspaceV4RecordingSession {
       } catch {
         throw WorkspaceStreamingOutputError.twitch(tagging: error)
       }
-      guard state == .starting else { return await interruptedStartResult() }
+      guard state == .starting else { return await interruptedStartResult().map { plan } }
       // The plan holds no stream key; its description lists config ID and track shapes only.
       twitchEventLogger.notice(
         "Enhanced Broadcasting attempt=\(attemptID, privacy: .public) plan=\(plan.description, privacy: .public)"
@@ -475,7 +524,7 @@ public final class WorkspaceV4RecordingSession {
             message.isEmpty
               ? "Twitch reports that this Mac may not stream this configuration smoothly."
               : message) ?? false
-        guard state == .starting else { return await interruptedStartResult() }
+        guard state == .starting else { return await interruptedStartResult().map { plan } }
         guard proceeds else {
           Self.outputLogger.notice(
             "output start cancelled attempt=\(attemptID, privacy: .public) reason=twitchWarning")
@@ -485,8 +534,13 @@ public final class WorkspaceV4RecordingSession {
           return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
         }
       }
-      throw WorkspaceStreamingOutputError.twitch(
-        tagging: WorkspaceV4TwitchEnhancedBroadcastingError.publishingUnavailable)
+      guard plan.videoTracks.allSatisfy({ $0.trackID <= Int(UInt8.max) }),
+        plan.videoTracks.first?.trackID == 0
+      else {
+        throw WorkspaceStreamingOutputError.twitch(
+          tagging: TwitchEnhancedBroadcastingPlanError.noVideoTracks)
+      }
+      return .success(plan)
     } catch {
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
@@ -495,6 +549,97 @@ public final class WorkspaceV4RecordingSession {
       state = .failed(primary.localizedDescription)
       return .failure(primary)
     }
+  }
+
+  /// One encoder and media hub per Enhanced Broadcasting track, and the service that sends them.
+  private struct TwitchMultitrackOutput {
+    let service: TwitchMultitrackRTMPSService
+    let tracks: [(trackID: UInt8, encoding: ProgramOutputAdditionalVideoEncoding, isPortrait: Bool)]
+    /// The track whose hub supplies the audio: the first Landscape track.
+    let audioTrackID: UInt8
+
+    var landscapeEncodings: [ProgramOutputAdditionalVideoEncoding] {
+      tracks.filter { !$0.isPortrait }.map(\.encoding)
+    }
+
+    var portraitEncodings: [ProgramOutputAdditionalVideoEncoding] {
+      tracks.filter(\.isPortrait).map(\.encoding)
+    }
+
+    func subscribe() -> [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] {
+      let service = service
+      var subscriptions: [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] = []
+      for track in tracks {
+        let trackID = track.trackID
+        let carriesAudio = trackID == audioTrackID
+        let hub = track.encoding.mediaHub
+        let subscription = hub.subscribe(
+          mainVideo: { @Sendable sampleBuffer in
+            service.appendVideo(sampleBuffer, trackID: trackID)
+          },
+          mainAudioMix: { @Sendable sampleBuffer in
+            if carriesAudio { service.appendAudioMix(sampleBuffer) }
+          },
+          failureHandler: { @Sendable error in service.failMediaDelivery(error) })
+        subscriptions.append((hub, subscription))
+      }
+      return subscriptions
+    }
+  }
+
+  private func makeTwitchMultitrackOutput(
+    plan: TwitchEnhancedBroadcastingPlan
+  ) -> TwitchMultitrackOutput {
+    let attemptID = outputAttemptID
+    // The plan was validated: track IDs fit in a byte and the URL and name form a destination.
+    let destination = try! YouTubeRTMPSDestination(
+      ingestionURL: plan.ingestURL, streamName: plan.streamName)
+    let service = TwitchMultitrackRTMPSService(
+      destination: destination,
+      videoTracks: plan.videoTracks.map {
+        TwitchMultitrackVideoTrack(
+          trackID: UInt8($0.trackID), frameRate: $0.frameRate, bitRate: $0.bitRate)
+      },
+      audioBitRate: plan.audioBitRate,
+      eventHandler: { event in
+        // Event descriptions contain fixed phases, counts and media dimensions only.
+        twitchEventLogger.notice(
+          "RTMPS event attempt=\(attemptID, privacy: .public) canvas=multitrack event=\(event.logDescription, privacy: .public)"
+        )
+      },
+      failureHandler: { [weak self] error in
+        let tagged = WorkspaceStreamingOutputError.twitch(tagging: error)
+        Task { @MainActor in await self?.fail(tagged) }
+      })
+    let tracks = plan.videoTracks.map { track in
+      (
+        trackID: UInt8(track.trackID),
+        encoding: ProgramOutputAdditionalVideoEncoding(
+          mediaHub: ProgramOutputMediaHub(),
+          rendition: ProgramOutputVideoRendition(
+            width: track.width, height: track.height, frameRate: track.frameRate,
+            videoBitRate: track.bitRate, profile: track.profile == .main ? .main : .high,
+            keyFrameIntervalSeconds: track.keyFrameIntervalSeconds)),
+        isPortrait: track.canvasIndex == 1
+      )
+    }
+    return TwitchMultitrackOutput(
+      service: service, tracks: tracks,
+      audioTrackID: tracks.first(where: { !$0.isPortrait })?.trackID ?? 0)
+  }
+
+  static func summary(
+    of plan: TwitchEnhancedBroadcastingPlan,
+    settings: Ldtx_Workspace_V4_TwitchOutputSettings?
+  ) -> TwitchEnhancedBroadcastingSummary {
+    TwitchEnhancedBroadcastingSummary(
+      tracks: plan.videoTracks.map {
+        .init(
+          isPortrait: $0.canvasIndex == 1, width: $0.width, height: $0.height,
+          frameRate: $0.frameRate, bitRate: $0.bitRate)
+      },
+      maximumVideoTracks: settings?.maximumVideoTracks.map(Int.init),
+      maximumAggregateBitrateKbps: settings?.maximumAggregateBitrateKbps.map(Int.init))
   }
 
   private static func twitchCanvas(_ configuration: ProgramRuntimeConfiguration)
@@ -809,7 +954,9 @@ public final class WorkspaceV4RecordingSession {
     // a while and has no bearing on what viewers receive. Finish both at once, so a
     // reconnecting YouTube does not keep Twitch live.
     let twitchService = twitchRTMPSService
+    let twitchMultitrack = twitchMultitrackService
     async let twitchResult: Result<Void, any Error>? = twitchService?.finish()
+    async let twitchMultitrackResult: Result<Void, any Error>? = twitchMultitrack?.finish()
     if let youtubeRTMPSService {
       await finishYouTubeOutput {
         await youtubeRTMPSService.finish().mapError {
@@ -817,12 +964,15 @@ public final class WorkspaceV4RecordingSession {
         }
       }
     }
-    if twitchService != nil { cleanupPhase("twitch", completed: false) }
-    if case .failure(let error)? = await twitchResult {
-      recordFailure(
-        WorkspaceStreamingOutputError.twitch(tagging: error), phase: .twitchFinalization)
+    let streamsToTwitch = twitchService != nil || twitchMultitrack != nil
+    if streamsToTwitch { cleanupPhase("twitch", completed: false) }
+    for result in [await twitchResult, await twitchMultitrackResult] {
+      if case .failure(let error)? = result {
+        recordFailure(
+          WorkspaceStreamingOutputError.twitch(tagging: error), phase: .twitchFinalization)
+      }
     }
-    if twitchService != nil { cleanupPhase("twitch", completed: true) }
+    if streamsToTwitch { cleanupPhase("twitch", completed: true) }
     cleanupPhase("vision-archive", completed: false)
     await withCheckedContinuation { continuation in
       visionArchiveQueue.async { continuation.resume() }
@@ -1090,6 +1240,9 @@ public final class WorkspaceV4RecordingSession {
     if let twitchHub, let twitchSubscription {
       _ = await twitchHub.unsubscribeAndDrain(twitchSubscription)
     }
+    for (hub, subscription) in twitchMultitrackSubscriptions {
+      _ = await hub.unsubscribeAndDrain(subscription)
+    }
     let subscriptions = inputAudioSubscriptions
     inputAudioSubscriptions = []
     for subscription in subscriptions {
@@ -1190,6 +1343,9 @@ public final class WorkspaceV4RecordingSession {
     twitchRTMPSService = nil
     twitchSubscription = nil
     twitchHub = nil
+    if twitchMultitrackService != nil { twitchEnhancedBroadcastingDidChange?(nil) }
+    twitchMultitrackService = nil
+    twitchMultitrackSubscriptions = []
     landscapeSubscription = nil
     portraitSubscription = nil
     youtubeLandscapeSubscription = nil

@@ -97,7 +97,8 @@ public struct WorkspaceInspectorContainer: View {
           outputSettings: stateService.editingBinding(\.outputSettings, undoManager: undoManager),
           externalID: externalID,
           isOutputActive: stateService.isOutputActive, appletData: appletData,
-          reportError: reportError)
+          reportError: reportError,
+          twitchBroadcast: stateService.twitchEnhancedBroadcasting)
       } else {
         unavailablePreviewInspector
       }

@@ -34,6 +34,8 @@ public final class ActiveDualProgramOutputSession {
     portraitAudioDeviceIDsByInputKey: [String: String] = [:],
     runsLandscape: Bool = true,
     runsPortrait: Bool = true,
+    encodesLandscapeMainVideo: Bool = true,
+    encodesPortraitMainVideo: Bool = true,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     self.landscapeMediaHub = landscapeMediaHub
@@ -47,6 +49,7 @@ public final class ActiveDualProgramOutputSession {
       currentProgramRuntime: landscapeRuntime,
       mediaHub: landscapeMediaHub,
       additionalVideoEncodings: landscapeAdditionalVideoEncodings,
+      encodesMainVideo: encodesLandscapeMainVideo,
       captureSessionCoordinator: captureSessionCoordinator,
       programRuntimeTransitionStateHandler: { transition.setLandscape($0) }
     )
@@ -54,6 +57,7 @@ public final class ActiveDualProgramOutputSession {
       currentProgramRuntime: portraitRuntime,
       mediaHub: portraitMediaHub,
       additionalVideoEncodings: portraitAdditionalVideoEncodings,
+      encodesMainVideo: encodesPortraitMainVideo,
       captureSessionCoordinator: captureSessionCoordinator,
       programRuntimeTransitionStateHandler: { transition.setPortrait($0) }
     )

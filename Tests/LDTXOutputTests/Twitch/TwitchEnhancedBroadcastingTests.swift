@@ -189,6 +189,82 @@ extension OutputTestSuite {
       }
     }
 
+    @Test("LUB-1076: Describe a key frame with Broadcast Performance Metrics")
+    func describeKeyFrameWithBroadcastPerformanceMetrics() throws {
+      let complete = Date(timeIntervalSince1970: 1_797_000_000.25)
+      let interleave = Date(timeIntervalSince1970: 1_797_000_000.5)
+      let data = TwitchBroadcastPerformanceMetrics.seiNALUnits(
+        timestamps: [(.frameEncodeRequestComplete, complete)],
+        packetInterleaveRequest: interleave,
+        session: .init(rendered: 120, output: 300), rendition: .init(input: 60, output: 60))
+      let units = try Self.nalUnits(data)
+
+      #expect(units.map { $0.first } == [0x06, 0x06, 0x06])
+      #expect(units.allSatisfy { $0[1] == 5 && $0.last == 0x80 })
+      let timestamps = Self.unescaped(units[0])
+      #expect(
+        timestamps.range(of: TwitchBroadcastPerformanceMetrics.timestampsUUID) != nil)
+      #expect(timestamps.range(of: Data("2026-12-11T14:40:00.250Z\0".utf8)) != nil)
+      #expect(timestamps.range(of: Data(":00.500Z\0".utf8)) != nil)
+      // Counters are tagged from 1 and big-endian; 120 rendered frames appear as 01 00 00 00 78.
+      let session = Self.unescaped(units[1])
+      #expect(session.range(of: TwitchBroadcastPerformanceMetrics.sessionMetricsUUID) != nil)
+      #expect(session.range(of: Data([1, 0, 0, 0, 120, 2, 0, 0, 0, 0])) != nil)
+      let rendition = Self.unescaped(units[2])
+      #expect(rendition.range(of: TwitchBroadcastPerformanceMetrics.renditionMetricsUUID) != nil)
+      #expect(rendition.range(of: Data([1, 0, 0, 0, 60, 2, 0, 0, 0, 0, 3, 0, 0, 0, 60])) != nil)
+      // Zero bytes followed by a byte up to 3 are escaped in the NAL unit itself.
+      #expect(units[2].range(of: Data([0, 0, 0])) == nil)
+    }
+
+    @Test("LUB-1076: Report counters since the previous key frame of the same track")
+    func reportCountersSincePreviousKeyFrame() throws {
+      var tracker = TwitchBroadcastPerformanceMetricsTracker()
+      let now = Date(timeIntervalSince1970: 1_797_000_000)
+      func rendition(trackID: Int, input: UInt32) throws -> Data {
+        let data = tracker.seiNALUnits(
+          trackID: trackID, timestamps: [], packetInterleaveRequest: now,
+          session: .init(rendered: input), rendition: .init(input: input, output: input))
+        return Self.unescaped(try Self.nalUnits(data)[2])
+      }
+      let first = try rendition(trackID: 0, input: 100)
+      let second = try rendition(trackID: 0, input: 220)
+      let otherTrack = try rendition(trackID: 1, input: 50)
+
+      #expect(first.range(of: Data([1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0])) != nil)
+      #expect(second.range(of: Data([1, 0, 0, 0, 120, 2, 0, 0, 0, 0, 3, 0, 0, 0, 120])) != nil)
+      #expect(otherTrack.range(of: Data([1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0])) != nil)
+    }
+
+    /// Splits 4-byte length-prefixed NAL units.
+    static func nalUnits(_ data: Data) throws -> [Data] {
+      var units: [Data] = []
+      var offset = data.startIndex
+      while offset < data.endIndex {
+        let length = data[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+        offset += 4
+        try #require(offset + length <= data.endIndex)
+        units.append(Data(data[offset..<offset + length]))
+        offset += length
+      }
+      return units
+    }
+
+    /// Removes emulation prevention bytes.
+    static func unescaped(_ nal: Data) -> Data {
+      var output = Data()
+      var zeros = 0
+      for byte in nal {
+        if zeros >= 2, byte == 3 {
+          zeros = 0
+          continue
+        }
+        output.append(byte)
+        zeros = byte == 0 ? zeros + 1 : 0
+      }
+      return output
+    }
+
     private struct FixedTransport: TwitchHTTPTransport {
       var statusCode: Int
       var body: Data

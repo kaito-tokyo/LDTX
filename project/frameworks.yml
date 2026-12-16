@@ -319,6 +319,7 @@ targets:
       - target: LDTXDash
       - target: LDTXInternalProtocols
       - target: LDTXMP4
+      - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
       - package: Corelibs
         product: LDTXCorelibs

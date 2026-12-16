@@ -13,6 +13,8 @@ struct WorkspaceOutputInspector: View {
   let isOutputActive: Bool
   @Bindable var appletData: WorkspaceAppletData
   let reportError: (Error) -> Void
+  /// The Enhanced Broadcasting stream being sent, shown while output runs.
+  var twitchBroadcast: TwitchEnhancedBroadcastingSummary? = nil
   @Environment(\.openSettings) private var openSettings
   @State private var isAddingCustomField = false
   @State private var streamKeyLoadError: String?
@@ -161,7 +163,9 @@ struct WorkspaceOutputInspector: View {
         label: { "\($0 / 1000) Mbps" }
       )
       .disabled(!twitchMode.usesEnhancedBroadcasting)
-      if twitchMode.usesEnhancedBroadcasting {
+      if let twitchBroadcast {
+        twitchBroadcastStatus(twitchBroadcast)
+      } else if twitchMode.usesEnhancedBroadcasting {
         Text(
           "Twitch chooses the tracks for this Mac when output starts. Dual Format adds the Portrait Canvas as vertical tracks."
         )
@@ -179,6 +183,38 @@ struct WorkspaceOutputInspector: View {
       }
       Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
     }
+  }
+
+  /// What Twitch asked for and LDTX sends: each track's size, frame rate and bit rate, and the
+  /// track and bit rate limits.
+  private func twitchBroadcastStatus(_ summary: TwitchEnhancedBroadcastingSummary) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      ForEach(Array(summary.tracks.enumerated()), id: \.offset) { _, track in
+        LabeledContent(track.isPortrait ? "Portrait" : "Landscape") {
+          Text(
+            "\(track.width)×\(track.height) \(track.frameRate) fps \(Self.megabits(track.bitRate))"
+          )
+          .monospacedDigit()
+        }
+      }
+      LabeledContent("Video Tracks") {
+        Text(
+          "\(summary.tracks.count) (maximum \(summary.maximumVideoTracks.map(String.init) ?? "Auto"))"
+        )
+      }
+      LabeledContent("Total Bit Rate") {
+        Text(
+          "\(Self.megabits(summary.aggregateBitRate)) (maximum \(summary.maximumAggregateBitrateKbps.map { Self.megabits($0 * 1000) } ?? "Auto"))"
+        )
+      }
+    }
+    .font(.caption)
+    .accessibilityElement(children: .combine)
+  }
+
+  private static func megabits(_ bitsPerSecond: Int) -> String {
+    (Double(bitsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
+      + " Mbps"
   }
 
   /// A menu of preset limits with Auto (`nil`) first. A saved value outside the presets is
