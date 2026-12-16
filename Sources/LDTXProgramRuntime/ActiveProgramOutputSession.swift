@@ -21,6 +21,7 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
   case sessionAlreadyUsed
   case missingProgramConfiguration
   case emptyAudioMix
+  case invalidVideoRendition(ProgramOutputVideoRendition)
 
   public var errorDescription: String? {
     switch self {
@@ -30,23 +31,81 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
       "An output session requires a configured Program."
     case .emptyAudioMix:
       "An output session requires at least one Audio Mix channel."
+    case .invalidVideoRendition(let rendition):
+      "The video rendition \(rendition.width)x\(rendition.height) at \(rendition.frameRate) fps "
+        + "with a \(rendition.keyFrameIntervalSeconds)-second key frame interval does not fit "
+        + "the Canvas and the Workspace clock."
     }
   }
 }
 
-/// An additional H.264 encoding of a Canvas for an output whose service limits the bit rate.
+/// A rendition of a Canvas at an exact size, frame rate, bit rate and profile.
 ///
-/// The encoding consumes the same frames and presentation times as the Canvas's main encoder,
-/// at the lower of `maximumVideoBitRate` and the Canvas bit rate, and publishes its video
-/// together with the Canvas's `main-audio-mix` to its own `mediaHub`.
+/// VideoToolbox scales the Canvas frame down to the rendition size. A rendition whose frame
+/// rate divides the Canvas frame rate encodes every n-th Workspace clock tick. Its IDR frames
+/// fall on the Workspace clock's key frame ticks, so renditions of every Canvas of a Workspace
+/// have IDR frames at the same presentation times.
+public struct ProgramOutputVideoRendition: Equatable, Sendable {
+  public let width: Int
+  public let height: Int
+  public let frameRate: Int
+  public let videoBitRate: Int
+  public let profile: H264VideoEncoderProfile
+  public let keyFrameIntervalSeconds: Int
+
+  public init(
+    width: Int,
+    height: Int,
+    frameRate: Int,
+    videoBitRate: Int,
+    profile: H264VideoEncoderProfile,
+    keyFrameIntervalSeconds: Int
+  ) {
+    self.width = width
+    self.height = height
+    self.frameRate = frameRate
+    self.videoBitRate = videoBitRate
+    self.profile = profile
+    self.keyFrameIntervalSeconds = keyFrameIntervalSeconds
+  }
+
+  /// How many Canvas frames one rendition frame spans, or `nil` when the rendition does not
+  /// fit a Canvas of the given size and frame rate, or a clock with the given key frame
+  /// interval.
+  func frameRateDivisor(
+    canvasWidth: Int, canvasHeight: Int, canvasFrameRate: Int, clockKeyFrameIntervalSeconds: Int?
+  ) -> Int? {
+    guard width > 0, height > 0, frameRate > 0, videoBitRate > 0, keyFrameIntervalSeconds > 0,
+      width <= canvasWidth, height <= canvasHeight,
+      canvasFrameRate.isMultiple(of: frameRate),
+      clockKeyFrameIntervalSeconds.map({ $0 == keyFrameIntervalSeconds }) ?? true
+    else { return nil }
+    return canvasFrameRate / frameRate
+  }
+}
+
+/// An additional H.264 encoding of a Canvas for an output whose service needs its own video.
+///
+/// Without a rendition, the encoding consumes the same frames and presentation times as the
+/// Canvas's main encoder, at the lower of `maximumVideoBitRate` and the Canvas bit rate. With a
+/// rendition, it encodes the rendition (see `ProgramOutputVideoRendition`). Either way it
+/// publishes its video together with the Canvas's `main-audio-mix` to its own `mediaHub`.
 public struct ProgramOutputAdditionalVideoEncoding {
   public let mediaHub: ProgramOutputMediaHub
   public let maximumVideoBitRate: Int
+  public let rendition: ProgramOutputVideoRendition?
 
   public init(mediaHub: ProgramOutputMediaHub, maximumVideoBitRate: Int) {
     precondition(maximumVideoBitRate > 0)
     self.mediaHub = mediaHub
     self.maximumVideoBitRate = maximumVideoBitRate
+    rendition = nil
+  }
+
+  public init(mediaHub: ProgramOutputMediaHub, rendition: ProgramOutputVideoRendition) {
+    self.mediaHub = mediaHub
+    maximumVideoBitRate = rendition.videoBitRate
+    self.rendition = rendition
   }
 }
 
@@ -69,7 +128,7 @@ public final class ActiveProgramOutputSession {
     label: "tokyo.kaito.ldtx.ProgramOutput.frame-consumer")
   private var audioOutputSampleHandlerID: UUID?
   private var videoEncoder: H264VideoEncoder?
-  private var additionalVideoEncoders: [H264VideoEncoder] = []
+  private var additionalVideoEncoders: [ProgramOutputVideoEncoderTarget] = []
   private var videoFrameSink: ProgramOutputVideoFrameSink?
   private var pendingStartCompletionHandler:
     (@MainActor @Sendable (Result<Void, any Error>) -> Void)?
@@ -124,7 +183,11 @@ public final class ActiveProgramOutputSession {
 
   public func requestVideoKeyFrame() {
     videoEncoder?.requestKeyFrame()
-    for encoder in additionalVideoEncoders { encoder.requestKeyFrame() }
+    // Clock-aligned encoders key only on clock key frame ticks; an extra IDR on one Canvas
+    // would break the alignment with the other Canvases.
+    for target in additionalVideoEncoders where target.frameSelector == nil {
+      target.encoder.requestKeyFrame()
+    }
   }
 
   public func beginVideoFrameHold() {
@@ -176,24 +239,55 @@ public final class ActiveProgramOutputSession {
           dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
         }
       }
+      let clockKeyFrameIntervalSeconds = currentProgramRuntime.clock.currentConfiguration?
+        .keyFrameIntervalSeconds
       additionalVideoEncoders = try additionalVideoEncodings.map { encoding in
         let additionalHub = encoding.mediaHub
-        return try H264VideoEncoder(
-          configuration: H264VideoEncoderConfiguration(
-            width: outputConfiguration.width,
-            height: outputConfiguration.height,
-            frameRate: outputConfiguration.frameRate,
-            bitRate: min(encoding.maximumVideoBitRate, outputConfiguration.videoBitRate),
-            keyFrameIntervalSeconds: outputConfiguration.targetSegmentDurationSeconds,
-            requiresHardwareAcceleration: true
-          )
-        ) { [weak self, additionalHub] result in
+        let outputHandler: H264VideoEncoder.OutputHandler = { [weak self, additionalHub] result in
           switch result {
           case .success(let sampleBuffer): additionalHub.publishMainVideo(sampleBuffer)
           case .failure(let error):
             dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
           }
         }
+        guard let rendition = encoding.rendition else {
+          return ProgramOutputVideoEncoderTarget(
+            encoder: try H264VideoEncoder(
+              configuration: H264VideoEncoderConfiguration(
+                width: outputConfiguration.width,
+                height: outputConfiguration.height,
+                frameRate: outputConfiguration.frameRate,
+                bitRate: min(encoding.maximumVideoBitRate, outputConfiguration.videoBitRate),
+                keyFrameIntervalSeconds: outputConfiguration.targetSegmentDurationSeconds,
+                requiresHardwareAcceleration: true
+              ),
+              outputHandler: outputHandler),
+            frameSelector: nil)
+        }
+        guard
+          let divisor = rendition.frameRateDivisor(
+            canvasWidth: outputConfiguration.width,
+            canvasHeight: outputConfiguration.height,
+            canvasFrameRate: outputConfiguration.frameRate,
+            clockKeyFrameIntervalSeconds: clockKeyFrameIntervalSeconds)
+        else {
+          throw ActiveProgramOutputSessionError.invalidVideoRendition(rendition)
+        }
+        return ProgramOutputVideoEncoderTarget(
+          encoder: try H264VideoEncoder(
+            configuration: H264VideoEncoderConfiguration(
+              width: rendition.width,
+              height: rendition.height,
+              frameRate: rendition.frameRate,
+              bitRate: rendition.videoBitRate,
+              keyFrameIntervalSeconds: rendition.keyFrameIntervalSeconds,
+              requiresHardwareAcceleration: true,
+              profile: rendition.profile,
+              sourceWidth: outputConfiguration.width,
+              sourceHeight: outputConfiguration.height
+            ),
+            outputHandler: outputHandler),
+          frameSelector: ProgramOutputClockAlignedFrameSelector(frameRateDivisor: divisor))
       }
       startAudioMixer(
         outputConfiguration: outputConfiguration,
@@ -251,7 +345,8 @@ public final class ActiveProgramOutputSession {
         for hub in hubs { hub.publishMainAudioMix(sampleBuffer) }
       }
       let frameSink = ProgramOutputVideoFrameSink(
-        encoders: [encoder] + additionalVideoEncoders,
+        targets: [ProgramOutputVideoEncoderTarget(encoder: encoder, frameSelector: nil)]
+          + additionalVideoEncoders,
         audioMixer: audioMixer,
         frameRate: outputConfiguration.frameRate)
       videoFrameSink = frameSink
@@ -327,7 +422,7 @@ public final class ActiveProgramOutputSession {
   }
 
   private func finishMediaShutdownAfterFrameDrain() {
-    let encoders = (videoEncoder.map { [$0] } ?? []) + additionalVideoEncoders
+    let encoders = (videoEncoder.map { [$0] } ?? []) + additionalVideoEncoders.map(\.encoder)
     audioMixer.stop { [weak self] in
       dispatchToProgramOutputMainActor {
         self?.finishEncoders(encoders[...])
@@ -575,11 +670,72 @@ private final class ProgramOutputRuntimeFrameGate: @unchecked Sendable {
   }
 }
 
-// @unchecked Sendable: All mutable state (`timeline`, `heldFrame`, `lastVideoPixelBuffer`,
-// `holdCount`) is read and written only inside `stateLock`, and the pixel buffers it holds are
-// never modified after being published; the remaining members are immutable `let`s.
+/// An encoder fed by the frame sink. An encoder with a frame selector encodes the clock ticks
+/// the selector picks and keys on the clock's key frame ticks; one without encodes every frame.
+struct ProgramOutputVideoEncoderTarget {
+  let encoder: H264VideoEncoder
+  let frameSelector: ProgramOutputClockAlignedFrameSelector?
+}
+
+/// Picks the Program frames a clock-aligned encoder encodes and the ones it encodes as IDR
+/// frames.
+///
+/// It starts encoding at a key frame tick, so every clock-aligned encoder of the Workspace
+/// begins with an IDR frame at the same presentation time. With a frame rate divisor `n`, it
+/// then encodes the ticks whose index is a multiple of `n`; key frame ticks are multiples of `n`
+/// because `n` divides the Canvas frame rate. It forces an IDR frame on every key frame tick,
+/// and on the first encoded tick of a key frame interval whose key frame tick never reached the
+/// encoder, so a lost key frame tick still starts a GOP.
+/// Frames without a clock tick are thinned by counting and keep the encoder's own key frames.
+struct ProgramOutputClockAlignedFrameSelector: Equatable {
+  struct Decision: Equatable {
+    var encodes: Bool
+    var forcesKeyFrame: Bool
+  }
+
+  let frameRateDivisor: Int64
+  private var lastEncodedTick: WorkspaceProgramClockTick?
+  private var untickedFrameCount: Int64 = 0
+
+  init(frameRateDivisor: Int) {
+    precondition(frameRateDivisor > 0)
+    self.frameRateDivisor = Int64(frameRateDivisor)
+  }
+
+  mutating func select(_ tick: WorkspaceProgramClockTick?) -> Decision {
+    guard let tick else {
+      defer { untickedFrameCount &+= 1 }
+      return Decision(
+        encodes: untickedFrameCount.isMultiple(of: frameRateDivisor), forcesKeyFrame: false)
+    }
+    guard tick.index.isMultiple(of: frameRateDivisor) else {
+      return Decision(encodes: false, forcesKeyFrame: false)
+    }
+    guard let lastEncodedTick, lastEncodedTick.timelineID == tick.timelineID else {
+      // Start, or restart on a new timeline, only at a key frame tick.
+      guard tick.isKeyFrameTick else { return Decision(encodes: false, forcesKeyFrame: false) }
+      self.lastEncodedTick = tick
+      return Decision(encodes: true, forcesKeyFrame: true)
+    }
+    guard tick.index > lastEncodedTick.index else {
+      // A repeated or older tick, e.g. while the output switches Program runtimes.
+      return Decision(encodes: false, forcesKeyFrame: false)
+    }
+    self.lastEncodedTick = tick
+    return Decision(
+      encodes: true,
+      forcesKeyFrame: tick.isKeyFrameTick
+        || tick.keyFrameIntervalIndex != lastEncodedTick.keyFrameIntervalIndex)
+  }
+}
+
+// @unchecked Sendable: All mutable state (`timeline`, `frameSelectors`, `heldFrame`,
+// `lastVideoPixelBuffer`, `holdCount`) is read and written only inside `stateLock`, and the
+// pixel buffers it holds are never modified after being published; the remaining members are
+// immutable `let`s.
 private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
   private let encoders: [H264VideoEncoder]
+  private var frameSelectors: [ProgramOutputClockAlignedFrameSelector?]
   private let audioMixer: any ProgramMainAudioMixing
   private let stateLock = NSLock()
   private var timeline: ProgramOutputVideoTimeline
@@ -588,11 +744,12 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
   private var holdCount = 0
 
   init(
-    encoders: [H264VideoEncoder],
+    targets: [ProgramOutputVideoEncoderTarget],
     audioMixer: any ProgramMainAudioMixing,
     frameRate: Int
   ) {
-    self.encoders = encoders
+    encoders = targets.map(\.encoder)
+    frameSelectors = targets.map(\.frameSelector)
     self.audioMixer = audioMixer
     timeline = ProgramOutputVideoTimeline(frameRate: frameRate)
   }
@@ -616,25 +773,30 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
   }
 
   func consume(_ frame: ProgramFrame) {
-    let (presentationTime, pixelBuffer) = stateLock.withLock {
+    let (presentationTime, pixelBuffer, decisions) = stateLock.withLock {
       let presentationTime = timeline.presentationTime(
         sourcePresentationTime: frame.presentationTime,
         pipelineID: frame.videoPipelineID,
         frameID: frame.frameID,
         clockTick: frame.clockTick
       )
+      let decisions = frameSelectors.indices.map { index in
+        frameSelectors[index]?.select(frame.clockTick)
+      }
       if holdCount > 0 {
-        return (presentationTime, heldFrame.pixelBuffer ?? frame.pixelBuffer)
+        return (presentationTime, heldFrame.pixelBuffer ?? frame.pixelBuffer, decisions)
       }
       lastVideoPixelBuffer = frame.pixelBuffer
-      return (presentationTime, frame.pixelBuffer)
+      return (presentationTime, frame.pixelBuffer, decisions)
     }
     audioMixer.noteVideoPresentationTime(presentationTime)
-    for encoder in encoders {
+    for (encoder, decision) in zip(encoders, decisions) {
+      if let decision, !decision.encodes { continue }
       encoder.encode(
         pixelBuffer: pixelBuffer,
         presentationTime: presentationTime,
-        duration: .invalid)
+        duration: .invalid,
+        forceKeyFrame: decision?.forcesKeyFrame ?? false)
     }
   }
 }

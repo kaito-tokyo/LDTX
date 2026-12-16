@@ -237,6 +237,12 @@ the relevant design or feature documentation instead.
 - A renderer slower than the frame interval coalesces the ticks it missed to the
   latest one, but renders a missed key frame tick first, so every Canvas has a
   frame for every key frame tick.
+- An output rendition that must share IDR positions across Canvases (for
+  example a multitrack stream) is clock-aligned: it starts at a key frame tick,
+  forces an IDR frame on every key frame tick, encodes every n-th tick when its
+  frame rate is a fraction of the Canvas rate, and ignores ad-hoc key frame
+  requests. VideoToolbox scales the Canvas frame to the rendition size inside
+  the compression session.
 - A ProgramRuntime constructed without a clock creates its own and configures it
   from its Program; this serves tests and single-Canvas tools, not Workspaces.
 

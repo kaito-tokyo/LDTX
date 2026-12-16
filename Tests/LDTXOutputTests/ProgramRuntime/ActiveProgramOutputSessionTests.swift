@@ -331,6 +331,39 @@ extension OutputTestSuite {
       expectTrue(!session.isRunning)
     }
 
+    @Test("LUB-1059: An output session refuses a rendition larger than its Canvas")
+    func outputSessionRefusesRenditionLargerThanItsCanvas() async throws {
+      let mixer = ProgramMainAudioMixerSpy()
+      let runtime = makeProgramRuntime()
+      runtime.updateProgram(Self.outputConfiguration())
+      let rendition = ProgramOutputVideoRendition(
+        width: 32, height: 32, frameRate: 30, videoBitRate: 500_000, profile: .main,
+        keyFrameIntervalSeconds: 2)
+      let session = ActiveProgramOutputSession(
+        currentProgramRuntime: runtime, mediaHub: ProgramOutputMediaHub(),
+        additionalVideoEncodings: [
+          ProgramOutputAdditionalVideoEncoding(
+            mediaHub: ProgramOutputMediaHub(), rendition: rendition)
+        ],
+        audioMixer: mixer)
+      let finished = expectation(description: "output start finished")
+      var startError: Error?
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        eventHandler: { _ in }, failureHandler: { _ in },
+        completionHandler: { result in
+          if case .failure(let error) = result { startError = error }
+          finished.fulfill()
+        })
+      await fulfillment(of: [finished], timeout: 2)
+
+      guard
+        case .invalidVideoRendition(let refused) = startError as? ActiveProgramOutputSessionError
+      else { return fail("Expected invalidVideoRendition, got \(String(describing: startError))") }
+      assertEqual(refused, rendition)
+      expectTrue(!session.isRunning)
+    }
+
     @Test("LUB-1026: Unavailable recording audio track is presented as a flow interruption")
     func unavailableRecordingAudioTrackIsPresentedAsAFlowInterruption() {
       let error = ProgramOutputFlowInterruptionError.recordingAudioTrackUnavailable("Desk Mic")

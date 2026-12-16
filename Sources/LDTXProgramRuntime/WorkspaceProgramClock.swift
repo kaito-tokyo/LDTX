@@ -46,6 +46,9 @@ public struct WorkspaceProgramClockTick: Sendable, Equatable {
   /// Whether the tick starts a key frame interval of its timeline. Renderers never skip such a
   /// tick, so every Canvas has a frame for it.
   public let isKeyFrameTick: Bool
+  /// The key frame interval of the tick's timeline, in ticks. Key frame ticks are the multiples
+  /// of it.
+  public let keyFrameIntervalTicks: Int64
 
   public init(
     timelineID: UInt64,
@@ -53,7 +56,8 @@ public struct WorkspaceProgramClockTick: Sendable, Equatable {
     presentationTime: CMTime?,
     uptimeSeconds: TimeInterval,
     frameRate: Int,
-    isKeyFrameTick: Bool
+    isKeyFrameTick: Bool,
+    keyFrameIntervalTicks: Int64? = nil
   ) {
     self.timelineID = timelineID
     self.index = index
@@ -61,7 +65,11 @@ public struct WorkspaceProgramClockTick: Sendable, Equatable {
     self.uptimeSeconds = uptimeSeconds
     self.frameRate = frameRate
     self.isKeyFrameTick = isKeyFrameTick
+    self.keyFrameIntervalTicks = max(keyFrameIntervalTicks ?? Int64(frameRate) * 2, 1)
   }
+
+  /// The key frame interval the tick belongs to; it changes exactly at key frame ticks.
+  public var keyFrameIntervalIndex: Int64 { index / keyFrameIntervalTicks }
 }
 
 /// Receives the ticks of a `WorkspaceProgramClock`. Called on the clock's queue; a receiver
@@ -262,7 +270,8 @@ public final class WorkspaceProgramClock: @unchecked Sendable {
       presentationTime: presentationTime,
       uptimeSeconds: scheduler.uptimeSeconds,
       frameRate: frameRate,
-      isKeyFrameTick: index.isMultiple(of: keyFrameInterval)
+      isKeyFrameTick: index.isMultiple(of: keyFrameInterval),
+      keyFrameIntervalTicks: keyFrameInterval
     )
   }
 }

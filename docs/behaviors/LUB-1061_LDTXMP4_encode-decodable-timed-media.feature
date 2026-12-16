@@ -40,3 +40,20 @@ Feature: encode decodable timed media
     Given a writer lifecycle finish held in progress
     When another writer start is requested
     Then start enters only after finish completes
+
+  @LUB-1061.7 @Integration
+  Scenario Outline: Encode a scaled rendition in a chosen profile
+    Given an H264 encoder configured for a <size> rendition of 1920x1080 video-range NV12 frames in the <profile> profile
+    When it encodes frames, one of them with a forced key frame
+    Then every sample is <size> in <profile> at level 4.2, and the forced frame is an IDR frame
+
+    Examples:
+      | size     | profile |
+      | 1280x720 | High    |
+      | 640x360  | Main    |
+
+  @LUB-1061.8 @Unit
+  Scenario: Reject renditions larger than their source
+    Given an H264 configuration whose encoded size exceeds its source size
+    When it is validated
+    Then it is rejected

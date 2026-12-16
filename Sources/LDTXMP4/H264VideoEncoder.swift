@@ -7,6 +7,34 @@
 import Foundation
 import VideoToolbox
 
+/// The H.264 profile of an encoder. Both are encoded at level 4.2.
+public enum H264VideoEncoderProfile: Equatable, Sendable {
+  case high
+  case main
+
+  var profileLevel: CFString {
+    switch self {
+    case .high: kVTProfileLevel_H264_High_4_2
+    case .main: kVTProfileLevel_H264_Main_4_2
+    }
+  }
+
+  /// `profile_idc` of the SPS.
+  var profileIDC: UInt8 {
+    switch self {
+    case .high: 0x64
+    case .main: 0x4D
+    }
+  }
+
+  var displayName: String {
+    switch self {
+    case .high: "High@L4.2"
+    case .main: "Main@L4.2"
+    }
+  }
+}
+
 public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   static let maximumMacroblocksPerFrame = 8_704
   static let maximumMacroblocksPerSecond = 522_240
@@ -18,6 +46,11 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   public var bitRate: Int
   public var keyFrameIntervalSeconds: Int
   public var requiresHardwareAcceleration: Bool
+  public var profile: H264VideoEncoderProfile
+  /// The size of the pixel buffers passed to `encode`. When it is larger than the encoded size,
+  /// VideoToolbox scales each frame down inside the compression session.
+  public var sourceWidth: Int
+  public var sourceHeight: Int
 
   public init(
     width: Int,
@@ -25,7 +58,10 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     frameRate: Int,
     bitRate: Int,
     keyFrameIntervalSeconds: Int = 2,
-    requiresHardwareAcceleration: Bool = true
+    requiresHardwareAcceleration: Bool = true,
+    profile: H264VideoEncoderProfile = .high,
+    sourceWidth: Int? = nil,
+    sourceHeight: Int? = nil
   ) {
     self.width = width
     self.height = height
@@ -33,13 +69,20 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     self.bitRate = bitRate
     self.keyFrameIntervalSeconds = keyFrameIntervalSeconds
     self.requiresHardwareAcceleration = requiresHardwareAcceleration
+    self.profile = profile
+    self.sourceWidth = sourceWidth ?? width
+    self.sourceHeight = sourceHeight ?? height
   }
+
+  var scalesSource: Bool { sourceWidth != width || sourceHeight != height }
 
   func validate() throws {
     guard width > 0, height > 0,
       width.isMultiple(of: 2), height.isMultiple(of: 2),
       frameRate > 0, bitRate > 0, bitRate <= Self.maximumBitRate,
-      keyFrameIntervalSeconds > 0
+      keyFrameIntervalSeconds > 0,
+      sourceWidth >= width, sourceHeight >= height,
+      sourceWidth.isMultiple(of: 2), sourceHeight.isMultiple(of: 2)
     else {
       throw H264VideoEncoderError.invalidConfiguration
     }
@@ -77,11 +120,11 @@ public enum H264VideoEncoderError: Error, LocalizedError {
     case .configurationMismatch(let property, let expected, let actual):
       "The H.264 encoder applied \(property)=\(actual), not required \(expected)."
     case .unexpectedBitstreamProfile(let codec):
-      "The H.264 encoder produced \(codec), not required H.264 High@L4.2."
+      "The H.264 encoder produced \(codec), not the required H.264 profile and level."
     case .unexpectedFullRangeStream:
       "The H.264 encoder produced a full-range stream, not required video range."
     case .invalidPixelBuffer:
-      "The H.264 encoder requires a matching video-range NV12 pixel buffer."
+      "The H.264 encoder requires a video-range NV12 pixel buffer of its source size."
     }
   }
 }
@@ -161,7 +204,7 @@ public final class H264VideoEncoder: @unchecked Sendable {
       try Self.setProperty(
         session,
         key: kVTCompressionPropertyKey_ProfileLevel,
-        value: kVTProfileLevel_H264_High_4_2
+        value: configuration.profile.profileLevel
       )
       try Self.setProperty(
         session,
@@ -180,6 +223,16 @@ public final class H264VideoEncoder: @unchecked Sendable {
       )
       try Self.requireSupported(session, key: kVTCompressionPropertyKey_AllowOpenGOP)
       try Self.setProperty(session, key: kVTCompressionPropertyKey_AllowOpenGOP, value: false)
+      if configuration.scalesSource {
+        try Self.setProperty(
+          session,
+          key: kVTCompressionPropertyKey_PixelTransferProperties,
+          value: [
+            kVTPixelTransferPropertyKey_ScalingMode: kVTScalingMode_Normal,
+            kVTPixelTransferPropertyKey_DownsamplingMode: kVTDownsamplingMode_Average,
+          ] as CFDictionary
+        )
+      }
       let prepareStatus = VTCompressionSessionPrepareToEncodeFrames(session)
       guard prepareStatus == noErr else {
         throw H264VideoEncoderError.videoToolbox(
@@ -206,7 +259,7 @@ public final class H264VideoEncoder: @unchecked Sendable {
         expected: configuration.keyFrameIntervalSeconds)
       try Self.requirePropertyValue(
         session, key: kVTCompressionPropertyKey_ProfileLevel,
-        expected: kVTProfileLevel_H264_High_4_2)
+        expected: configuration.profile.profileLevel)
       try Self.requirePropertyValue(
         session,
         key: kVTCompressionPropertyKey_ColorPrimaries,
@@ -240,16 +293,19 @@ public final class H264VideoEncoder: @unchecked Sendable {
     }
   }
 
+  /// Encodes one frame. `forceKeyFrame` makes this frame an IDR frame, as does a pending
+  /// `requestKeyFrame()`.
   public func encode(
     pixelBuffer: CVPixelBuffer,
     presentationTime: CMTime,
-    duration: CMTime = .invalid
+    duration: CMTime = .invalid,
+    forceKeyFrame: Bool = false
   ) {
     guard
       CVPixelBufferGetPixelFormatType(pixelBuffer)
         == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-      CVPixelBufferGetWidth(pixelBuffer) == configuration.width,
-      CVPixelBufferGetHeight(pixelBuffer) == configuration.height
+      CVPixelBufferGetWidth(pixelBuffer) == configuration.sourceWidth,
+      CVPixelBufferGetHeight(pixelBuffer) == configuration.sourceHeight
     else {
       outputHandler(.failure(H264VideoEncoderError.invalidPixelBuffer))
       return
@@ -261,7 +317,7 @@ public final class H264VideoEncoder: @unchecked Sendable {
         return
       }
       let frameProperties: CFDictionary? =
-        if forceNextKeyFrame {
+        if forceNextKeyFrame || forceKeyFrame {
           [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
         } else {
           nil
@@ -348,7 +404,7 @@ public final class H264VideoEncoder: @unchecked Sendable {
     }
     do {
       let codec = try Self.codecString(from: sampleBuffer)
-      guard Self.isHigh42CodecString(codec) else {
+      guard Self.isCodecString(codec, matching: configuration.profile) else {
         outputHandler(
           .failure(H264VideoEncoderError.unexpectedBitstreamProfile(codec)))
         return
@@ -396,11 +452,17 @@ public final class H264VideoEncoder: @unchecked Sendable {
   }
 
   static func isHigh42CodecString(_ codec: String) -> Bool {
+    isCodecString(codec, matching: .high)
+  }
+
+  /// Whether an RFC 6381 AVC codec identifier has the profile's `profile_idc` and level 4.2.
+  /// The constraint flags in the middle byte are not checked.
+  static func isCodecString(_ codec: String, matching profile: H264VideoEncoderProfile) -> Bool {
     guard codec.count == 11, codec.hasPrefix("avc1."),
-      let profile = UInt8(codec.dropFirst(5).prefix(2), radix: 16),
+      let profileIDC = UInt8(codec.dropFirst(5).prefix(2), radix: 16),
       let level = UInt8(codec.suffix(2), radix: 16)
     else { return false }
-    return profile == 0x64 && level == 0x2A
+    return profileIDC == profile.profileIDC && level == 0x2A
   }
 
   private static let outputCallback: VTCompressionOutputCallback = {
