@@ -18,6 +18,19 @@ public enum WorkspaceV4TwitchOutputError: LocalizedError, Equatable {
   }
 }
 
+/// The H.264 encoding Twitch output uses.
+public enum WorkspaceV4TwitchVideoEncoding {
+  /// The highest video bit rate sent to Twitch. Twitch Inspector reports 6 Mbps of video plus
+  /// AAC audio as too high; this leaves room for audio and RTMP overhead below that limit.
+  public static let maximumVideoBitRate = 5_000_000
+
+  /// Whether Twitch needs its own encoder because the Canvas's bit rate exceeds the limit.
+  /// Otherwise Twitch shares the Canvas's main H.264 output.
+  public static func needsDedicatedEncoder(canvasVideoBitRate: Int) -> Bool {
+    canvasVideoBitRate > maximumVideoBitRate
+  }
+}
+
 /// Resolves the RTMPS destination of a Workspace's Twitch output for the selected Canvas.
 public enum WorkspaceV4TwitchRTMPSDestinationResolver {
   public static func resolve(

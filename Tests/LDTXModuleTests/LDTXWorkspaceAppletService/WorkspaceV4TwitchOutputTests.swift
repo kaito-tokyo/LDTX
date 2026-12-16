@@ -36,6 +36,15 @@ struct WorkspaceV4TwitchOutputUnitTestSuite {
     expectEqual(destinations.portrait?.streamName, "live_123_abc")
   }
 
+  @Test("Twitch gets its own encoder only above the Twitch bit rate limit")
+  func dedicatedEncoderOnlyAboveLimit() {
+    let limit = WorkspaceV4TwitchVideoEncoding.maximumVideoBitRate
+    expectEqual(limit, 5_000_000)
+    expectTrue(WorkspaceV4TwitchVideoEncoding.needsDedicatedEncoder(canvasVideoBitRate: 6_000_000))
+    expectTrue(!WorkspaceV4TwitchVideoEncoding.needsDedicatedEncoder(canvasVideoBitRate: limit))
+    expectTrue(!WorkspaceV4TwitchVideoEncoding.needsDedicatedEncoder(canvasVideoBitRate: 4_000_000))
+  }
+
   @Test("Twitch output requires an assigned, existing stream key")
   func requiresAssignedStreamKey() {
     for streamKeyID in [nil, "missing"] {

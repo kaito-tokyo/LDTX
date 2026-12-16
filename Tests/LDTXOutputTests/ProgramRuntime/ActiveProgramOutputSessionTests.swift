@@ -285,6 +285,52 @@ extension OutputTestSuite {
       }
     }
 
+    @Test("An additional video encoding's hub receives the audio mix and the stop boundary")
+    func additionalVideoEncodingHubReceivesAudioAndStop() async throws {
+      let mixer = ProgramMainAudioMixerSpy()
+      let runtime = makeProgramRuntime()
+      runtime.updateProgram(Self.outputConfiguration())
+      let mainAudio = CallbackSpy()
+      let additionalAudio = CallbackSpy()
+      let additionalStop = CallbackSpy()
+      let mainHub = ProgramOutputMediaHub()
+      let additionalHub = ProgramOutputMediaHub()
+      let mainSubscription = mainHub.subscribe(
+        mainVideo: { _ in }, mainAudioMix: { _ in mainAudio.receive() }, outputWillStop: {})
+      let additionalSubscription = additionalHub.subscribe(
+        mainVideo: { _ in }, mainAudioMix: { _ in additionalAudio.receive() },
+        outputWillStop: additionalStop.receive)
+      defer {
+        mainHub.unsubscribe(mainSubscription)
+        additionalHub.unsubscribe(additionalSubscription)
+      }
+      let session = ActiveProgramOutputSession(
+        currentProgramRuntime: runtime, mediaHub: mainHub,
+        additionalVideoEncodings: [
+          ProgramOutputAdditionalVideoEncoding(
+            mediaHub: additionalHub, maximumVideoBitRate: 1_000_000)
+        ],
+        audioMixer: mixer)
+      let started = expectation(description: "output started")
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        eventHandler: { _ in }, failureHandler: { error in fail("\(error)") },
+        completionHandler: { result in
+          if case .failure(let error) = result { fail("\(error)") }
+          started.fulfill()
+        })
+      await expectTrue(waitUntil { mixer.isStartPending })
+      mixer.completeStart()
+      await fulfillment(of: [started], timeout: 2)
+
+      mixer.emitMainAudioMix(try makeEmptySampleBuffer())
+      await expectTrue(waitUntil { mainAudio.count == 1 && additionalAudio.count == 1 })
+
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+      await expectTrue(waitUntil { additionalStop.count == 1 })
+      expectTrue(!session.isRunning)
+    }
+
     @Test("LUB-1026: Unavailable recording audio track is presented as a flow interruption")
     func unavailableRecordingAudioTrackIsPresentedAsAFlowInterruption() {
       let error = ProgramOutputFlowInterruptionError.recordingAudioTrackUnavailable("Desk Mic")

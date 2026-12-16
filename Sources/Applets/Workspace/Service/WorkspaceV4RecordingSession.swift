@@ -303,12 +303,34 @@ public final class WorkspaceV4RecordingSession {
 
     let landscapeHub = ProgramOutputMediaHub()
     let portraitHub = ProgramOutputMediaHub()
+    // Twitch limits the bit rate, so it gets its own encoding of its Canvas when the Canvas's
+    // bit rate is higher; the encoding's hub carries that video with the Canvas's audio mix.
+    let twitchCanvasBitRate = ProgramOutputEncodingConfiguration.make(
+      configuration: twitchCanvas.usesPortrait ? portraitConfiguration : landscapeConfiguration
+    ).videoBitRate
+    let twitchEncoding =
+      twitchService != nil
+        && WorkspaceV4TwitchVideoEncoding.needsDedicatedEncoder(
+          canvasVideoBitRate: twitchCanvasBitRate)
+      ? ProgramOutputAdditionalVideoEncoding(
+        mediaHub: ProgramOutputMediaHub(),
+        maximumVideoBitRate: WorkspaceV4TwitchVideoEncoding.maximumVideoBitRate)
+      : nil
+    if twitchService != nil {
+      Self.outputLogger.notice(
+        "twitch encoding attempt=\(self.outputAttemptID, privacy: .public) canvasBitRate=\(twitchCanvasBitRate, privacy: .public) dedicated=\(twitchEncoding != nil, privacy: .public)"
+      )
+    }
     let outputSession = ActiveDualProgramOutputSession(
       landscapeRuntime: landscapeRuntime,
       portraitRuntime: portraitRuntime,
       captureSessionCoordinator: windowRuntime.captureSessionCoordinator,
       landscapeMediaHub: landscapeHub,
       portraitMediaHub: portraitHub,
+      landscapeAdditionalVideoEncodings: twitchCanvas.usesLandscape
+        ? [twitchEncoding].compactMap { $0 } : [],
+      portraitAdditionalVideoEncodings: twitchCanvas.usesPortrait
+        ? [twitchEncoding].compactMap { $0 } : [],
       portraitPreferences: portraitPreferences(for: selectedProgramInternalID),
       portraitAudioDeviceIDsByInputKey: audioDeviceIDsByInputKey(),
       runsLandscape: runsLandscape,
@@ -324,7 +346,7 @@ public final class WorkspaceV4RecordingSession {
       youtubeRTMPSService = youtubeService
     }
     if let twitchService {
-      let hub = twitchCanvas.usesPortrait ? portraitHub : landscapeHub
+      let hub = twitchEncoding?.mediaHub ?? (twitchCanvas.usesPortrait ? portraitHub : landscapeHub)
       let subscription = hub.subscribe(
         mainVideo: twitchCanvas.usesPortrait
           ? twitchService.appendPortraitVideo : twitchService.appendLandscapeVideo,
@@ -357,7 +379,7 @@ public final class WorkspaceV4RecordingSession {
       guard state == .starting else { return await interruptedStartResult() }
       startStep = nil
       state = .recording
-      Self.outputLogger.notice("output started attempt=\(self.outputAttemptID, privacy: .public)")
+    Self.outputLogger.notice("output started attempt=\(self.outputAttemptID, privacy: .public)")
       return .success(())
     } catch {
       await fail(error)

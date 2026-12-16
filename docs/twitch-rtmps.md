@@ -14,9 +14,18 @@ or the Portrait Canvas is sent; an unspecified Canvas sends Landscape.
 Twitch accepts the client-side RTMPS subset implemented by `LDTXYouTubeRTMPS`
 (see [YouTube RTMPS output](youtube-rtmps.md)), so Twitch output uses the same
 publisher and destination types. Like each YouTube output, it owns its own
-publisher, AAC encoder, queues, protocol state and reconnection state. It shares
-only the Canvas's H.264 output, which uses the program output profile of
-1080p60 at 6 Mbps CBR with a two-second keyframe interval.
+publisher, AAC encoder, queues, protocol state and reconnection state.
+
+Twitch limits the bit rate it accepts. Twitch Inspector reports the default
+Canvas encoding, 6 Mbps of CBR video plus AAC audio, as too high. Twitch video
+is therefore limited to 5 Mbps (`WorkspaceV4TwitchVideoEncoding`). When the
+Canvas's video bit rate is above that limit, the Canvas's output session runs an
+additional H.264 encoder for Twitch. That encoder consumes the same frames and
+presentation times as the Canvas's main encoder, with the same size, frame rate
+and two-second keyframe interval, and publishes to a media hub of its own
+together with the Canvas's audio mix. Recording and YouTube keep the Canvas's
+full bit rate. When the Canvas's bit rate is at or below the limit, Twitch
+shares the Canvas's main H.264 output and no additional encoder runs.
 
 The Stream Keys tab in Settings has a YouTube and a Twitch list. Each Twitch
 configuration contains a name, an RTMPS server URL and a stream key. The server
