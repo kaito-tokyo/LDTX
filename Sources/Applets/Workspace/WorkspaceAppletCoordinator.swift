@@ -199,14 +199,18 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       BackgroundRemovalVideoInputPreprocessor(device: device)
     }
     // Both canvases, and component renders below, validate and segment each camera frame once.
+    // Both canvases render on one Workspace clock, so frames of the same tick share their PTS.
+    let clock = WorkspaceProgramClock(captureSessionCoordinator: capture)
     let landscape: ProgramRuntime
     let portrait: ProgramRuntime
     if let stage = CameraInputStage(backgroundRemovalPreprocessorFactory: backgroundRemoval) {
-      landscape = ProgramRuntime(captureSessionCoordinator: capture, cameraInputStage: stage)
-      portrait = ProgramRuntime(captureSessionCoordinator: capture, cameraInputStage: stage)
+      landscape = ProgramRuntime(
+        captureSessionCoordinator: capture, cameraInputStage: stage, clock: clock)
+      portrait = ProgramRuntime(
+        captureSessionCoordinator: capture, cameraInputStage: stage, clock: clock)
     } else {
-      landscape = ProgramRuntime(captureSessionCoordinator: capture)
-      portrait = ProgramRuntime(captureSessionCoordinator: capture)
+      landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
     }
     let metalView = MTKView(frame: .zero, device: nil)
     metalView.isPaused = true

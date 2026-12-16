@@ -191,6 +191,14 @@ public final class WorkspaceWindowRuntime {
           $0.internalID
         }))
     webWidgets.synchronize(WorkspaceV4RenderGraph.webWidgetComponents(definition))
+    // The Workspace, not either Canvas, owns the frame rate and the PTS master; both Canvases
+    // render on the clock it configures.
+    let clockConfiguration = WorkspaceV4RenderGraph.clockConfiguration(
+      definition: definition, physicalDeviceIDs: physicalDeviceIDsProvider())
+    landscapeRuntime?.clock.update(clockConfiguration)
+    if portraitRuntime?.clock !== landscapeRuntime?.clock {
+      portraitRuntime?.clock.update(clockConfiguration)
+    }
     updateRuntime(landscapeRuntime, target: .landscape)
     updateRuntime(portraitRuntime, target: .portrait)
   }

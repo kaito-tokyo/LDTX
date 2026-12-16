@@ -64,6 +64,33 @@ extension OutputTestSuite {
       expectEqual(coalesced, CMTime(value: 4, timescale: 30))
     }
 
+    @Test("LUB-1059: Missing source PTS advances by Workspace clock ticks, not frame IDs")
+    func missingSourcePTSAdvancesByWorkspaceClockTicks() {
+      var timeline = ProgramOutputVideoTimeline(frameRate: 30)
+      let pipelineID = UUID()
+      func tick(_ index: Int64) -> WorkspaceProgramClockTick {
+        WorkspaceProgramClockTick(
+          timelineID: 1, index: index, presentationTime: nil, uptimeSeconds: 0, frameRate: 30,
+          isKeyFrameTick: false)
+      }
+
+      _ = timeline.presentationTime(
+        sourcePresentationTime: nil,
+        pipelineID: pipelineID,
+        frameID: 10,
+        clockTick: tick(40),
+        initialFallback: .zero
+      )
+      let coalesced = timeline.presentationTime(
+        sourcePresentationTime: nil,
+        pipelineID: pipelineID,
+        frameID: 11,
+        clockTick: tick(43)
+      )
+
+      expectEqual(coalesced, CMTime(value: 3, timescale: 30))
+    }
+
     @Test("LUB-1059: New pipeline does not use previous frame ID sequence")
     func newPipelineDoesNotUsePreviousFrameIDSequence() {
       var timeline = ProgramOutputVideoTimeline(frameRate: 30)

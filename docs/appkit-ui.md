@@ -288,8 +288,9 @@ The Sidebar and Inspector stay mounted at zero visible width while collapsed,
 retaining local editing drafts, scroll state, and task results without accepting interaction.
 
 WorkspaceAppletCoordinator constructs the Landscape and Portrait ProgramRuntimes,
-their shared capture coordinator, and a Program preview `MTKView` when AppDelegate
-first resolves the Document's non-persisted runtime UUID. AppDelegate reuses the
+their shared capture coordinator and Workspace clock, and a Program preview
+`MTKView` when AppDelegate first resolves the Document's non-persisted runtime
+UUID. AppDelegate reuses the
 same Coordinator for subsequent requests, including View reconstruction. The
 Coordinator passes the view to `ProgramCanvasPairedPreview` for layout and input.
 Shutdown pauses and disconnects drawing before stopping runtime resources, then

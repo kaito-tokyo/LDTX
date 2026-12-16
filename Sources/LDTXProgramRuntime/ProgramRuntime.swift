@@ -27,19 +27,25 @@ public struct ProgramFrame: @unchecked Sendable {
   public var presentationTime: CMTime?
   public let isPreparingRenderResources: Bool
   let videoPipelineID: UUID
+  /// The Workspace clock tick the frame was rendered for; `nil` for frames rendered outside a
+  /// `WorkspaceProgramClock`. Frames of different Canvases with the same tick share their
+  /// presentation time.
+  public let clockTick: WorkspaceProgramClockTick?
 
   public init(
     frameID: UInt64,
     pixelBuffer: CVPixelBuffer,
     presentationTime: CMTime?,
     isPreparingRenderResources: Bool = false,
-    videoPipelineID: UUID = UUID()
+    videoPipelineID: UUID = UUID(),
+    clockTick: WorkspaceProgramClockTick? = nil
   ) {
     self.frameID = frameID
     self.pixelBuffer = pixelBuffer
     self.presentationTime = presentationTime
     self.isPreparingRenderResources = isPreparingRenderResources
     self.videoPipelineID = videoPipelineID
+    self.clockTick = clockTick
   }
 }
 
@@ -171,21 +177,24 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   }
 }
 
-// @unchecked Sendable: `lock` guards all mutable state except `framePacer`, which is touched only
-// on `renderQueue`, and `renderer` is used only on `renderQueue`; the other members are immutable
-// `let`s.
-public final class ProgramRuntime: @unchecked Sendable {
+// @unchecked Sendable: `lock` guards all mutable state, and `renderer` is used only on
+// `renderQueue`; the other members are immutable `let`s.
+public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sendable {
   public typealias FrameHandler = (ProgramFrame) -> Void
   private let lock = NSLock()
   public let programState: ProgramRuntimeState
   public let programDestinationState: ProgramDestinationState
   public let programPreferencesState: ProgramPreferencesState
+  /// The frame clock this runtime renders on. Runtimes that share a clock render the same ticks.
+  public let clock: WorkspaceProgramClock
+  /// Whether this runtime created its clock and therefore configures it from its Program.
+  private let ownsClock: Bool
   private let renderer: ActiveProgramRenderer
-  private let scheduler: any ProgramRuntimeScheduling
   private let renderQueue = DispatchQueue(
     label: "tokyo.kaito.ldtx.ProgramRuntime.render", qos: .userInitiated)
-  private var renderTimer: DispatchSourceTimer?
-  private var framePacer = ProgramFramePacer()
+  private var isAttachedToClock = false
+  private var isRenderScheduled = false
+  private var tickBacklog = WorkspaceProgramClockTickBacklog()
   private var latestPublishedFrame: ProgramFrame?
   private var frameMailboxesByID: [UUID: ProgramFrameMailbox] = [:]
   private var previewConsumerCount = 0
@@ -197,6 +206,7 @@ public final class ProgramRuntime: @unchecked Sendable {
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     backgroundRemovalPreprocessorFactory: BackgroundRemovalPreprocessorFactory? = nil,
     programPreferencesState: ProgramPreferencesState = ProgramPreferencesState(),
+    clock: WorkspaceProgramClock? = nil,
     scheduler: any ProgramRuntimeScheduling = SystemProgramRuntimeScheduler()
   ) {
     programState = ProgramRuntimeState()
@@ -207,7 +217,11 @@ public final class ProgramRuntime: @unchecked Sendable {
       backgroundRemovalPreprocessorFactory: backgroundRemovalPreprocessorFactory,
       programPreferencesState: programPreferencesState
     )
-    self.scheduler = scheduler
+    ownsClock = clock == nil
+    self.clock =
+      clock
+      ?? WorkspaceProgramClock(
+        captureSessionCoordinator: captureSessionCoordinator, scheduler: scheduler)
   }
 
   #if canImport(Metal)
@@ -217,6 +231,7 @@ public final class ProgramRuntime: @unchecked Sendable {
       captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
       cameraInputStage: CameraInputStage,
       programPreferencesState: ProgramPreferencesState = ProgramPreferencesState(),
+      clock: WorkspaceProgramClock? = nil,
       scheduler: any ProgramRuntimeScheduling = SystemProgramRuntimeScheduler()
     ) {
       programState = ProgramRuntimeState()
@@ -227,7 +242,11 @@ public final class ProgramRuntime: @unchecked Sendable {
         cameraInputStage: cameraInputStage,
         programPreferencesState: programPreferencesState
       )
-      self.scheduler = scheduler
+      ownsClock = clock == nil
+      self.clock =
+        clock
+        ?? WorkspaceProgramClock(
+          captureSessionCoordinator: captureSessionCoordinator, scheduler: scheduler)
     }
 
     /// The per-camera input stage this runtime renders from.
@@ -237,6 +256,12 @@ public final class ProgramRuntime: @unchecked Sendable {
   #endif
 
   public func updateProgram(_ configuration: ProgramRuntimeConfiguration) {
+    if ownsClock {
+      clock.update(
+        WorkspaceProgramClockConfiguration(
+          frameRate: configuration.frameRate,
+          videoPTSMasterCameraID: configuration.videoPTSMasterCameraID))
+    }
     let previousConfiguration = programState.read { $0 }
     if let previousConfiguration,
       previousConfiguration.hasEquivalentInputPipeline(to: configuration)
@@ -377,33 +402,26 @@ public final class ProgramRuntime: @unchecked Sendable {
   }
 
   private func ensureRenderLoopLocked() {
-    guard renderTimer == nil, shouldRenderLocked() else {
+    guard !isAttachedToClock, shouldRenderLocked() else {
       return
     }
     sessionID += 1
+    isAttachedToClock = true
     let currentSessionID = sessionID
-    let timer = DispatchSource.makeTimerSource(queue: renderQueue)
-    timer.setEventHandler { [weak self] in
-      self?.renderTick(sessionID: currentSessionID)
-    }
-    renderTimer = timer
-    renderQueue.async { [weak self, renderer] in
-      self?.framePacer = ProgramFramePacer()
+    renderQueue.async { [renderer] in
       renderer.beginSession(currentSessionID)
-      timer.schedule(deadline: .now())
-      timer.resume()
     }
+    clock.attach(self)
   }
 
   private func stopRenderLoopIfIdleLocked() -> Int? {
-    guard !shouldRenderLocked() else {
+    guard !shouldRenderLocked(), isAttachedToClock else {
       return nil
     }
-    let sessionToEnd = sessionID
-    renderTimer?.setEventHandler {}
-    renderTimer?.cancel()
-    renderTimer = nil
-    return sessionToEnd == 0 ? nil : sessionToEnd
+    isAttachedToClock = false
+    tickBacklog.removeAll()
+    clock.detach(self)
+    return sessionID == 0 ? nil : sessionID
   }
 
   private func nextFrameIDValue() -> UInt64 {
@@ -413,30 +431,52 @@ public final class ProgramRuntime: @unchecked Sendable {
     }
   }
 
-  private func renderTick(sessionID: Int) {
+  func programClockDidTick(_ tick: WorkspaceProgramClockTick) {
+    let sessionToRender = lock.withLock { () -> Int? in
+      guard isAttachedToClock else { return nil }
+      tickBacklog.append(tick)
+      guard !isRenderScheduled else { return nil }
+      isRenderScheduled = true
+      return sessionID
+    }
+    guard let sessionToRender else { return }
+    renderQueue.async { [weak self] in
+      self?.renderBacklog(sessionID: sessionToRender)
+    }
+  }
+
+  /// Renders the backlog until it is empty. A render slower than the frame interval coalesces
+  /// the ticks it missed, except a key frame tick, which is rendered before the latest tick.
+  private func renderBacklog(sessionID: Int) {
     dispatchPrecondition(condition: .onQueue(renderQueue))
-    guard
-      let timer = lock.withLock({ () -> DispatchSourceTimer? in
-        guard self.sessionID == sessionID else { return nil }
-        return renderTimer
-      })
-    else {
-      renderer.endSession(sessionID)
-      return
+    while true {
+      let next = lock.withLock { () -> WorkspaceProgramClockTick?? in
+        guard self.sessionID == sessionID, isAttachedToClock else {
+          tickBacklog.removeAll()
+          isRenderScheduled = false
+          return .none
+        }
+        guard let tick = tickBacklog.next() else {
+          isRenderScheduled = false
+          return .some(nil)
+        }
+        return .some(tick)
+      }
+      switch next {
+      case .none:
+        renderer.endSession(sessionID)
+        return
+      case .some(nil):
+        return
+      case .some(.some(let tick)):
+        render(tick: tick, sessionID: sessionID)
+      }
     }
-    guard var configuration = programState.read({ $0 }) else {
-      timer.schedule(deadline: .now() + .milliseconds(100))
-      return
-    }
-    let delayNanoseconds = framePacer.delayBeforeNextFrame(
-      nowNanoseconds: scheduler.nowNanoseconds,
-      frameRate: configuration.frameRate
-    )
-    if delayNanoseconds > 0 {
-      timer.schedule(deadline: .now() + .nanoseconds(Int(clamping: delayNanoseconds)))
-      return
-    }
-    configuration.timeSeconds = Float(scheduler.uptimeSeconds)
+  }
+
+  private func render(tick: WorkspaceProgramClockTick, sessionID: Int) {
+    guard var configuration = programState.read({ $0 }) else { return }
+    configuration.timeSeconds = Float(tick.uptimeSeconds)
     configuration.composite = programDestinationState.applying(to: configuration.composite)
     do {
       let frame = try renderer.render(
@@ -445,7 +485,8 @@ public final class ProgramRuntime: @unchecked Sendable {
           destinationState.destination(forStepNamed: step.name)
         },
         sessionID: sessionID,
-        frameID: nextFrameIDValue()
+        frameID: nextFrameIDValue(),
+        clockTick: tick
       )
       publish(frame)
     } catch {
@@ -454,7 +495,6 @@ public final class ProgramRuntime: @unchecked Sendable {
       }
       logProgramRuntimeRenderFailed(error, configuration: configuration)
     }
-    timer.schedule(deadline: .now())
   }
 
   private func publish(_ frame: ProgramFrame) {
@@ -579,7 +619,8 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     configuration: ProgramRuntimeConfiguration,
     destinationForStep: (CompositeProgramStep) -> InputDeviceDestination? = { _ in nil },
     sessionID: Int,
-    frameID: UInt64
+    frameID: UInt64,
+    clockTick: WorkspaceProgramClockTick? = nil
   ) throws -> ProgramFrame {
     guard activeSessionID == sessionID else {
       throw CancellationError()
@@ -599,9 +640,9 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     do {
       try prepareSize(width: outputWidth, height: outputHeight)
       let compositor = try makeCompositor(width: outputWidth, height: outputHeight)
-      let (presentationTime, isPreparingRenderResources, videoPipelineID) = refreshSources(
-        configuration: configuration
-      )
+      let (selectedPresentationTime, isPreparingRenderResources, videoPipelineID) =
+        refreshSources(configuration: configuration, selectsPresentationTime: clockTick == nil)
+      let presentationTime = clockTick.map(\.presentationTime) ?? selectedPresentationTime
       reusableComponentCommands.removeAll(keepingCapacity: true)
       renderComposite.appendComponentCommands(
         to: &reusableComponentCommands,
@@ -629,7 +670,8 @@ final class ActiveProgramRenderer: @unchecked Sendable {
             guard case .clock = $0.component else { return false }
             return overlayTextures[$0.name] == nil
           },
-        videoPipelineID: videoPipelineID
+        videoPipelineID: videoPipelineID,
+        clockTick: clockTick
       )
     } catch {
       if !(error is CancellationError) {
@@ -665,8 +707,12 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     return compositor
   }
 
+  /// Refreshes the input sources. When `selectsPresentationTime` is `false`, the caller's clock
+  /// supplies the frame's presentation time, and this renderer neither reads the PTS master nor
+  /// returns a presentation time.
   private func refreshSources(
-    configuration: ProgramRuntimeConfiguration
+    configuration: ProgramRuntimeConfiguration,
+    selectsPresentationTime: Bool = true
   ) -> (
     presentationTime: CMTime?,
     isPreparingRenderResources: Bool,
@@ -742,6 +788,14 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         }
       }
     #endif
+    #if canImport(Metal)
+      let videoPipelineID = inputPreprocessingPipeline?.id ?? UUID()
+    #else
+      let videoPipelineID = UUID()
+    #endif
+    guard selectsPresentationTime else {
+      return (nil, isPreparingRenderResources, videoPipelineID)
+    }
     let masterFrame = configuration.videoPTSMasterCameraID.flatMap {
       captureSessionCoordinator.latestFrame(forCameraID: $0)
     }
@@ -774,11 +828,6 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     case .advanced, .stalled:
       break
     }
-    #if canImport(Metal)
-      let videoPipelineID = inputPreprocessingPipeline?.id ?? UUID()
-    #else
-      let videoPipelineID = UUID()
-    #endif
     return (presentationTime, isPreparingRenderResources, videoPipelineID)
   }
 
