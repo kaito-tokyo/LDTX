@@ -166,13 +166,13 @@ public enum YouTubeRTMPSError: Error, LocalizedError, Equatable,
 
   public var errorDescription: String? {
     switch self {
-    case .invalidDestination: "The YouTube RTMPS destination is invalid."
-    case .invalidVideoFormat: "The H.264 format cannot be sent to YouTube RTMPS."
+    case .invalidDestination: "The RTMPS destination is invalid."
+    case .invalidVideoFormat: "The H.264 format cannot be sent over RTMPS."
     case .invalidTimestamp: "A media timestamp cannot be represented by RTMP."
-    case .protocolFailure(let phase): "The YouTube RTMPS protocol failed during \(phase)."
-    case .connectionFailed: "The secure connection to YouTube RTMPS failed."
-    case .queueLimitExceeded: "The YouTube RTMPS media queue exceeded its limit."
-    case .notPublishing: "The YouTube RTMPS publisher is not connected."
+    case .protocolFailure(let phase): "The RTMPS protocol failed during \(phase)."
+    case .connectionFailed: "The secure connection to the RTMPS ingest failed."
+    case .queueLimitExceeded: "The RTMPS media queue exceeded its limit."
+    case .notPublishing: "The RTMPS publisher is not connected."
     }
   }
 

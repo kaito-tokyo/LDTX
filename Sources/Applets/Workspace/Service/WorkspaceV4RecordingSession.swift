@@ -380,11 +380,15 @@ public final class WorkspaceV4RecordingSession {
       try await start(outputSession)
       if let youtubeRTMPSService {
         startStep = .youtubePublishing
-        try await youtubeRTMPSService.waitUntilPublishing()
+        do { try await youtubeRTMPSService.waitUntilPublishing() } catch {
+          throw WorkspaceStreamingOutputError.youtube(tagging: error)
+        }
       }
       if let twitchRTMPSService {
         startStep = .twitchPublishing
-        try await twitchRTMPSService.waitUntilPublishing()
+        do { try await twitchRTMPSService.waitUntilPublishing() } catch {
+          throw WorkspaceStreamingOutputError.twitch(tagging: error)
+        }
       }
       guard state == .starting else { return await interruptedStartResult() }
       startStep = nil
@@ -392,6 +396,9 @@ public final class WorkspaceV4RecordingSession {
       Self.outputLogger.notice("output started attempt=\(self.outputAttemptID, privacy: .public)")
       return .success(())
     } catch {
+      // A stop while waiting for publishing ends the wait with an error; that is an
+      // interrupted start, not an output failure.
+      guard state == .starting else { return await interruptedStartResult() }
       await fail(error)
       return .failure(outputFailures.primary ?? (error as NSError))
     }
@@ -703,18 +710,24 @@ public final class WorkspaceV4RecordingSession {
       recordService?.abandonAfterMediaDrainTimeout()
     }
     cleanupPhase("subscriptions", completed: true)
-    // Disconnect the live stream before recording finalization, which can take
-    // a while and has no bearing on what viewers receive.
+    // Disconnect the live streams before recording finalization, which can take
+    // a while and has no bearing on what viewers receive. Finish both at once, so a
+    // reconnecting YouTube does not keep Twitch live.
+    let twitchService = twitchRTMPSService
+    async let twitchResult: Result<Void, any Error>? = twitchService?.finish()
     if let youtubeRTMPSService {
-      await finishYouTubeOutput { await youtubeRTMPSService.finish() }
-    }
-    if let twitchRTMPSService {
-      cleanupPhase("twitch", completed: false)
-      if case .failure(let error) = await twitchRTMPSService.finish() {
-        recordFailure(error, phase: .twitchFinalization)
+      await finishYouTubeOutput {
+        await youtubeRTMPSService.finish().mapError {
+          WorkspaceStreamingOutputError.youtube(tagging: $0)
+        }
       }
-      cleanupPhase("twitch", completed: true)
     }
+    if twitchService != nil { cleanupPhase("twitch", completed: false) }
+    if case .failure(let error)? = await twitchResult {
+      recordFailure(
+        WorkspaceStreamingOutputError.twitch(tagging: error), phase: .twitchFinalization)
+    }
+    if twitchService != nil { cleanupPhase("twitch", completed: true) }
     cleanupPhase("vision-archive", completed: false)
     await withCheckedContinuation { continuation in
       visionArchiveQueue.async { continuation.resume() }
@@ -1231,11 +1244,15 @@ public final class WorkspaceV4RecordingSession {
     for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
     canvasEncodings: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
   ) throws -> YouTubeRTMPSWorkspaceService {
-    let configurations = try streamKeyConfigurationsProvider()
-    let destinations = try WorkspaceV4YouTubeRTMPSDestinationResolver.resolve(
-      output: output, configurations: configurations,
-      landscapeStreamID: localStateProvider().landscapeYouTubeLiveStreamID,
-      portraitStreamID: localStateProvider().portraitYouTubeLiveStreamID)
+    let destinations: YouTubeRTMPSDestinations
+    do {
+      destinations = try WorkspaceV4YouTubeRTMPSDestinationResolver.resolve(
+        output: output, configurations: try streamKeyConfigurationsProvider(),
+        landscapeStreamID: localStateProvider().landscapeYouTubeLiveStreamID,
+        portraitStreamID: localStateProvider().portraitYouTubeLiveStreamID)
+    } catch {
+      throw WorkspaceStreamingOutputError.youtube(tagging: error)
+    }
     let attemptID = outputAttemptID
     return YouTubeRTMPSWorkspaceService(
       destinations: destinations,
@@ -1247,7 +1264,8 @@ public final class WorkspaceV4RecordingSession {
         )
       },
       failureHandler: { [weak self] error in
-        Task { @MainActor in await self?.fail(error) }
+        let tagged = WorkspaceStreamingOutputError.youtube(tagging: error)
+        Task { @MainActor in await self?.fail(tagged) }
       })
   }
 
@@ -1255,9 +1273,14 @@ public final class WorkspaceV4RecordingSession {
     for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
     canvasEncodings: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
   ) throws -> YouTubeRTMPSWorkspaceService {
-    let destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
-      output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
-      streamKeyID: localStateProvider().twitchStreamKeyID)
+    let destinations: YouTubeRTMPSDestinations
+    do {
+      destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
+        output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
+        streamKeyID: localStateProvider().twitchStreamKeyID)
+    } catch {
+      throw WorkspaceStreamingOutputError.twitch(tagging: error)
+    }
     let attemptID = outputAttemptID
     // Twitch's own encoding, when it has one, runs at the Twitch limit; see the media hubs.
     return YouTubeRTMPSWorkspaceService(
@@ -1274,7 +1297,8 @@ public final class WorkspaceV4RecordingSession {
         )
       },
       failureHandler: { [weak self] error in
-        Task { @MainActor in await self?.fail(error) }
+        let tagged = WorkspaceStreamingOutputError.twitch(tagging: error)
+        Task { @MainActor in await self?.fail(tagged) }
       })
   }
 

@@ -54,4 +54,29 @@ struct WorkspaceV4TwitchOutputUnitTestSuite {
       }
     }
   }
+
+  @Test("Streaming errors name the service and keep the underlying diagnostic")
+  func streamingErrorsNameTheService() {
+    let twitch = WorkspaceStreamingOutputError.twitch(tagging: YouTubeRTMPSError.connectionFailed)
+    let youtube = WorkspaceStreamingOutputError.youtube(
+      tagging: YouTubeRTMPSError.connectionFailed)
+
+    expectEqual(
+      twitch.localizedDescription, "Twitch: The secure connection to the RTMPS ingest failed.")
+    expectEqual(
+      youtube.localizedDescription, "YouTube: The secure connection to the RTMPS ingest failed.")
+    expectEqual(PublicErrorDiagnostic(twitch).caseName, "twitch")
+    expectEqual(PublicErrorDiagnostic(twitch).underlying.map(\.caseName), ["connectionFailed"])
+  }
+
+  @Test("Errors that already name their service are not tagged again")
+  func serviceSpecificErrorsAreNotTaggedAgain() {
+    let missing = WorkspaceStreamingOutputError.twitch(
+      tagging: WorkspaceV4TwitchOutputError.missingStreamKey)
+    let tagged = WorkspaceStreamingOutputError.twitch(
+      tagging: WorkspaceStreamingOutputError.twitch(tagging: YouTubeRTMPSError.notPublishing))
+
+    expectEqual(missing as? WorkspaceV4TwitchOutputError, .missingStreamKey)
+    expectEqual(tagged.localizedDescription, "Twitch: The RTMPS publisher is not connected.")
+  }
 }

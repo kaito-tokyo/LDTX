@@ -23,6 +23,15 @@ struct WorkspaceOutputInspector: View {
     $outputSettings.recordingSettings.defaulting(to: .init())
   }
 
+  /// Shows every non-Portrait Canvas, including unspecified and unknown values, as the
+  /// Landscape that Twitch output uses for it. The stored value changes only on a choice.
+  private var twitchCanvasSelection: Binding<Ldtx_Workspace_V4_TwitchCanvas> {
+    let canvas = $outputSettings.twitchSettings.defaulting(to: .init()).canvas
+    return Binding(
+      get: { (canvas.wrappedValue ?? .unspecified).usesPortrait ? .portrait : .landscape },
+      set: { canvas.wrappedValue = $0 })
+  }
+
   var body: some View {
     Form {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
@@ -100,11 +109,7 @@ struct WorkspaceOutputInspector: View {
     }
     Section("Twitch") {
       Toggle("Stream to Twitch", isOn: $outputSettings.twitchEnabled.defaulting(to: false))
-      Picker(
-        "Twitch Canvas",
-        selection: $outputSettings.twitchSettings.defaulting(to: .init()).canvas.defaulting(
-          to: .landscape)
-      ) {
+      Picker("Twitch Canvas", selection: twitchCanvasSelection) {
         Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
         Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
       }

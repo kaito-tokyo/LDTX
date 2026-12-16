@@ -27,9 +27,9 @@ public enum YouTubeRTMPSWorkspaceServiceError: Error, LocalizedError, Equatable 
   public var errorDescription: String? {
     switch self {
     case .pendingMediaLimitExceeded:
-      "YouTube RTMPS reached its pending media limit."
+      "RTMPS output reached its pending media limit."
     case .stopped:
-      "The YouTube RTMPS output service has already stopped."
+      "The RTMPS output service has already stopped."
     }
   }
 }
