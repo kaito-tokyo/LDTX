@@ -93,73 +93,6 @@ parallelism to the runner CPU count. The reusable workflow runs Corelibs on Linu
 The macOS test invocation runs the complete suite, while Corelibs also runs
 separately on Linux.
 
-## Web Widget
-
-`Packages/LDTXWebWidget` defines the C target `LDTXWebWidgetWire` (display list wire format and
-decoder) and the Swift target `LDTXWebWidget` (WebKit host and page scripts). It is macOS-only
-and is not yet referenced by XcodeGen. See [Web Widget](../../Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md).
-
-```sh
-swift test --package-path Packages/LDTXWebWidget
-```
-
-## Xcode Cloud tests
-
-After changing the LDTXApp test target list, regenerate the checked-in test
-plans from the XcodeGen project and commit them:
-
-```sh
-xcodegen generate
-python3 .agents/skills/ldtx-generate-xctestplan/scripts/generate-test-plans.py
-```
-
-The target names and shard plan settings are defined in
-`.agents/skills/ldtx-generate-xctestplan/scripts/generate-test-plans.py`; UI suites declare their shard in the test
-sources. Run the script with `--check` to verify the plans without modifying them.
-
-Select the shared `LDTXApp` scheme for the Xcode Cloud test workflow, using
-`Debug`. It runs the complete test suite.
-The macOS-only `LDTXOutputTests` scheme runs output configuration, media delivery,
-and recording/streaming service tests in one hostless bundle.
-Easy, Medium, and Hard share the hostless `LDTXModuleTests` bundle. Their suites
-carry `.easy`, `.medium`, and `.hard` Swift Testing tags for classification;
-the standard test invocation runs all of them.
-It does not launch `LDTXApp` or use XCUI automation. Keep archive workflows on
-`LDTXApp` with `Distribution`.
-
-Build the shared test bundle locally with:
-
-```sh
-xcodegen generate
-xcodebuild \
-  -project LDTX.xcodeproj \
-  -scheme LDTXModuleTests \
-  -destination platform=macOS \
-  -derivedDataPath .derivedData \
-  build-for-testing
-```
-
-Unit-test bundles run without a host application, except `LDTXAppHostedTests`, which use
-the signed application host for tests that need its entitlements. UI component tests
-construct their own windows and hosted SwiftUI views.
-
-### Real OCR recognition
-
-The real-recognition suites `WorkspaceClockOCRIntegrationTestSuite` and
-`ManualOCRRecognitionIntegrationTestSuite` remain enabled for local testing and
-Xcode Cloud. GitHub Actions skips only these two suites because its hosted arm64
-runner cannot execute Vision OCR; deterministic OCR configuration and service
-integration tests continue to run there. Keep the real-recognition suites tagged
-`.hard` to describe their framework requirements.
-
-Run the manual OCR recognition test locally:
-
-```sh
-xcodebuild -project LDTX.xcodeproj -scheme LDTXModuleTests \
-  -destination platform=macOS -derivedDataPath .derivedData \
-  -only-testing:LDTXModuleTests/ManualOCRRecognitionIntegrationTestSuite test
-```
-
 ## Generated Files
 
 Prefer changing the source of truth, then regenerate the generated output with
@@ -282,18 +215,10 @@ remain in an isolated hostless LDTXUtilsTests bundle because they redirect proce
 stdout/stderr and mutate environment variables. macOS protobuf-extra tests run in
 the shared LDTXModuleTests target with Medium tags.
 
-## Recording CLI
+## Build and test commands
 
-Run the standalone CLI from the Xcode build directory:
-
-```sh
-.derivedData/Build/Products/Release/ldtx record --help
-.derivedData/Build/Products/Release/ldtx workspace --help
-```
-
-The app-bundled `LDTXHelper` has the additional `app` and `mcp` surfaces. Its
-MCP server is reserved for App Automation; file operations remain in the
-standalone CLI.
+See the [recording CLI](../../Sources/ldtx-cli/docs/recording-cli.md) for running the
+standalone `ldtx` command.
 
 **Test the LDTX library if needed:**
 
@@ -371,23 +296,3 @@ Xcode Cloud Test action runs the hostless framework tests using the
 ```sh
 bin/check
 ```
-
-## Public-log privacy regression
-
-After building the `LDTXModuleTests` and `LDTXOutputTests` suites, run:
-
-```sh
-Tools/Regression/public-log-privacy.sh
-```
-
-An optional argument selects the absolute Debug products directory. Run outside
-an agent sandbox, following `AGENTS.md`. The probe calls production duplicate-step
-normalization and a mock-only DASH transport failure with distinctive private
-names, an error domain, a path and OCR-like text. It checks ordinary unified-log
-collection for both expected events, the public count/error code, and absence of
-the fixtures. It does not contact the network or use capture devices or recordings.
-
-Xcode's test runner can collect private values, so its logs are not a substitute
-for this ordinary-process check. This focused probe does not establish privacy
-for every app flow, shipped builds, or log retention. Recording creation, playback,
-Quick Look and Workspace close still need separate runtime coverage when safe.
