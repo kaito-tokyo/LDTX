@@ -69,58 +69,62 @@ struct LinearGradientFillVideoComponentInspector: View {
 
   var body: some View {
     Form {
-      VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: videoComponentID)
-      Section("Linear Gradient Fill") {
-        HStack(alignment: .center, spacing: 4) {
-          Rectangle()
-            .fill(gradient)
-            .aspectRatio(16 / 9, contentMode: .fit)
-          Rectangle()
-            .fill(gradient)
-            .aspectRatio(9 / 16, contentMode: .fit)
-        }
-        .aspectRatio(16 / 9 + 9 / 16, contentMode: .fit)
+      // Disable the controls rather than the Form, which would also stop the Form from scrolling.
+      Group {
+        VideoComponentProgramLayers(
+          stateService: stateService, appletData: appletData, componentID: videoComponentID)
+        Section("Linear Gradient Fill") {
+          HStack(alignment: .center, spacing: 4) {
+            Rectangle()
+              .fill(gradient)
+              .aspectRatio(16 / 9, contentMode: .fit)
+            Rectangle()
+              .fill(gradient)
+              .aspectRatio(9 / 16, contentMode: .fit)
+          }
+          .aspectRatio(16 / 9 + 9 / 16, contentMode: .fit)
 
-        TextField(
-          "Name",
-          text: componentBinding(
-            \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager))
-        LabeledContent("Start X") {
-          Slider(
-            value: componentBinding(\.startX, initial: startX, undoManager: undoManager)
-              .sliderValue(denominator: 1_000_000), in: 0...1)
+          TextField(
+            "Name",
+            text: componentBinding(
+              \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
+          )
+          LabeledContent("Start X") {
+            Slider(
+              value: componentBinding(\.startX, initial: startX, undoManager: undoManager)
+                .sliderValue(denominator: 1_000_000), in: 0...1)
+          }
+          LabeledContent("Start Y") {
+            Slider(
+              value: componentBinding(\.startY, initial: startY, undoManager: undoManager)
+                .sliderValue(denominator: 1_000_000), in: 0...1)
+          }
+          LabeledContent("End X") {
+            Slider(
+              value: componentBinding(\.endX, initial: endX, undoManager: undoManager).sliderValue(
+                denominator: 1_000_000), in: 0...1)
+          }
+          LabeledContent("End Y") {
+            Slider(
+              value: componentBinding(\.endY, initial: endY, undoManager: undoManager).sliderValue(
+                denominator: 1_000_000), in: 0...1)
+          }
+          ColorPicker(
+            "Start Color",
+            selection: colorBinding(
+              \.startExtendedSrgbColor, initial: startColor, undoManager: undoManager),
+            supportsOpacity: true)
+          ColorPicker(
+            "End Color",
+            selection: colorBinding(
+              \.endExtendedSrgbColor, initial: endColor, undoManager: undoManager),
+            supportsOpacity: true)
         }
-        LabeledContent("Start Y") {
-          Slider(
-            value: componentBinding(\.startY, initial: startY, undoManager: undoManager)
-              .sliderValue(denominator: 1_000_000), in: 0...1)
-        }
-        LabeledContent("End X") {
-          Slider(
-            value: componentBinding(\.endX, initial: endX, undoManager: undoManager).sliderValue(
-              denominator: 1_000_000), in: 0...1)
-        }
-        LabeledContent("End Y") {
-          Slider(
-            value: componentBinding(\.endY, initial: endY, undoManager: undoManager).sliderValue(
-              denominator: 1_000_000), in: 0...1)
-        }
-        ColorPicker(
-          "Start Color",
-          selection: colorBinding(
-            \.startExtendedSrgbColor, initial: startColor, undoManager: undoManager),
-          supportsOpacity: true)
-        ColorPicker(
-          "End Color",
-          selection: colorBinding(
-            \.endExtendedSrgbColor, initial: endColor, undoManager: undoManager),
-          supportsOpacity: true)
+        VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
       }
-      VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
+      .disabled(stateService.isOutputActive || component == nil)
     }
     .formStyle(.grouped)
-    .disabled(stateService.isOutputActive || component == nil)
   }
 
   func componentBinding<Value>(
