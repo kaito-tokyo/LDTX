@@ -43,6 +43,12 @@ Implementation, tests, and reviews should follow these rules alongside the
   never lacks a matching item, the Picker has no invalid state to resolve, and
   the saved ID is written only when the user chooses another item.
 
+## Inspectors stay scrollable during output
+
+- When output makes Inspector controls read-only, disable the controls inside the
+  Form rather than the Form itself. A disabled Form also stops scrolling, which
+  hides the lower part of the Inspector while recording or streaming.
+
 ## Video Components are deleted from their Inspectors
 
 - Each Video Component Inspector ends with a right-aligned, borderless Delete

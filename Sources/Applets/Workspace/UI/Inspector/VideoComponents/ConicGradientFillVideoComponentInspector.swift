@@ -62,54 +62,58 @@ struct ConicGradientFillVideoComponentInspector: View {
 
   var body: some View {
     Form {
-      VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: videoComponentID)
-      Section("Conic Gradient Fill") {
-        HStack(alignment: .center, spacing: 4) {
-          Rectangle()
-            .fill(gradient)
-            .aspectRatio(16 / 9, contentMode: .fit)
-          Rectangle()
-            .fill(gradient)
-            .aspectRatio(9 / 16, contentMode: .fit)
-        }
-        .aspectRatio(16 / 9 + 9 / 16, contentMode: .fit)
+      // Disable the controls rather than the Form, which would also stop the Form from scrolling.
+      Group {
+        VideoComponentProgramLayers(
+          stateService: stateService, appletData: appletData, componentID: videoComponentID)
+        Section("Conic Gradient Fill") {
+          HStack(alignment: .center, spacing: 4) {
+            Rectangle()
+              .fill(gradient)
+              .aspectRatio(16 / 9, contentMode: .fit)
+            Rectangle()
+              .fill(gradient)
+              .aspectRatio(9 / 16, contentMode: .fit)
+          }
+          .aspectRatio(16 / 9 + 9 / 16, contentMode: .fit)
 
-        TextField(
-          "Name",
-          text: componentBinding(
-            \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager))
-        LabeledContent("Center X") {
-          Slider(
-            value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)
-              .sliderValue(denominator: 1_000_000), in: 0...1)
+          TextField(
+            "Name",
+            text: componentBinding(
+              \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
+          )
+          LabeledContent("Center X") {
+            Slider(
+              value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)
+                .sliderValue(denominator: 1_000_000), in: 0...1)
+          }
+          LabeledContent("Center Y") {
+            Slider(
+              value: componentBinding(\.centerY, initial: centerY, undoManager: undoManager)
+                .sliderValue(denominator: 1_000_000), in: 0...1)
+          }
+          LabeledContent("Start Angle") {
+            Slider(
+              value: componentBinding(
+                \.startAngleRadians, initial: startAngleRadians, undoManager: undoManager
+              ).sliderValue(denominator: 1_000_000), in: 0...(Double.pi * 2))
+          }
+          ColorPicker(
+            "Start Color",
+            selection: colorBinding(
+              \.startExtendedSrgbColor, initial: startColor, undoManager: undoManager),
+            supportsOpacity: true)
+          ColorPicker(
+            "End Color",
+            selection: colorBinding(
+              \.endExtendedSrgbColor, initial: endColor, undoManager: undoManager),
+            supportsOpacity: true)
         }
-        LabeledContent("Center Y") {
-          Slider(
-            value: componentBinding(\.centerY, initial: centerY, undoManager: undoManager)
-              .sliderValue(denominator: 1_000_000), in: 0...1)
-        }
-        LabeledContent("Start Angle") {
-          Slider(
-            value: componentBinding(
-              \.startAngleRadians, initial: startAngleRadians, undoManager: undoManager
-            ).sliderValue(denominator: 1_000_000), in: 0...(Double.pi * 2))
-        }
-        ColorPicker(
-          "Start Color",
-          selection: colorBinding(
-            \.startExtendedSrgbColor, initial: startColor, undoManager: undoManager),
-          supportsOpacity: true)
-        ColorPicker(
-          "End Color",
-          selection: colorBinding(
-            \.endExtendedSrgbColor, initial: endColor, undoManager: undoManager),
-          supportsOpacity: true)
+        VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
       }
-      VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
+      .disabled(stateService.isOutputActive || component == nil)
     }
     .formStyle(.grouped)
-    .disabled(stateService.isOutputActive || component == nil)
   }
 
   func componentBinding<Value>(
