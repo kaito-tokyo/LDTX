@@ -86,3 +86,23 @@ Feature: pace and normalize output time
     Given output frames rendered on a Workspace clock without source presentation times
     When frames are coalesced between two ticks
     Then the output time advances by the elapsed tick count rather than by frame IDs
+
+  @LUB-1059.11 @Unit
+  Scenario Outline: Align rendition key frames with the Workspace clock
+    Given a clock-aligned rendition encoder with a frame rate divisor of <divisor>
+    When it receives <ticks>
+    Then it encodes <encoded> and forces IDR frames on <idr>
+
+    Examples:
+      | divisor | ticks                                              | encoded                       | idr                        |
+      | 1       | ticks 3 to 5, then key frame tick 120 to 122       | ticks 120 to 122              | tick 120                   |
+      | 2       | key frame tick 0 and ticks 1 to 4                  | ticks 0, 2 and 4              | tick 0                     |
+      | 1       | ticks 0, 1, then 121 without key frame tick 120    | ticks 0, 1 and 121            | ticks 0 and 121            |
+      | 1       | ticks 0, 1 and tick 1 again                        | ticks 0 and 1                 | tick 0                     |
+      | 1       | ticks 0, 1, then key frame tick 0 of a new timeline | all three ticks              | both ticks 0               |
+
+  @LUB-1059.12 @Unit
+  Scenario: Reject renditions that do not fit the Canvas or the clock
+    Given a Canvas of 1920x1080 at 60 fps on a clock with a 2-second key frame interval
+    When a rendition is larger than the Canvas, has a frame rate that does not divide 60, or another key frame interval
+    Then the output session refuses it

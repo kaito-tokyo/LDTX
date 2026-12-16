@@ -121,6 +121,90 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertFalse(H264VideoEncoder.isHigh42CodecString("avc1.invalid"))
     }
 
+    @Test(
+      "LUB-1061: Encoder encodes a scaled rendition in the chosen profile",
+      arguments: [
+        (1_280, 720, H264VideoEncoderProfile.high, "avc1.64"),
+        (640, 360, H264VideoEncoderProfile.main, "avc1.4d"),
+      ])
+    func testEncoderEncodesScaledRenditionInProfile(
+      width: Int, height: Int, profile: H264VideoEncoderProfile, codecPrefix: String
+    ) async throws {
+      let output = H264EncoderOutput()
+      let encoder = try H264VideoEncoder(
+        configuration: H264VideoEncoderConfiguration(
+          width: width, height: height, frameRate: 30, bitRate: 800_000,
+          profile: profile, sourceWidth: 1_920, sourceHeight: 1_080)
+      ) { output.append($0) }
+      let source = try makePixelBuffer(width: 1_920, height: 1_080)
+      for index in 0..<8 {
+        encoder.encode(
+          pixelBuffer: source,
+          presentationTime: CMTime(value: CMTimeValue(index), timescale: 30),
+          duration: CMTime(value: 1, timescale: 30),
+          forceKeyFrame: index == 5)
+      }
+      try await finish(encoder)
+
+      let samples = try output.sampleBuffers()
+      assertEqual(samples.count, 8)
+      for sample in samples {
+        let dimensions = CMVideoFormatDescriptionGetDimensions(try unwrap(sample.formatDescription))
+        assertEqual(Int(dimensions.width), width)
+        assertEqual(Int(dimensions.height), height)
+        let codec = try H264VideoEncoder.codecString(from: sample)
+        assertTrue(codec.hasPrefix(codecPrefix))
+        assertTrue(codec.hasSuffix("2a"))
+      }
+      assertTrue(isKeyFrame(samples[5]))
+      assertFalse(isKeyFrame(samples[4]))
+    }
+
+    @Test("LUB-1061: Encoder rejects frames that are not its source size")
+    func testEncoderRejectsFramesThatAreNotItsSourceSize() async throws {
+      let output = H264EncoderOutput()
+      let encoder = try H264VideoEncoder(
+        configuration: H264VideoEncoderConfiguration(
+          width: 640, height: 360, frameRate: 30, bitRate: 500_000,
+          sourceWidth: 1_920, sourceHeight: 1_080)
+      ) { output.append($0) }
+
+      encoder.encode(
+        pixelBuffer: try makePixelBuffer(width: 640, height: 360),
+        presentationTime: .zero,
+        duration: CMTime(value: 1, timescale: 30))
+      try await finish(encoder)
+
+      assertThrowsError(try output.sampleBuffers())
+    }
+
+    @Test("LUB-1061: Codec validation checks the profile and level 4.2")
+    func testCodecValidationChecksProfileAndLevel() {
+      assertTrue(H264VideoEncoder.isCodecString("avc1.4d402a", matching: .main))
+      assertFalse(H264VideoEncoder.isCodecString("avc1.64002a", matching: .main))
+      assertFalse(H264VideoEncoder.isCodecString("avc1.4d401f", matching: .main))
+      assertTrue(H264VideoEncoder.isCodecString("avc1.64002a", matching: .high))
+    }
+
+    @Test("LUB-1061: H264 configuration rejects renditions larger than their source")
+    func testH264ConfigurationRejectsRenditionsLargerThanTheirSource() {
+      assertNoThrow(
+        try H264VideoEncoderConfiguration(
+          width: 1_280, height: 720, frameRate: 60, bitRate: 3_500_000,
+          sourceWidth: 1_920, sourceHeight: 1_080
+        ).validate())
+      assertThrowsError(
+        try H264VideoEncoderConfiguration(
+          width: 1_920, height: 1_080, frameRate: 60, bitRate: 3_500_000,
+          sourceWidth: 1_280, sourceHeight: 720
+        ).validate())
+      assertThrowsError(
+        try H264VideoEncoderConfiguration(
+          width: 640, height: 360, frameRate: 30, bitRate: 500_000,
+          sourceWidth: 1_919, sourceHeight: 1_080
+        ).validate())
+    }
+
     @Test("LUB-1061: Encoder accepts video range NV12 input")
     func testEncoderAcceptsVideoRangeNV12Input() async throws {
       let output = H264EncoderOutput()
