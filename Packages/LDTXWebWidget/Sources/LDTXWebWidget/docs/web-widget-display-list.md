@@ -927,7 +927,7 @@ reuse a line's raster while it moves.
 **Hypothesis.** The text cache keys a line by its sub-pixel phase in 1/64 pixel, so text that
 moves is rasterized again on almost every frame (H9). Core Graphics, which draws each glyph
 and synthetic bold impression on its own into the line (`Layers`), quantizes glyph positions
-(docs/web-widget.md), so a line has far fewer distinct rasters than phases, and a glyph's raster
+(Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md), so a line has far fewer distinct rasters than phases, and a glyph's raster
 depends only on a small sub-pixel bin and moves by whole pixels.
 
 **Formal check.** Nothing in the line rasterizer contradicts it: every impression is drawn

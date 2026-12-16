@@ -12,7 +12,7 @@ output in the same Output Session. The Workspace chooses whether the Landscape
 or the Portrait Canvas is sent; an unspecified Canvas sends Landscape.
 
 Twitch accepts the client-side RTMPS subset implemented by `LDTXYouTubeRTMPS`
-(see [YouTube RTMPS output](youtube-rtmps.md)), so Twitch output uses the same
+(see [YouTube RTMPS output](../../LDTXYouTubeRTMPS/docs/youtube-rtmps.md)), so Twitch output uses the same
 publisher and destination types. Like each YouTube output, it owns its own
 publisher, AAC encoder, queues, protocol state and reconnection state.
 
@@ -38,7 +38,7 @@ the Keychain.
 Twitch configurations are stored in their own generic-password item, service
 `tokyo.kaito.ldtx.twitch-stream-keys`, under the same data-protection Keychain
 policy as YouTube configurations. The credential rules in
-[YouTube RTMPS output](youtube-rtmps.md) apply unchanged: credentials are never
+[YouTube RTMPS output](../../LDTXYouTubeRTMPS/docs/youtube-rtmps.md) apply unchanged: credentials are never
 written to Workspace files, preferences, Unified Logger messages, error
 descriptions, or state restoration data. RTMPS events are logged in the
 `TwitchRTMPS` category with fixed phases only.
@@ -79,7 +79,7 @@ than its Canvas, of even size, at a frame rate that divides the Canvas rate, and
 with the Workspace clock's key frame interval; the ingest endpoint must be RTMPS.
 A track outside that refuses the configuration rather than being approximated,
 because each track is encoded from its Canvas on the Workspace clock (see the
-clock-aligned renditions in [design principles](design-principles.md)). The
+clock-aligned renditions in [design principles](../../../docs/design-principles.md)). The
 stream is published under the configuration's authentication value with
 `?clientConfigId=<config_id>`.
 
@@ -104,7 +104,7 @@ unread 1080p60 encoding costs as much as a track.
 On an M2 Pro the H.264 encoder sustains about 400 Mpx/s; the five tracks of a
 typical Dual Format configuration need about 320. An encoder that falls more
 than a second behind stops the output with an error (see
-[design principles](design-principles.md)), and every encoder logs its frames
+[design principles](../../../docs/design-principles.md)), and every encoder logs its frames
 in flight and encode latency to the Unified Logger every five seconds.
 
 `TwitchMultitrackRTMPSService` publishes the tracks over one RTMPS connection
@@ -120,7 +120,7 @@ The `connect` command declares FourCC `avc1` (CanEncode) in `fourCcList` and
 `videoFourCcInfoMap` and the Multitrack capability in `capsEx`, and `onMetaData`
 describes every additional track in `videoTrackIdInfoMap`, as the E-RTMP
 specification requires. The package's
-[session conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
+[session conformance matrix](../../../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
 records which of these Twitch has been seen to accept.
 
 Every key frame carries Twitch's Broadcast Performance Metrics: three

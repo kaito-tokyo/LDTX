@@ -11,7 +11,7 @@ This draft collects what the Web Widget wire format has to carry, as the display
 what pages draw, and left a format that carries what is needed but in a prototype's shape. This
 document separates the two: what must travel from the capture to the renderer, and what the
 current encoding does with it. It is the starting point for designing the format of
-[Web Widget Display List](web-widget-display-list.md)'s tables, not that design.
+[Web Widget Display List](../../LDTXWebWidget/docs/web-widget-display-list.md)'s tables, not that design.
 
 The source is the study's last commit, `71d29a48`. It covers `LDTXWebWidgetWire.h` and
 `LDTXWebWidgetWire.c`, `encode` in `capture.js`, and the renderer's use of each field. "H"
@@ -190,6 +190,6 @@ principles of the display list draft:
 - Whether corner radii are always four horizontal and vertical pairs, or a smaller common record
   with the full one as a variant.
 - Whether colors are sent premultiplied, and in which color space the renderer composites them.
-- How glyphs and the text table fit the per-node text lines of [Web Widget Text](web-widget-text.md).
+- How glyphs and the text table fit the per-node text lines of [Web Widget Text](../../LDTXWebWidget/docs/web-widget-text.md).
 - How to move the bytes: the UTF-16 string that `callAsyncJavaScript` returns today, or another
   channel.

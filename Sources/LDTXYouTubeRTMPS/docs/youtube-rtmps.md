@@ -29,12 +29,12 @@ The protocol is implemented by the `Packages/LDTXEnhancedRTMP` Swift package, te
 with `swift test`:
 
 - `LDTXEnhancedRTMPFormat` writes AMF0, RTMP chunks and the FLV packet bodies. Its
-  [conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMPFormat/docs/conformance.md)
+  [conformance matrix](../../../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMPFormat/docs/conformance.md)
   traces them to the vendored E-RTMP v2 specification and the legacy RTMP, FLV and AMF0
   specifications.
 - `LDTXEnhancedRTMP` holds the session, `RTMPPublisher`: handshake, commands, protocol
   control, timestamps, multitrack ordering and reconnects. Its
-  [conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
+  [conformance matrix](../../../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
   also records live interoperability checks.
 - `LDTXEnhancedRTMPNetwork` provides the TLS transport over Network.framework.
 
@@ -44,7 +44,7 @@ the session's diagnostics.
 
 It does not support clear-text RTMP, receiving, playback, server operation,
 proxying, non-AVC video, or non-AAC audio. Other services are supported only
-where they accept this subset; [Twitch RTMPS output](twitch-rtmps.md) uses the
+where they accept this subset; [Twitch RTMPS output](../../LDTXTwitchEnhancedBroadcasting/docs/twitch-rtmps.md) uses the
 same publisher. The module consumes a typed destination but does not depend on
 OAuth or the YouTube Live API.
 
@@ -92,7 +92,7 @@ so users enter their stream keys again once. The data-protection keychain
 requires the `keychain-access-groups` entitlement, so builds signed without
 entitlements, such as ad-hoc CI builds, report a Keychain failure instead of
 saving stream keys. The YouTube authorization stores follow the same policy; see
-`docs/appkit-ui.md`.
+`Sources/Apps/LDTXApp/docs/appkit-ui.md`.
 
 The Backup Server URL is stored and validated together with the primary URL and
 key. Publishing currently uses the primary URL only; automatic failover or

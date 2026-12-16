@@ -237,7 +237,7 @@ The Program buffer pool switches from `420f` to `420v`.
    0.11 ms.
    Switch the pool to `420v`, feed the
    encoder directly, and delete `NV12VideoRangeConverter`. Update
-   `docs/rendering-pipeline.md` and `docs/captured-input-color.md`.
+   `Sources/LDTXVideoRendering/docs/rendering-pipeline.md` and `Sources/LDTXProgramRuntime/docs/captured-input-color.md`.
 3. **Preview from the pack pass.** *Deferred:* replace the NV12→BGRA preview
    kernel. In the step 2 trace, `previewNV12RegionKernel` drawing both
    Programs into the 952×407 drawable took 0.17% GPU busy time (median 109 µs

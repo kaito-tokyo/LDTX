@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 **Web Widget** is a **Video Component** that renders a web page, such as a StreamElements widget, as an overlay. The page runs in WebKit with host-driven time, and LDTX draws the display list it captures from the page; WebKit's own pixels are not used. Its appearance belongs to the **Video Component**; its inclusion, order, position, and Scale belong to each **Program**'s **Video Layer**.
 
 > [!NOTE]
-> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. The page runtime is described in [Web Widget](../web-widget.md).
+> A Workspace with a **Web Widget layer** runs the page and draws it on every Canvas that shows the layer. The page runtime is described in [Web Widget](web-widget.md).
 
 ## Appearance
 
@@ -79,7 +79,7 @@ The page's `fetch` calls to `http://localhost`, `*.localhost`, `127.0.0.1` and `
 - Colors pass through the same RGB565 overlay boundary as Clock and Dynamic Text, so gradients and photographs band.
 - Only `rgb()`, `rgba()`, `transparent`, `color(srgb …)` and `color(display-p3 …)` colors are drawn; other color syntax is drawn transparent.
 - Text is drawn with the fonts installed on the Mac; web fonts the page loads are not used.
-- Canvas, video, SVG and pseudo-element content is not drawn, as described in [Web Widget](../web-widget.md).
+- Canvas, video, SVG and pseudo-element content is not drawn, as described in [Web Widget](web-widget.md).
 - Without **Capture Page Audio**, the page plays no sound: Web Audio and `<audio>` elements do not run, so their sound reaches neither the speakers nor the Program mix.
 - Media from another site that the site does not allow through CORS is silent even with **Capture Page Audio** on.
 - Only `fetch` reaches the Mac's loopback over `http` from an `https` page; XMLHttpRequest, WebSocket, media elements and workers are still blocked as mixed content.

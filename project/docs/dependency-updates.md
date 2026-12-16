@@ -51,7 +51,7 @@ protobuf-extra tests. After Xcode resolution, CI rejects changes to the tracked
 Xcode lock, including originHash; commit the resolver-produced lock before
 retrying CI. nanopb changes also require checking configuration macros, codec
 round trips, official C header regeneration, and `ldtx-protoc-gen-swift.py --check` as described
-in the [generator skill](../.agents/skills/ldtx-protoc-gen/SKILL.md).
+in the [generator skill](../../.agents/skills/ldtx-protoc-gen/SKILL.md).
 
 ## Python model tooling
 

@@ -201,7 +201,7 @@ WorkspacePhysicalDeviceField for selecting, clearing, and refreshing devices.
 WorkspaceLayout presents a NavigationSplitView whose sidebar column is the
 Sidebar and whose detail column is the Content with the Inspector as an
 `.inspector` column. Window-local pane visibility binds to the split view in
-both directions; see the side pane rule in [UI Rules](ui-rules.md).
+both directions; see the side pane rule in [UI Rules](../../../../docs/ui-rules.md).
 WorkspaceDocument exposes shared UI and runtime state. Window attachment uses the preview bridge;
 DocumentGroup owns the window and SwiftUI installs the toolbar directly.
 Record Player lives under Sources/Applets/RecordPlayer in the
@@ -473,7 +473,7 @@ Twitch stream key configurations follow the same rules in the same tab, whose
 StreamKeysSettingsView switches between the YouTube list and the Workspace
 Applet's TwitchStreamKeySettingsView with a segmented control. The selected
 list is stored under `StreamKeysSettingsService.defaultsKey`. Twitch has no
-import; see [Twitch RTMPS output](twitch-rtmps.md).
+import; see [Twitch RTMPS output](../../../LDTXTwitchEnhancedBroadcasting/docs/twitch-rtmps.md).
 Import from YouTube opens a sheet listing the authorized account's LiveStreams
 and saves the chosen one immediately. LDTXApp supplies the importer, which owns
 OAuth and the YouTube Live API; the Workspace UI sees only the

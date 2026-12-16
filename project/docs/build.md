@@ -97,7 +97,7 @@ separately on Linux.
 
 `Packages/LDTXWebWidget` defines the C target `LDTXWebWidgetWire` (display list wire format and
 decoder) and the Swift target `LDTXWebWidget` (WebKit host and page scripts). It is macOS-only
-and is not yet referenced by XcodeGen. See [Web Widget](web-widget.md).
+and is not yet referenced by XcodeGen. See [Web Widget](../../Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md).
 
 ```sh
 swift test --package-path Packages/LDTXWebWidget
@@ -178,7 +178,7 @@ in `LDTXNanopbGenerated`.
 All schemas under `Protos` use Edition 2024. The generators use the pinned
 `grpcio-tools` package to compile schemas and create a FileDescriptorSet, then
 the Python generator in
-[the ldtx-protoc-gen skill](../.agents/skills/ldtx-protoc-gen/SKILL.md) to generate
+[the ldtx-protoc-gen skill](../../.agents/skills/ldtx-protoc-gen/SKILL.md) to generate
 Swift models and adapters. Generate C headers and sources separately with the
 vendored nanopb generator and `Protos/*.options`, following the skill's commands.
 The Swift generator compiles schemas through `grpcio-tools` and reads the resulting
@@ -211,7 +211,7 @@ node docs/_BUILD.mjs dist
 ```
 
 Write English Gherkin cases in `docs/behaviors/` following the
-[naming and tagging rules](behaviors/README.md).
+[naming and tagging rules](../../docs/behaviors/README.md).
 The build emits a stable `docs/dist/behaviors/LUB-1000/index.html` URL
 independently of the module and description in the filename.
 
@@ -238,9 +238,9 @@ upstream nanopb package.
 **If the MediaPipe Selfie Segmenter model must be updated:**
 
 The converter uses the fixed Hugging Face revision in
-[`Tools/MediaPipeLandscapeCoreML/MediaPipeSelfieSegmenter.py`](../Tools/MediaPipeLandscapeCoreML/MediaPipeSelfieSegmenter.py).
+[`Tools/MediaPipeLandscapeCoreML/MediaPipeSelfieSegmenter.py`](../../Tools/MediaPipeLandscapeCoreML/MediaPipeSelfieSegmenter.py).
 Change that revision deliberately and review the regenerated model together
-with the dependency pins in [`Tools/MediaPipeLandscapeCoreML/requirements.txt`](../Tools/MediaPipeLandscapeCoreML/requirements.txt).
+with the dependency pins in [`Tools/MediaPipeLandscapeCoreML/requirements.txt`](../../Tools/MediaPipeLandscapeCoreML/requirements.txt).
 The generated resource stays at `Resources/LDTX/MediaPipeSelfieSegmenter.mlpackage`
 for the app build. The converter resolves that path relative to its own file,
 independently of the current working directory. From the repository root, enter
@@ -297,7 +297,7 @@ standalone CLI.
 
 **Test the LDTX library if needed:**
 
-See [`testing.md`](testing.md) for the PTS regression policy and the cases that
+See [presentation timestamp testing](../../Sources/LDTXProgramRuntime/docs/presentation-timestamps.md) for the PTS regression policy and the cases that
 must be retained when changing timing or media pipelines.
 
 ```sh
