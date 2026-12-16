@@ -44,24 +44,7 @@ isolated target boundaries for a specific SUT, not aliases for serialized
 Swift Testing suites. SwiftPM- and CMake-managed tests remain under their own
 module policies.
 
-## Clean-cache SwiftPM baseline
-
-The following local baseline separates test-bundle construction from test
-execution. It is a decision input for a future package split, not a CI timeout
-or performance requirement.
-
-| Recorded | Environment | Test-bundle build | Easy execution |
-| --- | --- | ---: | ---: |
-| 2026-09-09 | macOS 26.6.2, Xcode 26.6 | 119.89 s | 5.19 s |
-
-The build measurement started from `swift package clean` and timed `swift test
-list`, which builds every SwiftPM test bundle without running its tests. The
-execution measurement timed the Easy Suite filter in `.github/workflows/swift.yml`;
-it ran 567 tests. Repeat this measurement on a clean CI cache before changing
-the package structure: at this baseline the build dominates the selected-test
-latency, but one local result alone does not establish a split boundary.
-
-### Xcode Cloud framework tests
+## Xcode Cloud framework tests
 
 A separate PR Test workflow named `On pull request - HardTests` can be configured in
 Xcode Cloud for pull requests targeting `main`. Select the `LDTXApp` scheme,
