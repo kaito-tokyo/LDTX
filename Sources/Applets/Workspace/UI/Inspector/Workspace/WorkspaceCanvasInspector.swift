@@ -19,8 +19,16 @@ struct WorkspaceCanvasInspector: View {
   @ViewBuilder
   private var formContent: some View {
     Section("Canvas") {
-      Stepper("Frame Rate: \(frameRate)", value: frameRateBinding, in: 1...240)
-        .disabled(stateService.isOutputActive)
+      Picker("Frame Rate", selection: frameRateBinding) {
+        ForEach(Self.supportedFrameRates, id: \.self) { value in
+          Text("\(value) fps").tag(value)
+        }
+        if !Self.supportedFrameRates.contains(frameRate) {
+          Text("\(frameRate) fps (Unsupported)").tag(frameRate).disabled(true)
+        }
+      }
+      .pickerStyle(.menu)
+      .disabled(stateService.isOutputActive)
       LabeledContent("Landscape Profile", value: canvas.landscapeProfileID ?? "")
       LabeledContent("Portrait Profile", value: canvas.portraitProfileID ?? "")
       LabeledContent("Landscape Bit Rate") {
@@ -60,6 +68,10 @@ struct WorkspaceCanvasInspector: View {
       return device
     }
   }
+
+  /// The Workspace frame rates offered for editing. A Workspace saved with another rate keeps
+  /// it until the user picks one of these.
+  static let supportedFrameRates = [30, 60]
 
   private var frameRate: Int {
     let value = stateService.workspaceDefinition.canvasConfiguration?.frameRate ?? 0
