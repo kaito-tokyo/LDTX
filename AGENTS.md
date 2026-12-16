@@ -17,13 +17,14 @@ This is an absolute rule. Agents MUST NOT change either version, regardless of s
 ## RULE: Commits
 
 - Agents MUST NOT add a DCO sign-off (`git commit -s`) or cryptographically sign a commit without the user's explicit permission. Ask for both when that would save the user effort, and decline to commit without them.
-- Write the title in the imperative mood, within 50 characters where possible, without prefixes such as `feat:`.
+- Write the title in the imperative mood, within 50 characters where possible, without prefixes such as `feat:`, followed by a blank line.
 - Write the body in complete sentences, one paragraph per logical change, describing only the staged changes.
 - Agentic reviews SHOULD NOT duplicate the DCO and signature checks that the DCO GitHub App and repository rulesets enforce.
 
 ## RULE: GitHub Pull Requests and Issues
 
-- A pull request body is a brief description paragraph without a heading, then an `## Overview` section in any format, then the contents of `.github/pull_request_template.md` verbatim. Append the template yourself when the tool does not (for example `gh pr create --body`), and leave every checkbox unchecked.
+- Agents MUST NOT merge pull requests, publish releases, or approve or reject pending deployment reviews. Agents MUST NOT push tags without explicit human permission, because a tag may start a release workflow.
+- A pull request body is a brief description paragraph without a heading, written in complete sentences and describing only the changes in the pull request, then an `## Overview` section in any format, then the contents of `.github/pull_request_template.md` verbatim. Append the template yourself when the tool does not (for example `gh pr create --body`), and leave every checkbox unchecked.
 - An issue is written in English, and its title begins with exactly one of `[BUG]`, `[FEATURE]`, `[TASK]`, or `[CRASH REPORT]`.
 - Do not add labels, reviewers, or assignees unless the user asks.
 

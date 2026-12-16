@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # XcodeGen test classification inventory
 
-`AGENTS.md` is the source of truth. Classify the APIs exercised by each test and
+This document is the source of truth for classifying XcodeGen-managed tests. Classify the APIs exercised by each test and
 its SUT, rather than imports, computational cost, permissions, or CI availability.
 Unit and Integration scope is independent of the Easy, Medium, and Hard tiers.
 These tiers are suite tags in the shared `LDTXModuleTests` target. Standard

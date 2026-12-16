@@ -35,8 +35,8 @@ tests. Full-app archive validation is owned by the release workflow and is
 intentionally separate from the GitHub test gate. This repository does not use
 GitHub's merge queue.
 
-For XcodeGen-managed tests, `AGENTS.md` is the authoritative classification
-policy. Easy covers pure logic, Medium covers macOS APIs such as CoreGraphics,
+For XcodeGen-managed tests, [the classification inventory](xcodegen-test-classification.md)
+is the authoritative classification policy. Easy covers pure logic, Medium covers macOS APIs such as CoreGraphics,
 CoreAudio, and AudioToolbox, and Hard covers Vision, VideoToolbox, CoreML, Metal,
 and AVFoundation. CI availability does not determine the tier;
 suite names describe Unit or Integration scope. SystemTests and `LDTXAppHostedTests` are
@@ -68,8 +68,8 @@ Xcode Cloud for pull requests targeting `main`. Select the `LDTXApp` scheme,
 Debug configuration and macOS 27. Leave signing to
 Xcode Cloud and keep the existing release Archive workflows unchanged.
 `ci_scripts/ci_post_clone.sh` generates the project before the test action.
-HardTests is a hostless unit-test bundle exercising the frameworks listed in
-`AGENTS.md`. It neither uses XCUI nor launches an application host. Only `LDTXAppHostedTests`
+HardTests is a hostless unit-test bundle exercising the Hard-tier frameworks listed in
+[the classification inventory](xcodegen-test-classification.md). It neither uses XCUI nor launches an application host. Only `LDTXAppHostedTests`
 may use `TEST_HOST`.
 The local command for the same test run is:
 
