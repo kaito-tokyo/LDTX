@@ -47,3 +47,42 @@ Feature: pace and normalize output time
     Given a selector with an established video timing master
     When a different master is supplied without resetting the selector
     Then the new master cannot advance the old timing epoch
+
+  @LUB-1059.7 @Unit
+  Scenario: Render every Canvas on one Workspace clock
+    Given Landscape and Portrait runtimes attached to the same Workspace clock
+    When the clock produces ticks
+    Then both Canvases render each tick with the same tick index and presentation time
+
+  @LUB-1059.8 @Unit
+  Scenario Outline: Start a new clock timeline when Workspace timing changes
+    Given a Workspace clock that has produced ticks
+    When <change>
+    Then the next tick <result>
+
+    Examples:
+      | change                                   | result                                              |
+      | the frame rate changes                   | starts a new timeline at index zero on a key frame tick |
+      | the key frame interval changes           | starts a new timeline at index zero on a key frame tick |
+      | the epoch is reset                       | starts a new timeline at index zero on a key frame tick |
+      | the same timing is configured again      | continues the timeline at the next index            |
+
+  @LUB-1059.9 @Unit
+  Scenario Outline: Never skip a key frame tick
+    Given a renderer that receives <arrivals> before it can render
+    When it drains its backlog
+    Then it renders <renders>
+
+    Examples:
+      | arrivals                                              | renders                                      |
+      | ordinary ticks                                        | only the latest tick                         |
+      | a key frame tick followed by ordinary ticks           | the key frame tick, then the latest tick     |
+      | a key frame tick as the latest tick                   | the key frame tick once                      |
+      | a key frame tick of an ended timeline                 | only the latest tick of the new timeline     |
+      | key frame ticks of an ended and of the new timeline   | the new timeline's key frame tick, then the latest tick |
+
+  @LUB-1059.10 @Unit
+  Scenario: Advance missing output times by Workspace clock ticks
+    Given output frames rendered on a Workspace clock without source presentation times
+    When frames are coalesced between two ticks
+    Then the output time advances by the elapsed tick count rather than by frame IDs

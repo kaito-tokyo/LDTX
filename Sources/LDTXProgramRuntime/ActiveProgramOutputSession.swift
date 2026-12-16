@@ -620,7 +620,8 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
       let presentationTime = timeline.presentationTime(
         sourcePresentationTime: frame.presentationTime,
         pipelineID: frame.videoPipelineID,
-        frameID: frame.frameID
+        frameID: frame.frameID,
+        clockTick: frame.clockTick
       )
       if holdCount > 0 {
         return (presentationTime, heldFrame.pixelBuffer ?? frame.pixelBuffer)
@@ -724,6 +725,7 @@ struct ProgramOutputVideoTimeline {
   private var sourceToOutputOffset: CMTime?
   private(set) var lastPresentationTime: CMTime?
   private var lastFrameID: UInt64?
+  private var lastClockTick: WorkspaceProgramClockTick?
 
   init(frameRate: Int) {
     nominalFrameDuration = CMTime(value: 1, timescale: CMTimeScale(max(frameRate, 1)))
@@ -733,12 +735,18 @@ struct ProgramOutputVideoTimeline {
     sourcePresentationTime: CMTime?,
     pipelineID: UUID,
     frameID: UInt64? = nil,
+    clockTick: WorkspaceProgramClockTick? = nil,
     initialFallback: CMTime? = nil
   ) -> CMTime {
     if activePipelineID != pipelineID {
       activePipelineID = pipelineID
       sourceToOutputOffset = nil
       lastFrameID = nil
+      lastClockTick = nil
+    }
+    defer {
+      lastFrameID = frameID
+      lastClockTick = clockTick
     }
     let resolved: CMTime
     if let sourcePresentationTime, sourcePresentationTime.isNumeric {
@@ -760,10 +768,18 @@ struct ProgramOutputVideoTimeline {
         resolved = candidate
       }
     } else if let lastPresentationTime {
-      let frameCount =
-        frameID.flatMap { frameID in
-          lastFrameID.map { frameID > $0 ? frameID - $0 : 1 }
-        } ?? 1
+      // Without a source time, advance by the frames elapsed since the last frame. Clock ticks
+      // are counted on the Workspace clock, so every Canvas advances by the same amount.
+      let frameCount: UInt64
+      if let clockTick, let lastClockTick, clockTick.timelineID == lastClockTick.timelineID {
+        frameCount =
+          clockTick.index > lastClockTick.index ? UInt64(clockTick.index - lastClockTick.index) : 1
+      } else {
+        frameCount =
+          frameID.flatMap { frameID in
+            lastFrameID.map { frameID > $0 ? frameID - $0 : 1 }
+          } ?? 1
+      }
       resolved = CMTimeAdd(
         lastPresentationTime,
         CMTimeMultiply(nominalFrameDuration, multiplier: Int32(clamping: frameCount)))
@@ -771,7 +787,6 @@ struct ProgramOutputVideoTimeline {
       resolved = initialFallback ?? CMClockGetTime(CMClockGetHostTimeClock())
     }
     lastPresentationTime = resolved
-    lastFrameID = frameID
     return resolved
   }
 }

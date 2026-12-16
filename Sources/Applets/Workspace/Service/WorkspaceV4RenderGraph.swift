@@ -338,6 +338,30 @@ public struct WorkspaceV4RenderGraph: Sendable {
 }
 
 extension WorkspaceV4RenderGraph {
+  /// The Workspace clock timing: the Workspace frame rate and the PTS master's physical camera.
+  /// Every Canvas of the Workspace renders on this one clock.
+  public static func clockConfiguration(
+    definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
+    physicalDeviceIDs: [Int64: WorkspacePhysicalDeviceID] = [:]
+  ) -> WorkspaceProgramClockConfiguration {
+    let configuredRate = definition.canvasConfiguration?.frameRate ?? 0
+    return WorkspaceProgramClockConfiguration(
+      frameRate: configuredRate == 0
+        ? WorkspaceCanvasTarget.landscape.defaultProfile.frameRate : Int(configuredRate),
+      videoPTSMasterCameraID: videoPTSMasterCameraID(
+        definition: definition, physicalDeviceIDs: physicalDeviceIDs))
+  }
+
+  private static func videoPTSMasterCameraID(
+    definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
+    physicalDeviceIDs: [Int64: WorkspacePhysicalDeviceID]
+  ) -> String? {
+    guard let masterID = definition.canvasConfiguration?.ptsMasterVfxSourceInternalID,
+      case .avCaptureDevice(let id)? = physicalDeviceIDs[masterID]
+    else { return nil }
+    return id
+  }
+
   /// Builds the runtime configuration from V4 documents and path-local device
   /// assignments. The persisted V4 documents remain authoritative.
   public static func runtimeConfiguration(
@@ -379,15 +403,8 @@ extension WorkspaceV4RenderGraph {
       else { continue }
       inputDeviceNames["v4-\(sourceID)"] = source.displayName
     }
-    let masterCameraID: String?
-    if let masterID = definition.canvasConfiguration?.ptsMasterVfxSourceInternalID,
-      case .avCaptureDevice(let id)? = physicalDeviceIDs[
-        masterID]
-    {
-      masterCameraID = id
-    } else {
-      masterCameraID = nil
-    }
+    let masterCameraID = videoPTSMasterCameraID(
+      definition: definition, physicalDeviceIDs: physicalDeviceIDs)
     return WorkspaceV4RuntimeProjection(
       configuration: ProgramRuntimeConfiguration(
         composite: graph.composite,
