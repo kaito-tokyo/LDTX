@@ -33,9 +33,9 @@ const caseMapping = (cs, el) => {
 };
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
 // The character capitalize continues a word from at the start of text node `n`, as WebKit picks
-// it (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H31): the last character of the text before it, passing
-// back through inline elements, out-of-flow boxes and collapsed white space, or a space where
-// an in-flow block, an atomic inline or a replaced element comes first.
+// it: the last character of the text before it, passing back through inline elements, out-of-flow
+// boxes and collapsed white space, or a space where an in-flow block, an atomic inline or a
+// replaced element comes first.
 const replaced = new Set(['img', 'video', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea',
   'select', 'button', 'svg', 'audio', 'br']);
 const capitalizeContext = n => {
@@ -109,10 +109,11 @@ const forEachIframe = (root, body) => {
 
 // Positions are read without taking transforms off. Every API that returns a position gives the
 // bounding box of the transformed geometry, so each element's untransformed layout position is
-// rebuilt from its bounding box, its size and the transforms that map it (see
-// Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H2 to H2g). Sizes come from computed styles, with padding
-// truncated to 1/64 px as layout does. Percentages in transform origins and translations resolve
-// against the border box snapped to device pixels, as WebKit builds a layer's transform.
+// rebuilt from its bounding box, its size and the transforms that map it (see Capture in
+// Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md). Sizes come from computed
+// styles, with padding truncated to 1/64 px as layout does. Percentages in transform origins and
+// translations resolve against the border box snapped to device pixels, as WebKit builds a layer's
+// transform.
 const identity = [1, 0, 0, 1, 0, 0];
 const truncate64 = v => Math.floor(v * 64) / 64;
 const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
@@ -299,12 +300,13 @@ const borderBoxSize = cs => {
 };
 
 // Text is read a line at a time where LDTX lays out each line as WebKit does, so the capture
-// sends where lines are and leaves glyph positions to CoreText (see
-// Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H6). That holds for left-to-right text with collapsed white
-// space and without justification or font features that CoreText is not given. Letter spacing
-// in pixels is given to CoreText as kern (H29), and word spacing is added to spaces (H32).
+// sends where lines are and leaves glyph positions to CoreText (see Capture in
+// Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md). That holds for
+// left-to-right text with collapsed white space and without justification or font features that
+// CoreText is not given. Letter spacing in pixels is given to CoreText as kern, and word spacing
+// is added to spaces.
 // 0: never; 1: any text; 2: text without CJK, where text-autospace adds space between CJK and
-// other scripts. WebKit's initial value is no-autospace, and it trims no CJK punctuation (H6b).
+// other scripts. WebKit's initial value is no-autospace, and it trims no CJK punctuation.
 const typesetStyle = cs =>
   !((cs.letterSpacing === 'normal' || cs.letterSpacing.endsWith('px')) && cs.wordSpacing.endsWith('px')
   && !cs.textAlign.startsWith('justify') && cs.textAlignLast !== 'justify'
@@ -1205,11 +1207,12 @@ const extract = () => {
   return { content, frameCount, canvasColor, records, depth };
 };
 
-// Partial frames (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H7b): when nothing changed since the last
-// capture but animations of transform and opacity, layout is unchanged, so the last list is
-// updated by recomposing maps and opacity from the animated elements' own transforms. Changes
-// are seen through a MutationObserver, scroll, resize and load events, and the page's
-// animations. CSSOM writes are not seen, so every `fullCaptureInterval`-th capture is full.
+// Partial frames (see Capture in Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md):
+// when nothing changed since the last capture but animations of transform and opacity, layout is
+// unchanged, so the last list is updated by recomposing maps and opacity from the animated
+// elements' own transforms. Changes are seen through a MutationObserver, scroll, resize and load
+// events, and the page's animations. CSSOM writes are not seen, so every `fullCaptureInterval`-th
+// capture is full.
 const fullCaptureInterval = 60;
 const layoutFreeProperties = new Set(['transform', 'translate', 'rotate', 'scale', 'opacity']);
 const timingKeys = new Set(['offset', 'computedOffset', 'easing', 'composite']);

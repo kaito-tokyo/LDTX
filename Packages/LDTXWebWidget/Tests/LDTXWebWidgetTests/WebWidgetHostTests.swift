@@ -269,7 +269,8 @@ private func lines(_ list: WebWidgetDisplayList) -> [String] {
   }
 
   /// Capitalize continues a word from text before the node in ways WebKit picks
-  /// (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H31); its own innerText says what it drew.
+  /// (see Capture in Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md); its own
+  /// innerText says what it drew.
   @Test func capitalizedTextMatchesWebKit() async throws {
     let cases = [
       "<div>waffle</div><div class=c>hello world</div>",

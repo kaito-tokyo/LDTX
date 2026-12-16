@@ -88,8 +88,7 @@ last list instead of reading layout again: it recomposes the maps and opacity of
 elements and their descendants from each element's own transform. Changes are seen through a
 MutationObserver, scroll, resize and load events, font loads, and the page's animations; an
 animation of any other property that runs, starts or ends forces a full capture, and so does a
-transform with depth. CSSOM writes are not seen, so every 60th capture is full. See H7 and H7b
-in [Web Widget Display List](web-widget-display-list.md).
+transform with depth. CSSOM writes are not seen, so every 60th capture is full.
 
 ## Wire format
 
@@ -358,11 +357,11 @@ host captures from its start or not at all.
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
   as emoji. Other transforms sample the texture.
 - Core Graphics draws a glyph from one of n bitmaps per device pixel, n = min(5, ⌈(100/3) / s⌉)
-  for a font of s device pixels, and moves it by whole pixels (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md,
-  H10). Each glyph impression is drawn once per font, glyph, color, scale and bin, and lines are
-  assembled from those rasters, so a line drawn again at another phase, as moving text is,
-  draws no glyph anew. A line's clusters, with their glyph runs, and the order and styles its
-  glyphs are placed in the atlas with, are laid out once for all of its phases.
+  for a font of s device pixels, and moves it by whole pixels. Each glyph impression is drawn
+  once per font, glyph, color, scale and bin, and lines are assembled from those rasters, so a
+  line drawn again at another phase, as moving text is, draws no glyph anew. A line's clusters,
+  with their glyph runs, and the order and styles its glyphs are placed in the atlas with, are
+  laid out once for all of its phases.
 - A line drawn pixel for pixel without color glyphs is not drawn into a texture: its glyph
   rasters are kept in one R8 atlas, and the line is one instanced draw of its glyphs in the order
   the coverage slices keep, each composited as one slice. Its glyphs land on whole target
@@ -419,11 +418,46 @@ host captures from its start or not at all.
   `reload(named:)` loads a runtime's page again from the start; it changes nothing in the
   Workspace.
 
-Text drawing is being redesigned to set whole lines with CoreText inside WebKit's layout instead
-of placing each cluster at WebKit's position. See the draft [Web Widget Text](web-widget-text.md).
-The display list itself is being redesigned into typed property and content tables drawn in
-the order of a separate Ordering Array, with 3D transforms, paint order and group opacity. See
-the draft [Web Widget Display List](web-widget-display-list.md).
+## Fonts
+
+WebKit lays the text out; LDTX never does, and never loads a page's web fonts, whose licenses
+rarely allow use outside the browser. Text is drawn with fonts installed on macOS:
+
+- The CSS `font-family` list is resolved in order, and the first installed family wins. When none
+  is installed, WebKit's standard family, Times, is used. An `@font-face` family that names an
+  installed font resolves to that font, against CSS Fonts 4, so a user who installs a page's web
+  font gets it.
+- Family names match case-insensitively across all localized names, so `ヒラギノ角ゴシック` and
+  `"Hiragino Sans"` are one family.
+- Generic families follow WebKit's defaults on macOS: `sans-serif` is Helvetica, `serif` Times,
+  `monospace` Courier, `cursive` Apple Chancery, `fantasy` Papyrus and `emoji` Apple Color Emoji.
+  `system-ui` and `ui-*` use the system font descriptors.
+- A family's face is chosen by CSS Fonts 4 matching (width, then style, then weight). A face's
+  CSS weight and width come from its OS/2 `usWeightClass` and `usWidthClass`, or from its
+  CoreText weight trait through WebKit's `normalizeCTWeight` when the table is missing.
+- Missing bold and oblique are synthesized as WebKit synthesizes them, because WebKit's layout
+  assumed them. Bold, at weight 600 or more on a face without the bold trait, is four
+  impressions at 0, d / 2 (twice) and d, with d = size / 36, and widens every advance by d.
+  Oblique is a 14° skew with unchanged advances. Both are decided per glyph run, so fallback
+  faces are synthesized on their own traits. Runs in the system font or its CoreText cascade
+  list are never emboldened, as WebKit never emboldens `system-ui`, and Apple Color Emoji is
+  never synthesized.
+
+## Planned changes
+
+The wire format already carries more than the capture and the renderer use. These steps remain,
+each measured with `Tools/WebWidgetCaptureBench` and checked with the pixel comparison:
+
+1. CSS paint order: stacking contexts and `z-index` in the Order, instead of DOM order.
+2. Projective transforms and 3D rendering contexts in the capture and the renderer. Intersecting
+   planes are to be drawn whole in depth order, and `backface-visibility: hidden` by culling.
+3. Group effects: group opacity and blend modes as Begin group and End group runs, instead of
+   opacity multiplied into each item.
+4. Reusing unchanged records across frames beyond the transform and opacity deltas.
+
+Still open: whether transforms travel accumulated or as a tree that the renderer accumulates,
+and how the capture learns that a style affecting paint order changed without reading every
+element's style each frame.
 
 ## Limitations
 

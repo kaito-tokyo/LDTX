@@ -120,7 +120,7 @@ final class WebWidgetTextRasterizer {
     let fill: CGColor
     let descent: CGFloat
     /// Built when first drawn into a texture: a typeset line placed in the atlas never needs
-    /// them (H35).
+    /// them.
     lazy var clusters: [Cluster] = makeClusters()
     private let makeClusters: () -> [Cluster]
     /// A typeset line without letter-spacing as CoreText laid it out whole, with its clusters'
@@ -295,7 +295,7 @@ final class WebWidgetTextRasterizer {
     let layout: Layout
     if key.offsets == nil, letterSpacing == 0 {
       // A typeset line takes its clusters' glyphs from the line's own layout, which places
-      // them as a layout of each cluster alone would (H33).
+      // them as a layout of each cluster alone would.
       let ranges = pieces.map(\.range)
       layout = Layout(
         font: resolved, fill: opaque, descent: Self.descent(of: font),
@@ -516,10 +516,9 @@ final class WebWidgetTextRasterizer {
   /// every cluster is drawn at CoreText's offset. WebKit gives a space the font's own space
   /// width (`ComplexTextController::adjustGlyphsAndAdvances`), dropping the kerning CoreText
   /// applies between a space and the next glyph, so the line here is laid out the same way.
-  /// WebKit adds `wordSpacing` to every space and no-break space (H32).
+  /// WebKit adds `wordSpacing` to every space and no-break space.
   /// WebKit adds `letterSpacing` after every cluster, spaces included; CoreText's kern places
-  /// clusters in the same pixels when it is kept on spaces (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md,
-  /// H29).
+  /// clusters in the same pixels when it is kept on spaces.
   static func clusterOffsets(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
     wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
@@ -532,7 +531,7 @@ final class WebWidgetTextRasterizer {
 
   /// `clusterOffsets`, and for a typeset line whether each cluster has no glyph of its own in
   /// CoreText's layout because a ligature joins it to the cluster before
-  /// (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H30).
+  /// (see Capture in Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md).
   static func clusterLayout(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
     wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
@@ -889,7 +888,7 @@ final class WebWidgetTextRasterizer {
     return runs
   }
 
-  /// Whether a cluster's UTF-16 units are all white space, without decoding ASCII (H36).
+  /// Whether a cluster's UTF-16 units are all white space, without decoding ASCII.
   static func isWhitespace(_ units: ArraySlice<UInt16>) -> Bool {
     if units.allSatisfy({ $0 < 0x80 }) {
       return units.allSatisfy { $0 == 0x20 || (0x09...0x0D).contains($0) }
@@ -1059,7 +1058,7 @@ final class WebWidgetTextRasterizer {
     /// no glyph was added.
     func coverage() -> [[UInt8]] {
       // The slices one after another, `slices.count` of them allocated and `slices.used`
-      // written, so each glyph is composited through one buffer (H37).
+      // written, so each glyph is composited through one buffer.
       var slices = Slices()
       var depth = [UInt8](repeating: 0, count: width * height)
       var last: (CTFont, CGAffineTransform, GlyphRasters.Style)?
@@ -1257,10 +1256,11 @@ final class WebWidgetTextRasterizer {
   /// Where a synthetic bold run is drawn, in multiples of the font size / 36.
   static let syntheticBoldImpressions: [CGFloat] = [0, 0.5, 0.5, 1]
 
-  /// Resolves a CSS `font-family` list as WebKit does (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-text.md, Fonts): the
-  /// first installed family wins and its face is chosen by CSS font matching; generic families
-  /// map to WebKit's default families; when nothing matches, the standard family (Times) is
-  /// used. CoreText falls back per character for glyphs the chosen font lacks.
+  /// Resolves a CSS `font-family` list as WebKit does (see Fonts in
+  /// Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md): the first installed
+  /// family wins and its face is chosen by CSS font matching; generic families map to WebKit's
+  /// default families; when nothing matches, the standard family (Times) is used. CoreText
+  /// falls back per character for glyphs the chosen font lacks.
   static func resolveFont(family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont {
     resolve(family: family, size: size, weight: weight, italic: italic).font
   }
@@ -1473,7 +1473,8 @@ extension Float {
 
 /// Glyph coverage rasters keyed by everything Core Graphics draws them from. Core Graphics
 /// moves a glyph by whole device pixels and draws it from one of n bitmaps per pixel, where n
-/// falls with the font's device size (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H10), so a key holds the
+/// falls with the font's device size (see Drawing in LDTX in
+/// Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md), so a key holds the
 /// glyph's bin, not its exact position, and a raster is reused wherever the glyph lands in
 /// the same bin. Confined to the renderer queue.
 final class GlyphRasters {

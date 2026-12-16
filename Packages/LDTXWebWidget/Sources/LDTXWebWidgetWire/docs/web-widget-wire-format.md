@@ -4,38 +4,35 @@ SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Web Widget Wire Format (Draft)
+# Web Widget Wire Format
 
-This draft specifies version 16 of the Web Widget wire format: the bytes that a widget frame's
-capture sends to LDTX for one frame. It carries what
-[Web Widget Wire Requirements](web-widget-wire-requirements.md) lists, in the tables of
-[Web Widget Display List](../../LDTXWebWidget/docs/web-widget-display-list.md), and fixes the seven problems that the
-requirements found in version 15. Requirement and problem numbers (F1, P4, V6, problem 3) refer
-to that document.
+This document specifies version 16 of the Web Widget wire format: the bytes that a widget
+frame's capture sends to LDTX for one frame. `LDTXWebWidgetTables.h` declares its records, and
+`ldtx_web_widget_tables_apply` validates and applies a message. How the capture builds it and
+how LDTX draws it are in [Web Widget](../../LDTXWebWidget/docs/web-widget.md).
 
 ## Principles
 
 - **Optimized for computation, not bandwidth.** Sending a frame is cheap: a round trip costs
-  about 0.12 ms whatever the list's size (H7c, H8). What a frame costs is building the bytes in
+  about 0.12 ms whatever the list's size. What a frame costs is building the bytes in
   the capture and reading them in LDTX, so the format chooses fixed layouts, aligned records
   and few indirections over compactness.
 - **A type per drawing path.** Records that the renderer draws the same way, with other
   parameters, are one type with fields. Records that take another path or pipeline are types of
   their own, however few pages use them, so that a run of one type is one way of drawing. No
-  field changes meaning with another field (problems 3 and 4).
+  field changes meaning with another field.
 - **Shared things are referenced by index.** Transforms, clips, opacity, corner radii and fonts
   are records of their own. Index 0 of a referenced table is its default (the identity, no clip,
   opaque, square corners) and is never sent, so a record that needs none of them pays one
-  4-byte index (problem 1).
+  4-byte index.
 - **Numbers travel as numbers.** Colors are 32-bit RGBA, and gradient stops, polygon points and
-  glyphs live in pools of numbers. Strings are left only for text, font families and URLs
-  (problem 2).
+  glyphs live in pools of numbers. Strings are left only for text, font families and URLs.
 - **Records are found without reading what comes before them.** Each table is one section with
-  its tag, record size and count, so a reader can find any record (problem 5).
+  its tag, record size and count, so a reader can find any record.
 - **The version names the encoding.** Every change to a tag, a record size or a field's meaning
-  changes the version, and a test pairs the version with every record size (problem 6).
+  changes the version, and a test pairs the version with every record size.
 - **A record keeps its index while what it draws exists.** A frame update patches records by
-  index instead of sending the list again (problem 7, F3).
+  index instead of sending the list again.
 
 ## Message
 
@@ -48,8 +45,8 @@ as `packed_float` types.
 header    u32 magic        "LWW2" (0x3257574C)
           u16 version      16
           u16 flags        bit 0: delta (see Frame updates); other bits are 0
-          u32 canvasColor  F1, an RGBA color (see Colors)
-          u32 frameCount   iframe elements in document order (F2)
+          u32 canvasColor  an RGBA color (see Colors)
+          u32 frameCount   iframe elements in document order
           u32 generation   this list's generation, not 0
           u32 base         a delta's base generation; 0 in a full message
           u32 sectionCount
@@ -81,8 +78,8 @@ Index 0 of every table is reserved and never sent.
 ### Colors
 
 A color is a `u32` whose bytes in memory are red, green, blue and alpha, 8 bits each, sRGB, not
-premultiplied (V1). That is the 8-bit straight color that CSS computes and WebKit composites
-(H51); the renderer premultiplies it. The capture parses computed colors once per distinct
+premultiplied. That is the 8-bit straight color that CSS computes and WebKit composites;
+the renderer premultiplies it. The capture parses computed colors once per distinct
 string and converts other color spaces to sRGB. Where a color is optional (a border's
 background), `0`, transparent black, means none.
 
@@ -108,32 +105,32 @@ A field written `ref` is a `u32` index into the named table.
 | `0x06` | Placement | 12 | `u32 transform`, `ref clip` (Clip), `f32 opacity` |
 | `0x07` | Font | 12 | `u32 family` (string), `f32 size`, `u16 weight`, `u8 style`, `u8 0` |
 
-- **Transforms (P1).** A transform reference is `type << 28 | index`, with type 0 Translate,
+- **Transforms.** A transform reference is `type << 28 | index`, with type 0 Translate,
   1 Affine and 2 Projective; reference `0` is the identity. Each transform is accumulated, from
-  the record's CSS pixels to canvas pixels, as in version 15. Sending a tree instead is H2's
-  question. Until the renderer has 3D (the display list draft's migration step 5), the capture
-  sends no Projective transform, and the renderer does not draw a record placed under one.
-- **Clips (P4).** A clip is a rectangle in the space of its transform, rounded by its radii,
-  intersected with its parent's. A chain of parents is at most 32 deep. Version 15's clips in
-  canvas pixels are clips with the identity transform; an iframe's content box under a rotated
-  embedding becomes exact instead of a bounding box.
-- **Radii (V2).** Every corner has a horizontal and a vertical radius, so the circular,
-  per-corner and elliptical cases that version 15 sends three ways are one record.
-- **Placement (P1, P3, P4).** What a content record needs to be placed: its transform, its clip
+  the record's CSS pixels to canvas pixels. Whether to send a tree instead is open (see
+  Planned changes in [Web Widget](../../LDTXWebWidget/docs/web-widget.md)). Until the renderer
+  draws 3D, the capture sends no Projective transform, and the renderer does not draw a record
+  placed under one.
+- **Clips.** A clip is a rectangle in the space of its transform, rounded by its radii,
+  intersected with its parent's. A chain of parents is at most 32 deep. An iframe's content box
+  under a rotated embedding is exact, not a bounding box.
+- **Radii.** Every corner has a horizontal and a vertical radius, so circular,
+  per-corner and elliptical corners are one record.
+- **Placement.** What a content record needs to be placed: its transform, its clip
   and its opacity relative to its group. Most content of a page is untransformed, unclipped and
   opaque, and uses placement 0. Records of one element share its placement, so an animated
   transform or opacity changes one record. The renderer can resolve placements into one small
   buffer per frame that its shaders index.
-- **Font (V3).** `style` bit 0 is italic, bit 1 small capitals (H189), bit 2 tabular figures
-  (H149), and the other bits are 0. Letter and word spacing stay with the text line.
+- **Font.** `style` bit 0 is italic, bit 1 small capitals, bit 2 tabular figures,
+  and the other bits are 0. Letter and word spacing stay with the text line.
 
 ### Pools
 
 | Tag | Table | Size | Fields |
 | --- | --- | --- | --- |
-| `0x08` | Stops | 8 | `u32 color`, `f32 offset` (V6) |
-| `0x09` | Points | 8 | `f32 x, y` (V7) |
-| `0x0A` | Glyphs | 8 | `f32 x`, a glyph's left edge, `u8 length`, the UTF-16 code units of the line's text it covers, `u8 0[3]` (V4) |
+| `0x08` | Stops | 8 | `u32 color`, `f32 offset` |
+| `0x09` | Points | 8 | `f32 x, y` |
+| `0x0A` | Glyphs | 8 | `f32 x`, a glyph's left edge, `u8 length`, the UTF-16 code units of the line's text it covers, `u8 0[3]` |
 
 A record names a run of a pool by its first index and count. A glyph is the record that LDTX
 already keeps (`LDTXWebWidgetGlyph`), so the host uses it as it arrives.
@@ -144,28 +141,28 @@ Every content record begins with the same 20 bytes:
 
 ```
 ref placement  (Placement)
-f32 x, y, w, h (P2) in the CSS pixels of the placement's transform
+f32 x, y, w, h in the CSS pixels of the placement's transform
 ```
 
-| Tag | Type | Size | Fields after the first 20 bytes | Requirements |
-| --- | --- | --- | --- | --- |
-| `0x10` | Fill | 28 | `u32 color`, `ref radii` | H48, H49 |
-| `0x11` | Ink-skipping line | 28 | `u32 color`, `ref textLine` (Text line) | H156, H159 |
-| `0x12` | Border | 40 | `ref radii`, `f32 width`, `u32 color`, `u32 background`, `u8 layered`, `u8 0[3]` | H50, H53, H91, H121 |
-| `0x13` | Dashed border | 40 | `ref radii`, `f32 width`, `u32 color`, `u32 background`, `u8 dotted`, `u8 0[3]` | H92, H208, H209 |
-| `0x14` | Side border | 64 | `ref radii`, `f32 widths[4]`, `u32 colors[4]`, `u32 background`, `u8 seamed`, `u8 0[3]` | H120, H140, H175 |
-| `0x15` | Ring | 48 | `ref radii`, `f32 widths[4]`, `u32 color`, `u32 background` | H217 |
-| `0x16` | Image | 44 | `u32 source` (string), `ref radii`, `f32 tile[4]` | H47, H200 |
-| `0x17` | Text line | 56 | `ref font`, `u32 color`, `u32 text` (string), `u32 glyphFirst`, `u32 glyphCount`, `f32 letterSpacing, wordSpacing, stroke`, `u8 mode`, `u8 0[3]` | H70 to H76, H153, H187 |
-| `0x18` | Text shadow | 56 | `ref font`, `u32 color`, `u32 text` (string), `u32 glyphFirst`, `u32 glyphCount`, `f32 letterSpacing, wordSpacing, blur`, `u8 mode`, `u8 0[3]` | H139 |
-| `0x19` | Emphasis mark | 36 | `ref font`, `u32 color`, `u32 mark` (string), `u32 cluster` (string) | H195 |
-| `0x1A` | Gradient | 48 | `f32 geometry[4]`, `u32 stopFirst`, `u32 stopCount`, `u8 shape`, `u8 tiled`, `u8 0[2]` | H113, H123 to H133 |
-| `0x1B` | Shadow | 48 | `u32 color`, `u32 background`, `f32 blur, dx, dy, spread`, `ref radii` | H114, H118, H119, H212 |
-| `0x1C` | Inset shadow | 44 | `u32 color`, `f32 blur, dx, dy, spread`, `ref radii` | H152 |
-| `0x1D` | Blurred fill | 28 | `u32 color`, `f32 deviation` | H145 |
-| `0x1E` | Wave | 32 | `u32 color`, `f32 step, amplitude` | H155 |
-| `0x1F` | Polygon | 32 | `u32 color`, `u32 pointFirst`, `u32 pointCount` | H207 |
-| `0x20` | Frame embed | 28 | `u32 frame`, `u8 visible`, `u8 0[3]` | F2, H4 |
+| Tag | Type | Size | Fields after the first 20 bytes |
+| --- | --- | --- | --- |
+| `0x10` | Fill | 28 | `u32 color`, `ref radii` |
+| `0x11` | Ink-skipping line | 28 | `u32 color`, `ref textLine` (Text line) |
+| `0x12` | Border | 40 | `ref radii`, `f32 width`, `u32 color`, `u32 background`, `u8 layered`, `u8 0[3]` |
+| `0x13` | Dashed border | 40 | `ref radii`, `f32 width`, `u32 color`, `u32 background`, `u8 dotted`, `u8 0[3]` |
+| `0x14` | Side border | 64 | `ref radii`, `f32 widths[4]`, `u32 colors[4]`, `u32 background`, `u8 seamed`, `u8 0[3]` |
+| `0x15` | Ring | 48 | `ref radii`, `f32 widths[4]`, `u32 color`, `u32 background` |
+| `0x16` | Image | 44 | `u32 source` (string), `ref radii`, `f32 tile[4]` |
+| `0x17` | Text line | 56 | `ref font`, `u32 color`, `u32 text` (string), `u32 glyphFirst`, `u32 glyphCount`, `f32 letterSpacing, wordSpacing, stroke`, `u8 mode`, `u8 0[3]` |
+| `0x18` | Text shadow | 56 | `ref font`, `u32 color`, `u32 text` (string), `u32 glyphFirst`, `u32 glyphCount`, `f32 letterSpacing, wordSpacing, blur`, `u8 mode`, `u8 0[3]` |
+| `0x19` | Emphasis mark | 36 | `ref font`, `u32 color`, `u32 mark` (string), `u32 cluster` (string) |
+| `0x1A` | Gradient | 48 | `f32 geometry[4]`, `u32 stopFirst`, `u32 stopCount`, `u8 shape`, `u8 tiled`, `u8 0[2]` |
+| `0x1B` | Shadow | 48 | `u32 color`, `u32 background`, `f32 blur, dx, dy, spread`, `ref radii` |
+| `0x1C` | Inset shadow | 44 | `u32 color`, `f32 blur, dx, dy, spread`, `ref radii` |
+| `0x1D` | Blurred fill | 28 | `u32 color`, `f32 deviation` |
+| `0x1E` | Wave | 32 | `u32 color`, `f32 step, amplitude` |
+| `0x1F` | Polygon | 32 | `u32 color`, `u32 pointFirst`, `u32 pointCount` |
+| `0x20` | Frame embed | 28 | `u32 frame`, `u8 visible`, `u8 0[3]` |
 
 - **Fill.** A rectangle of one color with its corners: backgrounds, and what the capture lowers
   to fills (outlines, decorations, markers).
@@ -175,39 +172,39 @@ f32 x, y, w, h (P2) in the CSS pixels of the placement's transform
   finds the line as the next text item, which tables in an Order no longer have.
 - **Border.** A solid border of one width and color on every side, in the box's corners, over
   `background` when it is not 0. `layered` 1: a translucent border painted in a layer clipped to
-  its path (H53, H121). A box with a background and a uniform border is one Border record.
+  its path. A box with a background and a uniform border is one Border record.
 - **Dashed border.** A border dashed, or dotted when `dotted` is 1, stroked as WebKit strokes
-  a rounded dashed border's outer path in each side's quad (H208), in a layer with its
-  background (H209).
+  a rounded dashed border's outer path in each side's quad, in a layer with its
+  background.
 - **Side border.** Four widths and colors, top, right, bottom and left, the sides meeting on
-  their corners' diagonals (H140). `seamed` 1: each side antialiased apart, for groove and ridge
-  (H175).
+  their corners' diagonals. `seamed` 1: each side antialiased apart, for groove and ridge.
 - **Ring.** A rounded solid border of one color and uneven widths, clipped out of the inner
-  rounded box, as WebKit paints one (H217).
-- **Image.** The image at `source`, filling the box in tiles, the first at `tile` (H200). An
+  rounded box, as WebKit paints one.
+- **Image.** The image at `source`, filling the box in tiles, the first at `tile`. An
   image that is not tiled sends its box as its tile, which draws the same.
 - **Text line.** `mode` bit 0 typeset (LDTX lays the line out; the glyph positions are not
-  WebKit's), bit 1 unsmoothed, bit 2 upright (one upright cluster of vertical text, H187); the
-  other bits are 0. `stroke` is a stroke width, 0 for filled text (H153).
+  WebKit's), bit 1 unsmoothed, bit 2 upright (one upright cluster of vertical text); the
+  other bits are 0. `stroke` is a stroke width, 0 for filled text.
 - **Text shadow.** A text line's blurred shadow: its glyphs in the shadow's color, blurred by
-  `blur` CSS pixels, under a translation only (H139). Its fields are a text line's, with `blur`
+  `blur` CSS pixels, under a translation only. Its fields are a text line's, with `blur`
   for `stroke`, and its box and glyphs are moved by the shadow's offset. A shadow that is not
   blurred is a text line.
 - **Emphasis mark.** The mark's one glyph in `font`, centered over the first glyph of `cluster`
   in the font at twice the size, from the record's `x`, its baseline the font's descent above
-  the record's bottom (H195).
+  the record's bottom.
 - **Gradient.** `shape` 0 linear (`geometry` the line's start and end), 1 radial (center,
   horizontal and vertical radius), 2 conic (center, starting angle in radians, 0). `tiled` 1:
-  painted through a pattern of the box, as under a border (H123). At least one stop, their
+  painted through a pattern of the box, as under a border. At least one stop, their
   offsets not decreasing.
 - **Shadow.** The outer shadow of the box with its radii and its background, blurred, moved by
   `dx, dy` and grown by `spread`, not painted inside the box.
-- **Inset shadow.** A shadow inside the box, its padding box, drawn through a mask (H152).
-- **Blurred fill, wave and polygon** carry what version 15 carries. A wave is `h` thick. A
+- **Inset shadow.** A shadow inside the box, its padding box, drawn through a mask.
+- **Blurred fill, wave and polygon.** A blurred fill is its box in `color`, blurred with the
+  standard deviation `deviation`. A wave is `h` thick. A
   polygon has at least 3 points and is filled under the nonzero rule.
-- **Frame embed (F2).** The iframe element at index `frame` (below the header's `frameCount`),
+- **Frame embed.** The iframe element at index `frame` (below the header's `frameCount`),
   its content box the record's box, `visible` 0 when it is hidden. Its child's list is drawn
-  where the record is in the order, clipped to the box (H4).
+  where the record is in the order, clipped to the box.
 
 ### Order
 
@@ -220,20 +217,20 @@ The Ordering Array: runs, drawn in sequence.
 | `op` | Run | `tag` | `composite` | `first` | `count` |
 | --- | --- | --- | --- | --- | --- |
 | 0 | Draw | content tag | see below | first index | records, at least 1 |
-| 1 | Begin group (E1) | 0 | 0 | placement | 0 |
+| 1 | Begin group | 0 | 0 | placement | 0 |
 | 2 | End group | 0 | 0 | 0 | 0 |
 
 A Draw run draws `count` consecutive records of one type in one way of compositing, which the
 renderer can draw as one instanced draw with one pipeline. `composite` says how they are drawn
 over what lies under them:
 
-| `composite` | Meaning | Requirement |
-| --- | --- | --- |
-| 0 | Source over | |
-| 1 | Source in, into the layer of the group it is drawn in | E2 (H196) |
-| 2 | Destination in, its alpha multiplying that layer | E2 (H199) |
-| 3 | Multiply | E3 (H150) |
-| 4 | Screen | E3 (H177) |
+| `composite` | Meaning |
+| --- | --- |
+| 0 | Source over |
+| 1 | Source in, into the layer of the group it is drawn in |
+| 2 | Destination in, its alpha multiplying that layer |
+| 3 | Multiply |
+| 4 | Screen |
 
 Values 1 and 2 are valid only inside a group. Any value is valid on any type; the renderer draws
 the combinations that pages use today and lowers the rest to source over.
@@ -247,8 +244,8 @@ runs, and a record in no run is not drawn.
 ## Frame updates
 
 A message with flag bit 0 is a delta. It applies to the list of generation `base`, which the
-host holds; the host and the capture already agree on that list by its generation (H7c), and
-the header now names it too. A delta has the `frameCount` of its base; its `canvasColor`
+host holds; the host and the capture already agree on that list by its generation, and
+the header names it. A delta has the `frameCount` of its base; its `canvasColor`
 replaces the base's.
 
 - **Records.** Every table but the Order is sent as a patch section (tag bit 15): records each
@@ -265,14 +262,14 @@ replaces the base's.
   string table, and its string indices count from the start of the held table. The capture
   keeps the strings it sent, and sends a full message when the table would pass its limit.
 
-A frame that animates only transforms and opacity (H7b) is a delta of Translate, Affine and
+A frame that animates only transforms and opacity is a delta of Translate, Affine and
 Placement patches. A frame that changes one element's content patches its records and, if it
 added or removed any, sends the Order.
 
 ### Identity
 
-Indices are the capture's. It keys each record by its DOM node and role (the display list
-draft's Frame updates), and keeps its index while the node lives:
+Indices are the capture's. It keys each record by its DOM node and role, and keeps its index
+while the node lives:
 
 - transforms, clips, placements and radii by the element they belong to;
 - content records by their element or text node and their role in it;
@@ -337,30 +334,4 @@ into a painting, with its stops, points, text and glyphs, for Core Graphics to p
 
 The bytes travel as a string of UTF-16 code units that `callAsyncJavaScript` returns, two per
 4-byte word, with the string array beside it. The host copies the code units into a buffer and
-validates them in place, but it still resolves every drawn record into a draw item. Whether an
-`ArrayBuffer` or another channel is cheaper is to be measured, and not part of this version.
-
-## Size
-
-Bytes per record, against version 15, for reference; the format is not designed for them. A
-run of the Order adds 12 bytes, shared by consecutive records of one type. Version 15's colors
-are 4-byte string indices, and the strings they name are counted once per distinct color.
-
-| Record | v15 | v16 |
-| --- | --- | --- |
-| Plain untransformed box | 66 | 28 |
-| Box with a background and a 1px border | 66 | 40 |
-| The same box with per-corner radii | 82 | 40, and 32 for its radii |
-| Translated box | 66 | 28, and 20 shared by the element's records |
-| Text line of n glyphs | 78 + 5n | 56 + 8n, and 12 per distinct font |
-| Two-stop linear gradient | 68, and about 70 of stop string | 48 + 16 |
-| Polygon of n points | 55, and about 14n of point string | 32 + 8n |
-| Delta, one translated element of k records | 32k | 12, and 12 per section |
-| Header | 24 | 28, and 12 per section |
-
-## To measure
-
-- What the capture's parsing of computed colors costs, cached per string.
-- How much of the host's decoding time (0.6 ms on `overlay:100`, 1.7 ms on `boxes:4000`, H7c)
-  in-place validation removes.
-- How many Order runs real pages produce in DOM order, and so how much instancing survives.
+validates them in place, but it still resolves every drawn record into a draw item.
