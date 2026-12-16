@@ -8,12 +8,14 @@ SPDX-License-Identifier: Apache-2.0
 
 Dynamic Text stores one flattened RTFD document in the Protobuf `bytes
 rtfd_document` field. Its fonts, sizes, colors and paragraphs are the source of
-formatting for both editing and Program rendering. Workspace versions remain 4
+formatting for both editing and Program rendering, and editing uses the standard
+native formatting commands. Workspace versions remain 4
 and 4.0. Earlier XML and token-text representations are unsupported; their field
 numbers and names are reserved.
 
-`LDTXRichText` uses the throwing NSAttributedString document APIs to read and
-write RTFD. Corelibs preserves these bytes but validates only their presence;
+The macOS-only `LDTXRichText` target owns native rich text persistence and attachment data, and uses
+the throwing NSAttributedString document APIs to read and write RTFD.
+`LDTXVariableMacro` owns the editor and chip presentation. Corelibs preserves these bytes but validates only their presence;
 macOS validates the contents before loading, saving or adopting a Workspace.
 An empty text document still has valid RTFD bytes. Empty bytes are invalid.
 
@@ -48,7 +50,9 @@ that syntax. Unsupported pasted attachments fail without replacing the selection
 
 Read, write and paste use the same codec. Display-only updates never rewrite the
 stored bytes. Text and formatting edits publish an immutable RTFD snapshot into
-Workspace Undo/Redo. Comparisons ignore attachment filenames and regenerated chip
+Workspace Undo/Redo. Native text undo is disabled, and there is no private
+history or undo shortcut interception. Editor synchronization preserves marked
+text and does not replace an unchanged edit echo. Comparisons ignore attachment filenames and regenerated chip
 presentation. RTFD bytes and NSFont object identity are not semantic equality.
 
 Export checks that the text survives a native RTFD round trip. If a character

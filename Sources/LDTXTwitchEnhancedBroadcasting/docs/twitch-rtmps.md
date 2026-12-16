@@ -79,7 +79,7 @@ than its Canvas, of even size, at a frame rate that divides the Canvas rate, and
 with the Workspace clock's key frame interval; the ingest endpoint must be RTMPS.
 A track outside that refuses the configuration rather than being approximated,
 because each track is encoded from its Canvas on the Workspace clock (see the
-clock-aligned renditions in [design principles](../../../docs/design-principles.md)). The
+clock-aligned renditions in [Workspace clock](../../LDTXProgramRuntime/docs/workspace-clock.md)). The
 stream is published under the configuration's authentication value with
 `?clientConfigId=<config_id>`.
 
