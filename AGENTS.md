@@ -8,12 +8,6 @@ SPDX-License-Identifier: Apache-2.0
 
 Read `README.md` before working on this project. Follow `SECURITY.md`; its security requirements take precedence over other repository instructions.
 
-## RULE: Release Safety
-
-- Agents MUST NOT merge pull requests, publish releases, or approve or reject pending deployment reviews. A human always performs these.
-- Agents MAY create and push commits and create or update pull requests and draft releases.
-- Agents MUST NOT push tags without explicit human permission, because a tag may trigger a release or deployment workflow.
-
 ## RULE: Fixed Workspace Versions
 
 Workspace Version (`LDTXWorkspaceVersion`) MUST remain the integer `4`. Workspace Bundle Version (`LDTXWorkspaceBundleVersion`) MUST remain the string `4.0`.
