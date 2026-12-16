@@ -16,7 +16,7 @@ profile is `sdr-1080p60`.
   4:2:0, tagged BT.709. `CanvasVideoCompositor` draws the Program into a
   floating-point Y′CbCr canvas and writes the canvas once, in video range
   (luma 16...235, chroma 16...240), so pixels are quantized once per frame
-  (see `compositor-rendering-plan.md`).
+  (see [Canvas compositor](canvas-compositor.md)).
 - **Encoder input:** `H264VideoEncoder` accepts only video-range NV12 of the
   configured size and passes the renderer's buffers to VideoToolbox unchanged.
   It rejects full-range buffers, because VideoToolbox would encode them as a

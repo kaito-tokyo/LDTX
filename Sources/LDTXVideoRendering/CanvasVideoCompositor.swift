@@ -16,7 +16,7 @@ import simd
 /// Y′CbCr, blended with fixed-function source-over blending, and one compute pass then packs the
 /// canvas into the NV12 output. Pixels are therefore quantized once per frame instead of once per
 /// layer. The output range follows the output buffer: `420f` is written full range and `420v`
-/// video range, and the buffer is tagged BT.709. See `Sources/LDTXVideoRendering/docs/compositor-rendering-plan.md`.
+/// video range, and the buffer is tagged BT.709. See `Sources/LDTXVideoRendering/docs/canvas-compositor.md`.
 // @unchecked Sendable: `lock` serializes every render, because all renders share `canvas`. The
 // other members are immutable `let`s; the Metal objects are thread-safe and
 // `outputCanvasResourceManager` locks its pixel-buffer pools.
