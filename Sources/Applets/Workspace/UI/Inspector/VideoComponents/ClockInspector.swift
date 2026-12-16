@@ -13,13 +13,16 @@ struct ClockInspector: View {
 
   var body: some View {
     Form {
-      VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
-      formContent
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      // Disable the controls rather than the Form, which would also stop the Form from scrolling.
+      Group {
+        VideoComponentProgramLayers(
+          stateService: stateService, appletData: appletData, componentID: internalID)
+        formContent
+        VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      }
+      .disabled(isRecording || stateService.isClosed)
     }
     .formStyle(.grouped)
-    .disabled(isRecording || stateService.isClosed)
   }
 
   @ViewBuilder

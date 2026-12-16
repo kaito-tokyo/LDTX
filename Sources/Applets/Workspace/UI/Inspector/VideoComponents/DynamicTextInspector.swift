@@ -17,65 +17,68 @@ struct DynamicTextInspector: View {
 
   var body: some View {
     Form {
-      VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
-      if let component {
-        Section("Dynamic Text") {
-          TextField("Name", text: binding(\.displayName, fallback: component.displayName ?? ""))
-          LabeledContent("Width") {
-            TextField(
-              "Width", value: binding(\.width, fallback: component.width ?? .init()),
-              format: RationalFormatStyle())
+      // Disable the controls rather than the Form, which would also stop the Form from scrolling.
+      Group {
+        VideoComponentProgramLayers(
+          stateService: stateService, appletData: appletData, componentID: internalID)
+        if let component {
+          Section("Dynamic Text") {
+            TextField("Name", text: binding(\.displayName, fallback: component.displayName ?? ""))
+            LabeledContent("Width") {
+              TextField(
+                "Width", value: binding(\.width, fallback: component.width ?? .init()),
+                format: RationalFormatStyle())
+            }
+            LabeledContent("Height") {
+              TextField(
+                "Height", value: binding(\.height, fallback: component.height ?? .init()),
+                format: RationalFormatStyle())
+            }
+            if let rtfd = component.rtfdDocument, let document = try? LDTXRichTextDocument(rtfd: rtfd)
+            {
+              let keys = [LDTXVariableKey: String](definition: stateService.workspaceDefinition).keys
+                .sorted {
+                  $0.path < $1.path
+                }.map { LDTXVariableReference(id: $0.id, sel: $0.sel) }
+              LDTXVariableMacroEditor(
+                document: document,
+                keys: keys,
+                name: { key in
+                  let name = stateService.workspaceDefinition.visions.first {
+                    $0.internalID.map(String.init) == key.id
+                  }?.displayName
+                  return "\(name ?? key.id) — \(key.sel)"
+                },
+                onDocumentChange: {
+                  documentBinding(fallback: document).wrappedValue = $0
+                  editorError = nil
+                },
+                onError: { editorError = $0.localizedDescription }
+              )
+              .id(internalID)
+              .frame(minHeight: 120)
+              Text(
+                keys.isEmpty
+                  ? "Add a Vision to make variables available."
+                  : "Right-click the text to insert a variable. Click a variable to replace it."
+              )
+              .font(.caption).foregroundStyle(.secondary)
+            } else {
+              Text("This rich text document is invalid or unsupported.").foregroundStyle(
+                .secondary)
+            }
+            Text("Variables update automatically after saving the Workspace.")
+              .font(.caption).foregroundStyle(.secondary)
+            if let editorError { Text(editorError).foregroundStyle(.red) }
           }
-          LabeledContent("Height") {
-            TextField(
-              "Height", value: binding(\.height, fallback: component.height ?? .init()),
-              format: RationalFormatStyle())
-          }
-          if let rtfd = component.rtfdDocument, let document = try? LDTXRichTextDocument(rtfd: rtfd)
-          {
-            let keys = [LDTXVariableKey: String](definition: stateService.workspaceDefinition).keys
-              .sorted {
-                $0.path < $1.path
-              }.map { LDTXVariableReference(id: $0.id, sel: $0.sel) }
-            LDTXVariableMacroEditor(
-              document: document,
-              keys: keys,
-              name: { key in
-                let name = stateService.workspaceDefinition.visions.first {
-                  $0.internalID.map(String.init) == key.id
-                }?.displayName
-                return "\(name ?? key.id) — \(key.sel)"
-              },
-              onDocumentChange: {
-                documentBinding(fallback: document).wrappedValue = $0
-                editorError = nil
-              },
-              onError: { editorError = $0.localizedDescription }
-            )
-            .id(internalID)
-            .frame(minHeight: 120)
-            Text(
-              keys.isEmpty
-                ? "Add a Vision to make variables available."
-                : "Right-click the text to insert a variable. Click a variable to replace it."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-          } else {
-            Text("This rich text document is invalid or unsupported.").foregroundStyle(
-              .secondary)
-          }
-          Text("Variables update automatically after saving the Workspace.")
-            .font(.caption).foregroundStyle(.secondary)
-          if let editorError { Text(editorError).foregroundStyle(.red) }
+        } else {
+          Text("This item is no longer present in the Workspace.")
         }
-      } else {
-        Text("This item is no longer present in the Workspace.")
+        VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
       }
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      .disabled(stateService.isOutputActive)
     }
     .formStyle(.grouped)
-    .disabled(stateService.isOutputActive)
   }
 
   private var component: Ldtx_Workspace_V4_DynamicTextComponent? {
