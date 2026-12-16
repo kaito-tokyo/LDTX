@@ -45,6 +45,16 @@ Implementation, tests, and reviews should follow these rules alongside the
 - The Twitch stream key assignment in the Output inspector follows the same
   rule, with the Twitch configurations managed in Settings as its candidates.
 
+## The Workspace frame rate is 30 or 60 fps
+
+- The Canvas inspector offers the Workspace frame rate as a menu of 30 and
+  60 fps, not as a free number. These are the rates LDTX's outputs are built
+  and tested for; streaming services such as Twitch accept only a few rates,
+  and a rendition at half the Canvas rate needs an even Canvas rate.
+- A Workspace saved with another rate keeps it and shows it as a disabled
+  Unsupported item until the user picks 30 or 60 fps; opening the inspector does
+  not rewrite the saved rate.
+
 ## Inspectors stay scrollable during output
 
 - When output makes Inspector controls read-only, disable the controls inside the
