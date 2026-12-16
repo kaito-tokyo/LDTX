@@ -87,7 +87,8 @@ struct LinearGradientFillVideoComponentInspector: View {
           TextField(
             "Name",
             text: componentBinding(
-              \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager))
+              \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
+          )
           LabeledContent("Start X") {
             Slider(
               value: componentBinding(\.startX, initial: startX, undoManager: undoManager)

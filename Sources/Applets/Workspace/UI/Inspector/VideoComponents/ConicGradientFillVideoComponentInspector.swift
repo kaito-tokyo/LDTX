@@ -80,7 +80,8 @@ struct ConicGradientFillVideoComponentInspector: View {
           TextField(
             "Name",
             text: componentBinding(
-              \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager))
+              \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
+          )
           LabeledContent("Center X") {
             Slider(
               value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)

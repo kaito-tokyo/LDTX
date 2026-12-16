@@ -34,9 +34,11 @@ struct DynamicTextInspector: View {
                 "Height", value: binding(\.height, fallback: component.height ?? .init()),
                 format: RationalFormatStyle())
             }
-            if let rtfd = component.rtfdDocument, let document = try? LDTXRichTextDocument(rtfd: rtfd)
+            if let rtfd = component.rtfdDocument,
+              let document = try? LDTXRichTextDocument(rtfd: rtfd)
             {
-              let keys = [LDTXVariableKey: String](definition: stateService.workspaceDefinition).keys
+              let keys = [LDTXVariableKey: String](definition: stateService.workspaceDefinition)
+                .keys
                 .sorted {
                   $0.path < $1.path
                 }.map { LDTXVariableReference(id: $0.id, sel: $0.sel) }
