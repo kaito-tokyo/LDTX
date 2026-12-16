@@ -13,10 +13,11 @@ protocol TwitchMultitrackPublishing: Sendable {
     to destination: YouTubeRTMPSDestination,
     videoFormat: YouTubeRTMPSVideoFormat,
     audioFormat: YouTubeRTMPSAudioFormat,
-    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)]
+    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)],
+    additionalAudioFormats: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)]
   ) async throws
   func appendVideo(_ sample: YouTubeRTMPSVideoSample, trackID: UInt8) async throws
-  func appendAudio(_ sample: YouTubeRTMPSAudioSample) async throws
+  func appendAudio(_ sample: YouTubeRTMPSAudioSample, trackID: UInt8) async throws
   func finish() async
 }
 
@@ -326,7 +327,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       do {
         try await publisher.connect(
           to: destination, videoFormat: primaryFormat, audioFormat: audioFormat,
-          additionalVideoFormats: additional)
+          additionalVideoFormats: additional, additionalAudioFormats: [])
       } catch {
         throw Self.mapped(error)
       }
@@ -357,7 +358,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
           try await publisher.appendVideo(sample, trackID: trackID)
           outputCounts[trackID, default: 0] &+= 1
         case .audio(let sample):
-          try await publisher.appendAudio(sample)
+          try await publisher.appendAudio(sample, trackID: 0)
         }
       } catch {
         throw Self.mapped(error)

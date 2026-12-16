@@ -145,15 +145,35 @@ public enum FLVPacketEncoder {
     )
   }
 
-  /// A legacy AAC raw frame (`0xAF 0x01`).
+  /// The Enhanced RTMP v2 sequence start of an additional AAC track: a Multitrack OneTrack
+  /// packet with FourCC `mp4a` and the track ID, carrying the AudioSpecificConfig.
+  public static func multitrackAACSequenceStart(
+    audioSpecificConfig: Data, trackID: UInt8
+  ) throws(RTMPFormatError) -> FLVPacket {
+    guard !audioSpecificConfig.isEmpty else { throw .emptyAudioSpecificConfig }
+    return FLVPacket(
+      typeID: 8, timestamp: 0,
+      payload: multitrackAudioHeader(packetType: 0, trackID: trackID) + audioSpecificConfig)
+  }
+
+  /// A raw AAC frame of the given track. Track 0 is legacy AAC (`0xAF 0x01`); other tracks are
+  /// Enhanced RTMP v2 Multitrack OneTrack CodedFrames with FourCC `mp4a`.
   public static func audio(
-    rawAAC: Data, presentationTimeMilliseconds: Int64
+    rawAAC: Data, presentationTimeMilliseconds: Int64, trackID: UInt8 = 0
   ) throws(RTMPFormatError) -> FLVPacket {
     guard !rawAAC.isEmpty else { throw .emptyAACFrame }
+    let header =
+      trackID == 0
+      ? Data([0xAF, 1]) : multitrackAudioHeader(packetType: 1, trackID: trackID)
     return FLVPacket(
       typeID: 8,
       timestamp: try rtmpTimestamp(presentationTimeMilliseconds),
-      payload: Data([0xAF, 1]) + rawAAC)
+      payload: header + rawAAC)
+  }
+
+  /// `SoundFormat=ExHeader | PacketType=Multitrack`, `OneTrack | packetType`, `mp4a`, trackID.
+  private static func multitrackAudioHeader(packetType: UInt8, trackID: UInt8) -> Data {
+    Data([0x90 | 5, packetType]) + Data("mp4a".utf8) + Data([trackID])
   }
 
   private static func rtmpTimestamp(_ value: Int64) throws(RTMPFormatError) -> UInt32 {

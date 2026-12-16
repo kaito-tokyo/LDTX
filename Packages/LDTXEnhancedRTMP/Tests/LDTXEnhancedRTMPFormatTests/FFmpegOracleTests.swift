@@ -36,8 +36,8 @@ struct FFmpegOracleTests {
       case .avcSequenceStart(nil, let value): configuration = value
       case .avcFrame(nil, let isKeyFrame, let offset, let data):
         frames.append((packet.timestamp, isKeyFrame, offset, data))
-      case .aacSequenceStart(let value): audioSpecificConfig = value
-      case .aacFrame(let data): audioFrames.append((packet.timestamp, data))
+      case .aacSequenceStart(_, let value): audioSpecificConfig = value
+      case .aacFrame(_, let data): audioFrames.append((packet.timestamp, data))
       case .avcSequenceEnd(nil): break
       default: Issue.record("Unexpected packet in FFmpeg's FLV")
       }
@@ -65,6 +65,7 @@ struct FFmpegOracleTests {
       try FLVPacketEncoder.avcSequenceHeader(config),
       try FLVPacketEncoder.multitrackAVCSequenceStart(config, trackID: 1),
       try FLVPacketEncoder.aacSequenceHeader(audioSpecificConfig: asc),
+      try FLVPacketEncoder.multitrackAACSequenceStart(audioSpecificConfig: asc, trackID: 1),
     ]
     var media: [FLVPacket] = []
     for frame in frames {
@@ -78,9 +79,12 @@ struct FFmpegOracleTests {
       }
     }
     for frame in audioFrames {
-      media.append(
-        try FLVPacketEncoder.audio(
-          rawAAC: frame.data, presentationTimeMilliseconds: Int64(frame.timestamp)))
+      for trackID: UInt8 in [0, 1] {
+        media.append(
+          try FLVPacketEncoder.audio(
+            rawAAC: frame.data, presentationTimeMilliseconds: Int64(frame.timestamp),
+            trackID: trackID))
+      }
     }
     written += media.enumerated().sorted {
       ($0.element.timestamp, $0.offset) < ($1.element.timestamp, $1.offset)
@@ -101,10 +105,13 @@ struct FFmpegOracleTests {
       #expect(packets.map(\.isKeyFrame) == frames.map(\.isKeyFrame))
       #expect(packets.map(\.size) == frames.map(\.data.count))
     }
-    let audioPackets = probe.packets.filter { packet in
-      probe.streams.contains { $0.index == packet.streamIndex && $0.codecType == "audio" }
+    let audioStreams = probe.streams.filter { $0.codecType == "audio" }
+    #expect(audioStreams.count == 2)
+    for stream in audioStreams {
+      let packets = probe.packets.filter { $0.streamIndex == stream.index }
+      #expect(packets.map(\.size) == audioFrames.map(\.data.count))
+      #expect(packets.map(\.dts) == audioFrames.map { Int($0.timestamp) })
     }
-    #expect(audioPackets.map(\.size) == audioFrames.map(\.data.count))
     #expect(probe.errors.isEmpty, "\(probe.errors)")
   }
 }

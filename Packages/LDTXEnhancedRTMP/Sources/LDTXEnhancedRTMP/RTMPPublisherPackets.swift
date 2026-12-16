@@ -36,11 +36,12 @@ func withPublisherErrors<T>(
 /// The FLV packets of a stream, built from the publisher's media values.
 enum RTMPPublisherPackets {
   /// The `onMetaData` packet: the top-level fields describe track 0, and
-  /// `videoTrackIdInfoMap` describes each additional video track.
+  /// `videoTrackIdInfoMap` and `audioTrackIdInfoMap` describe each additional track.
   static func metadata(
     videoFormat: RTMPVideoFormat,
     audioFormat: RTMPAudioFormat,
-    additionalVideoFormats: [(trackID: UInt8, format: RTMPVideoFormat)] = []
+    additionalVideoFormats: [(trackID: UInt8, format: RTMPVideoFormat)] = [],
+    additionalAudioFormats: [(trackID: UInt8, format: RTMPAudioFormat)] = []
   ) -> FLVPacket {
     var properties: [(String, AMF0Value)] = [
       ("duration", .number(0)),
@@ -78,6 +79,16 @@ enum RTMPPublisherPackets {
             })
         ))
     }
+    if !additionalAudioFormats.isEmpty {
+      properties.append(
+        (
+          "audioTrackIdInfoMap",
+          FLVTrackMetadata.trackIdInfoMap(
+            additionalAudioFormats.map {
+              (trackID: $0.trackID, properties: audioTrackProperties($0.format))
+            })
+        ))
+    }
     return FLVPacketEncoder.metadata(properties)
   }
 
@@ -95,12 +106,33 @@ enum RTMPPublisherPackets {
     return properties
   }
 
-  /// What `connect` declares: FourCC `avc1` and the Multitrack capability when additional
-  /// video tracks are sent. A legacy-only stream declares nothing, as before.
-  static func capabilities(hasAdditionalVideoTracks: Bool) -> EnhancedRTMPCapabilities {
-    guard hasAdditionalVideoTracks else { return EnhancedRTMPCapabilities() }
+  /// What `connect` declares: FourCC `avc1` or `mp4a` for each media type sent as additional
+  /// tracks, and the Multitrack capability. A legacy-only stream declares nothing, as before.
+  static func capabilities(
+    hasAdditionalVideoTracks: Bool, hasAdditionalAudioTracks: Bool = false
+  ) -> EnhancedRTMPCapabilities {
+    guard hasAdditionalVideoTracks || hasAdditionalAudioTracks else {
+      return EnhancedRTMPCapabilities()
+    }
     return EnhancedRTMPCapabilities(
-      videoFourCCs: [(.avc1, .canEncode)], capsEx: .multitrack)
+      videoFourCCs: hasAdditionalVideoTracks ? [(.avc1, .canEncode)] : [],
+      audioFourCCs: hasAdditionalAudioTracks ? [(.mp4a, .canEncode)] : [],
+      capsEx: .multitrack)
+  }
+
+  /// A complete descriptor of an additional audio track, which E-RTMP sends as FourCC `mp4a`.
+  private static func audioTrackProperties(_ format: RTMPAudioFormat) -> [(String, AMF0Value)] {
+    var properties: [(String, AMF0Value)] = [
+      ("audiocodecid", .number(FourCC.mp4a.metadataNumber))
+    ]
+    if format.sampleRate > 0 { properties.append(("samplerate", .number(format.sampleRate))) }
+    if format.channelCount > 0 {
+      properties.append(("channels", .number(Double(format.channelCount))))
+    }
+    if format.bitRate > 0 {
+      properties.append(("audiodatarate", .number(Double(format.bitRate) / 1_000)))
+    }
+    return properties
   }
 
   static func avcSequenceHeader(
@@ -142,11 +174,29 @@ enum RTMPPublisherPackets {
     }
   }
 
-  static func audio(_ sample: RTMPAudioSample) throws(RTMPPublisherError) -> FLVPacket {
+  /// Track 0's legacy AAC sequence header, then a multitrack sequence start per additional track.
+  static func aacSequenceHeaders(
+    _ format: RTMPAudioFormat,
+    additional: [(trackID: UInt8, format: RTMPAudioFormat)]
+  ) throws(RTMPPublisherError) -> [FLVPacket] {
+    var headers = [try aacSequenceHeader(format)]
+    for track in additional {
+      headers.append(
+        try withPublisherErrors { () throws(RTMPFormatError) in
+          try FLVPacketEncoder.multitrackAACSequenceStart(
+            audioSpecificConfig: track.format.audioSpecificConfig, trackID: track.trackID)
+        })
+    }
+    return headers
+  }
+
+  static func audio(
+    _ sample: RTMPAudioSample, trackID: UInt8 = 0
+  ) throws(RTMPPublisherError) -> FLVPacket {
     try withPublisherErrors { () throws(RTMPFormatError) in
       try FLVPacketEncoder.audio(
         rawAAC: sample.rawAACData,
-        presentationTimeMilliseconds: sample.presentationTime.milliseconds)
+        presentationTimeMilliseconds: sample.presentationTime.milliseconds, trackID: trackID)
     }
   }
 }
