@@ -170,3 +170,19 @@ See [`Sources/Apps/LDTXApp/docs/appkit-ui.md`](Sources/Apps/LDTXApp/docs/appkit-
 and [`docs/ui-rules.md`](docs/ui-rules.md) for UI behavior rules.
 See [`Sources/Apps/LDTXApp/docs/preview-accessibility.md`](Sources/Apps/LDTXApp/docs/preview-accessibility.md) for preview
 image retrieval through the `AXImageData` accessibility attribute.
+
+## Documentation
+
+[`docs/design-principles.md`](docs/design-principles.md) and
+[`docs/ui-rules.md`](docs/ui-rules.md) are the source of truth for
+implementation, tests, and reviews. `docs/` holds only documents that apply to
+every change. Other documentation lives beside what it describes:
+
+- Module documentation lives in a `docs/` directory beside the module's
+  sources, such as `Sources/LDTXYouTubeRTMPS/docs/` or
+  `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`.
+- Build, code generation, and dependency update procedures live in
+  `project/docs/`.
+- Test policy and test classification live in `Tests/docs/`.
+
+Place new documents according to this layout.

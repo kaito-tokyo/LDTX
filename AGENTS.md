@@ -27,10 +27,6 @@ This is an absolute rule. Agents MUST NOT change either version, regardless of s
 - An issue is written in English, and its title begins with exactly one of `[BUG]`, `[FEATURE]`, `[TASK]`, or `[CRASH REPORT]`.
 - Do not add labels, reviewers, or assignees unless the user asks.
 
-## PRJ: Documentation
-
-[`docs/design-principles.md`](docs/design-principles.md) and [`docs/ui-rules.md`](docs/ui-rules.md) are the source of truth for implementation, tests, and reviews. `docs/` holds only documents that apply to every change. Module documentation lives in a `docs/` directory beside the module's sources, such as `Sources/LDTXYouTubeRTMPS/docs/`; build and dependency procedures in `project/docs/`; test policy in `Tests/docs/`. Place new documents the same way.
-
 ## PRJ: Logging
 
 Retrieve app logs with `/usr/bin/log` and the `tokyo.kaito.ldtx` subsystem, outside the sandbox. This does not bypass any approval that running outside the sandbox requires.
