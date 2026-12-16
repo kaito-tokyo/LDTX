@@ -116,6 +116,12 @@ independently, so media is interleaved by decode time: the earliest waiting item
 is sent once no stream can still deliver an earlier one, or once the waiting
 media spans half a second, so a stalled encoder cannot hold the others back.
 Additional tracks start at their first key frame at or after track 0's.
+The `connect` command declares FourCC `avc1` (CanEncode) in `fourCcList` and
+`videoFourCcInfoMap` and the Multitrack capability in `capsEx`, and `onMetaData`
+describes every additional track in `videoTrackIdInfoMap`, as the E-RTMP
+specification requires. The package's
+[session conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
+records which of these Twitch has been seen to accept.
 
 Every key frame carries Twitch's Broadcast Performance Metrics: three
 user-data-unregistered SEI NAL units placed before the frame's slices. The
