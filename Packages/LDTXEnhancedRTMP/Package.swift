@@ -17,7 +17,8 @@ let package = Package(
   targets: [
     .target(
       name: "LDTXEnhancedRTMPFormat",
-      path: "Sources/LDTXEnhancedRTMPFormat"),
+      path: "Sources/LDTXEnhancedRTMPFormat",
+      exclude: ["docs"]),
     .testTarget(
       name: "LDTXEnhancedRTMPFormatTests",
       dependencies: ["LDTXEnhancedRTMPFormat"],

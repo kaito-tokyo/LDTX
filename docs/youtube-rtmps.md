@@ -28,7 +28,10 @@ H.264 and AAC to YouTube:
 AMF0, RTMP chunk framing and the FLV packet bodies are written by the
 `LDTXEnhancedRTMPFormat` module of the `Packages/LDTXEnhancedRTMP` Swift package,
 which depends only on Foundation and is tested with `swift test`;
-`LDTXYouTubeRTMPS` maps the publisher's media values and errors onto it.
+`LDTXYouTubeRTMPS` maps the publisher's media values and errors onto it. The
+module's [conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMPFormat/docs/conformance.md)
+traces what it writes to the vendored E-RTMP v2 specification and the legacy RTMP,
+FLV and AMF0 specifications.
 
 It does not support clear-text RTMP, receiving, playback, server operation,
 proxying, non-AVC video, or non-AAC audio. Other services are supported only

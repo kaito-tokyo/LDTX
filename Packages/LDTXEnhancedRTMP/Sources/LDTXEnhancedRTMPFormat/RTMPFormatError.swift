@@ -22,4 +22,9 @@ public enum RTMPFormatError: Error, Equatable, Sendable {
   case emptyAudioSpecificConfig
   /// The raw AAC frame is empty.
   case emptyAACFrame
+  /// An FLV packet ends before a field its header announces.
+  case truncatedPacket
+  /// An FLV packet uses a codec, packet type or signal this module does not read. Per E-RTMP v2,
+  /// unrecognized critical signaling fails in a controlled way rather than being guessed at.
+  case unsupportedPacket
 }

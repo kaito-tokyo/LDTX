@@ -66,6 +66,8 @@ extension OutputTestSuite {
         ErrorCase(format: .invalidAVCConfiguration, publisher: .invalidVideoFormat),
         ErrorCase(format: .emptyAudioSpecificConfig, publisher: .protocolFailure("AAC format")),
         ErrorCase(format: .emptyAACFrame, publisher: .protocolFailure("AAC sample")),
+        ErrorCase(format: .truncatedPacket, publisher: .protocolFailure("FLV packet")),
+        ErrorCase(format: .unsupportedPacket, publisher: .protocolFailure("FLV packet")),
       ]
     }
 

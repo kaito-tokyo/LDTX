@@ -19,6 +19,7 @@ extension YouTubeRTMPSError {
     case .invalidAVCConfiguration: self = .invalidVideoFormat
     case .emptyAudioSpecificConfig: self = .protocolFailure("AAC format")
     case .emptyAACFrame: self = .protocolFailure("AAC sample")
+    case .truncatedPacket, .unsupportedPacket: self = .protocolFailure("FLV packet")
     }
   }
 }

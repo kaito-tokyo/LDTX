@@ -14,6 +14,20 @@ public enum AMF0Value: Sendable {
   case null
 }
 
+extension AMF0Value: Equatable {
+  public static func == (lhs: AMF0Value, rhs: AMF0Value) -> Bool {
+    switch (lhs, rhs) {
+    case (.number(let lhs), .number(let rhs)): lhs == rhs
+    case (.boolean(let lhs), .boolean(let rhs)): lhs == rhs
+    case (.string(let lhs), .string(let rhs)): lhs == rhs
+    case (.object(let lhs), .object(let rhs)), (.ecmaArray(let lhs), .ecmaArray(let rhs)):
+      lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+    case (.null, .null): true
+    default: false
+    }
+  }
+}
+
 public enum AMF0Encoder {
   public static func encode(_ values: [AMF0Value]) -> Data {
     values.reduce(into: Data()) { $0.append(encode($1)) }
@@ -93,10 +107,11 @@ public enum AMF0Decoder {
     case 5, 6:
       return .null
     case 8:
+      // The associative count is a hint; the entries end with the object end marker.
       guard data.count >= offset + 4 else { return nil }
       offset += 4
       guard let entries = decodeObject(data, offset: &offset) else { return nil }
-      return .object(entries)
+      return .ecmaArray(entries)
     default:
       return nil
     }
