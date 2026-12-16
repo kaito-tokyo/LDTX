@@ -219,7 +219,7 @@ targets:
         product: LDTXWebWidget
         embed: true
       - package: LDTXEnhancedRTMP
-        product: LDTXEnhancedRTMPFormat
+        product: LDTXEnhancedRTMP
         embed: true
     settings:
       base:

@@ -3,24 +3,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+@testable import LDTXEnhancedRTMP
 import LDTXEnhancedRTMPFormat
-@testable import LDTXYouTubeRTMPS
 import Testing
 
-extension OutputTestSuite {
+extension RTMPPublisherTestSuite {
   @Suite
-  struct YouTubeRTMPSPacketsUnitTestSuite {
+  struct RTMPPublisherPacketsTests {
     @Test("LUB-1016: Metadata describes the media without destination data")
     func metadataDescribesTheMediaWithoutDestinationData() {
-      let packet = YouTubeRTMPSPackets.metadata(
-        videoFormat: YouTubeRTMPSVideoFormat(
+      let packet = RTMPPublisherPackets.metadata(
+        videoFormat: RTMPVideoFormat(
           sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]),
           pictureParameterSet: Data([0x68, 0xEE]),
           width: 1_920,
           height: 1_080,
           frameRate: 60,
           bitRate: 12_000_000),
-        audioFormat: YouTubeRTMPSAudioFormat(
+        audioFormat: RTMPAudioFormat(
           audioSpecificConfig: Data([0x11, 0x90]),
           sampleRate: 48_000,
           channelCount: 2,
@@ -39,12 +39,12 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Media packets carry the publisher's samples")
     func mediaPacketsCarryThePublishersSamples() throws {
-      let video = try YouTubeRTMPSPackets.video(
-        YouTubeRTMPSVideoSample(
+      let video = try RTMPPublisherPackets.video(
+        RTMPVideoSample(
           avccData: Data([9]), presentationTime: .init(milliseconds: 50),
           decodeTime: .init(milliseconds: 40), isKeyFrame: false), trackID: 2)
-      let audio = try YouTubeRTMPSPackets.audio(
-        YouTubeRTMPSAudioSample(
+      let audio = try RTMPPublisherPackets.audio(
+        RTMPAudioSample(
           rawAACData: Data([1, 2]), presentationTime: .init(milliseconds: 24)))
       expectEqual(video.timestamp, 40)
       expectEqual(video.payload, Data([0xA6, 0x01]) + Data("avc1".utf8) + Data([2, 0, 0, 10, 9]))
@@ -54,7 +54,7 @@ extension OutputTestSuite {
 
     struct ErrorCase: Sendable, CustomTestStringConvertible {
       var format: RTMPFormatError
-      var publisher: YouTubeRTMPSError
+      var publisher: RTMPPublisherError
       var testDescription: String { "\(format)" }
 
       static let all = [
@@ -73,20 +73,20 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Format errors keep their publisher errors", arguments: ErrorCase.all)
     func formatErrorsKeepTheirPublisherErrors(_ testCase: ErrorCase) {
-      expectEqual(YouTubeRTMPSError(testCase.format), testCase.publisher)
+      expectEqual(RTMPPublisherError(testCase.format), testCase.publisher)
     }
 
     @Test("LUB-1016: Packet errors are publisher errors")
     func packetErrorsArePublisherErrors() {
-      #expect(throws: YouTubeRTMPSError.invalidTimestamp) {
-        try YouTubeRTMPSPackets.video(
-          YouTubeRTMPSVideoSample(
+      #expect(throws: RTMPPublisherError.invalidTimestamp) {
+        try RTMPPublisherPackets.video(
+          RTMPVideoSample(
             avccData: Data([1]), presentationTime: .init(milliseconds: -1),
             decodeTime: .init(milliseconds: -1), isKeyFrame: false))
       }
-      #expect(throws: YouTubeRTMPSError.protocolFailure("AAC format")) {
-        try YouTubeRTMPSPackets.aacSequenceHeader(
-          YouTubeRTMPSAudioFormat(audioSpecificConfig: Data()))
+      #expect(throws: RTMPPublisherError.protocolFailure("AAC format")) {
+        try RTMPPublisherPackets.aacSequenceHeader(
+          RTMPAudioFormat(audioSpecificConfig: Data()))
       }
     }
   }

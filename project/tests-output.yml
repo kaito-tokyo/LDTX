@@ -27,7 +27,7 @@ targets:
       - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
       - package: LDTXEnhancedRTMP
-        product: LDTXEnhancedRTMPFormat
+        product: LDTXEnhancedRTMP
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

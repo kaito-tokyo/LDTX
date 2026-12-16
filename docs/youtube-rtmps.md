@@ -25,13 +25,22 @@ H.264 and AAC to YouTube:
   video and audio data rates. The Workspace supplies each Canvas's configured
   frame rate and video bit rate, because encoded samples carry neither.
 
-AMF0, RTMP chunk framing and the FLV packet bodies are written by the
-`LDTXEnhancedRTMPFormat` module of the `Packages/LDTXEnhancedRTMP` Swift package,
-which depends only on Foundation and is tested with `swift test`;
-`LDTXYouTubeRTMPS` maps the publisher's media values and errors onto it. The
-module's [conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMPFormat/docs/conformance.md)
-traces what it writes to the vendored E-RTMP v2 specification and the legacy RTMP,
-FLV and AMF0 specifications.
+The protocol is implemented by the `Packages/LDTXEnhancedRTMP` Swift package, tested
+with `swift test`:
+
+- `LDTXEnhancedRTMPFormat` writes AMF0, RTMP chunks and the FLV packet bodies. Its
+  [conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMPFormat/docs/conformance.md)
+  traces them to the vendored E-RTMP v2 specification and the legacy RTMP, FLV and AMF0
+  specifications.
+- `LDTXEnhancedRTMP` holds the session, `RTMPPublisher`: handshake, commands, protocol
+  control, timestamps, multitrack ordering and reconnects. Its
+  [conformance matrix](../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
+  also records live interoperability checks.
+- `LDTXEnhancedRTMPNetwork` provides the TLS transport over Network.framework.
+
+The first two depend only on Foundation. `LDTXYouTubeRTMPS` wraps the session as
+`YouTubeRTMPSPublisher`, mapping LDTX's media values, states, events and errors, and logs
+the session's diagnostics.
 
 It does not support clear-text RTMP, receiving, playback, server operation,
 proxying, non-AVC video, or non-AAC audio. Other services are supported only
