@@ -60,8 +60,30 @@ enum YouTubeIngestMode {
 }
 
 message TwitchOutputSettings {
-  // The Canvas sent to Twitch over RTMPS.
+  // The Canvas sent to Twitch over RTMPS. Used by the standard mode only.
   TwitchCanvas canvas = 1;
+  // How LDTX broadcasts to Twitch.
+  TwitchBroadcastMode mode = 2;
+  // The most video tracks Twitch may ask for in Enhanced Broadcasting and
+  // Dual Format; unset lets Twitch decide.
+  uint32 maximum_video_tracks = 3;
+  // The most total video bit rate, in kilobits per second, Twitch may ask for in
+  // Enhanced Broadcasting and Dual Format; unset lets Twitch decide.
+  uint32 maximum_aggregate_bitrate_kbps = 4;
+}
+
+// How LDTX broadcasts to Twitch.
+enum TwitchBroadcastMode {
+  // No mode is specified; the standard mode is used.
+  TWITCH_BROADCAST_MODE_UNSPECIFIED = 0;
+  // Sends one H.264 track of the selected Canvas.
+  TWITCH_BROADCAST_MODE_STANDARD = 1;
+  // Sends the Landscape Canvas as the tracks Twitch Enhanced Broadcasting asks
+  // for.
+  TWITCH_BROADCAST_MODE_ENHANCED_BROADCASTING = 2;
+  // Sends the Landscape and Portrait Canvases as the tracks Twitch Dual Format
+  // asks for.
+  TWITCH_BROADCAST_MODE_DUAL_FORMAT = 3;
 }
 
 // The Canvas sent to Twitch.

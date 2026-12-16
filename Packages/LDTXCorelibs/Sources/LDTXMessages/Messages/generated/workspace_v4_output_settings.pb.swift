@@ -60,6 +60,42 @@ public enum Ldtx_Workspace_V4_YouTubeIngestMode: Hashable, Sendable, CaseIterabl
   ]
 }
 
+public enum Ldtx_Workspace_V4_TwitchBroadcastMode: Hashable, Sendable, CaseIterable,
+  NanopbEnumeration
+{
+  case unspecified
+  case standard
+  case enhancedBroadcasting
+  case dualFormat
+  case unrecognized(Int)
+
+  public init() { self = .unspecified }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .standard
+    case 2: self = .enhancedBroadcasting
+    case 3: self = .dualFormat
+    default: self = .unrecognized(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .standard: return 1
+    case .enhancedBroadcasting: return 2
+    case .dualFormat: return 3
+    case .unrecognized(let value): return value
+    }
+  }
+
+  public static let allCases: [Self] = [
+    .unspecified, .standard, .enhancedBroadcasting, .dualFormat,
+  ]
+}
+
 public enum Ldtx_Workspace_V4_TwitchCanvas: Hashable, Sendable, CaseIterable, NanopbEnumeration {
   case unspecified
   case landscape
@@ -296,6 +332,9 @@ public struct Ldtx_Workspace_V4_TwitchOutputSettings: NanopbMessage {
   public init() {}
 
   public var canvas: Ldtx_Workspace_V4_TwitchCanvas?
+  public var mode: Ldtx_Workspace_V4_TwitchBroadcastMode?
+  public var maximumVideoTracks: UInt32?
+  public var maximumAggregateBitrateKbps: UInt32?
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
     self = try Self.decode(bytes)
@@ -316,12 +355,35 @@ extension Ldtx_Workspace_V4_TwitchOutputSettings: NanopbConvertibleMessage {
     if cMessage.has_canvas {
       canvas = try NanopbCodec.decodeEnum(cMessage.canvas, as: Ldtx_Workspace_V4_TwitchCanvas.self)
     }
+    if cMessage.has_mode {
+      mode = try NanopbCodec.decodeEnum(
+        cMessage.mode, as: Ldtx_Workspace_V4_TwitchBroadcastMode.self)
+    }
+    if cMessage.has_maximum_video_tracks {
+      maximumVideoTracks = cMessage.maximum_video_tracks
+    }
+    if cMessage.has_maximum_aggregate_bitrate_kbps {
+      maximumAggregateBitrateKbps = cMessage.maximum_aggregate_bitrate_kbps
+    }
   }
 
   func write(to message: inout ldtx_workspace_v4_TwitchOutputSettings) throws {
     if let value = canvas {
       message.canvas = try NanopbCodec.encodeEnum(value, as: ldtx_workspace_v4_TwitchCanvas.self)
       message.has_canvas = true
+    }
+    if let value = mode {
+      message.mode = try NanopbCodec.encodeEnum(
+        value, as: ldtx_workspace_v4_TwitchBroadcastMode.self)
+      message.has_mode = true
+    }
+    if let value = maximumVideoTracks {
+      message.maximum_video_tracks = value
+      message.has_maximum_video_tracks = true
+    }
+    if let value = maximumAggregateBitrateKbps {
+      message.maximum_aggregate_bitrate_kbps = value
+      message.has_maximum_aggregate_bitrate_kbps = true
     }
   }
 }

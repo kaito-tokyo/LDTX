@@ -203,6 +203,28 @@ struct NanopbCodecUnitTestSuite {
     expectEqual(Ldtx_Workspace_V4_TwitchCanvas.unrecognized(9).usesLandscape, true)
   }
 
+  @Test("Twitch Enhanced Broadcasting settings round trip, and unknown modes are Standard")
+  func twitchEnhancedBroadcastingSettings() throws {
+    let value = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4.with {
+      $0.twitchEnabled = true
+      $0.twitchSettings = .with {
+        $0.mode = .dualFormat
+        $0.maximumVideoTracks = 4
+        $0.maximumAggregateBitrateKbps = 10_000
+      }
+    }
+    let decoded = try Ldtx_Workspace_V4_WorkspaceOutputSettingsV4(
+      serializedBytes: value.serializedData())
+    expectEqual(decoded, value)
+    expectEqual(decoded.twitchSettings?.mode?.usesDualFormat, true)
+    expectEqual(Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting.usesDualFormat, false)
+    expectEqual(
+      Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting.usesEnhancedBroadcasting, true)
+    expectEqual(Ldtx_Workspace_V4_TwitchBroadcastMode.unspecified.usesEnhancedBroadcasting, false)
+    expectEqual(
+      Ldtx_Workspace_V4_TwitchBroadcastMode.unrecognized(9).usesEnhancedBroadcasting, false)
+  }
+
   @Test("Known protobuf fixtures preserve explicit default presence")
   func wireFixture() throws {
     let rational = try Ldtx_Workspace_V4_Rational32(

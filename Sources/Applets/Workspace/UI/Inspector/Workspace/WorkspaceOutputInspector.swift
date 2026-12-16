@@ -32,6 +32,36 @@ struct WorkspaceOutputInspector: View {
       set: { canvas.wrappedValue = $0 })
   }
 
+  private var twitchSettings: Binding<Ldtx_Workspace_V4_TwitchOutputSettings> {
+    $outputSettings.twitchSettings.defaulting(to: .init())
+  }
+
+  private var twitchMode: Ldtx_Workspace_V4_TwitchBroadcastMode {
+    outputSettings.twitchSettings?.mode ?? .unspecified
+  }
+
+  /// Shows an unspecified or unknown mode as the Standard mode output uses for it. The stored
+  /// value changes only on a choice.
+  private var twitchModeSelection: Binding<Ldtx_Workspace_V4_TwitchBroadcastMode> {
+    let mode = twitchSettings.mode
+    return Binding(
+      get: {
+        switch mode.wrappedValue ?? .unspecified {
+        case .enhancedBroadcasting: .enhancedBroadcasting
+        case .dualFormat: .dualFormat
+        case .unspecified, .standard, .unrecognized: .standard
+        }
+      },
+      set: { mode.wrappedValue = $0 })
+  }
+
+  /// Video track limits offered for Enhanced Broadcasting; `nil` lets Twitch decide.
+  static let twitchMaximumVideoTrackChoices: [UInt32] = [2, 3, 4, 5, 6]
+  /// Total video bit rate limits offered for Enhanced Broadcasting, in kilobits per second.
+  static let twitchMaximumAggregateBitrateChoices: [UInt32] = [
+    6_000, 8_000, 10_000, 15_000, 20_000, 25_000,
+  ]
+
   var body: some View {
     Form {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
@@ -109,9 +139,33 @@ struct WorkspaceOutputInspector: View {
     }
     Section("Twitch") {
       Toggle("Stream to Twitch", isOn: $outputSettings.twitchEnabled.defaulting(to: false))
+      Picker("Twitch Mode", selection: twitchModeSelection) {
+        Text("Standard").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.standard)
+        Text("Enhanced Broadcasting").tag(
+          Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting)
+        Text("Dual Format").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.dualFormat)
+      }
       Picker("Twitch Canvas", selection: twitchCanvasSelection) {
         Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
         Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
+      }
+      .disabled(twitchMode.usesEnhancedBroadcasting)
+      limitPicker(
+        "Maximum Video Tracks", value: twitchSettings.maximumVideoTracks,
+        choices: Self.twitchMaximumVideoTrackChoices, label: { "\($0)" }
+      )
+      .disabled(!twitchMode.usesEnhancedBroadcasting)
+      limitPicker(
+        "Maximum Total Bit Rate", value: twitchSettings.maximumAggregateBitrateKbps,
+        choices: Self.twitchMaximumAggregateBitrateChoices,
+        label: { "\($0 / 1000) Mbps" }
+      )
+      .disabled(!twitchMode.usesEnhancedBroadcasting)
+      if twitchMode.usesEnhancedBroadcasting {
+        Text(
+          "Twitch chooses the tracks for this Mac when output starts. Dual Format adds the Portrait Canvas as vertical tracks."
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       streamKeyPicker(
         "Twitch Stream Key", assignment: $appletData.twitchStreamKeyIDs[externalID],
@@ -124,6 +178,23 @@ struct WorkspaceOutputInspector: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
+    }
+  }
+
+  /// A menu of preset limits with Auto (`nil`) first. A saved value outside the presets is
+  /// shown as a disabled item, like an unavailable stream key, until the user picks another.
+  private func limitPicker(
+    _ title: String, value: Binding<UInt32?>, choices: [UInt32],
+    label: @escaping (UInt32) -> String
+  ) -> some View {
+    Picker(title, selection: value) {
+      Text("Auto").tag(UInt32?.none)
+      ForEach(choices, id: \.self) { choice in
+        Text(label(choice)).tag(Optional(choice))
+      }
+      if let saved = value.wrappedValue, !choices.contains(saved) {
+        Text("\(label(saved)) (Custom)").tag(Optional(saved)).disabled(true)
+      }
     }
   }
 

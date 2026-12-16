@@ -52,6 +52,11 @@ extension WorkspaceRuntimeActions {
       await pauseOutput()
     } else {
       do { try await startOutput() } catch {
+        let error = error as NSError
+        // The user cancelled the start, for example at a warning; there is nothing to report.
+        guard !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) else {
+          return
+        }
         stateService.outputFailureMessage = error.localizedDescription
       }
     }

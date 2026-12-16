@@ -71,5 +71,6 @@ public struct WorkspaceDocumentContent: View {
     // in the Window menu and Mission Control, but takes no toolbar space from the controls.
     .toolbar(removing: .title)
     .workspaceErrorAlert(stateService: stateService)
+    .workspaceOutputWarningAlert(stateService: stateService)
   }
 }

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXTwitchEnhancedBroadcasting
 @testable import LDTXWorkspaceAppletService
 import LDTXYouTubeRTMPS
 import Testing
@@ -34,6 +35,38 @@ struct WorkspaceV4TwitchOutputUnitTestSuite {
 
     expectEqual(destinations.canvases, [.portrait])
     expectEqual(destinations.portrait?.streamName, "live_123_abc")
+  }
+
+  @Test(
+    "Enhanced Broadcasting plans Landscape, and Dual Format adds Portrait",
+    arguments: [
+      (Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting, [1920]),
+      (.dualFormat, [1920, 1080]),
+    ])
+  func enhancedBroadcastingCanvases(
+    mode: Ldtx_Workspace_V4_TwitchBroadcastMode, widths: [Int]
+  ) {
+    let canvases = WorkspaceV4TwitchEnhancedBroadcasting.canvases(
+      mode: mode, landscape: .init(width: 1920, height: 1080, frameRate: 60),
+      portrait: .init(width: 1080, height: 1920, frameRate: 60))
+    expectEqual(canvases.map(\.width), widths)
+  }
+
+  @Test("Saved Enhanced Broadcasting limits are sent, and unset limits stay Auto")
+  func enhancedBroadcastingLimits() {
+    let service = WorkspaceV4TwitchEnhancedBroadcasting(clientVersion: "1.0")
+    let canvases = [TwitchClientConfigurationCanvas(width: 1920, height: 1080, frameRate: 60)]
+    let limited = service.request(
+      settings: .with {
+        $0.maximumVideoTracks = 3
+        $0.maximumAggregateBitrateKbps = 8_000
+      }, streamKey: "live_123_abc", canvases: canvases)
+    let automatic = service.request(settings: nil, streamKey: "live_123_abc", canvases: canvases)
+
+    expectEqual(limited.maximumVideoTracks, 3)
+    expectEqual(limited.maximumAggregateBitrateKbps, 8_000)
+    expectEqual(automatic.maximumVideoTracks, nil)
+    expectEqual(automatic.maximumAggregateBitrateKbps, nil)
   }
 
   @Test("Twitch gets its own encoder only above the Twitch bit rate limit")

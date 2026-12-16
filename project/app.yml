@@ -188,6 +188,8 @@ targets:
         embed: true
       - target: LDTXYouTubeRTMPS
         embed: true
+      - target: LDTXTwitchEnhancedBroadcasting
+        embed: true
       - target: LDTXWorkspaceAppletModel
         embed: true
       - target: LDTXWorkspaceAppletStore

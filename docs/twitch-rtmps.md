@@ -54,8 +54,50 @@ Startup succeeds only after every enabled streaming output is publishing. A
 terminal failure of the Twitch publisher fails the Output Session, as a YouTube
 failure does. Stopping disconnects Twitch before recording finalization.
 
-LDTX does not use the Twitch API. Stream keys are entered manually; OAuth,
-stream key retrieval, and stream title or category updates are out of scope.
+## Enhanced Broadcasting and Dual Format
+
+The Twitch mode is Standard (the single track described above), Enhanced
+Broadcasting or Dual Format (`twitch_settings.mode`; unspecified and unknown
+modes are Standard). In Enhanced Broadcasting Twitch chooses several H.264
+renditions of the Landscape Canvas; Dual Format adds renditions of the Portrait
+Canvas, which Twitch shows to viewers on vertical players. The Canvas selection
+applies to Standard only.
+
+At output start, Enhanced Broadcasting and Dual Format ask Twitch for the tracks
+to send with `LDTXTwitchEnhancedBroadcasting`. The client posts to Twitch's
+GetClientConfiguration endpoint (`https://ingest.twitch.tv/api/v3/GetClientConfiguration`,
+schema `2025-01-25`) with the stream key, the Mac's CPU, memory and OS, and the
+Canvases: Landscape first, then Portrait for Dual Format. The body follows the
+field names and JSON types OBS Studio sends, because Twitch rejects a body whose
+types differ. The Workspace may limit the number of video tracks and the total
+video bit rate (`maximum_video_tracks`, `maximum_aggregate_bitrate_kbps`); unset
+limits are sent as `null`, which lets Twitch decide.
+
+The answer is validated before anything is sent. Every track must be a
+VideoToolbox H.264 CBR track without B-frames, in High or Main profile, no larger
+than its Canvas, of even size, at a frame rate that divides the Canvas rate, and
+with the Workspace clock's key frame interval; the ingest endpoint must be RTMPS.
+A track outside that refuses the configuration rather than being approximated,
+because each track is encoded from its Canvas on the Workspace clock (see the
+clock-aligned renditions in [design principles](design-principles.md)). The
+stream is published under the configuration's authentication value with
+`?clientConfigId=<config_id>`.
+
+Twitch rates the Mac in the answer. An error ends startup with Twitch's message.
+A warning, such as a GPU below Twitch's recommendation, asks the user whether to
+continue on every start; cancelling ends startup without a failure. Sending the
+tracks over Enhanced RTMP multitrack is not available yet, so an accepted
+configuration currently ends startup with an error that asks for Standard.
+
+The stream key is sent only to Twitch in the request body. Error descriptions
+quote at most the start of a rejected response with the stream key removed, and
+the Unified Logger records the configuration ID and track shapes only.
+
+## Twitch API
+
+Apart from GetClientConfiguration, which needs no account authorization, LDTX
+does not use the Twitch API. Stream keys are entered manually; OAuth, stream key
+retrieval, and stream title or category updates are out of scope.
 
 Normative references:
 

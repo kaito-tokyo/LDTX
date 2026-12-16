@@ -31,6 +31,7 @@ targets:
       - target: LDTXRichText
       - target: LDTXSettingsApplet
       - target: LDTXTaskQueue
+      - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXUtils
       - target: LDTXVideoComposition
       - target: LDTXVideoRendering

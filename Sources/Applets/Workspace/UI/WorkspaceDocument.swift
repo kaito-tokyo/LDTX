@@ -66,9 +66,32 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// Assigned cameras that the last capture synchronization found
   /// disconnected or could not start; runtime status, not undoable.
   public var unavailableCameraIDs: Set<String> = []
+  /// A warning output start waits on until the user continues or cancels; see
+  /// ``confirmOutputWarning(_:)``.
+  public private(set) var pendingOutputWarning: WorkspaceOutputWarning?
+  @ObservationIgnored private var outputWarningContinuation: CheckedContinuation<Bool, Never>?
   public var visionResults: [Int64: String] = [:]
   public var visionFailureMessages: [Int64: String] = [:]
   public var modelPreparationGeneration: UInt64 = 0
+
+  /// Shows a warning and waits until the user continues (`true`) or cancels (`false`).
+  /// A warning already shown is cancelled first.
+  public func confirmOutputWarning(_ warning: WorkspaceOutputWarning) async -> Bool {
+    resolveOutputWarning(proceed: false)
+    guard !isClosed else { return false }
+    return await withCheckedContinuation { continuation in
+      outputWarningContinuation = continuation
+      pendingOutputWarning = warning
+    }
+  }
+
+  /// Answers the shown warning, if any. Stopping output or closing the Workspace cancels it.
+  public func resolveOutputWarning(proceed: Bool) {
+    let continuation = outputWarningContinuation
+    outputWarningContinuation = nil
+    pendingOutputWarning = nil
+    continuation?.resume(returning: proceed)
+  }
 
   /// One logical user operation, including changes spanning multiple fields.
   public func editWorkspace(
@@ -240,3 +263,15 @@ extension WorkspaceDocument: WritableDocument {
 }
 
 extension WorkspaceDocument: Document {}
+
+/// A warning about output the user may accept before output starts.
+public struct WorkspaceOutputWarning: Identifiable, Equatable, Sendable {
+  public let id = UUID()
+  public var title: String
+  public var message: String
+
+  public init(title: String, message: String) {
+    self.title = title
+    self.message = message
+  }
+}

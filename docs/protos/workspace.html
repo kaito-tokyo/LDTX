@@ -428,7 +428,12 @@ p, td { white-space: pre-wrap; }
 
 
 <article><h3 id="ldtx.workspace.v4.TwitchOutputSettings"><code>TwitchOutputSettings</code></h3>
-<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>canvas</code></td><td>1</td><td><a href="#ldtx.workspace.v4.TwitchCanvas"><code>TwitchCanvas</code></a></td><td></td><td>—</td><td>The Canvas sent to Twitch over RTMPS.</td></tr></tbody></table></article>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>canvas</code></td><td>1</td><td><a href="#ldtx.workspace.v4.TwitchCanvas"><code>TwitchCanvas</code></a></td><td></td><td>—</td><td>The Canvas sent to Twitch over RTMPS. Used by the standard mode only.</td></tr>
+<tr><td><code>mode</code></td><td>2</td><td><a href="#ldtx.workspace.v4.TwitchBroadcastMode"><code>TwitchBroadcastMode</code></a></td><td></td><td>—</td><td>How LDTX broadcasts to Twitch.</td></tr>
+<tr><td><code>maximum_video_tracks</code></td><td>3</td><td><code>uint32</code></td><td></td><td>—</td><td>The most video tracks Twitch may ask for in Enhanced Broadcasting and
+ Dual Format; unset lets Twitch decide.</td></tr>
+<tr><td><code>maximum_aggregate_bitrate_kbps</code></td><td>4</td><td><code>uint32</code></td><td></td><td>—</td><td>The most total video bit rate, in kilobits per second, Twitch may ask for in
+ Enhanced Broadcasting and Dual Format; unset lets Twitch decide.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.YouTubeIngestMode"><code>YouTubeIngestMode</code></h3><p>The layout and protocol used for YouTube ingest.</p>
@@ -440,6 +445,13 @@ p, td { white-space: pre-wrap; }
 <tr><td><code>YOUTUBE_INGEST_MODE_PORTRAIT_HLS</code></td><td>5</td><td>Sends the Portrait output using HLS ingest.</td></tr>
 <tr><td><code>YOUTUBE_INGEST_MODE_LANDSCAPE_DASH</code></td><td>6</td><td>Sends the Landscape output using DASH ingest.</td></tr>
 <tr><td><code>YOUTUBE_INGEST_MODE_PORTRAIT_DASH</code></td><td>7</td><td>Sends the Portrait output using DASH ingest.</td></tr></tbody></table></article>
+<article><h3 id="ldtx.workspace.v4.TwitchBroadcastMode"><code>TwitchBroadcastMode</code></h3><p>How LDTX broadcasts to Twitch.</p>
+<table><thead><tr><th>Value</th><th>Number</th><th>Description</th></tr></thead><tbody><tr><td><code>TWITCH_BROADCAST_MODE_UNSPECIFIED</code></td><td>0</td><td>No mode is specified; the standard mode is used.</td></tr>
+<tr><td><code>TWITCH_BROADCAST_MODE_STANDARD</code></td><td>1</td><td>Sends one H.264 track of the selected Canvas.</td></tr>
+<tr><td><code>TWITCH_BROADCAST_MODE_ENHANCED_BROADCASTING</code></td><td>2</td><td>Sends the Landscape Canvas as the tracks Twitch Enhanced Broadcasting asks
+ for.</td></tr>
+<tr><td><code>TWITCH_BROADCAST_MODE_DUAL_FORMAT</code></td><td>3</td><td>Sends the Landscape and Portrait Canvases as the tracks Twitch Dual Format
+ asks for.</td></tr></tbody></table></article>
 <article><h3 id="ldtx.workspace.v4.TwitchCanvas"><code>TwitchCanvas</code></h3><p>The Canvas sent to Twitch.</p>
 <table><thead><tr><th>Value</th><th>Number</th><th>Description</th></tr></thead><tbody><tr><td><code>TWITCH_CANVAS_UNSPECIFIED</code></td><td>0</td><td>No Canvas is specified; the Landscape output is sent.</td></tr>
 <tr><td><code>TWITCH_CANVAS_LANDSCAPE</code></td><td>1</td><td>Sends the Landscape output.</td></tr>

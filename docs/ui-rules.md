@@ -55,6 +55,23 @@ Implementation, tests, and reviews should follow these rules alongside the
   Unsupported item until the user picks 30 or 60 fps; opening the inspector does
   not rewrite the saved rate.
 
+## Twitch Enhanced Broadcasting limits are presets
+
+- The Twitch section of the Output inspector offers the maximum number of video
+  tracks and the maximum total bit rate as menus of presets with Auto first, not
+  as free numbers. Auto leaves the limit unset. A Workspace saved with a value
+  outside the presets keeps it and shows it as a disabled Custom item until the
+  user picks another.
+- The limits are disabled in the Standard mode, and the Canvas selection is
+  disabled in Enhanced Broadcasting and Dual Format, where it does not apply.
+
+## Output warnings ask before output starts
+
+- A warning that lets output start, such as Twitch rating the Mac below its
+  recommendation, is an alert with Continue and Cancel, shown on every start.
+  Cancelling ends startup quietly, without an output failure message. Stopping
+  output or closing the Workspace while it is shown cancels it.
+
 ## Inspectors stay scrollable during output
 
 - When output makes Inspector controls read-only, disable the controls inside the

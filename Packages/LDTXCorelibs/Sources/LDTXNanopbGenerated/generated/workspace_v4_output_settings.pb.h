@@ -30,6 +30,20 @@ typedef enum _ldtx_workspace_v4_YouTubeIngestMode {
     ldtx_workspace_v4_YouTubeIngestMode_YOUTUBE_INGEST_MODE_PORTRAIT_DASH = 7
 } ldtx_workspace_v4_YouTubeIngestMode;
 
+/* How LDTX broadcasts to Twitch. */
+typedef enum _ldtx_workspace_v4_TwitchBroadcastMode {
+    /* No mode is specified; the standard mode is used. */
+    ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_UNSPECIFIED = 0,
+    /* Sends one H.264 track of the selected Canvas. */
+    ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_STANDARD = 1,
+    /* Sends the Landscape Canvas as the tracks Twitch Enhanced Broadcasting asks
+ for. */
+    ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_ENHANCED_BROADCASTING = 2,
+    /* Sends the Landscape and Portrait Canvases as the tracks Twitch Dual Format
+ asks for. */
+    ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_DUAL_FORMAT = 3
+} ldtx_workspace_v4_TwitchBroadcastMode;
+
 /* The Canvas sent to Twitch. */
 typedef enum _ldtx_workspace_v4_TwitchCanvas {
     /* No Canvas is specified; the Landscape output is sent. */
@@ -66,9 +80,20 @@ typedef struct _ldtx_workspace_v4_YouTubeOutputSettings {
 } ldtx_workspace_v4_YouTubeOutputSettings;
 
 typedef struct _ldtx_workspace_v4_TwitchOutputSettings {
-    /* The Canvas sent to Twitch over RTMPS. */
+    /* The Canvas sent to Twitch over RTMPS. Used by the standard mode only. */
     bool has_canvas;
     ldtx_workspace_v4_TwitchCanvas canvas;
+    /* How LDTX broadcasts to Twitch. */
+    bool has_mode;
+    ldtx_workspace_v4_TwitchBroadcastMode mode;
+    /* The most video tracks Twitch may ask for in Enhanced Broadcasting and
+ Dual Format; unset lets Twitch decide. */
+    bool has_maximum_video_tracks;
+    uint32_t maximum_video_tracks;
+    /* The most total video bit rate, in kilobits per second, Twitch may ask for in
+ Enhanced Broadcasting and Dual Format; unset lets Twitch decide. */
+    bool has_maximum_aggregate_bitrate_kbps;
+    uint32_t maximum_aggregate_bitrate_kbps;
 } ldtx_workspace_v4_TwitchOutputSettings;
 
 /* Contains the persisted output settings for one Workspace.
@@ -105,6 +130,10 @@ extern "C" {
 #define _ldtx_workspace_v4_YouTubeIngestMode_MAX ldtx_workspace_v4_YouTubeIngestMode_YOUTUBE_INGEST_MODE_PORTRAIT_DASH
 #define _ldtx_workspace_v4_YouTubeIngestMode_ARRAYSIZE ((ldtx_workspace_v4_YouTubeIngestMode)(ldtx_workspace_v4_YouTubeIngestMode_YOUTUBE_INGEST_MODE_PORTRAIT_DASH+1))
 
+#define _ldtx_workspace_v4_TwitchBroadcastMode_MIN ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_UNSPECIFIED
+#define _ldtx_workspace_v4_TwitchBroadcastMode_MAX ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_DUAL_FORMAT
+#define _ldtx_workspace_v4_TwitchBroadcastMode_ARRAYSIZE ((ldtx_workspace_v4_TwitchBroadcastMode)(ldtx_workspace_v4_TwitchBroadcastMode_TWITCH_BROADCAST_MODE_DUAL_FORMAT+1))
+
 #define _ldtx_workspace_v4_TwitchCanvas_MIN ldtx_workspace_v4_TwitchCanvas_TWITCH_CANVAS_UNSPECIFIED
 #define _ldtx_workspace_v4_TwitchCanvas_MAX ldtx_workspace_v4_TwitchCanvas_TWITCH_CANVAS_PORTRAIT
 #define _ldtx_workspace_v4_TwitchCanvas_ARRAYSIZE ((ldtx_workspace_v4_TwitchCanvas)(ldtx_workspace_v4_TwitchCanvas_TWITCH_CANVAS_PORTRAIT+1))
@@ -115,6 +144,7 @@ extern "C" {
 #define ldtx_workspace_v4_YouTubeOutputSettings_ingest_mode_ENUMTYPE ldtx_workspace_v4_YouTubeIngestMode
 
 #define ldtx_workspace_v4_TwitchOutputSettings_canvas_ENUMTYPE ldtx_workspace_v4_TwitchCanvas
+#define ldtx_workspace_v4_TwitchOutputSettings_mode_ENUMTYPE ldtx_workspace_v4_TwitchBroadcastMode
 
 
 /* Initializer values for message structs */
@@ -122,12 +152,12 @@ extern "C" {
 #define ldtx_workspace_v4_RecordingOutputSettings_init_default {false, 0, false, 0, 0, NULL}
 #define ldtx_workspace_v4_RecordingOutputSettings_CustomFieldsEntry_init_default {NULL, NULL}
 #define ldtx_workspace_v4_YouTubeOutputSettings_init_default {false, _ldtx_workspace_v4_YouTubeIngestMode_MIN}
-#define ldtx_workspace_v4_TwitchOutputSettings_init_default {false, _ldtx_workspace_v4_TwitchCanvas_MIN}
+#define ldtx_workspace_v4_TwitchOutputSettings_init_default {false, _ldtx_workspace_v4_TwitchCanvas_MIN, false, _ldtx_workspace_v4_TwitchBroadcastMode_MIN, false, 0, false, 0}
 #define ldtx_workspace_v4_WorkspaceOutputSettingsV4_init_zero {false, 0, false, ldtx_workspace_v4_RecordingOutputSettings_init_zero, false, 0, false, ldtx_workspace_v4_YouTubeOutputSettings_init_zero, false, 0, false, ldtx_workspace_v4_TwitchOutputSettings_init_zero}
 #define ldtx_workspace_v4_RecordingOutputSettings_init_zero {false, 0, false, 0, 0, NULL}
 #define ldtx_workspace_v4_RecordingOutputSettings_CustomFieldsEntry_init_zero {NULL, NULL}
 #define ldtx_workspace_v4_YouTubeOutputSettings_init_zero {false, _ldtx_workspace_v4_YouTubeIngestMode_MIN}
-#define ldtx_workspace_v4_TwitchOutputSettings_init_zero {false, _ldtx_workspace_v4_TwitchCanvas_MIN}
+#define ldtx_workspace_v4_TwitchOutputSettings_init_zero {false, _ldtx_workspace_v4_TwitchCanvas_MIN, false, _ldtx_workspace_v4_TwitchBroadcastMode_MIN, false, 0, false, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define ldtx_workspace_v4_RecordingOutputSettings_records_landscape_tag 1
@@ -137,6 +167,9 @@ extern "C" {
 #define ldtx_workspace_v4_RecordingOutputSettings_CustomFieldsEntry_value_tag 2
 #define ldtx_workspace_v4_YouTubeOutputSettings_ingest_mode_tag 1
 #define ldtx_workspace_v4_TwitchOutputSettings_canvas_tag 1
+#define ldtx_workspace_v4_TwitchOutputSettings_mode_tag 2
+#define ldtx_workspace_v4_TwitchOutputSettings_maximum_video_tracks_tag 3
+#define ldtx_workspace_v4_TwitchOutputSettings_maximum_aggregate_bitrate_kbps_tag 4
 #define ldtx_workspace_v4_WorkspaceOutputSettingsV4_recording_enabled_tag 1
 #define ldtx_workspace_v4_WorkspaceOutputSettingsV4_recording_settings_tag 2
 #define ldtx_workspace_v4_WorkspaceOutputSettingsV4_youtube_enabled_tag 3
@@ -178,7 +211,10 @@ X(a, STATIC,   OPTIONAL, UENUM,    ingest_mode,       1)
 #define ldtx_workspace_v4_YouTubeOutputSettings_DEFAULT NULL
 
 #define ldtx_workspace_v4_TwitchOutputSettings_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, UENUM,    canvas,            1)
+X(a, STATIC,   OPTIONAL, UENUM,    canvas,            1) \
+X(a, STATIC,   OPTIONAL, UENUM,    mode,              2) \
+X(a, STATIC,   OPTIONAL, UINT32,   maximum_video_tracks,   3) \
+X(a, STATIC,   OPTIONAL, UINT32,   maximum_aggregate_bitrate_kbps,   4)
 #define ldtx_workspace_v4_TwitchOutputSettings_CALLBACK NULL
 #define ldtx_workspace_v4_TwitchOutputSettings_DEFAULT NULL
 
@@ -199,8 +235,8 @@ extern const pb_msgdesc_t ldtx_workspace_v4_TwitchOutputSettings_msg;
 /* ldtx_workspace_v4_WorkspaceOutputSettingsV4_size depends on runtime parameters */
 /* ldtx_workspace_v4_RecordingOutputSettings_size depends on runtime parameters */
 /* ldtx_workspace_v4_RecordingOutputSettings_CustomFieldsEntry_size depends on runtime parameters */
-#define LDTX_WORKSPACE_V4_WORKSPACE_V4_OUTPUT_SETTINGS_PB_H_MAX_SIZE ldtx_workspace_v4_YouTubeOutputSettings_size
-#define ldtx_workspace_v4_TwitchOutputSettings_size 2
+#define LDTX_WORKSPACE_V4_WORKSPACE_V4_OUTPUT_SETTINGS_PB_H_MAX_SIZE ldtx_workspace_v4_TwitchOutputSettings_size
+#define ldtx_workspace_v4_TwitchOutputSettings_size 16
 #define ldtx_workspace_v4_YouTubeOutputSettings_size 2
 
 #ifdef __cplusplus

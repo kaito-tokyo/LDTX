@@ -249,6 +249,20 @@ targets:
         PRODUCT_MODULE_NAME: LDTXYouTubeRTMPS
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
+  LDTXTwitchEnhancedBroadcasting:
+    type: framework
+    platform: macOS
+    sources:
+      - Sources/LDTXTwitchEnhancedBroadcasting
+    dependencies:
+      - package: Corelibs
+        product: LDTXCorelibs
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXTwitchEnhancedBroadcasting
+        PRODUCT_MODULE_NAME: LDTXTwitchEnhancedBroadcasting
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
   LDTXYouTube:
     type: framework
     platform: macOS
@@ -403,6 +417,7 @@ targets:
       - target: LDTXRecording
       - target: LDTXTaskQueue
       - target: LDTXVision
+      - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
     settings:
       base:
