@@ -81,7 +81,8 @@ to refresh a single dependency.
 GitHub Actions continues to use `gh actions-lock`: after an action proposal,
 regenerate and verify `.github/workflows/actions.lock` with a compatible tool
 version. This change does not modify action refs or their lock entries.
-Vendored doctest (single-header copy; see `Tests/doctest/doctest.h.upstream`), create-dmg, stb, bundled fonts/model assets,
+Vendored doctest (single-header copy; see `Tests/doctest/doctest.h.upstream`), the E-RTMP v2 specification (see
+`Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMPFormat/docs/enhanced-rtmp-v2.md.upstream`), create-dmg, stb, bundled fonts/model assets,
 Hugging Face model revisions, Homebrew tools, Xcode/Swift toolchains, and CI
 container/runner versions remain deliberate manual updates. Their licenses,
 upstream compatibility and relevant build/test checks must be reviewed.
