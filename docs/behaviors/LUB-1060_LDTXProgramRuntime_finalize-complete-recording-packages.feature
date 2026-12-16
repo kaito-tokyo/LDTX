@@ -51,4 +51,4 @@ Feature: finalize complete recording packages
   Scenario: Stop without fabricating an empty recording
     Given a recording session that has not accepted its first video sample
     When the session stops normally
-    Then stopping succeeds without creating a recording package
+    Then stopping succeeds and leaves no recording package

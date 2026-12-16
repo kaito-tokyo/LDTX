@@ -1022,8 +1022,8 @@ extension OutputTestSuite {
       }
     }
 
-    @Test("LUB-1060: Session record service defers package creation until first media")
-    func sessionRecordServiceDefersPackageCreationUntilFirstMedia() async throws {
+    @Test("LUB-1081.1: Session record service reserves its package when created")
+    func sessionRecordServiceReservesPackageWhenCreated() async throws {
       let baseDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
       try FileManager.default.createDirectory(
@@ -1039,7 +1039,7 @@ extension OutputTestSuite {
         failureHandler: { error in fail("Unexpected record failure: \(error)") })
 
       try service.start()
-      assertFalse(FileManager.default.fileExists(atPath: service.packageDirectory.path))
+      assertTrue(FileManager.default.fileExists(atPath: service.packageDirectory.path))
 
       let stopped = expectation(description: "record stopped")
       service.stopPreservingIncompletePackage { _ in stopped.fulfill() }
@@ -1065,8 +1065,8 @@ extension OutputTestSuite {
       assertTrue(window.drain().isEmpty)
     }
 
-    @Test("LUB-1060: Session record service rejects concurrent deferred package creation")
-    func sessionRecordServiceRejectsConcurrentDeferredPackageCreation() async throws {
+    @Test("LUB-1081.2: Session record service shifts a colliding record ID by a millisecond")
+    func sessionRecordServiceShiftsCollidingRecordID() throws {
       let baseDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
       try FileManager.default.createDirectory(
@@ -1074,34 +1074,35 @@ extension OutputTestSuite {
       defer { try? FileManager.default.removeItem(at: baseDirectory) }
       let configuration = SegmentedMP4WriterConfiguration(
         width: 16, height: 16, frameRate: 30, videoBitRate: 100_000)
-      let first = try SessionRecordService(
-        baseDirectory: baseDirectory,
-        recordID: "shared-record",
-        writerConfiguration: configuration,
-        audioTracks: [], failureHandler: { _ in })
-      let second = try SessionRecordService(
-        baseDirectory: baseDirectory,
-        recordID: "shared-record",
-        writerConfiguration: configuration,
-        audioTracks: [], failureHandler: { _ in })
-      try first.start()
-      try second.start()
-
-      assertThrowsError(try first.acceptFirstVideo(makeEmptySampleBuffer()))
-      assertThrowsError(try second.acceptFirstVideo(makeEmptySampleBuffer())) { error in
-        guard let serviceError = error as? SessionRecordServiceError,
-          case .recordingPackageAlreadyExists = serviceError
-        else {
-          fail("Expected the deferred package reservation collision, got \(error)")
-          return
+      let date = Date(timeIntervalSince1970: 1_797_000_000.643)
+      func make() throws -> SessionRecordService {
+        try SessionRecordService.withUniqueRecordID(date: date) { recordID in
+          try SessionRecordService(
+            baseDirectory: baseDirectory, recordID: recordID,
+            writerConfiguration: configuration, audioTracks: [], failureHandler: { _ in })
         }
       }
-
-      await withCheckedContinuation { continuation in
-        first.cancelBeforeFirstVideo { _ in continuation.resume() }
-      }
-      await withCheckedContinuation { continuation in
-        second.cancelBeforeFirstVideo { _ in continuation.resume() }
+      let first = try make()
+      let second = try make()
+      let third = try make()
+      assertEqual(
+        first.packageDirectory.deletingPathExtension().lastPathComponent,
+        SessionRecordService.makeRecordID(date: date))
+      assertEqual(
+        second.packageDirectory.deletingPathExtension().lastPathComponent,
+        SessionRecordService.makeRecordID(date: date.addingTimeInterval(0.001)))
+      assertEqual(
+        third.packageDirectory.deletingPathExtension().lastPathComponent,
+        SessionRecordService.makeRecordID(date: date.addingTimeInterval(0.002)))
+      assertThrowsError(
+        try SessionRecordService(
+          baseDirectory: baseDirectory, recordID: SessionRecordService.makeRecordID(date: date),
+          writerConfiguration: configuration, audioTracks: [], failureHandler: { _ in })
+      ) { error in
+        guard case .recordingPackageAlreadyExists? = error as? SessionRecordServiceError else {
+          fail("Expected the package reservation collision, got \(error)")
+          return
+        }
       }
     }
 

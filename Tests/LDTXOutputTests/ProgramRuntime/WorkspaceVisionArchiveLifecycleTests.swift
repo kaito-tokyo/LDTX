@@ -1208,8 +1208,8 @@ extension OutputTestSuite {
       fixture.session.state = recording ? .recording : .starting
       try await fixture.screenshot()
       try expectEqual(fixture.globalScreenshots().count, 1)
-      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
-      // A standalone screenshot must not reserve the future recording's directory.
+      // The recording reserved its package when created; a standalone screenshot stays out.
+      try expectTrue(fixture.packageScreenshots().isEmpty)
       try fixture.service.acceptFirstVideo(videoSample())
       fixture.service.appendMainAudioMix(try audioSample())
       fixture.session.state = .recording
@@ -1364,7 +1364,7 @@ extension OutputTestSuite {
       let completion = Task { await fixture.session.stopWithResult() }
       try await fixture.waitForAdmissionToClose()
       try await fixture.screenshot()
-      expectTrue(!FileManager.default.fileExists(atPath: fixture.package.path))
+      try expectTrue(fixture.packageScreenshots().isEmpty)
       release.signal()
       try (await completion.value).get()
       try await fixture.screenshot()

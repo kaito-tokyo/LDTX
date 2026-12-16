@@ -244,9 +244,9 @@ public final class SessionRecordService: @unchecked Sendable {
       baseDirectory
       .appendingPathComponent(recordID, isDirectory: true)
       .appendingPathExtension(RecordingPackage.pathExtension)
-    guard !FileManager.default.fileExists(atPath: packageDirectory.path) else {
-      throw SessionRecordServiceError.recordingPackageAlreadyExists(packageDirectory)
-    }
+    // Reserve the package now, not at the first video: track encoders that start on a key
+    // frame tick deliver it late, and auxiliary artifacts must not take the name meanwhile.
+    try Self.reservePackageDirectory(packageDirectory)
     self.audioTracks = audioTracks
     self.customFields = customFields
     self.firstVideoAccepted = firstVideoAccepted
@@ -261,6 +261,26 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public static func makeRecordID(date: Date = Date()) -> String {
     "LDTX\(makeTimestamp(date: date))"
+  }
+
+  /// Calls `body` with record IDs from `date` on, one millisecond later each time a package
+  /// with that ID already exists.
+  public static func withUniqueRecordID<T>(
+    date: Date = Date(), maxAttempts: Int = 1_000, _ body: (String) throws -> T
+  ) throws -> T {
+    // The formatter rounds to the nearest millisecond, so start from the same one.
+    let firstMillisecond = (date.timeIntervalSince1970 * 1_000).rounded()
+    var attempt = 0
+    while true {
+      let candidate = Date(timeIntervalSince1970: (firstMillisecond + Double(attempt)) / 1_000)
+      do {
+        return try body(makeRecordID(date: candidate))
+      } catch SessionRecordServiceError.recordingPackageAlreadyExists
+        where attempt + 1 < maxAttempts
+      {
+        attempt += 1
+      }
+    }
   }
 
   public static func makeTimestamp(date: Date = Date()) -> String {
@@ -623,7 +643,6 @@ public final class SessionRecordService: @unchecked Sendable {
     if package != nil { return }
     if resourcePreparationFailed { throw SessionRecordServiceError.resourcePreparationFailed }
     do {
-      try reservePackageDirectory()
       try RecordingCustomFieldsFile.write(customFields, to: packageDirectory)
       let recordingAudioTracks = audioTracks.map {
         HLSByteRangeRecordingAudioTrack(
@@ -704,7 +723,7 @@ public final class SessionRecordService: @unchecked Sendable {
     }
   }
 
-  private func reservePackageDirectory() throws {
+  private static func reservePackageDirectory(_ packageDirectory: URL) throws {
     let fileManager = FileManager.default
     try fileManager.createDirectory(
       at: packageDirectory.deletingLastPathComponent(),
@@ -828,12 +847,15 @@ public final class SessionRecordService: @unchecked Sendable {
       return
     }
     if stopOptions.preservesIncompletePackage {
+      if !stopOptions.acceptedFirstVideo { discardCancelledPackage() }
       completeStop(.preservedIncomplete)
       return
     }
     do {
       guard let package else {
         if !stopOptions.acceptedFirstVideo && !stopOptions.resourcePreparationFailed {
+          // The package holds no media; release the name reserved at creation.
+          discardCancelledPackage()
           completeStop(.preservedIncomplete)
           return
         }

@@ -317,29 +317,30 @@ public final class WorkspaceV4RecordingSession {
         startStep = .recordingPackage
         let tracks = inputAudioTracks
         let makeService = { [weak self] in
-          let recordID = SessionRecordService.makeRecordID()
-          let packageURL = baseDirectory.appendingPathComponent(recordID, isDirectory: true)
-            .appendingPathExtension(RecordingPackage.pathExtension)
-          let service = try SessionRecordService(
-            baseDirectory: baseDirectory,
-            recordID: recordID,
-            writerConfiguration: WorkspaceV4RecordingTrackReuse.writerConfiguration(
-              landscapeWriterConfiguration, recordingFrom: landscapeRecordingTrack),
-            portraitWriterConfiguration: WorkspaceV4RecordingTrackReuse.writerConfiguration(
-              portraitWriterConfiguration, recordingFrom: portraitRecordingTrack),
-            audioTracks: tracks,
-            recordsLandscape: recordsLandscape,
-            recordsPortrait: recordsPortrait,
-            customFields: output.recordingSettings?.customFields ?? [:],
-            firstVideoAccepted: { [weak self] url in
-              guard let self, self.recordService?.packageDirectory == url else { return }
-              latestRecordingBundleURL = url
-            },
-            failureHandler: { [weak self] error in
-              self?.recordingServiceDidFail(error, packageURL: packageURL)
-            })
-          self?.preparingRecordingPackages.insert(packageURL)
-          return service
+          try SessionRecordService.withUniqueRecordID { recordID in
+            let packageURL = baseDirectory.appendingPathComponent(recordID, isDirectory: true)
+              .appendingPathExtension(RecordingPackage.pathExtension)
+            let service = try SessionRecordService(
+              baseDirectory: baseDirectory,
+              recordID: recordID,
+              writerConfiguration: WorkspaceV4RecordingTrackReuse.writerConfiguration(
+                landscapeWriterConfiguration, recordingFrom: landscapeRecordingTrack),
+              portraitWriterConfiguration: WorkspaceV4RecordingTrackReuse.writerConfiguration(
+                portraitWriterConfiguration, recordingFrom: portraitRecordingTrack),
+              audioTracks: tracks,
+              recordsLandscape: recordsLandscape,
+              recordsPortrait: recordsPortrait,
+              customFields: output.recordingSettings?.customFields ?? [:],
+              firstVideoAccepted: { [weak self] url in
+                guard let self, self.recordService?.packageDirectory == url else { return }
+                latestRecordingBundleURL = url
+              },
+              failureHandler: { [weak self] error in
+                self?.recordingServiceDidFail(error, packageURL: packageURL)
+              })
+            self?.preparingRecordingPackages.insert(packageURL)
+            return service
+          }
         }
         let recordService = try makeService()
         try recordService.start()
