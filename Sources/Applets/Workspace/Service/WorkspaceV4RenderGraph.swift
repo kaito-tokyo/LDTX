@@ -108,12 +108,12 @@ public struct WorkspaceV4RenderGraph: Sendable {
           ?? 0))
     )
     let gains = canvas.audioChannelGainsDecibels
-    let mutedAudio = preference.audioChannelMuted
     for channel in audioChannels {
       guard let id = Int64(channel.name.dropFirst(3)) else { continue }
       audioPreferences.audioChannelGainsByName[channel.name] = Self.linearGain(
         (gains[id]?.double ?? 0))
-      audioPreferences.audioMutedByInputDeviceName[channel.name] = mutedAudio[id] ?? false
+      audioPreferences.audioMutedByInputDeviceName[channel.name] =
+        canvas.silentAudioChannelIDs.contains(id)
     }
     audioPreferences.videoLayersByProgramName["v4-\(canvas.programInternalID)"] = layerPreferences
     self.audioPreferences = audioPreferences

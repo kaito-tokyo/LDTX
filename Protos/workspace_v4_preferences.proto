@@ -17,14 +17,32 @@ message WorkspacePreferencesV4 {
   map<sfixed64, ProgramPreferences> landscape_program_preferences = 2;
   // Preferences for each Portrait Program, keyed by the Program's LdtxInternalId.
   map<sfixed64, ProgramPreferences> portrait_program_preferences = 3;
+  // Whether each audio source is muted in every mix it joins, keyed by the
+  // LdtxInternalId of an Audio Input Device or a Web Widget Video Component.
+  map<sfixed64, bool> audio_channel_muted = 4;
+  // The mixes each audio source joins, keyed by the LdtxInternalId of an Audio
+  // Input Device or a Web Widget Video Component. A source without an entry
+  // joins every mix.
+  map<sfixed64, AudioMixMembership> audio_mix_membership = 5;
+}
+
+// The mixes one audio source joins. Each field excludes the source from one
+// mix, so the default joins every mix.
+message AudioMixMembership {
+  // Excludes the source from the Landscape Program mixes.
+  bool landscape_excluded = 1;
+  // Excludes the source from the Portrait Program mixes.
+  bool portrait_excluded = 2;
+  // Excludes the source from the Twitch VOD audio track mix.
+  bool vod_excluded = 3;
 }
 
 // Contains mutable preferences for one Program canvas.
 message ProgramPreferences {
   // Master volume in decibels.
   Rational32 audio_master_volume_decibels = 1;
-  // Whether each audio source is muted, keyed by the LdtxInternalId of an
-  // Audio Input Device or a Web Widget Video Component.
+  // Deprecated: the runtime ignores this map. Use
+  // WorkspacePreferencesV4.audio_channel_muted and audio_mix_membership.
   map<sfixed64, bool> audio_channel_muted = 2;
   // The Video Component LdtxInternalIds in back-to-front compositing order
   // for this Program canvas. The first entry is the backmost Video Layer;

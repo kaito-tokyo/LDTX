@@ -146,6 +146,8 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
         workspace.preferences.audioChannelGainsDecibels[21] = .with { $0.set(num: -6, den: 1) }
         workspace.preferences.audioChannelGainsDecibels[10] = .with { $0.set(num: -3, den: 1) }
+        workspace.preferences.audioChannelMuted = [21: true, 10: true]
+        workspace.preferences.setAudioChannel(21, joins: false, mix: .vod)
         workspace.preferences.landscapeProgramPreferences[100] = .with {
           $0.audioChannelMuted[21] = true
           $0.audioChannelMuted[10] = true
@@ -153,6 +155,8 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       VideoComponentDeletion.delete(21, from: state)
       expectEqual(Array(state.workspacePreferences.audioChannelGainsDecibels.keys), [10])
+      expectEqual(state.workspacePreferences.audioChannelMuted, [10: true])
+      expectEqual(state.workspacePreferences.audioMixMembership, [:])
       expectEqual(
         state.workspacePreferences.landscapeProgramPreferences[100]?.audioChannelMuted, [10: true])
     }

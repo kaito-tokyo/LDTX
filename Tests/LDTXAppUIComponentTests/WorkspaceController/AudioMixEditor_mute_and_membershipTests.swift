@@ -10,11 +10,11 @@ import SwiftUI
 import Testing
 
 extension AppUIComponentTestSuite.Shard2 {
-  @Suite("SwiftUI channel gains", .serialized) @MainActor
+  @Suite("SwiftUI audio mix mute and membership", .serialized) @MainActor
   struct AudioMixEditorIntegrationTestSuite {
     init() { _ = UIComponentTestEnvironment.documentController }
-    @Test("LUB-1048: Gain edits do not require program or canvas selection")
-    func gainEditsDoNotRequireProgramOrCanvasSelection() throws {
+    @Test("Mute is one Workspace-wide toggle per source and needs no Program selection")
+    func muteIsWorkspaceWide() throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.audioDevices = [
@@ -24,15 +24,39 @@ extension AppUIComponentTestSuite.Shard2 {
       state.selectedAudioMix = .portrait
       let editor = AudioMixEditor(
         stateService: state, appletData: WorkspaceAppletData(),
-        peakMeter: StubAudioPeakMeter(), reportError: { _ in })
-      expectTrue(editor.setAudioChannelGain(-12, forAudioInputDeviceInternalID: 10))
+        peakMeter: StubAudioPeakMeter())
+      editor.muteBinding(10).wrappedValue = true
+      expectEqual(state.workspacePreferences.audioChannelMuted, [10: true])
+      for mix in WorkspaceAudioMix.allCases {
+        expectTrue(state.workspacePreferences.isAudioChannelSilent(10, in: mix))
+      }
+      editor.muteBinding(10).wrappedValue = false
+      expectEqual(state.workspacePreferences.audioChannelMuted, [:])
       let saved = state.workspacePreferences
-      expectEqual(saved.audioChannelGainsDecibels[10], .with { $0.set(num: -120, den: 10) })
-      expectTrue(!editor.setAudioChannelGain(.nan, forAudioInputDeviceInternalID: 10))
-      expectTrue(!editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 999))
+      editor.muteBinding(999).wrappedValue = true
       expectEqual(state.workspacePreferences, saved)
       expectEqual(state.selectedAudioMix, .portrait)
     }
+
+    @Test("The Inspector edits a source's gain and the mixes it joins")
+    func inspectorEditsGainAndMembership() throws {
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
+      state.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.audioDevices = [
+          WorkspaceResourceFactory.makeAudioInput(id: 10, name: "Input")
+        ]
+      }
+      let section = AudioSourceMixSection(stateService: state, internalID: 10)
+      section.membershipBinding(.vod).wrappedValue = false
+      expectTrue(state.workspacePreferences.audioChannel(10, joins: .landscape))
+      expectTrue(state.workspacePreferences.audioChannel(10, joins: .portrait))
+      expectTrue(!state.workspacePreferences.audioChannel(10, joins: .vod))
+      expectTrue(state.workspacePreferences.isAudioChannelSilent(10, in: .vod))
+      expectTrue(!state.workspacePreferences.isAudioChannelSilent(10, in: .landscape))
+      section.membershipBinding(.vod).wrappedValue = true
+      expectEqual(state.workspacePreferences.audioMixMembership, [:])
+    }
+
     @Test("Web Widgets that capture audio are mixed like Audio Input Devices")
     func audioCapturingWebWidgetsAreMixed() throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
@@ -56,12 +80,11 @@ extension AppUIComponentTestSuite.Shard2 {
         AudioMixEditor.sources(state.workspaceDefinition).map(\.name), ["Input", "Alerts"])
       let editor = AudioMixEditor(
         stateService: state, appletData: WorkspaceAppletData(),
-        peakMeter: StubAudioPeakMeter(), reportError: { _ in })
-      expectTrue(editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 21))
-      expectEqual(
-        state.workspacePreferences.audioChannelGainsDecibels[21],
-        .with { $0.set(num: -60, den: 10) })
-      expectTrue(!editor.setAudioChannelGain(-6, forAudioInputDeviceInternalID: 22))
+        peakMeter: StubAudioPeakMeter())
+      editor.muteBinding(21).wrappedValue = true
+      expectEqual(state.workspacePreferences.audioChannelMuted[21], true)
+      editor.muteBinding(22).wrappedValue = true
+      expectEqual(state.workspacePreferences.audioChannelMuted[22], nil)
     }
 
     @Test("LUB-1048: Hosted mixer updates when devices change")
@@ -69,7 +92,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let editor = AudioMixEditor(
         stateService: state, appletData: WorkspaceAppletData(),
-        peakMeter: StubAudioPeakMeter(), reportError: { _ in })
+        peakMeter: StubAudioPeakMeter())
       let window = hostWorkspaceView(editor)
       defer { window.close() }
       let host = try require(window.contentViewController as? NSHostingController<AudioMixEditor>)

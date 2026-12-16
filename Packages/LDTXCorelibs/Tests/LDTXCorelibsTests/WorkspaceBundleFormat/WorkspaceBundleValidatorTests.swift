@@ -737,6 +737,10 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       $0.audioChannelMuted[31] = true
       $0.audioChannelMuted[40] = true
     }
+    for id: Int64 in [31, 40] {
+      preferences.audioChannelMuted[id] = true
+      preferences.setAudioChannel(id, joins: false, mix: .vod)
+    }
     let workspace = WorkspaceV4Bundle(definition: definition, preferences: preferences)
     var missing: [Int64] = []
     do {
@@ -746,7 +750,7 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
         if case .missingAudioInputDevice(let id) = diagnostic.error { missing.append(id) }
       }
     }
-    #expect(missing == [40, 40])
+    #expect(missing == [40, 40, 40, 40])
   }
 
   @Test("LUB-1002: rejects a Workspace gain referencing a missing audio input")

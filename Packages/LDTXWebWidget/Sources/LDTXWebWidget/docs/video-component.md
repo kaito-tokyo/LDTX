@@ -65,9 +65,10 @@ The page may navigate only to `https`, `http`, `data:` and `blob:` URLs, `about:
 
 With **Capture Page Audio** on, the audio the page plays goes to the Audio Mix instead of the speakers. The **Web Widget** appears in the Audio Mix after the Audio Input Devices, by its name, and is mixed like one:
 
-- **Gain:** one gain for both Programs, stored with the Audio Input Device gains.
-- **Landscape** and **Portrait:** whether the selected **Program** of each Canvas includes it.
-- **Monitor:** whether it is heard in the Monitor. Like an Audio Input Device, it is off until selected.
+- **Mute** (Audio Mix): silences it in every mix it joins.
+- **Monitor** (Audio Mix): whether it is heard in the Monitor. Like an Audio Input Device, it is off until selected.
+- **Gain** (Inspector): one gain for every mix, stored with the Audio Input Device gains.
+- **Landscape Mix**, **Portrait Mix** and **Twitch VOD Track** (Inspector): the mixes it joins. They are set before output starts.
 
 The capture follows the saved Workspace. Turning it on or off loads the page again once the Workspace is saved. Media can play without a click while capture is on, since its sound reaches only the Audio Mix. The page can play up to four sounds at once (`AudioContext`s, or `<audio>` and `<video>` elements, which share one); further ones are silent until one ends. Gain and mute are kept while capture is off. WebKit sometimes stops a playing `<audio>` or `<video>` element, most often when a loop starts over; LDTX restarts it after about a second, so the sound can skip there and the page sees a pause.
 

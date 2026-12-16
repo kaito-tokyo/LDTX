@@ -98,7 +98,7 @@ public struct WorkspaceContentPane: View {
               reportError: reportError, runtimeActions: runtimeActions)
             AudioMixEditor(
               stateService: stateService, appletData: appletData, peakMeter: peakMeter,
-              reportError: reportError, runtimeActions: runtimeActions)
+              runtimeActions: runtimeActions)
           }
         case .landscape:
           VideoLayersEditor(editor: landscapeEditor)

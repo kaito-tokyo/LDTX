@@ -234,12 +234,18 @@ extension WorkspaceWindowRuntime {
       workspace.preferences.audioChannelGainsDecibels[id] = value
     }
   }
-  public func setAudioChannelMuted(
-    _ value: Bool, forAudioInputDeviceInternalID id: Int64, programInternalID: Int64,
-    target: WorkspaceCanvasTarget
+  /// Mutes the audio source in every mix it joins.
+  public func setAudioChannelMuted(_ value: Bool, forAudioInputDeviceInternalID id: Int64) throws {
+    try editWorkspace { workspace in
+      workspace.preferences.audioChannelMuted[id] = value ? true : nil
+    }
+  }
+  /// Records whether the audio source joins the mix.
+  public func setAudioChannel(
+    _ id: Int64, joins: Bool, mix: WorkspaceAudioMix
   ) throws {
-    try editProgramPreference(programInternalID, target: target) {
-      $0.audioChannelMuted[id] = value
+    try editWorkspace { workspace in
+      workspace.preferences.setAudioChannel(id, joins: joins, mix: mix)
     }
   }
   public func setVideoLayerHidden(
@@ -340,6 +346,8 @@ extension WorkspaceWindowRuntime {
       }
       for removedID in removedIDs {
         workspace.preferences.audioChannelGainsDecibels.removeValue(forKey: removedID)
+        workspace.preferences.audioChannelMuted.removeValue(forKey: removedID)
+        workspace.preferences.audioMixMembership.removeValue(forKey: removedID)
       }
       for target in [WorkspaceCanvasTarget.landscape, .portrait] {
         for programID in workspace.preferences[keyPath: target.preferences].keys {

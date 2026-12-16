@@ -28,6 +28,7 @@
         workspace.preferences.audioChannelGainsDecibels[2] = .with {
           $0.set(num: -60, den: 10)
         }
+        workspace.preferences.setAudioChannel(11, joins: false, mix: .portrait)
       }
       if hasProgram {
         var program = Ldtx_Workspace_V4_ProgramDefinition()
@@ -47,7 +48,6 @@
             : .with {
               $0.set(num: -60, den: 10)
             }
-          preferences.audioChannelMuted[11] = index == 1
           for id: Int64 in [3, 4, 8] {
             var transform = Ldtx_Workspace_V4_BasicTransform()
             transform.scaleX = .with {

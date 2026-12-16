@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import LDTXCorelibs
+import SwiftUI
+
+/// The gain of one audio source and the mixes it joins, shown in its Inspector.
+///
+/// Membership is decided before output starts, so it is locked while output is active. Gain is
+/// live mix state and stays editable.
+struct AudioSourceMixSection: View {
+  @Environment(\.undoManager) private var undoManager
+  let stateService: WorkspaceDocument
+  let internalID: Int64
+
+  var body: some View {
+    Section("Audio Mix") {
+      LabeledContent("Gain") {
+        HStack(spacing: 8) {
+          Slider(value: gainBinding, in: -80...20)
+            .labelsHidden()
+            .accessibilityLabel("Gain")
+            .accessibilityIdentifier("audioSourceGainSlider")
+          Text(gainBinding.wrappedValue, format: .number.precision(.fractionLength(1)))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .frame(width: 44, alignment: .trailing)
+          Text("dB").foregroundStyle(.secondary)
+        }
+      }
+      Group {
+        Toggle("Landscape Mix", isOn: membershipBinding(.landscape))
+          .accessibilityIdentifier("audioSourceLandscapeMixToggle")
+        Toggle("Portrait Mix", isOn: membershipBinding(.portrait))
+          .accessibilityIdentifier("audioSourcePortraitMixToggle")
+        Toggle("Twitch VOD Track", isOn: membershipBinding(.vod))
+          .accessibilityIdentifier("audioSourceVODMixToggle")
+      }
+      .disabled(stateService.isOutputActive || stateService.isClosed)
+      Text(
+        "Mute this source in the Audio Mix to silence it in every mix it joins. The Twitch VOD Track is sent only when Twitch Enhanced Broadcasting includes it."
+      )
+      .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
+  private var gainBinding: Binding<Double> {
+    Binding(
+      get: { stateService.workspacePreferences.audioChannelGainsDecibels[internalID]?.double ?? 0 },
+      set: { decibels in
+        // The slider yields finite values, which always encode.
+        guard let gain = try? Rational32DecibelEncoding.encode(decibels) else { return }
+        stateService.editWorkspace(undoManager: undoManager) { workspace in
+          workspace.preferences.audioChannelGainsDecibels[internalID] = gain
+        }
+      })
+  }
+
+  func membershipBinding(_ mix: WorkspaceAudioMix) -> Binding<Bool> {
+    Binding(
+      get: { stateService.workspacePreferences.audioChannel(internalID, joins: mix) },
+      set: { joins in
+        guard !stateService.isOutputActive else { return }
+        stateService.editWorkspace(undoManager: undoManager) { workspace in
+          workspace.preferences.setAudioChannel(internalID, joins: joins, mix: mix)
+        }
+      })
+  }
+}
