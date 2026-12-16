@@ -18,6 +18,8 @@ public struct Ldtx_Workspace_V4_WorkspacePreferencesV4: NanopbMessage {
   public var audioChannelGainsDecibels: [Int64: Ldtx_Workspace_V4_Rational32] = [:]
   public var landscapeProgramPreferences: [Int64: Ldtx_Workspace_V4_ProgramPreferences] = [:]
   public var portraitProgramPreferences: [Int64: Ldtx_Workspace_V4_ProgramPreferences] = [:]
+  public var audioChannelMuted: [Int64: Bool] = [:]
+  public var audioMixMembership: [Int64: Ldtx_Workspace_V4_AudioMixMembership] = [:]
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
     self = try Self.decode(bytes)
@@ -44,6 +46,12 @@ extension Ldtx_Workspace_V4_WorkspacePreferencesV4: NanopbConvertibleMessage {
     portraitProgramPreferences = try NanopbCodec.map(
       cMessage.portrait_program_preferences, count: cMessage.portrait_program_preferences_count,
       entry: Ldtx_Workspace_V4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry.self)
+    audioChannelMuted = try NanopbCodec.map(
+      cMessage.audio_channel_muted, count: cMessage.audio_channel_muted_count,
+      entry: Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioChannelMutedEntry.self)
+    audioMixMembership = try NanopbCodec.map(
+      cMessage.audio_mix_membership, count: cMessage.audio_mix_membership_count,
+      entry: Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioMixMembershipEntry.self)
   }
 
   func write(to message: inout ldtx_workspace_v4_WorkspacePreferencesV4) throws {
@@ -62,6 +70,14 @@ extension Ldtx_Workspace_V4_WorkspacePreferencesV4: NanopbConvertibleMessage {
       count: &message.portrait_program_preferences_count,
       entry: Ldtx_Workspace_V4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry.self,
       less: (<))
+    try NanopbCodec.copyMap(
+      audioChannelMuted, to: &message.audio_channel_muted,
+      count: &message.audio_channel_muted_count,
+      entry: Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioChannelMutedEntry.self, less: (<))
+    try NanopbCodec.copyMap(
+      audioMixMembership, to: &message.audio_mix_membership,
+      count: &message.audio_mix_membership_count,
+      entry: Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioMixMembershipEntry.self, less: (<))
   }
 }
 
@@ -216,6 +232,156 @@ extension Ldtx_Workspace_V4_WorkspacePreferencesV4_PortraitProgramPreferencesEnt
     if let value = value {
       message.value = try value.makeCMessage()
       message.has_value = true
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioChannelMutedEntry: NanopbMessage {
+  public init() {}
+
+  public var key: Int64?
+  public var value: Bool?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioChannelMutedEntry: NanopbMapEntry {
+  static var defaultKey: Int64 { 0 }
+  static var defaultValue: Bool { false }
+
+  static var emptyCMessage: ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry {
+    ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry()
+  }
+
+  static var descriptor: pb_msgdesc_t {
+    ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_msg
+  }
+
+  init(cMessage: ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry) throws {
+    self.init()
+    if cMessage.has_key {
+      key = cMessage.key
+    }
+    if cMessage.has_value {
+      value = cMessage.value
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry)
+    throws
+  {
+    if let value = key {
+      message.key = value
+      message.has_key = true
+    }
+    if let value = value {
+      message.value = value
+      message.has_value = true
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioMixMembershipEntry: NanopbMessage {
+  public init() {}
+
+  public var key: Int64?
+  public var value: Ldtx_Workspace_V4_AudioMixMembership?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_WorkspacePreferencesV4_AudioMixMembershipEntry: NanopbMapEntry {
+  static var defaultKey: Int64 { 0 }
+  static var defaultValue: Ldtx_Workspace_V4_AudioMixMembership {
+    Ldtx_Workspace_V4_AudioMixMembership()
+  }
+
+  static var emptyCMessage: ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry {
+    ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry()
+  }
+
+  static var descriptor: pb_msgdesc_t {
+    ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_msg
+  }
+
+  init(cMessage: ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry) throws {
+    self.init()
+    if cMessage.has_key {
+      key = cMessage.key
+    }
+    if cMessage.has_value {
+      value = try Ldtx_Workspace_V4_AudioMixMembership(cMessage: cMessage.value)
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry)
+    throws
+  {
+    if let value = key {
+      message.key = value
+      message.has_key = true
+    }
+    if let value = value {
+      message.value = try value.makeCMessage()
+      message.has_value = true
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_AudioMixMembership: NanopbMessage {
+  public init() {}
+
+  public var landscapeExcluded: Bool?
+  public var portraitExcluded: Bool?
+  public var vodExcluded: Bool?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_AudioMixMembership: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_AudioMixMembership {
+    ldtx_workspace_v4_AudioMixMembership()
+  }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_AudioMixMembership_msg }
+
+  init(cMessage: ldtx_workspace_v4_AudioMixMembership) throws {
+    self.init()
+    if cMessage.has_landscape_excluded {
+      landscapeExcluded = cMessage.landscape_excluded
+    }
+    if cMessage.has_portrait_excluded {
+      portraitExcluded = cMessage.portrait_excluded
+    }
+    if cMessage.has_vod_excluded {
+      vodExcluded = cMessage.vod_excluded
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_AudioMixMembership) throws {
+    if let value = landscapeExcluded {
+      message.landscape_excluded = value
+      message.has_landscape_excluded = true
+    }
+    if let value = portraitExcluded {
+      message.portrait_excluded = value
+      message.has_portrait_excluded = true
+    }
+    if let value = vodExcluded {
+      message.vod_excluded = value
+      message.has_vod_excluded = true
     }
   }
 }

@@ -235,12 +235,13 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       $0.num = -16
       $0.den = 5
     }
-    preference.audioChannelMuted = [12: true]
+    // The deprecated per-Program mute no longer reaches the runtime.
+    preference.audioChannelMuted = [12: false]
     portraitPreference.audioMasterVolumeDecibels = .with {
       $0.num = -91
       $0.den = 10
     }
-    portraitPreference.audioChannelMuted = [12: false]
+    portraitPreference.audioChannelMuted = [12: true]
     var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
     preferences.audioChannelGainsDecibels = [
       12: .with {
@@ -248,6 +249,7 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
         $0.den = 10
       }
     ]
+    preferences.setAudioChannel(12, joins: false, mix: .landscape)
     preference.videoLayerInternalIds = [11]
     preferences.landscapeProgramPreferences = [7: preference]
     portraitPreference.videoLayerInternalIds = [11]
@@ -281,6 +283,14 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       portraitGraph.audioPreferences.audioChannelGainsByName["v4-12"],
       ProgramPreferences.linearAudioChannelGain(fromDecibels: -12.3))
     expectEqual(portraitGraph.audioPreferences.audioMutedByInputDeviceName["v4-12"], false)
+
+    preferences.audioChannelMuted[12] = true
+    let mutedPortraitGraph = try WorkspaceV4RenderGraph(
+      definition: definition,
+      canvas: try WorkspaceProgramCanvasSnapshot(
+        definition: definition, preferences: preferences, programInternalID: 7, target: .portrait))
+    expectEqual(mutedPortraitGraph.audioPreferences.audioMutedByInputDeviceName["v4-12"], true)
+    preferences.audioChannelMuted = [:]
 
     let configuration = try WorkspaceV4RenderGraph.runtimeConfiguration(
       definition: definition,

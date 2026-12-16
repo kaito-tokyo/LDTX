@@ -365,7 +365,7 @@ window observes shared changes and updates program runtimes, physical captures,
 and audio monitoring, cancelling its observer during shutdown. Program selection,
 monitor selection and YouTube selection remain path-keyed;
 relocation cleanup for those fields is a separate change. Landscape and Portrait
-master volumes and audio mute settings are independent. There is no mix
+master volumes are independent; audio Mute and mix membership are Workspace-wide. There is no mix
 synchronization setting between the canvases.
 
 WorkspaceDocumentContent connects the UI toolbar with SwiftUI ToolbarContent and the
@@ -432,8 +432,8 @@ rewriting the saved assignment. Discovery errors use the Settings Scene's
 SwiftUI alert, with repeated failures suppressed until recovery. Workspace
 editors expose monitor volume and input routing, not output-device selection.
 Monitoring uses Workspace audio devices and their shared gains independently of
-Program selection. It remains available with no Programs; Program master volume
-and mute settings affect output meters, not monitor routing.
+Program selection. It remains available with no Programs; Program master volume,
+Mute and mix membership affect output mixes and meters, not monitor routing.
 
 Screenshot capture results appear in a SwiftUI popover anchored to the
 screenshot toolbar item. Successful captures show the saved Program image count
@@ -498,8 +498,9 @@ empty-state labels.
 VideoLayersEditor has no internal scroll view; the Content pane scrolls all
 editors together.
 Transforms remain in the layer rows. MasterVolumeEditor owns both master volumes
-and monitor volume controls. AudioMixEditor owns one Workspace-wide gain per input, independent Landscape/Portrait
-mute controls, and local monitor controls, shown as icon toggle buttons. It has no canvas selector. Tab selection starts at
+and monitor volume controls. AudioMixEditor owns one Workspace-wide Mute per source, local monitor controls, shown
+as icon toggle buttons, and a level meter per source. Gain and mix membership live in
+the source's Inspector (AudioSourceMixSection). It has no canvas selector. Tab selection starts at
 Landscape, is window-local, and does not select an audio canvas or Sidebar item.
 
 The Content pane embeds its retained MTKView with a Representable wrapper.

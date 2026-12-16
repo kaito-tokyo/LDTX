@@ -29,6 +29,9 @@ struct WebWidgetInspector: View {
           .disabled(stateService.isOutputActive || stateService.isClosed)
         audio
           .disabled(stateService.isOutputActive || stateService.isClosed)
+        if component.capturesAudio == true {
+          AudioSourceMixSection(stateService: stateService, internalID: internalID)
+        }
         page
       } else {
         Section("Web Widget") {

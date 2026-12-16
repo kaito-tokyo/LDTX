@@ -68,8 +68,7 @@ struct WorkspaceProgramSwitchingIntegrationTestSuite {
         $0.num = -12
         $0.den = 1
       }, forAudioInputDeviceInternalID: audio)
-    try runtime.setAudioChannelMuted(
-      true, forAudioInputDeviceInternalID: audio, programInternalID: second, target: .portrait)
+    try runtime.setAudioChannel(audio, joins: false, mix: .portrait)
     local.selectedProgramInternalID = first
     runtime.updateRuntimes()
     landscape.startPreview()

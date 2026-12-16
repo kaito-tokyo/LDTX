@@ -1044,7 +1044,8 @@ public final class WorkspaceV4RecordingSession {
     guard
       activeSession.reconfigureAudio(
         landscapePreferences: preferences(
-          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init()),
+          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+          mix: .landscape),
         portraitPreferences: portraitPreferences(for: programID),
         audioDeviceIDsByInputKey: audioDeviceIDsByInputKey())
     else {
@@ -1066,7 +1067,8 @@ public final class WorkspaceV4RecordingSession {
     do {
       try await activeSession.reconfigureAudioAndWait(
         landscapePreferences: preferences(
-          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init()),
+          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+          mix: .landscape),
         portraitPreferences: portraitPreferences(for: programID),
         audioDeviceIDsByInputKey: audioDeviceIDsByInputKey())
       _ = await stoppingTask?.value
@@ -1086,7 +1088,9 @@ public final class WorkspaceV4RecordingSession {
       return
     }
     activeSession.updateProgramPreferences(
-      preferences(windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init()))
+      preferences(
+        windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+        mix: .landscape))
     activeSession.updatePortraitProgramPreferences(portraitPreferences(for: programID))
   }
 
@@ -1468,7 +1472,8 @@ public final class WorkspaceV4RecordingSession {
 
   private var landscapePreferences: ProgramPreferences {
     guard let id = selectedProgramInternalID else { return ProgramPreferences() }
-    return preferences(windowRuntime.preferences.landscapeProgramPreferences[id] ?? .init())
+    return preferences(
+      windowRuntime.preferences.landscapeProgramPreferences[id] ?? .init(), mix: .landscape)
   }
 
   private var selectedProgramInternalID: Int64? {
@@ -1480,23 +1485,29 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func portraitPreferences(for programInternalID: Int64) -> ProgramPreferences {
-    preferences(windowRuntime.preferences.portraitProgramPreferences[programInternalID] ?? .init())
+    preferences(
+      windowRuntime.preferences.portraitProgramPreferences[programInternalID] ?? .init(),
+      mix: .portrait)
   }
 
-  private func preferences(_ preference: Ldtx_Workspace_V4_ProgramPreferences) -> ProgramPreferences
-  {
+  private func preferences(
+    _ preference: Ldtx_Workspace_V4_ProgramPreferences, mix: WorkspaceAudioMix
+  ) -> ProgramPreferences {
     let gain =
       (preference.audioMasterVolumeDecibels?.double ?? 0)
     var preferences = ProgramPreferences(
       masterVolume: ProgramPreferences.linearAudioChannelGain(fromDecibels: gain))
-    let gains = windowRuntime.preferences.audioChannelGainsDecibels
-    let muted = preference.audioChannelMuted
-    for inputDeviceInternalID in Set(gains.keys).union(muted.keys) {
+    let workspacePreferences = windowRuntime.preferences
+    let gains = workspacePreferences.audioChannelGainsDecibels
+    let ids = Set(gains.keys).union(workspacePreferences.audioChannelMuted.keys)
+      .union(workspacePreferences.audioMixMembership.keys)
+    for inputDeviceInternalID in ids {
       let key = "v4-\(inputDeviceInternalID)"
       preferences.audioChannelGainsByName[key] =
         ProgramPreferences.linearAudioChannelGain(
           fromDecibels: (gains[inputDeviceInternalID]?.double ?? 0))
-      preferences.audioMutedByInputDeviceName[key] = muted[inputDeviceInternalID] ?? false
+      preferences.audioMutedByInputDeviceName[key] =
+        workspacePreferences.isAudioChannelSilent(inputDeviceInternalID, in: mix)
     }
     return preferences
   }

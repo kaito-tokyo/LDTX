@@ -362,15 +362,29 @@ p, td { white-space: pre-wrap; }
 <table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>audio_channel_gains_decibels</code></td><td>1</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Audio gain in decibels, keyed by the LdtxInternalId of each audio source:
  an Audio Input Device or a Web Widget Video Component.</td></tr>
 <tr><td><code>landscape_program_preferences</code></td><td>2</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Preferences for each Landscape Program, keyed by the Program's LdtxInternalId.</td></tr>
-<tr><td><code>portrait_program_preferences</code></td><td>3</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Preferences for each Portrait Program, keyed by the Program's LdtxInternalId.</td></tr></tbody></table></article>
+<tr><td><code>portrait_program_preferences</code></td><td>3</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>Preferences for each Portrait Program, keyed by the Program's LdtxInternalId.</td></tr>
+<tr><td><code>audio_channel_muted</code></td><td>4</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><code>bool</code><code>&gt;</code></td><td>map</td><td>—</td><td>Whether each audio source is muted in every mix it joins, keyed by the
+ LdtxInternalId of an Audio Input Device or a Web Widget Video Component.</td></tr>
+<tr><td><code>audio_mix_membership</code></td><td>5</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><a href="#ldtx.workspace.v4.AudioMixMembership"><code>AudioMixMembership</code></a><code>&gt;</code></td><td>map</td><td>—</td><td>The mixes each audio source joins, keyed by the LdtxInternalId of an Audio
+ Input Device or a Web Widget Video Component. A source without an entry
+ joins every mix.</td></tr></tbody></table></article>
 
 
+
+
+
+
+<article><h3 id="ldtx.workspace.v4.AudioMixMembership"><code>AudioMixMembership</code></h3><p>The mixes one audio source joins. Each field excludes the source from one
+ mix, so the default joins every mix.</p>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>landscape_excluded</code></td><td>1</td><td><code>bool</code></td><td></td><td>—</td><td>Excludes the source from the Landscape Program mixes.</td></tr>
+<tr><td><code>portrait_excluded</code></td><td>2</td><td><code>bool</code></td><td></td><td>—</td><td>Excludes the source from the Portrait Program mixes.</td></tr>
+<tr><td><code>vod_excluded</code></td><td>3</td><td><code>bool</code></td><td></td><td>—</td><td>Excludes the source from the Twitch VOD audio track mix.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.ProgramPreferences"><code>ProgramPreferences</code></h3><p>Contains mutable preferences for one Program canvas.</p>
 <table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>audio_master_volume_decibels</code></td><td>1</td><td><a href="#ldtx.workspace.v4.Rational32"><code>Rational32</code></a></td><td></td><td>—</td><td>Master volume in decibels.</td></tr>
-<tr><td><code>audio_channel_muted</code></td><td>2</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><code>bool</code><code>&gt;</code></td><td>map</td><td>—</td><td>Whether each audio source is muted, keyed by the LdtxInternalId of an
- Audio Input Device or a Web Widget Video Component.</td></tr>
+<tr><td><code>audio_channel_muted</code></td><td>2</td><td><code>map&lt;</code><code>sfixed64</code><code>, </code><code>bool</code><code>&gt;</code></td><td>map</td><td>—</td><td>Deprecated: the runtime ignores this map. Use
+ WorkspacePreferencesV4.audio_channel_muted and audio_mix_membership.</td></tr>
 <tr><td><code>video_layer_internal_ids</code></td><td>3</td><td><code>sfixed64</code></td><td>repeated</td><td>—</td><td>The Video Component LdtxInternalIds in back-to-front compositing order
  for this Program canvas. The first entry is the backmost Video Layer;
  the last entry is the frontmost Video Layer.</td></tr>

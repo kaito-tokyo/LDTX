@@ -11,7 +11,6 @@ struct AudioMixEditor: View {
   let stateService: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let peakMeter: any ProgramAudioPeakMeterPresenting
-  let reportError: (Error) -> Void
   var runtimeActions: () -> (any WorkspaceRuntimeActions)? = { nil }
 
   /// An audio source in the mix: an Audio Input Device or a Web Widget that captures audio.
@@ -45,9 +44,12 @@ struct AudioMixEditor: View {
           HStack {
             Text(name).lineLimit(1)
             Spacer()
-            channelToggle(source, target: .landscape, title: "Landscape", symbol: "rectangle")
-            channelToggle(
-              source, target: .portrait, title: "Portrait", symbol: "rectangle.portrait")
+            let muted = muteBinding(id)
+            Toggle(isOn: muted) {
+              connectionIcon("speaker.wave.2", isConnected: !muted.wrappedValue)
+            }
+            .help("Mute")
+            .accessibilityLabel("Mute " + name)
             let monitored = monitorBinding(id)
             Toggle(isOn: monitored) {
               connectionIcon("headphones", isConnected: monitored.wrappedValue)
@@ -57,50 +59,27 @@ struct AudioMixEditor: View {
             .accessibilityLabel("Monitor " + name)
           }
           .toggleStyle(.button)
-          AudioChannelControl(
-            value: Binding(
-              get: {
-                stateService.workspacePreferences.audioChannelGainsDecibels[id]?
-                  .double ?? 0
-              },
-              set: { _ = setAudioChannelGain($0, forAudioInputDeviceInternalID: id) }),
-            peakProvider: { peakMeter.peak(for: "v4-\(id)") },
-            title: name + " Gain"
-          )
+          AudioPeakMeter(peakProvider: { peakMeter.peak(for: "v4-\(id)") })
+            .frame(height: 6)
+            .accessibilityHidden(true)
         }
       }
       Divider()
     }
   }
 
-  private func channelToggle(
-    _ source: Source, target: WorkspaceCanvasTarget, title: String, symbol: String
-  ) -> some View {
-    let id = source.id
-    let programID = appletData.selectedProgram(
-      in: stateService.workspaceDefinition, for: stateService.localStateURL)?.internalID
-    let isOn = Binding(
-      get: {
-        guard let programID else { return true }
-        return stateService.workspacePreferences[keyPath: target.preferences][programID]?
-          .audioChannelMuted[id] != true
-      },
-      set: { enabled in
-        guard let programID,
-          stateService.workspaceDefinition.programs.contains(where: { $0.internalID == programID }
-          )
+  /// Mutes the source in every mix it joins. Mute is live mix state, so it stays editable
+  /// during output.
+  func muteBinding(_ id: Int64) -> Binding<Bool> {
+    Binding(
+      get: { stateService.workspacePreferences.audioChannelMuted[id] == true },
+      set: { muted in
+        guard Self.sources(stateService.workspaceDefinition).contains(where: { $0.id == id })
         else { return }
         stateService.editWorkspace(undoManager: undoManager) { workspace in
-          workspace.preferences[keyPath: target.preferences][programID, default: .init()]
-            .audioChannelMuted[id] = !enabled
+          workspace.preferences.audioChannelMuted[id] = muted ? true : nil
         }
       })
-    return Toggle(isOn: isOn) {
-      connectionIcon(symbol, isConnected: isOn.wrappedValue)
-    }
-    .disabled(programID == nil)
-    .help(title)
-    .accessibilityLabel(title + " " + source.name)
   }
 
   private func monitorBinding(_ id: Int64) -> Binding<Bool> {
@@ -135,23 +114,5 @@ struct AudioMixEditor: View {
           .allowsHitTesting(false)
       }
       .accessibilityHidden(true)
-  }
-
-  @discardableResult
-  func setAudioChannelGain(_ decibels: Double, forAudioInputDeviceInternalID id: Int64) -> Bool {
-    guard Self.sources(stateService.workspaceDefinition).contains(where: { $0.id == id }) else {
-      reportError(WorkspaceSelectionError(message: "The audio device is no longer available."))
-      return false
-    }
-    do {
-      try stateService.editWorkspace(undoManager: undoManager) { workspace in
-        workspace.preferences.audioChannelGainsDecibels[id] =
-          try Rational32DecibelEncoding.encode(decibels)
-      }
-      return true
-    } catch {
-      reportError(error)
-      return false
-    }
   }
 }

@@ -42,6 +42,8 @@ enum AudioInputDeviceDeletion {
     var preferences = stateService.workspacePreferences
     definition.audioDevices.removeAll { $0.internalID == deviceID }
     preferences.audioChannelGainsDecibels.removeValue(forKey: deviceID)
+    preferences.audioChannelMuted.removeValue(forKey: deviceID)
+    preferences.audioMixMembership.removeValue(forKey: deviceID)
     func removingReferences(_ program: Ldtx_Workspace_V4_ProgramPreferences)
       -> Ldtx_Workspace_V4_ProgramPreferences
     {
