@@ -8,7 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 
 This matrix lists the specification statements that `LDTXEnhancedRTMPFormat` relies on as a
 **publisher**: what it writes, and what its decoder reads back for testing. Session behavior
-(handshake, commands, reconnect) belongs to the session module's own matrix.
+(handshake, commands, reconnect) belongs to the
+[session module's matrix](../../LDTXEnhancedRTMP/docs/conformance.md).
 
 ## Specifications
 

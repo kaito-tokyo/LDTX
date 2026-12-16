@@ -3,13 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-import LDTXCorelibs
-internal import LDTXEnhancedRTMPFormat
+import LDTXEnhancedRTMPFormat
 
-extension YouTubeRTMPSError {
-  /// The publisher's error for a format error, as it reported these before the format code
-  /// moved into LDTXEnhancedRTMPFormat.
-  init(_ error: RTMPFormatError) {
+extension RTMPPublisherError {
+  /// The publisher's error for a format error.
+  public init(_ error: RTMPFormatError) {
     switch error {
     case .invalidChunkSize: self = .protocolFailure("chunk size")
     case .invalidChunkHeader: self = .protocolFailure("chunk header")
@@ -27,19 +25,19 @@ extension YouTubeRTMPSError {
 /// Runs format code and reports its errors as publisher errors.
 func withPublisherErrors<T>(
   _ body: () throws(RTMPFormatError) -> T
-) throws(YouTubeRTMPSError) -> T {
+) throws(RTMPPublisherError) -> T {
   do {
     return try body()
   } catch {
-    throw YouTubeRTMPSError(error)
+    throw RTMPPublisherError(error)
   }
 }
 
-/// The FLV packets of a YouTube or Twitch stream, built from the publisher's media values.
-enum YouTubeRTMPSPackets {
+/// The FLV packets of a stream, built from the publisher's media values.
+enum RTMPPublisherPackets {
   static func metadata(
-    videoFormat: YouTubeRTMPSVideoFormat,
-    audioFormat: YouTubeRTMPSAudioFormat
+    videoFormat: RTMPVideoFormat,
+    audioFormat: RTMPAudioFormat
   ) -> FLVPacket {
     var properties: [(String, AMF0Value)] = [
       ("duration", .number(0)),
@@ -71,16 +69,16 @@ enum YouTubeRTMPSPackets {
   }
 
   static func avcSequenceHeader(
-    _ format: YouTubeRTMPSVideoFormat
-  ) throws(YouTubeRTMPSError) -> FLVPacket {
+    _ format: RTMPVideoFormat
+  ) throws(RTMPPublisherError) -> FLVPacket {
     try withPublisherErrors { () throws(RTMPFormatError) in
       try FLVPacketEncoder.avcSequenceHeader(AVCDecoderConfiguration(format))
     }
   }
 
   static func multitrackAVCSequenceStart(
-    _ format: YouTubeRTMPSVideoFormat, trackID: UInt8
-  ) throws(YouTubeRTMPSError) -> FLVPacket {
+    _ format: RTMPVideoFormat, trackID: UInt8
+  ) throws(RTMPPublisherError) -> FLVPacket {
     try withPublisherErrors { () throws(RTMPFormatError) in
       try FLVPacketEncoder.multitrackAVCSequenceStart(
         AVCDecoderConfiguration(format), trackID: trackID)
@@ -88,8 +86,8 @@ enum YouTubeRTMPSPackets {
   }
 
   static func video(
-    _ sample: YouTubeRTMPSVideoSample, trackID: UInt8 = 0
-  ) throws(YouTubeRTMPSError) -> FLVPacket {
+    _ sample: RTMPVideoSample, trackID: UInt8 = 0
+  ) throws(RTMPPublisherError) -> FLVPacket {
     try withPublisherErrors { () throws(RTMPFormatError) in
       try FLVPacketEncoder.video(
         AVCFrame(
@@ -102,14 +100,14 @@ enum YouTubeRTMPSPackets {
   }
 
   static func aacSequenceHeader(
-    _ format: YouTubeRTMPSAudioFormat
-  ) throws(YouTubeRTMPSError) -> FLVPacket {
+    _ format: RTMPAudioFormat
+  ) throws(RTMPPublisherError) -> FLVPacket {
     try withPublisherErrors { () throws(RTMPFormatError) in
       try FLVPacketEncoder.aacSequenceHeader(audioSpecificConfig: format.audioSpecificConfig)
     }
   }
 
-  static func audio(_ sample: YouTubeRTMPSAudioSample) throws(YouTubeRTMPSError) -> FLVPacket {
+  static func audio(_ sample: RTMPAudioSample) throws(RTMPPublisherError) -> FLVPacket {
     try withPublisherErrors { () throws(RTMPFormatError) in
       try FLVPacketEncoder.audio(
         rawAAC: sample.rawAACData,
@@ -119,7 +117,7 @@ enum YouTubeRTMPSPackets {
 }
 
 extension AVCDecoderConfiguration {
-  init(_ format: YouTubeRTMPSVideoFormat) {
+  init(_ format: RTMPVideoFormat) {
     self.init(
       sequenceParameterSet: format.sequenceParameterSet,
       pictureParameterSet: format.pictureParameterSet,

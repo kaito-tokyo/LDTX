@@ -32,7 +32,7 @@ flowchart TD
     Devices --> Capture[LDTXCapture]
     Capture --> Corelibs
     RTMPS[LDTXYouTubeRTMPS] --> Corelibs
-    RTMPS --> Format[LDTXEnhancedRTMPFormat]
+    RTMPS --> ERTMP[LDTXEnhancedRTMP package]
     Twitch[LDTXTwitchEnhancedBroadcasting] --> Corelibs
 ```
 
