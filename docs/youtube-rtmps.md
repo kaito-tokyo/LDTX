@@ -21,6 +21,9 @@ H.264 and AAC to YouTube:
 - The simple handshake and the `connect`, `createStream`, and `publish` commands.
 - RTMP chunk framing, acknowledgements, window-size control, and ping responses.
 - FLV AVC and AAC sequence headers and media packets.
+- An `onMetaData` message announcing the encoder, dimensions, frame rate, and
+  video and audio data rates. The Workspace supplies each Canvas's configured
+  frame rate and video bit rate, because encoded samples carry neither.
 
 It does not support clear-text RTMP, receiving, playback, server operation,
 proxying, non-AVC video, or non-AAC audio. Other services are supported only

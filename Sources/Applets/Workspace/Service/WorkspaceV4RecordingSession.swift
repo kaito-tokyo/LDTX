@@ -238,12 +238,23 @@ public final class WorkspaceV4RecordingSession {
 
     let youtubeService: YouTubeRTMPSWorkspaceService?
     let twitchService: YouTubeRTMPSWorkspaceService?
+    // The Canvases' H.264 settings, announced to RTMPS ingest in its metadata.
+    let canvasEncodings = [
+      YouTubeRTMPSCanvas.landscape: landscapeConfiguration, .portrait: portraitConfiguration,
+    ].mapValues { configuration in
+      let encoding = ProgramOutputEncodingConfiguration.make(configuration: configuration)
+      return YouTubeRTMPSVideoEncodingMetadata(
+        frameRate: Double(encoding.frameRate), bitRate: encoding.videoBitRate)
+    }
     do {
       startStep = .youtubeDestination
       youtubeService =
-        (output.youtubeEnabled == true) ? try makeYouTubeRTMPSService(for: output) : nil
+        (output.youtubeEnabled == true)
+        ? try makeYouTubeRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
       startStep = .twitchDestination
-      twitchService = streamsToTwitch ? try makeTwitchRTMPSService(for: output) : nil
+      twitchService =
+        streamsToTwitch
+        ? try makeTwitchRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
     } catch {
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
@@ -305,9 +316,8 @@ public final class WorkspaceV4RecordingSession {
     let portraitHub = ProgramOutputMediaHub()
     // Twitch limits the bit rate, so it gets its own encoding of its Canvas when the Canvas's
     // bit rate is higher; the encoding's hub carries that video with the Canvas's audio mix.
-    let twitchCanvasBitRate = ProgramOutputEncodingConfiguration.make(
-      configuration: twitchCanvas.usesPortrait ? portraitConfiguration : landscapeConfiguration
-    ).videoBitRate
+    let twitchCanvasBitRate =
+      canvasEncodings[twitchCanvas.usesPortrait ? .portrait : .landscape]?.bitRate ?? 0
     let twitchEncoding =
       twitchService != nil
         && WorkspaceV4TwitchVideoEncoding.needsDedicatedEncoder(
@@ -379,7 +389,7 @@ public final class WorkspaceV4RecordingSession {
       guard state == .starting else { return await interruptedStartResult() }
       startStep = nil
       state = .recording
-    Self.outputLogger.notice("output started attempt=\(self.outputAttemptID, privacy: .public)")
+      Self.outputLogger.notice("output started attempt=\(self.outputAttemptID, privacy: .public)")
       return .success(())
     } catch {
       await fail(error)
@@ -1218,7 +1228,8 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func makeYouTubeRTMPSService(
-    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
+    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    canvasEncodings: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
   ) throws -> YouTubeRTMPSWorkspaceService {
     let configurations = try streamKeyConfigurationsProvider()
     let destinations = try WorkspaceV4YouTubeRTMPSDestinationResolver.resolve(
@@ -1228,6 +1239,7 @@ public final class WorkspaceV4RecordingSession {
     let attemptID = outputAttemptID
     return YouTubeRTMPSWorkspaceService(
       destinations: destinations,
+      videoEncodingMetadata: canvasEncodings,
       eventHandler: { canvas, event in
         // Event descriptions contain fixed phases, counts and media dimensions only.
         rtmpsEventLogger.notice(
@@ -1240,14 +1252,21 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func makeTwitchRTMPSService(
-    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
+    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    canvasEncodings: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
   ) throws -> YouTubeRTMPSWorkspaceService {
     let destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
       output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
       streamKeyID: localStateProvider().twitchStreamKeyID)
     let attemptID = outputAttemptID
+    // Twitch's own encoding, when it has one, runs at the Twitch limit; see the media hubs.
     return YouTubeRTMPSWorkspaceService(
       destinations: destinations,
+      videoEncodingMetadata: canvasEncodings.mapValues {
+        YouTubeRTMPSVideoEncodingMetadata(
+          frameRate: $0.frameRate,
+          bitRate: min($0.bitRate, WorkspaceV4TwitchVideoEncoding.maximumVideoBitRate))
+      },
       eventHandler: { canvas, event in
         // Event descriptions contain fixed phases, counts and media dimensions only.
         twitchEventLogger.notice(
