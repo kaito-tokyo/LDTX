@@ -55,6 +55,22 @@ Implementation, tests, and reviews should follow these rules alongside the
   Unsupported item until the user picks 30 or 60 fps; opening the inspector does
   not rewrite the saved rate.
 
+## Output is chosen from supported combinations
+
+- The output settings keep recording, each recorded Canvas, YouTube and Twitch
+  as independent switches. Which combinations LDTX supports is set by
+  implementation limits, not by the domain, so the Output inspector does not
+  show the switches. It shows a Streaming menu (Off, YouTube, Twitch) and a
+  Recording menu (Off, Landscape, Portrait, Landscape + Portrait), and a choice
+  sets every switch it covers. This is a deliberate exception to showing saved
+  values directly: the menus offer only combinations that can start.
+- YouTube + Twitch is listed disabled until YouTube can share Twitch's encodes.
+  A Workspace saved with both services, or with recording on and no Canvas,
+  shows that combination as a disabled Unsupported item until the user picks
+  another; opening the inspector does not rewrite the saved switches.
+- Turning recording off keeps the saved Canvas switches. Only the sections of
+  the chosen outputs are shown.
+
 ## Twitch Enhanced Broadcasting limits are presets
 
 - The Twitch section of the Output inspector offers the maximum number of video

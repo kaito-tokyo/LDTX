@@ -67,6 +67,8 @@ extension AppUIComponentTestSuite.Shard2 {
       data.portraitYouTubeLiveStreamIDs[externalID] = "deleted"
       var errors: [String] = []
       var settings = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4()
+      // The inspector shows the YouTube section only when YouTube is the streaming choice.
+      settings.youtubeEnabled = true
       settings.youtubeSettings = .with { $0.ingestMode = .dualRtmps }
       let hosting = NSHostingView(
         rootView: WorkspaceOutputInspector(

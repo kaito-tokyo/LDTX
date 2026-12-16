@@ -25,6 +25,21 @@ struct WorkspaceOutputInspector: View {
     $outputSettings.recordingSettings.defaulting(to: .init())
   }
 
+  /// One menu over the YouTube and Twitch switches. The saved switches change only on a choice.
+  private var streamingChoice: Binding<WorkspaceStreamingChoice> {
+    Binding(
+      get: { outputSettings.streamingChoice },
+      set: { outputSettings.setStreamingChoice($0) })
+  }
+
+  /// One menu over the recording switch and its Canvas switches. The saved values change only on
+  /// a choice.
+  private var recordingChoice: Binding<WorkspaceRecordingChoice> {
+    Binding(
+      get: { outputSettings.recordingChoice },
+      set: { outputSettings.setRecordingChoice($0) })
+  }
+
   /// Shows every non-Portrait Canvas, including unspecified and unknown values, as the
   /// Landscape that Twitch output uses for it. The stored value changes only on a choice.
   private var twitchCanvasSelection: Binding<Ldtx_Workspace_V4_TwitchCanvas> {
@@ -80,6 +95,36 @@ struct WorkspaceOutputInspector: View {
   }
 
   @ViewBuilder private var sections: some View {
+    Section("Output") {
+      Picker("Streaming", selection: streamingChoice) {
+        ForEach(WorkspaceStreamingChoice.allCases, id: \.self) { choice in
+          Text(choice.title).tag(choice).disabled(!choice.isSelectable)
+        }
+      }
+      Picker("Recording", selection: recordingChoice) {
+        ForEach(WorkspaceRecordingChoice.offered, id: \.self) { choice in
+          Text(choice.title).tag(choice)
+        }
+        if outputSettings.recordingChoice == .noCanvas {
+          Text(WorkspaceRecordingChoice.noCanvas.title).tag(WorkspaceRecordingChoice.noCanvas)
+            .disabled(true)
+        }
+      }
+    }
+    if outputSettings.recordingChoice != .off {
+      recordingSection
+    }
+    switch outputSettings.streamingChoice {
+    case .off: EmptyView()
+    case .youtube: youtubeSection
+    case .twitch: twitchSection
+    case .youtubeAndTwitch:
+      youtubeSection
+      twitchSection
+    }
+  }
+
+  @ViewBuilder private var recordingSection: some View {
     Section("Recording") {
       LabeledContent("Recording Folder") {
         HStack {
@@ -91,9 +136,6 @@ struct WorkspaceOutputInspector: View {
           }
         }
       }
-      Toggle("Enable Recording", isOn: $outputSettings.recordingEnabled.defaulting(to: false))
-      Toggle("Record Landscape", isOn: recording.recordsLandscape.defaulting(to: false))
-      Toggle("Record Portrait", isOn: recording.recordsPortrait.defaulting(to: false))
       Text("Custom Fields").font(.headline)
       ForEach(recording.wrappedValue.customFields.keys.sorted(), id: \.self) { key in
         HStack {
@@ -112,8 +154,10 @@ struct WorkspaceOutputInspector: View {
         isAddingCustomField = true
       }
     }
+  }
+
+  @ViewBuilder private var youtubeSection: some View {
     Section("YouTube") {
-      Toggle("Stream to YouTube", isOn: $outputSettings.youtubeEnabled.defaulting(to: false))
       Picker(
         "YouTube Ingest",
         selection: $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
@@ -139,8 +183,10 @@ struct WorkspaceOutputInspector: View {
       }
       Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
     }
+  }
+
+  @ViewBuilder private var twitchSection: some View {
     Section("Twitch") {
-      Toggle("Stream to Twitch", isOn: $outputSettings.twitchEnabled.defaulting(to: false))
       Picker("Twitch Mode", selection: twitchModeSelection) {
         Text("Standard").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.standard)
         Text("Enhanced Broadcasting").tag(
