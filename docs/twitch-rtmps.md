@@ -95,9 +95,12 @@ key frames of every track fall on the same clock ticks and carry the same
 presentation time. The tracks run as additional encodings of the Canvas output
 sessions, each with a media hub of its own; the hub of the first Landscape track
 also supplies the audio, the Landscape mix encoded as AAC at the configuration's
-bit rate. Recording and YouTube keep the Canvases' own encodings; a Canvas
-encoding that neither reads is not created, because the hardware encoder is
-limited by pixel rate and an unread 1080p60 encoding costs as much as a track.
+bit rate. YouTube keeps the Canvases' own encodings. Recording a Canvas reuses
+the first track of that Canvas with the Canvas encoding's size and frame rate,
+writing its H.264 as is at the bit rate Twitch chose, and falls back to the
+Canvas encoding when no track matches. A Canvas encoding that nothing reads is
+not created, because the hardware encoder is limited by pixel rate and an
+unread 1080p60 encoding costs as much as a track.
 On an M2 Pro the H.264 encoder sustains about 400 Mpx/s; the five tracks of a
 typical Dual Format configuration need about 320. An encoder that falls more
 than a second behind stops the output with an error (see
