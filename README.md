@@ -175,7 +175,9 @@ image retrieval through the `AXImageData` accessibility attribute.
 
 [`docs/design-principles.md`](docs/design-principles.md) and
 [`docs/ui-rules.md`](docs/ui-rules.md) are the source of truth for
-implementation, tests, and reviews. Apart from them, `docs/` holds only the C++
+implementation, tests, and reviews across the project. Rules in a module's
+`docs/` directory are the source of truth for that module. Apart from the two
+project-wide documents, `docs/` holds only the C++
 style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
 documentation site build (`_BUILD.mjs`, `_lib/`, `protos/`). Other documentation
 lives beside what it describes:
