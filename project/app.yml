@@ -218,6 +218,9 @@ targets:
       - package: LDTXWebWidget
         product: LDTXWebWidget
         embed: true
+      - package: LDTXEnhancedRTMP
+        product: LDTXEnhancedRTMPFormat
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTX

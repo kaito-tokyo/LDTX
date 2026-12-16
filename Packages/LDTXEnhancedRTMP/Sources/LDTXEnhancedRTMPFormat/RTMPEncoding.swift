@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-import LDTXCorelibs
 
-enum AMF0Value: Sendable {
+/// An AMF0 value, as RTMP commands and FLV script data carry it.
+public enum AMF0Value: Sendable {
   case number(Double)
   case boolean(Bool)
   case string(String)
@@ -14,12 +14,12 @@ enum AMF0Value: Sendable {
   case null
 }
 
-enum AMF0Encoder {
-  static func encode(_ values: [AMF0Value]) -> Data {
+public enum AMF0Encoder {
+  public static func encode(_ values: [AMF0Value]) -> Data {
     values.reduce(into: Data()) { $0.append(encode($1)) }
   }
 
-  static func encode(_ value: AMF0Value) -> Data {
+  public static func encode(_ value: AMF0Value) -> Data {
     var data = Data()
     switch value {
     case .number(let number):
@@ -59,8 +59,8 @@ enum AMF0Encoder {
   }
 }
 
-enum AMF0Decoder {
-  static func decode(_ data: Data) -> [AMF0Value]? {
+public enum AMF0Decoder {
+  public static func decode(_ data: Data) -> [AMF0Value]? {
     var offset = 0
     var values: [AMF0Value] = []
     while offset < data.count {
@@ -131,14 +131,23 @@ enum AMF0Decoder {
   }
 }
 
-struct RTMPInboundMessage: Sendable {
-  var typeID: UInt8
-  var streamID: UInt32
-  var timestamp: UInt32
-  var payload: Data
+/// A complete RTMP message reassembled from its chunks.
+public struct RTMPMessage: Equatable, Sendable {
+  public var typeID: UInt8
+  public var streamID: UInt32
+  public var timestamp: UInt32
+  public var payload: Data
+
+  public init(typeID: UInt8, streamID: UInt32, timestamp: UInt32, payload: Data) {
+    self.typeID = typeID
+    self.streamID = streamID
+    self.timestamp = timestamp
+    self.payload = payload
+  }
 }
 
-struct RTMPChunkDecoder: Sendable {
+/// Reassembles RTMP messages from a received byte stream, following Set Chunk Size.
+public struct RTMPChunkDecoder: Sendable {
   private struct ChunkState: Sendable {
     var timestamp: UInt32
     var timestampDelta: UInt32
@@ -151,16 +160,18 @@ struct RTMPChunkDecoder: Sendable {
 
   private var buffer = Data()
   private var states: [Int: ChunkState] = [:]
-  private(set) var chunkSize = 128
+  public private(set) var chunkSize = 128
 
-  mutating func append(_ data: Data) throws -> [RTMPInboundMessage] {
+  public init() {}
+
+  public mutating func append(_ data: Data) throws(RTMPFormatError) -> [RTMPMessage] {
     buffer.append(data)
-    var messages: [RTMPInboundMessage] = []
+    var messages: [RTMPMessage] = []
     while let result = try decodeChunk() {
       guard let message = result else { continue }
       if message.typeID == 1, let size = Self.uint32(message.payload, at: 0) {
         let value = Int(size & 0x7FFF_FFFF)
-        guard value > 0 else { throw YouTubeRTMPSError.protocolFailure("chunk size") }
+        guard value > 0 else { throw .invalidChunkSize }
         chunkSize = value
       }
       messages.append(message)
@@ -168,7 +179,7 @@ struct RTMPChunkDecoder: Sendable {
     return messages
   }
 
-  private mutating func decodeChunk() throws -> RTMPInboundMessage?? {
+  private mutating func decodeChunk() throws(RTMPFormatError) -> RTMPMessage?? {
     guard !buffer.isEmpty else { return nil }
     var offset = 0
     let first = buffer[offset]
@@ -207,7 +218,7 @@ struct RTMPChunkDecoder: Sendable {
         streamID: streamID, usesExtendedTimestamp: extended, payload: Data())
     case 1:
       guard buffer.count >= offset + 7 else { return nil }
-      guard let previous else { throw YouTubeRTMPSError.protocolFailure("chunk header") }
+      guard let previous else { throw .invalidChunkHeader }
       let deltaField = Self.uint24(buffer, at: offset)!
       let length = Int(Self.uint24(buffer, at: offset + 3)!)
       let typeID = buffer[offset + 6]
@@ -225,7 +236,7 @@ struct RTMPChunkDecoder: Sendable {
         payload: Data())
     case 2:
       guard buffer.count >= offset + 3 else { return nil }
-      guard let previous else { throw YouTubeRTMPSError.protocolFailure("chunk header") }
+      guard let previous else { throw .invalidChunkHeader }
       let deltaField = Self.uint24(buffer, at: offset)!
       offset += 3
       let extended = deltaField == 0x00FF_FFFF
@@ -241,7 +252,7 @@ struct RTMPChunkDecoder: Sendable {
       state.usesExtendedTimestamp = extended
       state.payload = Data()
     case 3:
-      guard let previous else { throw YouTubeRTMPSError.protocolFailure("chunk header") }
+      guard let previous else { throw .invalidChunkHeader }
       state = previous
       if previous.payload.count == previous.messageLength {
         state.timestamp = previous.timestamp &+ previous.timestampDelta
@@ -252,11 +263,11 @@ struct RTMPChunkDecoder: Sendable {
         offset += 4
       }
     default:
-      throw YouTubeRTMPSError.protocolFailure("chunk header")
+      throw .invalidChunkHeader
     }
 
     guard state.messageLength >= state.payload.count else {
-      throw YouTubeRTMPSError.protocolFailure("chunk length")
+      throw .invalidChunkLength
     }
     let count = min(chunkSize, state.messageLength - state.payload.count)
     guard buffer.count >= offset + count else { return nil }
@@ -265,7 +276,7 @@ struct RTMPChunkDecoder: Sendable {
     states[chunkStreamID] = state
     guard state.payload.count == state.messageLength else { return .some(nil) }
     return .some(
-      RTMPInboundMessage(
+      RTMPMessage(
         typeID: state.typeID, streamID: state.streamID, timestamp: state.timestamp,
         payload: state.payload))
   }
@@ -287,19 +298,24 @@ struct RTMPChunkDecoder: Sendable {
   }
 }
 
-struct RTMPChunkEncoder: Sendable {
-  var chunkSize = 128
+/// Splits RTMP messages into chunks: a type 0 header, then type 3 continuations.
+public struct RTMPChunkEncoder: Sendable {
+  public var chunkSize: Int
 
-  func encode(
+  public init(chunkSize: Int = 128) {
+    self.chunkSize = chunkSize
+  }
+
+  public func encode(
     chunkStreamID: UInt8,
     messageTypeID: UInt8,
     messageStreamID: UInt32,
     timestamp: UInt32,
     payload: Data
-  ) throws -> Data {
+  ) throws(RTMPFormatError) -> Data {
     precondition((2...63).contains(chunkStreamID))
     guard payload.count <= 0x00FF_FFFF else {
-      throw YouTubeRTMPSError.protocolFailure("message length")
+      throw .messageTooLong
     }
     let usesExtendedTimestamp = timestamp >= 0x00FF_FFFF
     var output = Data()

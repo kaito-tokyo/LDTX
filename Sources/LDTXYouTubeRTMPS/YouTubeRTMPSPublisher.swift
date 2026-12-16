@@ -4,6 +4,7 @@
 
 import Foundation
 import LDTXCorelibs
+internal import LDTXEnhancedRTMPFormat
 import OSLog
 
 private let rtmpsLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "YouTubeRTMPS")
@@ -249,7 +250,7 @@ public actor YouTubeRTMPSPublisher {
     if !sentMetadata, let audioFormat {
       do {
         try await send(
-          FLVPacketEncoder.metadata(videoFormat: videoFormat, audioFormat: audioFormat))
+          YouTubeRTMPSPackets.metadata(videoFormat: videoFormat, audioFormat: audioFormat))
       } catch {
         let failure = sanitized(error)
         if failure != .connectionFailed { throw failure }
@@ -264,9 +265,9 @@ public actor YouTubeRTMPSPublisher {
     }
     if !sentVideoHeader {
       let headers =
-        [try FLVPacketEncoder.avcSequenceHeader(videoFormat)]
+        [try YouTubeRTMPSPackets.avcSequenceHeader(videoFormat)]
         + (try additionalVideoFormats.map {
-          try FLVPacketEncoder.multitrackAVCSequenceStart($0.format, trackID: $0.trackID)
+          try YouTubeRTMPSPackets.multitrackAVCSequenceStart($0.format, trackID: $0.trackID)
         })
       do {
         for header in headers { try await send(header) }
@@ -283,7 +284,7 @@ public actor YouTubeRTMPSPublisher {
       eventHandler(.videoSequenceHeaderSent)
     }
     if !sentAudioHeader, let audioFormat {
-      let header = try FLVPacketEncoder.aacSequenceHeader(audioFormat)
+      let header = try YouTubeRTMPSPackets.aacSequenceHeader(audioFormat)
       do {
         try await send(header)
       } catch {
@@ -298,7 +299,7 @@ public actor YouTubeRTMPSPublisher {
       sentAudioHeader = true
       eventHandler(.audioSequenceHeaderSent)
     }
-    let packet = try FLVPacketEncoder.video(normalizedSample)
+    let packet = try YouTubeRTMPSPackets.video(normalizedSample)
     do {
       try await send(packet)
     } catch {
@@ -334,7 +335,7 @@ public actor YouTubeRTMPSPublisher {
     let generation = sessionGeneration
     let connection = connectionGeneration
     if !sentAudioHeader {
-      let header = try FLVPacketEncoder.aacSequenceHeader(audioFormat)
+      let header = try YouTubeRTMPSPackets.aacSequenceHeader(audioFormat)
       do {
         try await send(header)
       } catch {
@@ -349,7 +350,7 @@ public actor YouTubeRTMPSPublisher {
       sentAudioHeader = true
       eventHandler(.audioSequenceHeaderSent)
     }
-    let packet = try FLVPacketEncoder.audio(normalizedSample)
+    let packet = try YouTubeRTMPSPackets.audio(normalizedSample)
     do {
       try await send(packet)
       if !sentFirstAudioSample {
@@ -631,7 +632,7 @@ public actor YouTubeRTMPSPublisher {
     }
     let generation = sessionGeneration
     let connection = connectionGeneration
-    let packet = try FLVPacketEncoder.video(
+    let packet = try YouTubeRTMPSPackets.video(
       try normalized(sample, origin: timestampOriginMilliseconds), trackID: trackID)
     do {
       try await send(packet)
@@ -649,20 +650,25 @@ public actor YouTubeRTMPSPublisher {
   private func setOutboundChunkSize() async throws {
     var payload = Data()
     payload.appendUInt32(UInt32(chunkEncoder.chunkSize))
-    try await transport.send(
+    let message = try withPublisherErrors { () throws(RTMPFormatError) in
       try RTMPChunkEncoder().encode(
         chunkStreamID: 2, messageTypeID: 1, messageStreamID: 0,
-        timestamp: 0, payload: payload))
+        timestamp: 0, payload: payload)
+    }
+    try await transport.send(message)
   }
 
   private func command(
     _ name: String, transaction: Double, streamID: UInt32, arguments: [AMF0Value]
   ) async throws {
     let payload = AMF0Encoder.encode([.string(name), .number(transaction)] + arguments)
-    try await transport.send(
+    let chunkEncoder = chunkEncoder
+    let message = try withPublisherErrors { () throws(RTMPFormatError) in
       try chunkEncoder.encode(
         chunkStreamID: streamID == 0 ? 3 : 8, messageTypeID: 20,
-        messageStreamID: streamID, timestamp: 0, payload: payload))
+        messageStreamID: streamID, timestamp: 0, payload: payload)
+    }
+    try await transport.send(message)
   }
 
   private func send(_ packet: FLVPacket) async throws {
@@ -672,12 +678,16 @@ public actor YouTubeRTMPSPublisher {
     defer {
       if mediaWriteGeneration == connection { mediaWriteGeneration = nil }
     }
-    let message = try chunkEncoder.encode(
-      chunkStreamID: packet.typeID == 9 ? 6 : 4,
-      messageTypeID: packet.typeID,
-      messageStreamID: messageStreamID,
-      timestamp: packet.timestamp,
-      payload: packet.payload)
+    let chunkEncoder = chunkEncoder
+    let messageStreamID = messageStreamID
+    let message = try withPublisherErrors { () throws(RTMPFormatError) in
+      try chunkEncoder.encode(
+        chunkStreamID: packet.typeID == 9 ? 6 : 4,
+        messageTypeID: packet.typeID,
+        messageStreamID: messageStreamID,
+        timestamp: packet.timestamp,
+        payload: packet.payload)
+    }
     let race = EstablishmentRace()
     let transport = transport
     let deadlineTask = Task {
@@ -786,14 +796,19 @@ public actor YouTubeRTMPSPublisher {
     throw YouTubeRTMPSError.protocolFailure(phase)
   }
 
-  private func receiveMessages(generation: UInt64? = nil) async throws -> [RTMPInboundMessage] {
+  private func receiveMessages(generation: UInt64? = nil) async throws -> [RTMPMessage] {
     let data = try await transport.receive(minimum: 1, maximum: 65_536)
     try Task.checkCancellation()
     if let generation, sessionGeneration != generation {
       throw YouTubeRTMPSError.notPublishing
     }
     bytesReceived &+= UInt32(clamping: data.count)
-    let messages = try chunkDecoder.append(data)
+    let messages: [RTMPMessage]
+    do {
+      messages = try chunkDecoder.append(data)
+    } catch {
+      throw sanitized(error)
+    }
     for message in messages {
       try Task.checkCancellation()
       if let generation, sessionGeneration != generation {
@@ -837,7 +852,7 @@ public actor YouTubeRTMPSPublisher {
     }
   }
 
-  private func handleControlMessage(_ message: RTMPInboundMessage) async throws {
+  private func handleControlMessage(_ message: RTMPMessage) async throws {
     if message.typeID == 5, let window = message.payload.readUInt32(at: 0) {
       acknowledgementWindow = max(window, 1)
     }
@@ -994,6 +1009,7 @@ public actor YouTubeRTMPSPublisher {
   /// diagnostic is logged first because the mapping discards its cause.
   private func sanitized(_ error: any Error) -> YouTubeRTMPSError {
     if let error = error as? YouTubeRTMPSError { return error }
+    if let error = error as? RTMPFormatError { return YouTubeRTMPSError(error) }
     rtmpsLogger.error(
       "RTMPS transport failure error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
     )

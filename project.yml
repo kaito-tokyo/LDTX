@@ -32,6 +32,8 @@ packages:
     path: Packages/LDTXAudioKit
   LDTXWebWidget:
     path: Packages/LDTXWebWidget
+  LDTXEnhancedRTMP:
+    path: Packages/LDTXEnhancedRTMP
 settings:
   base:
     SWIFT_VERSION: "6.0"

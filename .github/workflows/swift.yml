@@ -43,6 +43,10 @@ jobs:
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
         run: swift test --package-path Packages/LDTXCorelibs --disable-index-store -debug-info-format none --jobs "$(nproc)"
 
+      - name: Build and test Enhanced RTMP
+        shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
+        run: swift test --package-path Packages/LDTXEnhancedRTMP --disable-index-store -debug-info-format none --jobs "$(nproc)"
+
   golden_gate:
     runs-on: xcode-27
     timeout-minutes: 180
