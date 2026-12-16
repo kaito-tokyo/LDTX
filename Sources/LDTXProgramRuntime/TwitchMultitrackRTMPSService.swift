@@ -36,6 +36,19 @@ public struct TwitchMultitrackVideoTrack: Sendable, Equatable {
   }
 }
 
+/// The separate AAC track of a Twitch Enhanced Broadcasting stream that carries the VOD mix.
+public struct TwitchMultitrackVODAudioTrack: Sendable, Equatable {
+  /// The Enhanced RTMP audio track ID; never 0, which is the live audio.
+  public var trackID: UInt8
+  public var bitRate: Int
+
+  public init(trackID: UInt8, bitRate: Int) {
+    precondition(trackID != 0)
+    self.trackID = trackID
+    self.bitRate = bitRate
+  }
+}
+
 public enum TwitchMultitrackRTMPSServiceError: Error, LocalizedError, Equatable {
   case pendingMediaLimitExceeded
   case stopped
@@ -55,8 +68,8 @@ public enum TwitchMultitrackRTMPSServiceError: Error, LocalizedError, Equatable 
   }
 }
 
-/// Converts and delivers Twitch Enhanced Broadcasting media: several H.264 tracks and one AAC
-/// track over one Enhanced RTMP connection.
+/// Converts and delivers Twitch Enhanced Broadcasting media: several H.264 tracks, the live AAC
+/// track and an optional VOD AAC track over one Enhanced RTMP connection.
 ///
 /// Tracks come from separate encoders, so media is interleaved by decode time before it is
 /// sent. Every key frame gets Twitch's Broadcast Performance Metrics SEI.
@@ -86,6 +99,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     destination: YouTubeRTMPSDestination,
     videoTracks: [TwitchMultitrackVideoTrack],
     audioBitRate: Int,
+    vodAudioTrack: TwitchMultitrackVODAudioTrack? = nil,
     pendingMediaLimit: Int = 7_200,
     eventHandler: @escaping @Sendable (YouTubeRTMPSPublisherEvent) -> Void = { _ in },
     failureHandler: @escaping FailureHandler
@@ -97,6 +111,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       earlyDisconnectWindow: Self.earlyDisconnectWindow)
     self.init(
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
+      vodAudioTrack: vodAudioTrack,
       publisher: YouTubeRTMPSPublisher(options: options, eventHandler: eventHandler),
       pendingMediaLimit: pendingMediaLimit, failureHandler: failureHandler)
   }
@@ -105,6 +120,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     destination: YouTubeRTMPSDestination,
     videoTracks: [TwitchMultitrackVideoTrack],
     audioBitRate: Int,
+    vodAudioTrack: TwitchMultitrackVODAudioTrack? = nil,
     publisher: any TwitchMultitrackPublishing,
     pendingMediaLimit: Int = 7_200,
     now: @escaping @Sendable () -> Date = { Date() },
@@ -115,7 +131,8 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     self.pendingMediaLimit = pendingMediaLimit
     core = Core(
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
-      publisher: publisher, pendingMediaLimit: pendingMediaLimit, now: now,
+      vodAudioTrack: vodAudioTrack, publisher: publisher, pendingMediaLimit: pendingMediaLimit,
+      now: now,
       failureHandler: failureHandler)
   }
 
@@ -127,7 +144,13 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
 
   public func appendAudioMix(_ sampleBuffer: CMSampleBuffer) {
     let sample = SendableSampleBuffer(value: sampleBuffer)
-    enqueueMedia { await $0.appendAudio(sample.value) }
+    enqueueMedia { await $0.appendAudio(sample.value, track: .live) }
+  }
+
+  /// Appends the VOD mix; ignored without a VOD audio track.
+  public func appendVODAudioMix(_ sampleBuffer: CMSampleBuffer) {
+    let sample = SendableSampleBuffer(value: sampleBuffer)
+    enqueueMedia { await $0.appendAudio(sample.value, track: .vod) }
   }
 
   public func failMediaDelivery(_ error: any Error) {
@@ -188,17 +211,27 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
   }
 
   actor Core {
+    enum AudioTrack { case live, vod }
+
+    /// One AAC encoder and the format it announces.
+    private struct AudioEncoding {
+      let trackID: UInt8
+      let encoder: AACAudioEncoder
+      let format: YouTubeRTMPSAudioFormat
+    }
+
     var interleaver: TwitchMultitrackInterleaver
     private let destination: YouTubeRTMPSDestination
     private let videoTracks: [TwitchMultitrackVideoTrack]
     private let audioBitRate: Int
+    private let vodAudioTrack: TwitchMultitrackVODAudioTrack?
     private let publisher: any TwitchMultitrackPublishing
     private let pendingMediaLimit: Int
     private let now: @Sendable () -> Date
     private let failureHandler: FailureHandler
     private var videoFormats: [UInt8: YouTubeRTMPSVideoFormat] = [:]
-    private var audioEncoder: AACAudioEncoder?
-    private var audioFormat: YouTubeRTMPSAudioFormat?
+    private var liveAudio: AudioEncoding?
+    private var vodAudio: AudioEncoding?
     private var metrics = TwitchBroadcastPerformanceMetricsTracker()
     private var inputCounts: [UInt8: UInt32] = [:]
     private var outputCounts: [UInt8: UInt32] = [:]
@@ -211,6 +244,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       destination: YouTubeRTMPSDestination,
       videoTracks: [TwitchMultitrackVideoTrack],
       audioBitRate: Int,
+      vodAudioTrack: TwitchMultitrackVODAudioTrack?,
       publisher: any TwitchMultitrackPublishing,
       pendingMediaLimit: Int,
       now: @escaping @Sendable () -> Date,
@@ -219,11 +253,14 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       self.destination = destination
       self.videoTracks = videoTracks
       self.audioBitRate = audioBitRate
+      self.vodAudioTrack = vodAudioTrack
       self.publisher = publisher
       self.pendingMediaLimit = pendingMediaLimit
       self.now = now
       self.failureHandler = failureHandler
-      interleaver = TwitchMultitrackInterleaver(videoTrackIDs: videoTracks.map(\.trackID))
+      interleaver = TwitchMultitrackInterleaver(
+        audioTrackIDs: [0] + (vodAudioTrack.map { [$0.trackID] } ?? []),
+        videoTrackIDs: videoTracks.map(\.trackID))
     }
 
     var result: Result<Void, any Error> {
@@ -248,13 +285,13 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       }
     }
 
-    func appendAudio(_ sampleBuffer: CMSampleBuffer) async {
+    func appendAudio(_ sampleBuffer: CMSampleBuffer, track: AudioTrack) async {
       guard canAcceptMedia else { return }
       do {
-        let encoder = try audioEncoder(for: sampleBuffer)
-        for sample in try encoder.encode(sampleBuffer) {
+        guard let encoding = try audioEncoding(for: sampleBuffer, track: track) else { return }
+        for sample in try encoding.encoder.encode(sampleBuffer) {
           for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-            try await enqueue(.audio(packet))
+            try await enqueue(.audio(packet, trackID: encoding.trackID))
           }
         }
       } catch {
@@ -270,10 +307,10 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       }
       if failure == nil, isPublishing {
         do {
-          if let audioEncoder {
-            for sample in try audioEncoder.finish() {
+          for encoding in [liveAudio, vodAudio].compactMap({ $0 }) {
+            for sample in try encoding.encoder.finish() {
               for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-                interleaver.append(.audio(packet))
+                interleaver.append(.audio(packet, trackID: encoding.trackID))
               }
             }
           }
@@ -285,18 +322,39 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       await publisher.finish()
     }
 
-    private func audioEncoder(for sampleBuffer: CMSampleBuffer) throws -> AACAudioEncoder {
-      if let audioEncoder { return audioEncoder }
+    /// The track's encoder, created at its first sample; `nil` for VOD audio without a VOD
+    /// track.
+    private func audioEncoding(for sampleBuffer: CMSampleBuffer, track: AudioTrack) throws
+      -> AudioEncoding?
+    {
+      switch track {
+      case .live:
+        if let liveAudio { return liveAudio }
+        let encoding = try makeAudioEncoding(
+          for: sampleBuffer, trackID: 0, bitRate: audioBitRate)
+        liveAudio = encoding
+        return encoding
+      case .vod:
+        guard let vodAudioTrack else { return nil }
+        if let vodAudio { return vodAudio }
+        let encoding = try makeAudioEncoding(
+          for: sampleBuffer, trackID: vodAudioTrack.trackID, bitRate: vodAudioTrack.bitRate)
+        vodAudio = encoding
+        return encoding
+      }
+    }
+
+    private func makeAudioEncoding(
+      for sampleBuffer: CMSampleBuffer, trackID: UInt8, bitRate: Int
+    ) throws -> AudioEncoding {
       guard let format = sampleBuffer.formatDescription else {
         throw YouTubeOutputMediaSampleConverterError.missingFormatDescription
       }
-      let encoder = try AACAudioEncoder(inputFormatDescription: format, bitRate: audioBitRate)
+      let encoder = try AACAudioEncoder(inputFormatDescription: format, bitRate: bitRate)
       var audioFormat = try YouTubeOutputMediaSampleConverter.rtmpsAudioFormat(
         from: encoder.outputFormatDescription)
-      audioFormat.bitRate = audioBitRate
-      self.audioEncoder = encoder
-      self.audioFormat = audioFormat
-      return encoder
+      audioFormat.bitRate = bitRate
+      return AudioEncoding(trackID: trackID, encoder: encoder, format: audioFormat)
     }
 
     private func enqueue(_ media: TwitchMultitrackInterleaver.Media) async throws {
@@ -312,9 +370,16 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     }
 
     private func startIfReady() async throws {
-      guard !isPublishing, let audioFormat,
+      guard !isPublishing, let audioFormat = liveAudio?.format,
         let primary = videoTracks.first, var primaryFormat = videoFormats[primary.trackID]
       else { return }
+      // Every announced track sends its sequence header first, so the VOD track waits for its
+      // first sample like the video tracks.
+      var additionalAudio: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)] = []
+      if vodAudioTrack != nil {
+        guard let vodAudio else { return }
+        additionalAudio.append((vodAudio.trackID, vodAudio.format))
+      }
       var additional: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = []
       for track in videoTracks.dropFirst() {
         guard var format = videoFormats[track.trackID] else { return }
@@ -327,7 +392,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       do {
         try await publisher.connect(
           to: destination, videoFormat: primaryFormat, audioFormat: audioFormat,
-          additionalVideoFormats: additional, additionalAudioFormats: [])
+          additionalVideoFormats: additional, additionalAudioFormats: additionalAudio)
       } catch {
         throw Self.mapped(error)
       }
@@ -357,8 +422,8 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
           }
           try await publisher.appendVideo(sample, trackID: trackID)
           outputCounts[trackID, default: 0] &+= 1
-        case .audio(let sample):
-          try await publisher.appendAudio(sample, trackID: 0)
+        case .audio(let sample, let trackID):
+          try await publisher.appendAudio(sample, trackID: trackID)
         }
       } catch {
         throw Self.mapped(error)
@@ -403,36 +468,42 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
 /// Each stream delivers in decode order, so the earliest waiting item is released once every
 /// other stream has media waiting or has already released media at least as late: nothing
 /// earlier can still arrive. It is also released once the waiting media spans more than
-/// `maximumSpanMilliseconds`, so a stalled stream cannot hold the others back. Ties go to audio, then to tracks in ID order, so track
-/// 0's key frame precedes the other tracks' key frames at the same time.
+/// `maximumSpanMilliseconds`, so a stalled stream cannot hold the others back. Ties go to audio
+/// tracks in ID order, then to video tracks in ID order, so track 0's key frame precedes the
+/// other tracks' key frames at the same time.
 struct TwitchMultitrackInterleaver {
   enum Media: Sendable {
     case video(YouTubeRTMPSVideoSample, trackID: UInt8, arrival: Date)
-    case audio(YouTubeRTMPSAudioSample)
+    case audio(YouTubeRTMPSAudioSample, trackID: UInt8)
 
     var milliseconds: Int64 {
       switch self {
       case .video(let sample, _, _): sample.decodeTime.milliseconds
-      case .audio(let sample): sample.presentationTime.milliseconds
+      case .audio(let sample, _): sample.presentationTime.milliseconds
       }
     }
 
-    /// Audio is -1, video its track ID.
+    /// Audio track N is -1 - N, video its track ID.
     var stream: Int {
       switch self {
       case .video(_, let trackID, _): Int(trackID)
-      case .audio: -1
+      case .audio(_, let trackID): -1 - Int(trackID)
       }
     }
   }
 
   private let streams: [Int]
+  /// Each stream's position in `streams`, which breaks ties.
+  private let rank: [Int: Int]
   private let maximumSpanMilliseconds: Int64
   private var pending: [Int: [Media]] = [:]
   private var lastReleased: [Int: Int64] = [:]
 
-  init(videoTrackIDs: [UInt8], maximumSpanMilliseconds: Int64 = 500) {
-    streams = [-1] + videoTrackIDs.map(Int.init)
+  init(
+    audioTrackIDs: [UInt8] = [0], videoTrackIDs: [UInt8], maximumSpanMilliseconds: Int64 = 500
+  ) {
+    streams = audioTrackIDs.map { -1 - Int($0) } + videoTrackIDs.map(Int.init)
+    rank = Dictionary(uniqueKeysWithValues: streams.enumerated().map { ($1, $0) })
     self.maximumSpanMilliseconds = maximumSpanMilliseconds
   }
 
@@ -473,6 +544,8 @@ struct TwitchMultitrackInterleaver {
   /// The stream whose first waiting item is earliest, ties broken by stream order.
   private func nextStream() -> Int? {
     streams.filter { !(pending[$0]?.isEmpty ?? true) }
-      .min { (pending[$0]![0].milliseconds, $0) < (pending[$1]![0].milliseconds, $1) }
+      .min {
+        (pending[$0]![0].milliseconds, rank[$0]!) < (pending[$1]![0].milliseconds, rank[$1]!)
+      }
   }
 }

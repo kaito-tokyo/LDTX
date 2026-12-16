@@ -50,6 +50,9 @@ private struct ProgramOutputSendableSampleBuffer: @unchecked Sendable {
 private enum ProgramOutputMediaEvent: Sendable {
   case mainVideo(ProgramOutputSendableSampleBuffer)
   case mainAudioMix(ProgramOutputSendableSampleBuffer)
+  /// The mix of the sources that join the Twitch VOD track, published only by a session that
+  /// produces it.
+  case vodAudioMix(ProgramOutputSendableSampleBuffer)
   case control(@Sendable () -> Void)
   case outputWillStop
 }
@@ -102,6 +105,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     }
 
     let id: UUID
+    let receivesVODAudioMix: Bool
     private let limits: ProgramOutputMediaChannelLimits
     private let handlers: Handlers
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -112,11 +116,13 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
 
     init(
       id: UUID,
+      receivesVODAudioMix: Bool,
       limits: ProgramOutputMediaChannelLimits,
       now: @escaping @Sendable () -> ContinuousClock.Instant,
       handlers: Handlers
     ) {
       self.id = id
+      self.receivesVODAudioMix = receivesVODAudioMix
       self.limits = limits
       self.now = now
       self.handlers = handlers
@@ -193,6 +199,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
       switch event {
       case .mainVideo(let sample): handlers.video(sample.value)
       case .mainAudioMix(let sample): handlers.audioMix(sample.value)
+      case .vodAudioMix(let sample): handlers.vodAudioMix(sample.value)
       case .control(let operation): operation()
       case .outputWillStop: handlers.outputWillStop()
       }
@@ -221,6 +228,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
   private struct Handlers: Sendable {
     var video: @Sendable (CMSampleBuffer) -> Void
     var audioMix: @Sendable (CMSampleBuffer) -> Void
+    var vodAudioMix: @Sendable (CMSampleBuffer) -> Void
     var outputWillStop: @Sendable () -> Void
     var failure: @Sendable (Error) -> Void
   }
@@ -238,17 +246,20 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     limits: ProgramOutputMediaChannelLimits = .default,
     mainVideo: @escaping @Sendable (CMSampleBuffer) -> Void,
     mainAudioMix: @escaping @Sendable (CMSampleBuffer) -> Void,
+    vodAudioMix: (@Sendable (CMSampleBuffer) -> Void)? = nil,
     outputWillStop: @escaping @Sendable () -> Void = {},
     failureHandler: @escaping @Sendable (Error) -> Void = { _ in }
   ) -> Subscription {
     let id = UUID()
     let channel = Channel(
       id: id,
+      receivesVODAudioMix: vodAudioMix != nil,
       limits: limits,
       now: now,
       handlers: Handlers(
         video: mainVideo,
         audioMix: mainAudioMix,
+        vodAudioMix: vodAudioMix ?? { _ in },
         outputWillStop: outputWillStop,
         failure: failureHandler))
     lock.withLock { channelsByID[id] = channel }
@@ -285,6 +296,15 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
 
   func publishMainAudioMix(_ sampleBuffer: CMSampleBuffer) {
     publish(.mainAudioMix(ProgramOutputSendableSampleBuffer(value: sampleBuffer)))
+  }
+
+  /// Delivers the VOD mix only to subscribers that asked for it, so it never fills the
+  /// backlog of the others.
+  func publishVODAudioMix(_ sampleBuffer: CMSampleBuffer) {
+    let channels = lock.withLock { channelsByID.values.filter(\.receivesVODAudioMix) }
+    let event = ProgramOutputMediaEvent.vodAudioMix(
+      ProgramOutputSendableSampleBuffer(value: sampleBuffer))
+    for channel in channels { channel.enqueue(event) }
   }
 
   func publishOutputWillStop() {

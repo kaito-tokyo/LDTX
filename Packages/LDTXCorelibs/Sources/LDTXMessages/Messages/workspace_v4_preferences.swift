@@ -37,6 +37,14 @@ extension Ldtx_Workspace_V4_WorkspacePreferencesV4 {
     audioMixMembership[id] = joinsEverything ? nil : membership
   }
 
+  /// Whether some audio source joins one mix but not the other. Mute and gain apply to every
+  /// mix alike, so membership alone tells whether two mixes can differ.
+  public func audioMix(_ mix: WorkspaceAudioMix, differsFrom other: WorkspaceAudioMix) -> Bool {
+    audioMixMembership.keys.contains {
+      audioChannel($0, joins: mix) != audioChannel($0, joins: other)
+    }
+  }
+
   /// Whether the audio source is silent in the mix: muted, or not a member of it.
   public func isAudioChannelSilent(_ id: Int64, in mix: WorkspaceAudioMix) -> Bool {
     audioChannelMuted[id] == true || !audioChannel(id, joins: mix)

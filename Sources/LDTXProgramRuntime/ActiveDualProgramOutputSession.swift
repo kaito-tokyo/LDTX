@@ -12,6 +12,11 @@ import LDTXCorelibs
 /// encoder, AAC path, and media hub.
 @MainActor
 public final class ActiveDualProgramOutputSession {
+  public enum Canvas: Sendable {
+    case landscape
+    case portrait
+  }
+
   public let landscape: ActiveProgramOutputSession
   public let portrait: ActiveProgramOutputSession
   public let landscapeMediaHub: ProgramOutputMediaHub
@@ -21,6 +26,7 @@ public final class ActiveDualProgramOutputSession {
   private var portraitAudioDeviceIDsByInputKey: [String: String]
   private let runsLandscape: Bool
   private let runsPortrait: Bool
+  private let vodAudioMixCanvas: Canvas?
 
   public init(
     landscapeRuntime: ProgramRuntime,
@@ -36,6 +42,7 @@ public final class ActiveDualProgramOutputSession {
     runsPortrait: Bool = true,
     encodesLandscapeMainVideo: Bool = true,
     encodesPortraitMainVideo: Bool = true,
+    vodAudioMixCanvas: Canvas? = nil,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     self.landscapeMediaHub = landscapeMediaHub
@@ -44,12 +51,14 @@ public final class ActiveDualProgramOutputSession {
     self.portraitAudioDeviceIDsByInputKey = portraitAudioDeviceIDsByInputKey
     self.runsLandscape = runsLandscape
     self.runsPortrait = runsPortrait
+    self.vodAudioMixCanvas = vodAudioMixCanvas
     let transition = DualTransitionState(handler: programRuntimeTransitionStateHandler)
     landscape = ActiveProgramOutputSession(
       currentProgramRuntime: landscapeRuntime,
       mediaHub: landscapeMediaHub,
       additionalVideoEncodings: landscapeAdditionalVideoEncodings,
       encodesMainVideo: encodesLandscapeMainVideo,
+      producesVODAudioMix: vodAudioMixCanvas == .landscape,
       captureSessionCoordinator: captureSessionCoordinator,
       programRuntimeTransitionStateHandler: { transition.setLandscape($0) }
     )
@@ -58,6 +67,7 @@ public final class ActiveDualProgramOutputSession {
       mediaHub: portraitMediaHub,
       additionalVideoEncodings: portraitAdditionalVideoEncodings,
       encodesMainVideo: encodesPortraitMainVideo,
+      producesVODAudioMix: vodAudioMixCanvas == .portrait,
       captureSessionCoordinator: captureSessionCoordinator,
       programRuntimeTransitionStateHandler: { transition.setPortrait($0) }
     )
@@ -164,9 +174,19 @@ public final class ActiveDualProgramOutputSession {
     portrait.endVideoFrameHold()
   }
 
+  /// The VOD mix preferences, applied to the Canvas that produces the VOD mix.
+  public func updateVODPreferences(_ preferences: ProgramPreferences) {
+    switch vodAudioMixCanvas {
+    case .landscape: landscape.updateVODPreferences(preferences)
+    case .portrait: portrait.updateVODPreferences(preferences)
+    case nil: break
+    }
+  }
+
   @discardableResult
   public func reconfigureAudio(
     landscapePreferences: ProgramPreferences, portraitPreferences: ProgramPreferences,
+    vodPreferences: ProgramPreferences? = nil,
     audioDeviceIDsByInputKey: [String: String]
   ) -> Bool {
     self.portraitPreferences = portraitPreferences
@@ -174,12 +194,15 @@ public final class ActiveDualProgramOutputSession {
     let landscapeAccepted =
       !runsLandscape
       || landscape.reconfigureAudio(
-        programPreferences: landscapePreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey
-      )
+        programPreferences: landscapePreferences,
+        vodPreferences: vodAudioMixCanvas == .landscape ? vodPreferences : nil,
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
     let portraitAccepted =
       !runsPortrait
       || portrait.reconfigureAudio(
-        programPreferences: portraitPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
+        programPreferences: portraitPreferences,
+        vodPreferences: vodAudioMixCanvas == .portrait ? vodPreferences : nil,
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
     return landscapeAccepted && portraitAccepted
   }
 
@@ -189,18 +212,22 @@ public final class ActiveDualProgramOutputSession {
 
   public func reconfigureAudioAndWait(
     landscapePreferences: ProgramPreferences, portraitPreferences: ProgramPreferences,
+    vodPreferences: ProgramPreferences? = nil,
     audioDeviceIDsByInputKey: [String: String]
   ) async throws {
     self.portraitPreferences = portraitPreferences
     self.portraitAudioDeviceIDsByInputKey = audioDeviceIDsByInputKey
     if runsLandscape {
       try await landscape.reconfigureAudioAndWait(
-        programPreferences: landscapePreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey
-      )
+        programPreferences: landscapePreferences,
+        vodPreferences: vodAudioMixCanvas == .landscape ? vodPreferences : nil,
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
     }
     if runsPortrait {
       try await portrait.reconfigureAudioAndWait(
-        programPreferences: portraitPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
+        programPreferences: portraitPreferences,
+        vodPreferences: vodAudioMixCanvas == .portrait ? vodPreferences : nil,
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
     }
   }
 
