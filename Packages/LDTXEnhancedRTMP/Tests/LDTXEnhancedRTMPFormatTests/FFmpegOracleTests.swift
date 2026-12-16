@@ -47,7 +47,21 @@ struct FFmpegOracleTests {
     #expect(frames.contains { $0.offset > 0 }, "B-frames should give composition offsets")
 
     var written: [FLVPacket] = [
-      FLVPacketEncoder.metadata([("width", .number(128)), ("height", .number(72))]),
+      FLVPacketEncoder.metadata([
+        ("width", .number(128)), ("height", .number(72)),
+        (
+          "videoTrackIdInfoMap",
+          FLVTrackMetadata.trackIdInfoMap([
+            (
+              trackID: 1,
+              properties: [
+                ("videocodecid", .number(FourCC.avc1.metadataNumber)),
+                ("width", .number(128)), ("height", .number(72)),
+              ]
+            )
+          ])
+        ),
+      ]),
       try FLVPacketEncoder.avcSequenceHeader(config),
       try FLVPacketEncoder.multitrackAVCSequenceStart(config, trackID: 1),
       try FLVPacketEncoder.aacSequenceHeader(audioSpecificConfig: asc),

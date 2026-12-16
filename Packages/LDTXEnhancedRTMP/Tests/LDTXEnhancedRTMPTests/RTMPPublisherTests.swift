@@ -157,6 +157,84 @@ extension RTMPPublisherTestSuite {
         pictureParameterSet: Data([0x68, 0xEE]))
     }
 
+    @Test("SES-11: Connect declares avc1 and Multitrack only for additional tracks")
+    func connectDeclaresAVC1AndMultitrackOnlyForAdditionalTracks() async throws {
+      let legacy = MockRTMPTransport()
+      let legacyPublisher = RTMPPublisher(transport: legacy)
+      try await legacyPublisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
+      let legacyConnect = try #require(try await commandObject("connect", in: legacy.writes))
+      #expect(
+        !legacyConnect.contains { ["fourCcList", "videoFourCcInfoMap", "capsEx"].contains($0.0) })
+      await legacyPublisher.finish()
+
+      let multitrack = MockRTMPTransport()
+      let publisher = RTMPPublisher(transport: multitrack)
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat,
+        additionalVideoFormats: [(trackID: 1, format: videoFormat)])
+      let connect = try #require(try await commandObject("connect", in: multitrack.writes))
+      #expect(connect.first { $0.0 == "fourCcList" }?.1 == .strictArray([.string("avc1")]))
+      #expect(connect.first { $0.0 == "videoFourCcInfoMap" }?.1 == .object([("avc1", .number(2))]))
+      #expect(connect.first { $0.0 == "capsEx" }?.1 == .number(2))
+      await publisher.finish()
+    }
+
+    @Test("SES-10: Metadata describes additional tracks in videoTrackIdInfoMap")
+    func metadataDescribesAdditionalTracks() async throws {
+      let transport = MockRTMPTransport()
+      let publisher = RTMPPublisher(transport: transport)
+      var small = videoFormat
+      small.width = 640
+      small.height = 360
+      small.bitRate = 1_000_000
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat,
+        additionalVideoFormats: [(trackID: 1, format: small)])
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
+      let messages = try decodeMessages(await transport.writes)
+      let metadata = try #require(messages.first { $0.typeID == 18 })
+      guard
+        case .metadata(let properties) = try FLVPacketDecoder.decode(
+          FLVPacket(typeID: 18, timestamp: 0, payload: metadata.payload))
+      else {
+        Issue.record("not metadata")
+        return
+      }
+      #expect(properties.first { $0.0 == "videocodecid" }?.1 == .number(7))
+      #expect(
+        properties.first { $0.0 == "videoTrackIdInfoMap" }?.1
+          == .object([
+            (
+              "1",
+              .object([
+                ("videocodecid", .number(FourCC.avc1.metadataNumber)),
+                ("width", .number(640)), ("height", .number(360)),
+                ("videodatarate", .number(1_000)),
+              ])
+            )
+          ]))
+      await publisher.finish()
+    }
+
+    /// The messages a publisher wrote after the handshake (C0+C1, then C2).
+    private func decodeMessages(_ writes: [Data]) throws -> [RTMPMessage] {
+      var decoder = RTMPChunkDecoder()
+      return try writes.dropFirst(2).flatMap { try decoder.append($0) }
+    }
+
+    private func commandObject(
+      _ name: String, in writes: [Data]
+    ) throws -> [(String, AMF0Value)]? {
+      for message in try decodeMessages(writes) where message.typeID == 20 {
+        guard let values = AMF0Decoder.decode(message.payload), values.first == .string(name),
+          values.count > 2, case .object(let properties) = values[2]
+        else { continue }
+        return properties
+      }
+      return nil
+    }
+
     @Test("SES-10: Start additional tracks after track 0")
     func startAdditionalTracksAfterTrackZero() async throws {
       let transport = MockRTMPTransport()

@@ -242,7 +242,9 @@ public actor RTMPPublisher {
     if !sentMetadata, let audioFormat {
       do {
         try await send(
-          RTMPPublisherPackets.metadata(videoFormat: videoFormat, audioFormat: audioFormat))
+          RTMPPublisherPackets.metadata(
+            videoFormat: videoFormat, audioFormat: audioFormat,
+            additionalVideoFormats: additionalVideoFormats))
       } catch {
         let failure = sanitized(error)
         if failure != .connectionFailed { throw failure }
@@ -413,17 +415,21 @@ public actor RTMPPublisher {
     try await command(
       "connect", transaction: 1, streamID: 0,
       arguments: [
-        .object([
-          ("app", .string(app)),
-          ("type", .string("nonprivate")),
-          ("tcUrl", .string(destination.ingestionURL.absoluteString)),
-          ("flashVer", .string("FMLE/3.0 (compatible; LDTX)")),
-          ("fpad", .boolean(false)),
-          ("capabilities", .number(15)),
-          ("audioCodecs", .number(0x0400)),
-          ("videoCodecs", .number(0x0080)),
-          ("videoFunction", .number(1)),
-        ])
+        .object(
+          [
+            ("app", .string(app)),
+            ("type", .string("nonprivate")),
+            ("tcUrl", .string(destination.ingestionURL.absoluteString)),
+            ("flashVer", .string("FMLE/3.0 (compatible; LDTX)")),
+            ("fpad", .boolean(false)),
+            ("capabilities", .number(15)),
+            ("audioCodecs", .number(0x0400)),
+            ("videoCodecs", .number(0x0080)),
+            ("videoFunction", .number(1)),
+          ]
+            + RTMPPublisherPackets.capabilities(
+              hasAdditionalVideoTracks: !additionalVideoFormats.isEmpty
+            ).connectProperties)
       ])
     _ = try await waitForResult(transaction: 1, phase: "connect", generation: generation)
     eventHandler(.commandCompleted("connect"))
@@ -907,6 +913,7 @@ public actor RTMPPublisher {
     case .string(let value): [value]
     case .object(let entries), .ecmaArray(let entries):
       entries.flatMap { amfStrings(in: $0.1) }
+    case .strictArray(let values): values.flatMap(amfStrings(in:))
     case .number, .boolean, .null: []
     }
   }

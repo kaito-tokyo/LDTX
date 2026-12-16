@@ -35,9 +35,12 @@ func withPublisherErrors<T>(
 
 /// The FLV packets of a stream, built from the publisher's media values.
 enum RTMPPublisherPackets {
+  /// The `onMetaData` packet: the top-level fields describe track 0, and
+  /// `videoTrackIdInfoMap` describes each additional video track.
   static func metadata(
     videoFormat: RTMPVideoFormat,
-    audioFormat: RTMPAudioFormat
+    audioFormat: RTMPAudioFormat,
+    additionalVideoFormats: [(trackID: UInt8, format: RTMPVideoFormat)] = []
   ) -> FLVPacket {
     var properties: [(String, AMF0Value)] = [
       ("duration", .number(0)),
@@ -65,7 +68,39 @@ enum RTMPPublisherPackets {
     if audioFormat.bitRate > 0 {
       properties.append(("audiodatarate", .number(Double(audioFormat.bitRate) / 1_000)))
     }
+    if !additionalVideoFormats.isEmpty {
+      properties.append(
+        (
+          "videoTrackIdInfoMap",
+          FLVTrackMetadata.trackIdInfoMap(
+            additionalVideoFormats.map {
+              (trackID: $0.trackID, properties: videoTrackProperties($0.format))
+            })
+        ))
+    }
     return FLVPacketEncoder.metadata(properties)
+  }
+
+  /// A complete descriptor of an additional video track, which E-RTMP sends as FourCC `avc1`.
+  private static func videoTrackProperties(_ format: RTMPVideoFormat) -> [(String, AMF0Value)] {
+    var properties: [(String, AMF0Value)] = [
+      ("videocodecid", .number(FourCC.avc1.metadataNumber))
+    ]
+    if format.width > 0 { properties.append(("width", .number(Double(format.width)))) }
+    if format.height > 0 { properties.append(("height", .number(Double(format.height)))) }
+    if format.frameRate > 0 { properties.append(("framerate", .number(format.frameRate))) }
+    if format.bitRate > 0 {
+      properties.append(("videodatarate", .number(Double(format.bitRate) / 1_000)))
+    }
+    return properties
+  }
+
+  /// What `connect` declares: FourCC `avc1` and the Multitrack capability when additional
+  /// video tracks are sent. A legacy-only stream declares nothing, as before.
+  static func capabilities(hasAdditionalVideoTracks: Bool) -> EnhancedRTMPCapabilities {
+    guard hasAdditionalVideoTracks else { return EnhancedRTMPCapabilities() }
+    return EnhancedRTMPCapabilities(
+      videoFourCCs: [(.avc1, .canEncode)], capsEx: .multitrack)
   }
 
   static func avcSequenceHeader(

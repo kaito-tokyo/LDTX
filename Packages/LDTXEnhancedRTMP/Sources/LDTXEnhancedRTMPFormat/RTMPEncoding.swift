@@ -11,6 +11,7 @@ public enum AMF0Value: Sendable {
   case string(String)
   case object([(String, AMF0Value)])
   case ecmaArray([(String, AMF0Value)])
+  case strictArray([AMF0Value])
   case null
 }
 
@@ -22,6 +23,7 @@ extension AMF0Value: Equatable {
     case (.string(let lhs), .string(let rhs)): lhs == rhs
     case (.object(let lhs), .object(let rhs)), (.ecmaArray(let lhs), .ecmaArray(let rhs)):
       lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
+    case (.strictArray(let lhs), .strictArray(let rhs)): lhs == rhs
     case (.null, .null): true
     default: false
     }
@@ -66,6 +68,10 @@ public enum AMF0Encoder {
         data.append(encode(value))
       }
       data.append(contentsOf: [0, 0, 9])
+    case .strictArray(let values):
+      data.append(10)
+      data.appendUInt32(UInt32(clamping: values.count))
+      for value in values.prefix(Int(UInt32.max)) { data.append(encode(value)) }
     case .null:
       data.append(5)
     }
@@ -112,6 +118,19 @@ public enum AMF0Decoder {
       offset += 4
       guard let entries = decodeObject(data, offset: &offset) else { return nil }
       return .ecmaArray(entries)
+    case 10:
+      guard data.count >= offset + 4 else { return nil }
+      let count = data[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+      offset += 4
+      // Every value takes at least one byte, which bounds a count that lies.
+      guard count <= data.count - offset else { return nil }
+      var values: [AMF0Value] = []
+      values.reserveCapacity(count)
+      for _ in 0..<count {
+        guard let value = decodeValue(data, offset: &offset) else { return nil }
+        values.append(value)
+      }
+      return .strictArray(values)
     default:
       return nil
     }

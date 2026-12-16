@@ -185,4 +185,51 @@ import Testing
       AMF0Decoder.decode(packet.payload)
         == [.string("@setDataFrame"), .string("onMetaData"), .ecmaArray(properties)])
   }
+
+  @Test("FMT-6: AMF0 strict arrays carry a UI32 count and their values")
+  func amf0StrictArraysRoundTrip() {
+    let value = AMF0Value.strictArray([.string("avc1"), .number(2)])
+    let data = AMF0Encoder.encode(value)
+    #expect(Array(data.prefix(5)) == [10, 0, 0, 0, 2])
+    #expect(AMF0Decoder.decode(data) == [value])
+    // A count larger than the remaining bytes fails instead of allocating.
+    #expect(AMF0Decoder.decode(Data([10, 0xFF, 0xFF, 0xFF, 0xFF, 5])) == nil)
+  }
+
+  @Test("FMT-18: A FourCC codec ID is the big-endian number of its four bytes")
+  func fourCCMetadataNumbers() {
+    #expect(FourCC("Opus")?.metadataNumber == 1_332_770_163)
+    #expect(FourCC.avc1.metadataNumber == 0x6176_6331)
+    #expect(FourCC("avc") == nil)
+    #expect(FourCC("avc1x") == nil)
+  }
+
+  @Test("FMT-19: Track info maps describe each non-default track by trackId")
+  func trackIdInfoMapsAreKeyedByTrackID() {
+    let map = FLVTrackMetadata.trackIdInfoMap([
+      (trackID: 1, properties: [("width", .number(1_280))]),
+      (trackID: 2, properties: [("width", .number(640))]),
+    ])
+    #expect(
+      map
+        == .object([
+          ("1", .object([("width", .number(1_280))])),
+          ("2", .object([("width", .number(640))])),
+        ]))
+  }
+
+  @Test("FMT-20, FMT-21: Connect declares FourCC codecs and extended capabilities")
+  func connectDeclaresFourCCsAndCapsEx() {
+    let capabilities = EnhancedRTMPCapabilities(
+      videoFourCCs: [(.avc1, .canEncode)], audioFourCCs: [(.mp4a, [.canEncode, .canDecode])],
+      capsEx: .multitrack)
+    let properties = capabilities.connectProperties
+    #expect(
+      properties.map(\.0) == ["fourCcList", "videoFourCcInfoMap", "audioFourCcInfoMap", "capsEx"])
+    #expect(properties[0].1 == .strictArray([.string("avc1"), .string("mp4a")]))
+    #expect(properties[1].1 == .object([("avc1", .number(2))]))
+    #expect(properties[2].1 == .object([("mp4a", .number(3))]))
+    #expect(properties[3].1 == .number(2))
+    #expect(EnhancedRTMPCapabilities().connectProperties.isEmpty)
+  }
 }
