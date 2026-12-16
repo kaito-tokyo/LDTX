@@ -32,7 +32,7 @@ plain-text export represent variables as `{{id/sel}}`. Ordinary pasted text stay
 literal. Missing variables render empty and retain their references for editing.
 Unicode and multiline text are supported. Content is stored exclusively as valid
 RTFD bytes in `rtfd_document`; earlier XML and token documents are unsupported.
-See [Dynamic Text persistence](docs/dynamic-text.md) for the format details.
+See [Dynamic Text persistence](Sources/LDTXRichText/docs/dynamic-text.md) for the format details.
 Width and height are relative to the Landscape Canvas; layer transforms control
 placement. Text wraps at its authored font sizes and clips to this extent,
 using a transparent background.
@@ -157,16 +157,16 @@ remain SwiftPM dependencies.
 | LDTXYouTubeRTMPS           | YouTube-specific secure RTMP publishing and dual-output coordination. |
 
 Linux-compatible modules are maintained under `Packages/LDTXCorelibs` and share one
-SwiftPM manifest. XcodeGen consumes the local package product; see the [Corelibs build guide](docs/build.md#corelibs)
+SwiftPM manifest. XcodeGen consumes the local package product; see the [Corelibs build guide](project/docs/build.md#corelibs)
 for Docker verification and test placement.
 
-See [target dependencies](docs/target-dependencies.md) for the Workspace UI
+See [target dependencies](project/docs/target-dependencies.md) for the Workspace UI
 contracts and the schema-independent nanopb runtime boundary.
 
-See [`docs/ldtxrecord.md`](docs/ldtxrecord.md) for the stable recording-package
+See [`Packages/LDTXCorelibs/Sources/LDTXCorelibs/docs/ldtxrecord.md`](Packages/LDTXCorelibs/Sources/LDTXCorelibs/docs/ldtxrecord.md) for the stable recording-package
 layout, MPEG-DASH timing model, and remux requirements.
 
-See [`docs/appkit-ui.md`](docs/appkit-ui.md) for application and pane ownership,
+See [`Sources/Apps/LDTXApp/docs/appkit-ui.md`](Sources/Apps/LDTXApp/docs/appkit-ui.md) for application and pane ownership,
 and [`docs/ui-rules.md`](docs/ui-rules.md) for UI behavior rules.
-See [`docs/preview-accessibility.md`](docs/preview-accessibility.md) for preview
+See [`Sources/Apps/LDTXApp/docs/preview-accessibility.md`](Sources/Apps/LDTXApp/docs/preview-accessibility.md) for preview
 image retrieval through the `AXImageData` accessibility attribute.

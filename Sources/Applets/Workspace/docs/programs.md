@@ -80,7 +80,7 @@ This separation means that changing a component's appearance updates every **Pro
 **Video Track** placement is stored in `ProgramPreferences.videoLayersByProgramName`, not in the **Program Definition** or **Video Component Definition**. Other **Output Track** types may use settings that are appropriate to their own semantics; **Video Layer** placement is not a generic **Output Track**-settings abstraction.
 
 Workspace v4 is the target persistence format. Its package contract and CLI
-workflow are described in [Workspace v4](workspace-v4.md); the application
+workflow are described in [Workspace v4](../../../../Packages/LDTXCorelibs/Sources/LDTXCorelibs/docs/workspace-v4.md); the application
 runtime uses the same v4 package model.
 
 ## Saving and Output

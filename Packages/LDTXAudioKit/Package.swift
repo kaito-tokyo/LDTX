@@ -20,6 +20,7 @@ let package = Package(
     .target(
       name: "LDTXAudioKitCore",
       path: "Sources/LDTXAudioKitCore",
+      exclude: ["docs"],
       publicHeadersPath: "include",
       cxxSettings: [
         .headerSearchPath("include"),

@@ -14,7 +14,7 @@ import XCTest
 /// Compares the Web Widget canvas with WebKit's own pixels at 2x, row by row, over a corpus of
 /// text: fonts, sizes, synthetic bold and oblique, fallbacks, emoji, and opaque and translucent
 /// colors over light, dark and colored pages; and of rounded boxes and overflow clips. It is the yardstick for drawing text as WebKit
-/// does (docs/web-widget.md, Verification).
+/// does (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md, Verification).
 ///
 /// It runs only when `LDTX_WEB_WIDGET_PIXEL_COMPARISON` is set, through xcodebuild as
 /// `TEST_RUNNER_LDTX_WEB_WIDGET_PIXEL_COMPARISON`: WebKit's pixels depend on the macOS release
@@ -178,7 +178,7 @@ final class WebWidgetPixelComparisonHostedTests: XCTestCase {
           name: name, style: "font: \(style);color:rgb(0,0,0)", background: (255, 255, 255),
           text: sample))
     }
-    // Letter-spaced text, laid out with CoreText's kern (docs/web-widget-display-list.md, H29).
+    // Letter-spaced text, laid out with CoreText's kern (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H29).
     for (name, style, sample) in [
       ("spaced2-sys18", "400 18px system-ui;letter-spacing:2px", "Illuminate 123 office AVA 文字"),
       ("spaced13-helv16", "400 16px Helvetica;letter-spacing:1.3px", "Wave fluffy fi ffl 123"),

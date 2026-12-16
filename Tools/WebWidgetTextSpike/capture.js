@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Captures text blocks for the spike in docs/web-widget-text.md: each block's lines as WebKit
+// Captures text blocks for the spike in Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-text.md: each block's lines as WebKit
 // broke them, each line's segments with computed styles, and the baselines WebKit used. It does
 // not probe every character: line boundaries inside a text node are found by binary search.
 (() => {

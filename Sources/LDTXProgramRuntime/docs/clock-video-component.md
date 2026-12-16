@@ -48,7 +48,7 @@ Changing **Clock appearance** updates every **Program** that uses it. Changing a
 ## Migration
 
 Workspace v4 is the target persistence format. Its package contract and CLI
-workflow are described in [Workspace v4](../workspace-v4.md); application
+workflow are described in [Workspace v4](../../../Packages/LDTXCorelibs/Sources/LDTXCorelibs/docs/workspace-v4.md); application
 runtime adoption is in progress.
 
 ## Terminology

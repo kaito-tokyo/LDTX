@@ -518,7 +518,7 @@ final class WebWidgetTextRasterizer {
   /// applies between a space and the next glyph, so the line here is laid out the same way.
   /// WebKit adds `wordSpacing` to every space and no-break space (H32).
   /// WebKit adds `letterSpacing` after every cluster, spaces included; CoreText's kern places
-  /// clusters in the same pixels when it is kept on spaces (docs/web-widget-display-list.md,
+  /// clusters in the same pixels when it is kept on spaces (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md,
   /// H29).
   static func clusterOffsets(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
@@ -532,7 +532,7 @@ final class WebWidgetTextRasterizer {
 
   /// `clusterOffsets`, and for a typeset line whether each cluster has no glyph of its own in
   /// CoreText's layout because a ligature joins it to the cluster before
-  /// (docs/web-widget-display-list.md, H30).
+  /// (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H30).
   static func clusterLayout(
     text: String, attributes: [NSAttributedString.Key: Any], letterSpacing: CGFloat = 0,
     wordSpacing: CGFloat = 0, lengths: [Int], captured: [Float]?, synthesis: Synthesis
@@ -1257,7 +1257,7 @@ final class WebWidgetTextRasterizer {
   /// Where a synthetic bold run is drawn, in multiples of the font size / 36.
   static let syntheticBoldImpressions: [CGFloat] = [0, 0.5, 0.5, 1]
 
-  /// Resolves a CSS `font-family` list as WebKit does (docs/web-widget-text.md, Fonts): the
+  /// Resolves a CSS `font-family` list as WebKit does (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-text.md, Fonts): the
   /// first installed family wins and its face is chosen by CSS font matching; generic families
   /// map to WebKit's default families; when nothing matches, the standard family (Times) is
   /// used. CoreText falls back per character for glyphs the chosen font lacks.
@@ -1473,7 +1473,7 @@ extension Float {
 
 /// Glyph coverage rasters keyed by everything Core Graphics draws them from. Core Graphics
 /// moves a glyph by whole device pixels and draws it from one of n bitmaps per pixel, where n
-/// falls with the font's device size (docs/web-widget-display-list.md, H10), so a key holds the
+/// falls with the font's device size (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md, H10), so a key holds the
 /// glyph's bin, not its exact position, and a raster is reused wherever the glyph lands in
 /// the same bin. Confined to the renderer queue.
 final class GlyphRasters {

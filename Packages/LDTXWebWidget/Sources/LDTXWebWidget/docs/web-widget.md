@@ -91,7 +91,7 @@ in [Web Widget Display List](web-widget-display-list.md).
 
 ## Wire format
 
-A frame's capture is version 16 of the wire format ([Web Widget Wire Format](web-widget-wire-format.md)):
+A frame's capture is version 16 of the wire format ([Web Widget Wire Format](../../LDTXWebWidgetWire/docs/web-widget-wire-format.md)):
 typed tables of records and an Order that draws them. It is sent whole, or as a delta when it was
 a partial frame, which patches the transforms and placements of the elements that moved or faded.
 Elements that are animated keep a placement of their own for this. `WebWidgetHost` keeps each
@@ -262,7 +262,7 @@ Device. `WebWidgetSessionPool` gives each runtime whose `WebWidgetComponent.capt
 host captures from its start or not at all.
 
 - **Slots:** each widget has four pushed-stream inputs in the Workspace audio engine
-  (`docs/audio-monitor.md`), opened at 48 kHz. A channel routes all four with the channel's gain
+  (`Packages/LDTXAudioKit/Sources/LDTXAudioKitCore/docs/audio-monitor.md`), opened at 48 kHz. A channel routes all four with the channel's gain
   and mute, so the routes stay the same while the page opens and closes streams.
 - **Streams:** the feed gives a stream the first free slot at its first chunk and keeps it until
   the stream ends. A stream at another rate reopens its slot at that rate; the slot keeps its
@@ -356,7 +356,7 @@ host captures from its start or not at all.
   as in WebKit: a fractional translation in the text matrix resamples color bitmap glyphs such
   as emoji. Other transforms sample the texture.
 - Core Graphics draws a glyph from one of n bitmaps per device pixel, n = min(5, ⌈(100/3) / s⌉)
-  for a font of s device pixels, and moves it by whole pixels (docs/web-widget-display-list.md,
+  for a font of s device pixels, and moves it by whole pixels (Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget-display-list.md,
   H10). Each glyph impression is drawn once per font, glyph, color, scale and bin, and lines are
   assembled from those rasters, so a line drawn again at another phase, as moving text is,
   draws no glyph anew. A line's clusters, with their glyph runs, and the order and styles its

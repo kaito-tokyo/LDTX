@@ -78,7 +78,7 @@ the output. When it runs dry, it waits for 80 ms again. Monitor therefore plays
 a Web Widget about 80 ms later than a physical input. The
 producer is responsible for timestamps that describe when the audio was made.
 Arrival time is not one: a Web Widget estimates its stream's clock from frame
-numbers instead, as `docs/web-widget.md` describes. A `.webWidget` channel routes a
+numbers instead, as `Packages/LDTXWebWidget/Sources/LDTXWebWidget/docs/web-widget.md` describes. A `.webWidget` channel routes a
 fixed set of four pushed inputs per widget, one per stream the page can play at
 once, so streams that come and go do not reconfigure buses.
 

@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 This draft specifies version 16 of the Web Widget wire format: the bytes that a widget frame's
 capture sends to LDTX for one frame. It carries what
 [Web Widget Wire Requirements](web-widget-wire-requirements.md) lists, in the tables of
-[Web Widget Display List](web-widget-display-list.md), and fixes the seven problems that the
+[Web Widget Display List](../../LDTXWebWidget/docs/web-widget-display-list.md), and fixes the seven problems that the
 requirements found in version 15. Requirement and problem numbers (F1, P4, V6, problem 3) refer
 to that document.
 

@@ -46,7 +46,8 @@ let package = Package(
     .target(
       name: "LDTXCorelibs",
       dependencies: ["LDTXMessages"],
-      path: "Sources/LDTXCorelibs"
+      path: "Sources/LDTXCorelibs",
+      exclude: ["docs"]
     ),
     .testTarget(
       name: "LDTXCorelibsTests",

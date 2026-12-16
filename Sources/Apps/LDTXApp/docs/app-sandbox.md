@@ -7,7 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 # App Sandbox
 
 `LDTXApp` runs in the App Sandbox. Its policy is declared in
-[`Sources/Apps/LDTXApp/LDTX.entitlements`](../Sources/Apps/LDTXApp/LDTX.entitlements).
+[`Sources/Apps/LDTXApp/LDTX.entitlements`](../LDTX.entitlements).
 The Quick Look preview and thumbnail extensions have their own sandboxed
 entitlements.
 

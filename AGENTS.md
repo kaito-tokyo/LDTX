@@ -86,7 +86,7 @@ We use our private Confluence wiki for documentation. When searching the Conflue
 
 ## PRJ: Design Principles
 
-Cross-cutting design principles are maintained in [`docs/design-principles.md`](docs/design-principles.md). Treat that document as the source of truth for implementation, tests, and reviews involving those principles. UI-specific rules are maintained in [`docs/ui-rules.md`](docs/ui-rules.md). Treat that document as the source of truth for implementation, tests, and reviews involving UI rules. Other documentation may be consulted at the agent's discretion when relevant.
+Cross-cutting design principles are maintained in [`docs/design-principles.md`](docs/design-principles.md). Treat that document as the source of truth for implementation, tests, and reviews involving those principles. UI-specific rules are maintained in [`docs/ui-rules.md`](docs/ui-rules.md). Treat that document as the source of truth for implementation, tests, and reviews involving UI rules. Only documents that apply to every change stay in `docs/`. Documentation specific to a module lives in a `docs/` directory beside that module's sources, such as `Sources/LDTXYouTubeRTMPS/docs/` or `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`; consult it when working on that module. Build and dependency procedures are in `project/docs/`, and test policy is in `Tests/docs/`. Other documentation may be consulted at the agent's discretion when relevant.
 
 ## PRJ: Logging
 

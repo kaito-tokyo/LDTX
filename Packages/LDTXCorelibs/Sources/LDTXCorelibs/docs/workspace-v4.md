@@ -110,7 +110,7 @@ present; it is not partially opened as V4.
 Each document is wrapped in its corresponding envelope, which records its
 UUIDv7 `external_id` and a `WorkspaceDefinitionV4` or `WorkspacePreferencesV4`
 payload. The protobuf message comments are the normative format specification;
-the rendered reference is [workspace.html](protos/workspace.html).
+the rendered reference is [workspace.html](../../../../../docs/protos/workspace.html).
 
 The CLI creates Workspace v4 packages from Swift Codable JSON when needed:
 
