@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+// SPDX-License-Identifier: Apache-2.0
+
+import LDTXCorelibs
+import SwiftUI
+
+/// Shows what an Enhanced Broadcasting start will send and record, with Twitch's warning if
+/// it gave one, and asks the user to start or cancel.
+private struct WorkspaceOutputStartSheet: ViewModifier {
+  let stateService: WorkspaceDocument
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(
+        isPresented: Binding(
+          get: { stateService.pendingOutputStart != nil },
+          set: { presented in
+            if !presented { stateService.resolveOutputStart(proceed: false) }
+          })
+      ) {
+        if let plan = stateService.pendingOutputStart {
+          WorkspaceOutputStartPlanView(
+            plan: plan,
+            start: { stateService.resolveOutputStart(proceed: true) },
+            cancel: { stateService.resolveOutputStart(proceed: false) })
+        }
+      }
+  }
+}
+
+struct WorkspaceOutputStartPlanView: View {
+  let plan: OutputStartPlan
+  let start: () -> Void
+  let cancel: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text(plan.title).font(.headline)
+      if let warning = plan.warning {
+        Label(warning, systemImage: "exclamationmark.triangle.fill")
+          .symbolRenderingMode(.multicolor)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+        GridRow {
+          Text("Destination")
+          Text("Canvas")
+          Text("Size")
+          Text("Frame Rate").gridColumnAlignment(.trailing)
+          Text("Bit Rate").gridColumnAlignment(.trailing)
+          Text("Encode")
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        Divider()
+        ForEach(Array(plan.streams.enumerated()), id: \.offset) { _, stream in
+          GridRow {
+            Text(stream.destination == .twitch ? "Twitch" : "Recording")
+            Text(stream.isPortrait ? "Portrait" : "Landscape")
+            Text("\(stream.width)×\(stream.height)")
+            Text("\(stream.frameRate) fps")
+            Text(Self.megabits(stream.bitRate))
+            Text(stream.sharesTwitchTrack ? "Twitch track" : "Own")
+              .foregroundStyle(stream.sharesTwitchTrack ? .secondary : .primary)
+          }
+          .monospacedDigit()
+        }
+      }
+      Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
+        GridRow {
+          Text("Upload")
+          Text("\(Self.megabits(plan.uploadBitRate)) including audio").monospacedDigit()
+        }
+        GridRow {
+          Text("Encoding")
+          Text(
+            "\(plan.encodeCount) H.264 encodes, \(Self.megapixels(plan.encoderPixelRate)) Mpx/s"
+          )
+          .monospacedDigit()
+        }
+      }
+      .font(.callout)
+      HStack {
+        Spacer()
+        Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
+        Button("Start", action: start).keyboardShortcut(.defaultAction)
+      }
+    }
+    .padding(20)
+    .frame(minWidth: 520)
+  }
+
+  static func megabits(_ bitsPerSecond: Int) -> String {
+    (Double(bitsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
+      + " Mbps"
+  }
+
+  static func megapixels(_ pixelsPerSecond: Int) -> String {
+    (Double(pixelsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0)))
+  }
+}
+
+extension View {
+  public func workspaceOutputStartSheet(stateService: WorkspaceDocument) -> some View {
+    modifier(WorkspaceOutputStartSheet(stateService: stateService))
+  }
+}

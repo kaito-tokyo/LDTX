@@ -47,10 +47,9 @@ public final class WorkspaceV4RecordingSession {
   private let streamKeyConfigurationsProvider: () throws -> [YouTubeRTMPSStreamKeyConfiguration]
   private let twitchStreamKeyConfigurationsProvider: () throws -> [TwitchStreamKeyConfiguration]
   private let twitchEnhancedBroadcasting: WorkspaceV4TwitchEnhancedBroadcasting
-  /// Asks the user whether to continue despite a warning, with a title and a message; `nil`
-  /// cancels warned starts.
-  @ObservationIgnored public var confirmOutputWarning:
-    (@MainActor (_ title: String, _ message: String) async -> Bool)?
+  /// Shows what an Enhanced Broadcasting start will send and record, and asks the user to
+  /// start or cancel; `nil` cancels such starts.
+  @ObservationIgnored public var confirmOutputStart: (@MainActor (OutputStartPlan) async -> Bool)?
   private var activeSession: ActiveDualProgramOutputSession?
   private var recordService: (any SessionRecordServicing)?
   @ObservationIgnored private var recordMediaCore = WorkspaceRecordMediaCore()
@@ -261,7 +260,8 @@ public final class WorkspaceV4RecordingSession {
     if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
       switch await prepareTwitchEnhancedBroadcasting(
         output: output, mode: twitchMode, landscape: landscapeConfiguration,
-        portrait: portraitConfiguration)
+        portrait: portraitConfiguration, recordsLandscape: recordsLandscape,
+        recordsPortrait: recordsPortrait)
       {
       case .success(let plan): twitchPlan = plan
       case .failure(let error): return .failure(error)
@@ -505,13 +505,16 @@ public final class WorkspaceV4RecordingSession {
     )
   }
 
-  /// Fetches and validates the Twitch Enhanced Broadcasting configuration, then asks the user
-  /// about a warning. A cancelled warning ends the start without a failure.
+  /// Fetches and validates the Twitch Enhanced Broadcasting configuration, then shows the user
+  /// what will be sent and recorded, with Twitch's warning if any. Cancelling ends the start
+  /// without a failure.
   private func prepareTwitchEnhancedBroadcasting(
     output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
     mode: Ldtx_Workspace_V4_TwitchBroadcastMode,
     landscape: ProgramRuntimeConfiguration,
-    portrait: ProgramRuntimeConfiguration
+    portrait: ProgramRuntimeConfiguration,
+    recordsLandscape: Bool,
+    recordsPortrait: Bool
   ) async -> Result<TwitchEnhancedBroadcastingPlan, NSError> {
     let attemptID = outputAttemptID
     do {
@@ -544,28 +547,28 @@ public final class WorkspaceV4RecordingSession {
       twitchEventLogger.notice(
         "Enhanced Broadcasting attempt=\(attemptID, privacy: .public) plan=\(plan.description, privacy: .public)"
       )
-      if case .warning(let message) = plan.status {
-        let proceeds =
-          await confirmOutputWarning?(
-            "Twitch Enhanced Broadcasting",
-            message.isEmpty
-              ? "Twitch reports that this Mac may not stream this configuration smoothly."
-              : message) ?? false
-        guard state == .starting else { return await interruptedStartResult().map { plan } }
-        guard proceeds else {
-          Self.outputLogger.notice(
-            "output start cancelled attempt=\(attemptID, privacy: .public) reason=twitchWarning")
-          sleepInhibitor.stop()
-          startStep = nil
-          state = .idle
-          return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
-        }
-      }
       guard plan.videoTracks.allSatisfy({ $0.trackID <= Int(UInt8.max) }),
         plan.videoTracks.first?.trackID == 0
       else {
         throw WorkspaceStreamingOutputError.twitch(
           tagging: TwitchEnhancedBroadcastingPlanError.noVideoTracks)
+      }
+      let startPlan = WorkspaceV4OutputStartPlan.make(
+        twitchPlan: plan, dualFormat: mode.usesDualFormat,
+        recordsLandscape: recordsLandscape, recordsPortrait: recordsPortrait,
+        landscapeEncoding: ProgramOutputEncodingConfiguration.make(configuration: landscape),
+        portraitEncoding: ProgramOutputEncodingConfiguration.make(configuration: portrait))
+      let proceeds = await confirmOutputStart?(startPlan) ?? false
+      guard state == .starting else { return await interruptedStartResult().map { plan } }
+      guard proceeds else {
+        let reason = startPlan.warning == nil ? "cancelled" : "twitchWarning"
+        Self.outputLogger.notice(
+          "output start cancelled attempt=\(attemptID, privacy: .public) reason=\(reason, privacy: .public)"
+        )
+        sleepInhibitor.stop()
+        startStep = nil
+        state = .idle
+        return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
       }
       return .success(plan)
     } catch {
