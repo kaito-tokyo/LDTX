@@ -45,7 +45,8 @@ extension OutputTestSuite {
     func announcesConfiguredEncodingMetadata() async throws {
       let publisher = FakeDualRTMPSPublisher()
       let destination = try YouTubeRTMPSDestination(
-        ingestionURL: try require(URL(string: "rtmps://ingest.global-contribute.live-video.net/app")),
+        ingestionURL: try require(
+          URL(string: "rtmps://ingest.global-contribute.live-video.net/app")),
         streamName: "twitch")
       let service = YouTubeRTMPSWorkspaceService(
         destinations: try YouTubeRTMPSDestinations(landscape: destination),
