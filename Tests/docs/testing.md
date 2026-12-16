@@ -75,3 +75,62 @@ creation, MP4 encoding, and output timing helpers. The AVAssetWriter lifecycle
 parent and its audio/video child suites remain grouped under `OutputTestSuite`.
 Recording playback/verification and marker editing keep their existing targets;
 Corelibs bundle-format tests keep their cross-platform target.
+
+## Test plans and schemes
+
+After changing the LDTXApp test target list, regenerate the checked-in test
+plans from the XcodeGen project and commit them:
+
+```sh
+xcodegen generate
+python3 .agents/skills/ldtx-generate-xctestplan/scripts/generate-test-plans.py
+```
+
+The target names and shard plan settings are defined in
+`.agents/skills/ldtx-generate-xctestplan/scripts/generate-test-plans.py`; UI suites declare their shard in the test
+sources. Run the script with `--check` to verify the plans without modifying them.
+
+Select the shared `LDTXApp` scheme for the Xcode Cloud test workflow, using
+`Debug`. It runs the complete test suite.
+The macOS-only `LDTXOutputTests` scheme runs output configuration, media delivery,
+and recording/streaming service tests in one hostless bundle.
+Easy, Medium, and Hard share the hostless `LDTXModuleTests` bundle. Their suites
+carry `.easy`, `.medium`, and `.hard` Swift Testing tags for classification;
+the standard test invocation runs all of them.
+It does not launch `LDTXApp` or use XCUI automation. Keep archive workflows on
+`LDTXApp` with `Distribution`.
+
+Build the shared test bundle locally with:
+
+```sh
+xcodegen generate
+xcodebuild \
+  -project LDTX.xcodeproj \
+  -scheme LDTXModuleTests \
+  -destination platform=macOS \
+  -derivedDataPath .derivedData \
+  build-for-testing
+```
+
+Unit-test bundles run without a host application, except `LDTXAppHostedTests`, which use
+the signed application host for tests that need its entitlements. UI component tests
+construct their own windows and hosted SwiftUI views.
+
+## Real OCR recognition
+
+The real-recognition suites `WorkspaceClockOCRIntegrationTestSuite` and
+`ManualOCRRecognitionIntegrationTestSuite` remain enabled for local testing and
+Xcode Cloud. GitHub Actions skips only these two suites because its hosted arm64
+runner cannot execute Vision OCR; deterministic OCR configuration and service
+integration tests continue to run there. Keep the real-recognition suites tagged
+`.hard` to describe their framework requirements.
+
+Run the manual OCR recognition test locally:
+
+```sh
+xcodebuild -project LDTX.xcodeproj -scheme LDTXModuleTests \
+  -destination platform=macOS -derivedDataPath .derivedData \
+  -only-testing:LDTXModuleTests/ManualOCRRecognitionIntegrationTestSuite test
+```
+
+See [public-log privacy regression](public-log-privacy.md) for the unified-log privacy probe.

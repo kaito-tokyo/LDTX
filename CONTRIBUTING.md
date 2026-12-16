@@ -8,14 +8,9 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Development documentation
 
-- [`project/docs/build.md`](project/docs/build.md): Build, test, code generation, and project regeneration commands.
-- [`Tests/docs/testing.md`](Tests/docs/testing.md): Test scope and the pull-request test gate.
-- [`Sources/LDTXProgramRuntime/docs/presentation-timestamps.md`](Sources/LDTXProgramRuntime/docs/presentation-timestamps.md): Presentation-timestamp regression policy.
-- [`prepare-release` skill](.agents/skills/prepare-release/SKILL.md): Release prerequisites, tag flow, GitHub Actions workflow monitoring, and draft release verification.
-- [`Sources/LDTXProgramRuntime/docs/class-model.md`](Sources/LDTXProgramRuntime/docs/class-model.md): Stable lifecycle and ownership concepts.
-- [`Sources/LDTXTaskQueue/docs/task-queues.md`](Sources/LDTXTaskQueue/docs/task-queues.md): Task-queue ownership, lifecycle, and module boundaries.
-- [`Packages/LDTXFontRasterizer/Sources/LDTXFontRasterizer/docs/font-assets.md`](Packages/LDTXFontRasterizer/Sources/LDTXFontRasterizer/docs/font-assets.md): Bundled font provenance, licensing, and build integration.
-- [`docs/behaviors/`](docs/behaviors/): Behavior contracts and test guidance.
+The [Documentation section of README.md](README.md#documentation) describes
+where design, build and test documentation lives. Release preparation is
+described in the [`prepare-release` skill](.agents/skills/prepare-release/SKILL.md).
 
 ## Developer Certificate of Origin (DCO) and Commit Signing
 

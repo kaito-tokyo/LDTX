@@ -8,6 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 
 `Packages/LDTXWebWidget` runs web overlays, such as StreamElements widgets, as a source of
 display lists that LDTX draws itself. WebKit runs the page; WebKit's pixels are not used.
+The macOS-only package defines the C target `LDTXWebWidgetWire` (the display list wire format
+and its decoder) and the Swift target `LDTXWebWidget` (the WebKit host and page scripts).
 
 ## Host-driven time
 
