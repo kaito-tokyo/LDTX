@@ -59,21 +59,24 @@ public struct VisionProgrammerView: View {
 
   var sceneDetectorContent: some View {
     Form {
-      Section("Dataset loading") {
-        LabeledContent("Dataset") {
-          FolderPathPicker(
-            placeholderString: String(localized: "Choose a folder…"),
-            folderURL: $datasetURL)
+      // Disable the controls rather than the Form, which would also stop the Form from scrolling.
+      Group {
+        Section("Dataset loading") {
+          LabeledContent("Dataset") {
+            FolderPathPicker(
+              placeholderString: String(localized: "Choose a folder…"),
+              folderURL: $datasetURL)
+          }
+        }
+
+        Section("Training parameters") {
+          LabeledContent("Extractor", value: "Image Feature Print V2")
+          TextField("Iterations", value: $iterations, format: .number.grouping(.never))
         }
       }
-
-      Section("Training parameters") {
-        LabeledContent("Extractor", value: "Image Feature Print V2")
-        TextField("Iterations", value: $iterations, format: .number.grouping(.never))
-      }
+      .disabled(isBusy)
     }
     .formStyle(.grouped)
-    .disabled(isBusy)
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
         Button {
