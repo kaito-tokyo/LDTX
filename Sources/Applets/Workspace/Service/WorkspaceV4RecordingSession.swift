@@ -361,22 +361,46 @@ public final class WorkspaceV4RecordingSession {
       )
     }
     let twitchMultitrack = twitchPlan.map { makeTwitchMultitrackOutput(plan: $0) }
+    // A Canvas's own encoding runs only when something reads its hub's video: recording,
+    // YouTube, or Standard Twitch without a dedicated encoding. Enhanced Broadcasting reads only
+    // its rendition encodings, and an unread Canvas encoding still costs a hardware encode.
+    let youtubeIngestMode = output.youtubeSettings?.ingestMode ?? .unspecified
+    let twitchReadsCanvasHub = twitchService != nil && twitchEncoding == nil
+    let encodesLandscapeMainVideo =
+      recordsLandscape
+      || (youtubeService != nil && youtubeIngestMode.usesLandscapeRTMPS)
+      || (twitchReadsCanvasHub && twitchCanvas.usesLandscape)
+    let encodesPortraitMainVideo =
+      recordsPortrait
+      || (youtubeService != nil && youtubeIngestMode.usesPortraitRTMPS)
+      || (twitchReadsCanvasHub && twitchCanvas.usesPortrait)
+    let landscapeAdditionalEncodings =
+      (twitchCanvas.usesLandscape ? [twitchEncoding].compactMap { $0 } : [])
+      + (twitchMultitrack?.landscapeEncodings ?? [])
+    let portraitAdditionalEncodings =
+      (twitchCanvas.usesPortrait ? [twitchEncoding].compactMap { $0 } : [])
+      + (twitchMultitrack?.portraitEncodings ?? [])
+    Self.outputLogger.notice(
+      "output canvas encodings attempt=\(self.outputAttemptID, privacy: .public) landscape=\(encodesLandscapeMainVideo, privacy: .public) portrait=\(encodesPortraitMainVideo, privacy: .public)"
+    )
     let outputSession = ActiveDualProgramOutputSession(
       landscapeRuntime: landscapeRuntime,
       portraitRuntime: portraitRuntime,
       captureSessionCoordinator: windowRuntime.captureSessionCoordinator,
       landscapeMediaHub: landscapeHub,
       portraitMediaHub: portraitHub,
-      landscapeAdditionalVideoEncodings: (twitchCanvas.usesLandscape
-        ? [twitchEncoding].compactMap { $0 } : [])
-        + (twitchMultitrack?.landscapeEncodings ?? []),
-      portraitAdditionalVideoEncodings: (twitchCanvas.usesPortrait
-        ? [twitchEncoding].compactMap { $0 } : [])
-        + (twitchMultitrack?.portraitEncodings ?? []),
+      landscapeAdditionalVideoEncodings: landscapeAdditionalEncodings,
+      portraitAdditionalVideoEncodings: portraitAdditionalEncodings,
       portraitPreferences: portraitPreferences(for: selectedProgramInternalID),
       portraitAudioDeviceIDsByInputKey: audioDeviceIDsByInputKey(),
-      runsLandscape: runsLandscape,
-      runsPortrait: runsPortrait)
+      // A Canvas with no encoding at all has nothing to send, such as a Dual Format
+      // configuration that gives the Portrait Canvas no track.
+      runsLandscape: runsLandscape
+        && (encodesLandscapeMainVideo || !landscapeAdditionalEncodings.isEmpty),
+      runsPortrait: runsPortrait
+        && (encodesPortraitMainVideo || !portraitAdditionalEncodings.isEmpty),
+      encodesLandscapeMainVideo: encodesLandscapeMainVideo,
+      encodesPortraitMainVideo: encodesPortraitMainVideo)
     if let service {
       installRecordingSubscriptions(
         service: service, landscapeHub: landscapeHub, portraitHub: portraitHub,

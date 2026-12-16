@@ -22,6 +22,7 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
   case missingProgramConfiguration
   case emptyAudioMix
   case invalidVideoRendition(ProgramOutputVideoRendition)
+  case noVideoEncoding
 
   public var errorDescription: String? {
     switch self {
@@ -35,6 +36,8 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
       "The video rendition \(rendition.width)x\(rendition.height) at \(rendition.frameRate) fps "
         + "with a \(rendition.keyFrameIntervalSeconds)-second key frame interval does not fit "
         + "the Canvas and the Workspace clock."
+    case .noVideoEncoding:
+      "An output session requires the Canvas encoding or at least one additional encoding."
     }
   }
 }
@@ -121,6 +124,11 @@ public final class ActiveProgramOutputSession {
   private var currentProgramRuntime: ProgramRuntime
   private let mediaHub: ProgramOutputMediaHub
   private let additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding]
+  /// Whether the Canvas's own encoding runs and feeds `mediaHub`'s main video. Without it the
+  /// hub carries only the audio mix, and only the additional encodings encode video: a Canvas
+  /// that runs only for Twitch Enhanced Broadcasting renditions would otherwise spend a whole
+  /// hardware encode on video nobody reads.
+  private let encodesMainVideo: Bool
   private let audioMixer: any ProgramMainAudioMixing
   private var lifecycleState: LifecycleState = .idle
   private var frameSubscription: ProgramFrameSubscription?
@@ -146,6 +154,7 @@ public final class ActiveProgramOutputSession {
     currentProgramRuntime: ProgramRuntime,
     mediaHub: ProgramOutputMediaHub,
     additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
+    encodesMainVideo: Bool = true,
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
@@ -153,6 +162,7 @@ public final class ActiveProgramOutputSession {
     self.currentProgramRuntime = currentProgramRuntime
     self.mediaHub = mediaHub
     self.additionalVideoEncodings = additionalVideoEncodings
+    self.encodesMainVideo = encodesMainVideo
     audioMixer = ProgramMainAudioMixer(captureSessionCoordinator: captureSessionCoordinator)
     self.programRuntimeTransitionStateHandler = programRuntimeTransitionStateHandler
   }
@@ -162,6 +172,7 @@ public final class ActiveProgramOutputSession {
     currentProgramRuntime: ProgramRuntime,
     mediaHub: ProgramOutputMediaHub,
     additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
+    encodesMainVideo: Bool = true,
     audioMixer: any ProgramMainAudioMixing,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
@@ -169,11 +180,15 @@ public final class ActiveProgramOutputSession {
     self.currentProgramRuntime = currentProgramRuntime
     self.mediaHub = mediaHub
     self.additionalVideoEncodings = additionalVideoEncodings
+    self.encodesMainVideo = encodesMainVideo
     self.audioMixer = audioMixer
     self.programRuntimeTransitionStateHandler = programRuntimeTransitionStateHandler
   }
 
   public var isRunning: Bool { lifecycleState == .running }
+
+  /// Whether the Canvas's own encoder exists; false when `encodesMainVideo` was false.
+  var hasMainVideoEncoder: Bool { videoEncoder != nil }
 
   var hasConfiguredAudioMix: Bool {
     currentProgramRuntime.programState.read { configuration in
@@ -223,20 +238,25 @@ public final class ActiveProgramOutputSession {
     )
     let hub = mediaHub
     do {
-      videoEncoder = try H264VideoEncoder(
-        configuration: H264VideoEncoderConfiguration(
-          width: outputConfiguration.width,
-          height: outputConfiguration.height,
-          frameRate: outputConfiguration.frameRate,
-          bitRate: outputConfiguration.videoBitRate,
-          keyFrameIntervalSeconds: outputConfiguration.targetSegmentDurationSeconds,
-          requiresHardwareAcceleration: true
-        )
-      ) { [weak self, hub] result in
-        switch result {
-        case .success(let sampleBuffer): hub.publishMainVideo(sampleBuffer)
-        case .failure(let error):
-          dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
+      guard encodesMainVideo || !additionalVideoEncodings.isEmpty else {
+        throw ActiveProgramOutputSessionError.noVideoEncoding
+      }
+      if encodesMainVideo {
+        videoEncoder = try H264VideoEncoder(
+          configuration: H264VideoEncoderConfiguration(
+            width: outputConfiguration.width,
+            height: outputConfiguration.height,
+            frameRate: outputConfiguration.frameRate,
+            bitRate: outputConfiguration.videoBitRate,
+            keyFrameIntervalSeconds: outputConfiguration.targetSegmentDurationSeconds,
+            requiresHardwareAcceleration: true
+          )
+        ) { [weak self, hub] result in
+          switch result {
+          case .success(let sampleBuffer): hub.publishMainVideo(sampleBuffer)
+          case .failure(let error):
+            dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
+          }
         }
       }
       let clockKeyFrameIntervalSeconds = currentProgramRuntime.clock.currentConfiguration?
@@ -335,7 +355,10 @@ public final class ActiveProgramOutputSession {
         audioChannels: audioChannels,
         programPreferences: latestProgramPreferences
       )
-      guard let encoder = videoEncoder else {
+      let mainTargets = videoEncoder.map {
+        [ProgramOutputVideoEncoderTarget(encoder: $0, frameSelector: nil)]
+      }
+      guard encodesMainVideo == (mainTargets != nil) else {
         throw ActiveProgramOutputSessionError.missingProgramConfiguration
       }
       currentProgramRuntime.beginOutput()
@@ -345,8 +368,7 @@ public final class ActiveProgramOutputSession {
         for hub in hubs { hub.publishMainAudioMix(sampleBuffer) }
       }
       let frameSink = ProgramOutputVideoFrameSink(
-        targets: [ProgramOutputVideoEncoderTarget(encoder: encoder, frameSelector: nil)]
-          + additionalVideoEncoders,
+        targets: (mainTargets ?? []) + additionalVideoEncoders,
         audioMixer: audioMixer,
         frameRate: outputConfiguration.frameRate)
       videoFrameSink = frameSink

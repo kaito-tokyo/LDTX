@@ -864,7 +864,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let encoded = H264EncoderOutput()
       let encoder = try H264VideoEncoder(
         configuration: H264VideoEncoderConfiguration(
-          width: 320, height: 180, frameRate: 30, bitRate: 800_000)
+          width: 320, height: 180, frameRate: 30, bitRate: 800_000, boundsBacklog: false)
       ) { encoded.append($0) }
       for index in 0..<101 {
         // Every keyframe, including intentionally short 0.2- and 1-second GOPs,
@@ -966,7 +966,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           width: 320,
           height: 180,
           frameRate: 30,
-          bitRate: 800_000
+          bitRate: 800_000, boundsBacklog: false
         )
       ) { output.append($0) }
       for index in 0..<90 {
@@ -1009,7 +1009,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           frameRate: 60,
           bitRate: 6_000_000,
           keyFrameIntervalSeconds: 2,
-          requiresHardwareAcceleration: true
+          requiresHardwareAcceleration: true, boundsBacklog: false
         )
       ) { result in
         output.append(result)
@@ -1058,7 +1058,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           width: 320,
           height: 180,
           frameRate: 30,
-          bitRate: 800_000
+          bitRate: 800_000, boundsBacklog: false
         )
       ) { result in
         output.append(result)
@@ -1101,7 +1101,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           height: 180,
           frameRate: 30,
           bitRate: 800_000,
-          keyFrameIntervalSeconds: 2
+          keyFrameIntervalSeconds: 2, boundsBacklog: false
         )
       ) { result in
         output.append(result)

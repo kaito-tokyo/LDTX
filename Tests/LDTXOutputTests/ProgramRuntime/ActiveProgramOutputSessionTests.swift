@@ -331,6 +331,67 @@ extension OutputTestSuite {
       expectTrue(!session.isRunning)
     }
 
+    @Test("LUB-1026: Encode a Canvas only when something reads it")
+    func encodeACanvasOnlyWhenSomethingReadsIt() async throws {
+      let mixer = ProgramMainAudioMixerSpy()
+      let runtime = makeProgramRuntime()
+      runtime.updateProgram(Self.outputConfiguration())
+      let additionalAudio = CallbackSpy()
+      let additionalHub = ProgramOutputMediaHub()
+      let subscription = additionalHub.subscribe(
+        mainVideo: { _ in }, mainAudioMix: { _ in additionalAudio.receive() },
+        outputWillStop: {})
+      defer { additionalHub.unsubscribe(subscription) }
+      let session = ActiveProgramOutputSession(
+        currentProgramRuntime: runtime, mediaHub: ProgramOutputMediaHub(),
+        additionalVideoEncodings: [
+          ProgramOutputAdditionalVideoEncoding(
+            mediaHub: additionalHub, maximumVideoBitRate: 1_000_000)
+        ],
+        encodesMainVideo: false,
+        audioMixer: mixer)
+      let started = expectation(description: "output started")
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        eventHandler: { _ in }, failureHandler: { error in fail("\(error)") },
+        completionHandler: { result in
+          if case .failure(let error) = result { fail("\(error)") }
+          started.fulfill()
+        })
+      await expectTrue(waitUntil { mixer.isStartPending })
+      mixer.completeStart()
+      await fulfillment(of: [started], timeout: 2)
+
+      expectTrue(session.isRunning)
+      expectTrue(!session.hasMainVideoEncoder)
+      mixer.emitMainAudioMix(try makeEmptySampleBuffer())
+      await expectTrue(waitUntil { additionalAudio.count == 1 })
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+    }
+
+    @Test("LUB-1026: A session with no video encoding refuses to start")
+    func sessionWithNoVideoEncodingRefusesToStart() async {
+      let runtime = makeProgramRuntime()
+      runtime.updateProgram(Self.outputConfiguration())
+      let session = ActiveProgramOutputSession(
+        currentProgramRuntime: runtime, mediaHub: ProgramOutputMediaHub(),
+        encodesMainVideo: false, audioMixer: ProgramMainAudioMixerSpy())
+      let finished = expectation(description: "output start finished")
+      var startError: Error?
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        eventHandler: { _ in }, failureHandler: { _ in },
+        completionHandler: { result in
+          if case .failure(let error) = result { startError = error }
+          finished.fulfill()
+        })
+      await fulfillment(of: [finished], timeout: 2)
+      guard case .noVideoEncoding = startError as? ActiveProgramOutputSessionError else {
+        return fail("Expected noVideoEncoding, got \(String(describing: startError))")
+      }
+      expectTrue(!session.isRunning)
+    }
+
     @Test("LUB-1059: An output session refuses a rendition larger than its Canvas")
     func outputSessionRefusesRenditionLargerThanItsCanvas() async throws {
       let mixer = ProgramMainAudioMixerSpy()

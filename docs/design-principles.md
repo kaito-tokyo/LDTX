@@ -195,6 +195,21 @@ the relevant design or feature documentation instead.
 - Cleanup must not replace an actionable failure with a generic idle or
   successful state.
 
+## Output backlogs are bounded and stop the output
+
+- Every queue between rendering and an output destination is bounded: media hub
+  channels by pending events and duration, and each H.264 encoder by frames in
+  flight (one second of frames, and at least 8). A frame in flight holds its
+  Canvas pixel buffer, so an unbounded encoder queue turns a slow hardware
+  encoder into memory exhaustion.
+- Exceeding a bound fails the output with an error the user sees, and the
+  output stops. Frames are not dropped silently and the output does not recover
+  by itself: a hardware encoder that fell behind once will fall behind again,
+  so the user decides what to send instead.
+- A Canvas's own encoding runs only when a destination reads it. Hardware
+  encoders are limited by pixel rate, so an unread encoding costs capacity the
+  destinations need.
+
 ## Keep expensive media work off the main actor
 
 - Image conversion, encoding, and filesystem work associated with media output
