@@ -83,6 +83,9 @@ public final class WorkspaceV4RecordingSession {
   private var portraitSubscription: ProgramOutputMediaHub.Subscription?
   private var landscapeHub: ProgramOutputMediaHub?
   private var portraitHub: ProgramOutputMediaHub?
+  /// The hubs recording reads: each Canvas's own hub, or the hub of the Twitch track it reuses.
+  private var recordingLandscapeHub: ProgramOutputMediaHub?
+  private var recordingPortraitHub: ProgramOutputMediaHub?
   private var youtubeLandscapeSubscription: ProgramOutputMediaHub.Subscription?
   private var youtubePortraitSubscription: ProgramOutputMediaHub.Subscription?
   private var twitchSubscription: ProgramOutputMediaHub.Subscription?
@@ -292,35 +295,52 @@ public final class WorkspaceV4RecordingSession {
       state = .failed(primary.localizedDescription)
       return .failure(primary)
     }
+    // A Canvas that Twitch already encodes at its own size and frame rate is recorded from
+    // that track, which saves the Canvas's own hardware encode.
+    let landscapeWriterConfiguration = ProgramOutputEncodingConfiguration.make(
+      configuration: landscapeConfiguration)
+    let portraitWriterConfiguration = ProgramOutputEncodingConfiguration.make(
+      configuration: portraitConfiguration)
+    let landscapeRecordingTrack =
+      recordsLandscape
+      ? WorkspaceV4RecordingTrackReuse.track(
+        in: twitchPlan?.videoTracks ?? [], isPortrait: false, canvas: landscapeWriterConfiguration)
+      : nil
+    let portraitRecordingTrack =
+      recordsPortrait
+      ? WorkspaceV4RecordingTrackReuse.track(
+        in: twitchPlan?.videoTracks ?? [], isPortrait: true, canvas: portraitWriterConfiguration)
+      : nil
     let service: SessionRecordService?
     do {
       if recordsLandscape || recordsPortrait {
         startStep = .recordingPackage
         let tracks = inputAudioTracks
         let makeService = { [weak self] in
-          let recordID = SessionRecordService.makeRecordID()
-          let packageURL = baseDirectory.appendingPathComponent(recordID, isDirectory: true)
-            .appendingPathExtension(RecordingPackage.pathExtension)
-          let service = try SessionRecordService(
-            baseDirectory: baseDirectory,
-            recordID: recordID,
-            writerConfiguration: ProgramOutputEncodingConfiguration.make(
-              configuration: landscapeConfiguration),
-            portraitWriterConfiguration: ProgramOutputEncodingConfiguration.make(
-              configuration: portraitConfiguration),
-            audioTracks: tracks,
-            recordsLandscape: recordsLandscape,
-            recordsPortrait: recordsPortrait,
-            customFields: output.recordingSettings?.customFields ?? [:],
-            firstVideoAccepted: { [weak self] url in
-              guard let self, self.recordService?.packageDirectory == url else { return }
-              latestRecordingBundleURL = url
-            },
-            failureHandler: { [weak self] error in
-              self?.recordingServiceDidFail(error, packageURL: packageURL)
-            })
-          self?.preparingRecordingPackages.insert(packageURL)
-          return service
+          try SessionRecordService.withUniqueRecordID { recordID in
+            let packageURL = baseDirectory.appendingPathComponent(recordID, isDirectory: true)
+              .appendingPathExtension(RecordingPackage.pathExtension)
+            let service = try SessionRecordService(
+              baseDirectory: baseDirectory,
+              recordID: recordID,
+              writerConfiguration: WorkspaceV4RecordingTrackReuse.writerConfiguration(
+                landscapeWriterConfiguration, recordingFrom: landscapeRecordingTrack),
+              portraitWriterConfiguration: WorkspaceV4RecordingTrackReuse.writerConfiguration(
+                portraitWriterConfiguration, recordingFrom: portraitRecordingTrack),
+              audioTracks: tracks,
+              recordsLandscape: recordsLandscape,
+              recordsPortrait: recordsPortrait,
+              customFields: output.recordingSettings?.customFields ?? [:],
+              firstVideoAccepted: { [weak self] url in
+                guard let self, self.recordService?.packageDirectory == url else { return }
+                latestRecordingBundleURL = url
+              },
+              failureHandler: { [weak self] error in
+                self?.recordingServiceDidFail(error, packageURL: packageURL)
+              })
+            self?.preparingRecordingPackages.insert(packageURL)
+            return service
+          }
         }
         let recordService = try makeService()
         try recordService.start()
@@ -366,12 +386,18 @@ public final class WorkspaceV4RecordingSession {
     // its rendition encodings, and an unread Canvas encoding still costs a hardware encode.
     let youtubeIngestMode = output.youtubeSettings?.ingestMode ?? .unspecified
     let twitchReadsCanvasHub = twitchService != nil && twitchEncoding == nil
+    let landscapeRecordingHub = landscapeRecordingTrack.flatMap {
+      twitchMultitrack?.mediaHub(trackID: $0.trackID)
+    }
+    let portraitRecordingHub = portraitRecordingTrack.flatMap {
+      twitchMultitrack?.mediaHub(trackID: $0.trackID)
+    }
     let encodesLandscapeMainVideo =
-      recordsLandscape
+      (recordsLandscape && landscapeRecordingHub == nil)
       || (youtubeService != nil && youtubeIngestMode.usesLandscapeRTMPS)
       || (twitchReadsCanvasHub && twitchCanvas.usesLandscape)
     let encodesPortraitMainVideo =
-      recordsPortrait
+      (recordsPortrait && portraitRecordingHub == nil)
       || (youtubeService != nil && youtubeIngestMode.usesPortraitRTMPS)
       || (twitchReadsCanvasHub && twitchCanvas.usesPortrait)
     let landscapeAdditionalEncodings =
@@ -381,7 +407,7 @@ public final class WorkspaceV4RecordingSession {
       (twitchCanvas.usesPortrait ? [twitchEncoding].compactMap { $0 } : [])
       + (twitchMultitrack?.portraitEncodings ?? [])
     Self.outputLogger.notice(
-      "output canvas encodings attempt=\(self.outputAttemptID, privacy: .public) landscape=\(encodesLandscapeMainVideo, privacy: .public) portrait=\(encodesPortraitMainVideo, privacy: .public)"
+      "output canvas encodings attempt=\(self.outputAttemptID, privacy: .public) landscape=\(encodesLandscapeMainVideo, privacy: .public) portrait=\(encodesPortraitMainVideo, privacy: .public) recordsLandscapeFromTrack=\(landscapeRecordingHub != nil, privacy: .public) recordsPortraitFromTrack=\(portraitRecordingHub != nil, privacy: .public)"
     )
     let outputSession = ActiveDualProgramOutputSession(
       landscapeRuntime: landscapeRuntime,
@@ -403,7 +429,8 @@ public final class WorkspaceV4RecordingSession {
       encodesPortraitMainVideo: encodesPortraitMainVideo)
     if let service {
       installRecordingSubscriptions(
-        service: service, landscapeHub: landscapeHub, portraitHub: portraitHub,
+        service: service, landscapeHub: landscapeRecordingHub ?? landscapeHub,
+        portraitHub: portraitRecordingHub ?? portraitHub,
         recordsLandscape: recordsLandscape, recordsPortrait: recordsPortrait)
     }
     if let youtubeService {
@@ -564,6 +591,10 @@ public final class WorkspaceV4RecordingSession {
 
     var portraitEncodings: [ProgramOutputAdditionalVideoEncoding] {
       tracks.filter(\.isPortrait).map(\.encoding)
+    }
+
+    func mediaHub(trackID: Int) -> ProgramOutputMediaHub? {
+      tracks.first { Int($0.trackID) == trackID }?.encoding.mediaHub
     }
 
     func subscribe() -> [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] {
@@ -738,8 +769,8 @@ public final class WorkspaceV4RecordingSession {
     let boundaryID: UUID? = await withCheckedContinuation { continuation in
       cutBoundaryWaiter = continuation
       let hubs: [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] = [
-        landscapeHub.flatMap { hub in landscapeSubscription.map { (hub, $0) } },
-        portraitHub.flatMap { hub in portraitSubscription.map { (hub, $0) } },
+        recordingLandscapeHub.flatMap { hub in landscapeSubscription.map { (hub, $0) } },
+        recordingPortraitHub.flatMap { hub in portraitSubscription.map { (hub, $0) } },
       ].compactMap { $0 }
       guard !hubs.isEmpty else {
         completeCutBoundary(nil)
@@ -1157,8 +1188,8 @@ public final class WorkspaceV4RecordingSession {
     recordsLandscape: Bool,
     recordsPortrait: Bool
   ) -> [ProgramOutputMediaHub.Subscription] {
-    self.landscapeHub = landscapeHub
-    self.portraitHub = portraitHub
+    recordingLandscapeHub = landscapeHub
+    recordingPortraitHub = portraitHub
     let core = recordMediaCore
     let operationID = outputAttemptID
     if recordsLandscape {
@@ -1225,11 +1256,11 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func unsubscribeAndDrain() async {
-    if let landscapeHub, let landscapeSubscription {
-      _ = await landscapeHub.unsubscribeAndDrain(landscapeSubscription)
+    if let recordingLandscapeHub, let landscapeSubscription {
+      _ = await recordingLandscapeHub.unsubscribeAndDrain(landscapeSubscription)
     }
-    if let portraitHub, let portraitSubscription {
-      _ = await portraitHub.unsubscribeAndDrain(portraitSubscription)
+    if let recordingPortraitHub, let portraitSubscription {
+      _ = await recordingPortraitHub.unsubscribeAndDrain(portraitSubscription)
     }
     if let landscapeHub, let youtubeLandscapeSubscription {
       _ = await landscapeHub.unsubscribeAndDrain(youtubeLandscapeSubscription)
@@ -1353,6 +1384,8 @@ public final class WorkspaceV4RecordingSession {
     inputAudioSubscriptions = []
     landscapeHub = nil
     portraitHub = nil
+    recordingLandscapeHub = nil
+    recordingPortraitHub = nil
   }
 
   /// Registers a started recording service independently of native output startup.
