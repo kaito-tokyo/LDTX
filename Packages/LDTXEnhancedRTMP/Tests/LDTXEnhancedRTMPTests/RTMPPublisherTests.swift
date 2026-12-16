@@ -217,6 +217,67 @@ extension RTMPPublisherTestSuite {
       await publisher.finish()
     }
 
+    @Test("SES-10, SES-11: Additional audio tracks follow track 0's sequence start")
+    func additionalAudioTracksFollowTrackZero() async throws {
+      let transport = MockRTMPTransport()
+      let publisher = RTMPPublisher(transport: transport)
+      let vod = RTMPAudioFormat(
+        audioSpecificConfig: Data([0x11, 0x90]), sampleRate: 48_000, channelCount: 2,
+        bitRate: 160_000)
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat,
+        additionalAudioFormats: [(trackID: 1, format: vod)])
+      let connect = try #require(try await commandObject("connect", in: transport.writes))
+      #expect(connect.first { $0.0 == "fourCcList" }?.1 == .strictArray([.string("mp4a")]))
+      #expect(connect.first { $0.0 == "audioFourCcInfoMap" }?.1 == .object([("mp4a", .number(2))]))
+      #expect(!connect.contains { $0.0 == "videoFourCcInfoMap" })
+      #expect(connect.first { $0.0 == "capsEx" }?.1 == .number(2))
+
+      let baseline = await transport.writes.count
+      try await publisher.appendAudio(audioSample(timestamp: 0), trackID: 1)
+      #expect(await transport.writes.count == baseline)
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
+      try await publisher.appendAudio(audioSample(timestamp: 21), trackID: 1)
+      try await publisher.appendAudio(audioSample(timestamp: 21))
+      await #expect(throws: RTMPPublisherError.protocolFailure("AAC track")) {
+        try await publisher.appendAudio(audioSample(timestamp: 42), trackID: 2)
+      }
+      let mediaWrites = Array(await transport.writes.dropFirst(baseline))
+      // Metadata, AVC header, both AAC sequence starts, the key frame, then each track's frame.
+      #expect(mediaWrites.map { $0[7] } == [18, 9, 8, 8, 9, 8, 8])
+      #expect(mediaWrites.map { $0[12] } == [2, 0x17, 0xAF, 0x95, 0x17, 0x95, 0xAF])
+      #expect(Array(mediaWrites[3][13...18]) == [0x00] + Array("mp4a".utf8) + [1])
+      #expect(Array(mediaWrites[5][13...18]) == [0x01] + Array("mp4a".utf8) + [1])
+
+      let messages = try decodeMessages(await transport.writes)
+      let metadata = try #require(messages.first { $0.typeID == 18 })
+      guard
+        case .metadata(let properties) = try FLVPacketDecoder.decode(
+          FLVPacket(typeID: 18, timestamp: 0, payload: metadata.payload))
+      else {
+        Issue.record("not metadata")
+        return
+      }
+      #expect(
+        properties.first { $0.0 == "audioTrackIdInfoMap" }?.1
+          == .object([
+            (
+              "1",
+              .object([
+                ("audiocodecid", .number(FourCC.mp4a.metadataNumber)),
+                ("samplerate", .number(48_000)), ("channels", .number(2)),
+                ("audiodatarate", .number(160)),
+              ])
+            )
+          ]))
+      await publisher.finish()
+    }
+
+    private func audioSample(timestamp: Int64) -> RTMPAudioSample {
+      RTMPAudioSample(
+        rawAACData: Data([0x21, 0x10]), presentationTime: .init(milliseconds: timestamp))
+    }
+
     /// The messages a publisher wrote after the handshake (C0+C1, then C2).
     private func decodeMessages(_ writes: [Data]) throws -> [RTMPMessage] {
       var decoder = RTMPChunkDecoder()

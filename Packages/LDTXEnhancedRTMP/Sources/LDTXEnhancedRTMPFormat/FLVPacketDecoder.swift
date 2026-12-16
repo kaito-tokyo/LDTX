@@ -5,7 +5,7 @@
 import Foundation
 
 /// What an FLV packet carries, as far as this module writes packets: legacy AVC and AAC, Enhanced
-/// RTMP v2 multitrack `avc1` video, and `onMetaData` script data.
+/// RTMP v2 multitrack `avc1` video and `mp4a` audio, and `onMetaData` script data.
 ///
 /// A `trackID` of `nil` marks a legacy packet, which carries the default track (track 0) without
 /// signaling it.
@@ -15,8 +15,8 @@ public enum FLVPacketContent: Equatable, Sendable {
     trackID: UInt8?, isKeyFrame: Bool, compositionTimeOffset: Int32, avccData: Data)
   /// AVC end of sequence. This module does not write it, but FFmpeg ends its FLV files with it.
   case avcSequenceEnd(trackID: UInt8?)
-  case aacSequenceStart(audioSpecificConfig: Data)
-  case aacFrame(rawAAC: Data)
+  case aacSequenceStart(trackID: UInt8?, audioSpecificConfig: Data)
+  case aacFrame(trackID: UInt8?, rawAAC: Data)
   case metadata([(String, AMF0Value)])
 
   public static func == (lhs: FLVPacketContent, rhs: FLVPacketContent) -> Bool {
@@ -26,8 +26,9 @@ public enum FLVPacketContent: Equatable, Sendable {
     case (.avcFrame(let lt, let lk, let lo, let ld), .avcFrame(let rt, let rk, let ro, let rd)):
       lt == rt && lk == rk && lo == ro && ld == rd
     case (.avcSequenceEnd(let lhs), .avcSequenceEnd(let rhs)): lhs == rhs
-    case (.aacSequenceStart(let lhs), .aacSequenceStart(let rhs)): lhs == rhs
-    case (.aacFrame(let lhs), .aacFrame(let rhs)): lhs == rhs
+    case (.aacSequenceStart(let lt, let lc), .aacSequenceStart(let rt, let rc)):
+      lt == rt && lc == rc
+    case (.aacFrame(let lt, let ld), .aacFrame(let rt, let rd)): lt == rt && ld == rd
     case (.metadata(let lhs), .metadata(let rhs)): AMF0Value.ecmaArray(lhs) == .ecmaArray(rhs)
     default: false
     }
@@ -51,12 +52,26 @@ public enum FLVPacketDecoder {
   private static func audio(_ reader: inout ByteReader) throws(RTMPFormatError) -> FLVPacketContent
   {
     let header = try reader.uint8()
+    if header >> 4 == 9 {
+      // ExAudioTagHeader: only Multitrack (5) with OneTrack (0) and `mp4a` is written here.
+      guard header & 0x0F == 5 else { throw .unsupportedPacket }
+      let multitrack = try reader.uint8()
+      let packetType = multitrack & 0x0F
+      guard multitrack >> 4 == 0, packetType != 5 else { throw .unsupportedPacket }
+      guard try reader.bytes(4) == Data("mp4a".utf8) else { throw .unsupportedPacket }
+      let trackID = try reader.uint8()
+      switch packetType {
+      case 0: return .aacSequenceStart(trackID: trackID, audioSpecificConfig: reader.rest())
+      case 1: return .aacFrame(trackID: trackID, rawAAC: reader.rest())
+      default: throw .unsupportedPacket
+      }
+    }
     // SoundFormat 10 (AAC); for AAC the legacy FLV specification fixes SoundRate to 3 (44 kHz),
     // SoundSize to 1 (16-bit) and SoundType to 1 (stereo) whatever the actual stream is.
     guard header == 0xAF else { throw .unsupportedPacket }
     switch try reader.uint8() {
-    case 0: return .aacSequenceStart(audioSpecificConfig: reader.rest())
-    case 1: return .aacFrame(rawAAC: reader.rest())
+    case 0: return .aacSequenceStart(trackID: nil, audioSpecificConfig: reader.rest())
+    case 1: return .aacFrame(trackID: nil, rawAAC: reader.rest())
     default: throw .unsupportedPacket
     }
   }

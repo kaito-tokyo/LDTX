@@ -52,8 +52,8 @@ import Testing
     #expect(frame.payload.prefix(2) == Data([0xAF, 1]))
     #expect(
       try FLVPacketDecoder.decode(header)
-        == .aacSequenceStart(audioSpecificConfig: Data([0x11, 0x90])))
-    #expect(try FLVPacketDecoder.decode(frame) == .aacFrame(rawAAC: Data([1, 2, 3])))
+        == .aacSequenceStart(trackID: nil, audioSpecificConfig: Data([0x11, 0x90])))
+    #expect(try FLVPacketDecoder.decode(frame) == .aacFrame(trackID: nil, rawAAC: Data([1, 2, 3])))
   }
 
   struct VideoCase: Sendable, CustomTestStringConvertible {
@@ -161,6 +161,22 @@ import Testing
         "enhanced audio",
         FLVPacket(typeID: 8, timestamp: 0, payload: Data([0x90]) + Data("mp4a".utf8))
       ),
+      (
+        "audio multitrack inside multitrack",
+        FLVPacket(
+          typeID: 8, timestamp: 0, payload: Data([0x95, 0x05]) + Data("mp4a".utf8) + Data([1]))
+      ),
+      (
+        "audio ManyTracks",
+        FLVPacket(
+          typeID: 8, timestamp: 0,
+          payload: Data([0x95, 0x11]) + Data("mp4a".utf8) + Data([1, 0, 0, 0]))
+      ),
+      (
+        "Opus",
+        FLVPacket(
+          typeID: 8, timestamp: 0, payload: Data([0x95, 0x01]) + Data("Opus".utf8) + Data([1]))
+      ),
       ("unknown message type", FLVPacket(typeID: 15, timestamp: 0, payload: Data())),
     ]
     for (name, packet) in cases {
@@ -231,5 +247,29 @@ import Testing
     #expect(properties[2].1 == .object([("mp4a", .number(3))]))
     #expect(properties[3].1 == .number(2))
     #expect(EnhancedRTMPCapabilities().connectProperties.isEmpty)
+  }
+
+  @Test("FMT-22: Additional AAC tracks are Multitrack OneTrack packets with mp4a and their trackId")
+  func multitrackAACPackets() throws {
+    let asc = Data([0x11, 0x90])
+    let start = try FLVPacketEncoder.multitrackAACSequenceStart(
+      audioSpecificConfig: asc, trackID: 1)
+    // SoundFormat 9 (ExHeader) | AudioPacketType 5 (Multitrack); OneTrack (0) | SequenceStart (0).
+    #expect(start.typeID == 8)
+    #expect(start.payload == Data([0x95, 0x00]) + Data("mp4a".utf8) + Data([1]) + asc)
+    #expect(
+      try FLVPacketDecoder.decode(start) == .aacSequenceStart(trackID: 1, audioSpecificConfig: asc))
+    let frame = try FLVPacketEncoder.audio(
+      rawAAC: Data([1, 2, 3]), presentationTimeMilliseconds: 21, trackID: 2)
+    // OneTrack (0) | CodedFrames (1).
+    #expect(frame.timestamp == 21)
+    #expect(frame.payload == Data([0x95, 0x01]) + Data("mp4a".utf8) + Data([2, 1, 2, 3]))
+    #expect(try FLVPacketDecoder.decode(frame) == .aacFrame(trackID: 2, rawAAC: Data([1, 2, 3])))
+    #expect(throws: RTMPFormatError.emptyAudioSpecificConfig) {
+      try FLVPacketEncoder.multitrackAACSequenceStart(audioSpecificConfig: Data(), trackID: 1)
+    }
+    #expect(throws: RTMPFormatError.emptyAACFrame) {
+      try FLVPacketEncoder.audio(rawAAC: Data(), presentationTimeMilliseconds: 0, trackID: 1)
+    }
   }
 }

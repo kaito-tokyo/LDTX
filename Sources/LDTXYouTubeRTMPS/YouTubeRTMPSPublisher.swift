@@ -81,13 +81,15 @@ public actor YouTubeRTMPSPublisher {
     get async { YouTubeRTMPSPublisherState(await publisher.state) }
   }
 
-  /// Connects and publishes. `additionalVideoFormats` adds Enhanced RTMP v2 multitrack H.264
-  /// tracks after track 0, each with a distinct nonzero track ID.
+  /// Connects and publishes. `additionalVideoFormats` and `additionalAudioFormats` add
+  /// Enhanced RTMP v2 multitrack H.264 and AAC tracks beside track 0, each with a distinct
+  /// nonzero track ID within its media type.
   public func connect(
     to destination: YouTubeRTMPSDestination,
     videoFormat: YouTubeRTMPSVideoFormat,
     audioFormat: YouTubeRTMPSAudioFormat,
-    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = []
+    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = [],
+    additionalAudioFormats: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)] = []
   ) async throws {
     try await publisherErrors {
       try await publisher.connect(
@@ -97,6 +99,9 @@ public actor YouTubeRTMPSPublisher {
         audioFormat: RTMPAudioFormat(audioFormat),
         additionalVideoFormats: additionalVideoFormats.map {
           (trackID: $0.trackID, format: RTMPVideoFormat($0.format))
+        },
+        additionalAudioFormats: additionalAudioFormats.map {
+          (trackID: $0.trackID, format: RTMPAudioFormat($0.format))
         })
     }
   }
@@ -116,12 +121,15 @@ public actor YouTubeRTMPSPublisher {
     }
   }
 
-  public func appendAudio(_ sample: YouTubeRTMPSAudioSample) async throws {
+  /// Sends an AAC frame of `trackID`; frames of an additional track are dropped until track
+  /// 0's sequence start, which carries every audio track's, has been sent.
+  public func appendAudio(_ sample: YouTubeRTMPSAudioSample, trackID: UInt8 = 0) async throws {
     try await publisherErrors {
       try await publisher.appendAudio(
         RTMPAudioSample(
           rawAACData: sample.rawAACData,
-          presentationTime: RTMPTime(milliseconds: sample.presentationTime.milliseconds)))
+          presentationTime: RTMPTime(milliseconds: sample.presentationTime.milliseconds)),
+        trackID: trackID)
     }
   }
 

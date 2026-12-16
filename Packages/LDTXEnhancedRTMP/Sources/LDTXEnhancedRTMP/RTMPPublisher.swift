@@ -65,7 +65,7 @@ public struct RTMPPublisherOptions: Sendable {
   }
 }
 
-/// Publishes H.264 and AAC, with optional Enhanced RTMP v2 multitrack video, to one RTMP
+/// Publishes H.264 and AAC, with optional Enhanced RTMP v2 multitrack video and audio, to one RTMP
 /// destination, reconnecting at key frames after a disconnect.
 public actor RTMPPublisher {
   public typealias StateHandler = @Sendable (RTMPPublisherState) -> Void
@@ -83,6 +83,7 @@ public actor RTMPPublisher {
   private var videoFormat: RTMPVideoFormat?
   /// Enhanced RTMP multitrack video tracks after track 0, by track ID.
   private var additionalVideoFormats: [(trackID: UInt8, format: RTMPVideoFormat)] = []
+  private var additionalAudioFormats: [(trackID: UInt8, format: RTMPAudioFormat)] = []
   /// Additional tracks that wait for a key frame after their sequence start.
   private var additionalTracksAwaitingKeyFrame: Set<UInt8> = []
   private var audioFormat: RTMPAudioFormat?
@@ -137,13 +138,15 @@ public actor RTMPPublisher {
     mediaSendTimeout = options.mediaSendTimeout
   }
 
-  /// Connects and publishes. `additionalVideoFormats` adds Enhanced RTMP v2 multitrack H.264
-  /// tracks after track 0, each with a distinct nonzero track ID.
+  /// Connects and publishes. `additionalVideoFormats` and `additionalAudioFormats` add
+  /// Enhanced RTMP v2 multitrack H.264 and AAC tracks beside track 0, each with a distinct
+  /// nonzero track ID within its media type.
   public func connect(
     to destination: RTMPDestination,
     videoFormat: RTMPVideoFormat,
     audioFormat: RTMPAudioFormat,
-    additionalVideoFormats: [(trackID: UInt8, format: RTMPVideoFormat)] = []
+    additionalVideoFormats: [(trackID: UInt8, format: RTMPVideoFormat)] = [],
+    additionalAudioFormats: [(trackID: UInt8, format: RTMPAudioFormat)] = []
   ) async throws {
     guard finishTask == nil, state == .idle || state == .stopped else {
       throw RTMPPublisherError.protocolFailure("start")
@@ -156,6 +159,13 @@ public actor RTMPPublisher {
     for additional in additionalVideoFormats {
       try Self.validate(videoFormat: additional.format, audioFormat: audioFormat)
     }
+    let audioTrackIDs = additionalAudioFormats.map(\.trackID)
+    guard !audioTrackIDs.contains(0), Set(audioTrackIDs).count == audioTrackIDs.count else {
+      throw RTMPPublisherError.protocolFailure("AAC format")
+    }
+    for additional in additionalAudioFormats {
+      try Self.validate(videoFormat: videoFormat, audioFormat: additional.format)
+    }
     eventHandler(.formatDetected(Self.formatDescription(video: videoFormat, audio: audioFormat)))
     terminalFailure = nil
     self.destination = destination
@@ -164,6 +174,7 @@ public actor RTMPPublisher {
     let generation = sessionGeneration
     self.videoFormat = videoFormat
     self.additionalVideoFormats = additionalVideoFormats
+    self.additionalAudioFormats = additionalAudioFormats
     additionalTracksAwaitingKeyFrame = Set(trackIDs)
     self.audioFormat = audioFormat
     sentVideoHeader = false
@@ -244,7 +255,8 @@ public actor RTMPPublisher {
         try await send(
           RTMPPublisherPackets.metadata(
             videoFormat: videoFormat, audioFormat: audioFormat,
-            additionalVideoFormats: additionalVideoFormats))
+            additionalVideoFormats: additionalVideoFormats,
+            additionalAudioFormats: additionalAudioFormats))
       } catch {
         let failure = sanitized(error)
         if failure != .connectionFailed { throw failure }
@@ -278,9 +290,10 @@ public actor RTMPPublisher {
       eventHandler(.videoSequenceHeaderSent)
     }
     if !sentAudioHeader, let audioFormat {
-      let header = try RTMPPublisherPackets.aacSequenceHeader(audioFormat)
+      let headers = try RTMPPublisherPackets.aacSequenceHeaders(
+        audioFormat, additional: additionalAudioFormats)
       do {
-        try await send(header)
+        for header in headers { try await send(header) }
       } catch {
         let failure = sanitized(error)
         if failure != .connectionFailed { throw failure }
@@ -314,11 +327,17 @@ public actor RTMPPublisher {
     }
   }
 
-  public func appendAudio(_ sample: RTMPAudioSample) async throws {
+  /// Sends an AAC frame of `trackID`. Track 0's sequence start carries every audio track's,
+  /// so frames of an additional track are dropped until it has been sent.
+  public func appendAudio(_ sample: RTMPAudioSample, trackID: UInt8 = 0) async throws {
     if let terminalFailure { throw terminalFailure }
+    if trackID != 0, !additionalAudioFormats.contains(where: { $0.trackID == trackID }) {
+      throw RTMPPublisherError.protocolFailure("AAC track")
+    }
     if case .reconnecting = state { return }
     if awaitingReconnectKeyFrame { return }
     guard state == .publishing, let audioFormat else { throw RTMPPublisherError.notPublishing }
+    if trackID != 0, !sentAudioHeader { return }
     guard let timestampOriginMilliseconds,
       sample.presentationTime.milliseconds >= timestampOriginMilliseconds
     else { return }
@@ -329,9 +348,10 @@ public actor RTMPPublisher {
     let generation = sessionGeneration
     let connection = connectionGeneration
     if !sentAudioHeader {
-      let header = try RTMPPublisherPackets.aacSequenceHeader(audioFormat)
+      let headers = try RTMPPublisherPackets.aacSequenceHeaders(
+        audioFormat, additional: additionalAudioFormats)
       do {
-        try await send(header)
+        for header in headers { try await send(header) }
       } catch {
         let failure = sanitized(error)
         if failure != .connectionFailed { throw failure }
@@ -344,10 +364,10 @@ public actor RTMPPublisher {
       sentAudioHeader = true
       eventHandler(.audioSequenceHeaderSent)
     }
-    let packet = try RTMPPublisherPackets.audio(normalizedSample)
+    let packet = try RTMPPublisherPackets.audio(normalizedSample, trackID: trackID)
     do {
       try await send(packet)
-      if !sentFirstAudioSample {
+      if trackID == 0, !sentFirstAudioSample {
         sentFirstAudioSample = true
         eventHandler(.firstAudioSampleSent)
       }
@@ -428,7 +448,8 @@ public actor RTMPPublisher {
             ("videoFunction", .number(1)),
           ]
             + RTMPPublisherPackets.capabilities(
-              hasAdditionalVideoTracks: !additionalVideoFormats.isEmpty
+              hasAdditionalVideoTracks: !additionalVideoFormats.isEmpty,
+              hasAdditionalAudioTracks: !additionalAudioFormats.isEmpty
             ).connectProperties)
       ])
     _ = try await waitForResult(transaction: 1, phase: "connect", generation: generation)
@@ -958,6 +979,7 @@ public actor RTMPPublisher {
     destination = nil
     videoFormat = nil
     additionalVideoFormats = []
+    additionalAudioFormats = []
     additionalTracksAwaitingKeyFrame = []
     publishStartedAt = nil
     audioFormat = nil
