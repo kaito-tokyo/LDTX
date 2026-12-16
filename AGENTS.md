@@ -12,6 +12,7 @@ SPDX-License-Identifier: Apache-2.0
 - [RULE: GitHub Issue Creation](#rule-github-issue-creation)
 - [RULE: Wiki Document Search](#rule-wiki-document-search)
 - [PRJ: Design Principles](#prj-design-principles)
+- [PRJ: Documentation Layout](#prj-documentation-layout)
 - [PRJ: Logging](#prj-logging)
 
 # AGENTS.md
@@ -86,7 +87,20 @@ We use our private Confluence wiki for documentation. When searching the Conflue
 
 ## PRJ: Design Principles
 
-Cross-cutting design principles are maintained in [`docs/design-principles.md`](docs/design-principles.md). Treat that document as the source of truth for implementation, tests, and reviews involving those principles. UI-specific rules are maintained in [`docs/ui-rules.md`](docs/ui-rules.md). Treat that document as the source of truth for implementation, tests, and reviews involving UI rules. Only documents that apply to every change stay in `docs/`. Documentation specific to a module lives in a `docs/` directory beside that module's sources, such as `Sources/LDTXYouTubeRTMPS/docs/` or `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`; consult it when working on that module. Build and dependency procedures are in `project/docs/`, and test policy is in `Tests/docs/`. Other documentation may be consulted at the agent's discretion when relevant.
+The following documents are the source of truth for implementation, tests, and reviews in their areas:
+
+- [`docs/design-principles.md`](docs/design-principles.md): Cross-cutting design principles.
+- [`docs/ui-rules.md`](docs/ui-rules.md): UI-specific rules.
+
+## PRJ: Documentation Layout
+
+`docs/` holds only documents that apply to every change. Other documentation lives beside what it describes:
+
+- Module documentation lives in a `docs/` directory beside the module's sources, such as `Sources/LDTXYouTubeRTMPS/docs/` or `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`. Consult it when working on that module.
+- Build, code generation, and dependency update procedures live in `project/docs/`.
+- Test policy and test classification live in `Tests/docs/`.
+
+Other documentation may be consulted at the agent's discretion when relevant. When adding a document, place it according to this layout.
 
 ## PRJ: Logging
 
