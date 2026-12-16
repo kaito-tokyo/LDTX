@@ -335,6 +335,9 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       onSelectPortrait: { [weak stateService] in stateService?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
+    recordingSession.confirmOutputWarning = { [weak stateService] title, message in
+      await stateService?.confirmOutputWarning(.init(title: title, message: message)) ?? false
+    }
     self.recordingSession = recordingSession
     self.audioCoordinator = audioCoordinator
     self.visionFeature = visionFeature
@@ -826,6 +829,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         })
       if case .succeeded = result {
         stateService.isClosed = true
+        stateService.resolveOutputWarning(proceed: false)
         documentConnection?.disconnect()
         closeErrorPresentation()
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
@@ -922,6 +926,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public func stopOutput() async {
+    stateService.resolveOutputWarning(proceed: false)
     recordingSession.cancelPendingCut()
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
     _ = await transactionalCommands.submit(

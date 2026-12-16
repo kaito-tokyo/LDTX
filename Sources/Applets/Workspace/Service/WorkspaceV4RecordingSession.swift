@@ -12,6 +12,7 @@ import LDTXCorelibs
 import LDTXProgramRuntime
 import LDTXRecording
 import LDTXTaskQueue
+import LDTXTwitchEnhancedBroadcasting
 import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletStore
 import LDTXYouTubeRTMPS
@@ -45,6 +46,11 @@ public final class WorkspaceV4RecordingSession {
   private let localStateProvider: () -> WorkspaceLocalState
   private let streamKeyConfigurationsProvider: () throws -> [YouTubeRTMPSStreamKeyConfiguration]
   private let twitchStreamKeyConfigurationsProvider: () throws -> [TwitchStreamKeyConfiguration]
+  private let twitchEnhancedBroadcasting: WorkspaceV4TwitchEnhancedBroadcasting
+  /// Asks the user whether to continue despite a warning, with a title and a message; `nil`
+  /// cancels warned starts.
+  @ObservationIgnored public var confirmOutputWarning:
+    (@MainActor (_ title: String, _ message: String) async -> Bool)?
   private var activeSession: ActiveDualProgramOutputSession?
   private var recordService: (any SessionRecordServicing)?
   @ObservationIgnored private var recordMediaCore = WorkspaceRecordMediaCore()
@@ -89,7 +95,8 @@ public final class WorkspaceV4RecordingSession {
 
   /// The startup operation in progress, logged with failures that interrupt it.
   private enum StartStep: String {
-    case outputFolder, captureAccess, youtubeDestination, twitchDestination, recordingPackage
+    case outputFolder, captureAccess, twitchConfiguration, youtubeDestination, twitchDestination
+    case recordingPackage
     case inputAudio, outputSession, youtubePublishing, twitchPublishing
   }
   private let screenCaptureService: ScreenCaptureService
@@ -116,8 +123,10 @@ public final class WorkspaceV4RecordingSession {
     cutBoundaryTimeout: Duration = .seconds(10),
     cutFinalizationTimeout: Duration = .seconds(30),
     streamKeyConfigurations: @escaping () throws -> [YouTubeRTMPSStreamKeyConfiguration] = { [] },
-    twitchStreamKeyConfigurations: @escaping () throws -> [TwitchStreamKeyConfiguration] = { [] }
+    twitchStreamKeyConfigurations: @escaping () throws -> [TwitchStreamKeyConfiguration] = { [] },
+    twitchEnhancedBroadcasting: WorkspaceV4TwitchEnhancedBroadcasting = .init()
   ) {
+    self.twitchEnhancedBroadcasting = twitchEnhancedBroadcasting
     self.screenCaptureService = screenCaptureService
     self.windowRuntime = windowRuntime
     self.physicalDeviceIDsProvider = physicalDeviceIDs
@@ -164,6 +173,7 @@ public final class WorkspaceV4RecordingSession {
       (output.recordingEnabled == true) && (output.recordingSettings?.recordsPortrait == true)
     let streamsToTwitch = output.twitchEnabled == true
     let twitchCanvas = output.twitchSettings?.canvas ?? .unspecified
+    let twitchMode = output.twitchSettings?.mode ?? .unspecified
     guard recordsLandscape || recordsPortrait || (output.youtubeEnabled == true) || streamsToTwitch
     else {
       logStartRejected("outputDisabled")
@@ -204,14 +214,16 @@ public final class WorkspaceV4RecordingSession {
       recordsLandscape
       || ((output.youtubeEnabled == true)
         && (output.youtubeSettings?.ingestMode ?? .unspecified).usesLandscapeRTMPS)
-      || (streamsToTwitch && twitchCanvas.usesLandscape)
+      || (streamsToTwitch && (twitchMode.usesEnhancedBroadcasting || twitchCanvas.usesLandscape))
     let runsPortrait =
       recordsPortrait
       || ((output.youtubeEnabled == true)
         && (output.youtubeSettings?.ingestMode ?? .unspecified).usesPortraitRTMPS)
-      || (streamsToTwitch && twitchCanvas.usesPortrait)
+      || (streamsToTwitch
+        && (twitchMode.usesEnhancedBroadcasting
+          ? twitchMode.usesDualFormat : twitchCanvas.usesPortrait))
     Self.outputLogger.notice(
-      "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) twitch=\(streamsToTwitch, privacy: .public) twitchCanvas=\(twitchCanvas.rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
+      "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) twitch=\(streamsToTwitch, privacy: .public) twitchCanvas=\(twitchCanvas.rawValue, privacy: .public) twitchMode=\(twitchMode.rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
     )
     do {
       if recordsLandscape || recordsPortrait {
@@ -234,6 +246,12 @@ public final class WorkspaceV4RecordingSession {
       let primary = outputFailures.primary ?? (error as NSError)
       state = .failed(primary.localizedDescription)
       return .failure(primary)
+    }
+
+    if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
+      return await startTwitchEnhancedBroadcasting(
+        output: output, mode: twitchMode, landscape: landscapeConfiguration,
+        portrait: portraitConfiguration)
     }
 
     let youtubeService: YouTubeRTMPSWorkspaceService?
@@ -408,6 +426,83 @@ public final class WorkspaceV4RecordingSession {
     Self.outputLogger.notice(
       "output start rejected attempt=\(self.outputAttemptID, privacy: .public) reason=\(reason, privacy: .public)"
     )
+  }
+
+  /// Fetches and validates the Twitch Enhanced Broadcasting configuration, then asks the user
+  /// about a warning. Sending its tracks is not available yet, so an accepted configuration
+  /// ends the start with ``WorkspaceV4TwitchEnhancedBroadcastingError/publishingUnavailable``.
+  private func startTwitchEnhancedBroadcasting(
+    output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    mode: Ldtx_Workspace_V4_TwitchBroadcastMode,
+    landscape: ProgramRuntimeConfiguration,
+    portrait: ProgramRuntimeConfiguration
+  ) async -> Result<Void, NSError> {
+    let attemptID = outputAttemptID
+    do {
+      startStep = .twitchConfiguration
+      let configuration: TwitchStreamKeyConfiguration
+      do {
+        configuration = try WorkspaceV4TwitchRTMPSDestinationResolver.configuration(
+          configurations: try twitchStreamKeyConfigurationsProvider(),
+          streamKeyID: localStateProvider().twitchStreamKeyID)
+        _ = try configuration.destination()
+      } catch {
+        throw WorkspaceStreamingOutputError.twitch(tagging: error)
+      }
+      let canvases = WorkspaceV4TwitchEnhancedBroadcasting.canvases(
+        mode: mode, landscape: Self.twitchCanvas(landscape),
+        portrait: Self.twitchCanvas(portrait))
+      let keyFrameIntervalSeconds =
+        WorkspaceV4RenderGraph.clockConfiguration(definition: windowRuntime.workspace.definition)
+        .keyFrameIntervalSeconds
+      let plan: TwitchEnhancedBroadcastingPlan
+      do {
+        plan = try await twitchEnhancedBroadcasting.plan(
+          settings: output.twitchSettings, streamKey: configuration.streamKey,
+          canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds)
+      } catch {
+        throw WorkspaceStreamingOutputError.twitch(tagging: error)
+      }
+      guard state == .starting else { return await interruptedStartResult() }
+      // The plan holds no stream key; its description lists config ID and track shapes only.
+      twitchEventLogger.notice(
+        "Enhanced Broadcasting attempt=\(attemptID, privacy: .public) plan=\(plan.description, privacy: .public)"
+      )
+      if case .warning(let message) = plan.status {
+        let proceeds =
+          await confirmOutputWarning?(
+            "Twitch Enhanced Broadcasting",
+            message.isEmpty
+              ? "Twitch reports that this Mac may not stream this configuration smoothly."
+              : message) ?? false
+        guard state == .starting else { return await interruptedStartResult() }
+        guard proceeds else {
+          Self.outputLogger.notice(
+            "output start cancelled attempt=\(attemptID, privacy: .public) reason=twitchWarning")
+          sleepInhibitor.stop()
+          startStep = nil
+          state = .idle
+          return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+        }
+      }
+      throw WorkspaceStreamingOutputError.twitch(
+        tagging: WorkspaceV4TwitchEnhancedBroadcastingError.publishingUnavailable)
+    } catch {
+      sleepInhibitor.stop()
+      recordFailure(error, phase: .output)
+      startStep = nil
+      let primary = outputFailures.primary ?? (error as NSError)
+      state = .failed(primary.localizedDescription)
+      return .failure(primary)
+    }
+  }
+
+  private static func twitchCanvas(_ configuration: ProgramRuntimeConfiguration)
+    -> TwitchClientConfigurationCanvas
+  {
+    let encoding = ProgramOutputEncodingConfiguration.make(configuration: configuration)
+    return TwitchClientConfigurationCanvas(
+      width: encoding.width, height: encoding.height, frameRate: encoding.frameRate)
   }
 
   private func interruptedStartResult() async -> Result<Void, NSError> {

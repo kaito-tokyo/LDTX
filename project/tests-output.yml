@@ -24,6 +24,7 @@ targets:
       - target: LDTXWorkspaceAppletService
       - target: LDTXWorkspaceAppletStore
       - target: LDTXWorkspaceAppletUI
+      - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
     settings:
       base:

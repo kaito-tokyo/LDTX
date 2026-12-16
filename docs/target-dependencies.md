@@ -32,6 +32,7 @@ flowchart TD
     Devices --> Capture[LDTXCapture]
     Capture --> Corelibs
     RTMPS[LDTXYouTubeRTMPS] --> Corelibs
+    Twitch[LDTXTwitchEnhancedBroadcasting] --> Corelibs
 ```
 
 Workspace UI consumes device-discovery, audio-peak and preview-accessibility
@@ -49,8 +50,8 @@ remain in the capture, discovery, streaming and audio-engine modules.
 UI still uses the lightweight Corelibs bundle values and document IO, model/editing
 values, macOS value conversions and reusable text/view components. It has no
 direct target dependency on ProgramRuntime, DeviceRegistry, Capture, Vision,
-BackgroundSegmentation, VideoComposition, VideoRendering, TaskQueue, YouTube or
-YouTubeRTMPS. Device previews use presentation fixtures; GPU preview
+BackgroundSegmentation, VideoComposition, VideoRendering, TaskQueue, YouTube,
+YouTubeRTMPS or TwitchEnhancedBroadcasting. Device previews use presentation fixtures; GPU preview
 assembly is compiled in the controller target.
 
 Corelibs depends on `LDTXMessages` and re-exports its Swift message API.
