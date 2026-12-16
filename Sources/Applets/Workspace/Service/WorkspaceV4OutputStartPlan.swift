@@ -35,15 +35,20 @@ enum WorkspaceV4OutputStartPlan {
           sharesTwitchTrack: track != nil))
     }
     let warning: String?
+    var warningLink: OutputStartPlan.Link?
     switch twitchPlan.status {
     case .success: warning = nil
     case .warning(let message):
       warning =
         message.isEmpty
         ? "Twitch reports that this Mac may not stream this configuration smoothly." : message
+      if let link = twitchPlan.statusLink, message.contains(link.text) {
+        warningLink = OutputStartPlan.Link(text: link.text, url: link.url)
+      }
     }
     return OutputStartPlan(
       title: dualFormat ? "Start Twitch Dual Format?" : "Start Twitch Enhanced Broadcasting?",
-      warning: warning, streams: streams, twitchAudioBitRate: twitchPlan.audioBitRate)
+      warning: warning, warningLink: warningLink, streams: streams,
+      twitchAudioBitRate: twitchPlan.audioBitRate)
   }
 }

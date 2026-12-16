@@ -22,3 +22,4 @@ Feature: Confirm what an Enhanced Broadcasting start sends and records
     Given Twitch returned a warning with its configuration
     When output starts
     Then the start plan shows Twitch's message, or a generic one when the message is empty
+    And the text of the message's link, such as "Click here", opens the page it links to

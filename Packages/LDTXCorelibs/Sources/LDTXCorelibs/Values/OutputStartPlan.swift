@@ -36,17 +36,33 @@ public struct OutputStartPlan: Identifiable, Equatable, Sendable {
     }
   }
 
+  /// A link inside the warning: text that appears in it and the page it opens.
+  public struct Link: Equatable, Sendable {
+    public var text: String
+    public var url: URL
+
+    public init(text: String, url: URL) {
+      self.text = text
+      self.url = url
+    }
+  }
+
   public let id = UUID()
   public var title: String
   /// Twitch's warning about this configuration, if it gave one.
   public var warning: String?
+  public var warningLink: Link?
   public var streams: [Stream]
   /// Bits per second of audio sent with the Twitch tracks.
   public var twitchAudioBitRate: Int
 
-  public init(title: String, warning: String?, streams: [Stream], twitchAudioBitRate: Int) {
+  public init(
+    title: String, warning: String?, warningLink: Link? = nil, streams: [Stream],
+    twitchAudioBitRate: Int
+  ) {
     self.title = title
     self.warning = warning
+    self.warningLink = warningLink
     self.streams = streams
     self.twitchAudioBitRate = twitchAudioBitRate
   }

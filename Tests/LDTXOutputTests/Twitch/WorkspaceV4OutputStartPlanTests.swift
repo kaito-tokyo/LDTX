@@ -100,6 +100,13 @@ extension OutputTestSuite {
     func warning() {
       expectEqual(
         Self.make(Self.dualFormat(status: .warning("Driver is old."))).warning, "Driver is old.")
+      // Twitch's "Click here" opens the page it links to.
+      var linked = Self.dualFormat(status: .warning("Click here to review."))
+      let url = URL(string: "https://help.twitch.tv/")!
+      linked.statusLink = .init(text: "Click here", url: url)
+      expectEqual(Self.make(linked).warningLink, .init(text: "Click here", url: url))
+      linked.status = .success
+      expectEqual(Self.make(linked).warningLink, nil)
       expectEqual(
         Self.make(Self.dualFormat(status: .warning(""))).warning,
         "Twitch reports that this Mac may not stream this configuration smoothly.")

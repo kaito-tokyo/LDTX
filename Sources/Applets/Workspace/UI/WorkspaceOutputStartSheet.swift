@@ -37,9 +37,13 @@ struct WorkspaceOutputStartPlanView: View {
     VStack(alignment: .leading, spacing: 16) {
       Text(plan.title).font(.headline)
       if let warning = plan.warning {
-        Label(warning, systemImage: "exclamationmark.triangle.fill")
-          .symbolRenderingMode(.multicolor)
-          .fixedSize(horizontal: false, vertical: true)
+        Label {
+          Text(Self.warningText(warning, link: plan.warningLink))
+        } icon: {
+          Image(systemName: "exclamationmark.triangle.fill")
+        }
+        .symbolRenderingMode(.multicolor)
+        .fixedSize(horizontal: false, vertical: true)
       }
       Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
         GridRow {
@@ -56,7 +60,7 @@ struct WorkspaceOutputStartPlanView: View {
           GridRow {
             Text(stream.destination == .twitch ? "Twitch" : "Recording")
             Text(stream.isPortrait ? "Portrait" : "Landscape")
-            Text("\(stream.width)×\(stream.height)")
+            Text(verbatim: "\(stream.width)×\(stream.height)")
             Text("\(stream.frameRate) fps")
             Text(Self.megabits(stream.bitRate))
             Text(stream.sharesTwitchTrack ? "Twitch track" : "Own")
@@ -87,6 +91,15 @@ struct WorkspaceOutputStartPlanView: View {
     }
     .padding(20)
     .frame(minWidth: 520)
+  }
+
+  /// The warning with its link text, such as Twitch's "Click here", opening the link.
+  static func warningText(_ warning: String, link: OutputStartPlan.Link?) -> AttributedString {
+    var text = AttributedString(warning)
+    if let link, let range = text.range(of: link.text) {
+      text[range].link = link.url
+    }
+    return text
   }
 
   static func megabits(_ bitsPerSecond: Int) -> String {

@@ -92,7 +92,7 @@ Implementation, tests, and reviews should follow these rules alongside the
   each recorded Canvas) with its Canvas, size, frame rate, bit rate and whether
   it reuses a Twitch track's encode, then the upload and the encoder load. A
   warning from Twitch, such as rating the Mac below its recommendation, is shown
-  at the top of the same sheet.
+  at the top of the same sheet, with the text of its link opening the page.
 - The sheet has Start and Cancel. Cancelling ends startup quietly, without an
   output failure message. Stopping output or closing the Workspace while it is
   shown cancels it.
