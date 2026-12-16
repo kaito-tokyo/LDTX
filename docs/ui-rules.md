@@ -45,6 +45,12 @@ Implementation, tests, and reviews should follow these rules alongside the
 - The Twitch stream key assignment in the Output inspector follows the same
   rule, with the Twitch configurations managed in Settings as its candidates.
 
+## Inspectors stay scrollable during output
+
+- When output makes Inspector controls read-only, disable the controls inside the
+  Form rather than the Form itself. A disabled Form also stops scrolling, which
+  hides the lower part of the Inspector while recording or streaming.
+
 ## Video Components are deleted from their Inspectors
 
 - Each Video Component Inspector ends with a right-aligned, borderless Delete

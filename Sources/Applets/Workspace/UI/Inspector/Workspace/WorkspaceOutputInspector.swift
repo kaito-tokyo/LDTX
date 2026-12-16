@@ -25,116 +25,127 @@ struct WorkspaceOutputInspector: View {
 
   var body: some View {
     Form {
-      Section("Recording") {
-        LabeledContent("Recording Folder") {
-          HStack {
-            RecordingFolderPicker(path: appletData.recordingFolderPaths[externalID]) { url in
-              appletData.setRecordingFolder(url, for: externalID)
-            }
-            Button("Reset") {
-              appletData.setRecordingFolder(nil, for: externalID)
-            }
-          }
-        }
-        Toggle("Enable Recording", isOn: $outputSettings.recordingEnabled.defaulting(to: false))
-        Toggle("Record Landscape", isOn: recording.recordsLandscape.defaulting(to: false))
-        Toggle("Record Portrait", isOn: recording.recordsPortrait.defaulting(to: false))
-        Text("Custom Fields").font(.headline)
-        ForEach(recording.wrappedValue.customFields.keys.sorted(), id: \.self) { key in
-          HStack {
-            TextField(
-              key,
-              text:
-                Binding(recording.customFields[key]) ?? .constant(""))
-            Button("Remove", systemImage: "minus", role: .destructive) {
-              recording.wrappedValue.customFields.removeValue(forKey: key)
-            }
-            .labelStyle(.iconOnly)
-          }
-        }
-        Button("Add Field…", systemImage: "plus") {
-          newCustomFieldKey = ""
-          isAddingCustomField = true
-        }
+      // Disable the controls rather than the Form, which would also stop the Form from scrolling.
+      Group {
+        sections
       }
-      Section("YouTube") {
-        Toggle("Stream to YouTube", isOn: $outputSettings.youtubeEnabled.defaulting(to: false))
-        Picker(
-          "YouTube Ingest",
-          selection: $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
-            to: .landscapeRtmps)
-        ) {
-          Text("Landscape RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.landscapeRtmps)
-          Text("Portrait RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.portraitRtmps)
-          Text("Dual RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.dualRtmps)
-        }
-        streamKeyPicker(
-          "Landscape Stream Key", assignment: $appletData.landscapeYouTubeLiveStreamIDs[externalID]
-        )
-        .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesLandscapeRTMPS)
-        streamKeyPicker(
-          "Portrait Stream Key", assignment: $appletData.portraitYouTubeLiveStreamIDs[externalID]
-        )
-        .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesPortraitRTMPS)
-        if let streamKeyLoadError {
-          Text(streamKeyLoadError).font(.caption).foregroundStyle(.red)
-        } else if appletData.youtubeStreamKeyConfigurations.isEmpty {
-          Text("No stream keys. Add stream keys in Settings.")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-        Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
-      }
-      Section("Twitch") {
-        Toggle("Stream to Twitch", isOn: $outputSettings.twitchEnabled.defaulting(to: false))
-        Picker(
-          "Twitch Canvas",
-          selection: $outputSettings.twitchSettings.defaulting(to: .init()).canvas.defaulting(
-            to: .landscape)
-        ) {
-          Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
-          Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
-        }
-        streamKeyPicker(
-          "Twitch Stream Key", assignment: $appletData.twitchStreamKeyIDs[externalID],
-          candidates: appletData.twitchStreamKeyConfigurations.map { ($0.id, $0.name) },
-          select: selectTwitchStreamKey)
-        if let twitchStreamKeyLoadError {
-          Text(twitchStreamKeyLoadError).font(.caption).foregroundStyle(.red)
-        } else if appletData.twitchStreamKeyConfigurations.isEmpty {
-          Text("No Twitch stream keys. Add stream keys in Settings.")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-        Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
-      }
+      .disabled(isOutputActive)
     }
-    .disabled(isOutputActive)
     .onAppear(perform: refreshStreamKeys)
     .formStyle(.grouped)
     .sheet(isPresented: $isAddingCustomField) {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Add Custom Field").font(.headline)
-        TextField("Key", text: $newCustomFieldKey)
-          .disabled(isOutputActive)
+      customFieldSheet
+    }
+  }
+
+  @ViewBuilder private var sections: some View {
+    Section("Recording") {
+      LabeledContent("Recording Folder") {
         HStack {
-          Spacer()
-          Button("Cancel", role: .cancel) { isAddingCustomField = false }
-            .keyboardShortcut(.cancelAction)
-          Button("Add") {
-            guard !isOutputActive, !newCustomFieldKey.isEmpty,
-              recording.wrappedValue.customFields[newCustomFieldKey] == nil
-            else { return }
-            recording.wrappedValue.customFields[newCustomFieldKey] = ""
-            isAddingCustomField = false
+          RecordingFolderPicker(path: appletData.recordingFolderPaths[externalID]) { url in
+            appletData.setRecordingFolder(url, for: externalID)
           }
-          .keyboardShortcut(.defaultAction)
-          .disabled(
-            isOutputActive || newCustomFieldKey.isEmpty
-              || recording.wrappedValue.customFields[newCustomFieldKey] != nil)
+          Button("Reset") {
+            appletData.setRecordingFolder(nil, for: externalID)
+          }
         }
       }
-      .padding()
-      .frame(width: 320)
+      Toggle("Enable Recording", isOn: $outputSettings.recordingEnabled.defaulting(to: false))
+      Toggle("Record Landscape", isOn: recording.recordsLandscape.defaulting(to: false))
+      Toggle("Record Portrait", isOn: recording.recordsPortrait.defaulting(to: false))
+      Text("Custom Fields").font(.headline)
+      ForEach(recording.wrappedValue.customFields.keys.sorted(), id: \.self) { key in
+        HStack {
+          TextField(
+            key,
+            text:
+              Binding(recording.customFields[key]) ?? .constant(""))
+          Button("Remove", systemImage: "minus", role: .destructive) {
+            recording.wrappedValue.customFields.removeValue(forKey: key)
+          }
+          .labelStyle(.iconOnly)
+        }
+      }
+      Button("Add Field…", systemImage: "plus") {
+        newCustomFieldKey = ""
+        isAddingCustomField = true
+      }
     }
+    Section("YouTube") {
+      Toggle("Stream to YouTube", isOn: $outputSettings.youtubeEnabled.defaulting(to: false))
+      Picker(
+        "YouTube Ingest",
+        selection: $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
+          to: .landscapeRtmps)
+      ) {
+        Text("Landscape RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.landscapeRtmps)
+        Text("Portrait RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.portraitRtmps)
+        Text("Dual RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.dualRtmps)
+      }
+      streamKeyPicker(
+        "Landscape Stream Key", assignment: $appletData.landscapeYouTubeLiveStreamIDs[externalID]
+      )
+      .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesLandscapeRTMPS)
+      streamKeyPicker(
+        "Portrait Stream Key", assignment: $appletData.portraitYouTubeLiveStreamIDs[externalID]
+      )
+      .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesPortraitRTMPS)
+      if let streamKeyLoadError {
+        Text(streamKeyLoadError).font(.caption).foregroundStyle(.red)
+      } else if appletData.youtubeStreamKeyConfigurations.isEmpty {
+        Text("No stream keys. Add stream keys in Settings.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
+    }
+    Section("Twitch") {
+      Toggle("Stream to Twitch", isOn: $outputSettings.twitchEnabled.defaulting(to: false))
+      Picker(
+        "Twitch Canvas",
+        selection: $outputSettings.twitchSettings.defaulting(to: .init()).canvas.defaulting(
+          to: .landscape)
+      ) {
+        Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
+        Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
+      }
+      streamKeyPicker(
+        "Twitch Stream Key", assignment: $appletData.twitchStreamKeyIDs[externalID],
+        candidates: appletData.twitchStreamKeyConfigurations.map { ($0.id, $0.name) },
+        select: selectTwitchStreamKey)
+      if let twitchStreamKeyLoadError {
+        Text(twitchStreamKeyLoadError).font(.caption).foregroundStyle(.red)
+      } else if appletData.twitchStreamKeyConfigurations.isEmpty {
+        Text("No Twitch stream keys. Add stream keys in Settings.")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
+    }
+  }
+
+  private var customFieldSheet: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Add Custom Field").font(.headline)
+      TextField("Key", text: $newCustomFieldKey)
+        .disabled(isOutputActive)
+      HStack {
+        Spacer()
+        Button("Cancel", role: .cancel) { isAddingCustomField = false }
+          .keyboardShortcut(.cancelAction)
+        Button("Add") {
+          guard !isOutputActive, !newCustomFieldKey.isEmpty,
+            recording.wrappedValue.customFields[newCustomFieldKey] == nil
+          else { return }
+          recording.wrappedValue.customFields[newCustomFieldKey] = ""
+          isAddingCustomField = false
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(
+          isOutputActive || newCustomFieldKey.isEmpty
+            || recording.wrappedValue.customFields[newCustomFieldKey] != nil)
+      }
+    }
+    .padding()
+    .frame(width: 320)
   }
 
   /// A plain dropdown bound to the saved assignment. A saved ID without a configuration is
