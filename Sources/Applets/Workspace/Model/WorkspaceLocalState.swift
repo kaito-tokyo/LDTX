@@ -21,6 +21,8 @@ public struct WorkspaceLocalState: Codable, Equatable, Sendable {
   public var monitorAudioInputDeviceInternalIDs: Set<Int64>
   public var landscapeYouTubeLiveStreamID: String?
   public var portraitYouTubeLiveStreamID: String?
+  /// The assigned Twitch stream key configuration ID.
+  public var twitchStreamKeyID: String?
 
   public init(
     selectedProgramInternalID: Int64? = nil,
@@ -29,7 +31,8 @@ public struct WorkspaceLocalState: Codable, Equatable, Sendable {
     monitorVolume: Double? = nil,
     monitorAudioInputDeviceInternalIDs: Set<Int64> = [],
     landscapeYouTubeLiveStreamID: String? = nil,
-    portraitYouTubeLiveStreamID: String? = nil
+    portraitYouTubeLiveStreamID: String? = nil,
+    twitchStreamKeyID: String? = nil
   ) {
     self.recordingFolderPath = recordingFolderPath
     self.recordingFolderBookmark = recordingFolderBookmark
@@ -38,6 +41,7 @@ public struct WorkspaceLocalState: Codable, Equatable, Sendable {
     self.monitorAudioInputDeviceInternalIDs = monitorAudioInputDeviceInternalIDs
     self.landscapeYouTubeLiveStreamID = landscapeYouTubeLiveStreamID
     self.portraitYouTubeLiveStreamID = portraitYouTubeLiveStreamID
+    self.twitchStreamKeyID = twitchStreamKeyID
   }
 
   /// The Workspace's recording folder, or nil to use the application default.

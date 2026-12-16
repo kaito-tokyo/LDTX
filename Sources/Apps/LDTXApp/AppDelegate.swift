@@ -42,6 +42,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         "Stream key configurations could not be loaded at launch: \(error.localizedDescription, privacy: .public)"
       )
     }
+    do {
+      _ = try WorkspaceAppletData.shared.loadTwitchStreamKeyConfigurations()
+    } catch {
+      Logger(subsystem: "tokyo.kaito.ldtx", category: "StreamKeys").error(
+        "Twitch stream key configurations could not be loaded at launch: \(error.localizedDescription, privacy: .public)"
+      )
+    }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {

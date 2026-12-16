@@ -34,6 +34,22 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
   }
 }
 
+/// An additional H.264 encoding of a Canvas for an output whose service limits the bit rate.
+///
+/// The encoding consumes the same frames and presentation times as the Canvas's main encoder,
+/// at the lower of `maximumVideoBitRate` and the Canvas bit rate, and publishes its video
+/// together with the Canvas's `main-audio-mix` to its own `mediaHub`.
+public struct ProgramOutputAdditionalVideoEncoding {
+  public let mediaHub: ProgramOutputMediaHub
+  public let maximumVideoBitRate: Int
+
+  public init(mediaHub: ProgramOutputMediaHub, maximumVideoBitRate: Int) {
+    precondition(maximumVideoBitRate > 0)
+    self.mediaHub = mediaHub
+    self.maximumVideoBitRate = maximumVideoBitRate
+  }
+}
+
 /// The one UI-facing Session. It owns only the production of `main-video` and
 /// `main-audio-mix`; Workspace connects those products to independent services
 /// through the injected media hub.
@@ -45,6 +61,7 @@ public final class ActiveProgramOutputSession {
   /// The Runtime currently attached to this fixed output pipeline.
   private var currentProgramRuntime: ProgramRuntime
   private let mediaHub: ProgramOutputMediaHub
+  private let additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding]
   private let audioMixer: any ProgramMainAudioMixing
   private var lifecycleState: LifecycleState = .idle
   private var frameSubscription: ProgramFrameSubscription?
@@ -52,6 +69,7 @@ public final class ActiveProgramOutputSession {
     label: "tokyo.kaito.ldtx.ProgramOutput.frame-consumer")
   private var audioOutputSampleHandlerID: UUID?
   private var videoEncoder: H264VideoEncoder?
+  private var additionalVideoEncoders: [H264VideoEncoder] = []
   private var videoFrameSink: ProgramOutputVideoFrameSink?
   private var pendingStartCompletionHandler:
     (@MainActor @Sendable (Result<Void, any Error>) -> Void)?
@@ -68,12 +86,14 @@ public final class ActiveProgramOutputSession {
     id: UUID = UUID(),
     currentProgramRuntime: ProgramRuntime,
     mediaHub: ProgramOutputMediaHub,
+    additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     self.id = id
     self.currentProgramRuntime = currentProgramRuntime
     self.mediaHub = mediaHub
+    self.additionalVideoEncodings = additionalVideoEncodings
     audioMixer = ProgramMainAudioMixer(captureSessionCoordinator: captureSessionCoordinator)
     self.programRuntimeTransitionStateHandler = programRuntimeTransitionStateHandler
   }
@@ -82,12 +102,14 @@ public final class ActiveProgramOutputSession {
     id: UUID = UUID(),
     currentProgramRuntime: ProgramRuntime,
     mediaHub: ProgramOutputMediaHub,
+    additionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
     audioMixer: any ProgramMainAudioMixing,
     programRuntimeTransitionStateHandler: @escaping @MainActor @Sendable (Bool) -> Void = { _ in }
   ) {
     self.id = id
     self.currentProgramRuntime = currentProgramRuntime
     self.mediaHub = mediaHub
+    self.additionalVideoEncodings = additionalVideoEncodings
     self.audioMixer = audioMixer
     self.programRuntimeTransitionStateHandler = programRuntimeTransitionStateHandler
   }
@@ -102,6 +124,7 @@ public final class ActiveProgramOutputSession {
 
   public func requestVideoKeyFrame() {
     videoEncoder?.requestKeyFrame()
+    for encoder in additionalVideoEncoders { encoder.requestKeyFrame() }
   }
 
   public func beginVideoFrameHold() {
@@ -151,6 +174,25 @@ public final class ActiveProgramOutputSession {
         case .success(let sampleBuffer): hub.publishMainVideo(sampleBuffer)
         case .failure(let error):
           dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
+        }
+      }
+      additionalVideoEncoders = try additionalVideoEncodings.map { encoding in
+        let additionalHub = encoding.mediaHub
+        return try H264VideoEncoder(
+          configuration: H264VideoEncoderConfiguration(
+            width: outputConfiguration.width,
+            height: outputConfiguration.height,
+            frameRate: outputConfiguration.frameRate,
+            bitRate: min(encoding.maximumVideoBitRate, outputConfiguration.videoBitRate),
+            keyFrameIntervalSeconds: outputConfiguration.targetSegmentDurationSeconds,
+            requiresHardwareAcceleration: true
+          )
+        ) { [weak self, additionalHub] result in
+          switch result {
+          case .success(let sampleBuffer): additionalHub.publishMainVideo(sampleBuffer)
+          case .failure(let error):
+            dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
+          }
         }
       }
       startAudioMixer(
@@ -203,13 +245,13 @@ public final class ActiveProgramOutputSession {
         throw ActiveProgramOutputSessionError.missingProgramConfiguration
       }
       currentProgramRuntime.beginOutput()
-      let hub = mediaHub
+      let hubs = [mediaHub] + additionalVideoEncodings.map(\.mediaHub)
       audioOutputSampleHandlerID = audioMixer.addMainAudioMixHandler {
-        [hub] sampleBuffer in
-        hub.publishMainAudioMix(sampleBuffer)
+        [hubs] sampleBuffer in
+        for hub in hubs { hub.publishMainAudioMix(sampleBuffer) }
       }
       let frameSink = ProgramOutputVideoFrameSink(
-        encoder: encoder,
+        encoders: [encoder] + additionalVideoEncoders,
         audioMixer: audioMixer,
         frameRate: outputConfiguration.frameRate)
       videoFrameSink = frameSink
@@ -261,6 +303,7 @@ public final class ActiveProgramOutputSession {
     lifecycleState = .stopping
     completeProgramRuntimeTransition()
     mediaHub.publishOutputWillStop()
+    for encoding in additionalVideoEncodings { encoding.mediaHub.publishOutputWillStop() }
     if wasStarting { completePendingStart(.failure(CancellationError())) }
     var subscriptionsToDrain: [ProgramFrameSubscription] = []
     if let frameSubscription {
@@ -284,21 +327,25 @@ public final class ActiveProgramOutputSession {
   }
 
   private func finishMediaShutdownAfterFrameDrain() {
-    let encoder = videoEncoder
-    let failureHandler = activeFailureHandler
+    let encoders = (videoEncoder.map { [$0] } ?? []) + additionalVideoEncoders
     audioMixer.stop { [weak self] in
       dispatchToProgramOutputMainActor {
-        guard let self else { return }
-        guard let encoder else {
-          self.completeShutdown()
-          return
-        }
-        encoder.finish { result in
-          dispatchToProgramOutputMainActor {
-            if case .failure(let error) = result { failureHandler?(error) }
-            self.completeShutdown()
-          }
-        }
+        self?.finishEncoders(encoders[...])
+      }
+    }
+  }
+
+  /// Finishes the encoders one at a time, reporting each failure, then completes shutdown.
+  private func finishEncoders(_ encoders: ArraySlice<H264VideoEncoder>) {
+    guard let encoder = encoders.first else {
+      completeShutdown()
+      return
+    }
+    let failureHandler = activeFailureHandler
+    encoder.finish { [weak self] result in
+      dispatchToProgramOutputMainActor {
+        if case .failure(let error) = result { failureHandler?(error) }
+        self?.finishEncoders(encoders.dropFirst())
       }
     }
   }
@@ -440,6 +487,7 @@ public final class ActiveProgramOutputSession {
   private func completeShutdown() {
     lifecycleState = .stopped
     videoEncoder = nil
+    additionalVideoEncoders = []
     videoFrameSink = nil
     frameSubscription = nil
     completeProgramRuntimeTransition()
@@ -531,7 +579,7 @@ private final class ProgramOutputRuntimeFrameGate: @unchecked Sendable {
 // `holdCount`) is read and written only inside `stateLock`, and the pixel buffers it holds are
 // never modified after being published; the remaining members are immutable `let`s.
 private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
-  private let encoder: H264VideoEncoder
+  private let encoders: [H264VideoEncoder]
   private let audioMixer: any ProgramMainAudioMixing
   private let stateLock = NSLock()
   private var timeline: ProgramOutputVideoTimeline
@@ -540,11 +588,11 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
   private var holdCount = 0
 
   init(
-    encoder: H264VideoEncoder,
+    encoders: [H264VideoEncoder],
     audioMixer: any ProgramMainAudioMixing,
     frameRate: Int
   ) {
-    self.encoder = encoder
+    self.encoders = encoders
     self.audioMixer = audioMixer
     timeline = ProgramOutputVideoTimeline(frameRate: frameRate)
   }
@@ -581,10 +629,12 @@ private final class ProgramOutputVideoFrameSink: @unchecked Sendable {
       return (presentationTime, frame.pixelBuffer)
     }
     audioMixer.noteVideoPresentationTime(presentationTime)
-    encoder.encode(
-      pixelBuffer: pixelBuffer,
-      presentationTime: presentationTime,
-      duration: .invalid)
+    for encoder in encoders {
+      encoder.encode(
+        pixelBuffer: pixelBuffer,
+        presentationTime: presentationTime,
+        duration: .invalid)
+    }
   }
 }
 

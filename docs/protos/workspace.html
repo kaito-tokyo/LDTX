@@ -411,7 +411,9 @@ p, td { white-space: pre-wrap; }
 <table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>recording_enabled</code></td><td>1</td><td><code>bool</code></td><td></td><td>—</td><td>Whether recording output is enabled.</td></tr>
 <tr><td><code>recording_settings</code></td><td>2</td><td><a href="#ldtx.workspace.v4.RecordingOutputSettings"><code>RecordingOutputSettings</code></a></td><td></td><td>—</td><td>The recording configuration, retained when recording output is disabled.</td></tr>
 <tr><td><code>youtube_enabled</code></td><td>3</td><td><code>bool</code></td><td></td><td>—</td><td>Whether YouTube streaming output is enabled.</td></tr>
-<tr><td><code>youtube_settings</code></td><td>4</td><td><a href="#ldtx.workspace.v4.YouTubeOutputSettings"><code>YouTubeOutputSettings</code></a></td><td></td><td>—</td><td>The YouTube streaming configuration, retained when YouTube output is disabled.</td></tr></tbody></table></article>
+<tr><td><code>youtube_settings</code></td><td>4</td><td><a href="#ldtx.workspace.v4.YouTubeOutputSettings"><code>YouTubeOutputSettings</code></a></td><td></td><td>—</td><td>The YouTube streaming configuration, retained when YouTube output is disabled.</td></tr>
+<tr><td><code>twitch_enabled</code></td><td>5</td><td><code>bool</code></td><td></td><td>—</td><td>Whether Twitch streaming output is enabled.</td></tr>
+<tr><td><code>twitch_settings</code></td><td>6</td><td><a href="#ldtx.workspace.v4.TwitchOutputSettings"><code>TwitchOutputSettings</code></a></td><td></td><td>—</td><td>The Twitch streaming configuration, retained when Twitch output is disabled.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.RecordingOutputSettings"><code>RecordingOutputSettings</code></h3>
@@ -425,6 +427,10 @@ p, td { white-space: pre-wrap; }
 <table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>ingest_mode</code></td><td>1</td><td><a href="#ldtx.workspace.v4.YouTubeIngestMode"><code>YouTubeIngestMode</code></a></td><td></td><td>—</td><td>The Canvas layout and ingest protocol used for YouTube streaming.</td></tr></tbody></table></article>
 
 
+<article><h3 id="ldtx.workspace.v4.TwitchOutputSettings"><code>TwitchOutputSettings</code></h3>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>canvas</code></td><td>1</td><td><a href="#ldtx.workspace.v4.TwitchCanvas"><code>TwitchCanvas</code></a></td><td></td><td>—</td><td>The Canvas sent to Twitch over RTMPS.</td></tr></tbody></table></article>
+
+
 <article><h3 id="ldtx.workspace.v4.YouTubeIngestMode"><code>YouTubeIngestMode</code></h3><p>The layout and protocol used for YouTube ingest.</p>
 <table><thead><tr><th>Value</th><th>Number</th><th>Description</th></tr></thead><tbody><tr><td><code>YOUTUBE_INGEST_MODE_UNSPECIFIED</code></td><td>0</td><td>No YouTube ingest mode is specified.</td></tr>
 <tr><td><code>YOUTUBE_INGEST_MODE_LANDSCAPE_RTMPS</code></td><td>1</td><td>Sends the Landscape output using RTMPS ingest.</td></tr>
@@ -433,7 +439,11 @@ p, td { white-space: pre-wrap; }
 <tr><td><code>YOUTUBE_INGEST_MODE_LANDSCAPE_HLS</code></td><td>4</td><td>Sends the Landscape output using HLS ingest.</td></tr>
 <tr><td><code>YOUTUBE_INGEST_MODE_PORTRAIT_HLS</code></td><td>5</td><td>Sends the Portrait output using HLS ingest.</td></tr>
 <tr><td><code>YOUTUBE_INGEST_MODE_LANDSCAPE_DASH</code></td><td>6</td><td>Sends the Landscape output using DASH ingest.</td></tr>
-<tr><td><code>YOUTUBE_INGEST_MODE_PORTRAIT_DASH</code></td><td>7</td><td>Sends the Portrait output using DASH ingest.</td></tr></tbody></table></article></section>
+<tr><td><code>YOUTUBE_INGEST_MODE_PORTRAIT_DASH</code></td><td>7</td><td>Sends the Portrait output using DASH ingest.</td></tr></tbody></table></article>
+<article><h3 id="ldtx.workspace.v4.TwitchCanvas"><code>TwitchCanvas</code></h3><p>The Canvas sent to Twitch.</p>
+<table><thead><tr><th>Value</th><th>Number</th><th>Description</th></tr></thead><tbody><tr><td><code>TWITCH_CANVAS_UNSPECIFIED</code></td><td>0</td><td>No Canvas is specified; the Landscape output is sent.</td></tr>
+<tr><td><code>TWITCH_CANVAS_LANDSCAPE</code></td><td>1</td><td>Sends the Landscape output.</td></tr>
+<tr><td><code>TWITCH_CANVAS_PORTRAIT</code></td><td>2</td><td>Sends the Portrait output.</td></tr></tbody></table></article></section>
 <section><h2><code>envelope.proto</code></h2><p>Package <code>ldtx.envelope</code></p>
 <article><h3 id="ldtx.envelope.WorkspaceDefinitionEnvelope"><code>WorkspaceDefinitionEnvelope</code></h3><p>The persistence envelope for a WorkspaceDefinition. Contains an external_id
  and a concrete WorkspaceDefinition.</p>

@@ -41,6 +41,33 @@ extension OutputTestSuite {
       expectTrue(!snapshot.audioCanvases.contains(.portrait))
     }
 
+    @Test("Announces the configured frame rate and bit rates in the stream metadata")
+    func announcesConfiguredEncodingMetadata() async throws {
+      let publisher = FakeDualRTMPSPublisher()
+      let destination = try YouTubeRTMPSDestination(
+        ingestionURL: try require(
+          URL(string: "rtmps://ingest.global-contribute.live-video.net/app")),
+        streamName: "twitch")
+      let service = YouTubeRTMPSWorkspaceService(
+        destinations: try YouTubeRTMPSDestinations(landscape: destination),
+        publisher: publisher,
+        videoEncodingMetadata: [
+          .landscape: YouTubeRTMPSVideoEncodingMetadata(frameRate: 60, bitRate: 5_000_000)
+        ],
+        failureHandler: { Issue.record("unexpected failure: \($0)") })
+
+      async let publishing: Void = service.waitUntilPublishing()
+      service.appendLandscapeVideo(try await makeVideoSample())
+      service.appendLandscapeAudioMix(try makePCMSample(frameCount: 2_048))
+      try await publishing
+      _ = await service.finish()
+
+      let snapshot = await publisher.snapshot()
+      expectEqual(snapshot.videoFormats[.landscape]?.frameRate, 60)
+      expectEqual(snapshot.videoFormats[.landscape]?.bitRate, 5_000_000)
+      expectEqual(snapshot.audioFormats[.landscape]?.bitRate, 128_000)
+    }
+
     @Test("LUB-1016: Starts after both canvas formats and delivers buffered media in order")
     func startsAfterBothCanvasFormatsAndDeliversBufferedMediaInOrder() async throws {
       let publisher = FakeDualRTMPSPublisher()
@@ -242,6 +269,8 @@ private actor FakeDualRTMPSPublisher: YouTubeRTMPSPublishing {
     var audioCanvases: [YouTubeRTMPSCanvas]
     var landscapeAudioSpecificConfig: Data
     var portraitAudioSpecificConfig: Data
+    var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat]
+    var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat]
   }
 
   private var startCount = 0
@@ -250,13 +279,17 @@ private actor FakeDualRTMPSPublisher: YouTubeRTMPSPublishing {
   private var audioCanvases: [YouTubeRTMPSCanvas] = []
   private var landscapeAudioSpecificConfig = Data()
   private var portraitAudioSpecificConfig = Data()
+  private var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat] = [:]
+  private var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat] = [:]
 
   func start(
     destinations _: YouTubeRTMPSDestinations,
-    videoFormats _: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat],
+    videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat],
     audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat]
   ) async throws {
     startCount += 1
+    self.videoFormats = videoFormats
+    self.audioFormats = audioFormats
     landscapeAudioSpecificConfig = audioFormats[.landscape]?.audioSpecificConfig ?? Data()
     portraitAudioSpecificConfig = audioFormats[.portrait]?.audioSpecificConfig ?? Data()
   }
@@ -284,7 +317,9 @@ private actor FakeDualRTMPSPublisher: YouTubeRTMPSPublishing {
       videoCanvases: videoCanvases,
       audioCanvases: audioCanvases,
       landscapeAudioSpecificConfig: landscapeAudioSpecificConfig,
-      portraitAudioSpecificConfig: portraitAudioSpecificConfig)
+      portraitAudioSpecificConfig: portraitAudioSpecificConfig,
+      videoFormats: videoFormats,
+      audioFormats: audioFormats)
   }
 }
 

@@ -468,6 +468,11 @@ back. A failed save keeps the sheet open and shows the error; a Keychain read
 failure blocks writing instead of replacing configurations that could not be
 read. Delete asks for confirmation and saves immediately. Workspace assignments
 to a deleted configuration remain saved and display as unavailable.
+Twitch stream key configurations follow the same rules in the same tab, whose
+StreamKeysSettingsView switches between the YouTube list and the Workspace
+Applet's TwitchStreamKeySettingsView with a segmented control. The selected
+list is stored under `StreamKeysSettingsService.defaultsKey`. Twitch has no
+import; see [Twitch RTMPS output](twitch-rtmps.md).
 Import from YouTube opens a sheet listing the authorized account's LiveStreams
 and saves the chosen one immediately. LDTXApp supplies the importer, which owns
 OAuth and the YouTube Live API; the Workspace UI sees only the
@@ -475,12 +480,13 @@ YouTubeStreamKeyImporter contract and holds no access token. Listing or
 retrieval failures stay in the sheet, which suggests authorizing in the Account
 tab.
 
-The Output inspector keeps only each Workspace's Landscape and Portrait stream
-key dropdowns. Each lists None, the saved configurations and, for a saved ID
+The Output inspector keeps only each Workspace's Landscape and Portrait YouTube
+stream key dropdowns and its Twitch stream key dropdown. Each lists None, the saved configurations and, for a saved ID
 without a configuration, a disabled Unavailable item. A choice is applied only
 while output is idle and after rereading the Keychain confirms it still exists.
-Its Edit Stream Keys in Settings button stores the Stream Keys
-tab under `ApplicationSettingsTab.defaultsKey`, which the Settings TabView uses
+Its Edit Stream Keys in Settings buttons store the service's list under
+`StreamKeysSettingsService.defaultsKey` and the Stream Keys tab under
+`ApplicationSettingsTab.defaultsKey`, which the Settings TabView uses
 as its selection, and then calls SwiftUI's `openSettings`.
 
 ### Video layer editing belongs to Content

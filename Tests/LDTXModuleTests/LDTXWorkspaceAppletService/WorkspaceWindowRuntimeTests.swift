@@ -486,7 +486,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     await recording.start()
 
     expectEqual(
-      recording.state, .failed("Enable recording or YouTube streaming in Output settings."))
+      recording.state, .failed("Enable recording or streaming in Output settings."))
   }
 
   @Test("LUB-1052: does not start V4 YouTube output without a selected Program runtime")

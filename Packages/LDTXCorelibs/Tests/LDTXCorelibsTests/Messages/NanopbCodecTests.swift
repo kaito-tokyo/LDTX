@@ -187,6 +187,22 @@ struct NanopbCodecUnitTestSuite {
     }
   }
 
+  @Test("Twitch output settings round trip with YouTube output settings")
+  func twitchOutputSettings() throws {
+    let value = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4.with {
+      $0.youtubeEnabled = true
+      $0.youtubeSettings = .with { $0.ingestMode = .landscapeRtmps }
+      $0.twitchEnabled = true
+      $0.twitchSettings = .with { $0.canvas = .portrait }
+    }
+    let decoded = try Ldtx_Workspace_V4_WorkspaceOutputSettingsV4(
+      serializedBytes: value.serializedData())
+    expectEqual(decoded, value)
+    expectEqual(decoded.twitchSettings?.canvas?.usesPortrait, true)
+    expectEqual(Ldtx_Workspace_V4_TwitchCanvas.unspecified.usesLandscape, true)
+    expectEqual(Ldtx_Workspace_V4_TwitchCanvas.unrecognized(9).usesLandscape, true)
+  }
+
   @Test("Known protobuf fixtures preserve explicit default presence")
   func wireFixture() throws {
     let rational = try Ldtx_Workspace_V4_Rational32(

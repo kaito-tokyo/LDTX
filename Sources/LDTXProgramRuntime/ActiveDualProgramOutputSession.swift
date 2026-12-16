@@ -28,6 +28,8 @@ public final class ActiveDualProgramOutputSession {
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     landscapeMediaHub: ProgramOutputMediaHub = ProgramOutputMediaHub(),
     portraitMediaHub: ProgramOutputMediaHub = ProgramOutputMediaHub(),
+    landscapeAdditionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
+    portraitAdditionalVideoEncodings: [ProgramOutputAdditionalVideoEncoding] = [],
     portraitPreferences: ProgramPreferences = ProgramPreferences(),
     portraitAudioDeviceIDsByInputKey: [String: String] = [:],
     runsLandscape: Bool = true,
@@ -44,12 +46,14 @@ public final class ActiveDualProgramOutputSession {
     landscape = ActiveProgramOutputSession(
       currentProgramRuntime: landscapeRuntime,
       mediaHub: landscapeMediaHub,
+      additionalVideoEncodings: landscapeAdditionalVideoEncodings,
       captureSessionCoordinator: captureSessionCoordinator,
       programRuntimeTransitionStateHandler: { transition.setLandscape($0) }
     )
     portrait = ActiveProgramOutputSession(
       currentProgramRuntime: portraitRuntime,
       mediaHub: portraitMediaHub,
+      additionalVideoEncodings: portraitAdditionalVideoEncodings,
       captureSessionCoordinator: captureSessionCoordinator,
       programRuntimeTransitionStateHandler: { transition.setPortrait($0) }
     )

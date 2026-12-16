@@ -21,3 +21,12 @@ extension Ldtx_Workspace_V4_YouTubeIngestMode {
     }
   }
 }
+
+extension Ldtx_Workspace_V4_TwitchCanvas {
+  /// Whether the Portrait output is sent. Every other value, including an unspecified or
+  /// unrecognized Canvas, sends Landscape.
+  public var usesPortrait: Bool { self == .portrait }
+
+  /// Whether the Landscape output is sent; exactly one of the two Canvases is always sent.
+  public var usesLandscape: Bool { !usesPortrait }
+}

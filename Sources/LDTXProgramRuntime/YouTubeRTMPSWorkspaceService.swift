@@ -27,10 +27,24 @@ public enum YouTubeRTMPSWorkspaceServiceError: Error, LocalizedError, Equatable 
   public var errorDescription: String? {
     switch self {
     case .pendingMediaLimitExceeded:
-      "YouTube RTMPS reached its pending media limit."
+      "RTMPS output reached its pending media limit."
     case .stopped:
-      "The YouTube RTMPS output service has already stopped."
+      "The RTMPS output service has already stopped."
     }
+  }
+}
+
+/// The configured H.264 encoding of a Canvas, announced in the RTMP `onMetaData` message.
+///
+/// Encoded samples carry neither their encoder's bit rate nor, without durations, its frame
+/// rate, so the Workspace supplies the values it configured the encoder with.
+public struct YouTubeRTMPSVideoEncodingMetadata: Sendable, Equatable {
+  public var frameRate: Double
+  public var bitRate: Int
+
+  public init(frameRate: Double, bitRate: Int) {
+    self.frameRate = frameRate
+    self.bitRate = bitRate
   }
 }
 
@@ -76,6 +90,7 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
     destinations: YouTubeRTMPSDestinations,
     publisher: any YouTubeRTMPSPublishing,
     pendingMediaLimit: Int = 3_600,
+    videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata] = [:],
     failureHandler: @escaping FailureHandler
   ) {
     precondition(pendingMediaLimit > 0)
@@ -84,6 +99,7 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       destinations: destinations,
       publisher: publisher,
       pendingMediaLimit: pendingMediaLimit,
+      videoEncodingMetadata: videoEncodingMetadata,
       failureHandler: failureHandler)
   }
 
@@ -101,6 +117,7 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
   public convenience init(
     destinations: YouTubeRTMPSDestinations,
     pendingMediaLimit: Int = 3_600,
+    videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata] = [:],
     eventHandler:
       @escaping @Sendable (
         YouTubeRTMPSCanvas, YouTubeRTMPSPublisherEvent
@@ -111,6 +128,7 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       destinations: destinations,
       publisher: YouTubeDualRTMPSPublisher(eventHandler: eventHandler),
       pendingMediaLimit: pendingMediaLimit,
+      videoEncodingMetadata: videoEncodingMetadata,
       failureHandler: failureHandler)
   }
 
@@ -208,6 +226,7 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
     private let destinations: YouTubeRTMPSDestinations
     private let publisher: any YouTubeRTMPSPublishing
     private let pendingMediaLimit: Int
+    private let videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
     private let failureHandler: FailureHandler
     private var landscape = CanvasState()
     private var portrait = CanvasState()
@@ -221,11 +240,13 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       destinations: YouTubeRTMPSDestinations,
       publisher: any YouTubeRTMPSPublishing,
       pendingMediaLimit: Int,
+      videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata],
       failureHandler: @escaping FailureHandler
     ) {
       self.destinations = destinations
       self.publisher = publisher
       self.pendingMediaLimit = pendingMediaLimit
+      self.videoEncodingMetadata = videoEncodingMetadata
       self.failureHandler = failureHandler
     }
 
@@ -289,6 +310,9 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
 
     private var canAcceptMedia: Bool { !isFinished && failure == nil }
 
+    /// The AAC bit rate of every RTMPS audio track, announced in `onMetaData`.
+    static let audioBitRate = 128_000
+
     private func audioEncoder(
       for canvas: YouTubeRTMPSCanvas,
       sampleBuffer: CMSampleBuffer
@@ -297,9 +321,10 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       guard let format = sampleBuffer.formatDescription else {
         throw YouTubeOutputMediaSampleConverterError.missingFormatDescription
       }
-      let encoder = try AACAudioEncoder(inputFormatDescription: format)
-      let audioFormat = try YouTubeOutputMediaSampleConverter.rtmpsAudioFormat(
+      let encoder = try AACAudioEncoder(inputFormatDescription: format, bitRate: Self.audioBitRate)
+      var audioFormat = try YouTubeOutputMediaSampleConverter.rtmpsAudioFormat(
         from: encoder.outputFormatDescription)
+      audioFormat.bitRate = Self.audioBitRate
       setAudioEncoder(encoder, format: audioFormat, for: canvas)
       return encoder
     }
@@ -318,9 +343,14 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat] = [:]
       var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat] = [:]
       for canvas in destinations.canvases {
-        guard let videoFormat = videoFormat(for: canvas),
+        guard var videoFormat = videoFormat(for: canvas),
           let audioFormat = state(for: canvas).audioFormat
         else { return }
+        // The configured encoding is authoritative; a rate derived from samples is a fallback.
+        if let metadata = videoEncodingMetadata[canvas] {
+          videoFormat.frameRate = metadata.frameRate
+          videoFormat.bitRate = metadata.bitRate
+        }
         videoFormats[canvas] = videoFormat
         audioFormats[canvas] = audioFormat
       }

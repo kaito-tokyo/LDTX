@@ -61,7 +61,9 @@ struct LDTXApp: App {
 
     Settings {
       SettingsRootView {
-        YouTubeStreamKeySettingsView(importer: YouTubeStreamKeyImport.makeImporter())
+        StreamKeysSettingsView {
+          YouTubeStreamKeySettingsView(importer: YouTubeStreamKeyImport.makeImporter())
+        }
       }
     }
     .defaultLaunchBehavior(.suppressed)

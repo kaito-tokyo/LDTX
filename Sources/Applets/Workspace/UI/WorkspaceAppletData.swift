@@ -30,6 +30,10 @@ public final class WorkspaceAppletData {
   public var portraitYouTubeLiveStreamIDs: [UUID: String] = [:] {
     didSet { persist(portraitYouTubeLiveStreamIDs, key: "portrait-youtube-live-stream-ids") }
   }
+  /// The Twitch stream key configuration ID assigned to each Workspace, by external ID.
+  public var twitchStreamKeyIDs: [UUID: String] = [:] {
+    didSet { persist(twitchStreamKeyIDs, key: "twitch-stream-key-ids") }
+  }
 
   private static func outputDataKey(_ key: String) -> String {
     "tokyo.kaito.ldtx.workspace.\(key).v1"
@@ -51,6 +55,7 @@ public final class WorkspaceAppletData {
     recordingFolderBookmarks = load("recording-folder-bookmarks")
     landscapeYouTubeLiveStreamIDs = load("landscape-youtube-live-stream-ids")
     portraitYouTubeLiveStreamIDs = load("portrait-youtube-live-stream-ids")
+    twitchStreamKeyIDs = load("twitch-stream-key-ids")
   }
 
   /// Selects a Workspace's recording folder, or restores the application default for nil.
@@ -124,8 +129,10 @@ public final class WorkspaceAppletData {
 
   private let userDefaults: UserDefaults
   private let streamKeyKeychainItem: DataProtectionKeychainItem
+  private let twitchStreamKeyKeychainItem: DataProtectionKeychainItem
   private(set) var statesByWorkspacePath: [String: WorkspaceLocalState]
   public private(set) var youtubeStreamKeyConfigurations: [YouTubeRTMPSStreamKeyConfiguration] = []
+  public private(set) var twitchStreamKeyConfigurations: [TwitchStreamKeyConfiguration] = []
 
   public convenience init(userDefaults: UserDefaults = .standard) {
     self.init(userDefaults: userDefaults, streamKeyKeychainOperations: .system)
@@ -141,9 +148,19 @@ public final class WorkspaceAppletData {
         operations: streamKeyKeychainOperations))
   }
 
-  init(userDefaults: UserDefaults, streamKeyKeychainItem: DataProtectionKeychainItem) {
+  /// - Parameter twitchStreamKeyKeychainItem: The item holding Twitch configurations; nil uses
+  ///   the standard Twitch item with the operations of `streamKeyKeychainItem`.
+  init(
+    userDefaults: UserDefaults, streamKeyKeychainItem: DataProtectionKeychainItem,
+    twitchStreamKeyKeychainItem: DataProtectionKeychainItem? = nil
+  ) {
     self.userDefaults = userDefaults
     self.streamKeyKeychainItem = streamKeyKeychainItem
+    self.twitchStreamKeyKeychainItem =
+      twitchStreamKeyKeychainItem
+      ?? DataProtectionKeychainItem(
+        service: Self.twitchStreamKeyKeychainService, account: Self.streamKeyKeychainAccount,
+        operations: streamKeyKeychainItem.operations)
     if let data = userDefaults.data(forKey: Self.persistenceKey),
       let store = try? Self.decodeLocalStateStore(from: data)
     {
@@ -164,6 +181,7 @@ public final class WorkspaceAppletData {
       state.recordingFolderBookmark = recordingFolderBookmarks[externalID]
       state.landscapeYouTubeLiveStreamID = landscapeYouTubeLiveStreamIDs[externalID]
       state.portraitYouTubeLiveStreamID = portraitYouTubeLiveStreamIDs[externalID]
+      state.twitchStreamKeyID = twitchStreamKeyIDs[externalID]
     }
     return state
   }
@@ -247,11 +265,55 @@ public final class WorkspaceAppletData {
     youtubeStreamKeyConfigurations = configurations
   }
 
+  public func loadTwitchStreamKeyConfigurations() throws -> [TwitchStreamKeyConfiguration] {
+    let loadedData: Data?
+    do {
+      loadedData = try twitchStreamKeyKeychainItem.load()
+    } catch {
+      throw YouTubeStreamKeyConfigurationError.loadFailed
+    }
+    guard let data = loadedData else {
+      twitchStreamKeyConfigurations = []
+      return []
+    }
+    do {
+      let configurations = try JSONDecoder().decode(
+        [TwitchStreamKeyConfiguration].self, from: data)
+      twitchStreamKeyConfigurations = configurations
+      return configurations
+    } catch {
+      throw YouTubeStreamKeyConfigurationError.loadFailed
+    }
+  }
+
+  public func saveTwitchStreamKeyConfigurations(
+    _ configurations: [TwitchStreamKeyConfiguration]
+  ) throws {
+    for configuration in configurations { _ = try configuration.destination() }
+    guard Set(configurations.map(\.id)).count == configurations.count else {
+      throw YouTubeStreamKeyConfigurationError.saveFailed
+    }
+    let streamKeys = configurations.map {
+      $0.streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    guard Set(streamKeys).count == streamKeys.count else {
+      throw YouTubeStreamKeyConfigurationError.saveFailed
+    }
+    do {
+      try twitchStreamKeyKeychainItem.save(JSONEncoder().encode(configurations))
+    } catch {
+      throw YouTubeStreamKeyConfigurationError.saveFailed
+    }
+    twitchStreamKeyConfigurations = configurations
+  }
+
   /// The Keychain item holding the encoded stream-key collection. It lives in the data-protection
   /// keychain; a collection that earlier versions left in the legacy keychain is deleted rather
   /// than migrated, so users enter their stream keys again once.
   static let streamKeyKeychainService = "tokyo.kaito.ldtx.youtube-stream-keys"
   static let streamKeyKeychainAccount = "configurations"
+  /// The Keychain item holding the encoded Twitch stream-key collection, under the same policy.
+  static let twitchStreamKeyKeychainService = "tokyo.kaito.ldtx.twitch-stream-keys"
 
   private static func encodeLocalStateStore(
     _ statesByWorkspacePath: [String: WorkspaceLocalState]
