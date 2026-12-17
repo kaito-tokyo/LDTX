@@ -79,6 +79,7 @@ public enum WorkspaceIssues {
         switch vision.vision {
         case .ocrVision: .ocrVision
         case .ldtxSceneDetectorVision: .ldtxSceneDetectorVision
+        case .liveTranscriptionVision: .liveTranscriptionVision
         case nil: nil
         }
       issues.append(

@@ -227,7 +227,15 @@ public struct WorkspaceInspectorContainer: View {
       } else {
         emptyInspector
       }
-
+    case .liveTranscriptionVision:
+      if let internalID = selector.internalID,
+        let vision = $stateService.liveTranscriptionVision(
+          internalID: internalID, undoManager: undoManager)
+      {
+        LiveTranscriptionVisionInspector(stateService: stateService, vision: vision)
+      } else {
+        emptyInspector
+      }
     }
   }
 

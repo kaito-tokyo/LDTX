@@ -22,8 +22,7 @@ while output is idle. Macro text and variable edits share Workspace's history.
 
 Add **Dynamic Text** under **Video Components**, then enter text and use
 the text editor's **Insert Variable** context menu to insert a Vision's OCR text,
-classification label,
-or confidence. Save the Workspace to apply the component to preview and output.
+classification label, confidence, or live transcript. Save the Workspace to apply the component to preview and output.
 Variable values update automatically as Vision results arrive. Variables appear
 as inline chips; click one to choose a replacement or remove it. Arrow keys,
 selection, and deletion use the native text editor; Undo/Redo uses Workspace's
@@ -78,6 +77,17 @@ Save new OCR Visions before running them.
 Select a Scene Detector Vision and choose **Run** in its **Inference** section.
 Run requires a saved Workspace whose saved Vision has a model and a sized input
 video. The classification result or error appears in the same section.
+
+## Live Transcription
+
+Add a **Live Transcription** Vision and choose one of the Workspace's Audio Input
+Devices. Once the Workspace is saved, its speech is transcribed on this Mac and
+published to the Vision's text variable for Dynamic Text. Words appear as soon as
+they are heard and are corrected when each sentence is finalized, usually within
+half a second after speech ends. The variable holds the most recent characters, 60 by
+default. Choose the model and language in the Inspector: Speech Transcriber
+corrects text less often, and Dictation Transcriber shows each word sooner. The
+system downloads the language model on first use.
 
 ## Clock
 

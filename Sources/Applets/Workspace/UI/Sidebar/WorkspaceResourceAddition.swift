@@ -61,13 +61,25 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
 enum WorkspaceAddVisionKind: String, CaseIterable, Identifiable {
   case ocr = "OCR Vision"
   case createMlImageClassifier = "Create ML Image Classifier"
+  case liveTranscription = "Live Transcription"
   var id: Self { self }
   var inspectorKind: WorkspaceInspectorKind {
     switch self {
     case .ocr: .ocrVision
     case .createMlImageClassifier: .ldtxSceneDetectorVision
+    case .liveTranscription: .liveTranscriptionVision
     }
   }
+  var summary: LocalizedStringResource {
+    switch self {
+    case .ocr: "Recognize text locally with Apple Vision."
+    case .createMlImageClassifier: "Classify images locally with a Create ML model."
+    case .liveTranscription:
+      "Transcribe speech locally. Words appear as they are heard and are corrected after each sentence."
+    }
+  }
+  /// Whether the Vision analyzes audio instead of a Video Component.
+  var usesAudioInput: Bool { self == .liveTranscription }
 }
 
 struct WorkspaceAddDraft: Equatable {
@@ -75,6 +87,8 @@ struct WorkspaceAddDraft: Equatable {
   var physicalDeviceID: WorkspacePhysicalDeviceID?
   var componentKind: WorkspaceAddComponentKind = .vfxSource
   var videoComponentID: Int64?
+  /// The Audio Input Device transcribed by a Live Transcription Vision being added.
+  var audioDeviceID: Int64?
   var visionKind: WorkspaceAddVisionKind = .ocr
   /// The page URL of a Web Widget being added.
   var url = ""
@@ -136,7 +150,13 @@ enum WorkspaceResourceAddition {
     {
       return "Enter an absolute https or http URL."
     }
-    if sheet == .vision {
+    if sheet == .vision, draft.visionKind.usesAudioInput {
+      guard let deviceID = draft.audioDeviceID,
+        stateService.workspaceDefinition.audioDevices.contains(where: { $0.internalID == deviceID })
+      else {
+        return "Select an audio input."
+      }
+    } else if sheet == .vision {
       guard let componentID = draft.videoComponentID,
         stateService.workspaceDefinition.videoComponents.contains(where: {
           $0.internalID == componentID && $0.canBeVisionInput
@@ -194,6 +214,10 @@ enum WorkspaceResourceAddition {
       case .createMlImageClassifier:
         vision = WorkspaceResourceFactory.makeLdtxSceneDetectorVision(
           id: id, name: name, componentID: draft.videoComponentID!)
+      case .liveTranscription:
+        vision = WorkspaceResourceFactory.makeLiveTranscriptionVision(
+          id: id, name: name, audioDeviceID: draft.audioDeviceID!,
+          locale: Locale.current.identifier(.bcp47))
       }
       definition.visions.append(vision)
       inspectorKind = draft.visionKind.inspectorKind

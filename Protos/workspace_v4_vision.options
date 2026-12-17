@@ -6,3 +6,5 @@ ldtx.workspace.v4.OcrVision.display_name type_override:TYPE_BYTES
 ldtx.workspace.v4.OcrVision.recognition_languages type_override:TYPE_BYTES
 ldtx.workspace.v4.OcrVision.custom_words type_override:TYPE_BYTES
 ldtx.workspace.v4.LdtxSceneDetectorVision.display_name type_override:TYPE_BYTES
+ldtx.workspace.v4.LiveTranscriptionVision.display_name type_override:TYPE_BYTES
+ldtx.workspace.v4.LiveTranscriptionVision.locale type_override:TYPE_BYTES

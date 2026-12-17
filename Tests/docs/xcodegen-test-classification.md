@@ -21,8 +21,8 @@ the signed application host's entitlements remain in `LDTXAppHostedTests`.
   OAuth loopback, CoreGraphics, CoreAudio, AudioToolbox, CoreMedia, CoreVideo,
   CoreImage, and non-View SwiftUI value APIs. CoreImage image copying does not
   itself exercise Vision OCR.
-- Hard contains tests exercising Vision, VideoToolbox, CoreML, Metal, or
-  AVFoundation. This includes SUT initialization that creates a Metal device,
+- Hard contains tests exercising Vision, VideoToolbox, CoreML, Sound Analysis,
+  Metal, or AVFoundation. This includes SUT initialization that creates a Metal device,
   such as `ProgramRuntime`, even when capture sources are controlled fakes.
   Mixed suites stay in Hard when any case exercises a Hard framework.
 
@@ -52,6 +52,8 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Easy | `WorkspaceShutdownCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceShutdownCoordinatorTests.swift` |
 | Easy | `WorkspaceV4RenderGraphUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceV4RenderGraphTests.swift` |
 | Easy | `WorkspaceV4VisionFeatureUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceV4VisionFeatureTests.swift` |
+| Easy | `WorkspaceLiveTranscriptUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
+| Easy | `WorkspaceLiveTranscriptionFeatureIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
 | Easy | `CaptureSessionRuntimeFailurePolicyUnitTestSuite` | `Tests/LDTXModuleTests/LDTXCapture/CaptureSessionRuntimeFailurePolicyTests.swift` |
 | Output | `DASHIngestEndpointUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHIngestEndpointTests.swift` |
 | Output | `DASHLiveUploadPipelineUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHLiveUploadPipelineTests.swift` |
@@ -113,6 +115,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Hard | `VideoInputPreprocessingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/VideoInputPreprocessingTests.swift` |
 | Hard | `WorkspaceClockOCRIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceClockOCRTests.swift` |
 | Hard | `WorkspaceVideoComponentVisionIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceVideoComponentVisionTests.swift` |
+| Hard | `WorkspaceSpeechEndDetectorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
 | Output | `YouTubeOutputMediaSampleConverterIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeOutputMediaSampleConverterTests.swift` |
 | Output | `YouTubeRTMPSWorkspaceServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeRTMPSWorkspaceServiceTests.swift` |
 | Hard | `CanvasVideoCompositorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/CanvasVideoCompositorTests.swift` |

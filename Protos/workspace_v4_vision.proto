@@ -15,6 +15,8 @@ message VisionWrapper {
     OcrVision ocr_vision = 1;
     // The LDTX Scene Detector Vision definition. Mutually exclusive with the other fields.
     LdtxSceneDetectorVision ldtx_scene_detector_vision = 2;
+    // The Live Transcription Vision definition. Mutually exclusive with the other fields.
+    LiveTranscriptionVision live_transcription_vision = 3;
   }
 }
 
@@ -94,4 +96,32 @@ message LdtxSceneDetectorVision {
   // are assigned when selecting models, not when saving. Previous models
   // are retained and are not overwritten when a new model is saved.
   sfixed64 model_internal_id = 6;
+}
+
+// A speech-analysis request that continuously transcribes an Audio Input Device.
+message LiveTranscriptionVision {
+  // The speech-to-text model that transcribes the audio.
+  enum Model {
+    // No model is specified; the Speech Transcriber model is used.
+    UNSPECIFIED = 0;
+    // Apple's SpeechTranscriber model, suited to conversation.
+    SPEECH_TRANSCRIBER = 1;
+    // Apple's DictationTranscriber model, the on-device dictation model.
+    DICTATION_TRANSCRIBER = 2;
+  }
+
+  // An LdtxInternalId for this entity.
+  sfixed64 internal_id = 1;
+  // The name of this Vision shown in the Workspace sidebar.
+  string display_name = 2;
+  // The LdtxInternalId of the Audio Input Device whose audio is transcribed
+  // before gain and mute.
+  sfixed64 audio_input_device_internal_id = 3;
+  // The speech-to-text model.
+  Model model = 4;
+  // The BCP 47 language of the speech, such as ja-JP.
+  string locale = 5;
+  // The most characters of recent speech published as text; older characters
+  // are dropped first. Zero means 60.
+  uint32 maximum_text_length = 6;
 }

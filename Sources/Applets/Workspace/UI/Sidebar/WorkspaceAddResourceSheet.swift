@@ -9,6 +9,7 @@ struct WorkspaceAddResourceSheet: View {
   @Binding var draft: WorkspaceAddDraft
   let devices: [WorkspaceAddDeviceOption]
   let videoComponents: [Ldtx_Workspace_V4_VideoComponentWrapper]
+  var audioDevices: [Ldtx_Workspace_V4_AudioInputDevice] = []
   let validationMessage: String?
   let submit: () -> Void
   let cancel: () -> Void
@@ -74,9 +75,15 @@ struct WorkspaceAddResourceSheet: View {
           .onChange(of: draft.visionKind) { oldKind, newKind in
             if draft.name == oldKind.rawValue { draft.name = newKind.rawValue }
           }
-          VisionInputVideoComponentDropdown(
-            videoComponents: videoComponents, selection: $draft.videoComponentID,
-            requiresPositiveSize: draft.visionKind == .createMlImageClassifier)
+          if draft.visionKind.usesAudioInput {
+            LiveTranscriptionAudioInputDropdown(
+              audioDevices: audioDevices,
+              selection: $draft.audioDeviceID)
+          } else {
+            VisionInputVideoComponentDropdown(
+              videoComponents: videoComponents, selection: $draft.videoComponentID,
+              requiresPositiveSize: draft.visionKind == .createMlImageClassifier)
+          }
         }
         TextField("Name", text: $draft.name, prompt: Text(selectedDeviceName))
           .focused($nameFocused)
@@ -89,11 +96,7 @@ struct WorkspaceAddResourceSheet: View {
           .font(.caption).foregroundStyle(.secondary)
       }
       if sheet == .vision {
-        Text(
-          draft.visionKind == .ocr
-            ? "Recognize text locally with Apple Vision."
-            : "Classify images locally with a Create ML model."
-        ).font(.caption).foregroundStyle(.secondary)
+        Text(draft.visionKind.summary).font(.caption).foregroundStyle(.secondary)
       }
       if let message = validationMessage {
         Text(message).font(.caption).foregroundStyle(.red)
@@ -116,6 +119,10 @@ struct WorkspaceAddResourceSheet: View {
     .onChange(of: componentOptions.map(\.id)) { _, ids in
       draft.videoComponentID = WorkspaceSelectionRules.reconciled(
         draft.videoComponentID, availableIDs: ids)
+    }
+    .onChange(of: audioDevices.compactMap(\.internalID)) { _, ids in
+      draft.audioDeviceID = WorkspaceSelectionRules.reconciled(
+        draft.audioDeviceID, availableIDs: ids)
     }
     .onChange(of: draft.componentKind) { _, kind in draft.name = kind.rawValue }
   }

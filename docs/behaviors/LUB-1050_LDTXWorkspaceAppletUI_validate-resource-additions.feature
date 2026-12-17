@@ -18,6 +18,7 @@ Feature: validate resource additions
       | an unavailable device   |
       | zero camera width       |
       | a generated Vision input |
+      | no Live Transcription audio input |
 
   @LUB-1050.2 @UIComponent
   Scenario: Add a resource using explicit selections

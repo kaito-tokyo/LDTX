@@ -217,6 +217,44 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
     try WorkspaceBundleValidatorV4.validate(definition)
   }
 
+  @Test(
+    "LUB-1002: Validate the input and language of a Live Transcription Vision",
+    arguments: [
+      (Int64?(2), "ja-JP", WorkspaceV4IntegrityError?.none),
+      (nil, "ja-JP", .missingVisionAudioInputDevice),
+      (99, "ja-JP", .missingTranscriptionAudioInputDevice(99)),
+      (2, "", .missingTranscriptionLocale),
+    ])
+  func validatesLiveTranscriptionVision(
+    input: Int64?, locale: String, expected: WorkspaceV4IntegrityError?
+  ) {
+    let bundle = WorkspaceV4Bundle(
+      definition: .with {
+        $0.audioDevices = [
+          .with {
+            $0.internalID = 2
+            $0.displayName = "Mic"
+          }
+        ]
+        $0.visions = [
+          .with {
+            $0.vision = .liveTranscriptionVision(
+              .with {
+                $0.internalID = 3
+                $0.displayName = "Transcript"
+                $0.audioInputDeviceInternalIDIfPresent = input
+                $0.locale = locale
+              })
+          }
+        ]
+      }, preferences: .init())
+    let issues = WorkspaceBundleValidatorV4.validationIssues(in: bundle).filter {
+      $0.path.hasPrefix("definition.visions[0].live_transcription_vision")
+    }
+    expectTrue(issues.map(\.error) == (expected.map { [$0] } ?? []))
+    expectTrue(issues.allSatisfy { $0.entityID == 3 })
+  }
+
   @Test("LUB-1002: Rejects generated overlays as OCR inputs")
   func rejectsGeneratedOverlaysAsOCRInputs() {
     var bundle = WorkspaceV4Bundle(

@@ -193,6 +193,21 @@ enum WorkspaceResourceFactory {
     return wrapper
   }
 
+  static func makeLiveTranscriptionVision(
+    id: Int64, name: String, audioDeviceID: Int64, locale: String
+  ) -> Ldtx_Workspace_V4_VisionWrapper {
+    var vision = Ldtx_Workspace_V4_LiveTranscriptionVision()
+    vision.internalID = id
+    vision.displayName = name
+    vision.audioInputDeviceInternalID = audioDeviceID
+    vision.model = .speechTranscriber
+    vision.locale = locale
+    vision.maximumTextLength = Ldtx_Workspace_V4_LiveTranscriptionVision.defaultMaximumTextLength
+    var wrapper = Ldtx_Workspace_V4_VisionWrapper()
+    wrapper.vision = .liveTranscriptionVision(vision)
+    return wrapper
+  }
+
   private static var gradientStartColor: Ldtx_Workspace_V4_Color {
     var color = Ldtx_Workspace_V4_Color()
     color.red = 1

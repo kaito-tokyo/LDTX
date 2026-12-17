@@ -72,6 +72,8 @@
 	<string>LDTX uses camera input as a video source for streaming and local recording.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LDTX uses audio input for the selected Program audio track when streaming and local recording.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>LDTX transcribes the audio input chosen for a Live Transcription Vision on this Mac.</string>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>iCloud.tokyo.kaito.ldtx.LDTX</key>

@@ -313,7 +313,7 @@ extension WorkspaceWindowRuntime {
           switch $0.vision {
           case .ocrVision(let vision): vision.videoComponentInternalID == id
           case .ldtxSceneDetectorVision(let vision): vision.videoComponentInternalID == id
-          case nil: false
+          case .liveTranscriptionVision, nil: false
           }
         }
         guard !usedByProgram, !usedByVision,
@@ -335,6 +335,11 @@ extension WorkspaceWindowRuntime {
           throw WorkspaceRuntimeError.missingResource(id)
         }
       case .input:
+        let usedByVision = workspace.definition.visions.contains {
+          guard case .liveTranscriptionVision(let vision)? = $0.vision else { return false }
+          return vision.audioInputDeviceInternalIDIfPresent == id
+        }
+        guard !usedByVision else { throw WorkspaceRuntimeError.resourceInUse(id) }
         let before = workspace.definition.audioDevices.count
         workspace.definition.audioDevices.removeAll {
           $0.internalID == id

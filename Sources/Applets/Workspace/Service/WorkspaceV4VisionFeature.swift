@@ -89,7 +89,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
           triggers = vision.triggers
         case .ldtxSceneDetectorVision(let vision):
           triggers = vision.triggers
-        case nil: return []
+        case .liveTranscriptionVision, nil: return []
         }
         return triggers.compactMap {
           guard case .intervalTrigger(let interval)? = $0.trigger else { return nil }

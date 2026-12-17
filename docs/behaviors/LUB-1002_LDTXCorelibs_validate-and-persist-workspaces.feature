@@ -89,3 +89,16 @@ Feature: LDTXCorelibs validate and persist workspaces
       | a Web Widget            | no issue                |
       | another Video Component | missingAudioInputDevice |
       | no resource             | missingAudioInputDevice |
+
+  @LUB-1002.10 @Unit
+  Scenario Outline: Validate the input and language of a Live Transcription Vision
+    Given a Live Transcription Vision with <input> and <language>
+    When the Workspace is validated
+    Then validation reports <result>
+
+    Examples:
+      | input                         | language | result                               |
+      | a defined Audio Input Device  | ja-JP    | no issue                             |
+      | no Audio Input Device         | ja-JP    | missingVisionAudioInputDevice        |
+      | an undefined resource         | ja-JP    | missingTranscriptionAudioInputDevice |
+      | a defined Audio Input Device  | none     | missingTranscriptionLocale           |

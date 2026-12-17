@@ -47,7 +47,7 @@ enum VideoComponentDeletion {
         (vision.videoComponentInternalID != nil) && vision.videoComponentInternalID == componentID
       case .ldtxSceneDetectorVision(let vision):
         (vision.videoComponentInternalID != nil) && vision.videoComponentInternalID == componentID
-      case nil: false
+      case .liveTranscriptionVision, nil: false
       }
     }
   }
