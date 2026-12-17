@@ -524,7 +524,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     }
   }
 
-  /// Reads the saved package and copies its models out of it, like Document reads.
+  /// Reads the saved package and copies its models and images out of it, like Document reads.
   @concurrent private static func readPersistedWorkspace(at url: URL, modelCacheURL: URL)
     async throws -> WorkspaceV4Bundle
   {
@@ -539,6 +539,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     var workspace = try result.get()
     workspace.visionModels = try WorkspaceModelFiles.stage(
       workspace.visionModels, in: modelCacheURL)
+    workspace.images = try WorkspaceImageFiles.stage(workspace.images, in: modelCacheURL)
     return workspace
   }
 
@@ -767,6 +768,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         && workspace.preferencesExternalID == disk.preferencesExternalID
         && workspace.outputSettingsExternalID == disk.outputSettingsExternalID
         && Set(workspace.visionModels.keys) == Set(disk.visionModels.keys)
+        && Set(workspace.images.keys) == Set(disk.images.keys)
     }
     guard document.fileURL == url, let snapshot = document.runtimeWorkspace,
       matches(snapshot), matches(runtime)

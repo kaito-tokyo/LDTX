@@ -18,3 +18,15 @@ Feature: LDTXBackgroundSegmentation gate inference results
     Then the existing mask is reused without another inference
     But a sufficiently large spatially supported image change requests a new inference
 
+
+  @LUB-1010.3 @Unit
+  Scenario Outline: Refine the foreground probability into a foreground share
+    Given a foreground probability mask where <foreground>
+    When the mask is refined
+    Then each texel holds the share of foreground texels in the 5x5 window around it, counting only texels inside the mask
+
+    Examples:
+      | foreground                                              |
+      | one texel away from the edges is at least 0.5           |
+      | one corner texel is at least 0.5                        |
+      | texels are exactly 0.5, just below 0.5, or not a number |

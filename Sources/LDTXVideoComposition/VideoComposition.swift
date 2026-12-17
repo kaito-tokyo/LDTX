@@ -63,8 +63,12 @@ public enum MetalVideoSource {
 
 #if canImport(Metal)
   public enum MetalVideoAlphaMaskKind: Hashable, Sendable {
+    /// Coverage in an `.r8Uint` texture, blended as it is.
     case oneComponent8
-    case rawFloat16
+    /// The share of the foreground in a normalized one-channel texture of any size, such as
+    /// `.r8Unorm`. It is sampled bilinearly at the frame size, and a pixel is drawn where the share
+    /// is at least one half and removed elsewhere.
+    case foregroundShare
   }
 #endif
 

@@ -46,7 +46,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   private enum CameraAlphaKind: UInt32, CaseIterable {
     case none = 0
     case oneComponent8 = 1
-    case rawFloat16 = 2
+    case foregroundShare = 2
   }
 
   // Layouts match the structs in CanvasCompositorShaders.metal.
@@ -363,7 +363,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     let alphaKind: CameraAlphaKind =
       switch (alphaTexture, alphaMaskKind) {
       case (.some, .oneComponent8): .oneComponent8
-      case (.some, .rawFloat16): .rawFloat16
+      case (.some, .foregroundShare): .foregroundShare
       default: .none
       }
     guard let pipeline = cameraPipelines[alphaKind] else {
@@ -380,7 +380,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       switch alphaKind {
       case .none: break
       case .oneComponent8: encoder.setFragmentTexture(alphaTexture, index: 2)
-      case .rawFloat16: encoder.setFragmentTexture(alphaTexture, index: 3)
+      case .foregroundShare: encoder.setFragmentTexture(alphaTexture, index: 3)
       }
     }
   }

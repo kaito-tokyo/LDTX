@@ -19,13 +19,15 @@ public struct WorkspaceV4RenderGraph: Sendable {
   public init(
     definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
     canvas: WorkspaceProgramCanvasSnapshot,
-    variableStore: [LDTXVariableKey: String]? = nil
+    variableStore: [LDTXVariableKey: String]? = nil,
+    images: [Int64: URL] = [:]
   ) throws {
     let layerIDs = canvas.layerIDs
     let preference = canvas.preferences
     let transforms = preference.videoLayerTransforms
     let hidden = preference.videoLayerHidden
-    let components = Self.componentsByInternalID(definition, variableStore: variableStore)
+    let components = Self.componentsByInternalID(
+      definition, variableStore: variableStore, images: images)
     let canvasWidth = Float(canvas.outputProfile.width)
     let canvasHeight = Float(canvas.outputProfile.height)
     var steps: [CompositeProgramStep] = []
@@ -67,6 +69,18 @@ public struct WorkspaceV4RenderGraph: Sendable {
         input.destinationScaleX = scaleX
         input.destinationScaleY = scaleY
         component = .inputCameraDevice(input)
+      }
+      if case .image(var image) = component {
+        // An Image is cropped and placed as a camera is, within the region that covers the Canvas.
+        image.sourceCropTop = topInsetRational * 100
+        image.sourceCropRight = rightInsetRational * 100
+        image.sourceCropBottom = bottomInsetRational * 100
+        image.sourceCropLeft = leftInsetRational * 100
+        image.destinationX = translationXRational * canvasWidth
+        image.destinationY = translationYRational * canvasHeight
+        image.destinationScaleX = scaleX
+        image.destinationScaleY = scaleY
+        component = .image(image)
       }
       if case .clock(var clock) = component {
         clock.destinationX = translationXRational
@@ -152,7 +166,8 @@ public struct WorkspaceV4RenderGraph: Sendable {
 
   static func componentsByInternalID(
     _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
-    variableStore: [LDTXVariableKey: String]? = nil
+    variableStore: [LDTXVariableKey: String]? = nil,
+    images: [Int64: URL] = [:]
   ) -> [Int64: ProgramComponent] {
     Dictionary(
       uniqueKeysWithValues: definition.videoComponents.compactMap {
@@ -257,6 +272,11 @@ public struct WorkspaceV4RenderGraph: Sendable {
                 loopbackFetch: widget.loopbackFetch,
                 capturesAudio: widget.capturesAudio ?? false
               ))
+          )
+        case .image(let image):
+          return (
+            id,
+            .image(ImageComponent(imageURL: WorkspaceImageFiles.imageURL(for: image, in: images)))
           )
         }
       })
@@ -381,9 +401,11 @@ extension WorkspaceV4RenderGraph {
     canvas: WorkspaceProgramCanvasSnapshot,
     physicalDeviceIDs: [Int64: WorkspacePhysicalDeviceID] = [:],
     timeSeconds: Float,
-    variableStore: [LDTXVariableKey: String]? = nil
+    variableStore: [LDTXVariableKey: String]? = nil,
+    images: [Int64: URL] = [:]
   ) throws -> WorkspaceV4RuntimeProjection {
-    let graph = try Self(definition: definition, canvas: canvas, variableStore: variableStore)
+    let graph = try Self(
+      definition: definition, canvas: canvas, variableStore: variableStore, images: images)
     let layerIDs = canvas.layerIDs
     let resolvedProfile = canvas.outputProfile
     let frameRate = canvas.frameRate
@@ -480,6 +502,17 @@ extension WorkspaceV4RenderGraph {
           })
         else { return nil }
         return "v4-\(sourceID)"
+      })
+  }
+}
+
+extension CompositeProgramDefinition {
+  /// The images that this composite's Image steps draw.
+  var imageURLs: Set<URL> {
+    Set(
+      steps.compactMap {
+        guard case .image(let image) = $0.component else { return nil }
+        return image.imageURL
       })
   }
 }

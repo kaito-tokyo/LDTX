@@ -19,6 +19,7 @@ extension CompositeProgramDefinition {
     colorRangeForInputKey: (String) -> CameraInputColorRangeOverride = { _ in .unspecified },
     destinationForStep: (CompositeProgramStep) -> InputDeviceDestination? = { _ in nil },
     retainedTextureForStep: (CompositeProgramStep) -> RetainedTextureComponent? = { _ in nil },
+    sourceForImage: (URL) -> MetalVideoSource? = { _ in nil },
     timeSeconds: Float
   ) {
     commands.reserveCapacity(commands.count + steps.count)
@@ -40,13 +41,20 @@ extension CompositeProgramDefinition {
       default:
         break
       }
+      let stepSource: MetalVideoSource? =
+        if case .image(let payload) = component {
+          // An Image draws only its own decoded image, never a camera frame.
+          payload.imageURL.flatMap(sourceForImage)
+        } else {
+          sourceForInputKey(inputCameraDeviceMappingKey(for: step)) ?? source
+        }
       component.appendComponentCommands(
         to: &commands,
         worldWidth: worldWidth,
         worldHeight: worldHeight,
         outputWidth: outputWidth,
         outputHeight: outputHeight,
-        source: sourceForInputKey(inputCameraDeviceMappingKey(for: step)) ?? source,
+        source: stepSource,
         colorRangeOverride: colorRangeForInputKey(inputCameraDeviceMappingKey(for: step)),
         timeSeconds: timeSeconds
       )
@@ -252,6 +260,24 @@ extension ProgramComponent {
     case .webWidget:
       // Web Widget commands are likewise supplied only by retainedTextureForStep.
       break
+    case .image(let payload):
+      // An Image draws nothing until its image has been decoded.
+      guard let source, let sourceRect = payload.sourceRect(of: source, worldWidth, worldHeight)
+      else { return }
+      commands.append(
+        .cameraInput(
+          CameraInputComponent(
+            source: source,
+            destinationRect: scaledPixelRect(
+              payload.placement.destinationRect(width: worldWidth, height: worldHeight),
+              worldWidth: worldWidth,
+              worldHeight: worldHeight,
+              outputWidth: outputWidth,
+              outputHeight: outputHeight
+            ),
+            sourceRect: sourceRect
+          )
+        ))
     case .testPattern:
       commands.append(
         .testPattern(
@@ -377,6 +403,9 @@ extension ProgramComponent {
     case .webWidget:
       // Web Widget is rendered through its retained-texture runtime path.
       []
+    case .image:
+      // Images are drawn only through appendComponentCommands, which resolves their images.
+      []
     case .testPattern:
       MetalVideoComponentPrograms.testPattern(
         width: outputWidth,
@@ -488,6 +517,29 @@ extension FillClip {
 
   fileprivate func clippedPixel(_ value: Float, limit: Int) -> Int {
     min(max(Int(value.rounded(.down)), 0), limit)
+  }
+}
+
+extension ImageComponent {
+  /// The part of `source` to draw, `(x, y, width, height)` in texture coordinates: the crop and
+  /// visible part of the layer, within the region of the image that covers the Canvas.
+  fileprivate func sourceRect(
+    of source: MetalVideoSource, _ worldWidth: Int, _ worldHeight: Int
+  ) -> SIMD4<Float>? {
+    guard case .nv12Textures(_, let lumaTexture, _, _, _, _) = source else { return nil }
+    let cover = Self.coverRegion(
+      canvasWidth: Float(max(worldWidth, 1)),
+      canvasHeight: Float(max(worldHeight, 1)),
+      imageWidth: Float(lumaTexture.width),
+      imageHeight: Float(lumaTexture.height)
+    )
+    let frame = placement.sourceRect(width: worldWidth, height: worldHeight)
+    return SIMD4<Float>(
+      frame.x * cover.x + cover.z,
+      frame.y * cover.y + cover.w,
+      frame.z * cover.x,
+      frame.w * cover.y
+    )
   }
 }
 

@@ -97,8 +97,9 @@ public final class MediaPipeSelfieSegmentationModel {
   fileprivate static let inputWidth = 256
   fileprivate static let inputHeight = 144
   fileprivate static let outputElementCount = inputWidth * inputHeight
-  public static let rawMaskWidth = inputWidth
-  public static let rawMaskHeight = inputHeight
+  /// The size of the refined mask that `renderForegroundMaskTexture` writes.
+  public static let maskWidth = inputWidth
+  public static let maskHeight = inputHeight
   private static let modelLoadingLock = NSLock()
   fileprivate static let signpostLog = OSLog(
     subsystem: "tokyo.kaito.ldtx",
@@ -109,6 +110,7 @@ public final class MediaPipeSelfieSegmentationModel {
   private let inputArray: MLMultiArray
   private let rawMaskBacking: MLMultiArray
   private let predictionOptions: MLPredictionOptions
+  private let maskRefiner = BackgroundRemovalMaskRefiner(width: inputWidth, height: inputHeight)
   #if canImport(Metal)
     private let inputBuffer: MTLBuffer?
     private let inputPreprocessor: MediaPipeSelfieSegmentationInputPreprocessor?
@@ -192,14 +194,14 @@ public final class MediaPipeSelfieSegmentationModel {
   }
 
   #if canImport(Metal)
-    public func renderRawMaskTexture(
+    /// Runs the model on `source` and writes its refined mask (see `BackgroundRemovalMaskRefiner`)
+    /// to `maskTexture`, an `.r8Unorm` texture of `maskWidth` x `maskHeight`.
+    public func renderForegroundMaskTexture(
       _ source: CVPixelBuffer,
-      to rawMaskTexture: MTLTexture
+      to maskTexture: MTLTexture
     ) -> Bool {
       guard CVPixelBufferGetPlaneCount(source) == 2,
-        rawMaskTexture.pixelFormat == .r16Float,
-        rawMaskTexture.width == Self.rawMaskWidth,
-        rawMaskTexture.height == Self.rawMaskHeight
+        Self.isForegroundMaskTexture(maskTexture)
       else {
         return false
       }
@@ -208,19 +210,18 @@ public final class MediaPipeSelfieSegmentationModel {
       let inputArraysFilled = fillInputArrays(from: source)
       CVPixelBufferUnlockBaseAddress(source, .readOnly)
 
-      return inputArraysFilled && renderPrediction(to: rawMaskTexture)
+      return inputArraysFilled && renderPrediction(to: maskTexture)
     }
 
-    public func renderRawMaskTexture(
+    /// `renderForegroundMaskTexture(_:to:)` with the planes of `source` already viewed as textures.
+    public func renderForegroundMaskTexture(
       _ source: CVPixelBuffer,
       lumaTexture: MTLTexture,
       chromaTexture: MTLTexture,
-      to rawMaskTexture: MTLTexture
+      to maskTexture: MTLTexture
     ) -> Bool {
       guard CVPixelBufferGetPlaneCount(source) == 2,
-        rawMaskTexture.pixelFormat == .r16Float,
-        rawMaskTexture.width == Self.rawMaskWidth,
-        rawMaskTexture.height == Self.rawMaskHeight,
+        Self.isForegroundMaskTexture(maskTexture),
         let inputPreprocessor
       else {
         return false
@@ -254,25 +255,40 @@ public final class MediaPipeSelfieSegmentationModel {
         return false
       }
 
-      return renderPrediction(to: rawMaskTexture)
+      return renderPrediction(to: maskTexture)
     }
   #endif
 
   #if canImport(Metal)
-    private func renderPrediction(to rawMaskTexture: MTLTexture) -> Bool {
+    private static func isForegroundMaskTexture(_ texture: MTLTexture) -> Bool {
+      texture.pixelFormat == .r8Unorm
+        && texture.width == maskWidth
+        && texture.height == maskHeight
+    }
+
+    private func renderPrediction(to maskTexture: MTLTexture) -> Bool {
       guard let prediction = predictSegmentation(),
         let rawMask = prediction.rawMask,
+        rawMask.dataType == .float16,
         rawMask.count >= Self.outputElementCount
       else {
         return false
       }
 
-      rawMaskTexture.replace(
-        region: MTLRegionMake2D(0, 0, Self.rawMaskWidth, Self.rawMaskHeight),
-        mipmapLevel: 0,
-        withBytes: rawMask.dataPointer,
-        bytesPerRow: Int(truncating: rawMask.strides[2]) * MemoryLayout<Float16>.stride
+      let maskIndex = SingleChannelMaskIndex(mask: rawMask)
+      maskRefiner.refine(
+        probability: UnsafePointer(rawMask.dataPointer.assumingMemoryBound(to: Float16.self)),
+        yStride: maskIndex.yStride,
+        xStride: maskIndex.xStride
       )
+      maskRefiner.share.withUnsafeBytes { share in
+        maskTexture.replace(
+          region: MTLRegionMake2D(0, 0, Self.maskWidth, Self.maskHeight),
+          mipmapLevel: 0,
+          withBytes: share.baseAddress!,
+          bytesPerRow: Self.maskWidth
+        )
+      }
       return true
     }
   #endif

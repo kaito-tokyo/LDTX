@@ -587,6 +587,116 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try expectTrue(FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
+  @Test("LUB-1002: Saving keeps assigned images by ID through reload and clearing")
+  func savesImagesByID() throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = root.appendingPathComponent("Background.png")
+    let data = Data([137, 80, 78, 71])
+    try data.write(to: source)
+    var workspace = makeWorkspace()
+    workspace.definition.videoComponents.append(makeImage(id: 5, imageID: 9))
+    workspace.images = [9: source]
+    let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
+    try WorkspaceBundleWriterV4().write(workspace, to: bundle)
+    let embedded = bundle.appendingPathComponent("Images/9/Background.png")
+    try expectEqual(Data(contentsOf: embedded), data)
+    let loaded = try WorkspaceBundleReaderV4(at: bundle).read()
+    expectEqual(loaded.definition, workspace.definition)
+    expectEqual(loaded.images[9]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
+    guard case .image(let image) = loaded.definition.videoComponents.last?.videoComponent else {
+      Issue.record("Expected an Image")
+      return
+    }
+    expectEqual(
+      WorkspaceImageFiles.imageURL(for: image, in: loaded.images)?.resolvingSymlinksInPath(),
+      embedded.resolvingSymlinksInPath())
+    try FileManager.default.removeItem(at: source)
+    var cleared = loaded
+    cleared.definition.videoComponents[cleared.definition.videoComponents.count - 1] = makeImage(
+      id: 5, imageID: nil)
+    try WorkspaceBundleWriterV4().write(cleared, to: bundle)
+    try expectEqual(Data(contentsOf: embedded), data)
+    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [9])
+  }
+
+  @Test(
+    "LUB-1002: Image references and resources are validated",
+    arguments: [
+      ImageValidationCase(imageID: 9, resource: .file("Background.jpeg"), issue: nil),
+      ImageValidationCase(imageID: nil, resource: nil, issue: nil),
+      ImageValidationCase(imageID: 9, resource: nil, issue: "missingImage"),
+      ImageValidationCase(imageID: -1, resource: nil, issue: "invalidImageID"),
+      ImageValidationCase(
+        imageID: 9, resource: .file("Background.gif"), issue: "invalidImageResource"),
+      ImageValidationCase(
+        imageID: 9, resource: .directory("Folder.png"), issue: "invalidImageResource"),
+      ImageValidationCase(
+        imageID: 9, resource: .symlink("Link.png"), issue: "invalidImageResource"),
+    ])
+  func validatesImages(_ testCase: ImageValidationCase) throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var workspace = makeWorkspace()
+    workspace.definition.videoComponents.append(makeImage(id: 5, imageID: testCase.imageID))
+    switch testCase.resource {
+    case .file(let name):
+      let url = root.appendingPathComponent(name)
+      try Data([1]).write(to: url)
+      workspace.images = [9: url]
+    case .directory(let name):
+      let url = root.appendingPathComponent(name)
+      try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+      workspace.images = [9: url]
+    case .symlink(let name):
+      let target = root.appendingPathComponent("Target.png")
+      try Data([1]).write(to: target)
+      let url = root.appendingPathComponent(name)
+      try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+      workspace.images = [9: url]
+    case nil:
+      break
+    }
+    let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
+    if let issue = testCase.issue {
+      expectTrue(issues.contains { "\($0.error)".hasPrefix(issue) })
+      #expect(throws: (any Error).self) {
+        try WorkspaceBundleWriterV4().write(
+          workspace, to: root.appendingPathComponent("Invalid.ldtxworkspace"))
+      }
+      expectTrue(
+        !FileManager.default.fileExists(
+          atPath: root.appendingPathComponent("Invalid.ldtxworkspace").path))
+    } else {
+      expectTrue(issues.isEmpty)
+    }
+  }
+
+  struct ImageValidationCase: Sendable, CustomTestStringConvertible {
+    enum Resource: Sendable {
+      case file(String)
+      case directory(String)
+      case symlink(String)
+    }
+    var imageID: Int64?
+    var resource: Resource?
+    var issue: String?
+    var testDescription: String {
+      "image \(imageID.map(String.init) ?? "absent"), \(resource.map { "\($0)" } ?? "no resource") -> \(issue ?? "no issue")"
+    }
+  }
+
+  private func makeImage(id: Int64, imageID: Int64?) -> Ldtx_Workspace_V4_VideoComponentWrapper {
+    .with {
+      $0.videoComponent = .image(
+        .with {
+          $0.internalID = id
+          $0.displayName = "Image \(id)"
+          if let imageID { $0.imageInternalID = imageID }
+        })
+    }
+  }
+
   private func makeWorkspace() -> WorkspaceV4Bundle {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
     definition.displayName = "Unite"

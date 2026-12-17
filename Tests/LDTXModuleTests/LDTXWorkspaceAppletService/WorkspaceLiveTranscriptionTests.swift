@@ -23,7 +23,7 @@ struct WorkspaceLiveTranscriptUnitTestSuite {
   }
 
   @Test(
-    "LUB-1083: Show recognized words at once and correct them when finalized",
+    "LUB-1084: Show recognized words at once and correct them when finalized",
     arguments: [
       Case(finalized: "今日は", result: "ランク", kind: .volatile, published: "今日はランク"),
       Case(finalized: "今日は", result: "ランクマッチ。", kind: .final, published: "今日はランクマッチ。"),
@@ -41,7 +41,7 @@ struct WorkspaceLiveTranscriptUnitTestSuite {
     #expect(transcript.text == testCase.published)
   }
 
-  @Test("LUB-1083: Keep only the most recent characters")
+  @Test("LUB-1084: Keep only the most recent characters")
   func keepRecentCharacters() {
     var transcript = WorkspaceLiveTranscript(maximumLength: 5)
     transcript.finalize("あいうえお、")
@@ -54,7 +54,7 @@ struct WorkspaceLiveTranscriptUnitTestSuite {
     #expect(transcript.finalized.count < 100)
   }
 
-  @Test("LUB-1083: Declare the text variable of a Live Transcription Vision")
+  @Test("LUB-1084: Declare the text variable of a Live Transcription Vision")
   func declareTextVariable() {
     let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
       $0.visions = [WorkspaceLiveTranscriptionFeatureIntegrationTestSuite.vision(id: 31)]
@@ -64,7 +64,7 @@ struct WorkspaceLiveTranscriptUnitTestSuite {
   }
 
   @Test(
-    "LUB-1083: Request finalization when speech ends",
+    "LUB-1084: Request finalization when speech ends",
     arguments: [
       ([0.9, 0.8, 0.2], [false, false, true]),
       ([0.9, 0.2, 0.1, 0.9, 0.3], [false, true, false, false, true]),
@@ -79,7 +79,7 @@ struct WorkspaceLiveTranscriptUnitTestSuite {
 
 @Suite(.tags(.hard), .timeLimit(.minutes(1)))
 struct WorkspaceSpeechEndDetectorIntegrationTestSuite {
-  @Test("LUB-1083: Classify captured audio to find the end of speech")
+  @Test("LUB-1084: Classify captured audio to find the end of speech")
   func classifyCapturedAudio() throws {
     // Interleaved stereo Float32 at 48 kHz, as the capture delivers it.
     let format = try #require(
@@ -159,7 +159,7 @@ struct WorkspaceLiveTranscriptionFeatureIntegrationTestSuite {
       reportFailure: { id, error in recorder.failures[id] = error.localizedDescription })
   }
 
-  @Test("LUB-1083: Publish transcription to the Vision text variable")
+  @Test("LUB-1084: Publish transcription to the Vision text variable")
   func publishToTextVariable() async throws {
     let recorder = Recorder()
     let engine = ScriptedEngine(texts: ["今", "今日", "今日は"])
@@ -174,7 +174,7 @@ struct WorkspaceLiveTranscriptionFeatureIntegrationTestSuite {
     #expect(recorder.cancellations == 1)
   }
 
-  @Test("LUB-1083: Report a transcription failure as a Vision issue")
+  @Test("LUB-1084: Report a transcription failure as a Vision issue")
   func reportFailure() async throws {
     let recorder = Recorder()
     let feature = WorkspaceV4LiveTranscriptionFeature(
@@ -185,7 +185,7 @@ struct WorkspaceLiveTranscriptionFeatureIntegrationTestSuite {
     await feature.stop()
   }
 
-  @Test("LUB-1083: Restart transcription when its definition or device changes")
+  @Test("LUB-1084: Restart transcription when its definition or device changes")
   func restartOnChanges() async throws {
     let recorder = Recorder()
     let engine = ScriptedEngine()

@@ -92,6 +92,23 @@ extension WorkspaceBundleValidatorV4 {
         collector.add(path, .invalidModelResource(error.localizedDescription), id: id)
       }
     }
+    for (id, url) in workspace.images.sorted(by: { $0.key < $1.key }) {
+      let path = "images[\(id)]"
+      if id <= 0 { collector.add(path, .invalidImageID(id), id: id) }
+      do { try WorkspaceImageFiles.validateImage(at: url) } catch {
+        collector.add(path, .invalidImageResource(error.localizedDescription), id: id)
+      }
+    }
+    for (index, wrapper) in workspace.definition.videoComponents.enumerated() {
+      guard case .image(let image) = wrapper.videoComponent else { continue }
+      let path = "definition.video_components[\(index)].image.image_internal_id"
+      let imageID = image.imageInternalID ?? 0
+      if imageID < 0 {
+        collector.add(path, .invalidImageID(imageID), id: image.internalID)
+      } else if imageID > 0, workspace.images[imageID] == nil {
+        collector.add(path, .missingImage(imageID), id: image.internalID)
+      }
+    }
     for (index, wrapper) in workspace.definition.visions.enumerated() {
       guard case .ldtxSceneDetectorVision(let vision) = wrapper.vision else { continue }
       let path = "definition.visions[\(index)].ldtx_scene_detector_vision.model_internal_id"
@@ -193,6 +210,7 @@ extension WorkspaceBundleValidatorV4 {
       case .dynamicText: path + ".dynamic_text"
       case .testPattern: path + ".test_pattern"
       case .webWidget: path + ".web_widget"
+      case .image: path + ".image"
       case nil: path
       }
     }
@@ -689,6 +707,9 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
   case invalidModelID(Int64)
   case missingVisionModel(Int64)
   case invalidModelResource(String)
+  case invalidImageID(Int64)
+  case missingImage(Int64)
+  case invalidImageResource(String)
 }
 
 extension WorkspaceV4IntegrityError: LocalizedError {
@@ -749,6 +770,10 @@ extension WorkspaceV4IntegrityError: LocalizedError {
       "Model ID \(id) must be positive, or zero for an unassigned Vision."
     case .missingVisionModel(let id): "Model \(id) referenced by Vision is missing."
     case .invalidModelResource(let reason): "The model resource is invalid: \(reason)"
+    case .invalidImageID(let id):
+      "Image ID \(id) must be positive, or zero for an Image without an image."
+    case .missingImage(let id): "Image \(id) referenced by an Image Video Component is missing."
+    case .invalidImageResource(let reason): "The image resource is invalid: \(reason)"
     case .invalidRational: "Rational values must have a denominator greater than zero."
     case .invalidEnvelopeID: "Document envelope IDs must be valid UUIDv7 identifiers."
     case .invalidColor: "Color components must be finite; alpha must be between 0 and 1."

@@ -61,6 +61,7 @@ public struct Ldtx_Workspace_V4_VideoComponentWrapper: NanopbMessage {
     case testPattern(Ldtx_Workspace_V4_TestPatternComponent)
     case dynamicText(Ldtx_Workspace_V4_DynamicTextComponent)
     case webWidget(Ldtx_Workspace_V4_WebWidgetComponent)
+    case image(Ldtx_Workspace_V4_ImageComponent)
   }
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
@@ -111,6 +112,9 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper: NanopbConvertibleMessage {
     case 9:
       videoComponent = .webWidget(
         try Ldtx_Workspace_V4_WebWidgetComponent(cMessage: cMessage.video_component.web_widget))
+    case 10:
+      videoComponent = .image(
+        try Ldtx_Workspace_V4_ImageComponent(cMessage: cMessage.video_component.image))
     case 0: videoComponent = nil
     default: throw NanopbError.malformed
     }
@@ -145,6 +149,9 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper: NanopbConvertibleMessage {
     case .webWidget(let value):
       message.video_component.web_widget = try value.makeCMessage()
       message.which_video_component = 9
+    case .image(let value):
+      message.video_component.image = try value.makeCMessage()
+      message.which_video_component = 10
     case nil: break
     }
   }
@@ -670,6 +677,51 @@ extension Ldtx_Workspace_V4_VfxSourceComponent: NanopbConvertibleMessage {
     }
     try NanopbCodec.copyArray(effects, to: &message.effects, count: &message.effects_count) {
       try $0.makeCMessage()
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_ImageComponent: NanopbMessage {
+  public init() {}
+
+  public var internalID: Int64?
+  public var displayName: String?
+  public var imageInternalID: Int64?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_ImageComponent: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_ImageComponent { ldtx_workspace_v4_ImageComponent() }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_ImageComponent_msg }
+
+  init(cMessage: ldtx_workspace_v4_ImageComponent) throws {
+    self.init()
+    if cMessage.has_internal_id {
+      internalID = cMessage.internal_id
+    }
+    displayName = try NanopbCodec.optionalString(cMessage.display_name)
+    if cMessage.has_image_internal_id {
+      imageInternalID = cMessage.image_internal_id
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_ImageComponent) throws {
+    if let value = internalID {
+      message.internal_id = value
+      message.has_internal_id = true
+    }
+    if let value = displayName {
+      message.display_name = try NanopbCodec.makeString(value)
+    }
+    if let value = imageInternalID {
+      message.image_internal_id = value
+      message.has_image_internal_id = true
     }
   }
 }

@@ -99,33 +99,29 @@ import Testing
     for (a, e) in zip(result, [54, 98, 255]) { expectTrue(abs(a - e) <= 1) }
   }
 
-  @Test("LUB-1053: NV12 supports foreground masks", arguments: [false, true])
-  func nv12SupportsForegroundMasks(raw: Bool) throws {
+  @Test("LUB-1053: NV12 supports coverage masks")
+  func nv12SupportsCoverageMasks() throws {
     let context = try Context()
-    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: raw ? .r16Float : .r8Uint, width: 4, height: 4, mipmapped: false)
-    descriptor.storageMode = .shared
-    descriptor.usage = .shaderRead
-    let mask = try require(context.device.makeTexture(descriptor: descriptor))
-    if raw {
-      let values = [Float16](repeating: 0.5, count: 16)
-      values.withUnsafeBytes {
-        mask.replace(
-          region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: $0.baseAddress!,
-          bytesPerRow: 8)
-      }
-    } else {
-      let values = [UInt8](repeating: 128, count: 16)
-      values.withUnsafeBytes {
-        mask.replace(
-          region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: $0.baseAddress!,
-          bytesPerRow: 4)
-      }
-    }
-    let output = try context.render(context.nv12([54, 98, 255]), mask: mask, raw: raw)
+    let mask = try context.mask(.r8Uint, value: 128)
+    let output = try context.render(
+      context.nv12([54, 98, 255]), mask: mask, alphaMaskKind: .oneComponent8)
     // Half coverage puts Cr exactly between two code values (191.5).
     for (actual, expected) in zip(try context.values(output), [27, 113, 192]) {
       expectTrue(abs(actual - expected) <= 1)
+    }
+  }
+
+  @Test(
+    "LUB-1053: NV12 keeps the foreground where its share reaches one half",
+    arguments: [(UInt8(128), [54, 98, 255]), (UInt8(127), [0, 128, 128])])
+  func nv12KeepsTheForegroundWhereItsShareReachesOneHalf(share: UInt8, expected: [Int]) throws {
+    let context = try Context()
+    let mask = try context.mask(.r8Unorm, value: share)
+    let output = try context.render(
+      context.nv12([54, 98, 255]), mask: mask, alphaMaskKind: .foregroundShare)
+    // The share is not blended: the pixel is either the frame or the cleared canvas.
+    for (actual, expected) in zip(try context.values(output), expected) {
+      expectTrue(abs(actual - expected) <= 1, "share=\(share)")
     }
   }
 
@@ -206,7 +202,8 @@ import Testing
       return buffer
     }
     func render(
-      _ buffer: CVPixelBuffer, mask: MTLTexture? = nil, raw: Bool = false,
+      _ buffer: CVPixelBuffer, mask: MTLTexture? = nil,
+      alphaMaskKind: MetalVideoAlphaMaskKind? = nil,
       sourceRect: SIMD4<Float> = SIMD4(0, 0, 1, 1)
     ) throws -> CVPixelBuffer {
       let frame = CapturedVideoFrame(
@@ -215,7 +212,7 @@ import Testing
       let normalized = try normalizer.normalize(frame)
       let input = PreparedVideoInput(
         frame: normalized, alphaTexture: mask,
-        alphaMaskKind: mask == nil ? nil : raw ? .rawFloat16 : .oneComponent8)
+        alphaMaskKind: alphaMaskKind)
       let source = try VideoInputMetalTextures(
         pixelBuffer: normalized.pixelBuffer, device: device
       ).makeSource(
@@ -224,6 +221,21 @@ import Testing
         CameraInputComponent(
           source: source, destinationRect: SIMD4(0, 0, 4, 4), sourceRect: sourceRect)
       ])
+    }
+    /// A 4x4 one-channel mask of `value` in every texel.
+    func mask(_ pixelFormat: MTLPixelFormat, value: UInt8) throws -> MTLTexture {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: pixelFormat, width: 4, height: 4, mipmapped: false)
+      descriptor.storageMode = .shared
+      descriptor.usage = .shaderRead
+      let mask = try require(device.makeTexture(descriptor: descriptor))
+      let values = [UInt8](repeating: value, count: 16)
+      values.withUnsafeBytes {
+        mask.replace(
+          region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0, withBytes: $0.baseAddress!,
+          bytesPerRow: 4)
+      }
+      return mask
     }
     func values(_ buffer: CVPixelBuffer, x: Int = 0, y row: Int = 0) throws -> [Int] {
       CVPixelBufferLockBaseAddress(buffer, .readOnly)

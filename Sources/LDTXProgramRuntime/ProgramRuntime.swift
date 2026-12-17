@@ -658,6 +658,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         },
         destinationForStep: destinationForStep,
         retainedTextureForStep: { step in overlayTextures[step.name] },
+        sourceForImage: { url in configuration.images?.source(for: url) },
         timeSeconds: configuration.timeSeconds
       )
       let outputPixelBuffer = try compositor.renderCommands(reusableComponentCommands)

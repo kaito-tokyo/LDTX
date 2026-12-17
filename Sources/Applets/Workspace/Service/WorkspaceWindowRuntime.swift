@@ -38,6 +38,8 @@ public final class WorkspaceWindowRuntime {
   @ObservationIgnored public let webWidgets: WebWidgetSessionPool
   @ObservationIgnored let landscapeOverlays: ProgramOverlayProducer
   @ObservationIgnored let portraitOverlays: ProgramOverlayProducer
+  /// The decoded images of Image Video Components, shared by both canvases.
+  @ObservationIgnored let images = ProgramImageStore()
   @ObservationIgnored private var isShutDown = false
   var visionArchiveHandler: ((Int64, CIImage, String) -> Void)?
   var visionArchiveTimedHandler: ((Int64, CIImage, String, UInt64?, URL) -> Void)?
@@ -86,7 +88,18 @@ public final class WorkspaceWindowRuntime {
     webWidgets.retireAll()
     landscapeOverlays.stop()
     portraitOverlays.stop()
+    releaseImages()
     componentFrameRenderer?.retainComponents([])
+  }
+
+  private func releaseImages() {
+    for target in [WorkspaceCanvasTarget.landscape, .portrait] {
+      images.retain([], owner: Self.imageOwner(target))
+    }
+  }
+
+  private static func imageOwner(_ target: WorkspaceCanvasTarget) -> String {
+    target.preferences == WorkspaceCanvasTarget.landscape.preferences ? "landscape" : "portrait"
   }
 
   private static let shutdownLogger = Logger(
@@ -108,6 +121,7 @@ public final class WorkspaceWindowRuntime {
     phase("rendering", completed: true)
     phase("overlays", completed: false)
     webWidgets.retireAll()
+    releaseImages()
     for overlay in [landscapeOverlays, portraitOverlays] {
       await withCheckedContinuation { continuation in
         overlay.stop { continuation.resume() }
@@ -228,6 +242,7 @@ public final class WorkspaceWindowRuntime {
   private func updateRuntime(_ runtime: ProgramRuntime?, target: WorkspaceCanvasTarget) {
     guard let selectedProgramInternalID else {
       overlayProducer(for: target).stop()
+      images.retain([], owner: Self.imageOwner(target))
       runtime?.clearProgram()
       return
     }
@@ -235,6 +250,7 @@ public final class WorkspaceWindowRuntime {
       let projection = try? runtimeProjection(
         programInternalID: selectedProgramInternalID, target: target)
     else { return }
+    images.retain(projection.configuration.composite.imageURLs, owner: Self.imageOwner(target))
     runtime?.updateProgram(projection.configuration)
     runtime?.updateProgramPreferences(projection.preferences)
   }

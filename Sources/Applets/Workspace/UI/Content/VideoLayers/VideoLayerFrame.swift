@@ -32,7 +32,8 @@ struct VideoLayerFrame: Equatable {
   ) {
     guard canvasWidth > 0, canvasHeight > 0 else { return nil }
     switch component {
-    case .vfxSource:
+    case .vfxSource, .image:
+      // An Image, like a VFX Source, covers the canvas at scale 1 before its insets crop it.
       let left = Self.unit(transform.leftInset?.double ?? 0)
       let right = Self.unit(transform.rightInset?.double ?? 0)
       let top = Self.unit(transform.topInset?.double ?? 0)
