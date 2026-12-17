@@ -65,7 +65,6 @@ change can be compared with a result that is known to work.
 
 | Date | Server | Sent | Result |
 |---|---|---|---|
+| 2026-12-17 | Twitch Enhanced Broadcasting with the VOD track (ingest from GetClientConfiguration) | The 2026-12-16 tracks plus AAC track 1 as E-RTMP multitrack `mp4a`; `fourCcList` with `avc1` and `mp4a`, `videoFourCcInfoMap`, `audioFourCcInfoMap` and `capsEx` Multitrack in `connect`; `videoTrackIdInfoMap` and `audioTrackIdInfoMap` in `onMetaData`. OBS (master, librtmp `038c91d8`) sends none of these properties. | Accepted: Twitch Inspector listed the five video tracks and the Live and Twitch VOD audio tracks, a 45-minute broadcast stayed stable, and the VOD left out the source excluded from the VOD mix |
 | 2026-12-16 | Twitch Enhanced Broadcasting (ingest from GetClientConfiguration) | Five H.264 tracks: track 0 legacy, tracks 1–4 as E-RTMP multitrack `avc1`; AAC; no `capsEx`, FourCC signaling or `videoTrackIdInfoMap` (SES-11) | Accepted |
 | Before this package; not dated | YouTube Live RTMPS (`a.rtmps.youtube.com/live2`) | One H.264 track and AAC, legacy RTMP | Accepted |
-| Not yet checked | Twitch Enhanced Broadcasting | The 2026-12-16 tracks plus `fourCcList`, `videoFourCcInfoMap` and `capsEx` in `connect` and `videoTrackIdInfoMap` in `onMetaData`. OBS (master, librtmp `038c91d8`) sends none of these. | — |
-| Not yet checked | Twitch Enhanced Broadcasting with the VOD track | As above, plus AAC track 1 as E-RTMP multitrack `mp4a`, `mp4a` in `fourCcList` and `audioFourCcInfoMap`, and `audioTrackIdInfoMap`. | — |
