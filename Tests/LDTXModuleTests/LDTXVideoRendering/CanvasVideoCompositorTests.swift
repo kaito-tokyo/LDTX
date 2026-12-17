@@ -643,7 +643,7 @@ private struct Fixture {
       return CameraInputComponent(
         source: .nv12Textures(
           pixelBuffer: pixelBuffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
-          alphaTexture: mask, alphaMaskKind: mask == nil ? nil : .rawFloat16,
+          alphaTexture: mask, alphaMaskKind: mask == nil ? nil : .foregroundShare,
           contentKind: .captured),
         destinationRect: rect, sourceRect: sourceRect
       ).makeCommand()
@@ -759,20 +759,20 @@ private struct Fixture {
     let width = 32
     let height = 18
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: .r16Float, width: width, height: height, mipmapped: false)
+      pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
     descriptor.usage = .shaderRead
     let texture = try require(device.makeTexture(descriptor: descriptor))
-    var values = [Float16](repeating: 0, count: width * height)
+    var values = [UInt8](repeating: 0, count: width * height)
     for y in 0..<height {
       for x in 0..<width {
         let dx = Float(x - width / 2) / Float(width / 2)
         let dy = Float(y - height / 2) / Float(height / 2)
-        values[y * width + x] = Float16(max(0, min(1, (1 - dx * dx - dy * dy) * 2)))
+        values[y * width + x] = UInt8(max(0, min(1, (1 - dx * dx - dy * dy) * 2)) * 255)
       }
     }
     texture.replace(
       region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: values,
-      bytesPerRow: width * 2)
+      bytesPerRow: width)
     return texture
   }
 

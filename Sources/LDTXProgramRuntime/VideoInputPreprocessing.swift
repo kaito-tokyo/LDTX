@@ -74,7 +74,7 @@ protocol VideoInputPreprocessing: AnyObject {
           PreparedVideoInput(
             frame: frame,
             alphaTexture: alphaTexture,
-            alphaMaskKind: .rawFloat16
+            alphaMaskKind: .foregroundShare
           ))
       case .preparing:
         .preparing
