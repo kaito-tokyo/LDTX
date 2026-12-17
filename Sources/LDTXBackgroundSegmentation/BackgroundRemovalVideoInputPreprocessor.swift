@@ -20,13 +20,13 @@ public final class BackgroundRemovalVideoInputPreprocessor:
     case failed
   }
 
-  private static let rawMaskTextureCount = 3
+  private static let maskTextureCount = 3
   private let device: any MTLDevice
   private let stateLock = NSLock()
   private var modelState: ModelState = .idle
   private var inferenceGate: BackgroundRemovalInferenceGate
-  private var rawMaskTextures: [any MTLTexture] = []
-  private var nextRawMaskTextureIndex = 0
+  private var maskTextures: [any MTLTexture] = []
+  private var nextMaskTextureIndex = 0
   private var lastEvaluatedSequenceNumber: UInt64?
   private var lastMaskTexture: (any MTLTexture)?
 
@@ -66,7 +66,7 @@ public final class BackgroundRemovalVideoInputPreprocessor:
       lastEvaluatedSequenceNumber = sequenceNumber
       if shouldRunInference,
         let maskTexture = nextMaskTexture(),
-        model.renderRawMaskTexture(
+        model.renderForegroundMaskTexture(
           pixelBuffer,
           lumaTexture: inputTextures.luma,
           chromaTexture: inputTextures.chroma,
@@ -112,25 +112,25 @@ public final class BackgroundRemovalVideoInputPreprocessor:
   }
 
   private func nextMaskTexture() -> (any MTLTexture)? {
-    if rawMaskTextures.isEmpty {
+    if maskTextures.isEmpty {
       let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-        pixelFormat: .r16Float,
-        width: MediaPipeSelfieSegmentationModel.rawMaskWidth,
-        height: MediaPipeSelfieSegmentationModel.rawMaskHeight,
+        pixelFormat: .r8Unorm,
+        width: MediaPipeSelfieSegmentationModel.maskWidth,
+        height: MediaPipeSelfieSegmentationModel.maskHeight,
         mipmapped: false
       )
       descriptor.usage = [.shaderRead]
       descriptor.storageMode = .shared
-      rawMaskTextures = (0..<Self.rawMaskTextureCount).compactMap { _ in
+      maskTextures = (0..<Self.maskTextureCount).compactMap { _ in
         device.makeTexture(descriptor: descriptor)
       }
-      guard rawMaskTextures.count == Self.rawMaskTextureCount else {
-        rawMaskTextures = []
+      guard maskTextures.count == Self.maskTextureCount else {
+        maskTextures = []
         return nil
       }
     }
-    let texture = rawMaskTextures[nextRawMaskTextureIndex]
-    nextRawMaskTextureIndex = (nextRawMaskTextureIndex + 1) % rawMaskTextures.count
+    let texture = maskTextures[nextMaskTextureIndex]
+    nextMaskTextureIndex = (nextMaskTextureIndex + 1) % maskTextures.count
     return texture
   }
 }

@@ -97,10 +97,13 @@ fragment float4 canvasTestPatternFragment(
 
 // MARK: Camera input
 
-// 0: no mask, 1: one-component 8-bit unsigned integer mask, 2: rawFloat16 mask.
+// 0: no mask, 1: one-component 8-bit unsigned integer mask, 2: share of the foreground.
+// The share of the foreground is the refined mask of LDTXBackgroundSegmentation: a pixel is in the
+// foreground where the bilinear sample of the share is at least one half, as the MaskCompositor of
+// obs-backgroundremoval removes the background.
 constant uint canvasCameraAlphaKind [[function_constant(0)]];
 constant bool canvasCameraHasAlpha8 = canvasCameraAlphaKind == 1u;
-constant bool canvasCameraHasRawMask = canvasCameraAlphaKind == 2u;
+constant bool canvasCameraHasForegroundShare = canvasCameraAlphaKind == 2u;
 
 struct CanvasCameraUniforms {
     float2 sourceOrigin;  // normalized crop origin
@@ -136,7 +139,7 @@ fragment float4 canvasCameraFragment(
     texture2d<float> luma [[texture(0)]],
     texture2d<float> chroma [[texture(1)]],
     texture2d<uint, access::read> alpha8 [[texture(2), function_constant(canvasCameraHasAlpha8)]],
-    texture2d<float> rawMask [[texture(3), function_constant(canvasCameraHasRawMask)]]
+    texture2d<float> foregroundShare [[texture(3), function_constant(canvasCameraHasForegroundShare)]]
 ) {
     float2 uv = camera.sourceOrigin + in.uv * camera.sourceScale;
     float y = luma.sample(canvasLinearClamp, uv).r;
@@ -148,8 +151,8 @@ fragment float4 canvasCameraFragment(
     float a = 1.0f;
     if (canvasCameraHasAlpha8) {
         a = canvasSampleUint8(alpha8, uv);
-    } else if (canvasCameraHasRawMask) {
-        a = saturate(rawMask.sample(canvasLinearClamp, uv).r);
+    } else if (canvasCameraHasForegroundShare) {
+        a = step(0.5f, foregroundShare.sample(canvasLinearClamp, uv).r);
     }
     return float4(saturate(y), c, a);
 }

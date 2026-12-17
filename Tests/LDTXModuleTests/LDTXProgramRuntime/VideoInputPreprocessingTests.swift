@@ -236,7 +236,7 @@ struct VideoInputPreprocessingIntegrationTestSuite {
 
   private func makeMaskTexture(device: MTLDevice) -> MTLTexture? {
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: .r16Float, width: 4, height: 4, mipmapped: false)
+      pixelFormat: .r8Unorm, width: 4, height: 4, mipmapped: false)
     return device.makeTexture(descriptor: descriptor)
   }
 

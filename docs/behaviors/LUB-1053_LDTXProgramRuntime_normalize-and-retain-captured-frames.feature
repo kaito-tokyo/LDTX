@@ -34,3 +34,14 @@ Feature: normalize and retain captured frames
     Given the Landscape and Portrait renderers and component renders read the same camera
     When each renders a frame from one captured camera frame
     Then the frame is validated once and segmented by a single model whose mask every renderer receives
+
+  @LUB-1053.6 @Integration
+  Scenario Outline: Remove the background by the foreground share
+    Given a camera frame with a foreground share mask of <share>
+    When the frame is composited
+    Then the pixel shows <result> without blending
+
+    Examples:
+      | share   | result             |
+      | 128/255 | the camera frame   |
+      | 127/255 | the cleared canvas |
