@@ -42,6 +42,18 @@ part of saving.
 
 Importing a model does not compile it or execute inference.
 
+Images shown by Image Video Components are stored at
+`Images/<image_internal_id>/<original basename>`, where the basename ends in
+`png`, `jpg`, `jpeg`, `heic`, `heif`, `tif`, `tiff`, or `webp`, and must name a
+regular file. Images follow the model rules above: WorkspaceV4Bundle and
+StateService hold `images: [Int64: URL]`; an image ID is assigned when an image is
+chosen, is never shared with a model ID, and always names the same image; Reader
+selects the first supported basename in lexicographic order within each image
+directory; Document caches copies outside the package; Writer copies every image,
+including retained historical images. Clearing an Image sets `image_internal_id`
+to zero and retains past images. Saving checks only the name and file type of an
+image; decoding happens when a Program draws it.
+
 `LDTXMessages/Messages` owns protobuf message types and attribute accessors.
 `LDTXCorelibs/WorkspaceBundleFormat` owns WorkspaceV4Bundle, package reads, writes, and
 `WorkspaceBundleValidatorV4`. The validator is the Read/Write content gate:

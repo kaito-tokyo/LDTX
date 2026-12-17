@@ -281,10 +281,12 @@ extension WorkspaceWindowRuntime {
       programInternalID: programInternalID, target: target)
     var projection = try WorkspaceV4RenderGraph.runtimeProjection(
       definition: definition, canvas: canvas, physicalDeviceIDs: physicalDeviceIDs,
-      timeSeconds: Float(ProcessInfo.processInfo.systemUptime), variableStore: variableStore)
+      timeSeconds: Float(ProcessInfo.processInfo.systemUptime), variableStore: variableStore,
+      images: workspace.images)
     let producer = overlayProducer(for: target)
     producer.update(configuration: projection.configuration, preferences: projection.preferences)
     projection.configuration.overlayTextures = producer.textures
+    projection.configuration.images = images
     return projection
   }
 

@@ -147,6 +147,11 @@ public struct WorkspaceSidebar: View {
                   .tag(
                     WorkspaceInspectorSelector(
                       kind: .webWidgetVideoComponent, internalID: widget.internalID))
+              case .image(let image):
+                Label(image.displayName ?? "(invalid)", systemImage: "photo")
+                  .tag(
+                    WorkspaceInspectorSelector(
+                      kind: .imageVideoComponent, internalID: image.internalID))
               case nil:
                 Label("(invalid)", systemImage: "questionmark.square.dashed")
               }

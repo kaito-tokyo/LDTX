@@ -38,6 +38,9 @@ message VideoComponentWrapper {
     // The Web Widget Video Component definition. Mutually exclusive with the
     // other fields.
     WebWidgetComponent web_widget = 9;
+    // The Image Video Component definition. Mutually exclusive with the other
+    // fields.
+    ImageComponent image = 10;
   }
 }
 
@@ -248,6 +251,28 @@ message VfxSourceComponent {
   uint32 device_height = 4;
   // The VFX effects applied to the input video, in evaluation order.
   repeated VideoEffectWrapper effects = 5;
+}
+
+// A Video Component that shows a still image stored in the Workspace bundle.
+// The image covers the rendering Canvas: it is scaled by the same factor in
+// both directions until it fills the Canvas, centered, and what extends beyond
+// the Canvas is cut off. Video Layer insets crop that region, and the layer's
+// translation and scale place it, as they do for a VFX Source.
+// It has no intrinsic image size and uses the rendering Canvas dimensions.
+// It must not be referenced as a Vision input.
+message ImageComponent {
+  // An LdtxInternalId for this entity.
+  sfixed64 internal_id = 1;
+  // The name of this Video Component shown in the Workspace sidebar.
+  string display_name = 2;
+  // The LdtxInternalId of the assigned image resource.
+  // Zero means no image is assigned, and nothing is drawn.
+  // Images are stored at Images/<image_internal_id>/ inside the Workspace
+  // bundle. Use the first supported image file in lexicographic basename order
+  // within that image directory. Image IDs are assigned when selecting images,
+  // not when saving. Previous images are retained and are not overwritten when
+  // a new image is saved.
+  sfixed64 image_internal_id = 3;
 }
 
 // A Video Component that renders a test pattern.

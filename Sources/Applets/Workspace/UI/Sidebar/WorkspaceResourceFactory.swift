@@ -146,6 +146,16 @@ enum WorkspaceResourceFactory {
     return wrapper
   }
 
+  /// An Image with no image assigned yet; the Inspector chooses one.
+  static func makeImage(id: Int64, name: String) -> Ldtx_Workspace_V4_VideoComponentWrapper {
+    var component = Ldtx_Workspace_V4_ImageComponent()
+    component.internalID = id
+    component.displayName = name
+    var wrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
+    wrapper.videoComponent = .image(component)
+    return wrapper
+  }
+
   static func makeTestPattern(id: Int64, name: String) -> Ldtx_Workspace_V4_VideoComponentWrapper {
     var component = Ldtx_Workspace_V4_TestPatternComponent()
     component.internalID = id

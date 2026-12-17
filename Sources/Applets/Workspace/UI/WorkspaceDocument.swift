@@ -13,7 +13,8 @@ import UniformTypeIdentifiers
 @Observable
 public final class WorkspaceDocument: WorkspaceDocumentContext {
   public let runtimeID = UUID()
-  /// Copies of this Document's models outside its package, which saving replaces.
+  /// Copies of this Document's models and images outside its package, which saving replaces.
+  /// Models and images never share an ID, so both live here in per-ID directories.
   public nonisolated let modelCacheURL = WorkspaceDocument.makeModelCacheURL()
 
   /// A new, unused location for model copies outside any Workspace package.
@@ -43,6 +44,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     workspace.outputSettings
   }
   public var visionModels: [Int64: URL] { workspace.visionModels }
+  public var images: [Int64: URL] { workspace.images }
   public var externalID: String? { workspace.definitionExternalID }
   public var preferencesExternalID: String? { workspace.preferencesExternalID }
   public var outputSettingsExternalID: String? { workspace.outputSettingsExternalID }
@@ -144,13 +146,36 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       if let url {
         if let id = vision.modelInternalID, workspace.visionModels[id] == url { return }
         let id = WorkspaceResourceFactory.nextInternalID(
-          in: workspace.definition, additionalIDs: Set(workspace.visionModels.keys))
+          in: workspace.definition, additionalIDs: workspace.resourceIDs)
         workspace.visionModels[id] = url
         vision.modelInternalID = id
       } else {
         vision.modelInternalID = nil
       }
       workspace.definition.visions[index].vision = .ldtxSceneDetectorVision(vision)
+    }
+  }
+
+  /// Assigns the image at `url` to an Image Video Component, as `setVisionModelURL` assigns a
+  /// model: a new image gets a new image ID, and earlier images are retained.
+  public func setImageURL(_ url: URL?, for componentID: Int64, undoManager: UndoManager?) {
+    editWorkspace(undoManager: undoManager) { workspace in
+      guard
+        let index = workspace.definition.videoComponents.firstIndex(where: {
+          $0.internalID == componentID
+        }),
+        case .image(var image) = workspace.definition.videoComponents[index].videoComponent
+      else { return }
+      if let url {
+        if let id = image.imageInternalID, workspace.images[id] == url { return }
+        let id = WorkspaceResourceFactory.nextInternalID(
+          in: workspace.definition, additionalIDs: workspace.resourceIDs)
+        workspace.images[id] = url
+        image.imageInternalID = id
+      } else {
+        image.imageInternalID = nil
+      }
+      workspace.definition.videoComponents[index].videoComponent = .image(image)
     }
   }
 
@@ -209,6 +234,7 @@ extension WorkspaceDocument: ReadableDocument {
       try workspace.definition.validateRichTextDocuments()
       workspace.visionModels = try WorkspaceModelFiles.stage(
         workspace.visionModels, in: modelCacheURL)
+      workspace.images = try WorkspaceImageFiles.stage(workspace.images, in: modelCacheURL)
       return workspace
     }
 
@@ -251,19 +277,27 @@ extension WorkspaceDocument: WritableDocument {
     guard Self.writableContentTypes.contains(contentType) else {
       throw CocoaError(.fileWriteUnsupportedScheme)
     }
-    // The Writer gets only this Snapshot, so its models must not live in the
+    // The Writer gets only this Snapshot, so its models and images must not live in the
     // package being replaced or in a chosen file that may change or disappear.
     var snapshot = workspace
-    snapshot.visionModels = try await Self.stageModels(
-      workspace.visionModels, in: modelCacheURL)
+    (snapshot.visionModels, snapshot.images) = try await Self.stageResources(
+      models: workspace.visionModels, images: workspace.images, in: modelCacheURL)
     return snapshot
   }
 
-  @concurrent private nonisolated static func stageModels(
-    _ models: [Int64: URL], in cacheURL: URL
-  ) async throws -> [Int64: URL] {
-    try WorkspaceModelFiles.stage(models, in: cacheURL)
+  @concurrent private nonisolated static func stageResources(
+    models: [Int64: URL], images: [Int64: URL], in cacheURL: URL
+  ) async throws -> (models: [Int64: URL], images: [Int64: URL]) {
+    (
+      try WorkspaceModelFiles.stage(models, in: cacheURL),
+      try WorkspaceImageFiles.stage(images, in: cacheURL)
+    )
   }
 }
 
 extension WorkspaceDocument: Document {}
+
+extension WorkspaceV4Bundle {
+  /// The IDs of every model and image, which entity IDs must not reuse.
+  var resourceIDs: Set<Int64> { Set(visionModels.keys).union(images.keys) }
+}

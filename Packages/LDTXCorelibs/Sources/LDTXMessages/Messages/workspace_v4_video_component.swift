@@ -14,6 +14,7 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper {
     case .dynamicText(let component): component.internalID
     case .testPattern(let component): component.internalID
     case .webWidget(let component): component.internalID
+    case .image(let component): component.internalID
     case nil: nil
     }
   }
@@ -29,6 +30,7 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper {
     case .dynamicText(let component): component.displayName
     case .testPattern(let component): component.displayName
     case .webWidget(let component): component.displayName
+    case .image(let component): component.displayName
     case nil: nil
     }
   }
@@ -37,7 +39,7 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper {
     switch videoComponent {
     case .vfxSource: true
     case .solidColorFill, .linearGradientFill, .radialGradientFill, .conicGradientFill,
-      .clock, .dynamicText, .testPattern, .webWidget, nil:
+      .clock, .dynamicText, .testPattern, .webWidget, .image, nil:
       false
     }
   }
@@ -51,7 +53,7 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper {
         nil
       }
     case .solidColorFill, .linearGradientFill, .radialGradientFill, .conicGradientFill,
-      .clock, .dynamicText, .testPattern, .webWidget, nil:
+      .clock, .dynamicText, .testPattern, .webWidget, .image, nil:
       nil
     }
   }

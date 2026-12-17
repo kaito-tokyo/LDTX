@@ -135,7 +135,7 @@ public final class WorkspaceV4PersistenceCoordinator {
       programInternalID: programInternalID, target: target)
     return try WorkspaceV4RenderGraph.runtimeProjection(
       definition: workspace.definition, canvas: canvas,
-      physicalDeviceIDs: physicalDeviceIDs, timeSeconds: timeSeconds)
+      physicalDeviceIDs: physicalDeviceIDs, timeSeconds: timeSeconds, images: workspace.images)
   }
 
   /// Installs one V4 Program directly into a shared preview or output runtime.

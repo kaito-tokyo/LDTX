@@ -79,6 +79,8 @@ public struct ProgramRuntimeConfiguration: Sendable {
   public var cameraInputColorOverrides: [String: CameraInputColorRangeOverride]
   public var backgroundRemovalInputKeys: Set<String>
   public var overlayTextures: ProgramOverlayTextureStore?
+  /// The decoded images that this Program's Image Video Components draw.
+  public var images: ProgramImageStore?
   public var videoLayerProgramName: String
 
   public init(
@@ -97,7 +99,8 @@ public struct ProgramRuntimeConfiguration: Sendable {
     cameraInputColorOverrides: [String: CameraInputColorRangeOverride],
     backgroundRemovalInputKeys: Set<String>,
     videoLayerProgramName: String = "New Program",
-    overlayTextures: ProgramOverlayTextureStore? = nil
+    overlayTextures: ProgramOverlayTextureStore? = nil,
+    images: ProgramImageStore? = nil
   ) {
     self.outputProfile =
       outputProfile.width == outputWidth
@@ -130,6 +133,7 @@ public struct ProgramRuntimeConfiguration: Sendable {
     self.backgroundRemovalInputKeys = backgroundRemovalInputKeys
     self.videoLayerProgramName = videoLayerProgramName
     self.overlayTextures = overlayTextures
+    self.images = images
   }
 
 }
@@ -147,6 +151,7 @@ extension ProgramRuntimeConfiguration {
       && videoLayerProgramName == other.videoLayerProgramName
       && audioChannels == other.audioChannels
       && overlayTextures === other.overlayTextures
+      && images === other.images
       && composite.normalizingLivePresentation()
         == other.composite.normalizingLivePresentation()
   }

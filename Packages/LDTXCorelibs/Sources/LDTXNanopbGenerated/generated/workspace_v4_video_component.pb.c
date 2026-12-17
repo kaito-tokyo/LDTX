@@ -30,6 +30,9 @@ PB_BIND(ldtx_workspace_v4_FillConicGradientComponent, ldtx_workspace_v4_FillConi
 PB_BIND(ldtx_workspace_v4_VfxSourceComponent, ldtx_workspace_v4_VfxSourceComponent, AUTO)
 
 
+PB_BIND(ldtx_workspace_v4_ImageComponent, ldtx_workspace_v4_ImageComponent, AUTO)
+
+
 PB_BIND(ldtx_workspace_v4_TestPatternComponent, ldtx_workspace_v4_TestPatternComponent, AUTO)
 
 

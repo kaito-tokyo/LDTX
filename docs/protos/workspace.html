@@ -82,7 +82,9 @@ p, td { white-space: pre-wrap; }
  other fields.</td></tr>
 <tr><td><code>dynamic_text</code></td><td>8</td><td><a href="#ldtx.workspace.v4.DynamicTextComponent"><code>DynamicTextComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>—</td></tr>
 <tr><td><code>web_widget</code></td><td>9</td><td><a href="#ldtx.workspace.v4.WebWidgetComponent"><code>WebWidgetComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>The Web Widget Video Component definition. Mutually exclusive with the
- other fields.</td></tr></tbody></table></article>
+ other fields.</td></tr>
+<tr><td><code>image</code></td><td>10</td><td><a href="#ldtx.workspace.v4.ImageComponent"><code>ImageComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>The Image Video Component definition. Mutually exclusive with the other
+ fields.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.DynamicTextComponent"><code>DynamicTextComponent</code></h3><p>Text with Variable Macro references, rendered relative to the Landscape Canvas.
@@ -228,6 +230,24 @@ p, td { white-space: pre-wrap; }
 <tr><td><code>device_width</code></td><td>3</td><td><code>uint32</code></td><td></td><td>—</td><td>The configured device image width in pixels.</td></tr>
 <tr><td><code>device_height</code></td><td>4</td><td><code>uint32</code></td><td></td><td>—</td><td>The configured device image height in pixels.</td></tr>
 <tr><td><code>effects</code></td><td>5</td><td><a href="#ldtx.workspace.v4.VideoEffectWrapper"><code>VideoEffectWrapper</code></a></td><td>repeated</td><td>—</td><td>The VFX effects applied to the input video, in evaluation order.</td></tr></tbody></table></article>
+
+
+<article><h3 id="ldtx.workspace.v4.ImageComponent"><code>ImageComponent</code></h3><p>A Video Component that shows a still image stored in the Workspace bundle.
+ The image covers the rendering Canvas: it is scaled by the same factor in
+ both directions until it fills the Canvas, centered, and what extends beyond
+ the Canvas is cut off. Video Layer insets crop that region, and the layer's
+ translation and scale place it, as they do for a VFX Source.
+ It has no intrinsic image size and uses the rendering Canvas dimensions.
+ It must not be referenced as a Vision input.</p>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>internal_id</code></td><td>1</td><td><code>sfixed64</code></td><td></td><td>—</td><td>An LdtxInternalId for this entity.</td></tr>
+<tr><td><code>display_name</code></td><td>2</td><td><code>string</code></td><td></td><td>—</td><td>The name of this Video Component shown in the Workspace sidebar.</td></tr>
+<tr><td><code>image_internal_id</code></td><td>3</td><td><code>sfixed64</code></td><td></td><td>—</td><td>The LdtxInternalId of the assigned image resource.
+ Zero means no image is assigned, and nothing is drawn.
+ Images are stored at Images/&lt;image_internal_id&gt;/ inside the Workspace
+ bundle. Use the first supported image file in lexicographic basename order
+ within that image directory. Image IDs are assigned when selecting images,
+ not when saving. Previous images are retained and are not overwritten when
+ a new image is saved.</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.TestPatternComponent"><code>TestPatternComponent</code></h3><p>A Video Component that renders a test pattern.
