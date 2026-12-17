@@ -823,6 +823,8 @@ struct LDTXWorkspaceAudioEngine {
     subscriptions.clear();
     buses.clear();
     inputs.clear();
+    // Stop completions run before the worker's batch ends.
+    publishActiveInputs();
     monitorRoutes.clear();
     mixAnchor = 0;
     return true;
@@ -925,6 +927,9 @@ void LDTXAudioRemoveInput(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
     auto it = e->inputs.find(id);
     if (it != e->inputs.end()) {
       it->second.enabled = false;
+      // Pushes are refused from here on, before any later call returns; the
+      // worker would otherwise publish only after the rest of its batch.
+      e->publishActiveInputs();
       if (e->delivery.isRunning()) {
         it->second.reconstructionPending = true;
         e->delivery.restart();
