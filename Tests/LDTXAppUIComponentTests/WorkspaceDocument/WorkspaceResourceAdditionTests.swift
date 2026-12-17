@@ -34,7 +34,7 @@ extension AppUIComponentTestSuite.Shard1 {
         }
       ]
       let store = WorkspaceDocument(definition: definition, preferences: .init())
-      let inspector = WorkspaceProgramsInspector(
+      let inspector = WorkspaceProgramActions(
         stateService: store, appletData: WorkspaceAppletData())
       expectEqual(inspector.uniqueProgramDisplayName("Program"), "Program 5")
       expectEqual(inspector.uniqueProgramDisplayName("Other"), "Other")

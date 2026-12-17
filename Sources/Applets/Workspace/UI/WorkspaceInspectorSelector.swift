@@ -17,7 +17,7 @@ public enum WorkspaceInspectorKind: Int, Sendable {
   case clockVideoComponent = 11
   case testPatternVideoComponent = 12
   case ocrVision = 13
-  case workspacePrograms = 14
+  // 14 was the removed Programs inspector; restored selections of it resolve to nil.
   case ldtxSceneDetectorVision = 15
   case variableStore = 16
   case dynamicTextVideoComponent = 17

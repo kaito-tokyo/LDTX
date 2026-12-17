@@ -42,8 +42,9 @@ public struct WorkspaceContentPane: View {
 
   public var body: some View {
     GeometryReader { geometry in
-      let maximum = max(0, geometry.size.height - 1)
-      let height = min(layout.previewHeight, maximum)
+      let minimum = WorkspaceContentLayout.minimumPreviewHeight
+      let maximum = max(minimum, geometry.size.height - 1)
+      let height = min(max(minimum, layout.previewHeight), maximum)
       VStack(spacing: 0) {
         pairedPreview.content { regions in
           switch layout.selectedEditor {
@@ -55,12 +56,15 @@ public struct WorkspaceContentPane: View {
         }
         .frame(height: height)
         WorkspaceDivider("Preview height", axis: .vertical, value: height) {
-          layout.resizePreview(to: min(maximum, max(0, $0)))
+          layout.resizePreview(to: min(maximum, $0))
         }
         editors.frame(maxHeight: .infinity)
       }
     }
-    .frame(minWidth: WorkspaceDocument.minimumContentWidth, minHeight: 120)
+    .frame(
+      minWidth: WorkspaceDocument.minimumContentWidth,
+      minHeight: WorkspaceContentLayout.minimumPreviewHeight + 1
+    )
     .onChange(of: stateService.externalID, initial: true) { _, id in
       layout.restore(externalID: id)
     }
@@ -133,6 +137,9 @@ final class WorkspaceContentLayout {
     case audio, landscape, portrait
   }
 
+  /// The preview never shrinks below this height, so dragging the divider cannot hide it.
+  static let minimumPreviewHeight: CGFloat = 120
+
   var selectedEditor: Editor = .audio
   var previewHeight: CGFloat = 280
   private var persistenceKey: String?
@@ -143,7 +150,7 @@ final class WorkspaceContentLayout {
     persistenceKey = key
     previewHeight =
       key.flatMap { UserDefaults.standard.object(forKey: $0) as? Double }
-      .flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 280
+      .flatMap { $0.isFinite ? max(Self.minimumPreviewHeight, $0) : nil } ?? 280
     if let key, UserDefaults.standard.object(forKey: key) == nil,
       let externalID,
       let frames = UserDefaults.standard.stringArray(
@@ -151,16 +158,16 @@ final class WorkspaceContentLayout {
       let first = frames.first
     {
       let fields = first.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-      if fields.count >= 4, let height = Double(fields[3]), height.isFinite, height >= 0 {
-        previewHeight = height
-        UserDefaults.standard.set(height, forKey: key)
+      if fields.count >= 4, let height = Double(fields[3]), height.isFinite {
+        previewHeight = max(Self.minimumPreviewHeight, height)
+        UserDefaults.standard.set(Double(previewHeight), forKey: key)
       }
     }
   }
 
   func resizePreview(to height: CGFloat) {
     guard height.isFinite else { return }
-    previewHeight = max(0, height)
+    previewHeight = max(Self.minimumPreviewHeight, height)
     if let persistenceKey {
       UserDefaults.standard.set(Double(previewHeight), forKey: persistenceKey)
     }

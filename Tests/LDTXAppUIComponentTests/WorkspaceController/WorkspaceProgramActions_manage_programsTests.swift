@@ -11,7 +11,7 @@ import Testing
 extension AppUIComponentTestSuite.Shard2 {
   @Suite("Manage Programs", .serialized)
   @MainActor
-  struct WorkspaceProgramsInspectorIntegrationTestSuite {
+  struct WorkspaceProgramActionsIntegrationTestSuite {
     init() { _ = UIComponentTestEnvironment.documentController }
 
     @Test("LUB-1050: Rename validates all resource names and preserves rejected edits")
@@ -46,7 +46,7 @@ extension AppUIComponentTestSuite.Shard2 {
           }
         ]
       }
-      let inspector = WorkspaceProgramsInspector(
+      let inspector = WorkspaceProgramActions(
         stateService: service, appletData: WorkspaceAppletData())
       for name in ["", "Audio", "Video", "Vision"] {
         #expect(throws: (any Error).self) { try inspector.renameProgram(internalID: 1, name: name) }

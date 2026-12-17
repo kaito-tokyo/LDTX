@@ -156,14 +156,14 @@ extension AppUIComponentTestSuite.Shard2 {
     @Test("LUB-1049: Operations fail safely when a runtime is unavailable")
     func programInspectorRejectsSelectionWithoutRuntime() {
       let service = WorkspaceDocument(definition: .init(), preferences: .init())
-      let inspector = WorkspaceProgramsInspector(
+      let actions = WorkspaceProgramActions(
         stateService: service, appletData: WorkspaceAppletData())
-      #expect(throws: WorkspaceSelectionError.self) { try inspector.selectProgram(internalID: 1) }
+      #expect(throws: WorkspaceSelectionError.self) { try actions.selectProgram(internalID: 1) }
 
     }
 
-    @Test("LUB-1049: Program choices are laid out vertically")
-    func swiftUIProgramRadiosLayOutVertically() {
+    @Test("LUB-1049: Program choices are laid out in one horizontal row")
+    func programSwitcherLaysOutHorizontally() {
       _ = NSApplication.shared
       var first = Ldtx_Workspace_V4_ProgramDefinition()
       first.internalID = 11
@@ -171,21 +171,27 @@ extension AppUIComponentTestSuite.Shard2 {
       var second = Ldtx_Workspace_V4_ProgramDefinition()
       second.internalID = 22
       second.displayName = "Second Program"
-      let single = NSHostingView(
-        rootView: WorkspaceProgramSelector(
-          programs: [first], selection: .constant(11)))
-      let pair = NSHostingView(
-        rootView: WorkspaceProgramSelector(
-          programs: [first, second], selection: .constant(22)))
-      expectTrue(pair.fittingSize.height > single.fittingSize.height)
-      expectTrue(pair.fittingSize.width < single.fittingSize.width * 2)
+      func bar(_ programs: [Ldtx_Workspace_V4_ProgramDefinition]) -> NSHostingView<some View> {
+        let state = WorkspaceDocument(definition: .init(), preferences: .init())
+        state.editWorkspace(undoManager: nil) { $0.definition.programs = programs }
+        return NSHostingView(
+          rootView: WorkspaceProgramSwitcherBar(
+            actions: WorkspaceProgramActions(stateService: state, appletData: WorkspaceAppletData())
+          ))
+      }
+      let single = bar([first])
+      let pair = bar([first, second])
+      expectEqual(pair.fittingSize.height, single.fittingSize.height)
+      expectTrue(pair.fittingSize.height <= 40)
     }
 
-    @Test("LUB-1049: An empty Program selector remains visible")
-    func emptyProgramSelectorHasVisibleContent() {
+    @Test("LUB-1049: An empty Program Switcher remains visible")
+    func emptyProgramSwitcherHasVisibleContent() {
       _ = NSApplication.shared
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let empty = NSHostingView(
-        rootView: WorkspaceProgramSelector(programs: [], selection: .constant(nil)))
+        rootView: WorkspaceProgramSwitcherBar(
+          actions: WorkspaceProgramActions(stateService: state, appletData: WorkspaceAppletData())))
       expectTrue(empty.fittingSize.width > 0)
       expectTrue(empty.fittingSize.height > 0)
       expectTrue(empty.fittingSize.height <= 40)
@@ -207,9 +213,9 @@ extension AppUIComponentTestSuite.Shard2 {
         stateService: state, appletData: data)
       defer { window.close() }
       let content = window.contentPane
-      let inspector = WorkspaceProgramsInspector(
+      let inspector = WorkspaceProgramActions(
         stateService: state, appletData: data)
-      expectProgramSelection(inspector.programSelection.wrappedValue, equals: nil)
+      expectProgramSelection(inspector.selectedProgramID, equals: nil)
       var first = Ldtx_Workspace_V4_ProgramDefinition()
       first.internalID = 11
       first.displayName = "Same Name"
@@ -218,32 +224,28 @@ extension AppUIComponentTestSuite.Shard2 {
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [first, second]
       }
-      expectProgramSelection(inspector.programSelection.wrappedValue, equals: 11)
+      expectProgramSelection(inspector.selectedProgramID, equals: 11)
       data.updateState(for: url) { $0.selectedProgramInternalID = 22 }
       // Content and the Inspector resolve the same local selection.
       expectProgramSelection(
         content.appletData.selectedProgram(
           in: content.stateService.workspaceDefinition, for: content.stateService.localStateURL)?
           .internalID, equals: 22)
-      let binding = inspector.programSelection
       expectTrue(!inspector.canSelectProgram)
-      expectProgramSelection(binding.wrappedValue, equals: 22)
-      // This standalone Store has no runtime. A rejected write preserves selection.
-      binding.wrappedValue = 11
-      expectProgramSelection(binding.wrappedValue, equals: 22)
+      expectProgramSelection(inspector.selectedProgramID, equals: 22)
+      // This standalone Store has no runtime. A rejected selection preserves the saved one.
+      #expect(throws: WorkspaceSelectionError.self) { try inspector.selectProgram(internalID: 11) }
+      expectProgramSelection(inspector.selectedProgramID, equals: 22)
       expectProgramSelection(data.state(for: url).selectedProgramInternalID, equals: 22)
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [first]
       }
-      expectProgramSelection(binding.wrappedValue, equals: 11)
-      expectProgramSelection(inspector.programSelection.wrappedValue, equals: 11)
+      expectProgramSelection(inspector.selectedProgramID, equals: 11)
       expectProgramSelection(data.state(for: url).selectedProgramInternalID, equals: 22)
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = []
       }
-      expectProgramSelection(inspector.programSelection.wrappedValue, equals: nil)
-      expectProgramSelection(binding.wrappedValue, equals: nil)
-      binding.wrappedValue = nil
+      expectProgramSelection(inspector.selectedProgramID, equals: nil)
       expectTrue(
         content.appletData.selectedProgram(
           in: content.stateService.workspaceDefinition, for: content.stateService.localStateURL)
@@ -263,7 +265,7 @@ extension AppUIComponentTestSuite.Shard2 {
         second.close()
       }
       expectTrue(state.inspectorSelector == nil)
-      state.inspectorSelector = .init(kind: .workspacePrograms)
+      state.inspectorSelector = .init(kind: .workspaceCanvas)
       expectTrue(state.inspectorSelector != nil)
       expectTrue(other.inspectorSelector == nil)
     }
@@ -650,7 +652,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let landscape = try require(firstWindow.windowRuntime.landscapeRuntime)
       let portrait = try require(firstWindow.windowRuntime.portraitRuntime)
       let definition = first.stateService.workspaceDefinition
-      first.stateService.inspectorSelector = .init(kind: .workspacePrograms)
+      first.stateService.inspectorSelector = .init(kind: .workspaceCanvas)
       _ = await (try firstWindow.selectProgram(internalID: b)).value
       expectTrue(firstWindow.windowRuntime.landscapeRuntime === landscape)
       expectTrue(firstWindow.windowRuntime.portraitRuntime === portrait)
@@ -663,12 +665,12 @@ extension AppUIComponentTestSuite.Shard2 {
         data.selectedProgram(
           in: first.stateService.workspaceDefinition, for: first.stateService.localStateURL)?
           .internalID, equals: b)
-      expectEqual(first.stateService.inspectorSelector, .init(kind: .workspacePrograms))
-      let inspector = WorkspaceProgramsInspector(
+      expectEqual(first.stateService.inspectorSelector, .init(kind: .workspaceCanvas))
+      let inspector = WorkspaceProgramActions(
         stateService: first.stateService, appletData: data,
         runtimeActions: { firstWindow })
       expectTrue(inspector.canSelectProgram)
-      expectProgramSelection(inspector.programSelection.wrappedValue, equals: b)
+      expectProgramSelection(inspector.selectedProgramID, equals: b)
       expectTrue(second.stateService.inspectorSelector == nil)
       expectEqual(first.stateService.workspaceDefinition, definition)
       #expect(throws: (any Error).self) { try firstWindow.selectProgram(internalID: Int64.max) }
@@ -688,12 +690,12 @@ extension AppUIComponentTestSuite.Shard2 {
       // Opening an existing file supplies its URL without moving transient window state.
       reopened.stateService.localStateURL = nil
       reopenedWindow.adoptDocumentURL(url)
-      let reopenedInspector = WorkspaceProgramsInspector(
+      let reopenedInspector = WorkspaceProgramActions(
         stateService: reopened.stateService, appletData: data,
         runtimeActions: { reopenedWindow })
       expectProgramSelection(data.state(for: url).selectedProgramInternalID, equals: b)
       expectTrue(reopenedInspector.canSelectProgram)
-      expectProgramSelection(reopenedInspector.programSelection.wrappedValue, equals: b)
+      expectProgramSelection(reopenedInspector.selectedProgramID, equals: b)
       expectProgramSelection(
         data.selectedProgram(
           in: reopened.stateService.workspaceDefinition, for: reopened.stateService.localStateURL)?

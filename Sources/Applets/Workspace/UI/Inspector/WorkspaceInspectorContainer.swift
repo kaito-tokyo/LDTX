@@ -52,7 +52,7 @@ public struct WorkspaceInspectorContainer: View {
             .font(.headline)
           Text("Select an item in the Sidebar to view and edit its settings.")
           Text(
-            "Select Programs to add or choose a Program, Canvas to configure frame rate and bit rate, or Output to configure recording and streaming."
+            "Select Canvas to configure frame rate and bit rate, or Output to configure recording and streaming. Programs are switched and edited above the preview."
           )
         }
         .foregroundStyle(.secondary)
@@ -83,10 +83,6 @@ public struct WorkspaceInspectorContainer: View {
     switch selector.kind {
     case .invalid:
       emptyInspector
-    case .workspacePrograms:
-      WorkspaceProgramsInspector(
-        stateService: stateService, appletData: appletData,
-        runtimeActions: runtimeActions)
     case .variableStore:
       LDTXVariableStoreInspector(store: variableStore)
     case .workspaceCanvas:

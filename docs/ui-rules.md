@@ -197,26 +197,58 @@ Implementation, tests, and reviews should follow these rules alongside the
   column views after the window closes, and a strong capture there keeps the
   Document alive.
 
-## The toolbar holds controls, not the document title
+## Launcher links are the toolbar's user-defined title
 
 - The Workspace window toolbar shows no document title. The document name stays
-  the window title for the Window menu and Mission Control, but toolbar space
-  belongs to the Workspace controls.
+  the window title for the Window menu and Mission Control. In its place, the
+  toolbar's center shows the launcher's links, which the user names, so they
+  serve as the Workspace's user-defined title.
+- The links and a following Edit Launcher… button, shown as a pencil icon,
+  share one toolbar item drawn in one frame, so they read as one title apart from the Workspace controls. A SwiftUI
+  `ToolbarItemGroup` does not do this: AppKit splits it into separate items.
+  An empty launcher shows a single Add Launcher Links… item that opens the
+  editor.
+- Link buttons show their title after the same `arrow.up.forward.app` icon,
+  which tells them apart from the Workspace controls beside them: they open a
+  link or an application. The icon has the same shape on every link, so the
+  title identifies the link. The user may give a link a color from the launcher's
+  fixed palette. The color tints only that icon: every link keeps the same
+  button style, because a filled button in a color stands out too much beside
+  the Workspace controls and would tint the whole shared toolbar frame. The
+  title, not the color, identifies the link.
 - Start/Pause Output and Stop Output have high toolbar visibility priority, so
-  they are the last controls to move into the overflow menu when the window
-  narrows.
+  when the window narrows the launcher item moves into the overflow menu, as
+  one item, before the output controls do.
 
-## User links go in the Launcher Bar, not the toolbar
+## Programs are switched from the Program Switcher Bar
 
-- The window toolbar holds a fixed set of Workspace controls. Links the user
-  adds, such as the launcher's, go in the Launcher Bar above the Content pane,
-  where their number does not crowd the toolbar.
-- The Launcher Bar scrolls horizontally when its links do not fit, so it never
+- The Program Switcher Bar is a fixed row at the top of the Content pane,
+  directly below the toolbar. Switching Programs is a
+  frequent live operation, so it stays one click away whatever the Sidebar
+  and Inspector show; the Sidebar has no Programs item.
+- Each Program is a button in Workspace order, showing the `rectangle.stack`
+  Programs icon before its name. The icon is on every button rather than once
+  at the start of the row: with many Programs, a single leading icon ends up
+  far from the later buttons and no longer tells what they are. The icon is
+  decorative; the name identifies the Program. The selected Program is a
+  prominent button with the selected accessibility trait, so its fill is not
+  the only signal. The buttons are disabled when Program switching is not
+  allowed, and the row scrolls horizontally when they do not fit, so it never
   raises the Content pane's minimum width.
-- An empty Launcher Bar shows a single button that opens the launcher editor.
-- Launcher Bar buttons show only their title, with no icon. The user may give
-  a button a color from the launcher's fixed palette; the title, not the
-  color, identifies the link.
+- Adding, renaming and deleting Programs happen in the Programs editor sheet,
+  opened from the Edit Programs… button at the end of the row. That button uses the
+  accessory bar action style after a divider, pinned to the trailing edge
+  outside the scrolling Programs: it has no resting bezel, so it never looks
+  like a Program to switch to, but it highlights on hover and press, which
+  plain borderless text does not. A Program button's context menu offers Rename… and Delete… as shortcuts. These edits are disabled during output.
+- An empty Program Switcher Bar shows a single Add Program… button that opens
+  the editor.
+
+## The preview keeps a minimum height
+
+- The preview is at least `WorkspaceContentLayout.minimumPreviewHeight`
+  (120 points) tall. Dragging the divider or restoring a saved height never
+  hides it; the editors below absorb the remaining height.
 
 ## Persistent failures are shown as state, not alerts
 
