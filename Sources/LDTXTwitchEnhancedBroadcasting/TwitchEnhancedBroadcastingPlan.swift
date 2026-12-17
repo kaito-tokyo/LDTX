@@ -58,12 +58,26 @@ public enum TwitchEnhancedBroadcastingStatus: Equatable, Sendable {
   case warning(String)
 }
 
+/// A link in Twitch's status message: its text, as it appears in the plain-text message, and
+/// its HTTPS destination.
+public struct TwitchEnhancedBroadcastingStatusLink: Equatable, Sendable {
+  public var text: String
+  public var url: URL
+
+  public init(text: String, url: URL) {
+    self.text = text
+    self.url = url
+  }
+}
+
 /// A validated Twitch Enhanced Broadcasting configuration LDTX can send.
 public struct TwitchEnhancedBroadcastingPlan: Equatable, Sendable,
   CustomStringConvertible, CustomDebugStringConvertible
 {
   public var configID: String
   public var status: TwitchEnhancedBroadcastingStatus
+  /// The first HTTPS link in Twitch's status message, such as its system requirements.
+  public var statusLink: TwitchEnhancedBroadcastingStatusLink?
   /// The RTMPS ingest URL with the stream key placeholder removed.
   public var ingestURL: URL
   /// The stream name to publish: the authentication value with `?clientConfigId=`.
@@ -78,10 +92,12 @@ public struct TwitchEnhancedBroadcastingPlan: Equatable, Sendable,
   public init(
     configID: String, status: TwitchEnhancedBroadcastingStatus, ingestURL: URL,
     streamName: String, videoTracks: [TwitchEnhancedBroadcastingVideoTrack], audioBitRate: Int,
-    audioChannels: Int, vodAudioTrack: TwitchEnhancedBroadcastingVODAudioTrack? = nil
+    audioChannels: Int, statusLink: TwitchEnhancedBroadcastingStatusLink? = nil,
+    vodAudioTrack: TwitchEnhancedBroadcastingVODAudioTrack? = nil
   ) {
     self.configID = configID
     self.status = status
+    self.statusLink = statusLink
     self.ingestURL = ingestURL
     self.streamName = streamName
     self.videoTracks = videoTracks
@@ -198,7 +214,8 @@ extension TwitchEnhancedBroadcastingPlan {
     self.init(
       configID: configID, status: status, ingestURL: ingestURL,
       streamName: "\(authentication)?clientConfigId=\(configID)", videoTracks: tracks,
-      audioBitRate: audioKbps * 1000, audioChannels: 2, vodAudioTrack: vodAudioTrack)
+      audioBitRate: audioKbps * 1000, audioChannels: 2,
+      statusLink: Self.statusLink(response.status?.htmlEnUS ?? ""), vodAudioTrack: vodAudioTrack)
   }
 
   /// The bit rate of a stereo AAC track LDTX can encode, in kilobits per second.
@@ -272,6 +289,26 @@ extension TwitchEnhancedBroadcastingPlan {
   }
 
   /// Twitch's status message is HTML; tags are dropped and common entities decoded.
+  /// The first `<a href>` with an HTTPS destination and non-empty text.
+  static func statusLink(_ html: String) -> TwitchEnhancedBroadcastingStatusLink? {
+    guard
+      let expression = try? NSRegularExpression(
+        pattern: "<a\\s[^>]*href\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a>",
+        options: [.caseInsensitive, .dotMatchesLineSeparators])
+    else { return nil }
+    let range = NSRange(html.startIndex..., in: html)
+    for match in expression.matches(in: html, range: range) {
+      guard let hrefRange = Range(match.range(at: 1), in: html),
+        let textRange = Range(match.range(at: 2), in: html),
+        let url = URL(string: plainText(String(html[hrefRange]))),
+        url.scheme?.lowercased() == "https", url.host != nil
+      else { continue }
+      let text = plainText(String(html[textRange]))
+      if !text.isEmpty { return TwitchEnhancedBroadcastingStatusLink(text: text, url: url) }
+    }
+    return nil
+  }
+
   static func plainText(_ html: String) -> String {
     // Block tags separate words; inline tags such as <b> and <a> do not.
     var text = html.replacingOccurrences(

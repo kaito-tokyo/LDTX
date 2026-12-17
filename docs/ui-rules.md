@@ -85,12 +85,17 @@ Implementation, tests, and reviews should follow these rules alongside the
   rate, then the track count and total bit rate with their configured maximums
   (Auto when unset).
 
-## Output warnings ask before output starts
+## Enhanced Broadcasting starts are confirmed in a sheet
 
-- A warning that lets output start, such as Twitch rating the Mac below its
-  recommendation, is an alert with Continue and Cancel, shown on every start.
-  Cancelling ends startup quietly, without an output failure message. Stopping
-  output or closing the Workspace while it is shown cancels it.
+- Every start of Twitch Enhanced Broadcasting or Dual Format shows a sheet after
+  Twitch issues its configuration: one row per stream (each Twitch track, then
+  each recorded Canvas) with its Canvas, size, frame rate, bit rate and whether
+  it reuses a Twitch track's encode, then the upload and the encoder load. A
+  warning from Twitch, such as rating the Mac below its recommendation, is shown
+  at the top of the same sheet, with the text of its link opening the page.
+- The sheet has Start and Cancel. Cancelling ends startup quietly, without an
+  output failure message. Stopping output or closing the Workspace while it is
+  shown cancels it.
 
 ## Inspectors stay scrollable during output
 

@@ -235,6 +235,24 @@ extension OutputTestSuite {
       }
     }
 
+    @Test("LUB-1076.8: Keep the first HTTPS link of Twitch's message")
+    func keepStatusLink() throws {
+      let html =
+        "<p>Heads Up: not optimal. <a href=\"http://example.com/\">Plain</a> "
+        + "<a class=\"x\" href='https://help.twitch.tv/s/article/eb?a=1&amp;b=2'>"
+        + "Click <b>here</b></a> to review.</p>"
+      let response = try Self.response(status: ["result": "warning", "html_en_us": html])
+      let plan = try TwitchEnhancedBroadcastingPlan(
+        response: response, canvases: [Self.landscape, Self.portrait],
+        keyFrameIntervalSeconds: 2)
+      #expect(
+        plan.statusLink
+          == TwitchEnhancedBroadcastingStatusLink(
+            text: "Click here", url: URL(string: "https://help.twitch.tv/s/article/eb?a=1&b=2")!))
+      #expect(TwitchEnhancedBroadcastingPlan.statusLink("<p>No link.</p>") == nil)
+      #expect(TwitchEnhancedBroadcastingPlan.statusLink("<a href=\"https://x.test/\"> </a>") == nil)
+    }
+
     @Test("LUB-1076: Report a rejected request without the stream key")
     func reportRejectedRequestWithoutStreamKey() async throws {
       let body = Data(#"{"error":"bad key live_123_abc"}"#.utf8)

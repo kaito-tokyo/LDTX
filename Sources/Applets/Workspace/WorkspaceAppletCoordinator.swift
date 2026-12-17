@@ -338,8 +338,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     recordingSession.twitchEnhancedBroadcastingDidChange = { [weak stateService] summary in
       stateService?.twitchEnhancedBroadcasting = summary
     }
-    recordingSession.confirmOutputWarning = { [weak stateService] title, message in
-      await stateService?.confirmOutputWarning(.init(title: title, message: message)) ?? false
+    recordingSession.confirmOutputStart = { [weak stateService] plan in
+      await stateService?.confirmOutputStart(plan) ?? false
     }
     self.recordingSession = recordingSession
     self.audioCoordinator = audioCoordinator
@@ -832,7 +832,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         })
       if case .succeeded = result {
         stateService.isClosed = true
-        stateService.resolveOutputWarning(proceed: false)
+        stateService.resolveOutputStart(proceed: false)
         documentConnection?.disconnect()
         closeErrorPresentation()
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
@@ -929,7 +929,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public func stopOutput() async {
-    stateService.resolveOutputWarning(proceed: false)
+    stateService.resolveOutputStart(proceed: false)
     recordingSession.cancelPendingCut()
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
     _ = await transactionalCommands.submit(

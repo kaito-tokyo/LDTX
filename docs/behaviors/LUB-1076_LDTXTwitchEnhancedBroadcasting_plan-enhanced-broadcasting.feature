@@ -53,6 +53,12 @@ Feature: Plan Twitch Enhanced Broadcasting
       | warning | succeeds with the message as plain text        |
       | error   | is refused with the message as plain text      |
 
+  @LUB-1076.8 @Unit
+  Scenario: Keep the first HTTPS link of Twitch's message
+    Given Twitch's HTML message contains links
+    When the answer is validated
+    Then the plan keeps the first link with an HTTPS destination and text, with the text as it appears in the plain-text message
+
   @LUB-1076.5 @Unit
   Scenario: Report a rejected request without the stream key
     Given Twitch answers HTTP 400 with a body that repeats the stream key

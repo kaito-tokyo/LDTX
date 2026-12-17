@@ -66,32 +66,32 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// Assigned cameras that the last capture synchronization found
   /// disconnected or could not start; runtime status, not undoable.
   public var unavailableCameraIDs: Set<String> = []
-  /// A warning output start waits on until the user continues or cancels; see
-  /// ``confirmOutputWarning(_:)``.
-  public private(set) var pendingOutputWarning: WorkspaceOutputWarning?
-  @ObservationIgnored private var outputWarningContinuation: CheckedContinuation<Bool, Never>?
+  /// The plan output start waits on until the user starts or cancels; see
+  /// ``confirmOutputStart(_:)``.
+  public private(set) var pendingOutputStart: OutputStartPlan?
+  @ObservationIgnored private var outputStartContinuation: CheckedContinuation<Bool, Never>?
   /// The Twitch Enhanced Broadcasting stream being sent; runtime status, not undoable.
   public var twitchEnhancedBroadcasting: TwitchEnhancedBroadcastingSummary?
   public var visionResults: [Int64: String] = [:]
   public var visionFailureMessages: [Int64: String] = [:]
   public var modelPreparationGeneration: UInt64 = 0
 
-  /// Shows a warning and waits until the user continues (`true`) or cancels (`false`).
-  /// A warning already shown is cancelled first.
-  public func confirmOutputWarning(_ warning: WorkspaceOutputWarning) async -> Bool {
-    resolveOutputWarning(proceed: false)
+  /// Shows the plan and waits until the user starts (`true`) or cancels (`false`).
+  /// A plan already shown is cancelled first.
+  public func confirmOutputStart(_ plan: OutputStartPlan) async -> Bool {
+    resolveOutputStart(proceed: false)
     guard !isClosed else { return false }
     return await withCheckedContinuation { continuation in
-      outputWarningContinuation = continuation
-      pendingOutputWarning = warning
+      outputStartContinuation = continuation
+      pendingOutputStart = plan
     }
   }
 
-  /// Answers the shown warning, if any. Stopping output or closing the Workspace cancels it.
-  public func resolveOutputWarning(proceed: Bool) {
-    let continuation = outputWarningContinuation
-    outputWarningContinuation = nil
-    pendingOutputWarning = nil
+  /// Answers the shown plan, if any. Stopping output or closing the Workspace cancels it.
+  public func resolveOutputStart(proceed: Bool) {
+    let continuation = outputStartContinuation
+    outputStartContinuation = nil
+    pendingOutputStart = nil
     continuation?.resume(returning: proceed)
   }
 
@@ -265,15 +265,3 @@ extension WorkspaceDocument: WritableDocument {
 }
 
 extension WorkspaceDocument: Document {}
-
-/// A warning about output the user may accept before output starts.
-public struct WorkspaceOutputWarning: Identifiable, Equatable, Sendable {
-  public let id = UUID()
-  public var title: String
-  public var message: String
-
-  public init(title: String, message: String) {
-    self.title = title
-    self.message = message
-  }
-}
