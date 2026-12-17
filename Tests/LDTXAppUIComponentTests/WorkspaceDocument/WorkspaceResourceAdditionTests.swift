@@ -334,6 +334,17 @@ extension AppUIComponentTestSuite.Shard1 {
         expectTrue(
           WorkspaceBundleValidatorV4.validationIssues(in: state.workspace)
             .filter { $0.entityID == id }.isEmpty)
+      case .image:
+        guard case .image(let value) = component.videoComponent else {
+          Issue.record("Wrong component case")
+          return
+        }
+        expectEqual(value.internalID, id)
+        // The Inspector chooses the image; until then the Image draws nothing and saves.
+        expectTrue(value.imageInternalID == nil)
+        expectTrue(
+          WorkspaceBundleValidatorV4.validationIssues(in: state.workspace)
+            .filter { $0.entityID == id }.isEmpty)
       }
       expectEqual(state.workspaceDefinition.programs, [program])
     }

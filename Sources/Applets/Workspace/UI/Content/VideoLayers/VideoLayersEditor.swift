@@ -154,14 +154,13 @@ final class VideoLayersEditorState {
       let component = stateService.workspaceDefinition.videoComponents.first { $0.internalID == id }
       row.name = component?.displayName ?? "Missing Video Layer"
       switch component?.videoComponent {
-      case .vfxSource, .clock, .dynamicText, .webWidget: row.supportsPlacement = true
+      case .vfxSource, .image, .clock, .dynamicText, .webWidget: row.supportsPlacement = true
       default: row.supportsPlacement = false
       }
-      // Only VFX Sources apply insets; other kinds ignore them when rendering.
-      if case .vfxSource = component?.videoComponent {
-        row.supportsCrop = true
-      } else {
-        row.supportsCrop = false
+      // Only VFX Sources and Images apply insets; other kinds ignore them when rendering.
+      switch component?.videoComponent {
+      case .vfxSource, .image: row.supportsCrop = true
+      default: row.supportsCrop = false
       }
       row.isHidden = preferences.videoLayerHidden[id] ?? false
       if !row.hasLocalTextChanges && !row.isEditing {

@@ -232,6 +232,79 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     expectEqual(camera.sourceRect, SIMD4<Float>(0.5, 1, -0.5, -1))
   }
 
+  @Test(
+    "LUB-1020: An Image draws the centered part of its image that covers the canvas",
+    arguments: [
+      // A square image on a Landscape canvas shows its middle rows.
+      ImageCoverCase(
+        canvas: SIMD2(1920, 1080), image: SIMD2(1000, 1000), cropLeft: 0,
+        destination: SIMD4(0, 0, 1920, 1080), source: SIMD4(0, 0.21875, 1, 0.5625)),
+      // The same image on a Portrait canvas shows its middle columns.
+      ImageCoverCase(
+        canvas: SIMD2(1080, 1920), image: SIMD2(1000, 1000), cropLeft: 0,
+        destination: SIMD4(0, 0, 1080, 1920), source: SIMD4(0.21875, 0, 0.5625, 1)),
+      // An image of the canvas's own aspect ratio is shown whole.
+      ImageCoverCase(
+        canvas: SIMD2(1920, 1080), image: SIMD2(3840, 2160), cropLeft: 0,
+        destination: SIMD4(0, 0, 1920, 1080), source: SIMD4(0, 0, 1, 1)),
+      // A left inset crops the covering region, not the whole image.
+      ImageCoverCase(
+        canvas: SIMD2(1080, 1920), image: SIMD2(1000, 1000), cropLeft: 50,
+        destination: SIMD4(0, 0, 540, 1920), source: SIMD4(0.5, 0, 0.28125, 1)),
+    ])
+  func imageCoversCanvas(_ testCase: ImageCoverCase) throws {
+    let source = try makeSource(
+      contentKind: .captured, hasAlphaMask: false, width: testCase.image.x,
+      height: testCase.image.y)
+    let camera = try makeSource(contentKind: .captured, hasAlphaMask: false)
+    let url = URL(fileURLWithPath: "/tmp/background.png")
+    let composite = CompositeProgramDefinition(steps: [
+      CompositeProgramStep(
+        id: "image",
+        component: .image(ImageComponent(imageURL: url, sourceCropLeft: testCase.cropLeft)))
+    ])
+    var commands: [MetalVideoComponentCommand] = []
+    composite.appendComponentCommands(
+      to: &commands, worldWidth: testCase.canvas.x, worldHeight: testCase.canvas.y,
+      outputWidth: testCase.canvas.x, outputHeight: testCase.canvas.y, source: camera,
+      sourceForImage: { $0 == url ? source : nil }, timeSeconds: 0)
+
+    guard case .cameraInput(let image) = try require(commands.first),
+      case .nv12Textures(_, let luma, _, _, _, _) = image.source
+    else {
+      Issue.record("Expected the Image to draw its decoded image.")
+      return
+    }
+    expectEqual(luma.width, testCase.image.x)
+    expectEqual(image.destinationRect, testCase.destination)
+    expectTrue(simd_distance(image.sourceRect, testCase.source) < 1e-5)
+  }
+
+  @Test("LUB-1020: An Image whose image is not decoded draws nothing")
+  func imageWithoutDecodedImageDrawsNothing() throws {
+    let camera = try makeSource(contentKind: .captured, hasAlphaMask: false)
+    for component in [
+      ImageComponent(imageURL: URL(fileURLWithPath: "/tmp/background.png")), ImageComponent(),
+    ] {
+      var commands: [MetalVideoComponentCommand] = []
+      CompositeProgramDefinition(steps: [
+        CompositeProgramStep(id: "image", component: .image(component))
+      ])
+      .appendComponentCommands(
+        to: &commands, worldWidth: 64, worldHeight: 64, outputWidth: 64, outputHeight: 64,
+        source: camera, timeSeconds: 0)
+      expectTrue(commands.isEmpty)
+    }
+  }
+
+  struct ImageCoverCase: Sendable {
+    var canvas: SIMD2<Int>
+    var image: SIMD2<Int>
+    var cropLeft: Float
+    var destination: SIMD4<UInt32>
+    var source: SIMD4<Float>
+  }
+
   private func cameraCommand(source: MetalVideoSource) -> MetalVideoComponentCommand? {
     var commands: [MetalVideoComponentCommand] = []
     ProgramComponent.inputCameraDevice(InputDeviceComponent()).appendComponentCommands(
@@ -252,14 +325,16 @@ struct ProgramRenderingOrderIntegrationTestSuite {
 
   private func makeSource(
     contentKind: VideoFrameContentKind,
-    hasAlphaMask: Bool
+    hasAlphaMask: Bool,
+    width: Int = 16,
+    height: Int = 16
   ) throws -> MetalVideoSource {
     let device = try require(MTLCreateSystemDefaultDevice())
     var pixelBuffer: CVPixelBuffer?
     let status = CVPixelBufferCreate(
       kCFAllocatorDefault,
-      16,
-      16,
+      width,
+      height,
       kCVPixelFormatType_32BGRA,
       [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
       &pixelBuffer
@@ -270,7 +345,7 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     let metalTexture = try require(
       device.makeTexture(
         descriptor: MTLTextureDescriptor.texture2DDescriptor(
-          pixelFormat: .bgra8Unorm, width: 16, height: 16, mipmapped: false),
+          pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false),
         iosurface: surface,
         plane: 0))
     let alphaTexture =

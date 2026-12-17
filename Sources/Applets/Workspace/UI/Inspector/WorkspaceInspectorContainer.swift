@@ -180,6 +180,13 @@ public struct WorkspaceInspectorContainer: View {
       } else {
         emptyInspector
       }
+    case .imageVideoComponent:
+      if let internalID = selector.internalID {
+        ImageInspector(
+          stateService: stateService, appletData: appletData, internalID: internalID)
+      } else {
+        emptyInspector
+      }
     case .ocrVision:
       if let internalID = selector.internalID,
         let vision = $stateService.ocrVision(internalID: internalID, undoManager: undoManager)

@@ -327,6 +327,42 @@ extension AppUIComponentTestSuite.Shard2 {
       undo.redo()
       expectEqual(document.workspace, selected)
     }
+
+    @Test("LUB-1031: Image choice registers one undo and never reuses a model ID")
+    func imageChoiceRegistersOneUndoWithItsOwnID() throws {
+      let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+        $0.videoComponents = [.with { $0.videoComponent = .image(.with { $0.internalID = 1 }) }]
+        $0.visions = [.with { $0.vision = .ldtxSceneDetectorVision(.with { $0.internalID = 2 }) }]
+      }
+      let document = WorkspaceDocument(definition: definition)
+      document.setVisionModelURL(
+        URL(fileURLWithPath: "/tmp/model-choice.mlmodel"), for: 2, undoManager: nil)
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+
+      let original = document.workspace
+      let image = URL(fileURLWithPath: "/tmp/image-choice.png")
+      undo.beginUndoGrouping()
+      document.setImageURL(image, for: 1, undoManager: undo)
+      undo.endUndoGrouping()
+      let selected = document.workspace
+      guard case .image(let component) = selected.definition.videoComponents[0].videoComponent
+      else {
+        Issue.record("Missing Image")
+        return
+      }
+      let id = try require(component.imageInternalID)
+      expectTrue(id > 0)
+      expectTrue(selected.visionModels[id] == nil)
+      expectEqual(selected.images[id], image)
+      document.setImageURL(image, for: 1, undoManager: undo)
+      expectEqual(document.workspace, selected)
+      undo.undo()
+      expectEqual(document.workspace, original)
+      expectTrue(!undo.canUndo)
+      undo.redo()
+      expectEqual(document.workspace, selected)
+    }
   }
 }
 

@@ -89,3 +89,27 @@ Feature: LDTXCorelibs validate and persist workspaces
       | a Web Widget            | no issue                |
       | another Video Component | missingAudioInputDevice |
       | no resource             | missingAudioInputDevice |
+
+  @LUB-1002.10 @Integration
+  Scenario: Keep images assigned to Image components
+    Given an Image component whose image ID names an image file
+    When the Workspace is written, read, and written again after its Image is cleared and the source removed
+    Then the image is stored in the Images directory named by its image ID, under its original name
+    And the image remains in the package after its Image is cleared
+
+  @LUB-1002.11 @Unit
+  Scenario Outline: Validate image references and resources
+    Given an Image component with image ID <image_id> and image resource <resource>
+    When the Workspace is validated
+    Then validation reports <result>
+    And a Workspace with an issue is not written
+
+    Examples:
+      | image_id | resource                | result               |
+      | 9        | a JPEG file             | no issue             |
+      | absent   | none                    | no issue             |
+      | 9        | none                    | missingImage         |
+      | -1       | none                    | invalidImageID       |
+      | 9        | a GIF file              | invalidImageResource |
+      | 9        | a directory named .png  | invalidImageResource |
+      | 9        | a symbolic link to .png | invalidImageResource |

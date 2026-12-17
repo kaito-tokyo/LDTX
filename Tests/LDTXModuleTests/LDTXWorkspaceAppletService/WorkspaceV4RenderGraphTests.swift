@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
+import Foundation
 import LDTXCorelibs
 import LDTXProgramRuntime
 import LDTXRichText
@@ -453,6 +454,56 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       expectTrue(abs(widget.destinationWidth - 800 / canvasWidth * 1.5) < 1e-6)
       expectTrue(abs(widget.destinationHeight - 600 / canvasHeight * 0.5) < 1e-6)
     }
+  }
+
+  @Test("LUB-1072: Places an Image layer like a VFX Source and resolves its saved image")
+  func placesImageLayerLikeVfxSource() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [.with { $0.internalID = 7 }]
+    definition.videoComponents = [
+      .with {
+        $0.videoComponent = .image(
+          .with {
+            $0.internalID = 30
+            $0.imageInternalID = 9
+          })
+      },
+      .with { $0.videoComponent = .image(.with { $0.internalID = 31 }) },
+    ]
+    let transform = Ldtx_Workspace_V4_BasicTransform.with {
+      $0.translationX = .with { $0.set(num: 1, den: 4) }
+      $0.translationY = .with { $0.set(num: -1, den: 2) }
+      $0.scaleX = .with { $0.set(num: 3, den: 2) }
+      $0.scaleY = .with { $0.set(num: 1, den: 2) }
+      $0.leftInset = .with { $0.set(num: 1, den: 10) }
+      $0.bottomInset = .with { $0.set(num: 1, den: 5) }
+    }
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    preferences.portraitProgramPreferences[7] = .with {
+      $0.videoLayerInternalIds = [30, 31]
+      $0.videoLayerTransforms[30] = transform
+    }
+    let url = URL(fileURLWithPath: "/tmp/Images/9/Background.png")
+    let graph = try WorkspaceV4RenderGraph(
+      definition: definition,
+      canvas: try WorkspaceProgramCanvasSnapshot(
+        definition: definition, preferences: preferences, programInternalID: 7,
+        target: .portrait),
+      images: [9: url])
+
+    expectEqual(graph.composite.steps.map(\.name), ["v4-31", "v4-30"])
+    guard case .image(let unassigned) = graph.composite.steps.first?.component,
+      case .image(let image) = graph.composite.steps.last?.component
+    else {
+      Issue.record("Expected Image steps")
+      return
+    }
+    expectEqual(unassigned, ImageComponent())
+    expectEqual(
+      image,
+      ImageComponent(
+        imageURL: url, sourceCropBottom: 20, sourceCropLeft: 10, destinationX: 270,
+        destinationY: -960, destinationScaleX: 1.5, destinationScaleY: 0.5))
   }
 
   @Test("LUB-1072: Projects a Web Widget component on its own at its viewport size")

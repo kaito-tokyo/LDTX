@@ -62,6 +62,7 @@ public struct WorkspaceBundleReaderV4 {
       outputSettingsExternalID: outputSettingsExternalID.uuidString.lowercased(),
       outputSettings: outputSettings,
       visionModels: try WorkspaceModelFiles.read(at: bundleURL),
+      images: try WorkspaceImageFiles.read(at: bundleURL),
       launcher: WorkspaceLauncher.read(at: bundleURL))
     try WorkspaceBundleValidatorV4.validate(workspace)
     return workspace

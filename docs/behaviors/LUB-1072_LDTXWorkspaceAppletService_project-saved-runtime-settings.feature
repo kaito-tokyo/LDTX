@@ -38,3 +38,10 @@ Feature: Project saved settings into runtime values
     When their render graphs are built
     Then the Web Widget layer keeps its place in the composite as a Web Widget
     And its extent is its viewport in Canvas pixels multiplied by the layer scale
+
+  @LUB-1072.6 @Unit
+  Scenario: Place Image layers like VFX Source layers
+    Given a Portrait canvas whose saved video layers include a cropped, translated, and scaled Image with a saved image and an Image without one
+    When its render graph is built
+    Then the Image layer takes its crop, translation in Canvas pixels, and scale as a VFX Source does
+    And it refers to the saved copy of its image, while the Image without one refers to no image

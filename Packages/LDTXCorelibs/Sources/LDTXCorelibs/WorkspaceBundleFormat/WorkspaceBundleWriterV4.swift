@@ -79,9 +79,10 @@ public struct WorkspaceBundleWriterV4 {
   /// Writes a complete package from `workspace` alone.
   ///
   /// The destination is treated as a new location: it is never read, and
-  /// `Info.plist`, every model in `workspace.visionModels`, all three
+  /// `Info.plist`, every model in `workspace.visionModels`, every image in `workspace.images`,
+  /// all three
   /// documents, and `launcher.json` when the launcher has entries are written to it; an empty
-  /// launcher removes any `launcher.json` already there. Model sources must stay readable for the
+  /// launcher removes any `launcher.json` already there. Model and image sources must stay readable for the
   /// duration of the write and must not be inside the package being replaced.
   /// Validation and serialization finish before the destination changes.
   public func write(_ workspace: WorkspaceV4Bundle, to destination: URL) throws {
@@ -102,6 +103,7 @@ public struct WorkspaceBundleWriterV4 {
     try WorkspaceBundleInfoV4().encodedData().write(
       to: destination.appendingPathComponent("Info.plist"), options: .atomic)
     try WorkspaceModelFiles.write(workspace.visionModels, to: destination)
+    try WorkspaceImageFiles.write(workspace.images, to: destination)
     try definitionData.write(
       to: destination.appendingPathComponent("definition.pb"), options: .atomic)
     try preferencesData.write(

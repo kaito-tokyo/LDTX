@@ -27,6 +27,7 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
   case dynamicText = "Dynamic Text"
   case testPattern = "Test Pattern"
   case webWidget = "Web Widget"
+  case image = "Image"
   var id: Self { self }
   var inspectorKind: WorkspaceInspectorKind {
     switch self {
@@ -39,6 +40,7 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
     case .dynamicText: .dynamicTextVideoComponent
     case .testPattern: .testPatternVideoComponent
     case .webWidget: .webWidgetVideoComponent
+    case .image: .imageVideoComponent
     }
   }
   func make(id: Int64, name: String, url: String = "") throws
@@ -54,6 +56,7 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
     case .dynamicText: try WorkspaceResourceFactory.makeDynamicText(id: id, name: name)
     case .testPattern: WorkspaceResourceFactory.makeTestPattern(id: id, name: name)
     case .webWidget: WorkspaceResourceFactory.makeWebWidget(id: id, name: name, url: url)
+    case .image: WorkspaceResourceFactory.makeImage(id: id, name: name)
     }
   }
 }

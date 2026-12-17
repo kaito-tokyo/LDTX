@@ -66,9 +66,10 @@ the relevant design or feature documentation instead.
   Environment delegate and requires the dependency after View installation.
   View reconstruction preserves Coordinator identity. Close releases the application
   registration only after asynchronous cleanup; Document holds no runtime owner.
-- Snapshots contain captured values and model source URLs. Model IDs are assigned
-  on selection and remain unchanged during saving. Writer copies resources
-  without modifying Definition and holds no callbacks into Document.
+- Snapshots contain captured values and the source URLs of models and images.
+  Model and image IDs are assigned on selection and remain unchanged during
+  saving. Writer copies resources without modifying Definition and holds no
+  callbacks into Document.
 - Reader and Writer snapshots are WorkspaceV4Bundle values. Configuration owns
   document location separately. Applying a Reader snapshot replaces the whole
   editable value without Undo, preserving UI status. There is no implicit
