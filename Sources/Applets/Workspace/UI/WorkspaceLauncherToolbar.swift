@@ -7,106 +7,98 @@ import LDTXWorkspaceAppletInterface
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A row above the Content that opens the Workspace launcher's links and edits them in a sheet.
+/// Toolbar items that open the Workspace launcher's links. They take the place of the document
+/// title, so the links the user names serve as the Workspace's user-defined title.
 ///
-/// The bar keeps launcher links out of the window toolbar, so the number of links does not
-/// compete with the toolbar's own controls.
-struct WorkspaceLauncherBar: View {
+/// The links and the Launcher menu share one toolbar item, drawn inside one frame, so they read
+/// as one title apart from the Workspace controls. In a narrow window the item moves into the
+/// toolbar's overflow menu before the output controls do.
+struct WorkspaceLauncherToolbarItems: ToolbarContent {
   let stateService: WorkspaceDocument
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
-  @Environment(\.undoManager) private var undoManager
-  @State private var isEditing = false
 
-  var body: some View {
+  var body: some ToolbarContent {
     let entries = stateService.workspace.launcher.entries
-    HStack(spacing: 6) {
-      if entries.isEmpty {
-        Button("Add Launcher Links…", systemImage: "plus") { isEditing = true }
-          .buttonStyle(.borderless)
-          .foregroundStyle(.secondary)
-          .accessibilityIdentifier("workspace.launcherBar.add")
-        Spacer(minLength: 0)
-      } else {
-        ScrollView(.horizontal) {
-          HStack(spacing: 6) {
-            ForEach(entries.indices, id: \.self) { index in
-              entryButton(entries[index])
-            }
-          }
-          .padding(.vertical, 1)
+    if entries.isEmpty {
+      ToolbarItem(id: "workspace.launcher.add", placement: .principal) {
+        Button("Add Launcher Links…", systemImage: "plus") {
+          stateService.isEditingLauncher = true
         }
-        .scrollIndicators(.never)
-        if entries.count > 1 {
-          Button("Open All", systemImage: "square.stack") {
-            Self.openAll(entries, with: runtimeActions())
-          }
-          .labelStyle(.iconOnly)
-          .help("Open All Links")
-          .disabled(!entries.contains(where: \.isOpenable))
-          .accessibilityIdentifier("workspace.launcherBar.openAll")
-        }
-        Button("Edit Launcher…", systemImage: "pencil") { isEditing = true }
-          .labelStyle(.iconOnly)
-          .help("Edit Launcher Links")
-          .accessibilityIdentifier("workspace.launcherBar.edit")
+        .help("Add Launcher Links")
+        .disabled(stateService.isClosed)
+        .accessibilityIdentifier("workspace.launcher.add")
       }
-    }
-    .buttonStyle(.borderless)
-    .controlSize(.small)
-    .padding(.horizontal, 8)
-    .frame(height: 28)
-    .disabled(stateService.isClosed)
-    .sheet(isPresented: $isEditing) {
-      WorkspaceLauncherEditor(stateService: stateService, undoManager: undoManager)
+      .visibilityPriority(.low)
+    } else {
+      // One item, not a ToolbarItemGroup: AppKit splits a SwiftUI group into separate items,
+      // and only a single item is drawn inside one frame.
+      ToolbarItem(id: "workspace.launcher", placement: .principal) {
+        HStack(spacing: 2) {
+          ForEach(entries.indices, id: \.self) { index in
+            WorkspaceLauncherEntryButton(
+              entry: entries[index], stateService: stateService, runtimeActions: runtimeActions)
+          }
+          Button("Edit Launcher…", systemImage: "pencil") { stateService.isEditingLauncher = true }
+            .labelStyle(.iconOnly)
+            .help("Edit Launcher Links")
+            .disabled(stateService.isClosed)
+            .accessibilityIdentifier("workspace.launcher.edit")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Launcher")
+      }
+      .visibilityPriority(.low)
     }
   }
+}
 
-  /// A text-only button. A colored entry is a prominent button in its color; the title carries
-  /// the meaning, so the color is never the only signal.
-  @ViewBuilder
-  private func entryButton(_ entry: WorkspaceLauncherEntry) -> some View {
-    let button = Button {
+/// A link button: the title the user entered, marked with an icon that tells it opens a link
+/// rather than running a Workspace control. Every link has the same button style; an entry's
+/// color only tints that icon, so the links stay calm beside the Workspace controls. The title
+/// carries the meaning, so the color is never the only signal.
+private struct WorkspaceLauncherEntryButton: View {
+  let entry: WorkspaceLauncherEntry
+  let stateService: WorkspaceDocument
+  let runtimeActions: () -> (any WorkspaceRuntimeActions)?
+
+  var body: some View {
+    Button {
       runtimeActions()?.openLauncherEntry(entry)
     } label: {
-      Text(entry.menuTitle).lineLimit(1)
-    }
-    Group {
-      if let color = entry.color {
-        button.buttonStyle(.borderedProminent).tint(color.swiftUIColor)
-      } else {
-        button.buttonStyle(.bordered)
+      // A Label in a toolbar shows only its icon, and .titleAndIcon spaces them too widely, so
+      // the icon and title sit in a tight stack. The icon is decorative; the title names the link.
+      HStack(spacing: 3) {
+        Image(systemName: "arrow.up.forward.app")
+          .foregroundStyle(
+            entry.color.map { AnyShapeStyle($0.swiftUIColor) } ?? AnyShapeStyle(.primary)
+          )
+          .accessibilityHidden(true)
+        Text(entry.menuTitle).lineLimit(1)
       }
     }
     .help(entry.helpText)
-    .disabled(!entry.isOpenable)
+    .disabled(stateService.isClosed || !entry.isOpenable)
     .contextMenu {
-      Button("Edit Launcher…") { isEditing = true }
+      Button("Edit Launcher…") { stateService.isEditingLauncher = true }
     }
-    .accessibilityIdentifier("workspace.launcherBar.entry")
+    .accessibilityIdentifier("workspace.launcher.entry")
   }
-
-  /// Opens every entry with a valid URL or with only an application, in order, skipping the rest.
-  static func openAll(
-    _ entries: [WorkspaceLauncherEntry], with actions: (any WorkspaceRuntimeActions)?
-  ) {
-    guard let actions else { return }
-    for entry in entries where entry.isOpenable {
-      actions.openLauncherEntry(entry)
-    }
-  }
-
 }
 
 extension View {
-  /// Puts the Workspace Launcher Bar above this view, which is the Content pane of a Workspace.
-  public func workspaceLauncherBar(
-    stateService: WorkspaceDocument,
-    runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
-  ) -> some View {
-    VStack(spacing: 0) {
-      WorkspaceLauncherBar(stateService: stateService, runtimeActions: runtimeActions)
-      Divider()
-      self
+  /// Presents the launcher editor of a Workspace window when its toolbar asks for it.
+  public func workspaceLauncherEditor(stateService: WorkspaceDocument) -> some View {
+    modifier(WorkspaceLauncherEditorPresenter(stateService: stateService))
+  }
+}
+
+private struct WorkspaceLauncherEditorPresenter: ViewModifier {
+  @Bindable var stateService: WorkspaceDocument
+  @Environment(\.undoManager) private var undoManager
+
+  func body(content: Content) -> some View {
+    content.sheet(isPresented: $stateService.isEditingLauncher) {
+      WorkspaceLauncherEditor(stateService: stateService, undoManager: undoManager)
     }
   }
 }
@@ -127,7 +119,7 @@ struct WorkspaceLauncherEditor: View {
       Text("Launcher")
         .font(.headline)
       Text(
-        "Links opened from the Launcher Bar while working with this Workspace. Leave the URL empty to open only the application."
+        "Links shown in the toolbar while working with this Workspace. Leave the URL empty to open only the application."
       )
       .font(.callout)
       .foregroundStyle(.secondary)

@@ -51,6 +51,8 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public var inspectorSelector: WorkspaceInspectorSelector?
   public var isInspectorVisible = true
   public var isSidebarVisible = true
+  /// Whether the launcher editor sheet is shown. Window-local, like the pane visibility.
+  public var isEditingLauncher = false
 
   /// The narrowest width at which the Content pane's editors stay usable.
   public static let minimumContentWidth: CGFloat = 320

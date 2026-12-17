@@ -43,8 +43,8 @@ final class WorkspaceTestWindow: NSWindow {
       sidebar: WorkspaceSidebar(
         stateService: stateService, deviceRegistry: deviceRegistry,
         appletData: appletData, document: document, runtimeActions: runtimeActions),
-      content: contentPane.workspaceLauncherBar(
-        stateService: stateService, runtimeActions: runtimeActions),
+      content: contentPane.workspaceProgramSwitcherBar(
+        stateService: stateService, appletData: appletData, runtimeActions: runtimeActions),
       inspector: WorkspaceInspectorContainer(
         deviceRegistry: deviceRegistry, stateService: stateService, appletData: appletData,
         document: document, runtimeWorkspace: { [weak document] in document?.runtimeWorkspace },
@@ -54,6 +54,7 @@ final class WorkspaceTestWindow: NSWindow {
       WorkspaceToolbar(stateService: stateService, runtimeActions: runtimeActions)
     }
     .workspaceErrorAlert(stateService: stateService)
+    .workspaceLauncherEditor(stateService: stateService)
     let host = NSHostingController(rootView: root)
     host.sizingOptions = []
     host.sceneBridgingOptions = [.toolbars]

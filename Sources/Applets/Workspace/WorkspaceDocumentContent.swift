@@ -55,7 +55,8 @@ public struct WorkspaceDocumentContent: View {
         pairedPreview: runtime.pairedPreview, layerMeasurer: runtime.layerMeasurer,
         runtimeActions: actions
       )
-      .workspaceLauncherBar(stateService: stateService, runtimeActions: actions),
+      .workspaceProgramSwitcherBar(
+        stateService: stateService, appletData: runtime.appletData, runtimeActions: actions),
       inspector: WorkspaceInspectorContainer(
         deviceRegistry: runtime.deviceRegistry, stateService: stateService,
         appletData: runtime.appletData, document: document,
@@ -67,10 +68,11 @@ public struct WorkspaceDocumentContent: View {
     .toolbar {
       WorkspaceToolbar(stateService: stateService, runtimeActions: actions)
     }
-    // The toolbar holds Workspace controls only. The document name stays the window title, shown
-    // in the Window menu and Mission Control, but takes no toolbar space from the controls.
+    // The launcher links take the title's place in the toolbar as the user-defined title. The
+    // document name stays the window title, shown in the Window menu and Mission Control.
     .toolbar(removing: .title)
     .workspaceErrorAlert(stateService: stateService)
+    .workspaceLauncherEditor(stateService: stateService)
     .workspaceOutputStartSheet(stateService: stateService)
   }
 }

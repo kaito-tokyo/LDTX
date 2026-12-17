@@ -35,10 +35,10 @@ Feature: preserve window local layout
     Then its width returns to 280 pixels without allowing collapse from window resizing
 
   @LUB-1049.5 @UIComponent
-  Scenario: Keep an empty Program selector visible
+  Scenario: Keep an empty Program Switcher visible
     Given a Workspace without Programs
-    When its Program selector is displayed
-    Then it shows an empty state
+    When its Program Switcher is displayed
+    Then it shows an Add Program button
 
   @LUB-1049.6 @UIComponent
   Scenario: Stop observing shared device assignments after shutdown
@@ -54,20 +54,20 @@ Feature: preserve window local layout
     And the badge clears after all registered Workspaces stop
 
   @LUB-1049.8 @UIComponent
-  Scenario: Arrange Program choices vertically
+  Scenario: Arrange Program choices in one row
     Given a Workspace with multiple Programs
-    When the Program selector is displayed
-    Then its choices are arranged vertically
+    When the Program Switcher is displayed
+    Then its choices are arranged in one horizontal row of fixed height
 
   @LUB-1049.9 @UIComponent
   Scenario: Resolve a missing saved Program without rewriting its ID
     Given a saved Program selection that is absent from the current definition
-    When the Program selector resolves the current selection
+    When the Program Switcher resolves the current selection
     Then it displays a valid current Program if one exists
     And the saved selection is not silently rewritten
 
   @LUB-1049.10 @UIComponent
   Scenario: Reject Program selection without a runtime
-    Given a Program inspector without a connected runtime
+    Given a Program Switcher without a connected runtime
     When a Program is selected
     Then selection fails without changing the saved selection

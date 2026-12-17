@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Version 16 of the Web Widget wire format ("LWW2"): a display list as typed tables of
-// fixed-size records and an Ordering Array, specified in Packages/LDTXWebWidget/Sources/LDTXWebWidgetWire/docs/web-widget-wire-format.md. The
-// structures below are the records as they travel, little-endian and packed in 4-byte words, so
-// a table can be copied from a message as it is. They contain no pointers and can be shared
+// fixed-size records and an Ordering Array, specified in
+// Packages/LDTXWebWidget/Sources/LDTXWebWidgetWire/docs/web-widget-wire-format.md.
+// The structures below are the records as they travel, little-endian and packed in 4-byte words,
+// so a table can be copied from a message as it is. They contain no pointers and can be shared
 // with Metal shaders, which declare their floats as packed types.
 //
 // LDTX holds a list as `LDTXWebWidgetTables`: one array per table, whose record 0 is the table's

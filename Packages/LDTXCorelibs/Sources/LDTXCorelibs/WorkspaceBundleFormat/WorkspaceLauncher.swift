@@ -8,8 +8,8 @@
   import Foundation
 #endif
 
-/// The color of a launcher entry's button, chosen from a fixed palette of system colors so the
-/// title stays readable in light and dark appearance.
+/// The color of a launcher entry's icon, chosen from a fixed palette of system colors that adapt
+/// to light and dark appearance.
 public enum WorkspaceLauncherColor: String, Codable, CaseIterable, Sendable {
   case red, orange, yellow, green, blue, purple, pink, gray
 }
@@ -26,7 +26,7 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
   /// The application that opens `url`. `nil` opens it in the default application. With an empty
   /// `url`, the application is opened by itself.
   public var applicationBundleIdentifier: String?
-  /// The color of the entry's button. `nil` is the standard button color.
+  /// The color of the entry's icon. `nil` is the standard icon color.
   public var color: WorkspaceLauncherColor?
 
   public init(
