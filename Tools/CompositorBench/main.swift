@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Compositor benchmark for docs/compositor-rendering-plan.md: the current LDTX kernels (A)
-// against prototype designs. Variants are kept as the experiment record.
+// Compositor benchmark behind Sources/LDTXVideoRendering/docs/canvas-compositor.md: the former
+// integer LDTX kernels (A) against prototype designs. Variants are kept as the experiment record.
 import CoreVideo
 import Foundation
 import Metal

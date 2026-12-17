@@ -70,6 +70,8 @@ public final class WorkspaceV4RecordingSession {
   private var youtubeRTMPSService: YouTubeRTMPSWorkspaceService?
   private var twitchRTMPSService: YouTubeRTMPSWorkspaceService?
   private var twitchMultitrackService: TwitchMultitrackRTMPSService?
+  /// The Canvas that mixes the Twitch VOD audio during output, or `nil` without a VOD track.
+  private var vodAudioMixCanvas: ActiveDualProgramOutputSession.Canvas?
   private var twitchMultitrackSubscriptions:
     [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] = []
   /// The Enhanced Broadcasting stream being sent, for display; `nil` when none runs.
@@ -426,7 +428,10 @@ public final class WorkspaceV4RecordingSession {
       runsPortrait: runsPortrait
         && (encodesPortraitMainVideo || !portraitAdditionalEncodings.isEmpty),
       encodesLandscapeMainVideo: encodesLandscapeMainVideo,
-      encodesPortraitMainVideo: encodesPortraitMainVideo)
+      encodesPortraitMainVideo: encodesPortraitMainVideo,
+      vodAudioMixCanvas: twitchMultitrack?.vodAudioMixCanvas)
+    vodAudioMixCanvas = twitchMultitrack?.vodAudioMixCanvas
+    outputSession.updateVODPreferences(vodPreferences(for: selectedProgramInternalID))
     if let service {
       installRecordingSubscriptions(
         service: service, landscapeHub: landscapeRecordingHub ?? landscapeHub,
@@ -483,7 +488,9 @@ public final class WorkspaceV4RecordingSession {
           throw WorkspaceStreamingOutputError.twitch(tagging: error)
         }
         twitchEnhancedBroadcastingDidChange?(
-          Self.summary(of: twitchPlan, settings: output.twitchSettings))
+          Self.summary(
+            of: twitchPlan, settings: output.twitchSettings,
+            sendsVODAudio: twitchMultitrack?.vodAudioMixCanvas != nil))
       }
       guard state == .starting else { return await interruptedStartResult() }
       startStep = nil
@@ -536,9 +543,12 @@ public final class WorkspaceV4RecordingSession {
         .keyFrameIntervalSeconds
       let plan: TwitchEnhancedBroadcastingPlan
       do {
+        // The live audio is the Landscape mix, so a VOD track is worth sending only when some
+        // source joins one of the two mixes but not the other.
         plan = try await twitchEnhancedBroadcasting.plan(
           settings: output.twitchSettings, streamKey: configuration.streamKey,
-          canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds)
+          canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds,
+          vodTrackAudio: windowRuntime.preferences.audioMix(.vod, differsFrom: .landscape))
       } catch {
         throw WorkspaceStreamingOutputError.twitch(tagging: error)
       }
@@ -587,6 +597,16 @@ public final class WorkspaceV4RecordingSession {
     let tracks: [(trackID: UInt8, encoding: ProgramOutputAdditionalVideoEncoding, isPortrait: Bool)]
     /// The track whose hub supplies the audio: the first Landscape track.
     let audioTrackID: UInt8
+    /// Whether Twitch planned a VOD audio track, which the audio track's hub also supplies.
+    let sendsVODAudio: Bool
+
+    /// The Canvas that mixes the VOD audio: the Canvas of the audio track.
+    var vodAudioMixCanvas: ActiveDualProgramOutputSession.Canvas? {
+      guard sendsVODAudio, let track = tracks.first(where: { $0.trackID == audioTrackID }) else {
+        return nil
+      }
+      return track.isPortrait ? .portrait : .landscape
+    }
 
     var landscapeEncodings: [ProgramOutputAdditionalVideoEncoding] {
       tracks.filter { !$0.isPortrait }.map(\.encoding)
@@ -614,6 +634,8 @@ public final class WorkspaceV4RecordingSession {
           mainAudioMix: { @Sendable sampleBuffer in
             if carriesAudio { service.appendAudioMix(sampleBuffer) }
           },
+          vodAudioMix: carriesAudio && sendsVODAudio
+            ? { @Sendable sampleBuffer in service.appendVODAudioMix(sampleBuffer) } : nil,
           failureHandler: { @Sendable error in service.failMediaDelivery(error) })
         subscriptions.append((hub, subscription))
       }
@@ -635,6 +657,10 @@ public final class WorkspaceV4RecordingSession {
           trackID: UInt8($0.trackID), frameRate: $0.frameRate, bitRate: $0.bitRate)
       },
       audioBitRate: plan.audioBitRate,
+      vodAudioTrack: plan.vodAudioTrack.map {
+        // The plan validated the ID as 1...255.
+        TwitchMultitrackVODAudioTrack(trackID: UInt8($0.trackID), bitRate: $0.bitRate)
+      },
       eventHandler: { event in
         // Event descriptions contain fixed phases, counts and media dimensions only.
         twitchEventLogger.notice(
@@ -659,12 +685,14 @@ public final class WorkspaceV4RecordingSession {
     }
     return TwitchMultitrackOutput(
       service: service, tracks: tracks,
-      audioTrackID: tracks.first(where: { !$0.isPortrait })?.trackID ?? 0)
+      audioTrackID: tracks.first(where: { !$0.isPortrait })?.trackID ?? 0,
+      sendsVODAudio: plan.vodAudioTrack != nil)
   }
 
   static func summary(
     of plan: TwitchEnhancedBroadcastingPlan,
-    settings: Ldtx_Workspace_V4_TwitchOutputSettings?
+    settings: Ldtx_Workspace_V4_TwitchOutputSettings?,
+    sendsVODAudio: Bool = true
   ) -> TwitchEnhancedBroadcastingSummary {
     TwitchEnhancedBroadcastingSummary(
       tracks: plan.videoTracks.map {
@@ -673,7 +701,8 @@ public final class WorkspaceV4RecordingSession {
           frameRate: $0.frameRate, bitRate: $0.bitRate)
       },
       maximumVideoTracks: settings?.maximumVideoTracks.map(Int.init),
-      maximumAggregateBitrateKbps: settings?.maximumAggregateBitrateKbps.map(Int.init))
+      maximumAggregateBitrateKbps: settings?.maximumAggregateBitrateKbps.map(Int.init),
+      vodAudioBitRate: sendsVODAudio ? plan.vodAudioTrack?.bitRate : nil)
   }
 
   private static func twitchCanvas(_ configuration: ProgramRuntimeConfiguration)
@@ -1047,8 +1076,10 @@ public final class WorkspaceV4RecordingSession {
     guard
       activeSession.reconfigureAudio(
         landscapePreferences: preferences(
-          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init()),
+          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+          mix: .landscape),
         portraitPreferences: portraitPreferences(for: programID),
+        vodPreferences: vodPreferences(for: programID),
         audioDeviceIDsByInputKey: audioDeviceIDsByInputKey())
     else {
       let error = NSError(
@@ -1069,8 +1100,10 @@ public final class WorkspaceV4RecordingSession {
     do {
       try await activeSession.reconfigureAudioAndWait(
         landscapePreferences: preferences(
-          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init()),
+          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+          mix: .landscape),
         portraitPreferences: portraitPreferences(for: programID),
+        vodPreferences: vodPreferences(for: programID),
         audioDeviceIDsByInputKey: audioDeviceIDsByInputKey())
       _ = await stoppingTask?.value
       if case .failed(let message) = state {
@@ -1089,8 +1122,11 @@ public final class WorkspaceV4RecordingSession {
       return
     }
     activeSession.updateProgramPreferences(
-      preferences(windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init()))
+      preferences(
+        windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+        mix: .landscape))
     activeSession.updatePortraitProgramPreferences(portraitPreferences(for: programID))
+    activeSession.updateVODPreferences(vodPreferences(for: programID))
   }
 
   public func captureScreenshots() async throws -> [WorkspaceScreenshot] {
@@ -1379,6 +1415,7 @@ public final class WorkspaceV4RecordingSession {
     twitchHub = nil
     if twitchMultitrackService != nil { twitchEnhancedBroadcastingDidChange?(nil) }
     twitchMultitrackService = nil
+    vodAudioMixCanvas = nil
     twitchMultitrackSubscriptions = []
     landscapeSubscription = nil
     portraitSubscription = nil
@@ -1471,7 +1508,8 @@ public final class WorkspaceV4RecordingSession {
 
   private var landscapePreferences: ProgramPreferences {
     guard let id = selectedProgramInternalID else { return ProgramPreferences() }
-    return preferences(windowRuntime.preferences.landscapeProgramPreferences[id] ?? .init())
+    return preferences(
+      windowRuntime.preferences.landscapeProgramPreferences[id] ?? .init(), mix: .landscape)
   }
 
   private var selectedProgramInternalID: Int64? {
@@ -1483,23 +1521,40 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func portraitPreferences(for programInternalID: Int64) -> ProgramPreferences {
-    preferences(windowRuntime.preferences.portraitProgramPreferences[programInternalID] ?? .init())
+    preferences(
+      windowRuntime.preferences.portraitProgramPreferences[programInternalID] ?? .init(),
+      mix: .portrait)
   }
 
-  private func preferences(_ preference: Ldtx_Workspace_V4_ProgramPreferences) -> ProgramPreferences
-  {
+  /// The Twitch VOD mix: the master volume of the Program on the Canvas that mixes it, with the
+  /// VOD membership.
+  private func vodPreferences(for programInternalID: Int64?) -> ProgramPreferences {
+    guard let programInternalID else { return ProgramPreferences() }
+    let canvasPreferences =
+      vodAudioMixCanvas == .portrait
+      ? windowRuntime.preferences.portraitProgramPreferences
+      : windowRuntime.preferences.landscapeProgramPreferences
+    return preferences(canvasPreferences[programInternalID] ?? .init(), mix: .vod)
+  }
+
+  private func preferences(
+    _ preference: Ldtx_Workspace_V4_ProgramPreferences, mix: WorkspaceAudioMix
+  ) -> ProgramPreferences {
     let gain =
       (preference.audioMasterVolumeDecibels?.double ?? 0)
     var preferences = ProgramPreferences(
       masterVolume: ProgramPreferences.linearAudioChannelGain(fromDecibels: gain))
-    let gains = windowRuntime.preferences.audioChannelGainsDecibels
-    let muted = preference.audioChannelMuted
-    for inputDeviceInternalID in Set(gains.keys).union(muted.keys) {
+    let workspacePreferences = windowRuntime.preferences
+    let gains = workspacePreferences.audioChannelGainsDecibels
+    let ids = Set(gains.keys).union(workspacePreferences.audioChannelMuted.keys)
+      .union(workspacePreferences.audioMixMembership.keys)
+    for inputDeviceInternalID in ids {
       let key = "v4-\(inputDeviceInternalID)"
       preferences.audioChannelGainsByName[key] =
         ProgramPreferences.linearAudioChannelGain(
           fromDecibels: (gains[inputDeviceInternalID]?.double ?? 0))
-      preferences.audioMutedByInputDeviceName[key] = muted[inputDeviceInternalID] ?? false
+      preferences.audioMutedByInputDeviceName[key] =
+        workspacePreferences.isAudioChannelSilent(inputDeviceInternalID, in: mix)
     }
     return preferences
   }

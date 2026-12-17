@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Spike for docs/web-widget-text.md: loads each test page in a windowless WKWebView, captures its
+// Web Widget text spike: loads each test page in a windowless WKWebView, captures its
 // text blocks with capture.js, draws them with CoreText on WebKit's lines and baselines, and
 // compares the result with WebKit's own snapshot line by line.
 //

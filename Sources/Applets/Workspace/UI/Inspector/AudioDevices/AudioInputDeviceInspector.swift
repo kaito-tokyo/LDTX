@@ -39,6 +39,7 @@ struct AudioInputDeviceInspector: View {
           .id(internalID)
         }
       }
+      AudioSourceMixSection(stateService: stateService, internalID: internalID)
       AudioInputDeviceDeleteButton(stateService: stateService, deviceID: internalID)
     } else {
       missingItem

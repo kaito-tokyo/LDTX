@@ -61,6 +61,69 @@ extension OutputTestSuite {
       } else {
         #expect(preferences["maximum_aggregate_bitrate"] is NSNull)
       }
+      #expect(preferences["vod_track_audio"] as? Bool == false)
+    }
+
+    @Test("LUB-1076: Ask for a VOD audio track only when requested")
+    func askForAVODAudioTrack() throws {
+      let request = TwitchClientConfigurationRequest(
+        streamKey: "live_123_abc", clientVersion: "1.0", system: Self.system,
+        canvases: [Self.landscape], vodTrackAudio: true)
+      let body = try #require(
+        try JSONSerialization.jsonObject(with: request.httpBody()) as? [String: Any])
+      let preferences = try #require(body["preferences"] as? [String: Any])
+
+      #expect(preferences["vod_track_audio"] as? Bool == true)
+    }
+
+    @Test("LUB-1076: Plan the VOD audio track Twitch issued, and none when it issued none")
+    func planTheVODAudioTrack() throws {
+      let vod: [[String: Any]] = [
+        ["codec": "ffmpeg_aac", "track_id": 1, "channels": 2, "settings": ["bitrate": 128]]
+      ]
+      let plan = try TwitchEnhancedBroadcastingPlan(
+        response: Self.response(vod: vod), canvases: [Self.landscape, Self.portrait],
+        keyFrameIntervalSeconds: 2)
+      #expect(plan.vodAudioTrack == .init(trackID: 1, bitRate: 128_000))
+      #expect(plan.description.contains("VOD audio #1 128 kbps"))
+
+      let withoutVOD = try TwitchEnhancedBroadcastingPlan(
+        response: Self.response(vod: []), canvases: [Self.landscape, Self.portrait],
+        keyFrameIntervalSeconds: 2)
+      #expect(withoutVOD.vodAudioTrack == nil)
+    }
+
+    struct VODRefusalCase: Sendable, CustomTestStringConvertible {
+      var codec: String
+      var trackID: Int?
+      var channels: Int
+      var testDescription: String {
+        "\(codec) track \(trackID.map(String.init) ?? "none") \(channels) channels"
+      }
+
+      var json: [String: Any] {
+        var object: [String: Any] = ["codec": codec, "channels": channels]
+        if let trackID { object["track_id"] = trackID }
+        return object
+      }
+
+      static let all = [
+        VODRefusalCase(codec: "opus", trackID: 1, channels: 2),
+        VODRefusalCase(codec: "ffmpeg_aac", trackID: 0, channels: 2),
+        VODRefusalCase(codec: "ffmpeg_aac", trackID: nil, channels: 2),
+        VODRefusalCase(codec: "ffmpeg_aac", trackID: 1, channels: 6),
+      ]
+    }
+
+    @Test(
+      "LUB-1076: Refuse a VOD audio track LDTX cannot send", arguments: VODRefusalCase.all)
+    func refuseUnsupportedVODAudio(_ testCase: VODRefusalCase) throws {
+      let response = try Self.response(vod: [testCase.json])
+      #expect(throws: TwitchEnhancedBroadcastingPlanError.unsupportedAudio) {
+        try TwitchEnhancedBroadcastingPlan(
+          response: response, canvases: [Self.landscape, Self.portrait],
+          keyFrameIntervalSeconds: 2)
+      }
     }
 
     @Test("LUB-1076: Accept a Dual Format configuration LDTX can encode")
@@ -311,7 +374,8 @@ extension OutputTestSuite {
 
     static func response(
       encoders: [[String: Any]]? = nil,
-      status: [String: Any]? = ["result": "success", "html_en_us": ""]
+      status: [String: Any]? = ["result": "success", "html_en_us": ""],
+      vod: [[String: Any]]? = nil
     ) throws -> TwitchClientConfigurationResponse {
       var object: [String: Any] = [
         "meta": ["config_id": "config-1"],
@@ -336,6 +400,11 @@ extension OutputTestSuite {
         ],
       ]
       if let status { object["status"] = status }
+      if let vod {
+        var audio = object["audio_configurations"] as? [String: Any] ?? [:]
+        audio["vod"] = vod
+        object["audio_configurations"] = audio
+      }
       let data = try JSONSerialization.data(withJSONObject: object)
       return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
     }

@@ -119,10 +119,23 @@ Implementation, tests, and reviews should follow these rules alongside the
 - The Audio Input Device Inspector ends with the same right-aligned, borderless
   red Delete button as Video Component Inspectors.
 - Disable deletion during output and after Workspace closure.
-- Deletion removes the device's gain and its mute state in every Program, as
-  one edit in the existing Workspace Undo history. App-local physical device
+- Deletion removes the device's gain, mute, mix membership and its legacy
+  per-Program mute state, as one edit in the existing Workspace Undo history. App-local physical device
   assignments are retained so Undo restores the device with its assignment.
 
+
+## Audio sources join mixes in their Inspectors
+
+- The Audio Mix shows each audio source with only its Mute and Monitor toggles
+  and its level meter. Mute silences the source in every mix it joins and stays
+  editable during output.
+- The Inspector of an Audio Input Device, and of a Web Widget that captures
+  audio, has an Audio Mix section with the source's gain and the mixes it joins:
+  Landscape Mix, Portrait Mix and Twitch VOD Track.
+- Mix membership is decided before output, so its toggles are disabled during
+  output like the rest of the Inspector. Gain is live mix state and stays
+  editable during output.
+- Membership and Mute are Workspace-wide, not per Program.
 
 ## Video Layers are reordered with buttons, not drag and drop
 
@@ -151,8 +164,8 @@ Implementation, tests, and reviews should follow these rules alongside the
   Placement grid is the widest editor and needs about 308 points, so narrower
   widths push its fields past the list margin and then clip them.
 - Keep Content editor rows within that width. The Content editor picker hides
-  its label, and Audio Mix routes are icon toggle buttons with help tags and
-  accessibility labels rather than titled checkboxes.
+  its label, and Audio Mix Mute and Monitor are icon toggle buttons with help
+  tags and accessibility labels rather than titled checkboxes.
 - When an editor change needs more width, measure it at the narrowest widths
   before changing the value, and update this rule with the new limiting editor.
 
@@ -252,3 +265,12 @@ Implementation, tests, and reviews should follow these rules alongside the
   `outputFailureMessage`, the Web Widget status, audio engine failures and
   capture failures) moves into the issue collection over time. New persistent
   failures use the collection from the start.
+
+## Display name generation
+
+- `display_name` values are unique across the entire Workspace UI.
+- When adding a Resource, Program, or Vision, include all existing Resource,
+  Program, and Vision names in the candidate-name set.
+- If the preferred name is already used, append a numeric suffix to make it
+  unique, such as `Video Input`, `Video Input 2`, and `Video Input 3`.
+- Never automatically rename an existing item to make room for a new one.

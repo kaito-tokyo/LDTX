@@ -203,7 +203,7 @@ private func twoFills() -> Message {
 
 @Suite struct WireTablesTests {
   @Test func recordSizesArePairedWithTheVersion() {
-    // Changing a record size changes the version (docs/web-widget-wire-format.md).
+    // Changing a record size changes the version (Packages/LDTXWebWidget/Sources/LDTXWebWidgetWire/docs/web-widget-wire-format.md).
     #expect(LDTX_WEB_WIDGET_TABLES_VERSION == 16)
     for (tag, size) in allTags {
       #expect(Int(ldtx_web_widget_tables_record_size(tag.rawValue)) == size, "\(tag)")

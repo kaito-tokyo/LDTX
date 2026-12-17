@@ -5,7 +5,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Canvas compositor (docs/compositor-rendering-plan.md).
+// Canvas compositor (Sources/LDTXVideoRendering/docs/canvas-compositor.md).
 //
 // Components are drawn as quads into an rgba16Float canvas that holds
 // gamma-domain BT.709 Y'CbCr: x = Y' (0...1), y = Cb, z = Cr (centered on 0),

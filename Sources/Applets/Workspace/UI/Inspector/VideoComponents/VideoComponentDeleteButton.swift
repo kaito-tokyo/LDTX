@@ -80,6 +80,8 @@ enum VideoComponentDeletion {
       return program
     }
     preferences.audioChannelGainsDecibels.removeValue(forKey: componentID)
+    preferences.audioChannelMuted.removeValue(forKey: componentID)
+    preferences.audioMixMembership.removeValue(forKey: componentID)
     preferences.landscapeProgramPreferences = preferences.landscapeProgramPreferences.mapValues(
       removingReferences)
     preferences.portraitProgramPreferences = preferences.portraitProgramPreferences.mapValues(

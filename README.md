@@ -32,7 +32,7 @@ plain-text export represent variables as `{{id/sel}}`. Ordinary pasted text stay
 literal. Missing variables render empty and retain their references for editing.
 Unicode and multiline text are supported. Content is stored exclusively as valid
 RTFD bytes in `rtfd_document`; earlier XML and token documents are unsupported.
-See [Dynamic Text persistence](docs/dynamic-text.md) for the format details.
+See [Dynamic Text persistence](Sources/LDTXRichText/docs/dynamic-text.md) for the format details.
 Width and height are relative to the Landscape Canvas; layer transforms control
 placement. Text wraps at its authored font sizes and clips to this extent,
 using a transparent background.
@@ -157,16 +157,37 @@ remain SwiftPM dependencies.
 | LDTXYouTubeRTMPS           | YouTube-specific secure RTMP publishing and dual-output coordination. |
 
 Linux-compatible modules are maintained under `Packages/LDTXCorelibs` and share one
-SwiftPM manifest. XcodeGen consumes the local package product; see the [Corelibs build guide](docs/build.md#corelibs)
+SwiftPM manifest. XcodeGen consumes the local package product; see the [Corelibs build guide](project/docs/build.md#corelibs)
 for Docker verification and test placement.
 
-See [target dependencies](docs/target-dependencies.md) for the Workspace UI
+See [target dependencies](project/docs/target-dependencies.md) for the Workspace UI
 contracts and the schema-independent nanopb runtime boundary.
 
-See [`docs/ldtxrecord.md`](docs/ldtxrecord.md) for the stable recording-package
+See [`Packages/LDTXCorelibs/Sources/LDTXCorelibs/docs/ldtxrecord.md`](Packages/LDTXCorelibs/Sources/LDTXCorelibs/docs/ldtxrecord.md) for the stable recording-package
 layout, MPEG-DASH timing model, and remux requirements.
 
-See [`docs/appkit-ui.md`](docs/appkit-ui.md) for application and pane ownership,
+See [`Sources/Apps/LDTXApp/docs/appkit-ui.md`](Sources/Apps/LDTXApp/docs/appkit-ui.md) for application and pane ownership,
 and [`docs/ui-rules.md`](docs/ui-rules.md) for UI behavior rules.
-See [`docs/preview-accessibility.md`](docs/preview-accessibility.md) for preview
+See [`Sources/Apps/LDTXApp/docs/preview-accessibility.md`](Sources/Apps/LDTXApp/docs/preview-accessibility.md) for preview
 image retrieval through the `AXImageData` accessibility attribute.
+
+## Documentation
+
+[`docs/design-principles.md`](docs/design-principles.md) and
+[`docs/ui-rules.md`](docs/ui-rules.md) are the source of truth for
+implementation, tests, and reviews across the project. Rules in a module's
+`docs/` directory are the source of truth for that module. Apart from the two
+project-wide documents, `docs/` holds only the C++
+style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
+documentation site build (`_BUILD.mjs`, `_lib/`, `protos/`). Other documentation
+lives beside what it describes:
+
+- Module documentation, including test requirements specific to one module,
+  lives in a `docs/` directory beside the module's sources, such as
+  `Sources/LDTXYouTubeRTMPS/docs/` or
+  `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`.
+- Build, code generation, and dependency update procedures live in
+  `project/docs/`.
+- Repository-wide test policy and test classification live in `Tests/docs/`.
+
+Place new documents according to this layout.

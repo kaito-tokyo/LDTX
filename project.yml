@@ -32,12 +32,14 @@ packages:
     path: Packages/LDTXAudioKit
   LDTXWebWidget:
     path: Packages/LDTXWebWidget
+  LDTXEnhancedRTMP:
+    path: Packages/LDTXEnhancedRTMP
 settings:
   base:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "27.0"
     CURRENT_PROJECT_VERSION: "1"
-    MARKETING_VERSION: "0.2.33"
+    MARKETING_VERSION: "0.2.34"
     DEVELOPMENT_TEAM: 4HMJS6J4MZ
     CODE_SIGN_STYLE: Automatic
     DEAD_CODE_STRIPPING: "YES"

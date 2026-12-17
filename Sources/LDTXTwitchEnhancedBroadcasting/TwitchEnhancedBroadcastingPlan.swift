@@ -38,6 +38,19 @@ public struct TwitchEnhancedBroadcastingVideoTrack: Equatable, Sendable {
   }
 }
 
+/// The separate AAC track Twitch keeps for the VOD instead of the live audio.
+public struct TwitchEnhancedBroadcastingVODAudioTrack: Equatable, Sendable {
+  /// The Enhanced RTMP audio track ID; never 0, which is the live audio.
+  public var trackID: Int
+  /// The AAC bit rate in bits per second.
+  public var bitRate: Int
+
+  public init(trackID: Int, bitRate: Int) {
+    self.trackID = trackID
+    self.bitRate = bitRate
+  }
+}
+
 /// How Twitch rated the request. A warning lets the broadcast go on after the user agrees.
 public enum TwitchEnhancedBroadcastingStatus: Equatable, Sendable {
   case success
@@ -73,11 +86,14 @@ public struct TwitchEnhancedBroadcastingPlan: Equatable, Sendable,
   /// The AAC bit rate in bits per second.
   public var audioBitRate: Int
   public var audioChannels: Int
+  /// The VOD audio track, when it was requested and Twitch planned one.
+  public var vodAudioTrack: TwitchEnhancedBroadcastingVODAudioTrack?
 
   public init(
     configID: String, status: TwitchEnhancedBroadcastingStatus, ingestURL: URL,
     streamName: String, videoTracks: [TwitchEnhancedBroadcastingVideoTrack], audioBitRate: Int,
-    audioChannels: Int, statusLink: TwitchEnhancedBroadcastingStatusLink? = nil
+    audioChannels: Int, statusLink: TwitchEnhancedBroadcastingStatusLink? = nil,
+    vodAudioTrack: TwitchEnhancedBroadcastingVODAudioTrack? = nil
   ) {
     self.configID = configID
     self.status = status
@@ -87,6 +103,7 @@ public struct TwitchEnhancedBroadcastingPlan: Equatable, Sendable,
     self.videoTracks = videoTracks
     self.audioBitRate = audioBitRate
     self.audioChannels = audioChannels
+    self.vodAudioTrack = vodAudioTrack
   }
 
   /// The total video bit rate in bits per second.
@@ -97,7 +114,7 @@ public struct TwitchEnhancedBroadcastingPlan: Equatable, Sendable,
       "#\($0.trackID) canvas \($0.canvasIndex) \($0.width)x\($0.height)p\($0.frameRate) \($0.bitRate / 1000) kbps \($0.profile.rawValue)"
     }
     return
-      "TwitchEnhancedBroadcastingPlan(config \(configID), \(tracks.joined(separator: ", ")), audio \(audioBitRate / 1000) kbps)"
+      "TwitchEnhancedBroadcastingPlan(config \(configID), \(tracks.joined(separator: ", ")), audio \(audioBitRate / 1000) kbps\(vodAudioTrack.map { ", VOD audio #\($0.trackID) \($0.bitRate / 1000) kbps" } ?? ""))"
   }
 
   public var debugDescription: String { description }
@@ -183,16 +200,33 @@ extension TwitchEnhancedBroadcastingPlan {
     }
     // Twitch names the AAC encoder after OBS's; an absent audio configuration keeps OBS's
     // 160 kbps stereo.
-    let audio = response.audioConfigurations?.live?.first
-    let audioKbps = audio?.settings?.bitrate ?? Self.defaultAudioKbps
-    guard audio?.codec.map({ $0.lowercased().contains("aac") }) ?? true,
-      audio?.channels.map({ $0 == 2 }) ?? true, (64...320).contains(audioKbps)
-    else { throw .unsupportedAudio }
+    let audioKbps = try Self.aacKbps(response.audioConfigurations?.live?.first)
+    // Twitch plans a VOD track only when asked and only for some stream keys, so its absence is
+    // not an error: the broadcast goes on with the live audio in the VOD.
+    let vodAudioTrack = try response.audioConfigurations?.vod?.first.map {
+      vod throws(TwitchEnhancedBroadcastingPlanError) in
+      guard let trackID = vod.trackID, (1...255).contains(trackID) else {
+        throw .unsupportedAudio
+      }
+      return TwitchEnhancedBroadcastingVODAudioTrack(
+        trackID: trackID, bitRate: try Self.aacKbps(vod) * 1000)
+    }
     self.init(
       configID: configID, status: status, ingestURL: ingestURL,
       streamName: "\(authentication)?clientConfigId=\(configID)", videoTracks: tracks,
       audioBitRate: audioKbps * 1000, audioChannels: 2,
-      statusLink: Self.statusLink(response.status?.htmlEnUS ?? ""))
+      statusLink: Self.statusLink(response.status?.htmlEnUS ?? ""), vodAudioTrack: vodAudioTrack)
+  }
+
+  /// The bit rate of a stereo AAC track LDTX can encode, in kilobits per second.
+  private static func aacKbps(_ audio: TwitchClientConfigurationResponse.AudioConfiguration?)
+    throws(TwitchEnhancedBroadcastingPlanError) -> Int
+  {
+    let kbps = audio?.settings?.bitrate ?? defaultAudioKbps
+    guard audio?.codec.map({ $0.lowercased().contains("aac") }) ?? true,
+      audio?.channels.map({ $0 == 2 }) ?? true, (64...320).contains(kbps)
+    else { throw .unsupportedAudio }
+    return kbps
   }
 
   private static func status(_ status: TwitchClientConfigurationResponse.Status?)

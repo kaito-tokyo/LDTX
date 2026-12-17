@@ -243,6 +243,8 @@ targets:
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
+      - package: LDTXEnhancedRTMP
+        product: LDTXEnhancedRTMP
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXYouTubeRTMPS
@@ -321,6 +323,8 @@ targets:
       - target: LDTXMP4
       - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
+      - package: LDTXEnhancedRTMP
+        product: LDTXEnhancedRTMP
       - package: Corelibs
         product: LDTXCorelibs
       - target: LDTXProgramRendering

@@ -18,11 +18,13 @@ let package = Package(
     .target(
       name: "LDTXWebWidgetWire",
       path: "Sources/LDTXWebWidgetWire",
+      exclude: ["docs"],
       publicHeadersPath: "include"),
     .target(
       name: "LDTXWebWidget",
       dependencies: ["LDTXWebWidgetWire"],
       path: "Sources/LDTXWebWidget",
+      exclude: ["docs"],
       resources: [.copy("JavaScript")],
       linkerSettings: [.linkedFramework("WebKit")]),
     .testTarget(

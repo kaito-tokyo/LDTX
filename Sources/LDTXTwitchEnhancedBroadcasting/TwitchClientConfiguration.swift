@@ -34,6 +34,9 @@ public struct TwitchClientConfigurationRequest: Sendable {
   public var maximumAggregateBitrateKbps: Int?
   public var audioSampleRate: Int
   public var audioChannels: Int
+  /// Whether Twitch should plan a separate AAC track for the VOD. Twitch ignores it unless the
+  /// stream key starts with `live_`.
+  public var vodTrackAudio: Bool
 
   public init(
     streamKey: String,
@@ -43,7 +46,8 @@ public struct TwitchClientConfigurationRequest: Sendable {
     maximumVideoTracks: Int? = nil,
     maximumAggregateBitrateKbps: Int? = nil,
     audioSampleRate: Int = 48_000,
-    audioChannels: Int = 2
+    audioChannels: Int = 2,
+    vodTrackAudio: Bool = false
   ) {
     self.streamKey = streamKey
     self.clientVersion = clientVersion
@@ -53,6 +57,7 @@ public struct TwitchClientConfigurationRequest: Sendable {
     self.maximumAggregateBitrateKbps = maximumAggregateBitrateKbps
     self.audioSampleRate = audioSampleRate
     self.audioChannels = audioChannels
+    self.vodTrackAudio = vodTrackAudio
   }
 
   /// The JSON object sent as the request body.
@@ -97,7 +102,7 @@ public struct TwitchClientConfigurationRequest: Sendable {
       "preferences": [
         "maximum_aggregate_bitrate": maximumAggregateBitrateKbps.map { $0 as Any } ?? NSNull(),
         "maximum_video_tracks": maximumVideoTracks.map { $0 as Any } ?? NSNull(),
-        "vod_track_audio": false,
+        "vod_track_audio": vodTrackAudio,
         "composition_gpu_index": 0,
         "audio_samples_per_sec": audioSampleRate,
         "audio_channels": audioChannels,
@@ -203,6 +208,8 @@ public struct TwitchClientConfigurationResponse: Decodable, Equatable, Sendable 
 
   public struct AudioConfigurations: Decodable, Equatable, Sendable {
     public var live: [AudioConfiguration]?
+    /// Present only when the request set `vod_track_audio`.
+    public var vod: [AudioConfiguration]?
   }
 
   public var meta: Meta?

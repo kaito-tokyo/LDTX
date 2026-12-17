@@ -542,6 +542,12 @@ extension WorkspaceBundleValidatorV4 {
           add(p, .invalidAudioChannelGain, id: id)
         }
       }
+      for id in preferences.audioChannelMuted.keys.sorted() where !audio.contains(id) {
+        add("preferences.audio_channel_muted[\(id)]", .missingAudioInputDevice(id), id: id)
+      }
+      for id in preferences.audioMixMembership.keys.sorted() where !audio.contains(id) {
+        add("preferences.audio_mix_membership[\(id)]", .missingAudioInputDevice(id), id: id)
+      }
       for (canvas, values) in [
         ("Landscape", preferences.landscapeProgramPreferences),
         ("Portrait", preferences.portraitProgramPreferences),

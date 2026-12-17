@@ -29,6 +29,9 @@ extension AppUIComponentTestSuite.Shard1 {
           10: .with { $0.set(num: -6, den: 1) },
           20: .with { $0.set(num: 3, den: 1) },
         ]
+        workspace.preferences.audioChannelMuted = [10: true, 20: true]
+        workspace.preferences.setAudioChannel(10, joins: false, mix: .vod)
+        workspace.preferences.setAudioChannel(20, joins: false, mix: .portrait)
         let program = Ldtx_Workspace_V4_ProgramPreferences.with {
           $0.audioChannelMuted = [10: true, 20: false]
           $0.audioMasterVolumeDecibels = .with { $0.set(num: -30, den: 10) }
@@ -41,13 +44,15 @@ extension AppUIComponentTestSuite.Shard1 {
       return state
     }
 
-    @Test("Deleting an Audio Input Device clears its gain and Program mutes")
+    @Test("Deleting an Audio Input Device clears its gain, mute, membership and Program mutes")
     func deletionClearsGainAndProgramMutes() throws {
       let state = Self.makeState()
       state.inspectorSelector = .init(kind: .audioInputDevice, internalID: 10)
       AudioInputDeviceDeletion.delete(10, from: state)
       expectEqual(state.workspaceDefinition.audioDevices.compactMap(\.internalID), [20])
       expectEqual(state.workspacePreferences.audioChannelGainsDecibels.keys.sorted(), [20])
+      expectEqual(state.workspacePreferences.audioChannelMuted, [20: true])
+      expectEqual(state.workspacePreferences.audioMixMembership.keys.sorted(), [20])
       expectTrue(state.inspectorSelector == nil)
       for preferences in [
         state.workspacePreferences.landscapeProgramPreferences,

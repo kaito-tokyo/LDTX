@@ -14,25 +14,30 @@ public struct WorkspaceCanvasTarget {
   public let videoBitRate: KeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?>
   public let defaultProfile: ProgramOutputProfile
   public let expectedProfileID: String
+  public let audioMix: WorkspaceAudioMix
 
   public static var landscape: Self {
     Self(
       layerIDs: \.videoLayerInternalIds, preferences: \.landscapeProgramPreferences,
       profileID: \.landscapeProfileID, videoBitRate: \.landscapeVideoBitRate,
-      defaultProfile: .sdr1080p60, expectedProfileID: "sdr-landscape-1080p60")
+      defaultProfile: .sdr1080p60, expectedProfileID: "sdr-landscape-1080p60",
+      audioMix: .landscape)
   }
 
   public static var portrait: Self {
     Self(
       layerIDs: \.videoLayerInternalIds, preferences: \.portraitProgramPreferences,
       profileID: \.portraitProfileID, videoBitRate: \.portraitVideoBitRate,
-      defaultProfile: .sdrPortrait1080p60, expectedProfileID: "sdr-portrait-1080p60")
+      defaultProfile: .sdrPortrait1080p60, expectedProfileID: "sdr-portrait-1080p60",
+      audioMix: .portrait)
   }
 }
 
 /// A read-only projection of the current persisted values for one canvas.
 public struct WorkspaceProgramCanvasSnapshot: Sendable {
   public let audioChannelGainsDecibels: [Int64: Ldtx_Workspace_V4_Rational32]
+  /// The audio sources that are muted or do not join this canvas's mix.
+  public let silentAudioChannelIDs: Set<Int64>
   public let programInternalID: Int64
   public let layerIDs: [Int64]
   public let preferences: Ldtx_Workspace_V4_ProgramPreferences
@@ -54,6 +59,9 @@ public struct WorkspaceProgramCanvasSnapshot: Sendable {
       throw WorkspaceCanvasSnapshotError.unsupportedOutputProfile(profileID)
     }
     audioChannelGainsDecibels = preferences.audioChannelGainsDecibels
+    silentAudioChannelIDs = Set(
+      Set(preferences.audioChannelMuted.keys).union(preferences.audioMixMembership.keys)
+        .filter { preferences.isAudioChannelSilent($0, in: target.audioMix) })
     self.programInternalID = programInternalID
     self.preferences = preferences[keyPath: target.preferences][programInternalID] ?? .init()
     layerIDs = self.preferences[keyPath: target.layerIDs]

@@ -23,6 +23,15 @@ typedef struct _ldtx_workspace_v4_WorkspacePreferencesV4 {
     /* Preferences for each Portrait Program, keyed by the Program's LdtxInternalId. */
     pb_size_t portrait_program_preferences_count;
     struct _ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry *portrait_program_preferences;
+    /* Whether each audio source is muted in every mix it joins, keyed by the
+ LdtxInternalId of an Audio Input Device or a Web Widget Video Component. */
+    pb_size_t audio_channel_muted_count;
+    struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry *audio_channel_muted;
+    /* The mixes each audio source joins, keyed by the LdtxInternalId of an Audio
+ Input Device or a Web Widget Video Component. A source without an entry
+ joins every mix. */
+    pb_size_t audio_mix_membership_count;
+    struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry *audio_mix_membership;
 } ldtx_workspace_v4_WorkspacePreferencesV4;
 
 typedef struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry {
@@ -32,13 +41,41 @@ typedef struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibe
     ldtx_workspace_v4_Rational32 value;
 } ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry;
 
+typedef struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry {
+    bool has_key;
+    int64_t key;
+    bool has_value;
+    bool value;
+} ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry;
+
+/* The mixes one audio source joins. Each field excludes the source from one
+ mix, so the default joins every mix. */
+typedef struct _ldtx_workspace_v4_AudioMixMembership {
+    /* Excludes the source from the Landscape Program mixes. */
+    bool has_landscape_excluded;
+    bool landscape_excluded;
+    /* Excludes the source from the Portrait Program mixes. */
+    bool has_portrait_excluded;
+    bool portrait_excluded;
+    /* Excludes the source from the Twitch VOD audio track mix. */
+    bool has_vod_excluded;
+    bool vod_excluded;
+} ldtx_workspace_v4_AudioMixMembership;
+
+typedef struct _ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry {
+    bool has_key;
+    int64_t key;
+    bool has_value;
+    ldtx_workspace_v4_AudioMixMembership value;
+} ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry;
+
 /* Contains mutable preferences for one Program canvas. */
 typedef struct _ldtx_workspace_v4_ProgramPreferences {
     /* Master volume in decibels. */
     bool has_audio_master_volume_decibels;
     ldtx_workspace_v4_Rational32 audio_master_volume_decibels;
-    /* Whether each audio source is muted, keyed by the LdtxInternalId of an
- Audio Input Device or a Web Widget Video Component. */
+    /* Deprecated: the runtime ignores this map. Use
+ WorkspacePreferencesV4.audio_channel_muted and audio_mix_membership. */
     pb_size_t audio_channel_muted_count;
     struct _ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry *audio_channel_muted;
     /* The Video Component LdtxInternalIds in back-to-front compositing order
@@ -135,19 +172,25 @@ extern "C" {
 #endif
 
 /* Initializer values for message structs */
-#define ldtx_workspace_v4_WorkspacePreferencesV4_init_default {0, NULL, 0, NULL, 0, NULL}
+#define ldtx_workspace_v4_WorkspacePreferencesV4_init_default {0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_init_default {false, 0, false, ldtx_workspace_v4_Rational32_init_default}
 #define ldtx_workspace_v4_WorkspacePreferencesV4_LandscapeProgramPreferencesEntry_init_default {false, 0, false, ldtx_workspace_v4_ProgramPreferences_init_default}
 #define ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_init_default {false, 0, false, ldtx_workspace_v4_ProgramPreferences_init_default}
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_init_default {false, 0, false, 0}
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_init_default {false, 0, false, ldtx_workspace_v4_AudioMixMembership_init_default}
+#define ldtx_workspace_v4_AudioMixMembership_init_default {false, 0, false, 0, false, 0}
 #define ldtx_workspace_v4_ProgramPreferences_init_default {false, ldtx_workspace_v4_Rational32_init_default, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
 #define ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry_init_default {false, 0, false, 0}
 #define ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_init_default {false, 0, false, ldtx_workspace_v4_BasicTransform_init_default}
 #define ldtx_workspace_v4_ProgramPreferences_VideoLayerHiddenEntry_init_default {false, 0, false, 0}
 #define ldtx_workspace_v4_BasicTransform_init_default {false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32DefaultOne_init_default, false, ldtx_workspace_v4_Rational32DefaultOne_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default}
-#define ldtx_workspace_v4_WorkspacePreferencesV4_init_zero {0, NULL, 0, NULL, 0, NULL}
+#define ldtx_workspace_v4_WorkspacePreferencesV4_init_zero {0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_init_zero {false, 0, false, ldtx_workspace_v4_Rational32_init_zero}
 #define ldtx_workspace_v4_WorkspacePreferencesV4_LandscapeProgramPreferencesEntry_init_zero {false, 0, false, ldtx_workspace_v4_ProgramPreferences_init_zero}
 #define ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_init_zero {false, 0, false, ldtx_workspace_v4_ProgramPreferences_init_zero}
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_init_zero {false, 0, false, 0}
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_init_zero {false, 0, false, ldtx_workspace_v4_AudioMixMembership_init_zero}
+#define ldtx_workspace_v4_AudioMixMembership_init_zero {false, 0, false, 0, false, 0}
 #define ldtx_workspace_v4_ProgramPreferences_init_zero {false, ldtx_workspace_v4_Rational32_init_zero, 0, NULL, 0, NULL, 0, NULL, 0, NULL}
 #define ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry_init_zero {false, 0, false, 0}
 #define ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_init_zero {false, 0, false, ldtx_workspace_v4_BasicTransform_init_zero}
@@ -158,8 +201,17 @@ extern "C" {
 #define ldtx_workspace_v4_WorkspacePreferencesV4_audio_channel_gains_decibels_tag 1
 #define ldtx_workspace_v4_WorkspacePreferencesV4_landscape_program_preferences_tag 2
 #define ldtx_workspace_v4_WorkspacePreferencesV4_portrait_program_preferences_tag 3
+#define ldtx_workspace_v4_WorkspacePreferencesV4_audio_channel_muted_tag 4
+#define ldtx_workspace_v4_WorkspacePreferencesV4_audio_mix_membership_tag 5
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_key_tag 1
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_value_tag 2
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_key_tag 1
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_value_tag 2
+#define ldtx_workspace_v4_AudioMixMembership_landscape_excluded_tag 1
+#define ldtx_workspace_v4_AudioMixMembership_portrait_excluded_tag 2
+#define ldtx_workspace_v4_AudioMixMembership_vod_excluded_tag 3
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_key_tag 1
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_value_tag 2
 #define ldtx_workspace_v4_ProgramPreferences_audio_master_volume_decibels_tag 1
 #define ldtx_workspace_v4_ProgramPreferences_audio_channel_muted_tag 2
 #define ldtx_workspace_v4_ProgramPreferences_video_layer_internal_ids_tag 3
@@ -188,12 +240,16 @@ extern "C" {
 #define ldtx_workspace_v4_WorkspacePreferencesV4_FIELDLIST(X, a) \
 X(a, POINTER,  REPEATED, MESSAGE,  audio_channel_gains_decibels,   1) \
 X(a, POINTER,  REPEATED, MESSAGE,  landscape_program_preferences,   2) \
-X(a, POINTER,  REPEATED, MESSAGE,  portrait_program_preferences,   3)
+X(a, POINTER,  REPEATED, MESSAGE,  portrait_program_preferences,   3) \
+X(a, POINTER,  REPEATED, MESSAGE,  audio_channel_muted,   4) \
+X(a, POINTER,  REPEATED, MESSAGE,  audio_mix_membership,   5)
 #define ldtx_workspace_v4_WorkspacePreferencesV4_CALLBACK NULL
 #define ldtx_workspace_v4_WorkspacePreferencesV4_DEFAULT NULL
 #define ldtx_workspace_v4_WorkspacePreferencesV4_audio_channel_gains_decibels_MSGTYPE ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry
 #define ldtx_workspace_v4_WorkspacePreferencesV4_landscape_program_preferences_MSGTYPE ldtx_workspace_v4_WorkspacePreferencesV4_LandscapeProgramPreferencesEntry
 #define ldtx_workspace_v4_WorkspacePreferencesV4_portrait_program_preferences_MSGTYPE ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry
+#define ldtx_workspace_v4_WorkspacePreferencesV4_audio_channel_muted_MSGTYPE ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry
+#define ldtx_workspace_v4_WorkspacePreferencesV4_audio_mix_membership_MSGTYPE ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry
 
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, SFIXED64, key,               1) \
@@ -215,6 +271,26 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  value,             2)
 #define ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_CALLBACK NULL
 #define ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_DEFAULT NULL
 #define ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_value_MSGTYPE ldtx_workspace_v4_ProgramPreferences
+
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, SFIXED64, key,               1) \
+X(a, STATIC,   OPTIONAL, BOOL,     value,             2)
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_CALLBACK NULL
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_DEFAULT NULL
+
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, SFIXED64, key,               1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  value,             2)
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_CALLBACK NULL
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_DEFAULT NULL
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_value_MSGTYPE ldtx_workspace_v4_AudioMixMembership
+
+#define ldtx_workspace_v4_AudioMixMembership_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, BOOL,     landscape_excluded,   1) \
+X(a, STATIC,   OPTIONAL, BOOL,     portrait_excluded,   2) \
+X(a, STATIC,   OPTIONAL, BOOL,     vod_excluded,      3)
+#define ldtx_workspace_v4_AudioMixMembership_CALLBACK NULL
+#define ldtx_workspace_v4_AudioMixMembership_DEFAULT NULL
 
 #define ldtx_workspace_v4_ProgramPreferences_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  audio_master_volume_decibels,   1) \
@@ -272,6 +348,9 @@ extern const pb_msgdesc_t ldtx_workspace_v4_WorkspacePreferencesV4_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_WorkspacePreferencesV4_LandscapeProgramPreferencesEntry_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_AudioMixMembership_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_ProgramPreferences_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_msg;
@@ -283,6 +362,9 @@ extern const pb_msgdesc_t ldtx_workspace_v4_BasicTransform_msg;
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_fields &ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_msg
 #define ldtx_workspace_v4_WorkspacePreferencesV4_LandscapeProgramPreferencesEntry_fields &ldtx_workspace_v4_WorkspacePreferencesV4_LandscapeProgramPreferencesEntry_msg
 #define ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_fields &ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_msg
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_fields &ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_msg
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_fields &ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_msg
+#define ldtx_workspace_v4_AudioMixMembership_fields &ldtx_workspace_v4_AudioMixMembership_msg
 #define ldtx_workspace_v4_ProgramPreferences_fields &ldtx_workspace_v4_ProgramPreferences_msg
 #define ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry_fields &ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry_msg
 #define ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_fields &ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_msg
@@ -295,11 +377,14 @@ extern const pb_msgdesc_t ldtx_workspace_v4_BasicTransform_msg;
 /* ldtx_workspace_v4_WorkspacePreferencesV4_PortraitProgramPreferencesEntry_size depends on runtime parameters */
 /* ldtx_workspace_v4_ProgramPreferences_size depends on runtime parameters */
 #define LDTX_WORKSPACE_V4_WORKSPACE_V4_PREFERENCES_PB_H_MAX_SIZE ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_size
+#define ldtx_workspace_v4_AudioMixMembership_size 6
 #define ldtx_workspace_v4_BasicTransform_size    112
 #define ldtx_workspace_v4_ProgramPreferences_AudioChannelMutedEntry_size 11
 #define ldtx_workspace_v4_ProgramPreferences_VideoLayerHiddenEntry_size 11
 #define ldtx_workspace_v4_ProgramPreferences_VideoLayerTransformsEntry_size 123
 #define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelGainsDecibelsEntry_size 23
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioChannelMutedEntry_size 11
+#define ldtx_workspace_v4_WorkspacePreferencesV4_AudioMixMembershipEntry_size 17
 
 #ifdef __cplusplus
 } /* extern "C" */

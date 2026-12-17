@@ -26,11 +26,18 @@ public struct TwitchEnhancedBroadcastingSummary: Equatable, Sendable {
   public var maximumVideoTracks: Int?
   /// Kilobits per second; `nil` is Auto.
   public var maximumAggregateBitrateKbps: Int?
+  /// The bit rate of the separate VOD audio track in bits per second; `nil` when the VOD gets
+  /// the live audio.
+  public var vodAudioBitRate: Int?
 
-  public init(tracks: [Track], maximumVideoTracks: Int?, maximumAggregateBitrateKbps: Int?) {
+  public init(
+    tracks: [Track], maximumVideoTracks: Int?, maximumAggregateBitrateKbps: Int?,
+    vodAudioBitRate: Int? = nil
+  ) {
     self.tracks = tracks
     self.maximumVideoTracks = maximumVideoTracks
     self.maximumAggregateBitrateKbps = maximumAggregateBitrateKbps
+    self.vodAudioBitRate = vodAudioBitRate
   }
 
   /// The total video bit rate in bits per second.

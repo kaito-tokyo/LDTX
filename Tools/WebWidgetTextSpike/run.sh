@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds and runs the Web Widget text spike described in docs/web-widget-text.md.
+# Builds and runs the Web Widget text spike, which checks CoreText drawing on WebKit's lines.
 # WKWebView JavaScript calls fail inside the agent sandbox, so run this outside it.
 # Usage: Tools/WebWidgetTextSpike/run.sh <out-dir> [options]; see the usage line in main.swift.
 set -eu

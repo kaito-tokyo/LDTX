@@ -8,14 +8,14 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Development documentation
 
-- [`docs/build.md`](docs/build.md): Build, test, code generation, and project regeneration commands.
-- [`docs/testing.md`](docs/testing.md): Test scope and presentation-timestamp regression policy.
-- [`prepare-release` skill](.agents/skills/prepare-release/SKILL.md): Release prerequisites, tag flow, GitHub Actions workflow monitoring, and draft release verification.
-- [`docs/class-model.md`](docs/class-model.md): Stable lifecycle and ownership concepts.
-- [`docs/task-queues.md`](docs/task-queues.md): Task-queue ownership, lifecycle, and module boundaries.
-- [`docs/font-assets.md`](docs/font-assets.md): Bundled font provenance, licensing, and build integration.
-- [`docs/behaviors/`](docs/behaviors/): Behavior contracts and test guidance.
+The [Documentation section of README.md](README.md#documentation) describes
+where design, build and test documentation lives. Release preparation is
+described in the [`prepare-release` skill](.agents/skills/prepare-release/SKILL.md).
 
 ## Developer Certificate of Origin (DCO) and Commit Signing
 
 Every commit MUST include a DCO sign-off and MUST be cryptographically signed.
+
+The sign-off certifies the DCO in the contributor's own name. A coding agent
+MUST NOT add a sign-off or a signature unless the contributor explicitly allows
+it; without that permission, the agent leaves committing to the contributor.

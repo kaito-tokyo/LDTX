@@ -16,5 +16,6 @@ let package = Package(
     .target(
       name: "LDTXFontRasterizer",
       path: "Sources/LDTXFontRasterizer",
+      exclude: ["docs"],
       publicHeadersPath: "include")
   ])

@@ -3,8 +3,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Builds and runs the compositor benchmark described in
-# docs/compositor-rendering-plan.md.
+# Builds and runs the compositor benchmark behind the design in
+# Sources/LDTXVideoRendering/docs/canvas-compositor.md.
 # Usage: Tools/CompositorBench/run.sh [frames] [idle-microseconds-between-frames]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

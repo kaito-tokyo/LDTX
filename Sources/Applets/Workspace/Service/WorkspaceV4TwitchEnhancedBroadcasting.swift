@@ -37,24 +37,32 @@ public struct WorkspaceV4TwitchEnhancedBroadcasting: Sendable {
   public func request(
     settings: Ldtx_Workspace_V4_TwitchOutputSettings?,
     streamKey: String,
-    canvases: [TwitchClientConfigurationCanvas]
+    canvases: [TwitchClientConfigurationCanvas],
+    vodTrackAudio: Bool = false
   ) -> TwitchClientConfigurationRequest {
     TwitchClientConfigurationRequest(
       streamKey: streamKey, clientVersion: clientVersion, system: systemInformation(),
       canvases: canvases,
       maximumVideoTracks: settings?.maximumVideoTracks.map(Int.init),
-      maximumAggregateBitrateKbps: settings?.maximumAggregateBitrateKbps.map(Int.init))
+      maximumAggregateBitrateKbps: settings?.maximumAggregateBitrateKbps.map(Int.init),
+      vodTrackAudio: vodTrackAudio)
   }
 
   /// Asks Twitch for the tracks to send and validates them against the Canvases.
+  ///
+  /// `vodTrackAudio` asks for a separate VOD audio track; LDTX asks for it only when the VOD mix
+  /// differs from the live mix.
   public func plan(
     settings: Ldtx_Workspace_V4_TwitchOutputSettings?,
     streamKey: String,
     canvases: [TwitchClientConfigurationCanvas],
-    keyFrameIntervalSeconds: Int
+    keyFrameIntervalSeconds: Int,
+    vodTrackAudio: Bool = false
   ) async throws -> TwitchEnhancedBroadcastingPlan {
     let response = try await client.fetch(
-      request(settings: settings, streamKey: streamKey, canvases: canvases))
+      request(
+        settings: settings, streamKey: streamKey, canvases: canvases,
+        vodTrackAudio: vodTrackAudio))
     return try TwitchEnhancedBroadcastingPlan(
       response: response, canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds)
   }
