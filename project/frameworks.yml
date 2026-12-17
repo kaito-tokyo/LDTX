@@ -323,6 +323,8 @@ targets:
       - target: LDTXMP4
       - target: LDTXTwitchEnhancedBroadcasting
       - target: LDTXYouTubeRTMPS
+      - package: LDTXEnhancedRTMP
+        product: LDTXEnhancedRTMP
       - package: Corelibs
         product: LDTXCorelibs
       - target: LDTXProgramRendering
