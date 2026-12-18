@@ -153,8 +153,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       else { return }
       if let url {
         if let id = vision.modelInternalID, workspace.visionModels[id] == url { return }
-        let id = WorkspaceResourceFactory.nextInternalID(
-          in: workspace.definition, additionalIDs: workspace.resourceIDs)
+        let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
         workspace.visionModels[id] = url
         vision.modelInternalID = id
       } else {
@@ -176,8 +175,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       else { return }
       if let url {
         if let id = image.imageInternalID, workspace.images[id] == url { return }
-        let id = WorkspaceResourceFactory.nextInternalID(
-          in: workspace.definition, additionalIDs: workspace.resourceIDs)
+        let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
         workspace.images[id] = url
         image.imageInternalID = id
       } else {
@@ -305,8 +303,3 @@ extension WorkspaceDocument: WritableDocument {
 }
 
 extension WorkspaceDocument: Document {}
-
-extension WorkspaceV4Bundle {
-  /// The IDs of every model and image, which entity IDs must not reuse.
-  var resourceIDs: Set<Int64> { Set(visionModels.keys).union(images.keys) }
-}

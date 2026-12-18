@@ -92,6 +92,22 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     expectEqual(sleeps, Array(repeating: 0.001, count: 5))
   }
 
+  @Test("LUB-1064: Generated IDs for a Workspace avoid its model and image IDs")
+  func generatedIDsAvoidModelAndImageIDs() {
+    var milliseconds: Int64 = 1_800_000_000_000
+    func id(_ offset: Int64) -> Int64 {
+      LdtxInternalID.make(milliseconds: 1_800_000_000_000 + offset)
+    }
+    var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    workspace.definition.programs = [.with { $0.internalID = id(0) }]
+    workspace.visionModels[id(1)] = URL(fileURLWithPath: "/Model.mlmodel")
+    workspace.images[id(2)] = URL(fileURLWithPath: "/Image.png")
+    let generator = WorkspaceInternalIDGenerator(
+      clock: { Date(timeIntervalSince1970: Double(milliseconds) / 1_000) },
+      sleep: { _ in milliseconds += 1 })
+    expectEqual(generator.next(in: workspace), id(3))
+  }
+
   @Test("LUB-1064: Generated IDs reject issued milliseconds after clock rollback")
   func generatedIDsRejectIssuedMillisecondsAfterClockRollback() {
     let original: Int64 = 1_800_000_000_000

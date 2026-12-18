@@ -4,6 +4,7 @@
 
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
+import LDTXWorkspaceAppletModel
 import SwiftUI
 
 /// Selects, adds, renames and deletes the Programs of one Workspace window.
@@ -77,8 +78,7 @@ struct WorkspaceProgramActions {
     guard canEditPrograms else {
       throw WorkspaceSelectionError(message: "Programs cannot be edited during output.")
     }
-    let id = WorkspaceResourceFactory.nextInternalID(
-      in: stateService.workspaceDefinition, additionalIDs: stateService.workspace.resourceIDs)
+    let id = WorkspaceInternalIDGenerator.shared.next(in: stateService.workspace)
     var program = Ldtx_Workspace_V4_ProgramDefinition()
     program.internalID = id
     program.displayName = uniqueProgramDisplayName("Program")

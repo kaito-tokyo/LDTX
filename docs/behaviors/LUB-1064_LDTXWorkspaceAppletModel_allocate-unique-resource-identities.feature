@@ -60,3 +60,9 @@ Feature: allocate unique resource identities
     When their internal IDs are listed, including for allocating a new internal ID
     Then the listed internal IDs keep the resources' order without the missing ones
     And each resource without an internal ID is reported by its position
+
+  @LUB-1064.8 @Unit
+  Scenario: Allocate an ID against the whole editing Workspace
+    Given an editing Workspace with entity, model, and image IDs
+    When a new ID is allocated for it
+    Then the ID reuses none of its entity, model, or image IDs
