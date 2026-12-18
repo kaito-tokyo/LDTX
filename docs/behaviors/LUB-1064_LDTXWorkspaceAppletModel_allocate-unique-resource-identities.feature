@@ -73,3 +73,10 @@ Feature: allocate unique resource identities
     When it is asked to adopt a Workspace whose Audio Input Devices share an internal ID
     Then the duplicate internal IDs are reported by field path
     And adoption fails with a validation error and the runtime keeps the valid Workspace
+
+  @LUB-1064.10 @Unit
+  Scenario: Derive runtime keys from internal IDs in one place
+    Given Workspace resources with internal IDs
+    When the Program runtime needs String keys for them
+    Then each key is derived from the internal ID and reads back to the same ID
+    And Core Audio device assignments are keyed the same way

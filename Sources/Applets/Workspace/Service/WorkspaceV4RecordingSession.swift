@@ -1550,7 +1550,7 @@ public final class WorkspaceV4RecordingSession {
     let ids = Set(gains.keys).union(workspacePreferences.audioChannelMuted.keys)
       .union(workspacePreferences.audioMixMembership.keys)
     for inputDeviceInternalID in ids {
-      let key = "v4-\(inputDeviceInternalID)"
+      let key = WorkspaceRuntimeKey.key(for: inputDeviceInternalID)
       preferences.audioChannelGainsByName[key] =
         ProgramPreferences.linearAudioChannelGain(
           fromDecibels: (gains[inputDeviceInternalID]?.double ?? 0))
@@ -1561,16 +1561,10 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func audioDeviceIDsByInputKey() -> [String: String] {
-    Dictionary(
-      uniqueKeysWithValues: windowRuntime.definition.audioDevices
-        .compactMap {
-          let input = $0
-          guard
-            let inputID = WorkspaceInternalID.checked(input.internalID, of: "Audio Input Device"),
-            case .coreAudioDevice(let physicalID)? = physicalDeviceIDsProvider()[inputID]
-          else { return nil }
-          return ("v4-\(inputID)", physicalID)
-        })
+    let physicalDeviceIDs = physicalDeviceIDsProvider()
+    return WorkspaceRuntimeKey.coreAudioDeviceUIDs(of: windowRuntime.definition) {
+      physicalDeviceIDs[$0]
+    }
   }
 
   private var inputAudioTracks: [SessionRecordAudioTrack] {
@@ -1580,7 +1574,7 @@ public final class WorkspaceV4RecordingSession {
           guard let id = WorkspaceInternalID.checked(input.internalID, of: "Audio Input Device"),
             let name = input.displayName
           else { return nil }
-          return ("v4-\(id)", name)
+          return (WorkspaceRuntimeKey.key(for: id), name)
         })
     return SessionRecordAudioTrack.make(
       deviceIDsByInputKey: audioDeviceIDsByInputKey(), deviceNamesByInputKey: names)
@@ -1686,11 +1680,9 @@ public final class WorkspaceV4RecordingSession {
       configurations.flatMap { configuration in
         configuration.audioChannels.compactMap { channel -> Int64? in
           guard case .inputAudioDevice(let input) = channel.component,
-            let inputDeviceID = input.inputDeviceID,
-            inputDeviceID.hasPrefix("v4-"),
-            let id = Int64(inputDeviceID.dropFirst(3))
+            let inputDeviceID = input.inputDeviceID
           else { return nil }
-          return id
+          return WorkspaceRuntimeKey.internalID(in: inputDeviceID)
         }
       })
     let requiresMicrophoneAccess = audioInputIDs.contains(where: {

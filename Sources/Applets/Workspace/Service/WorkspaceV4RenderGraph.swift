@@ -58,7 +58,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
       )
       let scaleX = (transform.scaleX?.float ?? 1)
       let scaleY = (transform.scaleY?.float ?? 1)
-      let name = "v4-\(internalID)"
+      let name = WorkspaceRuntimeKey.key(for: internalID)
       if case .inputCameraDevice(var input) = component {
         input.sourceCropTop = topInsetRational * 100
         input.sourceCropRight = rightInsetRational * 100
@@ -123,13 +123,14 @@ public struct WorkspaceV4RenderGraph: Sendable {
     )
     let gains = canvas.audioChannelGainsDecibels
     for channel in audioChannels {
-      guard let id = Int64(channel.name.dropFirst(3)) else { continue }
+      guard let id = WorkspaceRuntimeKey.internalID(in: channel.name) else { continue }
       audioPreferences.audioChannelGainsByName[channel.name] = Self.linearGain(
         (gains[id]?.double ?? 0))
       audioPreferences.audioMutedByInputDeviceName[channel.name] =
         canvas.silentAudioChannelIDs.contains(id)
     }
-    audioPreferences.videoLayersByProgramName["v4-\(canvas.programInternalID)"] = layerPreferences
+    audioPreferences.videoLayersByProgramName[
+      WorkspaceRuntimeKey.key(for: canvas.programInternalID)] = layerPreferences
     self.audioPreferences = audioPreferences
   }
 
@@ -159,7 +160,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
   ) -> [String: WebWidgetComponent] {
     var components: [String: WebWidgetComponent] = [:]
     for (id, component) in componentsByInternalID(definition) {
-      if case .webWidget(let widget) = component { components["v4-\(id)"] = widget }
+      if case .webWidget(let widget) = component {
+        components[WorkspaceRuntimeKey.key(for: id)] = widget
+      }
     }
     return components
   }
@@ -243,7 +246,8 @@ public struct WorkspaceV4RenderGraph: Sendable {
         case .vfxSource(let source):
           return (
             id,
-            .inputCameraDevice(InputDeviceComponent(inputDeviceID: "v4-\(id)"))
+            .inputCameraDevice(
+              InputDeviceComponent(inputDeviceID: WorkspaceRuntimeKey.key(for: id)))
           )
         case .clock(let clock):
           return (id, .clock(clockComponent(clock)))
@@ -294,16 +298,17 @@ public struct WorkspaceV4RenderGraph: Sendable {
         return nil
       }
       return ProgramAudioChannel(
-        name: "v4-\(id)",
+        name: WorkspaceRuntimeKey.key(for: id),
         component: .inputAudioDevice(
-          InputAudioDeviceComponent(inputDeviceID: "v4-\(id)"))
+          InputAudioDeviceComponent(inputDeviceID: WorkspaceRuntimeKey.key(for: id)))
       )
     }
     return devices
       + audioCapturingWebWidgetIDs(definition).map { id in
         ProgramAudioChannel(
-          name: "v4-\(id)",
-          component: .webWidget(WebWidgetAudioChannelComponent(widgetName: "v4-\(id)")))
+          name: WorkspaceRuntimeKey.key(for: id),
+          component: .webWidget(
+            WebWidgetAudioChannelComponent(widgetName: WorkspaceRuntimeKey.key(for: id))))
       }
   }
 
@@ -329,7 +334,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
         definition.audioDevices, of: "Audio Input Device", internalID: \.internalID)
       + audioCapturingWebWidgetIDs(definition)
     for id in ids {
-      result.audioChannelGainsByName["v4-\(id)"] =
+      result.audioChannelGainsByName[WorkspaceRuntimeKey.key(for: id)] =
         linearGain(
           preferences.audioChannelGainsDecibels[id]?.double ?? 0)
     }
@@ -423,7 +428,7 @@ extension WorkspaceV4RenderGraph {
         case .avCaptureDevice(let physicalID)? =
           physicalDeviceIDs[sourceID]
       else { continue }
-      cameraIDs["v4-\(sourceID)"] = physicalID
+      cameraIDs[WorkspaceRuntimeKey.key(for: sourceID)] = physicalID
     }
     var inputDeviceNames: [String: String] = [:]
     for wrapper in definition.videoComponents {
@@ -431,7 +436,7 @@ extension WorkspaceV4RenderGraph {
         let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         layerIDs.contains(sourceID)
       else { continue }
-      inputDeviceNames["v4-\(sourceID)"] = source.displayName
+      inputDeviceNames[WorkspaceRuntimeKey.key(for: sourceID)] = source.displayName
     }
     let masterCameraID = videoPTSMasterCameraID(
       definition: definition, physicalDeviceIDs: physicalDeviceIDs)
@@ -452,7 +457,7 @@ extension WorkspaceV4RenderGraph {
         cameraInputColorOverrides: [:],
         backgroundRemovalInputKeys: backgroundRemovalInputKeys(
           definition: definition, layerIDs: layerIDs),
-        videoLayerProgramName: "v4-\(canvas.programInternalID)"
+        videoLayerProgramName: WorkspaceRuntimeKey.key(for: canvas.programInternalID)
       ),
       preferences: graph.audioPreferences
     )
@@ -480,7 +485,7 @@ extension WorkspaceV4RenderGraph {
       widget.destinationHeight = Float(widget.viewportHeight) / Float(height)
       component = .webWidget(widget)
     }
-    let key = "v4-\(componentID)"
+    let key = WorkspaceRuntimeKey.key(for: componentID)
     var cameraIDs: [String: String] = [:]
     if case .avCaptureDevice(let id)? = physicalDeviceIDs[componentID] {
       cameraIDs[key] = id
@@ -509,7 +514,7 @@ extension WorkspaceV4RenderGraph {
             return removal.model == .mediapipeLandscape
           })
         else { return nil }
-        return "v4-\(sourceID)"
+        return WorkspaceRuntimeKey.key(for: sourceID)
       })
   }
 }

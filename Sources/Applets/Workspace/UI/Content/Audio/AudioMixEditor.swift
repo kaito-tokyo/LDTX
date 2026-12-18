@@ -62,7 +62,7 @@ struct AudioMixEditor: View {
             .accessibilityLabel("Monitor " + name)
           }
           .toggleStyle(.button)
-          AudioPeakMeter(peakProvider: { peakMeter.peak(for: "v4-\(id)") })
+          AudioPeakMeter(peakProvider: { peakMeter.peak(for: WorkspaceRuntimeKey.key(for: id)) })
             .frame(height: 6)
             .accessibilityHidden(true)
         }

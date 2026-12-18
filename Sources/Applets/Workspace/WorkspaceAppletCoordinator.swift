@@ -1120,7 +1120,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? {
-    switch windowRuntime.webWidgets.status(named: "v4-\(internalID)") {
+    switch windowRuntime.webWidgets.status(named: WorkspaceRuntimeKey.key(for: internalID)) {
     case .loading: .loading
     case .running: .running
     case .retrying(let failures): .retrying(failures: failures)
@@ -1129,7 +1129,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public func reloadWebWidget(internalID: Int64) {
-    windowRuntime.webWidgets.reload(named: "v4-\(internalID)")
+    windowRuntime.webWidgets.reload(named: WorkspaceRuntimeKey.key(for: internalID))
   }
 
   public var hasWebWidgets: Bool { windowRuntime.webWidgets.hasRuntimes }
@@ -1366,22 +1366,15 @@ extension WorkspaceAppletCoordinator {
   private func makeAudioMonitorTask(reportErrors: Bool) -> Task<Result<Void, NSError>, Never> {
     let localState = stateService.localStateURL.map { appletData.state(for: $0) } ?? .init()
     let audioChannels = WorkspaceV4RenderGraph.audioChannels(windowRuntime.definition)
-    let audioDeviceIDs = Dictionary(
-      uniqueKeysWithValues: windowRuntime.definition.audioDevices.compactMap {
-        input -> (String, String)? in
-        guard let id = WorkspaceInternalID.checked(input.internalID, of: "Audio Input Device"),
-          case .coreAudioDevice(let physicalID)? =
-            appletData.physicalDeviceID(for: id)
-        else { return nil }
-        return ("v4-\(id)", physicalID)
-      })
+    let audioDeviceIDs = WorkspaceRuntimeKey.coreAudioDeviceUIDs(
+      of: windowRuntime.definition, physicalDeviceID: appletData.physicalDeviceID(for:))
     // Audio Input Devices and Web Widgets that capture audio share the Monitor selection.
     let monitoredKeys = Set(
       (WorkspaceInternalID.checkedIDs(
         windowRuntime.definition.audioDevices, of: "Audio Input Device", internalID: \.internalID)
         + WorkspaceV4RenderGraph.audioCapturingWebWidgetIDs(windowRuntime.definition))
         .filter { localState.monitorAudioInputDeviceInternalIDs.contains($0) }
-        .map { "v4-\($0)" })
+        .map { WorkspaceRuntimeKey.key(for: $0) })
     updatePeakMeterGains()
     let preferences = WorkspaceV4RenderGraph.monitorPreferences(
       definition: windowRuntime.definition, preferences: stateService.workspacePreferences,
