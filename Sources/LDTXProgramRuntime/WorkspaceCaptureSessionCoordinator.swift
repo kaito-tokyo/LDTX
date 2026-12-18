@@ -299,59 +299,7 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
   }
 
-  public func synchronizeInputDeviceCaptures(
-    inputDevices: [ProgramInputDeviceRecord],
-    availableCameraIDs: Set<String>,
-    canvasWidth: Int,
-    canvasHeight: Int,
-    frameRate: Int,
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    guard stateLock.withLock({ !isStopping }) else {
-      completionHandler(Set(inputDevices.compactMap(\.physicalDeviceID)))
-      return
-    }
-    audioEngine.synchronizePhysicalInputs(
-      Set(
-        inputDevices.compactMap {
-          $0.kind == .audio ? $0.physicalDeviceID : nil
-        }))
-    let nextRequests = Set<WorkspaceCaptureSessionRequest>(
-      inputDevices.compactMap { inputDevice in
-        guard inputDevice.kind == .video,
-          let cameraID = inputDevice.physicalDeviceID,
-          !cameraID.isEmpty,
-          availableCameraIDs.contains(cameraID)
-        else {
-          return nil
-        }
-        return Self.inputDeviceCaptureRequest(
-          for: cameraID,
-          inputDevice: inputDevice,
-          canvasWidth: canvasWidth,
-          canvasHeight: canvasHeight,
-          frameRate: frameRate
-        )
-      }
-    )
-    let cameraIDs = stateLock.withLock { () -> Set<String> in
-      let previousRequests = inputDeviceCaptureRequests
-      inputDeviceCaptureRequests = nextRequests
-      return affectedCameraIDs(
-        previousRequests: previousRequests,
-        nextRequests: nextRequests
-      )
-    }
-    synchronizeCaptures(
-      for: Array(cameraIDs),
-      failedCameraIDs: [],
-      completionHandler: completionHandler
-    )
-  }
-
   /// Synchronizes capture hardware from concrete physical-device assignments.
-  /// This V4-oriented entry point deliberately does not require a legacy
-  /// Workspace input-device record.
   public func synchronizePhysicalInputCaptures(
     videoCameraIDs: Set<String>,
     audioDeviceIDs: Set<String>,
@@ -640,21 +588,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     for handler in handlers {
       handler()
     }
-  }
-
-  private static func inputDeviceCaptureRequest(
-    for cameraID: String,
-    inputDevice: ProgramInputDeviceRecord,
-    canvasWidth: Int,
-    canvasHeight: Int,
-    frameRate: Int
-  ) -> WorkspaceCaptureSessionRequest {
-    WorkspaceCaptureSessionRequest(
-      cameraID: cameraID,
-      width: inputDevice.captureWidthOverride ?? canvasWidth,
-      height: inputDevice.captureHeightOverride ?? canvasHeight,
-      frameRate: inputDevice.captureFrameRateOverride ?? frameRate
-    )
   }
 
   private func stopCapture(

@@ -44,12 +44,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func runtimeFailureInvalidatesFrameAndRestartsCapture() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let input = ProgramInputDeviceRecord(
-      name: "Virtual camera", kind: .video, physicalDeviceID: "virtual-camera"
-    )
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [input],
+      coordinator.synchronizePhysicalInputCaptures(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -82,12 +80,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func explicitRestartCancelsPendingDelayedReconnect() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let input = ProgramInputDeviceRecord(
-      name: "Virtual camera", kind: .video, physicalDeviceID: "virtual-camera"
-    )
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [input],
+      coordinator.synchronizePhysicalInputCaptures(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -121,12 +117,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func acceptedFrameCancelsPendingDelayedReconnect() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let input = ProgramInputDeviceRecord(
-      name: "Virtual camera", kind: .video, physicalDeviceID: "virtual-camera"
-    )
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [input],
+      coordinator.synchronizePhysicalInputCaptures(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -193,14 +187,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [
-          ProgramInputDeviceRecord(
-            name: "Virtual camera",
-            kind: .video,
-            physicalDeviceID: "virtual-camera"
-          )
-        ],
+      coordinator.synchronizePhysicalInputCaptures(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -295,14 +284,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
     let startRequested = expectation(description: "start requested")
     service.startRequested = { startRequested.fulfill() }
 
-    coordinator.synchronizeInputDeviceCaptures(
-      inputDevices: [
-        ProgramInputDeviceRecord(
-          name: "Virtual camera",
-          kind: .video,
-          physicalDeviceID: "virtual-camera"
-        )
-      ],
+    coordinator.synchronizePhysicalInputCaptures(
+      videoCameraIDs: ["virtual-camera"],
+      audioDeviceIDs: [],
       availableCameraIDs: ["virtual-camera"],
       canvasWidth: 320,
       canvasHeight: 180,
@@ -395,14 +379,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
     assertEqual(ticks.values, [0])
 
     let failedCameraIDs: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [
-          ProgramInputDeviceRecord(
-            name: "Virtual camera",
-            kind: .video,
-            physicalDeviceID: "virtual-camera"
-          )
-        ],
+      coordinator.synchronizePhysicalInputCaptures(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -448,17 +427,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func coordinatorDoesNotContinueVideoTimelineAcrossCaptureRestart() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let inputDevices = [
-      ProgramInputDeviceRecord(
-        name: "Virtual camera",
-        kind: .video,
-        physicalDeviceID: "virtual-camera"
-      )
-    ]
-
     let initialFailures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: inputDevices,
+      coordinator.synchronizePhysicalInputCaptures(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
