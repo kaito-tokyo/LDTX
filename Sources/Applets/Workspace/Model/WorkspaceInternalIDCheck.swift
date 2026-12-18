@@ -33,6 +33,21 @@ public enum WorkspaceInternalID {
     return id
   }
 
+  /// The internal IDs of `resources` in order. Each resource without one is reported by its
+  /// position and left out.
+  public static func checkedIDs<Resource>(
+    _ resources: [Resource], of kind: StaticString, internalID: (Resource) -> Int64?,
+    fileID: StaticString = #fileID, line: UInt = #line
+  ) -> [Int64] {
+    resources.enumerated().compactMap { index, resource in
+      guard let id = internalID(resource) else {
+        report(kind, index, fileID, line)
+        return nil
+      }
+      return id
+    }
+  }
+
   /// Reports a resource without an internal ID, at `index` in its list when known.
   public static func reportMissing(
     kind: StaticString, at index: Int? = nil, fileID: StaticString = #fileID, line: UInt = #line

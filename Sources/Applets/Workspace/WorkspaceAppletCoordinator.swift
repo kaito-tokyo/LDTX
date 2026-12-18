@@ -1377,7 +1377,8 @@ extension WorkspaceAppletCoordinator {
       })
     // Audio Input Devices and Web Widgets that capture audio share the Monitor selection.
     let monitoredKeys = Set(
-      (windowRuntime.definition.audioDevices.compactMap(\.internalID)
+      (WorkspaceInternalID.checkedIDs(
+        windowRuntime.definition.audioDevices, of: "Audio Input Device", internalID: \.internalID)
         + WorkspaceV4RenderGraph.audioCapturingWebWidgetIDs(windowRuntime.definition))
         .filter { localState.monitorAudioInputDeviceInternalIDs.contains($0) }
         .map { "v4-\($0)" })

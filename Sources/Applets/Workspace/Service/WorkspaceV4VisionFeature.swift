@@ -78,7 +78,8 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
     if changed {
       preparationGeneration = UUID()
       modelFailures.removeAll()
-      let validIDs = Set(visions.compactMap(\.internalID))
+      let validIDs = Set(
+        WorkspaceInternalID.checkedIDs(visions, of: "Vision", internalID: \.internalID))
       resultsByVisionInternalID = resultsByVisionInternalID.filter { validIDs.contains($0.key) }
       models = models.filter { keys.contains($0.key) }
       let triggers = visions.flatMap { wrapper -> [WorkspaceVisionSchedule.Trigger] in

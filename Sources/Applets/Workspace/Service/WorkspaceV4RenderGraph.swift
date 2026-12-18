@@ -314,7 +314,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
     definition.videoComponents.compactMap { wrapper in
       guard case .webWidget(let widget) = wrapper.videoComponent, widget.capturesAudio == true
       else { return nil }
-      return wrapper.internalID
+      return WorkspaceInternalID.checked(wrapper.internalID, of: "Video Component")
     }
   }
 
@@ -325,7 +325,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
   ) -> ProgramPreferences {
     var result = ProgramPreferences(masterVolume: linearGain(volumeDecibels))
     let ids =
-      definition.audioDevices.compactMap(\.internalID) + audioCapturingWebWidgetIDs(definition)
+      WorkspaceInternalID.checkedIDs(
+        definition.audioDevices, of: "Audio Input Device", internalID: \.internalID)
+      + audioCapturingWebWidgetIDs(definition)
     for id in ids {
       result.audioChannelGainsByName["v4-\(id)"] =
         linearGain(

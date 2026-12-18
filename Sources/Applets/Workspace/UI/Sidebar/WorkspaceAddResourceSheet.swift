@@ -121,7 +121,10 @@ struct WorkspaceAddResourceSheet: View {
       draft.videoComponentID = WorkspaceSelectionRules.reconciled(
         draft.videoComponentID, availableIDs: ids)
     }
-    .onChange(of: audioDevices.compactMap(\.internalID)) { _, ids in
+    .onChange(
+      of: WorkspaceInternalID.checkedIDs(
+        audioDevices, of: "Audio Input Device", internalID: \.internalID)
+    ) { _, ids in
       draft.audioDeviceID = WorkspaceSelectionRules.reconciled(
         draft.audioDeviceID, availableIDs: ids)
     }

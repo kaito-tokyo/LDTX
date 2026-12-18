@@ -2,8 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import Foundation
 import LDTXCorelibs
-import LDTXWorkspaceAppletModel
+@testable import LDTXWorkspaceAppletModel
 import Synchronization
 import Testing
 
@@ -67,5 +68,29 @@ struct WorkspaceInternalIDCheckUnitTestSuite {
     }
     expectEqual(variables.keys.compactMap(\.visionID), [5])
     expectEqual(reports, ["Vision"])
+  }
+
+  @Test("LUB-1064: An internal ID list reports each resource without one by its position")
+  func idListsReportMissingIDs() {
+    let ids: [Int64?] = [3, nil, 7, nil]
+    let (checked, reports) = collectingMissingInternalIDs {
+      WorkspaceInternalID.checkedIDs(ids, of: "Program") { $0 }
+    }
+    expectEqual(checked, [3, 7])
+    expectEqual(reports, ["Program@1", "Program@3"])
+  }
+
+  @Test("LUB-1064: Allocation reports a resource without an internal ID and avoids the others")
+  @MainActor
+  func allocationReportsMissingIDs() {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [.with { $0.internalID = LdtxInternalID.make(milliseconds: 0) }, .init()]
+    var milliseconds: Int64 = 0
+    let generator = WorkspaceInternalIDGenerator(
+      clock: { Date(timeIntervalSince1970: Double(milliseconds) / 1_000) },
+      sleep: { _ in milliseconds += 1 })
+    let (id, reports) = collectingMissingInternalIDs { generator.next(in: definition) }
+    expectEqual(id, LdtxInternalID.make(milliseconds: 1))
+    expectEqual(reports, ["Program@1"])
   }
 }

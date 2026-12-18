@@ -53,3 +53,10 @@ Feature: allocate unique resource identities
     When it is classified manually
     Then the missing internal ID is reported
     And classification fails with the missing-internal-ID error instead of a corrupt-file error
+
+  @LUB-1064.7 @Unit
+  Scenario: Report resources without internal IDs while listing internal IDs
+    Given a list of resources in which some have no internal ID
+    When their internal IDs are listed, including for allocating a new internal ID
+    Then the listed internal IDs keep the resources' order without the missing ones
+    And each resource without an internal ID is reported by its position
