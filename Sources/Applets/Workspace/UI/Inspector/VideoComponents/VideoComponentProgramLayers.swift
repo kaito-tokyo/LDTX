@@ -26,7 +26,7 @@ struct VideoComponentProgramLayers: View {
     Section("Video Layers") {
       if let program = appletData.selectedProgram(
         in: stateService.workspaceDefinition, for: stateService.localStateURL),
-        let programID = program.internalID
+        let programID = WorkspaceInternalID.checked(program.internalID, of: "Program")
       {
         LabeledContent("Program", value: program.displayName ?? "")
         Toggle("Landscape", isOn: membership(for: programID, target: .landscape))

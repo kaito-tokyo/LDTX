@@ -13,15 +13,17 @@ struct OcrVisionInspector: View {
   var canRun: () -> Bool = { false }
   var run: () -> Void = {}
 
+  private var visionID: Int64? { WorkspaceInternalID.checked(vision.internalID, of: "Vision") }
+
   var body: some View {
     Form {
       Section("Recognition Result") {
         Button("Run", systemImage: "text.viewfinder", action: run)
           .disabled(stateService.isClosed || !canRun())
           .accessibilityIdentifier("workspace.runOCR")
-        if let id = vision.internalID, let failure = stateService.visionFailureMessages[id] {
+        if let id = visionID, let failure = stateService.visionFailureMessages[id] {
           Text(failure).foregroundStyle(.red)
-        } else if let id = vision.internalID, let result = stateService.visionResults[id] {
+        } else if let id = visionID, let result = stateService.visionResults[id] {
           Text(result.isEmpty ? "No text recognized." : result).textSelection(.enabled)
         } else {
           Text("Waiting for recognition.").foregroundStyle(.secondary)

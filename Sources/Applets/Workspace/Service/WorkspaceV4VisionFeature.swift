@@ -82,7 +82,9 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
       resultsByVisionInternalID = resultsByVisionInternalID.filter { validIDs.contains($0.key) }
       models = models.filter { keys.contains($0.key) }
       let triggers = visions.flatMap { wrapper -> [WorkspaceVisionSchedule.Trigger] in
-        guard let id = wrapper.internalID else { return [] }
+        guard let id = WorkspaceInternalID.checked(wrapper.internalID, of: "Vision") else {
+          return []
+        }
         let triggers: [Ldtx_Workspace_V4_VisionTriggerWrapper]
         switch wrapper.vision {
         case .ocrVision(let vision):
@@ -162,7 +164,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
     guard let context, !context.isOutputActive(), !stopped else { return }
     for wrapper in visions {
       guard case .ldtxSceneDetectorVision(let vision)? = wrapper.vision,
-        let visionID = vision.internalID,
+        let visionID = WorkspaceInternalID.checked(vision.internalID, of: "Vision"),
         let modelID = vision.modelInternalID, let url = context.modelURL(modelID)
       else { continue }
       let key = ModelKey(id: modelID, url: url)
@@ -185,7 +187,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
           models[key] = service
           for wrapper in visions {
             guard case .ldtxSceneDetectorVision(let current)? = wrapper.vision,
-              let currentID = current.internalID,
+              let currentID = WorkspaceInternalID.checked(current.internalID, of: "Vision"),
               current.modelInternalID == key.id, self.context?.modelURL(key.id) == key.url
             else { continue }
             self.context?.reportPreparationRecovered(currentID)
@@ -199,7 +201,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
           modelFailures[key] = error
           for wrapper in visions {
             guard case .ldtxSceneDetectorVision(let current)? = wrapper.vision,
-              let currentID = current.internalID,
+              let currentID = WorkspaceInternalID.checked(current.internalID, of: "Vision"),
               current.modelInternalID == key.id, self.context?.modelURL(key.id) == key.url
             else { continue }
             self.context?.reportFailure(currentID, error)

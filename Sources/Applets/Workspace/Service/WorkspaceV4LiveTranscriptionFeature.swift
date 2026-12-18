@@ -4,6 +4,7 @@
 import CoreMedia
 import Foundation
 import LDTXCorelibs
+import LDTXWorkspaceAppletModel
 import OSLog
 import Observation
 import Synchronization
@@ -104,7 +105,7 @@ public final class WorkspaceV4LiveTranscriptionFeature {
     var desired: [Int64: SessionKey] = [:]
     for wrapper in visions {
       guard case .liveTranscriptionVision(let vision)? = wrapper.vision,
-        let id = vision.internalID
+        let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision")
       else { continue }
       desired[id] = SessionKey(
         configuration: .init(vision: vision),

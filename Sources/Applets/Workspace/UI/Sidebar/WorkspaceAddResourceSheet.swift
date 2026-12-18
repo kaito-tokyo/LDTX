@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXWorkspaceAppletModel
 import SwiftUI
 
 struct WorkspaceAddResourceSheet: View {
@@ -133,7 +134,8 @@ struct WorkspaceAddResourceSheet: View {
 
   private var componentOptions: [WorkspaceSelectionOption<Int64>] {
     videoComponents.compactMap {
-      guard $0.canBeVisionInput, let id = $0.internalID, id > 0,
+      guard $0.canBeVisionInput,
+        let id = WorkspaceInternalID.checked($0.internalID, of: "Video Component"), id > 0,
         let name = $0.displayName
       else { return nil }
       return .init(id: id, name: name)

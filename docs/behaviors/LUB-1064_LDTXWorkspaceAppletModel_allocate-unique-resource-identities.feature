@@ -16,3 +16,15 @@ Feature: allocate unique resource identities
     Given a deterministic ID generator with a repeated candidate
     When a second ID is requested
     Then collision waits reread the clock before returning a fresh ID
+
+  @LUB-1064.3 @Unit
+  Scenario Outline: Report a resource without an internal ID instead of skipping it silently
+    Given <resources> where one has no internal ID
+    When <consumer> reads their internal IDs
+    Then the resources with internal IDs are used in Workspace order
+    And the resource without one is reported with its kind and left out
+
+    Examples:
+      | resources                         | consumer                 |
+      | OCR Visions                       | the variable registry    |
+      | Audio Input Devices               | the audio channel graph  |

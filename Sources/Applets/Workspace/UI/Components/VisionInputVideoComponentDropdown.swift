@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXWorkspaceAppletModel
 import SwiftUI
 
 struct VisionInputVideoComponentDropdown: View {
@@ -12,7 +13,8 @@ struct VisionInputVideoComponentDropdown: View {
 
   private var options: [WorkspaceSelectionOption<Int64>] {
     videoComponents.compactMap {
-      guard $0.canBeVisionInput, let id = $0.internalID, id > 0,
+      guard $0.canBeVisionInput,
+        let id = WorkspaceInternalID.checked($0.internalID, of: "Video Component"), id > 0,
         let name = $0.displayName,
         !requiresPositiveSize || $0.renderingSize.map({ $0.width > 0 && $0.height > 0 }) == true
       else { return nil }

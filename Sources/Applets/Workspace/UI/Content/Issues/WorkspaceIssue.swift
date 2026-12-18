@@ -53,7 +53,7 @@ public enum WorkspaceIssues {
     var issues: [WorkspaceIssue] = []
     for component in definition.videoComponents {
       guard case .vfxSource(let source) = component.videoComponent,
-        let id = source.internalID
+        let id = WorkspaceInternalID.checked(source.internalID, of: "VFX Source")
       else { continue }
       let message: String
       switch physicalDeviceID(id) {
@@ -72,7 +72,9 @@ public enum WorkspaceIssues {
           selector: WorkspaceInspectorSelector(kind: .vfxVideoComponent, internalID: id)))
     }
     for vision in definition.visions {
-      guard let id = vision.internalID, let message = visionFailureMessages[id] else {
+      guard let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision"),
+        let message = visionFailureMessages[id]
+      else {
         continue
       }
       let kind: WorkspaceInspectorKind? =

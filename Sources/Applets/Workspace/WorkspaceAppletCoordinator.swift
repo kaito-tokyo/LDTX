@@ -162,7 +162,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       let names = stateService.workspaceDefinition.videoComponents.compactMap {
         component -> String? in
         guard case .vfxSource(let source) = component.videoComponent,
-          let id = source.internalID,
+          let id = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
           appletData.physicalDeviceID(for: id) == .avCaptureDevice(uniqueID: uid)
         else { return nil }
         return component.displayName
@@ -1368,7 +1368,7 @@ extension WorkspaceAppletCoordinator {
     let audioDeviceIDs = Dictionary(
       uniqueKeysWithValues: windowRuntime.definition.audioDevices.compactMap {
         input -> (String, String)? in
-        guard let id = input.internalID,
+        guard let id = WorkspaceInternalID.checked(input.internalID, of: "Audio Input Device"),
           case .coreAudioDevice(let physicalID)? =
             appletData.physicalDeviceID(for: id)
         else { return nil }

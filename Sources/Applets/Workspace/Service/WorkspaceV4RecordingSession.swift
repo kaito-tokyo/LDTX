@@ -1142,7 +1142,8 @@ public final class WorkspaceV4RecordingSession {
           name: "Portrait", pixelBuffer: frame.pixelBuffer, programCanvas: .portrait))
     }
     for wrapper in windowRuntime.definition.videoComponents {
-      guard case .vfxSource(let input)? = wrapper.videoComponent, let inputID = input.internalID,
+      guard case .vfxSource(let input)? = wrapper.videoComponent,
+        let inputID = WorkspaceInternalID.checked(input.internalID, of: "VFX Source"),
         let name = input.displayName,
         case .avCaptureDevice(let cameraID)? = physicalDeviceIDsProvider()[inputID],
         let frame = windowRuntime.captureSessionCoordinator.latestFrame(forCameraID: cameraID)
@@ -1564,7 +1565,8 @@ public final class WorkspaceV4RecordingSession {
       uniqueKeysWithValues: windowRuntime.definition.audioDevices
         .compactMap {
           let input = $0
-          guard let inputID = input.internalID,
+          guard
+            let inputID = WorkspaceInternalID.checked(input.internalID, of: "Audio Input Device"),
             case .coreAudioDevice(let physicalID)? = physicalDeviceIDsProvider()[inputID]
           else { return nil }
           return ("v4-\(inputID)", physicalID)
@@ -1575,7 +1577,9 @@ public final class WorkspaceV4RecordingSession {
     let names: [String: String] = Dictionary(
       uniqueKeysWithValues:
         windowRuntime.definition.audioDevices.compactMap { input in
-          guard let id = input.internalID, let name = input.displayName else { return nil }
+          guard let id = WorkspaceInternalID.checked(input.internalID, of: "Audio Input Device"),
+            let name = input.displayName
+          else { return nil }
           return ("v4-\(id)", name)
         })
     return SessionRecordAudioTrack.make(

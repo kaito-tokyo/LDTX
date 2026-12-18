@@ -22,11 +22,14 @@ struct AudioMixEditor: View {
   /// The Audio Input Devices, then the Web Widgets whose page audio is captured.
   static func sources(_ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4) -> [Source] {
     let devices = definition.audioDevices.compactMap { device -> Source? in
-      guard let id = device.internalID, let name = device.displayName else { return nil }
+      guard let id = WorkspaceInternalID.checked(device.internalID, of: "Audio Input Device"),
+        let name = device.displayName
+      else { return nil }
       return Source(id: id, name: name)
     }
     let widgets = definition.videoComponents.compactMap { wrapper -> Source? in
-      guard let id = wrapper.internalID, case .webWidget(let widget) = wrapper.videoComponent,
+      guard let id = WorkspaceInternalID.checked(wrapper.internalID, of: "Video Component"),
+        case .webWidget(let widget) = wrapper.videoComponent,
         widget.capturesAudio == true
       else { return nil }
       return Source(id: id, name: widget.displayName ?? "")

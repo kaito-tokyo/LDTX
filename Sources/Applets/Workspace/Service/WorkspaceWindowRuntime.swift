@@ -279,13 +279,13 @@ public final class WorkspaceWindowRuntime {
     let assignments = physicalDeviceIDsProvider()
     for wrapper in workspace.definition.videoComponents {
       guard case .vfxSource(let source) = wrapper.videoComponent,
-        let sourceID = source.internalID,
+        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         case .avCaptureDevice(let id)? = assignments[sourceID], !id.isEmpty
       else { continue }
       videoCameraIDs.insert(id)
     }
     for device in workspace.definition.audioDevices {
-      guard let deviceID = device.internalID,
+      guard let deviceID = WorkspaceInternalID.checked(device.internalID, of: "Audio Input Device"),
         case .coreAudioDevice(let id)? = assignments[deviceID], !id.isEmpty
       else { continue }
       audioDeviceIDs.insert(id)

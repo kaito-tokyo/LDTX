@@ -4,6 +4,7 @@
 import Foundation
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
+import LDTXWorkspaceAppletModel
 
 extension WorkspaceRuntimeActions {
   @MainActor public func inferSelectedVision(
@@ -13,7 +14,9 @@ extension WorkspaceRuntimeActions {
     guard !stateService.isClosed, !stateService.isInferring,
       let request = stateService.inferenceRequest(document: document, workspace: runtimeWorkspace())
     else { return }
-    guard let id = request.vision.internalID else { return }
+    guard let id = WorkspaceInternalID.checked(request.vision.internalID, of: "Vision") else {
+      return
+    }
     let editingVision = stateService.workspaceDefinition.visions.first { $0.internalID == id }
     func isCurrent() -> Bool {
       guard !stateService.isClosed,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXWorkspaceAppletModel
 import Speech
 import SwiftUI
 
@@ -11,12 +12,14 @@ struct LiveTranscriptionVisionInspector: View {
 
   @State private var supportedLocales: [String] = []
 
+  private var visionID: Int64? { WorkspaceInternalID.checked(vision.internalID, of: "Vision") }
+
   var body: some View {
     Form {
       Section("Transcript") {
-        if let id = vision.internalID, let failure = stateService.visionFailureMessages[id] {
+        if let id = visionID, let failure = stateService.visionFailureMessages[id] {
           Text(failure).foregroundStyle(.red)
-        } else if let id = vision.internalID, let result = stateService.visionResults[id] {
+        } else if let id = visionID, let result = stateService.visionResults[id] {
           Text(result.isEmpty ? "Listening." : result).textSelection(.enabled)
         } else {
           Text("Waiting for the transcription model.").foregroundStyle(.secondary)

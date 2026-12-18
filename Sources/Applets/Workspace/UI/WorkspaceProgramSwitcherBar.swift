@@ -215,8 +215,7 @@ struct WorkspaceProgramSwitcherBar: View {
             Divider().frame(height: 16)
           }
           ForEach(actions.identifiedPrograms) { entry in
-            programButton(
-              entry.definition, isSelected: entry.id == selectedID, canSelect: canSelect)
+            programButton(entry, isSelected: entry.id == selectedID, canSelect: canSelect)
           }
         }
         .accessibilityElement(children: .contain)
@@ -240,12 +239,12 @@ struct WorkspaceProgramSwitcherBar: View {
   /// accessibility trait, so its fill is not the only signal.
   @ViewBuilder
   private func programButton(
-    _ program: Ldtx_Workspace_V4_ProgramDefinition, isSelected: Bool, canSelect: Bool
+    _ program: IdentifiedProgram, isSelected: Bool, canSelect: Bool
   ) -> some View {
-    let name = program.displayName ?? ""
+    let name = program.definition.displayName ?? ""
     let button = Button {
-      guard let id = program.internalID, !isSelected else { return }
-      do { try actions.selectProgram(internalID: id) } catch { reportError(error) }
+      guard !isSelected else { return }
+      do { try actions.selectProgram(internalID: program.id) } catch { reportError(error) }
     } label: {
       // Each button carries the Programs icon, so it still reads as a Program however far it
       // sits from the start of the bar. The icon is decorative; the name identifies it.
@@ -261,19 +260,13 @@ struct WorkspaceProgramSwitcherBar: View {
         button.buttonStyle(.bordered)
       }
     }
-    .disabled(!canSelect || program.internalID == nil)
+    .disabled(!canSelect)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .contextMenu {
-      Button("Rename…") {
-        guard let id = program.internalID else { return }
-        renameTarget = .init(id: id, name: name)
-      }
-      .disabled(!actions.canEditPrograms || program.internalID == nil)
-      Button("Delete…") {
-        guard let id = program.internalID else { return }
-        deleteTarget = .init(id: id, name: name)
-      }
-      .disabled(!actions.canEditPrograms || program.internalID == nil)
+      Button("Rename…") { renameTarget = .init(id: program.id, name: name) }
+        .disabled(!actions.canEditPrograms)
+      Button("Delete…") { deleteTarget = .init(id: program.id, name: name) }
+        .disabled(!actions.canEditPrograms)
       Divider()
       Button("Edit Programs…") { isEditing = true }
     }
@@ -412,21 +405,16 @@ struct WorkspaceProgramsEditor: View {
           Text("No Program").foregroundStyle(.secondary)
         }
         ForEach(actions.identifiedPrograms) { entry in
-          let program = entry.definition
-          let name = program.displayName ?? ""
+          let name = entry.definition.displayName ?? ""
           HStack {
             Text(name)
             Spacer()
-            Button("Rename…") {
-              guard let id = program.internalID else { return }
-              renameTarget = .init(id: id, name: name)
-            }
+            Button("Rename…") { renameTarget = .init(id: entry.id, name: name) }
             Button("Delete…", role: .destructive) {
-              guard let id = program.internalID else { return }
-              deleteTarget = .init(id: id, name: name)
+              deleteTarget = .init(id: entry.id, name: name)
             }
           }
-          .disabled(!canEdit || program.internalID == nil)
+          .disabled(!canEdit)
         }
         Button("Add Program") {
           do { try actions.addProgram(undoManager: undoManager) } catch { reportError(error) }

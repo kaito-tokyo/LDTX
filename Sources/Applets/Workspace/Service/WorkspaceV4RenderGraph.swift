@@ -172,7 +172,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
     Dictionary(
       uniqueKeysWithValues: definition.videoComponents.compactMap {
         wrapper -> (Int64, ProgramComponent)? in
-        guard let concrete = wrapper.videoComponent, let id = wrapper.internalID else { return nil }
+        guard let concrete = wrapper.videoComponent,
+          let id = WorkspaceInternalID.checked(wrapper.internalID, of: "Video Component")
+        else { return nil }
         switch concrete {
         case .solidColorFill(let fill):
           return (
@@ -288,7 +290,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
     _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
   ) -> [ProgramAudioChannel] {
     let devices = definition.audioDevices.compactMap { device -> ProgramAudioChannel? in
-      guard let id = device.internalID else { return nil }
+      guard let id = WorkspaceInternalID.checked(device.internalID, of: "Audio Input Device") else {
+        return nil
+      }
       return ProgramAudioChannel(
         name: "v4-\(id)",
         component: .inputAudioDevice(
@@ -411,7 +415,8 @@ extension WorkspaceV4RenderGraph {
     let frameRate = canvas.frameRate
     var cameraIDs: [String: String] = [:]
     for wrapper in definition.videoComponents {
-      guard case .vfxSource(let source)? = wrapper.videoComponent, let sourceID = source.internalID,
+      guard case .vfxSource(let source)? = wrapper.videoComponent,
+        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         layerIDs.contains(sourceID),
         case .avCaptureDevice(let physicalID)? =
           physicalDeviceIDs[sourceID]
@@ -420,7 +425,8 @@ extension WorkspaceV4RenderGraph {
     }
     var inputDeviceNames: [String: String] = [:]
     for wrapper in definition.videoComponents {
-      guard case .vfxSource(let source)? = wrapper.videoComponent, let sourceID = source.internalID,
+      guard case .vfxSource(let source)? = wrapper.videoComponent,
+        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         layerIDs.contains(sourceID)
       else { continue }
       inputDeviceNames["v4-\(sourceID)"] = source.displayName
@@ -494,7 +500,7 @@ extension WorkspaceV4RenderGraph {
     Set(
       definition.videoComponents.compactMap { wrapper -> String? in
         guard case .vfxSource(let source)? = wrapper.videoComponent,
-          let sourceID = source.internalID,
+          let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
           layerIDs.contains(sourceID),
           source.effects.contains(where: { effect in
             guard case .backgroundRemoval(let removal)? = effect.videoEffect else { return false }
