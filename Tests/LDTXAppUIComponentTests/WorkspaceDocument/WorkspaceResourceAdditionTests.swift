@@ -84,6 +84,42 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(store.workspaceDefinition.visions.isEmpty)
     }
 
+    @Test("LUB-1050: Live Transcription requires a Workspace audio input")
+    func liveTranscriptionRequiresAudioInput() throws {
+      let store = WorkspaceDocument()
+      store.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.audioDevices = [
+          WorkspaceResourceFactory.makeAudioInput(id: 1, name: "Mic")
+        ]
+      }
+      var draft = WorkspaceAddDraft()
+      draft.name = "Transcript"
+      draft.visionKind = .liveTranscription
+      #expect(throws: (any Error).self) {
+        try WorkspaceResourceAddition.add(
+          sheet: .vision, draft: draft, devices: [], stateService: store)
+      }
+      expectTrue(store.workspaceDefinition.visions.isEmpty)
+      draft.audioDeviceID = 1
+      let id = try WorkspaceResourceAddition.add(
+        sheet: .vision, draft: draft, devices: [], stateService: store)
+      guard
+        case .liveTranscriptionVision(let vision)? = store.workspaceDefinition.visions.first?.vision
+      else {
+        Issue.record("No Live Transcription Vision was added.")
+        return
+      }
+      expectEqual(vision.internalID, id)
+      expectEqual(vision.audioInputDeviceInternalID, 1)
+      expectEqual(vision.model, .speechTranscriber)
+      expectTrue(!(vision.locale ?? "").isEmpty)
+      expectTrue(store.inspectorSelector == .init(kind: .liveTranscriptionVision, internalID: id))
+      expectTrue(
+        WorkspaceBundleValidatorV4.validationIssues(
+          in: store.workspaceDefinition, preferences: store.workspacePreferences
+        ).isEmpty)
+    }
+
     @Test("LUB-1050: Camera cannot be added as audio device")
     func cameraCannotBeAddedAsAudioDevice() {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())

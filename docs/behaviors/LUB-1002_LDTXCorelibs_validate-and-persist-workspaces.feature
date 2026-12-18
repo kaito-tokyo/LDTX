@@ -113,3 +113,16 @@ Feature: LDTXCorelibs validate and persist workspaces
       | 9        | a GIF file              | invalidImageResource |
       | 9        | a directory named .png  | invalidImageResource |
       | 9        | a symbolic link to .png | invalidImageResource |
+
+  @LUB-1002.12 @Unit
+  Scenario Outline: Validate the input and language of a Live Transcription Vision
+    Given a Live Transcription Vision with <input> and <language>
+    When the Workspace is validated
+    Then validation reports <result>
+
+    Examples:
+      | input                         | language | result                               |
+      | a defined Audio Input Device  | ja-JP    | no issue                             |
+      | no Audio Input Device         | ja-JP    | missingVisionAudioInputDevice        |
+      | an undefined resource         | ja-JP    | missingTranscriptionAudioInputDevice |
+      | a defined Audio Input Device  | none     | missingTranscriptionLocale           |

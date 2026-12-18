@@ -219,6 +219,7 @@ extension WorkspaceBundleValidatorV4 {
       switch wrapper.vision {
       case .ocrVision: path + ".ocr_vision"
       case .ldtxSceneDetectorVision: path + ".ldtx_scene_detector_vision"
+      case .liveTranscriptionVision: path + ".live_transcription_vision"
       case nil: path
       }
     }
@@ -371,7 +372,9 @@ extension WorkspaceBundleValidatorV4 {
           component, path: "definition.video_components[\(index)]", id: component.internalID)
       }
       for (index, wrapper) in definition.visions.enumerated() {
-        vision(wrapper, path: "definition.visions[\(index)]", components: components)
+        vision(
+          wrapper, path: "definition.visions[\(index)]", components: components,
+          audioDeviceIDs: Set(definition.audioDevices.compactMap(\.internalID)))
       }
     }
 
@@ -482,9 +485,13 @@ extension WorkspaceBundleValidatorV4 {
 
     mutating func vision(
       _ wrapper: Ldtx_Workspace_V4_VisionWrapper, path: String,
-      components: [Ldtx_Workspace_V4_VideoComponentWrapper]
+      components: [Ldtx_Workspace_V4_VideoComponentWrapper], audioDeviceIDs: Set<Int64>
     ) {
       let path = visionPath(wrapper, path)
+      if case .liveTranscriptionVision(let vision) = wrapper.vision {
+        liveTranscription(vision, path: path, audioDeviceIDs: audioDeviceIDs)
+        return
+      }
       let input: Int64
       let present: Bool
       let triggers: [Ldtx_Workspace_V4_VisionTriggerWrapper]
@@ -506,7 +513,7 @@ extension WorkspaceBundleValidatorV4 {
         present = (vision.videoComponentInternalID != nil)
         triggers = vision.triggers
         roi = vision.regionOfInterest
-      case nil: return
+      case .liveTranscriptionVision, nil: return
       }
       if !present {
         add(path + ".video_component_internal_id", .missingVisionVideoComponent, id: id)
@@ -537,6 +544,27 @@ extension WorkspaceBundleValidatorV4 {
       if let roi {
         let size = components.first(where: { $0.internalID == input })?.renderingSize
         region(roi, path: path + ".region_of_interest", id: id, inputSize: size ?? (1, 1))
+      }
+    }
+
+    mutating func liveTranscription(
+      _ vision: Ldtx_Workspace_V4_LiveTranscriptionVision, path: String, audioDeviceIDs: Set<Int64>
+    ) {
+      let id = vision.internalID
+      if let input = vision.audioInputDeviceInternalIDIfPresent {
+        if !audioDeviceIDs.contains(input) {
+          add(
+            path + ".audio_input_device_internal_id", .missingTranscriptionAudioInputDevice(input),
+            id: id)
+        }
+      } else {
+        add(path + ".audio_input_device_internal_id", .missingVisionAudioInputDevice, id: id)
+      }
+      if case .unrecognized? = vision.model {
+        add(path + ".model", .unsupportedTranscriptionModel, id: id)
+      }
+      if (vision.locale ?? "").isEmpty {
+        add(path + ".locale", .missingTranscriptionLocale, id: id)
       }
     }
 
@@ -649,6 +677,10 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
   case missingVfxSource(Int64)
   case missingAudioInputDevice(Int64)
   case missingVisionVideoComponent
+  case missingVisionAudioInputDevice
+  case missingTranscriptionAudioInputDevice(Int64)
+  case unsupportedTranscriptionModel
+  case missingTranscriptionLocale
   case invalidVisionInterval
   case invalidVisionRegionOfInterest
   case unsupportedVisionInput
@@ -697,6 +729,12 @@ extension WorkspaceV4IntegrityError: LocalizedError {
     case .missingAudioInputDevice(let id):
       "Audio source \(id) referenced by preferences is missing."
     case .missingVisionVideoComponent: "Vision must reference a Video Component."
+    case .missingVisionAudioInputDevice:
+      "Live Transcription Vision must reference an Audio Input Device."
+    case .missingTranscriptionAudioInputDevice(let id):
+      "Audio Input Device \(id) referenced by Vision is missing."
+    case .unsupportedTranscriptionModel: "The transcription model is unsupported."
+    case .missingTranscriptionLocale: "Live Transcription Vision must specify a language."
     case .unsupportedVisionInput: "The Video Component cannot be used as a Vision input."
     case .invalidMasterVolume: "Master volume must be between -80 and 20 dB."
     case .invalidAudioChannelGain: "Audio channel gain must be between -80 and 20 dB."

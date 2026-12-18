@@ -26,7 +26,16 @@ struct NanopbCodecUnitTestSuite {
       try check(Ldtx_Workspace_V4_VideoComponentWrapper.with { $0.videoComponent = value })
     }
     for value: Ldtx_Workspace_V4_VisionWrapper.Vision in [
-      .ocrVision(.init()), .ldtxSceneDetectorVision(.init()),
+      .ocrVision(.init()), .ldtxSceneDetectorVision(.init()), .liveTranscriptionVision(.init()),
+      .liveTranscriptionVision(
+        .with {
+          $0.internalID = 3
+          $0.displayName = "書き起こし"
+          $0.audioInputDeviceInternalID = 2
+          $0.model = .dictationTranscriber
+          $0.locale = "ja-JP"
+          $0.maximumTextLength = 80
+        }),
     ] {
       try check(Ldtx_Workspace_V4_VisionWrapper.with { $0.vision = value })
     }

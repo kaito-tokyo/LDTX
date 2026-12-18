@@ -10,6 +10,17 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
+/* Enum definitions */
+/* The speech-to-text model that transcribes the audio. */
+typedef enum _ldtx_workspace_v4_LiveTranscriptionVision_Model {
+    /* No model is specified; the Speech Transcriber model is used. */
+    ldtx_workspace_v4_LiveTranscriptionVision_Model_UNSPECIFIED = 0,
+    /* Apple's SpeechTranscriber model, suited to conversation. */
+    ldtx_workspace_v4_LiveTranscriptionVision_Model_SPEECH_TRANSCRIBER = 1,
+    /* Apple's DictationTranscriber model, the on-device dictation model. */
+    ldtx_workspace_v4_LiveTranscriptionVision_Model_DICTATION_TRANSCRIBER = 2
+} ldtx_workspace_v4_LiveTranscriptionVision_Model;
+
 /* Struct definitions */
 /* The rectangular region of the input image analyzed by Vision. */
 typedef struct _ldtx_workspace_v4_VisionRegionOfInterest {
@@ -108,6 +119,28 @@ typedef struct _ldtx_workspace_v4_LdtxSceneDetectorVision {
     int64_t model_internal_id;
 } ldtx_workspace_v4_LdtxSceneDetectorVision;
 
+/* A speech-analysis request that continuously transcribes an Audio Input Device. */
+typedef struct _ldtx_workspace_v4_LiveTranscriptionVision {
+    /* An LdtxInternalId for this entity. */
+    bool has_internal_id;
+    int64_t internal_id;
+    /* The name of this Vision shown in the Workspace sidebar. */
+    pb_bytes_array_t *display_name;
+    /* The LdtxInternalId of the Audio Input Device whose audio is transcribed
+ before gain and mute. */
+    bool has_audio_input_device_internal_id;
+    int64_t audio_input_device_internal_id;
+    /* The speech-to-text model. */
+    bool has_model;
+    ldtx_workspace_v4_LiveTranscriptionVision_Model model;
+    /* The BCP 47 language of the speech, such as ja-JP. */
+    pb_bytes_array_t *locale;
+    /* The most characters of recent speech published as text; older characters
+ are dropped first. Zero means 60. */
+    bool has_maximum_text_length;
+    uint32_t maximum_text_length;
+} ldtx_workspace_v4_LiveTranscriptionVision;
+
 /* Wraps one concrete Vision definition. */
 typedef struct _ldtx_workspace_v4_VisionWrapper {
     pb_size_t which_vision;
@@ -116,6 +149,8 @@ typedef struct _ldtx_workspace_v4_VisionWrapper {
         ldtx_workspace_v4_OcrVision ocr_vision;
         /* The LDTX Scene Detector Vision definition. Mutually exclusive with the other fields. */
         ldtx_workspace_v4_LdtxSceneDetectorVision ldtx_scene_detector_vision;
+        /* The Live Transcription Vision definition. Mutually exclusive with the other fields. */
+        ldtx_workspace_v4_LiveTranscriptionVision live_transcription_vision;
     } vision;
 } ldtx_workspace_v4_VisionWrapper;
 
@@ -124,6 +159,20 @@ typedef struct _ldtx_workspace_v4_VisionWrapper {
 extern "C" {
 #endif
 
+/* Helper constants for enums */
+#define _ldtx_workspace_v4_LiveTranscriptionVision_Model_MIN ldtx_workspace_v4_LiveTranscriptionVision_Model_UNSPECIFIED
+#define _ldtx_workspace_v4_LiveTranscriptionVision_Model_MAX ldtx_workspace_v4_LiveTranscriptionVision_Model_DICTATION_TRANSCRIBER
+#define _ldtx_workspace_v4_LiveTranscriptionVision_Model_ARRAYSIZE ((ldtx_workspace_v4_LiveTranscriptionVision_Model)(ldtx_workspace_v4_LiveTranscriptionVision_Model_DICTATION_TRANSCRIBER+1))
+
+
+
+
+
+
+
+#define ldtx_workspace_v4_LiveTranscriptionVision_model_ENUMTYPE ldtx_workspace_v4_LiveTranscriptionVision_Model
+
+
 /* Initializer values for message structs */
 #define ldtx_workspace_v4_VisionWrapper_init_default {0, {ldtx_workspace_v4_OcrVision_init_default}}
 #define ldtx_workspace_v4_VisionRegionOfInterest_init_default {false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32DefaultOne_init_default, false, ldtx_workspace_v4_Rational32DefaultOne_init_default}
@@ -131,12 +180,14 @@ extern "C" {
 #define ldtx_workspace_v4_IntervalVisionTrigger_init_default {false, ldtx_workspace_v4_Rational32_init_default}
 #define ldtx_workspace_v4_OcrVision_init_default {false, 0, NULL, false, 0, false, ldtx_workspace_v4_VisionRegionOfInterest_init_default, 0, NULL, 0, NULL, false, 0, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default}
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_init_default {false, 0, NULL, false, 0, false, ldtx_workspace_v4_VisionRegionOfInterest_init_default, 0, NULL, false, 0}
+#define ldtx_workspace_v4_LiveTranscriptionVision_init_default {false, 0, NULL, false, 0, false, _ldtx_workspace_v4_LiveTranscriptionVision_Model_MIN, NULL, false, 0}
 #define ldtx_workspace_v4_VisionWrapper_init_zero {0, {ldtx_workspace_v4_OcrVision_init_zero}}
 #define ldtx_workspace_v4_VisionRegionOfInterest_init_zero {false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32DefaultOne_init_zero, false, ldtx_workspace_v4_Rational32DefaultOne_init_zero}
 #define ldtx_workspace_v4_VisionTriggerWrapper_init_zero {0, {ldtx_workspace_v4_IntervalVisionTrigger_init_zero}}
 #define ldtx_workspace_v4_IntervalVisionTrigger_init_zero {false, ldtx_workspace_v4_Rational32_init_zero}
 #define ldtx_workspace_v4_OcrVision_init_zero    {false, 0, NULL, false, 0, false, ldtx_workspace_v4_VisionRegionOfInterest_init_zero, 0, NULL, 0, NULL, false, 0, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero}
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_init_zero {false, 0, NULL, false, 0, false, ldtx_workspace_v4_VisionRegionOfInterest_init_zero, 0, NULL, false, 0}
+#define ldtx_workspace_v4_LiveTranscriptionVision_init_zero {false, 0, NULL, false, 0, false, _ldtx_workspace_v4_LiveTranscriptionVision_Model_MIN, NULL, false, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define ldtx_workspace_v4_VisionRegionOfInterest_x_tag 1
@@ -160,17 +211,26 @@ extern "C" {
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_region_of_interest_tag 4
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_triggers_tag 5
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_model_internal_id_tag 6
+#define ldtx_workspace_v4_LiveTranscriptionVision_internal_id_tag 1
+#define ldtx_workspace_v4_LiveTranscriptionVision_display_name_tag 2
+#define ldtx_workspace_v4_LiveTranscriptionVision_audio_input_device_internal_id_tag 3
+#define ldtx_workspace_v4_LiveTranscriptionVision_model_tag 4
+#define ldtx_workspace_v4_LiveTranscriptionVision_locale_tag 5
+#define ldtx_workspace_v4_LiveTranscriptionVision_maximum_text_length_tag 6
 #define ldtx_workspace_v4_VisionWrapper_ocr_vision_tag 1
 #define ldtx_workspace_v4_VisionWrapper_ldtx_scene_detector_vision_tag 2
+#define ldtx_workspace_v4_VisionWrapper_live_transcription_vision_tag 3
 
 /* Struct field encoding specification for nanopb */
 #define ldtx_workspace_v4_VisionWrapper_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (vision,ocr_vision,vision.ocr_vision),   1) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (vision,ldtx_scene_detector_vision,vision.ldtx_scene_detector_vision),   2)
+X(a, STATIC,   ONEOF,    MESSAGE,  (vision,ldtx_scene_detector_vision,vision.ldtx_scene_detector_vision),   2) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (vision,live_transcription_vision,vision.live_transcription_vision),   3)
 #define ldtx_workspace_v4_VisionWrapper_CALLBACK NULL
 #define ldtx_workspace_v4_VisionWrapper_DEFAULT NULL
 #define ldtx_workspace_v4_VisionWrapper_vision_ocr_vision_MSGTYPE ldtx_workspace_v4_OcrVision
 #define ldtx_workspace_v4_VisionWrapper_vision_ldtx_scene_detector_vision_MSGTYPE ldtx_workspace_v4_LdtxSceneDetectorVision
+#define ldtx_workspace_v4_VisionWrapper_vision_live_transcription_vision_MSGTYPE ldtx_workspace_v4_LiveTranscriptionVision
 
 #define ldtx_workspace_v4_VisionRegionOfInterest_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  x,                 1) \
@@ -224,12 +284,23 @@ X(a, STATIC,   OPTIONAL, SFIXED64, model_internal_id,   6)
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_region_of_interest_MSGTYPE ldtx_workspace_v4_VisionRegionOfInterest
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_triggers_MSGTYPE ldtx_workspace_v4_VisionTriggerWrapper
 
+#define ldtx_workspace_v4_LiveTranscriptionVision_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
+X(a, POINTER,  OPTIONAL, BYTES,    display_name,      2) \
+X(a, STATIC,   OPTIONAL, SFIXED64, audio_input_device_internal_id,   3) \
+X(a, STATIC,   OPTIONAL, UENUM,    model,             4) \
+X(a, POINTER,  OPTIONAL, BYTES,    locale,            5) \
+X(a, STATIC,   OPTIONAL, UINT32,   maximum_text_length,   6)
+#define ldtx_workspace_v4_LiveTranscriptionVision_CALLBACK NULL
+#define ldtx_workspace_v4_LiveTranscriptionVision_DEFAULT NULL
+
 extern const pb_msgdesc_t ldtx_workspace_v4_VisionWrapper_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_VisionRegionOfInterest_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_VisionTriggerWrapper_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_IntervalVisionTrigger_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_OcrVision_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_LdtxSceneDetectorVision_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_LiveTranscriptionVision_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define ldtx_workspace_v4_VisionWrapper_fields &ldtx_workspace_v4_VisionWrapper_msg
@@ -238,11 +309,13 @@ extern const pb_msgdesc_t ldtx_workspace_v4_LdtxSceneDetectorVision_msg;
 #define ldtx_workspace_v4_IntervalVisionTrigger_fields &ldtx_workspace_v4_IntervalVisionTrigger_msg
 #define ldtx_workspace_v4_OcrVision_fields &ldtx_workspace_v4_OcrVision_msg
 #define ldtx_workspace_v4_LdtxSceneDetectorVision_fields &ldtx_workspace_v4_LdtxSceneDetectorVision_msg
+#define ldtx_workspace_v4_LiveTranscriptionVision_fields &ldtx_workspace_v4_LiveTranscriptionVision_msg
 
 /* Maximum encoded size of messages (where known) */
 /* ldtx_workspace_v4_VisionWrapper_size depends on runtime parameters */
 /* ldtx_workspace_v4_OcrVision_size depends on runtime parameters */
 /* ldtx_workspace_v4_LdtxSceneDetectorVision_size depends on runtime parameters */
+/* ldtx_workspace_v4_LiveTranscriptionVision_size depends on runtime parameters */
 #define LDTX_WORKSPACE_V4_WORKSPACE_V4_VISION_PB_H_MAX_SIZE ldtx_workspace_v4_VisionRegionOfInterest_size
 #define ldtx_workspace_v4_IntervalVisionTrigger_size 14
 #define ldtx_workspace_v4_VisionRegionOfInterest_size 56

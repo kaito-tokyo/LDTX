@@ -56,6 +56,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   private let recordingSession: WorkspaceV4RecordingSession
   private let audioCoordinator: WorkspaceAudioCoordinator
   private let visionFeature: WorkspaceV4VisionFeature
+  private let liveTranscriptionFeature = WorkspaceV4LiveTranscriptionFeature()
   private var closeRequestTask: Task<WorkspaceCommandOutcome, Never>?
   public private(set) var shutdownFailureMessage: String?
   private var deviceAssignmentsObservationTask: Task<Void, Never>?
@@ -885,6 +886,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     phase("preview", completed: true)
     phase("vision", completed: false)
     await visionFeature.stop()
+    // Audio subscriptions end here, before the capture session stops.
+    await liveTranscriptionFeature.stop()
     phase("vision", completed: true)
     phase("screenshots", completed: false)
     await drainScreenshotCaptures()
@@ -1203,10 +1206,19 @@ extension WorkspaceAppletCoordinator {
       stateService?.visionResults.removeValue(forKey: id)
       stateService?.visionFailureMessages[id] = error.localizedDescription
     }
+    let visions =
+      windowRuntime.persistenceCoordinator.hasPersistedWorkspace
+      ? windowRuntime.definition.visions : []
+    // Live Transcription runs continuously from audio; the Vision feature
+    // schedules the Visions that analyze Video Component frames.
     visionFeature.synchronize(
-      visions: windowRuntime.persistenceCoordinator.hasPersistedWorkspace
-        ? windowRuntime.definition.visions : [],
+      visions: visions.filter {
+        if case .liveTranscriptionVision? = $0.vision { return false }
+        return true
+      },
       context: context)
+    liveTranscriptionFeature.synchronize(
+      visions: visions, context: windowRuntime.liveTranscriptionContext(visionContext: context))
   }
 
   private func synchronizeDeviceAssignments() {
@@ -1257,6 +1269,9 @@ extension WorkspaceAppletCoordinator {
     // queued. That is not a failure: skip without stalling the queue. Leaving
     // output synchronizes assignments again, and closure makes the work obsolete.
     guard !stateService.isClosed, !stateService.isOutputActive else { return }
+    // Live Transcription follows the new assignments, and a session whose
+    // audio capture failed retries with the capture this operation restarts.
+    defer { synchronizeVision() }
     windowRuntime.updateRuntimes()
     // Both configurations are captured before this operation first suspends.
     // Launch the monitor task, start Capture, and join both terminal results.

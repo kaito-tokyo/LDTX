@@ -36,6 +36,9 @@ extension Dictionary where Key == LDTXVariableKey, Value == String {
         guard let id = vision.internalID else { continue }
         self[.init(visionID: id, item: .label)] = ""
         self[.init(visionID: id, item: .confidence)] = "0"
+      case .liveTranscriptionVision(let vision):
+        guard let id = vision.internalID else { continue }
+        self[.init(visionID: id, item: .text)] = ""
       case nil: break
       }
     }

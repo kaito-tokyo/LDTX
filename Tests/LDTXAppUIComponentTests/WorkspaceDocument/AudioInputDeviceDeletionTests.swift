@@ -71,6 +71,22 @@ extension AppUIComponentTestSuite.Shard1 {
         ).isEmpty)
     }
 
+    @Test("A Live Transcription Vision input cannot be deleted")
+    func deletionKeepsLiveTranscriptionInput() {
+      let state = Self.makeState()
+      state.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.visions = [
+          WorkspaceResourceFactory.makeLiveTranscriptionVision(
+            id: 30, name: "Transcript", audioDeviceID: 10, locale: "ja-JP")
+        ]
+      }
+      let original = state.editingWorkspace
+      expectTrue(!AudioInputDeviceDeletion.canDelete(10, in: state))
+      AudioInputDeviceDeletion.delete(10, from: state)
+      expectTrue(state.editingWorkspace == original)
+      expectTrue(AudioInputDeviceDeletion.canDelete(20, in: state))
+    }
+
     @Test("Deleting an Audio Input Device is one Undo step")
     func deletionIsOneUndoStep() {
       let state = Self.makeState()

@@ -21,6 +21,11 @@ struct AudioInputDeviceDeleteButton: View {
         .foregroundStyle(.red)
         .accessibilityIdentifier("deleteAudioInputDevice")
       }
+      if AudioInputDeviceDeletion.hasVisionInputReference(deviceID, in: stateService) {
+        Text("Change the audio input of Visions using this device before deleting it.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
     }
     .disabled(!AudioInputDeviceDeletion.canDelete(deviceID, in: stateService))
   }
@@ -28,8 +33,18 @@ struct AudioInputDeviceDeleteButton: View {
 
 @MainActor
 enum AudioInputDeviceDeletion {
+  static func hasVisionInputReference(_ deviceID: Int64, in stateService: WorkspaceDocument)
+    -> Bool
+  {
+    stateService.workspaceDefinition.visions.contains { wrapper in
+      guard case .liveTranscriptionVision(let vision)? = wrapper.vision else { return false }
+      return vision.audioInputDeviceInternalIDIfPresent == deviceID
+    }
+  }
+
   static func canDelete(_ deviceID: Int64, in stateService: WorkspaceDocument) -> Bool {
     !stateService.isOutputActive && !stateService.isClosed
+      && !hasVisionInputReference(deviceID, in: stateService)
       && stateService.workspaceDefinition.audioDevices.contains { $0.internalID == deviceID }
   }
 

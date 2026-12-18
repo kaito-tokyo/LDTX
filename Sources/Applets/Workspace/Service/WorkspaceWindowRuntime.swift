@@ -302,6 +302,43 @@ public final class WorkspaceWindowRuntime {
     )
   }
 
+  /// The Live Transcription context that publishes through the given Vision context.
+  ///
+  /// The Vision context supplies the variable, result, and failure reporting, so the two
+  /// kinds of Vision share the generation guard of the variable store.
+  public func liveTranscriptionContext(
+    visionContext: WorkspaceV4VisionFeatureContext
+  ) -> WorkspaceLiveTranscriptionContext {
+    let coordinator = captureSessionCoordinator
+    return WorkspaceLiveTranscriptionContext(
+      audioDeviceUID: { [weak self] id in
+        guard case .coreAudioDevice(let uid)? = self?.physicalDeviceIDsProvider()[id],
+          !uid.isEmpty
+        else { return nil }
+        return uid
+      },
+      subscribeAudio: { uid, samples, failure in
+        let subscription = coordinator.subscribeAudio(
+          deviceID: uid,
+          failureHandler: { failure($0) },
+          sampleHandler: samples,
+          completionHandler: { result in
+            // Closing the Workspace rejects new subscriptions; that is not a failure.
+            if case .failure(let error) = result, !(error is CancellationError) { failure(error) }
+          })
+        return WorkspaceLiveTranscriptionAudioSubscription { [weak coordinator] in
+          coordinator?.unsubscribeAudio(subscription)
+        }
+      },
+      reportText: { id, text in
+        visionContext.reportResult(id, text)
+        visionContext.reportVariables(id, [.text: text])
+      },
+      reportFailure: { id, error in visionContext.reportFailure(id, error) },
+      reportRecovered: { id in visionContext.reportPreparationRecovered(id) },
+      isCurrent: { visionContext.isCurrent() })
+  }
+
   public var visionFeatureContext: WorkspaceV4VisionFeatureContext {
     let generation = variableStoreGeneration
     var context = WorkspaceV4VisionFeatureContext(

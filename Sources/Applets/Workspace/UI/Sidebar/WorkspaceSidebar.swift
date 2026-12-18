@@ -188,6 +188,14 @@ public struct WorkspaceSidebar: View {
                     WorkspaceInspectorSelector(
                       kind: .ldtxSceneDetectorVision,
                       internalID: classifierVision.internalID))
+              case .liveTranscriptionVision(let transcriptionVision):
+                Label(
+                  transcriptionVision.displayName ?? "(invalid)", systemImage: "captions.bubble"
+                )
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .liveTranscriptionVision,
+                    internalID: transcriptionVision.internalID))
               case nil:
                 Label("(invalid)", systemImage: "questionmark.square.dashed")
               }
@@ -214,6 +222,7 @@ public struct WorkspaceSidebar: View {
       WorkspaceAddResourceSheet(
         sheet: sheet, draft: $draft, devices: deviceOptions,
         videoComponents: stateService.workspaceDefinition.videoComponents,
+        audioDevices: stateService.workspaceDefinition.audioDevices,
         validationMessage: document == nil
           ? "The Workspace document is unavailable."
           : additionFailure

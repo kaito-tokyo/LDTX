@@ -24,4 +24,9 @@ PB_BIND(ldtx_workspace_v4_OcrVision, ldtx_workspace_v4_OcrVision, AUTO)
 PB_BIND(ldtx_workspace_v4_LdtxSceneDetectorVision, ldtx_workspace_v4_LdtxSceneDetectorVision, AUTO)
 
 
+PB_BIND(ldtx_workspace_v4_LiveTranscriptionVision, ldtx_workspace_v4_LiveTranscriptionVision, AUTO)
+
+
+
+
 

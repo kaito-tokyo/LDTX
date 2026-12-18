@@ -12,6 +12,37 @@ internal import nanopb
   import Foundation
 #endif
 
+public enum Ldtx_Workspace_V4_LiveTranscriptionVision_Model: Hashable, Sendable, CaseIterable,
+  NanopbEnumeration
+{
+  case unspecified
+  case speechTranscriber
+  case dictationTranscriber
+  case unrecognized(Int)
+
+  public init() { self = .unspecified }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .speechTranscriber
+    case 2: self = .dictationTranscriber
+    default: self = .unrecognized(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .speechTranscriber: return 1
+    case .dictationTranscriber: return 2
+    case .unrecognized(let value): return value
+    }
+  }
+
+  public static let allCases: [Self] = [.unspecified, .speechTranscriber, .dictationTranscriber]
+}
+
 public struct Ldtx_Workspace_V4_VisionWrapper: NanopbMessage {
   public init() {}
 
@@ -20,6 +51,7 @@ public struct Ldtx_Workspace_V4_VisionWrapper: NanopbMessage {
   public enum Vision: Hashable, Sendable, Codable {
     case ocrVision(Ldtx_Workspace_V4_OcrVision)
     case ldtxSceneDetectorVision(Ldtx_Workspace_V4_LdtxSceneDetectorVision)
+    case liveTranscriptionVision(Ldtx_Workspace_V4_LiveTranscriptionVision)
   }
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
@@ -43,6 +75,10 @@ extension Ldtx_Workspace_V4_VisionWrapper: NanopbConvertibleMessage {
       vision = .ldtxSceneDetectorVision(
         try Ldtx_Workspace_V4_LdtxSceneDetectorVision(
           cMessage: cMessage.vision.ldtx_scene_detector_vision))
+    case 3:
+      vision = .liveTranscriptionVision(
+        try Ldtx_Workspace_V4_LiveTranscriptionVision(
+          cMessage: cMessage.vision.live_transcription_vision))
     case 0: vision = nil
     default: throw NanopbError.malformed
     }
@@ -56,6 +92,9 @@ extension Ldtx_Workspace_V4_VisionWrapper: NanopbConvertibleMessage {
     case .ldtxSceneDetectorVision(let value):
       message.vision.ldtx_scene_detector_vision = try value.makeCMessage()
       message.which_vision = 2
+    case .liveTranscriptionVision(let value):
+      message.vision.live_transcription_vision = try value.makeCMessage()
+      message.which_vision = 3
     case nil: break
     }
   }
@@ -362,6 +401,78 @@ extension Ldtx_Workspace_V4_LdtxSceneDetectorVision: NanopbConvertibleMessage {
     if let value = modelInternalID {
       message.model_internal_id = value
       message.has_model_internal_id = true
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_LiveTranscriptionVision: NanopbMessage {
+  public init() {}
+
+  public typealias Model = Ldtx_Workspace_V4_LiveTranscriptionVision_Model
+
+  public var internalID: Int64?
+  public var displayName: String?
+  public var audioInputDeviceInternalID: Int64?
+  public var model: Ldtx_Workspace_V4_LiveTranscriptionVision_Model?
+  public var locale: String?
+  public var maximumTextLength: UInt32?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_LiveTranscriptionVision: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_LiveTranscriptionVision {
+    ldtx_workspace_v4_LiveTranscriptionVision()
+  }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_LiveTranscriptionVision_msg }
+
+  init(cMessage: ldtx_workspace_v4_LiveTranscriptionVision) throws {
+    self.init()
+    if cMessage.has_internal_id {
+      internalID = cMessage.internal_id
+    }
+    displayName = try NanopbCodec.optionalString(cMessage.display_name)
+    if cMessage.has_audio_input_device_internal_id {
+      audioInputDeviceInternalID = cMessage.audio_input_device_internal_id
+    }
+    if cMessage.has_model {
+      model = try NanopbCodec.decodeEnum(
+        cMessage.model, as: Ldtx_Workspace_V4_LiveTranscriptionVision_Model.self)
+    }
+    locale = try NanopbCodec.optionalString(cMessage.locale)
+    if cMessage.has_maximum_text_length {
+      maximumTextLength = cMessage.maximum_text_length
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_LiveTranscriptionVision) throws {
+    if let value = internalID {
+      message.internal_id = value
+      message.has_internal_id = true
+    }
+    if let value = displayName {
+      message.display_name = try NanopbCodec.makeString(value)
+    }
+    if let value = audioInputDeviceInternalID {
+      message.audio_input_device_internal_id = value
+      message.has_audio_input_device_internal_id = true
+    }
+    if let value = model {
+      message.model = try NanopbCodec.encodeEnum(
+        value, as: ldtx_workspace_v4_LiveTranscriptionVision_Model.self)
+      message.has_model = true
+    }
+    if let value = locale {
+      message.locale = try NanopbCodec.makeString(value)
+    }
+    if let value = maximumTextLength {
+      message.maximum_text_length = value
+      message.has_maximum_text_length = true
     }
   }
 }

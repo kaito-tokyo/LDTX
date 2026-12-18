@@ -74,4 +74,33 @@ extension Bindable where Value == WorkspaceDocument {
         }
       })
   }
+  @MainActor
+  func liveTranscriptionVision(internalID: Int64, undoManager: UndoManager? = nil) -> Binding<
+    Ldtx_Workspace_V4_LiveTranscriptionVision
+  >? {
+    let store = wrappedValue
+    func currentVision() -> Ldtx_Workspace_V4_LiveTranscriptionVision? {
+      store.workspaceDefinition.visions.compactMap { wrapper in
+        guard case .liveTranscriptionVision(let vision) = wrapper.vision,
+          vision.internalID == internalID
+        else { return nil }
+        return vision
+      }.first
+    }
+    guard let initial = currentVision() else { return nil }
+    return Binding(
+      // A removed item may still be read while SwiftUI tears down its Inspector.
+      get: { currentVision() ?? initial },
+      set: { updated in
+        guard updated.internalID == internalID,
+          let index = store.workspaceDefinition.visions.firstIndex(where: {
+            guard case .liveTranscriptionVision(let vision) = $0.vision else { return false }
+            return vision.internalID == internalID
+          })
+        else { return }
+        store.editWorkspace(undoManager: undoManager) { workspace in
+          workspace.definition.visions[index].vision = .liveTranscriptionVision(updated)
+        }
+      })
+  }
 }

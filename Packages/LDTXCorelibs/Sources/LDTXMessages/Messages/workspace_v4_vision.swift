@@ -33,6 +33,7 @@ extension Ldtx_Workspace_V4_VisionWrapper {
     case .ocrVision(let value): value.displayName
     case .ldtxSceneDetectorVision(let value):
       value.displayName
+    case .liveTranscriptionVision(let value): value.displayName
     case nil: nil
     }
   }
@@ -40,8 +41,41 @@ extension Ldtx_Workspace_V4_VisionWrapper {
     switch vision {
     case .ocrVision(let value): value.internalID
     case .ldtxSceneDetectorVision(let value): value.internalID
+    case .liveTranscriptionVision(let value): value.internalID
     case nil: nil
     }
+  }
+}
+
+extension Ldtx_Workspace_V4_LiveTranscriptionVision {
+  /// The number of characters published when `maximumTextLength` is unset or zero.
+  public static let defaultMaximumTextLength: UInt32 = 60
+
+  public var audioInputDeviceInternalIDIfPresent: Int64? {
+    get {
+      guard let audioInputDeviceInternalID, audioInputDeviceInternalID != 0 else { return nil }
+      return audioInputDeviceInternalID
+    }
+    set {
+      if let newValue, newValue != 0 {
+        audioInputDeviceInternalID = newValue
+      } else {
+        audioInputDeviceInternalID = nil
+      }
+    }
+  }
+
+  /// The model in effect; an unspecified model means the Speech Transcriber model.
+  public var resolvedModel: Model {
+    switch model {
+    case .dictationTranscriber?: .dictationTranscriber
+    default: .speechTranscriber
+    }
+  }
+
+  /// The number of characters in effect; zero or unset means the default.
+  public var resolvedMaximumTextLength: Int {
+    Int(maximumTextLength.flatMap { $0 == 0 ? nil : $0 } ?? Self.defaultMaximumTextLength)
   }
 }
 
