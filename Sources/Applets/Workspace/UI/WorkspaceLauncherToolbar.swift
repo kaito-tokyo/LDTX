@@ -34,9 +34,9 @@ struct WorkspaceLauncherToolbarItems: ToolbarContent {
       // and only a single item is drawn inside one frame.
       ToolbarItem(id: "workspace.launcher", placement: .principal) {
         HStack(spacing: 2) {
-          ForEach(entries.indices, id: \.self) { index in
+          ForEach(entries) { entry in
             WorkspaceLauncherEntryButton(
-              entry: entries[index], stateService: stateService, runtimeActions: runtimeActions)
+              entry: entry, stateService: stateService, runtimeActions: runtimeActions)
           }
           Button("Edit Launcher…", systemImage: "pencil") { stateService.isEditingLauncher = true }
             .labelStyle(.iconOnly)
@@ -111,7 +111,7 @@ struct WorkspaceLauncherEditor: View {
   // fileImporter sets isPresented to false before calling its completion, so the row being
   // edited is kept apart from the presentation flag.
   @State private var isChoosingApplication = false
-  @State private var applicationTargetIndex: Int?
+  @State private var applicationTargetID: WorkspaceLauncherEntry.ID?
 
   var body: some View {
     let entries = stateService.workspace.launcher.entries
@@ -130,9 +130,9 @@ struct WorkspaceLauncherEditor: View {
       } else {
         ScrollView {
           VStack(spacing: 12) {
-            ForEach(entries.indices, id: \.self) { index in
-              entryRow(index: index, entry: entries[index])
-              if index < entries.count - 1 { Divider() }
+            ForEach(entries) { entry in
+              entryRow(entry)
+              if entry.id != entries.last?.id { Divider() }
             }
           }
         }
@@ -151,30 +151,24 @@ struct WorkspaceLauncherEditor: View {
     .frame(width: 520)
     .fileImporter(isPresented: $isChoosingApplication, allowedContentTypes: [.application]) {
       result in
-      let target = applicationTargetIndex
-      applicationTargetIndex = nil
-      guard let index = target, case .success(let url) = result else { return }
+      let target = applicationTargetID
+      applicationTargetID = nil
+      guard let id = target, case .success(let url) = result else { return }
       let isAccessing = url.startAccessingSecurityScopedResource()
       defer { if isAccessing { url.stopAccessingSecurityScopedResource() } }
       guard let identifier = Bundle(url: url)?.bundleIdentifier else { return }
-      edit { entries in
-        guard entries.indices.contains(index) else { return }
-        entries[index].applicationBundleIdentifier = identifier
-      }
+      edit(id) { $0.applicationBundleIdentifier = identifier }
     }
   }
 
-  private func entryRow(index: Int, entry: WorkspaceLauncherEntry) -> some View {
+  private func entryRow(_ entry: WorkspaceLauncherEntry) -> some View {
     Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
       GridRow {
         Text("Name").gridColumnAlignment(.trailing)
-        TextField("Name", text: field(index, \.name), prompt: Text("YouTube Studio"))
+        TextField("Name", text: field(entry.id, \.name), prompt: Text("YouTube Studio"))
           .labelsHidden()
         Button("Remove Link", systemImage: "minus.circle") {
-          edit { entries in
-            guard entries.indices.contains(index) else { return }
-            entries.remove(at: index)
-          }
+          edit { $0.removeAll { $0.id == entry.id } }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -182,7 +176,7 @@ struct WorkspaceLauncherEditor: View {
       }
       GridRow {
         Text("URL")
-        TextField("URL", text: field(index, \.url), prompt: Text("https://studio.youtube.com/"))
+        TextField("URL", text: field(entry.id, \.url), prompt: Text("https://studio.youtube.com/"))
           .labelsHidden()
           .textContentType(.URL)
       }
@@ -201,21 +195,18 @@ struct WorkspaceLauncherEditor: View {
             .foregroundStyle(entry.applicationBundleIdentifier == nil ? .secondary : .primary)
           Spacer()
           Button("Choose…") {
-            applicationTargetIndex = index
+            applicationTargetID = entry.id
             isChoosingApplication = true
           }
           Button("Use Default") {
-            edit { entries in
-              guard entries.indices.contains(index) else { return }
-              entries[index].applicationBundleIdentifier = nil
-            }
+            edit(entry.id) { $0.applicationBundleIdentifier = nil }
           }
           .disabled(entry.applicationBundleIdentifier == nil)
         }
       }
       GridRow {
         Text("Color")
-        Picker("Color", selection: colorField(index)) {
+        Picker("Color", selection: colorField(entry.id)) {
           Text("None").tag(WorkspaceLauncherColor?.none)
           Divider()
           ForEach(WorkspaceLauncherColor.allCases, id: \.self) { color in
@@ -233,34 +224,32 @@ struct WorkspaceLauncherEditor: View {
     }
   }
 
-  private func colorField(_ index: Int) -> Binding<WorkspaceLauncherColor?> {
+  private func colorField(_ id: WorkspaceLauncherEntry.ID) -> Binding<WorkspaceLauncherColor?> {
     Binding(
-      get: {
-        let entries = stateService.workspace.launcher.entries
-        return entries.indices.contains(index) ? entries[index].color : nil
-      },
-      set: { value in
-        edit { entries in
-          guard entries.indices.contains(index) else { return }
-          entries[index].color = value
-        }
-      })
+      get: { entry(id)?.color },
+      set: { value in edit(id) { $0.color = value } })
   }
 
-  private func field(_ index: Int, _ keyPath: WritableKeyPath<WorkspaceLauncherEntry, String>)
-    -> Binding<String>
-  {
+  private func field(
+    _ id: WorkspaceLauncherEntry.ID, _ keyPath: WritableKeyPath<WorkspaceLauncherEntry, String>
+  ) -> Binding<String> {
     Binding(
-      get: {
-        let entries = stateService.workspace.launcher.entries
-        return entries.indices.contains(index) ? entries[index][keyPath: keyPath] : ""
-      },
-      set: { value in
-        edit { entries in
-          guard entries.indices.contains(index) else { return }
-          entries[index][keyPath: keyPath] = value
-        }
-      })
+      get: { entry(id)?[keyPath: keyPath] ?? "" },
+      set: { value in edit(id) { $0[keyPath: keyPath] = value } })
+  }
+
+  private func entry(_ id: WorkspaceLauncherEntry.ID) -> WorkspaceLauncherEntry? {
+    stateService.workspace.launcher.entries.first { $0.id == id }
+  }
+
+  /// Changes the entry `id` names, wherever it is now; nothing happens once it is removed.
+  private func edit(
+    _ id: WorkspaceLauncherEntry.ID, _ change: (inout WorkspaceLauncherEntry) -> Void
+  ) {
+    edit { entries in
+      guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+      change(&entries[index])
+    }
   }
 
   private func edit(_ change: (inout [WorkspaceLauncherEntry]) -> Void) {

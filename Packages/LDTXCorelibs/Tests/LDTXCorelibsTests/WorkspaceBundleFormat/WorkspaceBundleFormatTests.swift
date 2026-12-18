@@ -818,6 +818,19 @@ extension WorkspaceBundleFormatIntegrationTestSuite {
         atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
   }
 
+  @Test("Launcher entries have distinct in-memory identities that are neither saved nor compared")
+  func launcherEntryIdentityIsTransient() throws {
+    let entries = [WorkspaceLauncherEntry(name: "Chat"), WorkspaceLauncherEntry(name: "Chat")]
+    expectTrue(entries[0].id != entries[1].id)
+    expectEqual(entries[0], entries[1])
+    let data = try JSONEncoder().encode(entries[0])
+    let keys = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
+    expectEqual(Set(keys), ["name", "url"])
+    let decoded = try JSONDecoder().decode(WorkspaceLauncherEntry.self, from: data)
+    expectEqual(decoded, entries[0])
+    expectTrue(decoded.id != entries[0].id)
+  }
+
   @Test("Workspace launcher is not written when empty and reads as empty when missing")
   func emptyLauncherIsOmitted() throws {
     let root = try makeTemporaryDirectory()

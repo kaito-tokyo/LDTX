@@ -20,7 +20,11 @@ public enum WorkspaceLauncherColor: String, Codable, CaseIterable, Sendable {
 /// The launcher is not part of output, so it is kept outside the protobuf documents and is
 /// decoded permissively: unknown keys are ignored, missing keys take defaults, and entries that
 /// cannot be decoded are dropped.
-public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
+public struct WorkspaceLauncherEntry: Codable, Equatable, Identifiable, Sendable {
+  /// Identifies the entry while it is in memory, so editors keep rows apart without relying on
+  /// positions. It is not saved and takes no part in equality: entries read from the same file
+  /// compare equal.
+  public let id = UUID()
   public var name: String
   public var url: String
   /// The application that opens `url`. `nil` opens it in the default application. With an empty
@@ -56,6 +60,12 @@ public struct WorkspaceLauncherEntry: Codable, Equatable, Sendable {
 
   /// Whether the entry can be opened: it has an openable URL or opens its application only.
   public var isOpenable: Bool { openableURL != nil || opensApplicationOnly }
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.name == rhs.name && lhs.url == rhs.url
+      && lhs.applicationBundleIdentifier == rhs.applicationBundleIdentifier
+      && lhs.color == rhs.color
+  }
 
   private enum CodingKeys: String, CodingKey {
     case name, url, applicationBundleIdentifier, color
