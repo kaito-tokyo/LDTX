@@ -25,10 +25,12 @@ extension AppUIComponentTestSuite.Shard1 {
     func repeatedEditsHistoryAndPersistence() async throws {
       let document = WorkspaceDocument(definition: .init(), preferences: .init())
       document.editWorkspace(undoManager: nil) {
-        $0.definition.videoComponents = [WorkspaceResourceFactory.makeClock(id: 11, name: "Clock")]
+        $0.definition.videoComponents = [
+          WorkspaceResourceFactory.makeClock(id: 360451, name: "Clock")
+        ]
       }
       let view = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 11)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
       let undo = UndoManager()
       undo.groupsByEvent = false
       func edit(_ action: () -> Void) {
@@ -80,12 +82,14 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("LUB-1048: Hosted outline controls") func hostedOutlineControls() async throws {
       let document = WorkspaceDocument(definition: .init(), preferences: .init())
       document.editWorkspace(undoManager: nil) {
-        $0.definition.videoComponents = [WorkspaceResourceFactory.makeClock(id: 11, name: "Clock")]
+        $0.definition.videoComponents = [
+          WorkspaceResourceFactory.makeClock(id: 360451, name: "Clock")
+        ]
       }
       let undo = UndoManager()
       undo.groupsByEvent = false
       let inspector = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 11)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
       let hosting = NSHostingView(rootView: inspector.frame(width: 480, height: 1000))
       let window = ClockInspectorTestWindow(
         contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000),
@@ -204,7 +208,9 @@ extension AppUIComponentTestSuite.Shard1 {
     func outlineWidthInput(_ data: OutlineWidthInput) async throws {
       let document = WorkspaceDocument(definition: .init(), preferences: .init())
       document.editWorkspace(undoManager: nil) {
-        $0.definition.videoComponents = [WorkspaceResourceFactory.makeClock(id: 11, name: "Clock")]
+        $0.definition.videoComponents = [
+          WorkspaceResourceFactory.makeClock(id: 360451, name: "Clock")
+        ]
         guard case .clock(var clock) = $0.definition.videoComponents[0].videoComponent else {
           Issue.record("Missing clock")
           return
@@ -218,7 +224,7 @@ extension AppUIComponentTestSuite.Shard1 {
       undo.groupsByEvent = false
       let hosting = NSHostingView(
         rootView: ClockInspector(
-          stateService: document, appletData: WorkspaceAppletData(), internalID: 11
+          stateService: document, appletData: WorkspaceAppletData(), internalID: 360451
         ).frame(width: 480, height: 1000))
       let window = ClockInspectorTestWindow(
         contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000),
@@ -268,7 +274,9 @@ extension AppUIComponentTestSuite.Shard1 {
       let removedIndex = data.removedIndex
       let document = WorkspaceDocument(definition: .init(), preferences: .init())
       document.editWorkspace(undoManager: nil) {
-        $0.definition.videoComponents = [WorkspaceResourceFactory.makeClock(id: 11, name: "Clock")]
+        $0.definition.videoComponents = [
+          WorkspaceResourceFactory.makeClock(id: 360451, name: "Clock")
+        ]
         guard case .clock(var clock) = $0.definition.videoComponents[0].videoComponent else {
           Issue.record("Missing clock")
           return
@@ -279,7 +287,7 @@ extension AppUIComponentTestSuite.Shard1 {
         $0.definition.videoComponents[0].videoComponent = .clock(clock)
       }
       let inspector = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 11)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
       let undo = UndoManager()
       undo.groupsByEvent = false
       let hosting = NSHostingView(rootView: inspector.frame(width: 480, height: 1000))
@@ -373,10 +381,12 @@ extension AppUIComponentTestSuite.Shard1 {
     func unavailableEdits(_ data: OutlineEditState) {
       let document = WorkspaceDocument(definition: .init(), preferences: .init())
       document.editWorkspace(undoManager: nil) {
-        $0.definition.videoComponents = [WorkspaceResourceFactory.makeClock(id: 11, name: "Clock")]
+        $0.definition.videoComponents = [
+          WorkspaceResourceFactory.makeClock(id: 360451, name: "Clock")
+        ]
       }
       let view = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 11)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
       view.addOutline(undoManager: nil)
       let width = view.outlineBinding(at: 0, \.thickness, initial: .init(), undoManager: nil)
       let color = view.outlineColorBinding(at: 0, undoManager: nil)

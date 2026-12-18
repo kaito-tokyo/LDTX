@@ -25,7 +25,7 @@ extension AppUIComponentTestSuite.Shard2 {
       document.editWorkspace(undoManager: nil) {
         $0.definition.videoComponents = [
           WorkspaceResourceFactory.makeWebWidget(
-            id: 21, name: "Widget", url: "https://example.com/a")
+            id: 688131, name: "Widget", url: "https://example.com/a")
         ]
       }
       return document
@@ -43,7 +43,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func appearanceEditsUndoAndSave() async throws {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 21)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       undo.groupsByEvent = false
       func edit(_ action: () -> Void) {
@@ -107,7 +107,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func loopbackAccessEdits() async {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 21)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       undo.groupsByEvent = false
       func edit(_ action: () -> Void) {
@@ -148,7 +148,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func capturesAudioEdits() async {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 21)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       undo.groupsByEvent = false
       let captures = inspector.capturesAudioBinding(undoManager: undo)
@@ -170,7 +170,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func noEditsDuringOutput() async {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 21)
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       document.isOutputActive = true
       inspector.binding(\.url, default: "", undoManager: undo).wrappedValue =
@@ -188,7 +188,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let document = makeDocument()
       let dispatcher = ToolbarDispatcher()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 21,
+        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131,
         runtimeActions: { dispatcher })
       expectTrue(inspector.status == nil)
 
@@ -199,10 +199,10 @@ extension AppUIComponentTestSuite.Shard2 {
       } onChange: {
         changed.set()
       }
-      dispatcher.webWidgetStatuses[21] = .loading
+      dispatcher.webWidgetStatuses[688131] = .loading
       expectTrue(changed.value)
       expectEqual(inspector.status, .loading)
-      dispatcher.webWidgetStatuses[21] = .retrying(failures: 3)
+      dispatcher.webWidgetStatuses[688131] = .retrying(failures: 3)
       expectEqual(inspector.status, .retrying(failures: 3))
 
       // The Inspector renders with every status.
@@ -216,18 +216,18 @@ extension AppUIComponentTestSuite.Shard2 {
       window.orderFront(nil)
       for status in [nil, .loading, .running, .retrying(failures: 2)] as [WorkspaceWebWidgetStatus?]
       {
-        dispatcher.webWidgetStatuses[21] = status
+        dispatcher.webWidgetStatuses[688131] = status
         await settleWorkspaceToolbar(window)
       }
 
       let before = document.workspace
       inspector.reload()
-      expectEqual(dispatcher.actions, ["reloadWebWidget:21"])
+      expectEqual(dispatcher.actions, ["reloadWebWidget:688131"])
       expectEqual(document.workspace, before)
       // A closed Workspace no longer reloads.
       document.isClosed = true
       inspector.reload()
-      expectEqual(dispatcher.actions, ["reloadWebWidget:21"])
+      expectEqual(dispatcher.actions, ["reloadWebWidget:688131"])
     }
 
     @Test("LUB-1072: Status descriptions")
@@ -244,10 +244,10 @@ extension AppUIComponentTestSuite.Shard2 {
     @Test("LUB-1072: A Web Widget row in the Sidebar selects its Inspector")
     func sidebarSelectsInspector() {
       let document = makeDocument()
-      let selector = WorkspaceInspectorSelector(kind: .webWidgetVideoComponent, internalID: 21)
+      let selector = WorkspaceInspectorSelector(kind: .webWidgetVideoComponent, internalID: 688131)
       expectEqual(WorkspaceInspectorContainer.identity(of: selector), selector)
       expectEqual(selector.asRepresentation().selector, selector)
-      VideoComponentDeletion.delete(21, from: document)
+      VideoComponentDeletion.delete(688131, from: document)
       expectTrue(document.workspaceDefinition.videoComponents.isEmpty)
     }
   }

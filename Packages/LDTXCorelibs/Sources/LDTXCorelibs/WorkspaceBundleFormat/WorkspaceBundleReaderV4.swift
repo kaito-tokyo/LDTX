@@ -54,16 +54,17 @@ public struct WorkspaceBundleReaderV4 {
       throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: bundleURL])
     }
 
-    let workspace = WorkspaceV4Bundle(
-      definitionExternalID: definitionExternalID.uuidString.lowercased(),
-      preferencesExternalID: preferencesExternalID.uuidString.lowercased(),
-      definition: definition,
-      preferences: preferences,
-      outputSettingsExternalID: outputSettingsExternalID.uuidString.lowercased(),
-      outputSettings: outputSettings,
-      visionModels: try WorkspaceModelFiles.read(at: bundleURL),
-      images: try WorkspaceImageFiles.read(at: bundleURL),
-      launcher: WorkspaceLauncher.read(at: bundleURL))
+    let workspace = try WorkspaceInternalIDNormalizerV4.normalize(
+      WorkspaceV4Bundle(
+        definitionExternalID: definitionExternalID.uuidString.lowercased(),
+        preferencesExternalID: preferencesExternalID.uuidString.lowercased(),
+        definition: definition,
+        preferences: preferences,
+        outputSettingsExternalID: outputSettingsExternalID.uuidString.lowercased(),
+        outputSettings: outputSettings,
+        visionModels: try WorkspaceModelFiles.read(at: bundleURL),
+        images: try WorkspaceImageFiles.read(at: bundleURL),
+        launcher: WorkspaceLauncher.read(at: bundleURL)))
     try WorkspaceBundleValidatorV4.validate(workspace)
     return workspace
   }

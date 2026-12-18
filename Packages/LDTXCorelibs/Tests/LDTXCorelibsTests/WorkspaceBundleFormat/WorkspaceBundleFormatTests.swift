@@ -74,7 +74,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let infoData = try Data(contentsOf: packageURL.appendingPathComponent("Info.plist"))
     let infoXML = String(decoding: infoData, as: UTF8.self)
     expectTrue(infoXML.hasPrefix("<?xml"))
-    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.0")
+    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.1")
   }
 
   @Test("LUB-1002: generates a UUID version 7 identifier")
@@ -107,8 +107,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let info = try PropertyListDecoder().decode(Metadata<String>.self, from: infoData)
     expectEqual(info.packageType, "BNDL")
     expectEqual(info.workspaceVersion, 4)
-    expectEqual(info.workspaceBundleVersion, "4.0")
-    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.0")
+    expectEqual(info.workspaceBundleVersion, "4.1")
+    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.1")
     let selectedReader = makeWorkspaceBundleReader(at: packageURL)
     guard case .v4(let v4Reader) = selectedReader else {
       Issue.record("Expected the V4 reader")
@@ -359,29 +359,29 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let data = Data([0, 1, 255])
     try data.write(to: source)
     var workspace = makeWorkspace()
-    for id: Int64 in [5, 7] {
+    for id: Int64 in [163843, 229379] {
       workspace.definition.visions.append(
         .with {
           $0.vision = .ldtxSceneDetectorVision(
             .with {
               $0.internalID = id
               $0.displayName = "Classifier \(id)"
-              $0.videoComponentInternalID = 2
-              $0.modelInternalID = 9
+              $0.videoComponentInternalID = 65539
+              $0.modelInternalID = 294915
             })
         })
     }
-    workspace.visionModels = [9: source]
+    workspace.visionModels = [294915: source]
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: bundle)
-    expectEqual(workspace.visionModels[9], source)
-    let embedded = bundle.appendingPathComponent("VisionModels/9/\(name)")
+    expectEqual(workspace.visionModels[294915], source)
+    let embedded = bundle.appendingPathComponent("VisionModels/294915/\(name)")
     try expectEqual(Data(contentsOf: embedded), data)
     let loaded = try WorkspaceBundleReaderV4(at: bundle).read()
     expectEqual(loaded.definition, workspace.definition)
-    expectEqual(Set(loaded.visionModels.keys), [9])
+    expectEqual(Set(loaded.visionModels.keys), [294915])
     expectEqual(
-      loaded.visionModels[9]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
+      loaded.visionModels[294915]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
     try FileManager.default.removeItem(at: source)
     var edited = loaded
     edited.definition.displayName = "Edited after removing the source"
@@ -411,11 +411,11 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try Data("{}".utf8).write(to: source.appendingPathComponent("Manifest.json"))
     try Data([1, 2, 3]).write(to: source.appendingPathComponent("Data/model.bin"))
     var workspace = makeWorkspace()
-    workspace.visionModels = [9: source]
+    workspace.visionModels = [294915: source]
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: bundle)
     let loaded = try WorkspaceBundleReaderV4(at: bundle).read()
-    let embedded = try require(loaded.visionModels[9])
+    let embedded = try require(loaded.visionModels[294915])
     expectEqual(embedded.lastPathComponent, name)
     try FileManager.default.removeItem(at: source)
     try WorkspaceBundleWriterV4().write(loaded, to: bundle)
@@ -426,7 +426,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try expectEqual(
       Data(
         contentsOf: copied.appendingPathComponent(
-          "VisionModels/9/\(name)/Data/model.bin")), Data([1, 2, 3]))
+          "VisionModels/294915/\(name)/Data/model.bin")), Data([1, 2, 3]))
   }
 
   @Test("LUB-1002: The first supported basename is selected and survives saving onto itself")
@@ -440,20 +440,21 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       .with {
         $0.vision = .ldtxSceneDetectorVision(
           .with {
-            $0.internalID = 5
+            $0.internalID = 163843
             $0.displayName = "Classifier"
-            $0.videoComponentInternalID = 2
-            $0.modelInternalID = 9
+            $0.videoComponentInternalID = 65539
+            $0.modelInternalID = 294915
           })
       })
-    workspace.visionModels = [9: source]
+    workspace.visionModels = [294915: source]
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: bundle)
-    let first = bundle.appendingPathComponent("VisionModels/9/A.mlmodel")
+    let first = bundle.appendingPathComponent("VisionModels/294915/A.mlmodel")
     try Data([2]).write(to: first)
-    try Data([3]).write(to: bundle.appendingPathComponent("VisionModels/9/000.txt"))
+    try Data([3]).write(to: bundle.appendingPathComponent("VisionModels/294915/000.txt"))
     let loaded = try WorkspaceBundleReaderV4(at: bundle).read()
-    expectEqual(loaded.visionModels[9]?.resolvingSymlinksInPath(), first.resolvingSymlinksInPath())
+    expectEqual(
+      loaded.visionModels[294915]?.resolvingSymlinksInPath(), first.resolvingSymlinksInPath())
     guard case .ldtxSceneDetectorVision(let detector) = workspace.definition.visions.last?.vision
     else {
       Issue.record("Expected detector")
@@ -466,7 +467,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try WorkspaceBundleWriterV4().write(loaded, to: bundle)
     try expectEqual(Data(contentsOf: first), Data([2]))
     try expectEqual(
-      WorkspaceBundleReaderV4(at: bundle).read().visionModels[9]?.resolvingSymlinksInPath(),
+      WorkspaceBundleReaderV4(at: bundle).read().visionModels[294915]?.resolvingSymlinksInPath(),
       first.resolvingSymlinksInPath())
   }
 
@@ -477,7 +478,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([7]).write(to: source)
     var workspace = makeWorkspace()
-    workspace.visionModels = [9: source]
+    workspace.visionModels = [294915: source]
     let original = root.appendingPathComponent("Original.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: original)
     let loaded = try WorkspaceBundleReaderV4(at: original).read()
@@ -492,7 +493,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     expectEqual(saved.definition, loaded.definition)
     expectEqual(saved.preferences, loaded.preferences)
     expectEqual(saved.outputSettings, loaded.outputSettings)
-    try expectEqual(saved.visionModels[9].map { try Data(contentsOf: $0) }, Data([7]))
+    try expectEqual(saved.visionModels[294915].map { try Data(contentsOf: $0) }, Data([7]))
   }
 
   @Test("LUB-1002: Staged models live outside the package and keep their first copy per ID")
@@ -502,15 +503,15 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([1]).write(to: source)
     let cache = root.appendingPathComponent("Cache")
-    let staged = try WorkspaceModelFiles.stage([9: source], in: cache)
-    let copy = try require(staged[9])
+    let staged = try WorkspaceModelFiles.stage([294915: source], in: cache)
+    let copy = try require(staged[294915])
     expectEqual(copy.lastPathComponent, "Classifier.mlmodel")
     expectTrue(copy.path.hasPrefix(cache.path))
     try expectEqual(Data(contentsOf: copy), Data([1]))
     try Data([99]).write(to: source)
-    try expectEqual(WorkspaceModelFiles.stage([9: source], in: cache), staged)
+    try expectEqual(WorkspaceModelFiles.stage([294915: source], in: cache), staged)
     try FileManager.default.removeItem(at: source)
-    try expectEqual(WorkspaceModelFiles.stage([9: source], in: cache), staged)
+    try expectEqual(WorkspaceModelFiles.stage([294915: source], in: cache), staged)
     try expectEqual(Data(contentsOf: copy), Data([1]))
   }
 
@@ -523,15 +524,15 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       .with {
         $0.vision = .ldtxSceneDetectorVision(
           .with {
-            $0.internalID = 5
+            $0.internalID = 163843
             $0.displayName = "Classifier"
-            $0.videoComponentInternalID = 2
-            $0.modelInternalID = 9
+            $0.videoComponentInternalID = 65539
+            $0.modelInternalID = 294915
           })
       })
     let bundle = root.appendingPathComponent("Invalid.ldtxworkspace")
     #expect(throws: (any Error).self) { try WorkspaceBundleWriterV4().write(workspace, to: bundle) }
-    workspace.visionModels[9] = root.appendingPathComponent("Missing.mlmodel")
+    workspace.visionModels[294915] = root.appendingPathComponent("Missing.mlmodel")
     #expect(throws: (any Error).self) { try WorkspaceBundleWriterV4().write(workspace, to: bundle) }
     expectTrue(!FileManager.default.fileExists(atPath: bundle.path))
     let source = root.appendingPathComponent("Valid.mlmodel")
@@ -547,15 +548,15 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     var workspace = makeWorkspace()
     let unsupported = root.appendingPathComponent("Classifier.txt")
     try Data([1]).write(to: unsupported)
-    workspace.visionModels = [9: unsupported]
+    workspace.visionModels = [294915: unsupported]
     #expect(throws: (any Error).self) { try WorkspaceBundleValidatorV4.validate(workspace) }
     let directory = root.appendingPathComponent("Directory.mlmodel")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    workspace.visionModels = [9: directory]
+    workspace.visionModels = [294915: directory]
     #expect(throws: (any Error).self) { try WorkspaceBundleValidatorV4.validate(workspace) }
     let package = root.appendingPathComponent("Classifier.mlpackage")
     try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
-    workspace.visionModels = [9: package]
+    workspace.visionModels = [294915: package]
     #expect(throws: (any Error).self) { try WorkspaceBundleValidatorV4.validate(workspace) }
     try Data("{}".utf8).write(to: package.appendingPathComponent("Manifest.json"))
     try FileManager.default.createSymbolicLink(
@@ -570,7 +571,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([1]).write(to: source)
     var workspace = makeWorkspace()
-    workspace.visionModels = [9: source]
+    workspace.visionModels = [294915: source]
     let outside = root.appendingPathComponent("Outside")
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
@@ -582,7 +583,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try FileManager.default.removeItem(at: models)
     try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
-      at: models.appendingPathComponent("9"), withDestinationURL: outside)
+      at: models.appendingPathComponent("294915"), withDestinationURL: outside)
     #expect(throws: (any Error).self) { try WorkspaceBundleWriterV4().write(workspace, to: bundle) }
     try expectTrue(FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
@@ -595,15 +596,16 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let data = Data([137, 80, 78, 71])
     try data.write(to: source)
     var workspace = makeWorkspace()
-    workspace.definition.videoComponents.append(makeImage(id: 5, imageID: 9))
-    workspace.images = [9: source]
+    workspace.definition.videoComponents.append(makeImage(id: 163843, imageID: 294915))
+    workspace.images = [294915: source]
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: bundle)
-    let embedded = bundle.appendingPathComponent("Images/9/Background.png")
+    let embedded = bundle.appendingPathComponent("Images/294915/Background.png")
     try expectEqual(Data(contentsOf: embedded), data)
     let loaded = try WorkspaceBundleReaderV4(at: bundle).read()
     expectEqual(loaded.definition, workspace.definition)
-    expectEqual(loaded.images[9]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
+    expectEqual(
+      loaded.images[294915]?.resolvingSymlinksInPath(), embedded.resolvingSymlinksInPath())
     guard case .image(let image) = loaded.definition.videoComponents.last?.videoComponent else {
       Issue.record("Expected an Image")
       return
@@ -614,46 +616,46 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try FileManager.default.removeItem(at: source)
     var cleared = loaded
     cleared.definition.videoComponents[cleared.definition.videoComponents.count - 1] = makeImage(
-      id: 5, imageID: nil)
+      id: 163843, imageID: nil)
     try WorkspaceBundleWriterV4().write(cleared, to: bundle)
     try expectEqual(Data(contentsOf: embedded), data)
-    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [9])
+    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [294915])
   }
 
   @Test(
     "LUB-1002: Image references and resources are validated",
     arguments: [
-      ImageValidationCase(imageID: 9, resource: .file("Background.jpeg"), issue: nil),
+      ImageValidationCase(imageID: 294915, resource: .file("Background.jpeg"), issue: nil),
       ImageValidationCase(imageID: nil, resource: nil, issue: nil),
-      ImageValidationCase(imageID: 9, resource: nil, issue: "missingImage"),
+      ImageValidationCase(imageID: 294915, resource: nil, issue: "missingImage"),
       ImageValidationCase(imageID: -1, resource: nil, issue: "invalidImageID"),
       ImageValidationCase(
-        imageID: 9, resource: .file("Background.gif"), issue: "invalidImageResource"),
+        imageID: 294915, resource: .file("Background.gif"), issue: "invalidImageResource"),
       ImageValidationCase(
-        imageID: 9, resource: .directory("Folder.png"), issue: "invalidImageResource"),
+        imageID: 294915, resource: .directory("Folder.png"), issue: "invalidImageResource"),
       ImageValidationCase(
-        imageID: 9, resource: .symlink("Link.png"), issue: "invalidImageResource"),
+        imageID: 294915, resource: .symlink("Link.png"), issue: "invalidImageResource"),
     ])
   func validatesImages(_ testCase: ImageValidationCase) throws {
     let root = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     var workspace = makeWorkspace()
-    workspace.definition.videoComponents.append(makeImage(id: 5, imageID: testCase.imageID))
+    workspace.definition.videoComponents.append(makeImage(id: 163843, imageID: testCase.imageID))
     switch testCase.resource {
     case .file(let name):
       let url = root.appendingPathComponent(name)
       try Data([1]).write(to: url)
-      workspace.images = [9: url]
+      workspace.images = [294915: url]
     case .directory(let name):
       let url = root.appendingPathComponent(name)
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-      workspace.images = [9: url]
+      workspace.images = [294915: url]
     case .symlink(let name):
       let target = root.appendingPathComponent("Target.png")
       try Data([1]).write(to: target)
       let url = root.appendingPathComponent(name)
       try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
-      workspace.images = [9: url]
+      workspace.images = [294915: url]
     case nil:
       break
     }
@@ -702,7 +704,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     definition.displayName = "Unite"
     definition.audioDevices = [
       .with {
-        $0.internalID = 1
+        $0.internalID = 32771
         $0.displayName = "Microphone"
       }
     ]
@@ -710,7 +712,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       .with {
         $0.videoComponent = .vfxSource(
           .with {
-            $0.internalID = 2
+            $0.internalID = 65539
             $0.displayName = "Camera"
             $0.deviceWidth = 1920
             $0.deviceHeight = 1080
@@ -721,13 +723,13 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       .with {
         $0.vision = .ocrVision(
           .with {
-            $0.internalID = 3
+            $0.internalID = 98307
             $0.displayName = "OCR"
-            $0.videoComponentInternalID = 2
+            $0.videoComponentInternalID = 65539
           })
       }
     ]
-    definition.canvasConfiguration = .with { $0.ptsMasterVfxSourceInternalID = 2 }
+    definition.canvasConfiguration = .with { $0.ptsMasterVfxSourceInternalID = 65539 }
     return WorkspaceV4Bundle(
       definitionExternalID: "0198f4b4-1fa3-7000-8000-000000000001",
       preferencesExternalID: "0198f4b4-1fa3-7000-8000-000000000002",
@@ -779,7 +781,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
   private func writeFormatInfo(
     to bundleURL: URL,
     version: Int = 4,
-    bundleVersion: String = "4.0"
+    bundleVersion: String = "4.1"
   ) throws {
     let data = try encodeMetadata(
       Metadata(workspaceVersion: version, workspaceBundleVersion: bundleVersion))

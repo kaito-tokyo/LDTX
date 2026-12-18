@@ -18,7 +18,7 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("LUB-1048: Model information uses persisted copy")
     func modelInformationUsesPersistedCopy() {
       let source = URL(fileURLWithPath: "/missing/source.mlpackage")
-      let embedded = URL(fileURLWithPath: "/workspace/VisionModels/3/source.mlpackage")
+      let embedded = URL(fileURLWithPath: "/workspace/VisionModels/98307/source.mlpackage")
       var inspector = LdtxSceneDetectorVisionInspector(
         videoComponents: [], inputSize: nil, vision: .constant(.init()),
         modelURL: .constant(source), persistedModelURL: embedded)
@@ -32,13 +32,13 @@ extension AppUIComponentTestSuite.Shard1 {
       let store = WorkspaceDocument(definition: .init(), preferences: .init())
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
-          WorkspaceResourceFactory.makeVFXSource(id: 1, name: "Source")
+          WorkspaceResourceFactory.makeVFXSource(id: 32771, name: "Source")
         ]
       }
       var draft = WorkspaceAddDraft()
       draft.name = "Scene"
       draft.visionKind = .createMlImageClassifier
-      draft.videoComponentID = 1
+      draft.videoComponentID = 32771
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
           sheet: .vision, draft: draft, devices: [], stateService: store)
@@ -99,7 +99,7 @@ extension AppUIComponentTestSuite.Shard1 {
           .with {
             $0.videoComponent = .vfxSource(
               .with {
-                $0.internalID = 7
+                $0.internalID = 229379
                 $0.deviceWidth = 1920
                 $0.deviceHeight = 1080
               })
@@ -109,10 +109,10 @@ extension AppUIComponentTestSuite.Shard1 {
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions = [
           WorkspaceResourceFactory.makeLdtxSceneDetectorVision(
-            id: 2, name: "Scene", componentID: 7)
+            id: 65539, name: "Scene", componentID: 229379)
         ]
       }
-      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 2)
+      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 65539)
       let dispatcher = ToolbarDispatcher()
       let context = InferenceDocumentContext()
       let window = makeWorkspaceTestWindow(
@@ -127,12 +127,13 @@ extension AppUIComponentTestSuite.Shard1 {
           document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: true)
       }
       expectTrue(!canRun())
-      store.setVisionModelURL(URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 2, undoManager: nil)
+      store.setVisionModelURL(
+        URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 65539, undoManager: nil)
       expectTrue(!canRun())
       context.adopt(store)
       // Source and persisted URLs differ, but both refer to the same model ID.
       store.editWorkspace(undoManager: nil) { workspace in
-        workspace.visionModels[5] = URL(fileURLWithPath: "/tmp/model.mlmodel")
+        workspace.visionModels[163843] = URL(fileURLWithPath: "/tmp/model.mlmodel")
       }
       expectTrue(canRun())
       expectTrue(
@@ -140,7 +141,7 @@ extension AppUIComponentTestSuite.Shard1 {
           document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: false))
       window.runInference()
       await settleWorkspaceToolbar(window)
-      expectEqual(store.visionResults[2], "Test classification")
+      expectEqual(store.visionResults[65539], "Test classification")
       store.inspectorSelector = .init(kind: .workspaceCanvas)
       expectTrue(!canRun())
     }
@@ -151,7 +152,7 @@ extension AppUIComponentTestSuite.Shard1 {
     func discardObsoleteInference(change: String) async throws {
       let store = WorkspaceDocument(definition: .init(), preferences: .init())
       store.editWorkspace(undoManager: nil) { workspace in
-        workspace.definition.videoComponents = [7, 9].map { id in
+        workspace.definition.videoComponents = [229379, 294915].map { id in
           .with {
             $0.videoComponent = .vfxSource(
               .with {
@@ -164,11 +165,13 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions = [
-          WorkspaceResourceFactory.makeLdtxSceneDetectorVision(id: 2, name: "Scene", componentID: 7)
+          WorkspaceResourceFactory.makeLdtxSceneDetectorVision(
+            id: 65539, name: "Scene", componentID: 229379)
         ]
       }
-      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 2)
-      store.setVisionModelURL(URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 2, undoManager: nil)
+      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 65539)
+      store.setVisionModelURL(
+        URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 65539, undoManager: nil)
       let dispatcher = ToolbarDispatcher()
       let context = InferenceDocumentContext()
       context.adopt(store)
@@ -190,7 +193,7 @@ extension AppUIComponentTestSuite.Shard1 {
             Issue.record("Missing classifier")
             return
           }
-          vision.videoComponentInternalID = 9
+          vision.videoComponentInternalID = 294915
           workspace.definition.visions[0].vision = .ldtxSceneDetectorVision(vision)
         }
       case "roi":
@@ -207,7 +210,7 @@ extension AppUIComponentTestSuite.Shard1 {
         }
       default:
         store.setVisionModelURL(
-          URL(fileURLWithPath: "/tmp/replacement.mlmodel"), for: 2, undoManager: nil)
+          URL(fileURLWithPath: "/tmp/replacement.mlmodel"), for: 65539, undoManager: nil)
       }
       if change == "failure" {
         pending.resume(throwing: CocoaError(.fileReadUnknown))
@@ -215,8 +218,8 @@ extension AppUIComponentTestSuite.Shard1 {
         pending.resume(returning: "Obsolete result")
       }
       await settleWorkspaceToolbar(window)
-      expectTrue(store.visionResults[2] == nil)
-      expectTrue(store.visionFailureMessages[2] == nil)
+      expectTrue(store.visionResults[65539] == nil)
+      expectTrue(store.visionFailureMessages[65539] == nil)
     }
 
     @Test("LUB-1048: ROI editing preserves absent fields for image-size defaults")
@@ -239,7 +242,7 @@ extension AppUIComponentTestSuite.Shard1 {
 
     @Test("LUB-1048: Classifier Inspector receives the resolved input size")
     func fractionDefaultsAndValidation() throws {
-      let source = WorkspaceResourceFactory.makeVFXSource(id: 7, name: "Camera")
+      let source = WorkspaceResourceFactory.makeVFXSource(id: 229379, name: "Camera")
       var configuredSource = source
       guard case .vfxSource(var sourceValue) = source.videoComponent else {
         Issue.record("Missing source")
@@ -249,10 +252,10 @@ extension AppUIComponentTestSuite.Shard1 {
       sourceValue.deviceHeight = 720
       configuredSource.videoComponent = .vfxSource(sourceValue)
       let videoComponents = [
-        configuredSource, WorkspaceResourceFactory.makeSolidColor(id: 8, name: "Fill"),
+        configuredSource, WorkspaceResourceFactory.makeSolidColor(id: 262147, name: "Fill"),
       ]
       let vision: Ldtx_Workspace_V4_LdtxSceneDetectorVision = .with {
-        $0.videoComponentInternalID = 7
+        $0.videoComponentInternalID = 229379
       }
       let inspector = LdtxSceneDetectorVisionInspector(
         videoComponents: videoComponents, inputSize: configuredSource.renderingSize,
@@ -273,11 +276,11 @@ extension AppUIComponentTestSuite.Shard1 {
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions = [
           WorkspaceResourceFactory.makeLdtxSceneDetectorVision(
-            id: 2, name: "Scene", componentID: 1)
+            id: 65539, name: "Scene", componentID: 32771)
         ]
       }
       let boundStore = Bindable(wrappedValue: store)
-      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: 2))
+      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: 65539))
       let width = binding.regionOfInterest.defaulting(to: .init()).width.defaulting(to: .init())
       width.num.wrappedValue = 3
       width.den.wrappedValue = 4
@@ -298,7 +301,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let store = document.stateService
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
-          WorkspaceResourceFactory.makeVFXSource(id: 1, name: "Source")
+          WorkspaceResourceFactory.makeVFXSource(id: 32771, name: "Source")
         ]
       }
       store.editWorkspace(undoManager: nil) { workspace in
@@ -322,7 +325,7 @@ extension AppUIComponentTestSuite.Shard1 {
       var draft = WorkspaceAddDraft()
       draft.name = "Scene"
       draft.visionKind = .createMlImageClassifier
-      draft.videoComponentID = 1
+      draft.videoComponentID = 32771
       let id = try WorkspaceResourceAddition.add(
         sheet: .vision, draft: draft, devices: [], stateService: store)
       expectEqual(store.inspectorSelector, .init(kind: .ldtxSceneDetectorVision, internalID: id))
@@ -340,7 +343,7 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { reopened.close() }
       expectEqual(
         reopened.stateService.workspaceDefinition.visions, store.workspaceDefinition.visions)
-      expectEqual(binding.wrappedValue.videoComponentInternalID, 1)
+      expectEqual(binding.wrappedValue.videoComponentInternalID, 32771)
       guard case .intervalTrigger(let trigger) = binding.wrappedValue.triggers.first?.trigger else {
         Issue.record("Missing interval trigger")
         return
@@ -355,11 +358,11 @@ extension AppUIComponentTestSuite.Shard1 {
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions = [
           WorkspaceResourceFactory.makeLdtxSceneDetectorVision(
-            id: 2, name: "Scene", componentID: 1)
+            id: 65539, name: "Scene", componentID: 32771)
         ]
       }
       let boundStore = Bindable(wrappedValue: store)
-      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: 2))
+      let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: 65539))
       let invalidRegion: Ldtx_Workspace_V4_VisionRegionOfInterest = .with {
         $0.x = .with { $0.set(num: 8, den: 10) }
         $0.y = .with { $0.set(num: 0, den: 10) }
@@ -371,12 +374,12 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.visions = [
-          WorkspaceResourceFactory.makeOcrVision(id: 2, name: "OCR", componentID: 1)
+          WorkspaceResourceFactory.makeOcrVision(id: 65539, name: "OCR", componentID: 32771)
         ]
       }
       binding.wrappedValue.displayName = "Removed classifier"
       expectEqual(store.workspaceDefinition.visions.first?.displayName, "OCR")
-      expectTrue(boundStore.ldtxSceneDetectorVision(internalID: 2) == nil)
+      expectTrue(boundStore.ldtxSceneDetectorVision(internalID: 65539) == nil)
     }
   }
 }

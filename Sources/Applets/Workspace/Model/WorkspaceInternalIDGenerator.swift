@@ -5,35 +5,29 @@
 import Foundation
 import LDTXCorelibs
 
+/// Issues entity IDs, each with sub number 1 under a millisecond part no other ID uses.
 @MainActor
 public final class WorkspaceInternalIDGenerator {
   private let clock: () -> Date
-  private let randomSuffix: () -> Int64
   private let sleep: (TimeInterval) -> Void
-  private var issuedIDs: Set<Int64> = []
+  private var issuedMilliseconds: Set<Int64> = []
 
   public convenience init() {
-    self.init(
-      clock: Date.init, randomSuffix: { Int64.random(in: 0...0x3fff) },
-      sleep: { Thread.sleep(forTimeInterval: $0) })
+    self.init(clock: Date.init, sleep: { Thread.sleep(forTimeInterval: $0) })
   }
 
-  init(
-    clock: @escaping () -> Date, randomSuffix: @escaping () -> Int64,
-    sleep: @escaping (TimeInterval) -> Void
-  ) {
+  init(clock: @escaping () -> Date, sleep: @escaping (TimeInterval) -> Void) {
     self.clock = clock
-    self.randomSuffix = randomSuffix
     self.sleep = sleep
   }
 
   public func next(existingIDs: Set<Int64> = []) -> Int64 {
+    let taken = Set(existingIDs.map(LdtxInternalID.milliseconds(of:)))
     while true {
-      let milliseconds = Int64(max(0, clock().timeIntervalSince1970 * 1_000))
-      let timestamp = (milliseconds & 0x0000_FFFF_FFFF_FFFF) << 15
-      let id = timestamp | ((randomSuffix() & 0x3fff) << 1) | 1
-      if !existingIDs.contains(id), issuedIDs.insert(id).inserted {
-        return id
+      let milliseconds =
+        Int64(max(0, clock().timeIntervalSince1970 * 1_000)) & LdtxInternalID.maximumMilliseconds
+      if !taken.contains(milliseconds), issuedMilliseconds.insert(milliseconds).inserted {
+        return LdtxInternalID.make(milliseconds: milliseconds)
       }
       // Intentionally block MainActor for 1 ms before generating another candidate.
       sleep(0.001)

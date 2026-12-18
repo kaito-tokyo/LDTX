@@ -11,7 +11,7 @@ Workspace v4 persists three protobuf documents in each
 `output_settings.pb`. Its `Info.plist`
 contains `CFBundlePackageType` with the value `BNDL`, `LDTXWorkspaceVersion`
 with the integer value `4`, and `LDTXWorkspaceBundleVersion` with the string
-value `4.0`. `LDTXWorkspaceVersion` identifies the logical Workspace version;
+value `4.1`. `LDTXWorkspaceVersion` identifies the logical Workspace version;
 `LDTXWorkspaceBundleVersion` is an extensibility field and does not imply a
 compatibility rule. JSON mirrors are not part of the package format. The current
 format does not define `Assets` or `Extensions` resources.
@@ -64,6 +64,23 @@ violations together. Invalid fractions stop dependent comparisons only; validati
 continues for other fields and resources. Editing and Snapshot capture do not run
 this gate.
 
+Internal IDs follow the LdtxInternalId layout in `workspace_v4_types.proto`:
+`(milliseconds << 15) | (sub << 1) | 1`. Every entity, model and image ID is
+issued with sub number 1 under a millisecond part that no other ID in the
+Workspace uses; `WorkspaceInternalIDGenerator` waits for the next millisecond
+instead of reusing one. Packages written before sub numbers existed carry a
+random sub number. `WorkspaceInternalIDNormalizerV4` therefore rewrites, on
+every read and before validation, each defined ID (the `internal_id` of every
+Audio Input Device, Video Component, Program and Vision, and every model and
+image directory) to the ID with sub number 1 under its millisecond part, and
+every reference to a defined ID, including preference map keys, with it. An ID
+that already has sub number 1 is unchanged, so reading a current package
+changes nothing. The read is rejected with `conflictingInternalID` when two
+defined IDs share a millisecond part, or when a reference to no defined ID
+equals a rewritten ID and would come to name that entity; such packages are
+repaired with format-level tools, not in the app. Saving writes the rewritten
+IDs, including model and image directories under their new names.
+
 `makeWorkspaceBundleReader(at:)` independently reads
 `LDTXWorkspaceVersion` from `Info.plist` and selects a Reader using that logical
 Workspace version. It currently selects V4 for the integer value `4`. The
@@ -74,9 +91,13 @@ version-specific Reader or a cause-free failure case. The selected
 validator requires `CFBundlePackageType` to be `BNDL`,
 `LDTXWorkspaceVersion` to be integer `4`. The Reader ignores
 `LDTXWorkspaceBundleVersion`, including unknown, missing, and non-string values.
-New bundles retain the string `4.0` unless a fundamental, incompatible change
-requires a new bundle format. Protobuf model changes alone do not require a
-bundle-version change. Logical format validation and reference integrity checks
+New bundles are written with the string `4.1`. Bundle Version `4.1` marks
+packages whose internal IDs follow the sub-number layout described above;
+`4.0` packages predate it and may carry random sub numbers, which reading
+rewrites as described above, so the Reader still does not branch on the value.
+Later bundle-version changes are reserved for fundamental, incompatible changes
+to the bundle format or to the meaning of its identifiers. Protobuf model
+changes alone do not require a bundle-version change. Logical format validation and reference integrity checks
 still apply.
 The `.v4` case wraps `WorkspaceBundleReaderV4`, which is initialized with the
 package URL and reads that package with `read()`. Create a Reader for each read operation; it does not

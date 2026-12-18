@@ -11,7 +11,7 @@ struct WorkspaceBundleInfoV4 {
   var values: [String: Any] = [
     "CFBundlePackageType": "BNDL",
     "LDTXWorkspaceVersion": 4,
-    "LDTXWorkspaceBundleVersion": "4.0",
+    "LDTXWorkspaceBundleVersion": "4.1",
   ]
 
   var packageType: String? { values["CFBundlePackageType"] as? String }

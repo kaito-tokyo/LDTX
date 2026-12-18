@@ -668,6 +668,7 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
   case missingConcreteDefinition
   case invalidInternalID
   case duplicateInternalID
+  case conflictingInternalID(Int64)
   case duplicateDisplayName(String)
   case emptyDisplayName
   case duplicateVideoLayer(Int64)
@@ -718,6 +719,8 @@ extension WorkspaceV4IntegrityError: LocalizedError {
     case .missingConcreteDefinition: "A resource has no concrete definition."
     case .invalidInternalID: "Resource IDs must be positive."
     case .duplicateInternalID: "Resource IDs must be unique across the Workspace."
+    case .conflictingInternalID(let id):
+      "ID \(id) conflicts with another ID when converted to sub number 1."
     case .duplicateDisplayName(let name): "The name ‘\(name)’ is used by more than one resource."
     case .emptyDisplayName: "Resource names must not be empty."
     case .duplicateVideoLayer(let id): "Program \(id) contains duplicate video layers."

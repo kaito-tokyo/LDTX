@@ -28,7 +28,10 @@ message Color {
 // LdtxInternalId is a Workspace-local entity identifier represented by sfixed64.
 // Persisted identifiers must be positive. Their most significant bit (bit 63)
 // is zero; bits 62 through 15 encode milliseconds since the Unix epoch,
-// and bits 14 through 1 are uniformly random. Bit 0 is always one.
+// and bits 14 through 1 hold a sub number. Bit 0 is always one.
+// The millisecond part identifies one entity: no two entities share it.
+// Sub number 1 is the entity itself, sub numbers above 1 are defined by the
+// component that owns the entity, and sub number 0 is reserved.
 // Negative values are reserved for temporary use and must not be persisted,
 // either as entity identifiers or as references.
 // Zero represents nil (no identifier or assignment) and is not a valid entity ID.

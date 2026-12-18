@@ -18,9 +18,9 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
         .with {
           $0.vision = .ocrVision(
             .with {
-              $0.internalID = 11
+              $0.internalID = 360451
               $0.displayName = "OCR"
-              $0.videoComponentInternalID = 99
+              $0.videoComponentInternalID = 3_244_035
               $0.regionOfInterest = .with {
                 $0.x = .with { $0.set(num: 0, den: 0) }
                 $0.y = .with { $0.set(num: 1, den: 0) }
@@ -46,7 +46,7 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     let workspace = invalidWorkspace()
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
     expectEqual(issues.count, 6)
-    expectTrue(issues.allSatisfy { $0.entityID == 11 })
+    expectTrue(issues.allSatisfy { $0.entityID == 360451 })
     expectEqual(issues.filter { $0.error == .invalidRational }.count, 3)
     expectTrue(
       issues.contains { $0.path == "definition.visions[0].ocr_vision.region_of_interest.x.den" })
@@ -123,15 +123,15 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
       .with {
         $0.vision = .ldtxSceneDetectorVision(
           .with {
-            $0.internalID = 13
+            $0.internalID = 425987
             $0.displayName = "Detector"
-            $0.videoComponentInternalID = 99
-            $0.modelInternalID = 17
+            $0.videoComponentInternalID = 3_244_035
+            $0.modelInternalID = 557059
           })
       })
     let issues = WorkspaceBundleValidatorV4.validationIssues(in: workspace)
     expectTrue(issues.contains { $0.error == .invalidModelID(-1) })
-    expectTrue(issues.contains { $0.error == .missingVisionModel(17) && $0.entityID == 13 })
+    expectTrue(issues.contains { $0.error == .missingVisionModel(557059) && $0.entityID == 425987 })
     expectTrue(
       issues.contains { issue in
         guard issue.path == "visionModels[-1]" else { return false }
@@ -145,7 +145,7 @@ struct WorkspaceV4DiagnosticsIntegrationTestSuite {
     var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
     workspace.definition.programs = (0..<2).map { _ in
       .with {
-        $0.internalID = 7
+        $0.internalID = 229379
         $0.displayName = "Program"
       }
     }
