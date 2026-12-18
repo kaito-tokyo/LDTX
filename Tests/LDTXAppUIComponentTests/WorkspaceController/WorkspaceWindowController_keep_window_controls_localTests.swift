@@ -162,27 +162,66 @@ extension AppUIComponentTestSuite.Shard2 {
 
     }
 
-    @Test("LUB-1049: Program choices are laid out in one horizontal row")
-    func programSwitcherLaysOutHorizontally() {
-      _ = NSApplication.shared
-      var first = Ldtx_Workspace_V4_ProgramDefinition()
-      first.internalID = 11
-      first.displayName = "First Program"
-      var second = Ldtx_Workspace_V4_ProgramDefinition()
-      second.internalID = 22
-      second.displayName = "Second Program"
-      func bar(_ programs: [Ldtx_Workspace_V4_ProgramDefinition]) -> NSHostingView<some View> {
-        let state = WorkspaceDocument(definition: .init(), preferences: .init())
-        state.editWorkspace(undoManager: nil) { $0.definition.programs = programs }
-        return NSHostingView(
-          rootView: WorkspaceProgramSwitcherBar(
-            actions: WorkspaceProgramActions(stateService: state, appletData: WorkspaceAppletData())
-          ))
+    @Test("LUB-1049: Program choices wrap beside a fixed Edit Programs button")
+    func programSwitcherWrapsBesideFixedEditButton() {
+      let accessory = CGSize(width: 30, height: 20)
+      let items = Array(repeating: CGSize(width: 100, height: 20), count: 5)
+      func arrange(_ width: CGFloat?) -> WorkspaceProgramSwitcherLayout.Arrangement {
+        WorkspaceProgramSwitcherLayout.arrange(
+          accessory: accessory, items: items, width: width, spacing: 6, rowSpacing: 4)
       }
-      let single = bar([first])
-      let pair = bar([first, second])
-      expectEqual(pair.fittingSize.height, single.fittingSize.height)
-      expectTrue(pair.fittingSize.height <= 40)
+      // Unconstrained, every Program shares one row after the accessory.
+      let ideal = arrange(nil)
+      expectEqual(ideal.size, CGSize(width: 30 + 6 + 5 * 100 + 4 * 6, height: 20))
+      expectEqual(Set(ideal.items.map(\.minY)), [0])
+      // 36 + 100 + 6 + 100 = 242 fits two Programs a row; the third starts a new row.
+      let wrapped = arrange(260)
+      expectEqual(wrapped.size, CGSize(width: 260, height: 3 * 20 + 2 * 4))
+      expectEqual(wrapped.accessory, CGRect(x: 0, y: 0, width: 30, height: 20))
+      expectEqual(wrapped.items.map(\.minX), [36, 142, 36, 142, 36])
+      expectEqual(wrapped.items.map(\.minY), [0, 0, 24, 24, 48])
+      expectTrue(wrapped.items.allSatisfy { $0.maxX <= 260 })
+      // The accessory never moves, however many Programs there are.
+      let fewer = WorkspaceProgramSwitcherLayout.arrange(
+        accessory: accessory, items: [items[0]], width: 260, spacing: 6, rowSpacing: 4)
+      expectEqual(fewer.accessory, wrapped.accessory)
+    }
+
+    @Test("LUB-1049: A Program Switcher too narrow for its choices keeps a one-row minimum")
+    func programSwitcherMinimumSizeStaysOneRow() {
+      let accessory = CGSize(width: 30, height: 20)
+      let items = [CGSize(width: 100, height: 20), CGSize(width: 400, height: 20)]
+      let minimum = WorkspaceProgramSwitcherLayout.arrange(
+        accessory: accessory, items: items, width: 0, spacing: 6, rowSpacing: 4)
+      expectEqual(minimum.size, CGSize(width: 30, height: 20))
+      // A name wider than a row takes a row of its own, narrowed to fit.
+      let narrow = WorkspaceProgramSwitcherLayout.arrange(
+        accessory: accessory, items: items, width: 200, spacing: 6, rowSpacing: 4)
+      expectEqual(narrow.items[1], CGRect(x: 36, y: 24, width: 164, height: 20))
+    }
+
+    @Test("LUB-1049: The Program Switcher grows taller instead of scrolling")
+    func programSwitcherGrowsTallerWhenNarrow() {
+      _ = NSApplication.shared
+      let programs = (1...6).map { index in
+        var program = Ldtx_Workspace_V4_ProgramDefinition()
+        program.internalID = Int64(index)
+        program.displayName = "Program Number \(index)"
+        return program
+      }
+      let state = WorkspaceDocument(definition: .init(), preferences: .init())
+      state.editWorkspace(undoManager: nil) { $0.definition.programs = programs }
+      let controller = NSHostingController(
+        rootView: WorkspaceProgramSwitcherBar(
+          actions: WorkspaceProgramActions(stateService: state, appletData: WorkspaceAppletData())))
+      let wide = controller.sizeThatFits(in: CGSize(width: 4000, height: 1000))
+      let narrow = controller.sizeThatFits(in: CGSize(width: 320, height: 1000))
+      expectTrue(wide.height <= 40)
+      expectTrue(narrow.width <= 320)
+      expectTrue(narrow.height > wide.height)
+      // The bar's minimum stays one row, so it never raises the Content pane's minimum size.
+      let minimum = controller.sizeThatFits(in: .zero)
+      expectTrue(minimum.height <= 40)
     }
 
     @Test("LUB-1049: An empty Program Switcher remains visible")
