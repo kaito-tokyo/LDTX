@@ -67,7 +67,16 @@ public final class WorkspaceV4PersistenceCoordinator {
     runtimeWorkspaceAdopted?(workspace)
   }
 
+  /// Checks what the runtime relies on before it adopts `workspace`. The render graph and the
+  /// recording session key resources by internal ID and require those IDs to be valid and unique,
+  /// so a Workspace that breaks them is a bug: it is reported through ``WorkspaceInternalID`` and
+  /// rejected instead of crashing the runtime.
   public static func validateRuntimeWorkspace(_ workspace: WorkspaceV4Bundle) throws {
+    let issues = WorkspaceBundleValidatorV4.internalIDIssues(in: workspace.definition)
+    guard issues.isEmpty else {
+      WorkspaceInternalID.reportRejectedChange(issues)
+      throw WorkspaceV4ValidationError(diagnostics: issues)
+    }
     try workspace.definition.validateRichTextDocuments()
   }
 

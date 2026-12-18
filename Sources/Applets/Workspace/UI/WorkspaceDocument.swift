@@ -115,7 +115,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     let issues = WorkspaceInternalID.issuesIntroduced(
       by: next.definition, over: workspace.definition)
     guard issues.isEmpty else {
-      WorkspaceInternalID.reportRejectedEdit(issues)
+      WorkspaceInternalID.reportRejectedChange(issues)
       return
     }
     let previous = workspace

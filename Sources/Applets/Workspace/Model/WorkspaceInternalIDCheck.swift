@@ -55,14 +55,14 @@ public enum WorkspaceInternalID {
     report(kind, index, fileID, line)
   }
 
-  public typealias EditReport = @Sendable (_ issues: [WorkspaceV4ValidationIssue]) -> Void
+  public typealias ChangeReport = @Sendable (_ issues: [WorkspaceV4ValidationIssue]) -> Void
 
-  /// Receives the internal ID issues of every rejected edit. Tests bind it to observe rejections
-  /// without the assertion.
-  @TaskLocal public static var reportRejectedEdit: EditReport = reportRejectedEditByDefault
+  /// Receives the internal ID issues of every rejected edit or runtime adoption. Tests bind it to
+  /// observe rejections without the assertion.
+  @TaskLocal public static var reportRejectedChange: ChangeReport = reportRejectedChangeByDefault
 
   /// The internal ID issues that `edited` has and `current` lacks. An edit that introduces one is
-  /// a bug and is not applied; ``reportRejectedEdit`` receives the issues.
+  /// a bug and is not applied; ``reportRejectedChange`` receives the issues.
   public static func issuesIntroduced(
     by edited: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
     over current: Ldtx_Workspace_V4_WorkspaceDefinitionV4
@@ -75,14 +75,14 @@ public enum WorkspaceInternalID {
 
   private static let logger = Logger(subsystem: "tokyo.kaito.ldtx", category: "InternalID")
 
-  private static func reportRejectedEditByDefault(_ issues: [WorkspaceV4ValidationIssue]) {
+  private static func reportRejectedChangeByDefault(_ issues: [WorkspaceV4ValidationIssue]) {
     // Field paths and integrity errors carry positions and IDs, never names.
     let summary = issues.map { "\($0.path): \($0.error)" }.joined(separator: "; ")
     #if DEBUG
-      assertionFailure("A Workspace edit was rejected for its internal IDs: \(summary)")
+      assertionFailure("A Workspace change was rejected for its internal IDs: \(summary)")
     #else
       logger.fault(
-        "A Workspace edit was rejected for its internal IDs: \(summary, privacy: .public)")
+        "A Workspace change was rejected for its internal IDs: \(summary, privacy: .public)")
     #endif
   }
 

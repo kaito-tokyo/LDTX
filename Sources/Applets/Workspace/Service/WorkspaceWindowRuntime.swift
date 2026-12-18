@@ -175,7 +175,7 @@ public final class WorkspaceWindowRuntime {
     let issues = WorkspaceInternalID.issuesIntroduced(
       by: editedWorkspace.definition, over: persistenceCoordinator.workspace.definition)
     guard issues.isEmpty else {
-      WorkspaceInternalID.reportRejectedEdit(issues)
+      WorkspaceInternalID.reportRejectedChange(issues)
       throw WorkspaceV4ValidationError(diagnostics: issues)
     }
     try replaceWorkspace(editedWorkspace)

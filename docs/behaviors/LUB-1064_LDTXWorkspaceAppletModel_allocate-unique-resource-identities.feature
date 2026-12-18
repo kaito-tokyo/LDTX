@@ -66,3 +66,10 @@ Feature: allocate unique resource identities
     Given an editing Workspace with entity, model, and image IDs
     When a new ID is allocated for it
     Then the ID reuses none of its entity, model, or image IDs
+
+  @LUB-1064.9 @Integration
+  Scenario: Reject a runtime Workspace with duplicate internal IDs instead of crashing
+    Given a runtime that has adopted a valid Workspace
+    When it is asked to adopt a Workspace whose Audio Input Devices share an internal ID
+    Then the duplicate internal IDs are reported by field path
+    And adoption fails with a validation error and the runtime keeps the valid Workspace

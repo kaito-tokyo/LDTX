@@ -30,10 +30,10 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       let before = document.workspace
       let rejected = RejectedEdits()
-      let report: WorkspaceInternalID.EditReport = { issues in
+      let report: WorkspaceInternalID.ChangeReport = { issues in
         rejected.paths.withLock { $0.append(issues.map(\.path)) }
       }
-      WorkspaceInternalID.$reportRejectedEdit.withValue(report) {
+      WorkspaceInternalID.$reportRejectedChange.withValue(report) {
         document.editWorkspace(undoManager: undo) { workspace in
           var program = Ldtx_Workspace_V4_ProgramDefinition()
           program.internalID = newID
@@ -56,10 +56,10 @@ extension AppUIComponentTestSuite.Shard2 {
     func appliesEditWithDraftName() {
       let document = WorkspaceDocument()
       let rejected = RejectedEdits()
-      let report: WorkspaceInternalID.EditReport = { issues in
+      let report: WorkspaceInternalID.ChangeReport = { issues in
         rejected.paths.withLock { $0.append(issues.map(\.path)) }
       }
-      WorkspaceInternalID.$reportRejectedEdit.withValue(report) {
+      WorkspaceInternalID.$reportRejectedChange.withValue(report) {
         document.editWorkspace(undoManager: nil) { workspace in
           workspace.definition.programs = [.with { $0.internalID = 9 }]
         }

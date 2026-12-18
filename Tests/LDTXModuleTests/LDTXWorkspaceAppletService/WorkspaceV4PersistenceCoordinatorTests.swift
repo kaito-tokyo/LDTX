@@ -13,6 +13,7 @@ import LDTXWorkspaceAppletStore
 import LDTXYouTubeRTMPS
 import Observation
 import Security
+import Synchronization
 import Testing
 
 @MainActor
@@ -30,6 +31,30 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     expectEqual(coordinator.persistedWorkspace, saved)
     expectEqual(coordinator.runtimeWorkspace.preferences, box.workspace.preferences)
     expectEqual(coordinator.runtimeWorkspace.outputSettings, box.workspace.outputSettings)
+  }
+
+  @Test("LUB-1064: The runtime rejects a Workspace with duplicate internal IDs instead of crashing")
+  func runtimeRejectsDuplicateInternalIDs() throws {
+    let saved = cleanWorkspace(displayName: "Saved")
+    let coordinator = makeCoordinator(WorkspaceBox(saved))
+    try coordinator.adoptRuntimeWorkspace(saved)
+    var duplicated = saved
+    duplicated.definition.audioDevices = [
+      .with { $0.internalID = 3 }, .with { $0.internalID = 3 },
+    ]
+    let rejected = Mutex<[[String]]>([])
+    let report: WorkspaceInternalID.ChangeReport = { issues in
+      rejected.withLock { $0.append(issues.map(\.path)) }
+    }
+    WorkspaceInternalID.$reportRejectedChange.withValue(report) {
+      #expect(throws: WorkspaceV4ValidationError.self) {
+        try coordinator.adoptRuntimeWorkspace(duplicated)
+      }
+    }
+    expectEqual(coordinator.runtimeWorkspace.definition, saved.definition)
+    expectEqual(
+      rejected.withLock { $0 },
+      [["definition.audio_devices[0].internal_id", "definition.audio_devices[1].internal_id"]])
   }
 
   @Test("LUB-1064: Generated IDs are entity IDs of the current millisecond without sleeping")
