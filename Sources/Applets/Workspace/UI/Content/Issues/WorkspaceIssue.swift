@@ -69,7 +69,7 @@ public enum WorkspaceIssues {
           id: "camera-\(id)", severity: .error,
           subject: source.displayName ?? String(localized: "Video Component"),
           message: message,
-          selector: WorkspaceInspectorSelector(kind: .vfxVideoComponent, internalID: id)))
+          selector: WorkspaceInspectorSelector.vfxVideoComponent(id)))
     }
     for vision in definition.visions {
       guard let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision"),
@@ -77,25 +77,25 @@ public enum WorkspaceIssues {
       else {
         continue
       }
-      let kind: WorkspaceInspectorKind? =
+      let selector: WorkspaceInspectorSelector? =
         switch vision.vision {
-        case .ocrVision: .ocrVision
-        case .ldtxSceneDetectorVision: .ldtxSceneDetectorVision
-        case .liveTranscriptionVision: .liveTranscriptionVision
+        case .ocrVision: .ocrVision(id)
+        case .ldtxSceneDetectorVision: .ldtxSceneDetectorVision(id)
+        case .liveTranscriptionVision: .liveTranscriptionVision(id)
         case nil: nil
         }
       issues.append(
         WorkspaceIssue(
           id: "vision-\(id)", severity: .error,
           subject: vision.displayName ?? String(localized: "Vision"), message: message,
-          selector: kind.map { WorkspaceInspectorSelector(kind: $0, internalID: id) }))
+          selector: selector))
     }
     if let outputFailureMessage {
       issues.append(
         WorkspaceIssue(
           id: "output", severity: .error, subject: String(localized: "Output"),
           message: outputFailureMessage,
-          selector: WorkspaceInspectorSelector(kind: .workspaceOutput)))
+          selector: WorkspaceInspectorSelector.workspaceOutput))
     }
     return issues
   }

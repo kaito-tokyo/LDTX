@@ -17,10 +17,9 @@ extension WorkspaceDocument {
   public func inferenceRequest(
     document: (any WorkspaceDocumentContext)?, workspace: WorkspaceV4Bundle?
   ) -> (vision: Ldtx_Workspace_V4_LdtxSceneDetectorVision, url: URL)? {
-    guard inspectorSelector?.kind == .ldtxSceneDetectorVision,
+    guard case .ldtxSceneDetectorVision(let id)? = inspectorSelector,
       let workspace,
       document?.fileURL != nil,
-      let id = inspectorSelector?.internalID,
       let vision = workspace.definition.visions.compactMap({
         wrapper -> Ldtx_Workspace_V4_LdtxSceneDetectorVision? in
         if case .ldtxSceneDetectorVision(let vision)? = wrapper.vision,

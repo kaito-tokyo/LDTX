@@ -47,7 +47,7 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("Deleting an Audio Input Device clears its gain, mute, membership and Program mutes")
     func deletionClearsGainAndProgramMutes() throws {
       let state = Self.makeState()
-      state.inspectorSelector = .init(kind: .audioInputDevice, internalID: 10)
+      state.inspectorSelector = .audioInputDevice(10)
       AudioInputDeviceDeletion.delete(10, from: state)
       expectEqual(state.workspaceDefinition.audioDevices.compactMap(\.internalID), [20])
       expectEqual(state.workspacePreferences.audioChannelGainsDecibels.keys.sorted(), [20])

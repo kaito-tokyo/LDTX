@@ -104,7 +104,7 @@ extension AppUIComponentTestSuite.Shard1 {
       configureCamera(in: editingState)
       configureClassifier(in: editingState)
       editingState.setVisionModelURL(model, for: 163843, undoManager: nil)
-      editingState.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 163843)
+      editingState.inspectorSelector = .ldtxSceneDetectorVision(163843)
       try await saveWorkspaceDocument(document, to: url)
       let saved = try WorkspaceBundleReaderV4(at: url).read()
       let state = WorkspaceDocument(
@@ -112,7 +112,7 @@ extension AppUIComponentTestSuite.Shard1 {
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.visionModels = saved.visionModels
       }
-      state.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 163843)
+      state.inspectorSelector = .ldtxSceneDetectorVision(163843)
       final class SavedContext: WorkspaceDocumentContext {
         let fileURL: URL?
         init(url: URL) { fileURL = url }
@@ -563,7 +563,7 @@ extension AppUIComponentTestSuite.Shard1 {
           491523: URL(fileURLWithPath: "/External/Pending.mlpackage"),
         ]
       }
-      state.inspectorSelector = .init(kind: .workspaceCanvas)
+      state.inspectorSelector = .workspaceCanvas
       let local = state.editingWorkspace
       for (id, url) in incoming.visionModels where state.visionModels[id] != nil {
         state.editWorkspace(undoManager: nil) { workspace in
@@ -583,7 +583,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectWorkspaceContent(document.workspaceSnapshot, equals: incoming)
       expectTrue(state.visionModels[425987] == nil)
       expectEqual(state.visionModels[491523], local.visionModels[491523])
-      expectEqual(state.inspectorSelector, .init(kind: .workspaceCanvas))
+      expectEqual(state.inspectorSelector, .workspaceCanvas)
       await coordinator.shutdown()
     }
 

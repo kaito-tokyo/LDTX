@@ -85,7 +85,7 @@ struct OcrVisionInspector: View {
 #if DEBUG
   #Preview("Default") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .ocrVision, internalID: 10))
+      inspectorSelector: .ocrVision(10))
     @Bindable var boundStore = stateService
     if let vision = $boundStore.ocrVision(internalID: 10) {
       OcrVisionInspector(
@@ -97,7 +97,7 @@ struct OcrVisionInspector: View {
 
   #Preview("Output Active") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .ocrVision, internalID: 10),
+      inspectorSelector: .ocrVision(10),
       isOutputActive: true)
     @Bindable var boundStore = stateService
     if let vision = $boundStore.ocrVision(internalID: 10) {

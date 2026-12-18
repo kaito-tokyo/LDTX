@@ -325,7 +325,7 @@ extension AppUIComponentTestSuite.Shard2 {
         second.close()
       }
       expectTrue(state.inspectorSelector == nil)
-      state.inspectorSelector = .init(kind: .workspaceCanvas)
+      state.inspectorSelector = .workspaceCanvas
       expectTrue(state.inspectorSelector != nil)
       expectTrue(other.inspectorSelector == nil)
     }
@@ -712,7 +712,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let landscape = try require(firstWindow.windowRuntime.landscapeRuntime)
       let portrait = try require(firstWindow.windowRuntime.portraitRuntime)
       let definition = first.stateService.workspaceDefinition
-      first.stateService.inspectorSelector = .init(kind: .workspaceCanvas)
+      first.stateService.inspectorSelector = .workspaceCanvas
       _ = await (try firstWindow.selectProgram(internalID: b)).value
       expectTrue(firstWindow.windowRuntime.landscapeRuntime === landscape)
       expectTrue(firstWindow.windowRuntime.portraitRuntime === portrait)
@@ -725,7 +725,7 @@ extension AppUIComponentTestSuite.Shard2 {
         data.selectedProgram(
           in: first.stateService.workspaceDefinition, for: first.stateService.localStateURL)?
           .internalID, equals: b)
-      expectEqual(first.stateService.inspectorSelector, .init(kind: .workspaceCanvas))
+      expectEqual(first.stateService.inspectorSelector, .workspaceCanvas)
       let inspector = WorkspaceProgramActions(
         stateService: first.stateService, appletData: data,
         runtimeActions: { firstWindow })

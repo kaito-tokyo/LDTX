@@ -80,7 +80,7 @@ extension AppUIComponentTestSuite.Shard1 {
           workspace.preferences.portraitProgramPreferences[id] = program
         }
       }
-      state.inspectorSelector = .init(kind: .vfxVideoComponent, internalID: 10)
+      state.inspectorSelector = .vfxVideoComponent(10)
       let original = state.editingWorkspace
       VideoComponentDeletion.delete(10, from: state)
       expectEqual(state.workspaceDefinition.videoComponents.compactMap(\.internalID), [20])

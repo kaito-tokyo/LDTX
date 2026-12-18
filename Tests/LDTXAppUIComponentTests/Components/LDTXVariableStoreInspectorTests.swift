@@ -27,7 +27,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let runtime = Runtime()
       let state = WorkspaceDocument(
         definition: .init(), preferences: .init(),
-        inspectorSelector: .init(kind: .variableStore))
+        inspectorSelector: .variableStore)
       let hosting = NSHostingView(
         rootView: WorkspaceInspectorContainer(
           deviceRegistry: DeviceRegistryService(), stateService: state,

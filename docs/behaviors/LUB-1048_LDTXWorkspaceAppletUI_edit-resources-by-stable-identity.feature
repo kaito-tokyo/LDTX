@@ -317,3 +317,10 @@ Feature: edit resources by stable identity
     When the section's rows are built, before and after the resources are reordered
     Then each row is identified by its resource's internal ID in Workspace order
     And the resource without an internal ID is reported by its position and not shown
+
+  @LUB-1048.30 @Unit
+  Scenario: Restore an Inspector selection only when its internal ID matches its kind
+    Given restored Inspector selections of Workspace and resource kinds
+    When a resource kind has no internal ID or a Workspace kind has one
+    Then the selection is not restored
+    And every other selection is restored unchanged

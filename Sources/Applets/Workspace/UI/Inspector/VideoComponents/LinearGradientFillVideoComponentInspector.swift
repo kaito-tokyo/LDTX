@@ -187,7 +187,7 @@ struct LinearGradientFillVideoComponentInspector: View {
 #if DEBUG
   #Preview("Default") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .linearGradientFillVideoComponent, internalID: 5))
+      inspectorSelector: .linearGradientFillVideoComponent(5))
     LinearGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 5
     )
@@ -198,7 +198,7 @@ struct LinearGradientFillVideoComponentInspector: View {
 
   #Preview("Output Active") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .linearGradientFillVideoComponent, internalID: 5),
+      inspectorSelector: .linearGradientFillVideoComponent(5),
       isOutputActive: true)
     LinearGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 5
@@ -210,7 +210,7 @@ struct LinearGradientFillVideoComponentInspector: View {
 
   #Preview("Invalid") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .linearGradientFillVideoComponent, internalID: 5))
+      inspectorSelector: .linearGradientFillVideoComponent(5))
     LinearGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 404
     )

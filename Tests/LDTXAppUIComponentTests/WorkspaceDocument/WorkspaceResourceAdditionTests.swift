@@ -113,7 +113,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(vision.audioInputDeviceInternalID, 1)
       expectEqual(vision.model, .speechTranscriber)
       expectTrue(!(vision.locale ?? "").isEmpty)
-      expectTrue(store.inspectorSelector == .init(kind: .liveTranscriptionVision, internalID: id))
+      expectTrue(store.inspectorSelector == .liveTranscriptionVision(id))
       expectTrue(
         WorkspaceBundleValidatorV4.validationIssues(
           in: store.workspaceDefinition, preferences: store.workspacePreferences
@@ -197,7 +197,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let id = try WorkspaceResourceAddition.add(
         sheet: .device, draft: draft, devices: [device], stateService: state)
       expectEqual(state.workspaceDefinition.audioDevices.first?.displayName, data.expected)
-      expectEqual(state.inspectorSelector, .init(kind: .audioInputDevice, internalID: id))
+      expectEqual(state.inspectorSelector, .audioInputDevice(id))
     }
 
     @Test("LUB-1050: Rejected adds leave definition and selection unchanged")
@@ -278,7 +278,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.physicalDeviceID = camera.id
       let id = try WorkspaceResourceAddition.add(
         sheet: .videoComponent, draft: draft, devices: [camera], stateService: state)
-      expectEqual(state.inspectorSelector, .init(kind: kind.inspectorKind, internalID: id))
+      expectEqual(state.inspectorSelector, kind.inspectorSelector(id))
       let component = try require(state.workspaceDefinition.videoComponents.first)
       switch kind {
       case .vfxSource:
@@ -432,7 +432,7 @@ extension AppUIComponentTestSuite.Shard1 {
           $0.num = 5
           $0.den = 1
         })
-      expectEqual(state.inspectorSelector, .init(kind: .ocrVision, internalID: id))
+      expectEqual(state.inspectorSelector, .ocrVision(id))
     }
     @Test("LUB-1050: Resource drafts and sidebar start unselected") @MainActor
     func resourceDraftsAndSidebarStartUnselected() {

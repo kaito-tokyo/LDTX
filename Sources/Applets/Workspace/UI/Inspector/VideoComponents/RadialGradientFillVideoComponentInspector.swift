@@ -186,7 +186,7 @@ struct RadialGradientFillVideoComponentInspector: View {
 #if DEBUG
   #Preview("Default") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .radialGradientFillVideoComponent, internalID: 6))
+      inspectorSelector: .radialGradientFillVideoComponent(6))
     RadialGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 6
     )
@@ -197,7 +197,7 @@ struct RadialGradientFillVideoComponentInspector: View {
 
   #Preview("Output Active") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .radialGradientFillVideoComponent, internalID: 6),
+      inspectorSelector: .radialGradientFillVideoComponent(6),
       isOutputActive: true)
     RadialGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 6
@@ -209,7 +209,7 @@ struct RadialGradientFillVideoComponentInspector: View {
 
   #Preview("Invalid") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .radialGradientFillVideoComponent, internalID: 6))
+      inspectorSelector: .radialGradientFillVideoComponent(6))
     RadialGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 404
     )

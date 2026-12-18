@@ -244,8 +244,8 @@ extension AppUIComponentTestSuite.Shard2 {
     @Test("LUB-1072: A Web Widget row in the Sidebar selects its Inspector")
     func sidebarSelectsInspector() {
       let document = makeDocument()
-      let selector = WorkspaceInspectorSelector(kind: .webWidgetVideoComponent, internalID: 688131)
-      expectEqual(WorkspaceInspectorContainer.identity(of: selector), selector)
+      let selector = WorkspaceInspectorSelector.webWidgetVideoComponent(688131)
+      expectEqual(WorkspaceInspectorContainer.identity(of: selector), .selector(selector))
       expectEqual(selector.asRepresentation().selector, selector)
       VideoComponentDeletion.delete(688131, from: document)
       expectTrue(document.workspaceDefinition.videoComponents.isEmpty)

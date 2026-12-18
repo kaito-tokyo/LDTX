@@ -45,9 +45,9 @@ struct WorkspaceIssuesUnitTestSuite {
     expectEqual(issues.map(\.id), ["camera-2", "camera-3", "vision-4", "output"])
     expectEqual(issues.map(\.subject), ["Disconnected", "Unassigned", "Score", "Output"])
     expectTrue(issues.allSatisfy { $0.severity == .error })
-    expectEqual(issues[0].selector, .init(kind: .vfxVideoComponent, internalID: 2))
-    expectEqual(issues[2].selector, .init(kind: .ocrVision, internalID: 4))
-    expectEqual(issues[3].selector, .init(kind: .workspaceOutput))
+    expectEqual(issues[0].selector, .vfxVideoComponent(2))
+    expectEqual(issues[2].selector, .ocrVision(4))
+    expectEqual(issues[3].selector, .workspaceOutput)
   }
 
   @Test("Resolved failures leave no issues")

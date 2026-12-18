@@ -176,7 +176,7 @@ struct ConicGradientFillVideoComponentInspector: View {
 #if DEBUG
   #Preview("Default") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .conicGradientFillVideoComponent, internalID: 7))
+      inspectorSelector: .conicGradientFillVideoComponent(7))
     ConicGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 7
     )
@@ -187,7 +187,7 @@ struct ConicGradientFillVideoComponentInspector: View {
 
   #Preview("Output Active") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .conicGradientFillVideoComponent, internalID: 7),
+      inspectorSelector: .conicGradientFillVideoComponent(7),
       isOutputActive: true)
     ConicGradientFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 7

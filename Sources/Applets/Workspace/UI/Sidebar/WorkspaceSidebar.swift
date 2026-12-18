@@ -62,11 +62,11 @@ public struct WorkspaceSidebar: View {
       List(selection: inspectorSelection) {
         Section {
           Label("Canvas", systemImage: "rectangle.on.rectangle")
-            .tag(WorkspaceInspectorSelector(kind: .workspaceCanvas))
+            .tag(WorkspaceInspectorSelector.workspaceCanvas)
           Label("Output", systemImage: "dot.radiowaves.left.and.right")
-            .tag(WorkspaceInspectorSelector(kind: .workspaceOutput))
+            .tag(WorkspaceInspectorSelector.workspaceOutput)
           Label("Variables", systemImage: "list.bullet.rectangle")
-            .tag(WorkspaceInspectorSelector(kind: .variableStore))
+            .tag(WorkspaceInspectorSelector.variableStore)
         } header: {
           Text("WORKSPACE")
         }
@@ -74,7 +74,7 @@ public struct WorkspaceSidebar: View {
         Section {
           ForEach(inputDevices) { row in
             Label(row.definition.displayName ?? "(invalid)", systemImage: "waveform")
-              .tag(WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: row.id))
+              .tag(WorkspaceInspectorSelector.audioInputDevice(row.id))
           }
 
           Button {
@@ -94,53 +94,43 @@ public struct WorkspaceSidebar: View {
             case .vfxSource(let source):
               Label(source.displayName ?? "(invalid)", systemImage: "play.rectangle")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .vfxVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.vfxVideoComponent(row.id))
             case .solidColorFill(let fill):
               Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .solidColorFillVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.solidColorFillVideoComponent(row.id))
             case .linearGradientFill(let fill):
               Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .linearGradientFillVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.linearGradientFillVideoComponent(row.id))
             case .radialGradientFill(let fill):
               Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .radialGradientFillVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.radialGradientFillVideoComponent(row.id))
             case .conicGradientFill(let fill):
               Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .conicGradientFillVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.conicGradientFillVideoComponent(row.id))
             case .clock(let clock):
               Label(clock.displayName ?? "(invalid)", systemImage: "clock")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .clockVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.clockVideoComponent(row.id))
             case .dynamicText(let text):
               Label(text.displayName ?? "(invalid)", systemImage: "text.badge.plus")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .dynamicTextVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.dynamicTextVideoComponent(row.id))
             case .testPattern(let testPattern):
               Label(testPattern.displayName ?? "(invalid)", systemImage: "testtube.2")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .testPatternVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.testPatternVideoComponent(row.id))
             case .webWidget(let widget):
               Label(widget.displayName ?? "(invalid)", systemImage: "globe")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .webWidgetVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.webWidgetVideoComponent(row.id))
             case .image(let image):
               Label(image.displayName ?? "(invalid)", systemImage: "photo")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .imageVideoComponent, internalID: row.id))
+                  WorkspaceInspectorSelector.imageVideoComponent(row.id))
             case nil:
               Label("(invalid)", systemImage: "questionmark.square.dashed")
             }
@@ -163,22 +153,17 @@ public struct WorkspaceSidebar: View {
             case .ocrVision(let ocrVision):
               Label(ocrVision.displayName ?? "(invalid)", systemImage: "eye")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .ocrVision, internalID: row.id))
+                  WorkspaceInspectorSelector.ocrVision(row.id))
             case .ldtxSceneDetectorVision(let classifierVision):
               Label(classifierVision.displayName ?? "(invalid)", systemImage: "eye")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .ldtxSceneDetectorVision,
-                    internalID: row.id))
+                  WorkspaceInspectorSelector.ldtxSceneDetectorVision(row.id))
             case .liveTranscriptionVision(let transcriptionVision):
               Label(
                 transcriptionVision.displayName ?? "(invalid)", systemImage: "captions.bubble"
               )
               .tag(
-                WorkspaceInspectorSelector(
-                  kind: .liveTranscriptionVision,
-                  internalID: row.id))
+                WorkspaceInspectorSelector.liveTranscriptionVision(row.id))
             case nil:
               Label("(invalid)", systemImage: "questionmark.square.dashed")
             }

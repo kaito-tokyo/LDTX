@@ -13,13 +13,13 @@ extension AppUIComponentTestSuite.Shard1 {
   struct AudioInputDeviceInspectorSwitchIntegrationTestSuite {
     @Test("Switching Audio Input Devices keeps the Inspector and shows the new device")
     func switchingShowsSelectedDevice() async throws {
-      let audio10 = WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: 10)
-      let audio20 = WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: 20)
+      let audio10 = WorkspaceInspectorSelector.audioInputDevice(10)
+      let audio20 = WorkspaceInspectorSelector.audioInputDevice(20)
       expectEqual(
         WorkspaceInspectorContainer.identity(of: audio10),
         WorkspaceInspectorContainer.identity(of: audio20))
-      let clock10 = WorkspaceInspectorSelector(kind: .clockVideoComponent, internalID: 10)
-      let clock20 = WorkspaceInspectorSelector(kind: .clockVideoComponent, internalID: 20)
+      let clock10 = WorkspaceInspectorSelector.clockVideoComponent(10)
+      let clock20 = WorkspaceInspectorSelector.clockVideoComponent(20)
       expectTrue(
         WorkspaceInspectorContainer.identity(of: clock10)
           != WorkspaceInspectorContainer.identity(of: clock20))

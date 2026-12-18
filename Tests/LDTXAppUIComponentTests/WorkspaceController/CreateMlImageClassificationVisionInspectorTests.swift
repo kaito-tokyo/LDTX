@@ -112,7 +112,7 @@ extension AppUIComponentTestSuite.Shard1 {
             id: 65539, name: "Scene", componentID: 229379)
         ]
       }
-      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 65539)
+      store.inspectorSelector = .ldtxSceneDetectorVision(65539)
       let dispatcher = ToolbarDispatcher()
       let context = InferenceDocumentContext()
       let window = makeWorkspaceTestWindow(
@@ -142,7 +142,7 @@ extension AppUIComponentTestSuite.Shard1 {
       window.runInference()
       await settleWorkspaceToolbar(window)
       expectEqual(store.visionResults[65539], "Test classification")
-      store.inspectorSelector = .init(kind: .workspaceCanvas)
+      store.inspectorSelector = .workspaceCanvas
       expectTrue(!canRun())
     }
 
@@ -169,7 +169,7 @@ extension AppUIComponentTestSuite.Shard1 {
             id: 65539, name: "Scene", componentID: 229379)
         ]
       }
-      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 65539)
+      store.inspectorSelector = .ldtxSceneDetectorVision(65539)
       store.setVisionModelURL(
         URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 65539, undoManager: nil)
       let dispatcher = ToolbarDispatcher()
@@ -328,7 +328,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.videoComponentID = 32771
       let id = try WorkspaceResourceAddition.add(
         sheet: .vision, draft: draft, devices: [], stateService: store)
-      expectEqual(store.inspectorSelector, .init(kind: .ldtxSceneDetectorVision, internalID: id))
+      expectEqual(store.inspectorSelector, .ldtxSceneDetectorVision(id))
       let boundStore = Bindable(wrappedValue: store)
       let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: id))
       binding.wrappedValue.regionOfInterest = .with {

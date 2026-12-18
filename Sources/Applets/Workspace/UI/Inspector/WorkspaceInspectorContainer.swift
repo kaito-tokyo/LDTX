@@ -69,20 +69,22 @@ public struct WorkspaceInspectorContainer: View {
   /// recreates them. Audio Input Device Inspectors reset their per-item state
   /// themselves, so switching between devices keeps the Form and only updates
   /// its values, which keeps sidebar selection responsive.
-  static func identity(of selector: WorkspaceInspectorSelector) -> WorkspaceInspectorSelector {
-    switch selector.kind {
-    case .audioInputDevice:
-      WorkspaceInspectorSelector(kind: selector.kind)
-    default:
-      selector
+  static func identity(of selector: WorkspaceInspectorSelector) -> Identity {
+    switch selector {
+    case .audioInputDevice: .audioInputDevice
+    default: .selector(selector)
     }
+  }
+
+  enum Identity: Hashable {
+    /// Every Audio Input Device Inspector, which keeps its Form across devices.
+    case audioInputDevice
+    case selector(WorkspaceInspectorSelector)
   }
 
   @ViewBuilder
   private func inspector(for selector: WorkspaceInspectorSelector) -> some View {
-    switch selector.kind {
-    case .invalid:
-      emptyInspector
+    switch selector {
     case .variableStore:
       LDTXVariableStoreInspector(store: variableStore)
     case .workspaceCanvas:
@@ -98,99 +100,53 @@ public struct WorkspaceInspectorContainer: View {
       } else {
         unavailablePreviewInspector
       }
-    case .audioInputDevice:
-      if let internalID = selector.internalID {
-        AudioInputDeviceInspector(
-          document: document, stateService: stateService, internalID: internalID,
-          deviceRegistry: deviceRegistry,
-          appletData: appletData, runtimeActions: runtimeActions)
-      } else {
-        emptyInspector
-      }
-    case .vfxVideoComponent:
-      if let internalID = selector.internalID {
-        VfxVideoComponentInspector(
-          stateService: stateService, internalID: internalID,
-          deviceRegistry: deviceRegistry, appletData: appletData, runtimeActions: runtimeActions)
-      } else {
-        emptyInspector
-      }
-    case .solidColorFillVideoComponent:
-      if let internalID = selector.internalID {
-        SolidColorFillVideoComponentInspector(
-          stateService: stateService,
-          appletData: appletData,
-          videoComponentID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .linearGradientFillVideoComponent:
-      if let internalID = selector.internalID {
-        LinearGradientFillVideoComponentInspector(
-          stateService: stateService,
-          appletData: appletData,
-          videoComponentID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .radialGradientFillVideoComponent:
-      if let internalID = selector.internalID {
-        RadialGradientFillVideoComponentInspector(
-          stateService: stateService,
-          appletData: appletData,
-          videoComponentID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .conicGradientFillVideoComponent:
-      if let internalID = selector.internalID {
-        ConicGradientFillVideoComponentInspector(
-          stateService: stateService,
-          appletData: appletData,
-          videoComponentID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .dynamicTextVideoComponent:
-      if let internalID = selector.internalID {
-        DynamicTextInspector(
-          stateService: stateService, appletData: appletData, internalID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .clockVideoComponent:
-      if let internalID = selector.internalID {
-        ClockInspector(
-          stateService: stateService, appletData: appletData, internalID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .webWidgetVideoComponent:
-      if let internalID = selector.internalID {
-        WebWidgetInspector(
-          stateService: stateService, appletData: appletData, internalID: internalID,
-          runtimeActions: runtimeActions)
-      } else {
-        emptyInspector
-      }
-    case .testPatternVideoComponent:
-      if let internalID = selector.internalID {
-        TestPatternInspector(
-          stateService: stateService, appletData: appletData, internalID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .imageVideoComponent:
-      if let internalID = selector.internalID {
-        ImageInspector(
-          stateService: stateService, appletData: appletData, internalID: internalID)
-      } else {
-        emptyInspector
-      }
-    case .ocrVision:
-      if let internalID = selector.internalID,
-        let vision = $stateService.ocrVision(internalID: internalID, undoManager: undoManager)
-      {
+    case .audioInputDevice(let internalID):
+      AudioInputDeviceInspector(
+        document: document, stateService: stateService, internalID: internalID,
+        deviceRegistry: deviceRegistry,
+        appletData: appletData, runtimeActions: runtimeActions)
+    case .vfxVideoComponent(let internalID):
+      VfxVideoComponentInspector(
+        stateService: stateService, internalID: internalID,
+        deviceRegistry: deviceRegistry, appletData: appletData, runtimeActions: runtimeActions)
+    case .solidColorFillVideoComponent(let internalID):
+      SolidColorFillVideoComponentInspector(
+        stateService: stateService,
+        appletData: appletData,
+        videoComponentID: internalID)
+    case .linearGradientFillVideoComponent(let internalID):
+      LinearGradientFillVideoComponentInspector(
+        stateService: stateService,
+        appletData: appletData,
+        videoComponentID: internalID)
+    case .radialGradientFillVideoComponent(let internalID):
+      RadialGradientFillVideoComponentInspector(
+        stateService: stateService,
+        appletData: appletData,
+        videoComponentID: internalID)
+    case .conicGradientFillVideoComponent(let internalID):
+      ConicGradientFillVideoComponentInspector(
+        stateService: stateService,
+        appletData: appletData,
+        videoComponentID: internalID)
+    case .dynamicTextVideoComponent(let internalID):
+      DynamicTextInspector(
+        stateService: stateService, appletData: appletData, internalID: internalID)
+    case .clockVideoComponent(let internalID):
+      ClockInspector(
+        stateService: stateService, appletData: appletData, internalID: internalID)
+    case .webWidgetVideoComponent(let internalID):
+      WebWidgetInspector(
+        stateService: stateService, appletData: appletData, internalID: internalID,
+        runtimeActions: runtimeActions)
+    case .testPatternVideoComponent(let internalID):
+      TestPatternInspector(
+        stateService: stateService, appletData: appletData, internalID: internalID)
+    case .imageVideoComponent(let internalID):
+      ImageInspector(
+        stateService: stateService, appletData: appletData, internalID: internalID)
+    case .ocrVision(let internalID):
+      if let vision = $stateService.ocrVision(internalID: internalID, undoManager: undoManager) {
         OcrVisionInspector(
           stateService: stateService, vision: vision,
           canRun: { runtimeActions()?.canRunOCR(visionInternalID: internalID) ?? false },
@@ -198,10 +154,9 @@ public struct WorkspaceInspectorContainer: View {
       } else {
         emptyInspector
       }
-    case .ldtxSceneDetectorVision:
-      if let internalID = selector.internalID,
-        let vision = $stateService.ldtxSceneDetectorVision(
-          internalID: internalID, undoManager: undoManager)
+    case .ldtxSceneDetectorVision(let internalID):
+      if let vision = $stateService.ldtxSceneDetectorVision(
+        internalID: internalID, undoManager: undoManager)
       {
         LdtxSceneDetectorVisionInspector(
           videoComponents: stateService.workspaceDefinition.videoComponents,
@@ -234,10 +189,9 @@ public struct WorkspaceInspectorContainer: View {
       } else {
         emptyInspector
       }
-    case .liveTranscriptionVision:
-      if let internalID = selector.internalID,
-        let vision = $stateService.liveTranscriptionVision(
-          internalID: internalID, undoManager: undoManager)
+    case .liveTranscriptionVision(let internalID):
+      if let vision = $stateService.liveTranscriptionVision(
+        internalID: internalID, undoManager: undoManager)
       {
         LiveTranscriptionVisionInspector(stateService: stateService, vision: vision)
       } else {
@@ -261,7 +215,7 @@ public struct WorkspaceInspectorContainer: View {
 #if DEBUG
   #Preview("Workspace Inspector — Sidebar") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .solidColorFillVideoComponent, internalID: 4))
+      inspectorSelector: .solidColorFillVideoComponent(4))
 
     HStack(spacing: 0) {
       WorkspaceSidebar(

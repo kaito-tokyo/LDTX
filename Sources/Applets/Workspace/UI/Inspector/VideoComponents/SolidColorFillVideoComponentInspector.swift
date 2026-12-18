@@ -116,7 +116,7 @@ struct SolidColorFillVideoComponentInspector: View {
 #if DEBUG
   #Preview("Default") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .solidColorFillVideoComponent, internalID: 4))
+      inspectorSelector: .solidColorFillVideoComponent(4))
     SolidColorFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 4
     )
@@ -127,7 +127,7 @@ struct SolidColorFillVideoComponentInspector: View {
 
   #Preview("Output Active") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .solidColorFillVideoComponent, internalID: 4),
+      inspectorSelector: .solidColorFillVideoComponent(4),
       isOutputActive: true)
     SolidColorFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 4
@@ -139,7 +139,7 @@ struct SolidColorFillVideoComponentInspector: View {
 
   #Preview("Invalid") {
     @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .solidColorFillVideoComponent, internalID: 4))
+      inspectorSelector: .solidColorFillVideoComponent(4))
     SolidColorFillVideoComponentInspector(
       stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 404
     )
