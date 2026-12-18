@@ -29,18 +29,15 @@ public struct WorkspaceSidebar: View {
     self._stateService = Bindable(wrappedValue: stateService)
   }
 
+  /// The rows of one sidebar section, keyed by checked internal IDs. A resource without an
+  /// internal ID is a bug: it is reported and not shown.
   static func rows<Value>(
-    _ values: [Value], internalID: (Value) -> Int64?
-  ) -> [(id: Int64, value: Value, isSelectable: Bool)] {
-    let ids = values.map(internalID)
-    let counts = ids.compactMap { $0 }.filter { $0 > 0 }
-      .reduce(into: [Int64: Int]()) { $0[$1, default: 0] += 1 }
-    return values.enumerated().map { index, value in
-      if let id = ids[index], id > 0, counts[id] == 1 {
-        return (id, value, true)
-      }
-      return (-Int64(index) - 1, value, false)
-    }
+    _ values: [Value], kind: StaticString, internalID: (Value) -> Int64?,
+    reportMissingID: ((_ index: Int) -> Void)? = nil
+  ) -> [IdentifiedResource<Value>] {
+    IdentifiedResource.list(
+      values, internalID: internalID,
+      reportMissingID: reportMissingID ?? { reportMissingInternalID(kind: kind, at: $0) })
   }
 
   // NavigationSplitView keeps List selection bindings after the window closes; capturing the
@@ -52,13 +49,14 @@ public struct WorkspaceSidebar: View {
   }
 
   public var body: some View {
-    let inputDevices = Self.rows(stateService.workspaceDefinition.audioDevices) {
-      ($0.internalID != nil) ? $0.internalID : nil
-    }
-    let videoComponents = Self.rows(stateService.workspaceDefinition.videoComponents) {
-      $0.internalID
-    }
-    let visions = Self.rows(stateService.workspaceDefinition.visions) { $0.internalID }
+    let inputDevices = Self.rows(
+      stateService.workspaceDefinition.audioDevices, kind: "Audio Input Device",
+      internalID: \.internalID)
+    let videoComponents = Self.rows(
+      stateService.workspaceDefinition.videoComponents, kind: "Video Component",
+      internalID: \.internalID)
+    let visions = Self.rows(
+      stateService.workspaceDefinition.visions, kind: "Vision", internalID: \.internalID)
 
     VStack {
       List(selection: inspectorSelection) {
@@ -74,16 +72,9 @@ public struct WorkspaceSidebar: View {
         }
 
         Section {
-          ForEach(inputDevices, id: \.id) { row in
-            let device = row.value
-            if row.isSelectable {
-              Label(device.displayName ?? "(invalid)", systemImage: "waveform")
-                .tag(
-                  WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: device.internalID)
-                )
-            } else {
-              Label(device.displayName ?? "(invalid)", systemImage: "waveform").disabled(true)
-            }
+          ForEach(inputDevices) { row in
+            Label(row.definition.displayName ?? "(invalid)", systemImage: "waveform")
+              .tag(WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: row.id))
           }
 
           Button {
@@ -98,66 +89,60 @@ public struct WorkspaceSidebar: View {
         }
 
         Section {
-          ForEach(videoComponents, id: \.id) { row in
-            let component = row.value
-            if row.isSelectable {
-              switch component.videoComponent {
-              case .vfxSource(let source):
-                Label(source.displayName ?? "(invalid)", systemImage: "play.rectangle")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .vfxVideoComponent, internalID: source.internalID))
-              case .solidColorFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .solidColorFillVideoComponent, internalID: fill.internalID))
-              case .linearGradientFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .linearGradientFillVideoComponent, internalID: fill.internalID))
-              case .radialGradientFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .radialGradientFillVideoComponent, internalID: fill.internalID))
-              case .conicGradientFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .conicGradientFillVideoComponent, internalID: fill.internalID))
-              case .clock(let clock):
-                Label(clock.displayName ?? "(invalid)", systemImage: "clock")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .clockVideoComponent, internalID: clock.internalID))
-              case .dynamicText(let text):
-                Label(text.displayName ?? "(invalid)", systemImage: "text.badge.plus")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .dynamicTextVideoComponent, internalID: text.internalID))
-              case .testPattern(let testPattern):
-                Label(testPattern.displayName ?? "(invalid)", systemImage: "testtube.2")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .testPatternVideoComponent, internalID: testPattern.internalID))
-              case .webWidget(let widget):
-                Label(widget.displayName ?? "(invalid)", systemImage: "globe")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .webWidgetVideoComponent, internalID: widget.internalID))
-              case .image(let image):
-                Label(image.displayName ?? "(invalid)", systemImage: "photo")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .imageVideoComponent, internalID: image.internalID))
-              case nil:
-                Label("(invalid)", systemImage: "questionmark.square.dashed")
-              }
-            } else {
-              Label(component.displayName ?? "(invalid)", systemImage: "questionmark.square.dashed")
-                .disabled(true)
+          ForEach(videoComponents) { row in
+            switch row.definition.videoComponent {
+            case .vfxSource(let source):
+              Label(source.displayName ?? "(invalid)", systemImage: "play.rectangle")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .vfxVideoComponent, internalID: row.id))
+            case .solidColorFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .solidColorFillVideoComponent, internalID: row.id))
+            case .linearGradientFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .linearGradientFillVideoComponent, internalID: row.id))
+            case .radialGradientFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .radialGradientFillVideoComponent, internalID: row.id))
+            case .conicGradientFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .conicGradientFillVideoComponent, internalID: row.id))
+            case .clock(let clock):
+              Label(clock.displayName ?? "(invalid)", systemImage: "clock")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .clockVideoComponent, internalID: row.id))
+            case .dynamicText(let text):
+              Label(text.displayName ?? "(invalid)", systemImage: "text.badge.plus")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .dynamicTextVideoComponent, internalID: row.id))
+            case .testPattern(let testPattern):
+              Label(testPattern.displayName ?? "(invalid)", systemImage: "testtube.2")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .testPatternVideoComponent, internalID: row.id))
+            case .webWidget(let widget):
+              Label(widget.displayName ?? "(invalid)", systemImage: "globe")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .webWidgetVideoComponent, internalID: row.id))
+            case .image(let image):
+              Label(image.displayName ?? "(invalid)", systemImage: "photo")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .imageVideoComponent, internalID: row.id))
+            case nil:
+              Label("(invalid)", systemImage: "questionmark.square.dashed")
             }
           }
 
@@ -173,35 +158,29 @@ public struct WorkspaceSidebar: View {
         }
 
         Section {
-          ForEach(visions, id: \.id) { row in
-            let vision = row.value
-            if row.isSelectable {
-              switch vision.vision {
-              case .ocrVision(let ocrVision):
-                Label(ocrVision.displayName ?? "(invalid)", systemImage: "eye")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .ocrVision, internalID: ocrVision.internalID))
-              case .ldtxSceneDetectorVision(let classifierVision):
-                Label(classifierVision.displayName ?? "(invalid)", systemImage: "eye")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .ldtxSceneDetectorVision,
-                      internalID: classifierVision.internalID))
-              case .liveTranscriptionVision(let transcriptionVision):
-                Label(
-                  transcriptionVision.displayName ?? "(invalid)", systemImage: "captions.bubble"
-                )
+          ForEach(visions) { row in
+            switch row.definition.vision {
+            case .ocrVision(let ocrVision):
+              Label(ocrVision.displayName ?? "(invalid)", systemImage: "eye")
                 .tag(
                   WorkspaceInspectorSelector(
-                    kind: .liveTranscriptionVision,
-                    internalID: transcriptionVision.internalID))
-              case nil:
-                Label("(invalid)", systemImage: "questionmark.square.dashed")
-              }
-            } else {
-              Label(vision.displayName ?? "(invalid)", systemImage: "questionmark.square.dashed")
-                .disabled(true)
+                    kind: .ocrVision, internalID: row.id))
+            case .ldtxSceneDetectorVision(let classifierVision):
+              Label(classifierVision.displayName ?? "(invalid)", systemImage: "eye")
+                .tag(
+                  WorkspaceInspectorSelector(
+                    kind: .ldtxSceneDetectorVision,
+                    internalID: row.id))
+            case .liveTranscriptionVision(let transcriptionVision):
+              Label(
+                transcriptionVision.displayName ?? "(invalid)", systemImage: "captions.bubble"
+              )
+              .tag(
+                WorkspaceInspectorSelector(
+                  kind: .liveTranscriptionVision,
+                  internalID: row.id))
+            case nil:
+              Label("(invalid)", systemImage: "questionmark.square.dashed")
             }
           }
 

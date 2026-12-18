@@ -310,3 +310,10 @@ Feature: edit resources by stable identity
       | resources              | picker                      | kind               |
       | Video Components       | PTS Master VFX Source       | VFX Source         |
       | Audio Input Devices    | Live Transcription input    | Audio Input Device |
+
+  @LUB-1048.29 @UIComponent
+  Scenario: Key sidebar rows by internal IDs and leave out a resource without one
+    Given a sidebar section whose resources include one without an internal ID
+    When the section's rows are built, before and after the resources are reordered
+    Then each row is identified by its resource's internal ID in Workspace order
+    And the resource without an internal ID is reported by its position and not shown
