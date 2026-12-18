@@ -6,8 +6,13 @@ import Foundation
 import LDTXCorelibs
 
 /// Issues entity IDs, each with sub number 1 under a millisecond part no other ID uses.
+///
+/// Every ID of the app comes from `shared`, so two IDs issued in one millisecond never
+/// coincide, whichever part of the app asks.
 @MainActor
 public final class WorkspaceInternalIDGenerator {
+  public static let shared = WorkspaceInternalIDGenerator()
+
   private let clock: () -> Date
   private let sleep: (TimeInterval) -> Void
   private var issuedMilliseconds: Set<Int64> = []
@@ -43,5 +48,12 @@ public final class WorkspaceInternalIDGenerator {
       .union(definition.visions.compactMap(\.internalID))
       .union(additionalIDs)
     return next(existingIDs: ids)
+  }
+
+  /// An ID unused by the entities, models and images of `workspace`.
+  public func next(in workspace: WorkspaceV4Bundle) -> Int64 {
+    next(
+      in: workspace.definition,
+      additionalIDs: Set(workspace.visionModels.keys).union(workspace.images.keys))
   }
 }

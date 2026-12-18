@@ -142,13 +142,45 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let original = URL(fileURLWithPath: "/tmp/Original.ldtxworkspace")
     let savedAs = URL(fileURLWithPath: "/tmp/SavedAs.ldtxworkspace")
-    appletData.setState(WorkspaceLocalState(selectedProgramInternalID: 7), for: original)
-    expectEqual(appletData.state(for: original).selectedProgramInternalID, 7)
+    appletData.setState(WorkspaceLocalState(selectedProgramInternalID: 229_379), for: original)
+    expectEqual(appletData.state(for: original).selectedProgramInternalID, 229_379)
     expectTrue(appletData.state(for: savedAs).selectedProgramInternalID == nil)
 
     let reopenedAppletData = WorkspaceAppletData(userDefaults: defaults)
-    expectEqual(reopenedAppletData.state(for: original).selectedProgramInternalID, 7)
+    expectEqual(reopenedAppletData.state(for: original).selectedProgramInternalID, 229_379)
     expectTrue(reopenedAppletData.state(for: savedAs).selectedProgramInternalID == nil)
+  }
+
+  @Test("Reloaded app-local state and device assignments move to sub number 1")
+  func reloadedAppLocalStateMovesToSubNumberOne() throws {
+    let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
+    let defaults = try require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let appletData = WorkspaceAppletData(userDefaults: defaults)
+    let url = URL(fileURLWithPath: "/tmp/Legacy.ldtxworkspace")
+    let program = LdtxInternalID.make(milliseconds: 1_800_000_000_000, sub: 9)
+    let audio = LdtxInternalID.make(milliseconds: 1_800_000_000_001, sub: 2)
+    let camera = LdtxInternalID.make(milliseconds: 1_800_000_000_002, sub: 3)
+    let current = LdtxInternalID.entityID(of: camera)
+    appletData.setState(
+      WorkspaceLocalState(
+        selectedProgramInternalID: program, monitorAudioInputDeviceInternalIDs: [audio]),
+      for: url)
+    appletData.setPhysicalDeviceID(.coreAudioDevice(uid: "mic"), for: audio)
+    appletData.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "old"), for: camera)
+    appletData.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "new"), for: current)
+
+    let reopened = WorkspaceAppletData(userDefaults: defaults)
+    expectEqual(
+      reopened.state(for: url).selectedProgramInternalID, LdtxInternalID.entityID(of: program))
+    expectEqual(
+      reopened.state(for: url).monitorAudioInputDeviceInternalIDs,
+      [LdtxInternalID.entityID(of: audio)])
+    expectEqual(
+      reopened.physicalDeviceID(for: LdtxInternalID.entityID(of: audio)),
+      .coreAudioDevice(uid: "mic"))
+    expectEqual(reopened.physicalDeviceID(for: current), .avCaptureDevice(uniqueID: "new"))
+    expectEqual(reopened.physicalDeviceIDsByResourceInternalID.count, 2)
   }
 
   @Test("LUB-1057: publishes app-local state changes to observers")
@@ -180,8 +212,8 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let url = URL(fileURLWithPath: "/tmp/Workspace.ldtxworkspace")
     let state = WorkspaceLocalState(
-      selectedProgramInternalID: 42,
-      monitorAudioInputDeviceInternalIDs: [5],
+      selectedProgramInternalID: 1_376_259,
+      monitorAudioInputDeviceInternalIDs: [163843],
       landscapeYouTubeLiveStreamID: "landscape",
       portraitYouTubeLiveStreamID: "portrait")
     appletData.setState(state, for: url)
@@ -197,19 +229,19 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     let appletData = WorkspaceAppletData(userDefaults: defaults)
     let first = URL(fileURLWithPath: "/tmp/First.ldtxworkspace")
     let second = URL(fileURLWithPath: "/tmp/Second.ldtxworkspace")
-    appletData.setState(.init(selectedProgramInternalID: 7), for: first)
-    appletData.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "camera"), for: 3)
-    appletData.setPhysicalDeviceID(.coreAudioDevice(uid: "mic"), for: 5)
+    appletData.setState(.init(selectedProgramInternalID: 229379), for: first)
+    appletData.setPhysicalDeviceID(.avCaptureDevice(uniqueID: "camera"), for: 98307)
+    appletData.setPhysicalDeviceID(.coreAudioDevice(uid: "mic"), for: 163843)
     appletData.copyState(from: first, to: second)
     let reopened = WorkspaceAppletData(userDefaults: defaults)
-    expectEqual(reopened.physicalDeviceID(for: 3), .avCaptureDevice(uniqueID: "camera"))
-    expectEqual(reopened.physicalDeviceID(for: 5), .coreAudioDevice(uid: "mic"))
-    expectTrue(reopened.physicalDeviceID(for: 4) == nil)
-    expectEqual(reopened.state(for: second).selectedProgramInternalID, 7)
-    reopened.setPhysicalDeviceID(nil, for: 3)
-    expectTrue(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 3) == nil)
+    expectEqual(reopened.physicalDeviceID(for: 98307), .avCaptureDevice(uniqueID: "camera"))
+    expectEqual(reopened.physicalDeviceID(for: 163843), .coreAudioDevice(uid: "mic"))
+    expectTrue(reopened.physicalDeviceID(for: 131075) == nil)
+    expectEqual(reopened.state(for: second).selectedProgramInternalID, 229379)
+    reopened.setPhysicalDeviceID(nil, for: 98307)
+    expectTrue(WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 98307) == nil)
     expectEqual(
-      WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 5),
+      WorkspaceAppletData(userDefaults: defaults).physicalDeviceID(for: 163843),
       .coreAudioDevice(uid: "mic"))
     defaults.set(Data([0xff]), forKey: "tokyo.kaito.ldtx.input-device-assignments.v1")
     expectTrue(
@@ -234,8 +266,8 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     expectEqual(appletData.state(for: url), WorkspaceLocalState())
 
     let state = WorkspaceLocalState(
-      selectedProgramInternalID: 17,
-      monitorAudioInputDeviceInternalIDs: [5],
+      selectedProgramInternalID: 557059,
+      monitorAudioInputDeviceInternalIDs: [163843],
       landscapeYouTubeLiveStreamID: "landscape",
       portraitYouTubeLiveStreamID: "portrait")
     appletData.setState(state, for: url)

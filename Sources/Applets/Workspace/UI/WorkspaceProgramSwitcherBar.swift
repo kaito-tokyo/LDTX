@@ -78,7 +78,8 @@ struct WorkspaceProgramActions {
     guard canEditPrograms else {
       throw WorkspaceSelectionError(message: "Programs cannot be edited during output.")
     }
-    let id = WorkspaceResourceFactory.nextInternalID(in: stateService.workspaceDefinition)
+    let id = WorkspaceResourceFactory.nextInternalID(
+      in: stateService.workspaceDefinition, additionalIDs: stateService.workspace.resourceIDs)
     var program = Ldtx_Workspace_V4_ProgramDefinition()
     program.internalID = id
     program.displayName = uniqueProgramDisplayName("Program")

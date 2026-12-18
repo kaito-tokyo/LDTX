@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXCorelibs
 
 /// A physical device identifier stored locally by the app.
 public enum WorkspacePhysicalDeviceID: Codable, Equatable, Hashable, Sendable {
@@ -42,6 +43,16 @@ public struct WorkspaceLocalState: Codable, Equatable, Sendable {
     self.landscapeYouTubeLiveStreamID = landscapeYouTubeLiveStreamID
     self.portraitYouTubeLiveStreamID = portraitYouTubeLiveStreamID
     self.twitchStreamKeyID = twitchStreamKeyID
+  }
+
+  /// The state with its internal IDs rewritten to sub number 1, as reading a Workspace
+  /// rewrites the IDs saved before sub numbers.
+  public func withEntityInternalIDs() -> Self {
+    func entity(_ id: Int64) -> Int64 { id > 0 ? LdtxInternalID.entityID(of: id) : id }
+    var state = self
+    state.selectedProgramInternalID = selectedProgramInternalID.map(entity)
+    state.monitorAudioInputDeviceInternalIDs = Set(monitorAudioInputDeviceInternalIDs.map(entity))
+    return state
   }
 
   /// The Workspace's recording folder, or nil to use the application default.

@@ -28,7 +28,7 @@ public final class WorkspaceWindowRuntime {
   private let selectProgramHandler: (Int64?) -> Void
   public private(set) var landscapeRuntime: ProgramRuntime?
   public private(set) var portraitRuntime: ProgramRuntime?
-  let internalIDGenerator = WorkspaceInternalIDGenerator()
+  let internalIDGenerator = WorkspaceInternalIDGenerator.shared
   public private(set) var recordingState: WorkspaceRecordingState = .idle
   public private(set) var visionFailureMessages: [Int64: String] = [:]
   public private(set) var visionResults: [Int64: String] = [:]

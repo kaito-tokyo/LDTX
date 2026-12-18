@@ -189,7 +189,8 @@ enum WorkspaceResourceAddition {
     {
       throw AdditionError(message: message)
     }
-    let id = WorkspaceResourceFactory.nextInternalID(in: stateService.workspaceDefinition)
+    let id = WorkspaceResourceFactory.nextInternalID(
+      in: stateService.workspaceDefinition, additionalIDs: stateService.workspace.resourceIDs)
     let name = proposedName(sheet: sheet, draft: draft, devices: devices)
     var definition = stateService.workspaceDefinition
     let inspectorKind: WorkspaceInspectorKind

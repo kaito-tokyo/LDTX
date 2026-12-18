@@ -52,6 +52,49 @@ import Testing
     #expect(throws: (any Error).self) { try definition.validateRichTextDocuments() }
   }
 
+  @Test("Dynamic Text variables follow their Vision to sub number 1")
+  func dynamicTextVariablesFollowTheirVisionToSubNumberOne() throws {
+    let milliseconds: Int64 = 1_800_000_000_000
+    let legacyVision = LdtxInternalID.make(milliseconds: milliseconds, sub: 5)
+    let vision = LdtxInternalID.entityID(of: legacyVision)
+    let unknown = LdtxInternalID.make(milliseconds: milliseconds + 1, sub: 7)
+    let content = NSMutableAttributedString(string: "OCR: ")
+    for id in [legacyVision, vision, unknown] {
+      content.append(
+        NSAttributedString(
+          attachment: try LDTXVariableReference(id: String(id), sel: "text", body: "b")
+            .attachment()))
+    }
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+      $0.visions = [.with { $0.vision = .ocrVision(.with { $0.internalID = vision }) }]
+      $0.videoComponents = [
+        .with {
+          $0.videoComponent = .dynamicText(
+            .with {
+              $0.internalID = LdtxInternalID.make(milliseconds: milliseconds + 2)
+              $0.rtfdDocument = try! LDTXRichTextDocument(content).rtfd
+            })
+        }
+      ]
+    }
+    try definition.normalizeRichTextVariableIDs()
+    guard case .dynamicText(let text) = definition.videoComponents[0].videoComponent else {
+      Issue.record("Missing dynamic text")
+      return
+    }
+    let document = try LDTXRichTextDocument(rtfd: require(text.rtfdDocument))
+    var ids: [String] = []
+    _ = try document.expanded { reference in
+      ids.append(reference.id)
+      expectEqual(reference.body, "b")
+      return ""
+    }
+    expectEqual(ids.sorted(), [String(vision), String(vision), String(unknown)].sorted())
+    let unchanged = definition
+    try definition.normalizeRichTextVariableIDs()
+    expectEqual(definition, unchanged)
+  }
+
   @Test("LUB-1005: New dynamic text contains valid RTFD and bundle preserves bytes")
   func newDynamicTextContainsValidRTFDAndBundlePreservesBytes() throws {
     let component = try WorkspaceResourceFactory.makeDynamicText(id: 33, name: "Text")

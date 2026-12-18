@@ -77,8 +77,12 @@ every reference to a defined ID, including preference map keys, with it. An ID
 that already has sub number 1 is unchanged, so reading a current package
 changes nothing. The read is rejected with `conflictingInternalID` when two
 defined IDs share a millisecond part, or when a reference to no defined ID
-equals a rewritten ID and would come to name that entity; such packages are
-repaired with format-level tools, not in the app. Saving writes the rewritten
+equals a rewritten ID and would come to name that entity. The app does not
+repair such packages: `ldtx workspace validate` lists every conflicting field
+and ID, and the package is repaired by editing its protobuf documents with
+format-level tools. `ldtx workspace create --json` normalizes the definition and
+preferences it is given before writing, so it rejects conflicting IDs up front
+instead of creating a package that cannot be read. Saving writes the rewritten
 IDs, including model and image directories under their new names.
 
 `makeWorkspaceBundleReader(at:)` independently reads

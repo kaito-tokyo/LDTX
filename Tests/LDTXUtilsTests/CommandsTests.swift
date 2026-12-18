@@ -130,6 +130,65 @@ struct CommandsSystemTestSuite {
     }
   }
 
+  @Test("Create rejects JSON IDs that share a millisecond part instead of writing them")
+  func createRejectsIDsSharingAMillisecond() async throws {
+    try await withTemporaryDirectory { root in
+      let packageURL = root.appendingPathComponent("Conflict.ldtxworkspace")
+      let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+        $0.programs = [
+          .with {
+            $0.internalID = 1
+            $0.displayName = "First"
+          },
+          .with {
+            $0.internalID = 2
+            $0.displayName = "Second"
+          },
+        ]
+      }
+      let definitionURL = root.appendingPathComponent("definition.json")
+      try JSONEncoder().encode(definition).write(to: definitionURL)
+      var command = try WorkspaceCommand.Create.parse([
+        packageURL.path, "--json", definitionURL.path,
+      ])
+      let error = await #expect(throws: WorkspaceV4ValidationError.self) {
+        try await command.run()
+      }
+      expectEqual(
+        error?.diagnostics.map(\.error), [.conflictingInternalID(1), .conflictingInternalID(2)])
+      expectTrue(!FileManager.default.fileExists(atPath: packageURL.path))
+    }
+  }
+
+  @Test("Create writes legacy JSON IDs with sub number 1")
+  func createNormalizesLegacyIDs() async throws {
+    try await withTemporaryDirectory { root in
+      let packageURL = root.appendingPathComponent("Legacy.ldtxworkspace")
+      let legacy = LdtxInternalID.make(milliseconds: 1_800_000_000_000, sub: 9)
+      let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+        $0.programs = [
+          .with {
+            $0.internalID = legacy
+            $0.displayName = "Main"
+          }
+        ]
+      }
+      let definitionURL = root.appendingPathComponent("definition.json")
+      try JSONEncoder().encode(definition).write(to: definitionURL)
+      var command = try WorkspaceCommand.Create.parse([
+        packageURL.path, "--json", definitionURL.path,
+      ])
+      try await command.run()
+      let envelope = try Ldtx_Envelope_WorkspaceDefinitionEnvelope(
+        serializedBytes: Data(contentsOf: packageURL.appendingPathComponent("definition.pb")))
+      guard case .workspaceDefinitionV4(let written) = envelope.workspaceDefinition else {
+        Issue.record("Missing definition")
+        return
+      }
+      expectEqual(written.programs.map(\.internalID), [LdtxInternalID.entityID(of: legacy)])
+    }
+  }
+
   @Test("LUB-1039: rejects preferences JSON without definition JSON")
   func rejectsPreferencesWithoutDefinition() async throws {
     var command = try WorkspaceCommand.Create.parse([

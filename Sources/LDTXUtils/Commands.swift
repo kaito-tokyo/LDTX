@@ -237,6 +237,8 @@ public enum WorkspaceCommand {
               },
               preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4())
           }
+          // Reading rejects IDs that share a millisecond part, as small hand-written IDs do.
+          workspace = try WorkspaceInternalIDNormalizerV4.normalize(workspace)
           try WorkspaceBundleValidatorV4.validate(workspace)
           try workspace.definition.validateRichTextDocuments()
           guard var writer = WorkspaceBundleWriterV4(at: url) else {

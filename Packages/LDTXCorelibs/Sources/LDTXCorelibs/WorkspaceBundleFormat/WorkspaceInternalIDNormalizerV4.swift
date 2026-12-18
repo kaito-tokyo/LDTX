@@ -9,9 +9,10 @@
 /// already has sub number 1 is unchanged, so normalizing a current bundle changes nothing.
 /// Two defined IDs that share a millisecond part, or a reference that would come to name
 /// an entity it did not name before, are conflicts: the read is rejected with
-/// `WorkspaceV4ValidationError` and nothing is rewritten.
-enum WorkspaceInternalIDNormalizerV4 {
-  static func normalize(_ workspace: WorkspaceV4Bundle) throws -> WorkspaceV4Bundle {
+/// `WorkspaceV4ValidationError` and nothing is rewritten. Tools that build a Workspace
+/// from other sources normalize it before writing, so that the package is readable.
+public enum WorkspaceInternalIDNormalizerV4 {
+  public static func normalize(_ workspace: WorkspaceV4Bundle) throws -> WorkspaceV4Bundle {
     var definitions: [(path: String, id: Int64)] = []
     let definition = workspace.definition
     for (index, device) in definition.audioDevices.enumerated() {

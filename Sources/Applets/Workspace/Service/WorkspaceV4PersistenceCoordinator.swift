@@ -37,8 +37,9 @@ public final class WorkspaceV4PersistenceCoordinator {
     let selectedReader = makeWorkspaceBundleReader(at: url)
     switch selectedReader {
     case .v4(let reader):
-      let workspace = try reader.read()
+      var workspace = try reader.read()
       try workspace.definition.validateRichTextDocuments()
+      try workspace.definition.normalizeRichTextVariableIDs()
       return workspace
     case .failure:
       throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url])
