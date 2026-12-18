@@ -111,10 +111,21 @@ struct LiveTranscriptionAudioInputDropdown: View {
   var body: some View {
     Picker("Audio Input", selection: $selection) {
       Text("None").tag(Int64?.none)
-      ForEach(audioDevices, id: \.internalID) { device in
-        Text(device.displayName ?? "(invalid)").tag(device.internalID)
+      ForEach(Self.choices(audioDevices)) { device in
+        Text(device.definition.displayName ?? "(invalid)").tag(Optional(device.id))
       }
     }
     .accessibilityIdentifier("workspace.liveTranscription.audioInput")
+  }
+
+  /// The Audio Input Devices offered, each with its checked internal ID.
+  static func choices(
+    _ audioDevices: [Ldtx_Workspace_V4_AudioInputDevice],
+    reportMissingID: (_ index: Int) -> Void = {
+      reportMissingInternalID(kind: "Audio Input Device", at: $0)
+    }
+  ) -> [IdentifiedResource<Ldtx_Workspace_V4_AudioInputDevice>] {
+    IdentifiedResource.list(
+      audioDevices, internalID: \.internalID, reportMissingID: reportMissingID)
   }
 }

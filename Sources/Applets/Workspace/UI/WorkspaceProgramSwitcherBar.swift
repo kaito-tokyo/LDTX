@@ -5,7 +5,6 @@
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
 import SwiftUI
-import os
 
 /// Selects, adds, renames and deletes the Programs of one Workspace window.
 ///
@@ -116,40 +115,17 @@ struct WorkspaceProgramActions {
 }
 
 /// A Program whose internal ID has been checked once, so the views built from it never handle
-/// `nil`.
-///
-/// A Program's internal ID is never `nil` by rule. The proto type admits `nil`, but one appearing
-/// in the app is a bug. ``list(_:reportMissingID:)`` checks every Program where a Program list is
-/// built, reports a Program without an internal ID and leaves it out.
-struct IdentifiedProgram: Identifiable {
-  let id: Int64
-  let definition: Ldtx_Workspace_V4_ProgramDefinition
+/// `nil`. See ``IdentifiedResource``.
+typealias IdentifiedProgram = IdentifiedResource<Ldtx_Workspace_V4_ProgramDefinition>
 
+extension IdentifiedResource<Ldtx_Workspace_V4_ProgramDefinition> {
+  /// Checks every Program where a Program list is built.
   static func list(
     _ programs: [Ldtx_Workspace_V4_ProgramDefinition],
-    reportMissingID: (_ index: Int) -> Void = reportMissingProgramInternalID(at:)
+    reportMissingID: (_ index: Int) -> Void = { reportMissingInternalID(kind: "Program", at: $0) }
   ) -> [IdentifiedProgram] {
-    programs.enumerated().compactMap { index, program in
-      guard let id = program.internalID else {
-        reportMissingID(index)
-        return nil
-      }
-      return IdentifiedProgram(id: id, definition: program)
-    }
+    list(programs, internalID: \.internalID, reportMissingID: reportMissingID)
   }
-}
-
-private let programListLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "ProgramList")
-
-/// Reports a Program without an internal ID. A debug build stops at an assertion; a release build
-/// records a fault. Only the Program's position is logged, never its name.
-func reportMissingProgramInternalID(at index: Int) {
-  #if DEBUG
-    assertionFailure("The Program at index \(index) has no internal ID.")
-  #else
-    programListLogger.fault(
-      "The Program at index \(index, privacy: .public) has no internal ID.")
-  #endif
 }
 
 /// The Rename and Delete dialogs for one Program, shared by the bar and the editor sheet.

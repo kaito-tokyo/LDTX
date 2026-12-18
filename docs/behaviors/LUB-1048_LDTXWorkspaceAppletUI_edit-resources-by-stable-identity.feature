@@ -298,3 +298,15 @@ Feature: edit resources by stable identity
     Given a Program canvas containing a VFX Source, Clock, and Dynamic Text
     When each layer is selected
     Then only the VFX Source exposes crop controls
+
+  @LUB-1048.28 @Unit
+  Scenario Outline: Offer resource choices keyed by checked internal IDs
+    Given a Workspace whose <resources> include one without an internal ID
+    When the <picker> choices are built
+    Then each offered <kind> is identified by its internal ID in Workspace order
+    And the resource without an internal ID is reported by its position and not offered
+
+    Examples:
+      | resources              | picker                      | kind               |
+      | Video Components       | PTS Master VFX Source       | VFX Source         |
+      | Audio Input Devices    | Live Transcription input    | Audio Input Device |

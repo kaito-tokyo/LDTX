@@ -43,11 +43,11 @@ struct WorkspaceCanvasInspector: View {
       }
       Picker("PTS Master VFX Source", selection: ptsMasterBinding) {
         Text("Automatic").tag(Int64?.none)
-        ForEach(videoDevices, id: \.internalID) { device in
-          Text(device.displayName ?? "").tag(device.internalID)
+        ForEach(videoDevices) { device in
+          Text(device.definition.displayName ?? "").tag(Optional(device.id))
         }
         if let selected = ptsMasterBinding.wrappedValue,
-          !videoDevices.contains(where: { $0.internalID == selected })
+          !videoDevices.contains(where: { $0.id == selected })
         {
           Text("Unavailable").tag(Optional(selected))
         }
@@ -62,10 +62,23 @@ struct WorkspaceCanvasInspector: View {
     stateService.workspaceDefinition.canvasConfiguration ?? .init()
   }
 
-  private var videoDevices: [Ldtx_Workspace_V4_VfxSourceComponent] {
-    stateService.workspaceDefinition.videoComponents.compactMap { wrapper in
-      guard case .vfxSource(let device) = wrapper.videoComponent else { return nil }
-      return device
+  /// The VFX Sources that can be the PTS master, each with its checked internal ID.
+  private var videoDevices: [IdentifiedResource<Ldtx_Workspace_V4_VfxSourceComponent>] {
+    Self.ptsMasterCandidates(stateService.workspaceDefinition.videoComponents)
+  }
+
+  static func ptsMasterCandidates(
+    _ videoComponents: [Ldtx_Workspace_V4_VideoComponentWrapper],
+    reportMissingID: (_ index: Int) -> Void = {
+      reportMissingInternalID(kind: "Video Component", at: $0)
+    }
+  ) -> [IdentifiedResource<Ldtx_Workspace_V4_VfxSourceComponent>] {
+    // The reported position is the Video Component's, so check before filtering to VFX Sources.
+    IdentifiedResource.list(
+      videoComponents, internalID: \.internalID, reportMissingID: reportMissingID
+    ).compactMap { component in
+      guard case .vfxSource(let device) = component.definition.videoComponent else { return nil }
+      return IdentifiedResource(id: component.id, definition: device)
     }
   }
 
