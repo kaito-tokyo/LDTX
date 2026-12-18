@@ -233,14 +233,22 @@ Implementation, tests, and reviews should follow these rules alongside the
   decorative; the name identifies the Program. The selected Program is a
   prominent button with the selected accessibility trait, so its fill is not
   the only signal. The buttons are disabled when Program switching is not
-  allowed, and the row scrolls horizontally when they do not fit, so it never
-  raises the Content pane's minimum width.
+  allowed.
+- The buttons never scroll. When they do not fit, they wrap at the trailing
+  edge onto further rows and the bar grows taller, so every Program, the
+  selected one included, stays visible. The bar's minimum size is still one
+  row as wide as the Edit Programs button, so it never raises the Content
+  pane's minimum width or height. A name too long for a row is truncated.
 - Adding, renaming and deleting Programs happen in the Programs editor sheet,
-  opened from the Edit Programs… button at the end of the row. That button uses the
-  accessory bar action style after a divider, pinned to the trailing edge
-  outside the scrolling Programs: it has no resting bezel, so it never looks
-  like a Program to switch to, but it highlights on hover and press, which
-  plain borderless text does not. A Program button's context menu offers Rename… and Delete… as shortcuts. These edits are disabled during output.
+  opened from the Edit Programs button pinned at the leading edge of the first
+  row, before a divider. Every row of Programs starts beside it, so the button
+  never moves however many Programs there are, and the Programs keep one
+  indent. It is a `pencil` icon with the accessory bar action style and an
+  Edit Programs… tooltip and accessibility label: it has no resting bezel, so
+  it never looks like a Program to switch to, but it highlights on hover and
+  press, which plain borderless text does not. A Program button's context menu
+  offers Rename… and Delete… as shortcuts. These edits are disabled during
+  output.
 - An empty Program Switcher Bar shows a single Add Program… button that opens
   the editor.
 

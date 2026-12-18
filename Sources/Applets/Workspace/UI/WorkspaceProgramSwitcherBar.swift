@@ -154,10 +154,12 @@ private struct ProgramDialogs: ViewModifier {
   }
 }
 
-/// A fixed row at the top of the Content pane that switches the Workspace's Program.
+/// A fixed bar at the top of the Content pane that switches the Workspace's Program.
 ///
-/// Each Program is one button, so switching is a single click whatever pane is shown. Adding,
-/// renaming and deleting Programs happen in the Programs editor sheet.
+/// Each Program is one button, so switching is a single click whatever pane is shown. The
+/// buttons wrap onto further rows instead of scrolling, so every Program, the selected one
+/// included, stays visible. Adding, renaming and deleting Programs happen in the Programs editor
+/// sheet.
 struct WorkspaceProgramSwitcherBar: View {
   let actions: WorkspaceProgramActions
   @Environment(\.undoManager) private var undoManager
@@ -168,39 +170,43 @@ struct WorkspaceProgramSwitcherBar: View {
 
   var body: some View {
     let programs = actions.stateService.workspaceDefinition.programs
-    HStack(spacing: 6) {
+    Group {
       if programs.isEmpty {
-        Button("Add Program…", systemImage: "plus") { isEditing = true }
-          .foregroundStyle(.secondary)
-          .accessibilityIdentifier("workspace.programSwitcher.add")
-        Spacer(minLength: 0)
+        HStack(spacing: 6) {
+          Button("Add Program…", systemImage: "plus") { isEditing = true }
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("workspace.programSwitcher.add")
+          Spacer(minLength: 0)
+        }
       } else {
         let selectedID = actions.selectedProgramID
         let canSelect = actions.canSelectProgram
-        ScrollView(.horizontal) {
+        WorkspaceProgramSwitcherLayout {
+          // Pinned at the leading edge, before a divider, so it never moves however many
+          // Programs there are. It uses the accessory bar action style: it has no resting bezel,
+          // so it never reads as a Program to switch to, yet highlights on hover and press.
           HStack(spacing: 6) {
-            ForEach(Array(programs.enumerated()), id: \.offset) { _, program in
-              programButton(
-                program, isSelected: program.internalID == selectedID, canSelect: canSelect)
-            }
+            Button("Edit Programs…", systemImage: "pencil") { isEditing = true }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.accessoryBarAction)
+              .help("Edit Programs…")
+              .accessibilityIdentifier("workspace.programSwitcher.edit")
+            Divider().frame(height: 16)
           }
-          .padding(.vertical, 1)
+          ForEach(Array(programs.enumerated()), id: \.offset) { _, program in
+            programButton(
+              program, isSelected: program.internalID == selectedID, canSelect: canSelect)
+          }
         }
-        .scrollIndicators(.never)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Program")
-        // Pinned after a divider in the accessory bar action style: it has no resting bezel, so it
-        // never reads as a Program to switch to, yet highlights on hover and press.
-        Divider().frame(height: 16)
-        Button("Edit Programs…") { isEditing = true }
-          .buttonStyle(.accessoryBarAction)
-          .accessibilityIdentifier("workspace.programSwitcher.edit")
       }
     }
     .buttonStyle(.borderless)
     .controlSize(.small)
     .padding(.horizontal, 8)
-    .frame(height: 28)
+    .padding(.vertical, 4)
+    .frame(minHeight: 28)
     .disabled(actions.stateService.isClosed)
     .sheet(isPresented: $isEditing) {
       WorkspaceProgramsEditor(actions: actions)
@@ -221,7 +227,7 @@ struct WorkspaceProgramSwitcherBar: View {
       do { try actions.selectProgram(internalID: id) } catch { reportError(error) }
     } label: {
       // Each button carries the Programs icon, so it still reads as a Program however far it
-      // scrolls from the start of the row. The icon is decorative; the name identifies it.
+      // sits from the start of the bar. The icon is decorative; the name identifies it.
       HStack(spacing: 3) {
         Image(systemName: "rectangle.stack").accessibilityHidden(true)
         Text(name).lineLimit(1)
@@ -251,6 +257,118 @@ struct WorkspaceProgramSwitcherBar: View {
       Button("Edit Programs…") { isEditing = true }
     }
     .accessibilityIdentifier("workspace.programSwitcher.program")
+  }
+}
+
+/// Arranges the Program Switcher Bar without scrolling. The first subview, the Edit Programs
+/// accessory, stays at the leading edge of the first row. The Program buttons after it flow left
+/// to right in the remaining width and wrap onto a new row at the trailing edge; every row starts
+/// at the same indent, beside the accessory.
+struct WorkspaceProgramSwitcherLayout: Layout {
+  var spacing: CGFloat = 6
+  var rowSpacing: CGFloat = 4
+
+  struct Arrangement: Equatable {
+    var accessory: CGRect
+    var items: [CGRect]
+    var size: CGSize
+  }
+
+  /// Places the accessory and items for a container `width` wide. A `nil` or infinite width
+  /// puts every item on one row. Any finite width wraps, and a width too narrow for the
+  /// accessory and one item, such as the zero-width minimum-size probe, reports one row as wide
+  /// as the accessory, so many Programs never raise the Content pane's minimum size. An item
+  /// wider than a row takes a row of its own, narrowed to the row's width.
+  static func arrange(
+    accessory: CGSize, items sizes: [CGSize], width: CGFloat?, spacing: CGFloat,
+    rowSpacing: CGFloat
+  ) -> Arrangement {
+    let indent = accessory.width + (sizes.isEmpty ? 0 : spacing)
+    let rowWidth: CGFloat
+    if let width, width.isFinite {
+      guard width > indent else {
+        let height = max(accessory.height, sizes.map(\.height).max() ?? 0)
+        return Arrangement(
+          accessory: CGRect(
+            x: 0, y: (height - accessory.height) / 2, width: accessory.width,
+            height: accessory.height),
+          items: sizes.map {
+            CGRect(x: indent, y: (height - $0.height) / 2, width: 0, height: $0.height)
+          },
+          size: CGSize(width: accessory.width, height: height))
+      }
+      rowWidth = width - indent
+    } else {
+      rowWidth = .infinity
+    }
+
+    // Break the items into rows, then center each item vertically in its row.
+    var rows: [[Int]] = [[]]
+    var rowEnd: CGFloat = 0
+    var widths: [CGFloat] = []
+    for (index, size) in sizes.enumerated() {
+      let itemWidth = min(size.width, rowWidth)
+      widths.append(itemWidth)
+      if !rows[rows.count - 1].isEmpty, rowEnd + itemWidth > rowWidth {
+        rows.append([])
+        rowEnd = 0
+      }
+      rows[rows.count - 1].append(index)
+      rowEnd += itemWidth + spacing
+    }
+    var items = [CGRect](repeating: .zero, count: sizes.count)
+    var y: CGFloat = 0
+    var usedWidth: CGFloat = 0
+    var firstRowHeight = accessory.height
+    for (rowIndex, row) in rows.enumerated() {
+      var rowHeight = row.map { sizes[$0].height }.max() ?? 0
+      if rowIndex == 0 {
+        rowHeight = max(rowHeight, accessory.height)
+        firstRowHeight = rowHeight
+      }
+      var x = indent
+      for index in row {
+        items[index] = CGRect(
+          x: x, y: y + (rowHeight - sizes[index].height) / 2, width: widths[index],
+          height: sizes[index].height)
+        x += widths[index] + spacing
+      }
+      usedWidth = max(usedWidth, row.isEmpty ? accessory.width : x - spacing)
+      y += rowHeight + rowSpacing
+    }
+    let containerWidth: CGFloat =
+      if let width, width.isFinite { width } else { usedWidth }
+    return Arrangement(
+      accessory: CGRect(
+        x: 0, y: (firstRowHeight - accessory.height) / 2, width: accessory.width,
+        height: accessory.height),
+      items: items, size: CGSize(width: containerWidth, height: y - rowSpacing))
+  }
+
+  private func arrangement(width: CGFloat?, subviews: Subviews) -> Arrangement {
+    guard let accessory = subviews.first else {
+      return Arrangement(accessory: .zero, items: [], size: .zero)
+    }
+    return Self.arrange(
+      accessory: accessory.sizeThatFits(.unspecified),
+      items: subviews.dropFirst().map { $0.sizeThatFits(.unspecified) }, width: width,
+      spacing: spacing, rowSpacing: rowSpacing)
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    arrangement(width: proposal.width, subviews: subviews).size
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    let arrangement = arrangement(width: bounds.width, subviews: subviews)
+    let frames = [arrangement.accessory] + arrangement.items
+    for (subview, frame) in zip(subviews, frames) {
+      subview.place(
+        at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+        proposal: ProposedViewSize(frame.size))
+    }
   }
 }
 

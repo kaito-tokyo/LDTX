@@ -54,10 +54,12 @@ Feature: preserve window local layout
     And the badge clears after all registered Workspaces stop
 
   @LUB-1049.8 @UIComponent
-  Scenario: Arrange Program choices in one row
+  Scenario: Wrap Program choices beside a fixed Edit Programs button
     Given a Workspace with multiple Programs
-    When the Program Switcher is displayed
-    Then its choices are arranged in one horizontal row of fixed height
+    When the Program Switcher is displayed narrower than its choices
+    Then its choices wrap onto further rows instead of scrolling
+    And the Edit Programs button stays at the leading edge of the first row
+    And the Program Switcher's minimum size remains one row
 
   @LUB-1049.9 @UIComponent
   Scenario: Resolve a missing saved Program without rewriting its ID
