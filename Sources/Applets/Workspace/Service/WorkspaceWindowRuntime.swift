@@ -454,7 +454,9 @@ public final class WorkspaceWindowRuntime {
     classifyResult: (CIImage) async throws -> VisionClassificationResult
   ) async throws -> String {
     let context = visionFeatureContext
-    guard let visionID = vision.internalID else { throw NanopbError.malformed }
+    guard let visionID = WorkspaceInternalID.checked(vision.internalID, of: "Vision") else {
+      throw WorkspaceRuntimeError.missingInternalID
+    }
     do {
       // Keep archive ownership tied to the request that began before any
       // asynchronous frame/model work could cross a recording Cut.
@@ -579,9 +581,12 @@ public enum WorkspaceRuntimeError: Error, LocalizedError, Equatable, Sendable {
   case missingVision(Int64)
   case missingResource(Int64)
   case resourceInUse(Int64)
+  /// A resource without an internal ID, which is a bug. ``WorkspaceInternalID`` reports it.
+  case missingInternalID
 
   public var errorDescription: String? {
     switch self {
+    case .missingInternalID: "A Workspace resource has no internal ID."
     case .resourceInUse:
       "Remove this Video Component from Programs, Visions, and the PTS master before deleting it."
     default: "The Workspace operation could not be completed: \(self)."

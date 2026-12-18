@@ -1143,9 +1143,10 @@ extension WorkspaceAppletCoordinator {
   public func classify(
     vision: Ldtx_Workspace_V4_LdtxSceneDetectorVision, modelURL: URL
   ) async throws -> String {
-    guard let visionID = vision.internalID, let modelID = vision.modelInternalID else {
-      throw CocoaError(.fileReadCorruptFile)
+    guard let visionID = WorkspaceInternalID.checked(vision.internalID, of: "Vision") else {
+      throw WorkspaceRuntimeError.missingInternalID
     }
+    guard let modelID = vision.modelInternalID else { throw CocoaError(.fileReadCorruptFile) }
     let context = windowRuntime.visionFeatureContext
     let service: VisionImageClassifierService
     do {

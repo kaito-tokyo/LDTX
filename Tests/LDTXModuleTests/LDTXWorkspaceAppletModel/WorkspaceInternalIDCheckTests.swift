@@ -21,6 +21,18 @@ func collectingMissingInternalIDs<T>(_ body: () throws -> T) rethrows -> (T, [St
   return (value, reports.entries.withLock { $0 })
 }
 
+/// Collects the reports that ``WorkspaceInternalID`` sends while asynchronous `body` runs.
+func collectingMissingInternalIDsAsync<T>(
+  isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T
+) async rethrows -> (T, [String]) {
+  let reports = MissingInternalIDReports()
+  let report: WorkspaceInternalID.Report = { kind, index, _, _ in
+    reports.entries.withLock { $0.append(index.map { "\(kind)@\($0)" } ?? "\(kind)") }
+  }
+  let value = try await WorkspaceInternalID.$report.withValue(report) { try await body() }
+  return (value, reports.entries.withLock { $0 })
+}
+
 @Suite("Workspace internal ID check", .tags(.easy))
 struct WorkspaceInternalIDCheckUnitTestSuite {
   @Test("LUB-1064: A present internal ID passes the check without a report")

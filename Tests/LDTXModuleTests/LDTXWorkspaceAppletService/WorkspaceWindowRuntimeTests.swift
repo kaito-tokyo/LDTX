@@ -66,6 +66,22 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     #expect(throws: WorkspaceVariableError.unregisteredKey(text)) { try runtime.readVariable(text) }
   }
 
+  @Test("LUB-1064: Classifying a Vision without an internal ID reports it with a specific error")
+  func classifyingVisionWithoutInternalIDReportsIt() async throws {
+    let runtime = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
+    let (error, reports) = await collectingMissingInternalIDsAsync { () async -> (any Error)? in
+      do {
+        _ = try await runtime.classify(
+          vision: .init(),
+          frameForSceneDetector: { WorkspaceVisionAnalysisFrame(image: CIImage()) },
+          classifyResult: { _ in .init(candidates: []) })
+        return nil
+      } catch { return error }
+    }
+    expectEqual(error as? WorkspaceRuntimeError, .missingInternalID)
+    expectEqual(reports, ["Vision"])
+  }
+
   @Test(
     "LUB-1052: Current manual classifications publish results and preserve cancellation state",
     arguments: ["success", "failure", "cancelled"])

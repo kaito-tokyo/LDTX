@@ -46,3 +46,10 @@ Feature: allocate unique resource identities
     Given a Workspace document
     When an edit adds a Program with a new internal ID and no name
     Then the edit is applied without a report
+
+  @LUB-1064.6 @Integration
+  Scenario: Fail manual classification of a Vision without an internal ID with a specific error
+    Given a Scene Detector Vision without an internal ID
+    When it is classified manually
+    Then the missing internal ID is reported
+    And classification fails with the missing-internal-ID error instead of a corrupt-file error
