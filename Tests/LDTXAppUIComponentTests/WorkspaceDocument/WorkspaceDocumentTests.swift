@@ -417,8 +417,10 @@ extension AppUIComponentTestSuite.Shard1 {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(
         "\(UUID()).ldtxworkspace")
       let document = WorkspaceDocument()
+      // Editing rejects an invalid internal ID, so the invalid data is a Program without a name,
+      // a draft that editing accepts and saving rejects.
       document.stateService.editWorkspace(undoManager: nil) { workspace in
-        workspace.definition.programs = [.with { $0.internalID = 0 }]
+        workspace.definition.programs = [.with { $0.internalID = 5 }]
       }
       do {
         try await saveWorkspaceDocument(document, to: url)

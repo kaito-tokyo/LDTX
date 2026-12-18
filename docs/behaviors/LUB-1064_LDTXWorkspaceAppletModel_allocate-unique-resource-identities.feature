@@ -28,3 +28,21 @@ Feature: allocate unique resource identities
       | resources                         | consumer                 |
       | OCR Visions                       | the variable registry    |
       | Audio Input Devices               | the audio channel graph  |
+
+  @LUB-1064.4 @UIComponent
+  Scenario Outline: Reject an edit that breaks a resource's internal ID
+    Given a Workspace document whose resources have unique internal IDs
+    When an edit adds a Program with <internal ID>
+    Then the edit is reported with the field paths of the <issue> and is not applied
+    And no Undo step is registered
+
+    Examples:
+      | internal ID                         | issue                                  |
+      | the ID of an Audio Input Device     | Program and Audio Input Device IDs     |
+      | no internal ID                      | Program ID                             |
+
+  @LUB-1064.5 @UIComponent
+  Scenario: Apply an edit whose internal IDs stay valid while a name is still a draft
+    Given a Workspace document
+    When an edit adds a Program with a new internal ID and no name
+    Then the edit is applied without a report

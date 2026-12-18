@@ -108,8 +108,16 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     replaceEditingWorkspace(next, undoManager: undoManager)
   }
 
+  /// Applies `next` as one undoable step. A change that leaves a resource without a valid,
+  /// unique internal ID is a bug: it is reported through ``WorkspaceInternalID`` and not applied.
   public func replaceEditingWorkspace(_ next: WorkspaceV4Bundle, undoManager: UndoManager?) {
     guard next != workspace else { return }
+    let issues = WorkspaceInternalID.issuesIntroduced(
+      by: next.definition, over: workspace.definition)
+    guard issues.isEmpty else {
+      WorkspaceInternalID.reportRejectedEdit(issues)
+      return
+    }
     let previous = workspace
     workspace = next
     undoManager?.registerUndo(withTarget: self) { [weak undoManager] document in

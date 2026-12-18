@@ -126,3 +126,10 @@ Feature: LDTXCorelibs validate and persist workspaces
       | no Audio Input Device         | ja-JP    | missingVisionAudioInputDevice        |
       | an undefined resource         | ja-JP    | missingTranscriptionAudioInputDevice |
       | a defined Audio Input Device  | none     | missingTranscriptionLocale           |
+
+  @LUB-1002.13 @Unit
+  Scenario: Report internal ID issues alone for editing
+    Given a definition with a duplicated internal ID, a missing internal ID, and empty names
+    When only its internal ID issues are requested
+    Then the duplicated and missing internal IDs are reported by field path
+    And the empty names are not reported

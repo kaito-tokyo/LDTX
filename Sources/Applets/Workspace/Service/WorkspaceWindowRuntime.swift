@@ -172,6 +172,13 @@ public final class WorkspaceWindowRuntime {
   ) throws {
     var editedWorkspace = persistenceCoordinator.workspace
     try mutation(&editedWorkspace)
+    // A change that leaves a resource without a valid, unique internal ID is a bug.
+    let issues = WorkspaceInternalID.issuesIntroduced(
+      by: editedWorkspace.definition, over: persistenceCoordinator.workspace.definition)
+    guard issues.isEmpty else {
+      WorkspaceInternalID.reportRejectedEdit(issues)
+      throw WorkspaceV4ValidationError(diagnostics: issues)
+    }
     try replaceWorkspace(editedWorkspace)
     updateRuntimes()
   }

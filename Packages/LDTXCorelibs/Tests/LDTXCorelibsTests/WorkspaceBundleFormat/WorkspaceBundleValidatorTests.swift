@@ -894,6 +894,27 @@ struct WorkspaceBundleValidatorV4UnitTestSuite {
       })
   }
 
+  @Test("LUB-1002: reports only internal ID issues for editing")
+  func reportsOnlyInternalIDIssues() {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.audioDevices = [
+      .with { $0.internalID = 4 },
+      .with { $0.displayName = "Microphone" },
+    ]
+    definition.programs = [.with { $0.internalID = 4 }]
+
+    // The empty names are drafts that editing passes through, so they are not reported here.
+    let issues = WorkspaceBundleValidatorV4.internalIDIssues(in: definition)
+    #expect(
+      issues.map(\.path) == [
+        "definition.audio_devices[0].internal_id",
+        "definition.audio_devices[1].internal_id",
+        "definition.programs[0].internal_id",
+      ])
+    #expect(
+      issues.map(\.error) == [.duplicateInternalID, .invalidInternalID, .duplicateInternalID])
+  }
+
   @Test("LUB-1002: rejects an OCR Vision without a video component")
   func rejectsVisionWithMissingVideoInput() {
     var vision = Ldtx_Workspace_V4_OcrVision()

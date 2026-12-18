@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import LDTXCorelibs
 import os
 
 /// Checks the internal IDs of Workspace resources.
@@ -39,7 +40,36 @@ public enum WorkspaceInternalID {
     report(kind, index, fileID, line)
   }
 
+  public typealias EditReport = @Sendable (_ issues: [WorkspaceV4ValidationIssue]) -> Void
+
+  /// Receives the internal ID issues of every rejected edit. Tests bind it to observe rejections
+  /// without the assertion.
+  @TaskLocal public static var reportRejectedEdit: EditReport = reportRejectedEditByDefault
+
+  /// The internal ID issues that `edited` has and `current` lacks. An edit that introduces one is
+  /// a bug and is not applied; ``reportRejectedEdit`` receives the issues.
+  public static func issuesIntroduced(
+    by edited: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
+    over current: Ldtx_Workspace_V4_WorkspaceDefinitionV4
+  ) -> [WorkspaceV4ValidationIssue] {
+    let issues = WorkspaceBundleValidatorV4.internalIDIssues(in: edited)
+    guard !issues.isEmpty else { return [] }
+    let existing = WorkspaceBundleValidatorV4.internalIDIssues(in: current)
+    return issues.filter { !existing.contains($0) }
+  }
+
   private static let logger = Logger(subsystem: "tokyo.kaito.ldtx", category: "InternalID")
+
+  private static func reportRejectedEditByDefault(_ issues: [WorkspaceV4ValidationIssue]) {
+    // Field paths and integrity errors carry positions and IDs, never names.
+    let summary = issues.map { "\($0.path): \($0.error)" }.joined(separator: "; ")
+    #if DEBUG
+      assertionFailure("A Workspace edit was rejected for its internal IDs: \(summary)")
+    #else
+      logger.fault(
+        "A Workspace edit was rejected for its internal IDs: \(summary, privacy: .public)")
+    #endif
+  }
 
   private static func reportByDefault(
     kind: StaticString, index: Int?, fileID: StaticString, line: UInt
