@@ -137,6 +137,31 @@ public struct LDTXRichTextDocument: Equatable, Sendable {
 
   public func plainText() throws -> String { try expanded { $0.plainText }.string }
 
+  /// The document with each variable's `id` replaced by `transform`, or nil when no `id`
+  /// changes. Formatting and every other part of each variable are kept.
+  public func mappingVariableIDs(_ transform: (String) -> String) throws -> Self? {
+    let result = NSMutableAttributedString(attributedString: try attributedString())
+    var replacements: [(NSRange, LDTXVariableReference)] = []
+    var failure: Error?
+    result.enumerateAttribute(.attachment, in: NSRange(location: 0, length: result.length)) {
+      value, range, _ in
+      guard let attachment = value as? NSTextAttachment else { return }
+      do {
+        var reference = try LDTXVariableReference(attachment: attachment)
+        let id = transform(reference.id)
+        guard id != reference.id else { return }
+        reference.id = id
+        replacements.append((range, reference))
+      } catch { failure = error }
+    }
+    if let failure { throw failure }
+    if replacements.isEmpty { return nil }
+    for (range, reference) in replacements {
+      result.addAttribute(.attachment, value: try reference.attachment(), range: range)
+    }
+    return try Self(result)
+  }
+
   public static func == (lhs: Self, rhs: Self) -> Bool {
     if lhs.rtfd == rhs.rtfd { return true }
     guard let left = try? lhs.semanticText(), let right = try? rhs.semanticText() else {

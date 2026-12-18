@@ -16,7 +16,7 @@ struct CommandsSystemTestSuite {
   private struct Metadata: Encodable {
     let packageType = "BNDL"
     let workspaceVersion = 4
-    let workspaceBundleVersion = "4.0"
+    let workspaceBundleVersion = "4.1"
 
     enum CodingKeys: String, CodingKey {
       case packageType = "CFBundlePackageType"
@@ -93,14 +93,14 @@ struct CommandsSystemTestSuite {
       var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
       definition.displayName = "From JSON"
       var importedProgram = Ldtx_Workspace_V4_ProgramDefinition()
-      importedProgram.internalID = 42
+      importedProgram.internalID = 1_376_259
       importedProgram.displayName = "Imported"
       definition.programs = [importedProgram]
       definition.videoComponents = [
         .with {
           $0.videoComponent = .vfxSource(
             .with {
-              $0.internalID = 7
+              $0.internalID = 229379
               $0.displayName = "Camera"
               $0.deviceWidth = 1920
               $0.deviceHeight = 1080
@@ -110,9 +110,9 @@ struct CommandsSystemTestSuite {
       let definitionURL = root.appendingPathComponent("definition.json")
       try JSONEncoder().encode(definition).write(to: definitionURL)
       var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
-      preferences.landscapeProgramPreferences[42] = .with {
-        $0.videoLayerInternalIds = [7]
-        $0.videoLayerHidden[7] = false
+      preferences.landscapeProgramPreferences[1_376_259] = .with {
+        $0.videoLayerInternalIds = [229379]
+        $0.videoLayerHidden[229379] = false
       }
       let preferencesURL = root.appendingPathComponent("preferences.json")
       try JSONEncoder().encode(preferences).write(to: preferencesURL)
@@ -124,9 +124,68 @@ struct CommandsSystemTestSuite {
       try await command.run()
       let workspace = try WorkspaceBundleReaderV4(at: packageURL).read()
       expectEqual(workspace.definition.displayName, "Overridden")
-      expectTrue(workspace.preferences.landscapeProgramPreferences[42] != nil)
+      expectTrue(workspace.preferences.landscapeProgramPreferences[1_376_259] != nil)
       expectEqual(workspace.definition.videoComponents, definition.videoComponents)
       expectEqual(workspace.preferences, preferences)
+    }
+  }
+
+  @Test("Create rejects JSON IDs that share a millisecond part instead of writing them")
+  func createRejectsIDsSharingAMillisecond() async throws {
+    try await withTemporaryDirectory { root in
+      let packageURL = root.appendingPathComponent("Conflict.ldtxworkspace")
+      let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+        $0.programs = [
+          .with {
+            $0.internalID = 1
+            $0.displayName = "First"
+          },
+          .with {
+            $0.internalID = 2
+            $0.displayName = "Second"
+          },
+        ]
+      }
+      let definitionURL = root.appendingPathComponent("definition.json")
+      try JSONEncoder().encode(definition).write(to: definitionURL)
+      var command = try WorkspaceCommand.Create.parse([
+        packageURL.path, "--json", definitionURL.path,
+      ])
+      let error = await #expect(throws: WorkspaceV4ValidationError.self) {
+        try await command.run()
+      }
+      expectEqual(
+        error?.diagnostics.map(\.error), [.conflictingInternalID(1), .conflictingInternalID(2)])
+      expectTrue(!FileManager.default.fileExists(atPath: packageURL.path))
+    }
+  }
+
+  @Test("Create writes legacy JSON IDs with sub number 1")
+  func createNormalizesLegacyIDs() async throws {
+    try await withTemporaryDirectory { root in
+      let packageURL = root.appendingPathComponent("Legacy.ldtxworkspace")
+      let legacy = LdtxInternalID.make(milliseconds: 1_800_000_000_000, sub: 9)
+      let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+        $0.programs = [
+          .with {
+            $0.internalID = legacy
+            $0.displayName = "Main"
+          }
+        ]
+      }
+      let definitionURL = root.appendingPathComponent("definition.json")
+      try JSONEncoder().encode(definition).write(to: definitionURL)
+      var command = try WorkspaceCommand.Create.parse([
+        packageURL.path, "--json", definitionURL.path,
+      ])
+      try await command.run()
+      let envelope = try Ldtx_Envelope_WorkspaceDefinitionEnvelope(
+        serializedBytes: Data(contentsOf: packageURL.appendingPathComponent("definition.pb")))
+      guard case .workspaceDefinitionV4(let written) = envelope.workspaceDefinition else {
+        Issue.record("Missing definition")
+        return
+      }
+      expectEqual(written.programs.map(\.internalID), [LdtxInternalID.entityID(of: legacy)])
     }
   }
 
@@ -256,7 +315,7 @@ struct CommandsSystemTestSuite {
       let invalid = root.appendingPathComponent("Invalid.ldtxworkspace")
       var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
       var program = Ldtx_Workspace_V4_ProgramDefinition()
-      program.internalID = 1
+      program.internalID = 32771
       program.displayName = "Invalid"
       definition.programs = [program]
       try FileManager.default.createDirectory(at: invalid, withIntermediateDirectories: true)
@@ -275,7 +334,7 @@ struct CommandsSystemTestSuite {
         UUID(uuidString: "0198f4b4-1fa3-7000-8000-000000000002"))
       preferencesEnvelope.workspacePreferences = .workspacePreferencesV4(
         .with {
-          $0.landscapeProgramPreferences[1] = .with { $0.videoLayerInternalIds = [999] }
+          $0.landscapeProgramPreferences[32771] = .with { $0.videoLayerInternalIds = [32_735_235] }
         })
       try preferencesEnvelope.serializedData().write(
         to: invalid.appendingPathComponent("preferences.pb"))
@@ -297,7 +356,7 @@ struct CommandsSystemTestSuite {
         .with {
           $0.videoComponent = .dynamicText(
             .with {
-              $0.internalID = 1
+              $0.internalID = 32771
               $0.displayName = "Invalid RTFD"
               $0.width = .with {
                 $0.num = 1
@@ -347,22 +406,22 @@ struct CommandsSystemTestSuite {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
     definition.displayName = "Programs"
     var firstLandscape = Ldtx_Workspace_V4_FillSolidColorComponent()
-    firstLandscape.internalID = 10
+    firstLandscape.internalID = 327683
     firstLandscape.displayName = "First landscape"
     var firstLandscapeWrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
     firstLandscapeWrapper.videoComponent = .solidColorFill(firstLandscape)
     var firstPortrait = Ldtx_Workspace_V4_FillSolidColorComponent()
-    firstPortrait.internalID = 20
+    firstPortrait.internalID = 655363
     firstPortrait.displayName = "First portrait"
     var firstPortraitWrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
     firstPortraitWrapper.videoComponent = .solidColorFill(firstPortrait)
     var secondLandscape = Ldtx_Workspace_V4_FillSolidColorComponent()
-    secondLandscape.internalID = 30
+    secondLandscape.internalID = 983043
     secondLandscape.displayName = "Second landscape"
     var secondLandscapeWrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
     secondLandscapeWrapper.videoComponent = .solidColorFill(secondLandscape)
     var secondPortrait = Ldtx_Workspace_V4_FillSolidColorComponent()
-    secondPortrait.internalID = 40
+    secondPortrait.internalID = 1_310_723
     secondPortrait.displayName = "Second portrait"
     var secondPortraitWrapper = Ldtx_Workspace_V4_VideoComponentWrapper()
     secondPortraitWrapper.videoComponent = .solidColorFill(secondPortrait)
@@ -371,19 +430,19 @@ struct CommandsSystemTestSuite {
     ]
     definition.programs = [
       .with {
-        $0.internalID = 1
+        $0.internalID = 32771
         $0.displayName = "Landscape"
       },
       .with {
-        $0.internalID = 2
+        $0.internalID = 65539
         $0.displayName = "Portrait"
       },
     ]
     let preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4 = .with {
-      $0.landscapeProgramPreferences[1] = .with { $0.videoLayerInternalIds = [10] }
-      $0.portraitProgramPreferences[1] = .with { $0.videoLayerInternalIds = [20] }
-      $0.landscapeProgramPreferences[2] = .with { $0.videoLayerInternalIds = [30] }
-      $0.portraitProgramPreferences[2] = .with { $0.videoLayerInternalIds = [40] }
+      $0.landscapeProgramPreferences[32771] = .with { $0.videoLayerInternalIds = [327683] }
+      $0.portraitProgramPreferences[32771] = .with { $0.videoLayerInternalIds = [655363] }
+      $0.landscapeProgramPreferences[65539] = .with { $0.videoLayerInternalIds = [983043] }
+      $0.portraitProgramPreferences[65539] = .with { $0.videoLayerInternalIds = [1_310_723] }
     }
     return WorkspaceV4Bundle(definition: definition, preferences: preferences)
   }

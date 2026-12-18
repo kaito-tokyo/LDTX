@@ -107,7 +107,14 @@ public final class WorkspaceAppletData {
       let assignments = try? PropertyListDecoder().decode(
         [Int64: WorkspacePhysicalDeviceID].self, from: data)
     else { return }
-    physicalDeviceIDsByResourceInternalID = assignments
+    // Reading a Workspace rewrites IDs saved before sub numbers to sub number 1; an entry
+    // already in that form wins over one that only maps to it.
+    var migrated: [Int64: WorkspacePhysicalDeviceID] = [:]
+    for (id, device) in assignments.sorted(by: { $0.key < $1.key }) {
+      let entity = id > 0 ? LdtxInternalID.entityID(of: id) : id
+      if id == entity || migrated[entity] == nil { migrated[entity] = device }
+    }
+    physicalDeviceIDsByResourceInternalID = migrated
   }
 
   private static let persistenceKey = "tokyo.kaito.ldtx.workspace-local-state.v2"
@@ -164,7 +171,7 @@ public final class WorkspaceAppletData {
     if let data = userDefaults.data(forKey: Self.persistenceKey),
       let store = try? Self.decodeLocalStateStore(from: data)
     {
-      statesByWorkspacePath = store
+      statesByWorkspacePath = store.mapValues { $0.withEntityInternalIDs() }
     } else {
       statesByWorkspacePath = [:]
     }

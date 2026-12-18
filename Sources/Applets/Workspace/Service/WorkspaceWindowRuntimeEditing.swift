@@ -16,7 +16,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addAudioInputDevice(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var device = Ldtx_Workspace_V4_AudioInputDevice()
     device.internalID = id
     device.displayName = displayName
@@ -26,7 +26,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addProgram(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var program = Ldtx_Workspace_V4_ProgramDefinition()
     program.internalID = id
     program.displayName = displayName
@@ -36,7 +36,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addVFXSource(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_VfxSourceComponent()
     component.internalID = id
     component.displayName = displayName
@@ -50,7 +50,7 @@ extension WorkspaceWindowRuntime {
   public func addSolidColorFill(displayName: String, color: Ldtx_Workspace_V4_Color)
     throws -> Int64
   {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_FillSolidColorComponent()
     component.internalID = id
     component.displayName = displayName
@@ -66,7 +66,7 @@ extension WorkspaceWindowRuntime {
     displayName: String, startColor: Ldtx_Workspace_V4_Color,
     endColor: Ldtx_Workspace_V4_Color
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_FillLinearGradientComponent()
     component.internalID = id
     component.displayName = displayName
@@ -95,7 +95,7 @@ extension WorkspaceWindowRuntime {
     displayName: String, innerColor: Ldtx_Workspace_V4_Color,
     outerColor: Ldtx_Workspace_V4_Color
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_FillRadialGradientComponent()
     component.internalID = id
     component.displayName = displayName
@@ -124,7 +124,7 @@ extension WorkspaceWindowRuntime {
     displayName: String, startColor: Ldtx_Workspace_V4_Color,
     endColor: Ldtx_Workspace_V4_Color
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_FillConicGradientComponent()
     component.internalID = id
     component.displayName = displayName
@@ -144,7 +144,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addClock(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_ClockComponent()
     component.internalID = id
     component.displayName = displayName
@@ -160,7 +160,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addTestPattern(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var component = Ldtx_Workspace_V4_TestPatternComponent()
     component.internalID = id
     component.displayName = displayName
@@ -177,7 +177,7 @@ extension WorkspaceWindowRuntime {
       $0.set(num: 5, den: 1)
     }
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: definition)
+    let id = internalIDGenerator.next(in: workspace)
     var trigger = Ldtx_Workspace_V4_IntervalVisionTrigger()
     trigger.intervalSeconds = intervalSeconds
     var triggerWrapper = Ldtx_Workspace_V4_VisionTriggerWrapper()

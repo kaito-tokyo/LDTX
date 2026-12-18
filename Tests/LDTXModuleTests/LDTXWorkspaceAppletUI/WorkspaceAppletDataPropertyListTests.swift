@@ -49,14 +49,15 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     let transient = URL(string: "ldtx-untitled://workspace/test")!
     let saved = URL(fileURLWithPath: "/tmp/Saved.ldtxworkspace")
     data.registerTransientState(at: transient)
-    data.setState(.init(selectedProgramInternalID: 42), for: transient)
-    expectEqual(data.state(for: transient).selectedProgramInternalID, 42)
+    data.setState(.init(selectedProgramInternalID: 1_376_259), for: transient)
+    expectEqual(data.state(for: transient).selectedProgramInternalID, 1_376_259)
     expectTrue(
       WorkspaceAppletData(userDefaults: defaults).state(for: transient).selectedProgramInternalID
         == nil)
     data.copyState(from: transient, to: saved)
     expectEqual(
-      WorkspaceAppletData(userDefaults: defaults).state(for: saved).selectedProgramInternalID, 42)
+      WorkspaceAppletData(userDefaults: defaults).state(for: saved).selectedProgramInternalID,
+      1_376_259)
   }
 
   @Test("LUB-1057: Runtime state uses external assignments without changing path state")

@@ -537,6 +537,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     if let coordinationError { throw coordinationError }
     guard let result else { throw CocoaError(.fileReadUnknown) }
     var workspace = try result.get()
+    try workspace.definition.normalizeRichTextVariableIDs()
     workspace.visionModels = try WorkspaceModelFiles.stage(
       workspace.visionModels, in: modelCacheURL)
     workspace.images = try WorkspaceImageFiles.stage(workspace.images, in: modelCacheURL)

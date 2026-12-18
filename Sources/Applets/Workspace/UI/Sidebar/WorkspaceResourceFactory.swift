@@ -238,7 +238,7 @@ enum WorkspaceResourceFactory {
 
   private static var opaqueWhite: Ldtx_Workspace_V4_Color { gradientStartColor }
 
-  @MainActor private static let internalIDGenerator = WorkspaceInternalIDGenerator()
+  @MainActor private static let internalIDGenerator = WorkspaceInternalIDGenerator.shared
 
   @MainActor
   static func nextInternalID(

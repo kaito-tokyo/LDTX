@@ -20,19 +20,19 @@ extension AppUIComponentTestSuite.Shard2 {
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [
           .with {
-            $0.internalID = 1
+            $0.internalID = 32771
             $0.displayName = "Program"
           }
         ]
       }
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.audioDevices = [
-          WorkspaceResourceFactory.makeAudioInput(id: 2, name: "Audio")
+          WorkspaceResourceFactory.makeAudioInput(id: 65539, name: "Audio")
         ]
       }
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
-          WorkspaceResourceFactory.makeVFXSource(id: 3, name: "Video")
+          WorkspaceResourceFactory.makeVFXSource(id: 98307, name: "Video")
         ]
       }
       service.editWorkspace(undoManager: nil) { workspace in
@@ -40,7 +40,7 @@ extension AppUIComponentTestSuite.Shard2 {
           .with {
             $0.vision = .ocrVision(
               .with {
-                $0.internalID = 4
+                $0.internalID = 131075
                 $0.displayName = "Vision"
               })
           }
@@ -49,18 +49,20 @@ extension AppUIComponentTestSuite.Shard2 {
       let inspector = WorkspaceProgramActions(
         stateService: service, appletData: WorkspaceAppletData())
       for name in ["", "Audio", "Video", "Vision"] {
-        #expect(throws: (any Error).self) { try inspector.renameProgram(internalID: 1, name: name) }
+        #expect(throws: (any Error).self) {
+          try inspector.renameProgram(internalID: 32771, name: name)
+        }
         expectEqual(service.workspaceDefinition.programs[0].displayName, "Program")
       }
-      try inspector.renameProgram(internalID: 1, name: "  Renamed  ")
+      try inspector.renameProgram(internalID: 32771, name: "  Renamed  ")
       expectEqual(service.workspaceDefinition.programs[0].displayName, "Renamed")
-      try inspector.renameProgram(internalID: 1, name: "Renamed")
+      try inspector.renameProgram(internalID: 32771, name: "Renamed")
       #expect(throws: (any Error).self) {
-        try inspector.renameProgram(internalID: 999, name: "Missing")
+        try inspector.renameProgram(internalID: 32_735_235, name: "Missing")
       }
       service.isOutputActive = true
       #expect(throws: (any Error).self) {
-        try inspector.renameProgram(internalID: 1, name: "Blocked")
+        try inspector.renameProgram(internalID: 32771, name: "Blocked")
       }
       expectEqual(service.workspaceDefinition.programs[0].displayName, "Renamed")
     }
@@ -73,20 +75,20 @@ extension AppUIComponentTestSuite.Shard2 {
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [
           .with {
-            $0.internalID = 100
+            $0.internalID = 3_276_803
             $0.displayName = "First"
           },
           .with {
-            $0.internalID = 101
+            $0.internalID = 3_309_571
             $0.displayName = "Second"
           },
         ]
       }
       service.editWorkspace(undoManager: nil) { workspace in
-        workspace.preferences.landscapeProgramPreferences[101] = .init()
+        workspace.preferences.landscapeProgramPreferences[3_309_571] = .init()
       }
       service.editWorkspace(undoManager: nil) { workspace in
-        workspace.preferences.portraitProgramPreferences[101] = .init()
+        workspace.preferences.portraitProgramPreferences[3_309_571] = .init()
       }
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -101,35 +103,37 @@ extension AppUIComponentTestSuite.Shard2 {
         appletData: document.appletData, document: document)
       document.addWindowController(controller)
       service.isOutputActive = true
-      #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 101) }
+      #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 3_309_571) }
       expectEqual(service.workspaceDefinition.programs.count, 2)
       expectTrue(!document.hasTestModelChanges)
       service.isOutputActive = false
-      _ = await (try controller.selectProgram(internalID: 101)).value
+      _ = await (try controller.selectProgram(internalID: 3_309_571)).value
       service.editWorkspace(undoManager: nil) { workspace in
-        workspace.preferences.landscapeProgramPreferences[101, default: .init()]
+        workspace.preferences.landscapeProgramPreferences[3_309_571, default: .init()]
           .audioMasterVolumeDecibels = .with { $0.set(num: -120, den: 10) }
       }
       let selectionBeforeDelete = controller.programSelectionState.value
-      try controller.removeProgram(internalID: 101)
-      expectEqual(controller.programSelectionState.value, 100)
+      try controller.removeProgram(internalID: 3_309_571)
+      expectEqual(controller.programSelectionState.value, 3_276_803)
       expectTrue(
         controller.windowRuntime.definition.programs.contains {
           $0.internalID == selectionBeforeDelete
         })
-      expectEqual(service.workspaceDefinition.programs.map(\.internalID), [100])
-      expectTrue(service.workspacePreferences.landscapeProgramPreferences[101] == nil)
-      expectTrue(service.workspacePreferences.portraitProgramPreferences[101] == nil)
+      expectEqual(service.workspaceDefinition.programs.map(\.internalID), [3_276_803])
+      expectTrue(service.workspacePreferences.landscapeProgramPreferences[3_309_571] == nil)
+      expectTrue(service.workspacePreferences.portraitProgramPreferences[3_309_571] == nil)
       expectTrue(document.hasTestModelChanges)
       document.captureTestBaseline()
-      #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 101) }
+      #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 3_309_571) }
       expectTrue(!document.hasTestModelChanges)
       try await saveWorkspaceDocument(document, to: url, operation: .saveOperation)
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
-      expectEqual(reopened.stateService.workspaceDefinition.programs.map(\.internalID), [100])
-      expectTrue(reopened.stateService.workspacePreferences.landscapeProgramPreferences[101] == nil)
-      expectTrue(reopened.stateService.workspacePreferences.portraitProgramPreferences[101] == nil)
+      expectEqual(reopened.stateService.workspaceDefinition.programs.map(\.internalID), [3_276_803])
+      expectTrue(
+        reopened.stateService.workspacePreferences.landscapeProgramPreferences[3_309_571] == nil)
+      expectTrue(
+        reopened.stateService.workspacePreferences.portraitProgramPreferences[3_309_571] == nil)
       await controller.shutdown()
       controller.window?.close()
       document.close()

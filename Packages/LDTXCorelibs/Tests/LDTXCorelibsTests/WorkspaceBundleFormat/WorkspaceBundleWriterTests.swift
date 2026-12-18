@@ -21,7 +21,7 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
       serializedBytes: Data(contentsOf: definitionURL))
     let legacy = Data([0x1a, 0x04, 0x08, 0x02, 0x10, 0x0c, 0x22, 0x04, 0x08, 0x04, 0x10, 0x36])
     var clock = try Ldtx_Workspace_V4_ClockComponent(serializedBytes: legacy)
-    clock.internalID = 1
+    clock.internalID = 32771
     clock.displayName = "Legacy Clock"
     envelope.workspaceDefinition = .workspaceDefinitionV4(
       .with { $0.videoComponents = [.with { $0.videoComponent = .clock(clock) }] })
@@ -84,7 +84,7 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     expectTrue(copiedInfo.customMetadata == nil)
     expectEqual(copiedInfo.packageType, "BNDL")
     expectEqual(copiedInfo.workspaceVersion, 4)
-    expectEqual(copiedInfo.workspaceBundleVersion, "4.0")
+    expectEqual(copiedInfo.workspaceBundleVersion, "4.1")
     expectEqual(reloaded.definition.displayName, "Edited")
     expectEqual(reloaded.definitionExternalID, snapshot.definitionExternalID)
     expectEqual(reloaded.preferencesExternalID, snapshot.preferencesExternalID)

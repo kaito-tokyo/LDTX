@@ -103,8 +103,8 @@ extension AppUIComponentTestSuite.Shard1 {
       let editingState = document.stateService
       configureCamera(in: editingState)
       configureClassifier(in: editingState)
-      editingState.setVisionModelURL(model, for: 5, undoManager: nil)
-      editingState.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 5)
+      editingState.setVisionModelURL(model, for: 163843, undoManager: nil)
+      editingState.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 163843)
       try await saveWorkspaceDocument(document, to: url)
       let saved = try WorkspaceBundleReaderV4(at: url).read()
       let state = WorkspaceDocument(
@@ -112,7 +112,7 @@ extension AppUIComponentTestSuite.Shard1 {
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.visionModels = saved.visionModels
       }
-      state.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 5)
+      state.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 163843)
       final class SavedContext: WorkspaceDocumentContext {
         let fileURL: URL?
         init(url: URL) { fileURL = url }
@@ -128,7 +128,7 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Missing classifier")
         return
       }
-      let key = LDTXVariableKey(visionID: 5, item: .label)
+      let key = LDTXVariableKey(visionID: 163843, item: .label)
       let oldContext = runtime.visionFeatureContext
       let dispatcher = ToolbarDispatcher()
       let started = AsyncStream<Void>.makeStream()
@@ -161,10 +161,11 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(!oldContext.isCurrent())
       try expectEqual(runtime.readVariable(key), "")
       if publishNew {
-        runtime.visionFeatureContext.reportResult(5, "New result")
-        runtime.visionFeatureContext.reportVariables(5, [.label: "New label", .confidence: "0.9"])
-        state.visionResults[5] = "New result"
-        state.visionFailureMessages[5] = "New diagnostic"
+        runtime.visionFeatureContext.reportResult(163843, "New result")
+        runtime.visionFeatureContext.reportVariables(
+          163843, [.label: "New label", .confidence: "0.9"])
+        state.visionResults[163843] = "New result"
+        state.visionFailureMessages[163843] = "New diagnostic"
       }
       let completion = try require(pending)
       pending = nil
@@ -176,13 +177,14 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       await task.value
       expectTrue(!state.isInferring)
-      expectEqual(state.visionResults[5], (publishNew ? "New result" : nil))
-      expectEqual(state.visionFailureMessages[5], (publishNew ? "New diagnostic" : nil))
-      expectEqual(runtime.visionResults[5], (publishNew ? "New result" : nil))
-      expectTrue(runtime.visionFailureMessages[5] == nil)
+      expectEqual(state.visionResults[163843], (publishNew ? "New result" : nil))
+      expectEqual(state.visionFailureMessages[163843], (publishNew ? "New diagnostic" : nil))
+      expectEqual(runtime.visionResults[163843], (publishNew ? "New result" : nil))
+      expectTrue(runtime.visionFailureMessages[163843] == nil)
       try expectEqual(runtime.readVariable(key), (publishNew ? "New label" : ""))
       try expectEqual(
-        runtime.readVariable(.init(visionID: 5, item: .confidence)), (publishNew ? "0.9" : "0"))
+        runtime.readVariable(.init(visionID: 163843, item: .confidence)), (publishNew ? "0.9" : "0")
+      )
       await document.shutdown()
     }
 
@@ -240,7 +242,7 @@ extension AppUIComponentTestSuite.Shard1 {
         expectEqual(document.stateService.recordingState, .idle)
       }
       try WorkspaceBundleWriterV4().write(baseline, to: url)
-      let newProgramID: Int64 = 123
+      let newProgramID: Int64 = 4_030_467
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs.append(.with { $0.internalID = newProgramID })
       }
@@ -314,17 +316,17 @@ extension AppUIComponentTestSuite.Shard1 {
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [
           .with {
-            $0.internalID = 7
+            $0.internalID = 229379
             $0.displayName = "Program"
           }
         ]
       }
 
-      _ = await (try coordinator.runtimeCoordinator.selectProgram(internalID: 7)).value
+      _ = await (try coordinator.runtimeCoordinator.selectProgram(internalID: 229379)).value
       let localURL = try require(state.localStateURL)
       expectEqual(
         coordinator.runtimeCoordinator.appletData.state(for: localURL)
-          .selectedProgramInternalID, 7)
+          .selectedProgramInternalID, 229379)
       expectTrue(first.fileURL == nil)
       expectTrue(first.workspaceSnapshot == nil)
       expectEqual(state.workspaceDefinition.programs.count, 1)
@@ -430,7 +432,7 @@ extension AppUIComponentTestSuite.Shard1 {
     func livePreferences() async throws {
       let document = WorkspaceDocument()
       document.stateService.editWorkspace(undoManager: nil) { workspace in
-        workspace.preferences.landscapeProgramPreferences[7] = .with {
+        workspace.preferences.landscapeProgramPreferences[229379] = .with {
           $0.audioMasterVolumeDecibels = .with { $0.set(num: -50, den: 10) }
         }
       }
@@ -455,9 +457,9 @@ extension AppUIComponentTestSuite.Shard1 {
           .with {
             $0.vision = .ocrVision(
               .with {
-                $0.internalID = 9
+                $0.internalID = 294915
                 $0.displayName = "OCR"
-                $0.videoComponentInternalID = 7
+                $0.videoComponentInternalID = 229379
               })
           }
         ]
@@ -529,15 +531,15 @@ extension AppUIComponentTestSuite.Shard1 {
       var incoming = state.editingWorkspace
       incoming.definition.displayName = "Read from disk"
       incoming.visionModels = [
-        11: URL(fileURLWithPath: "/Saved/11/Model.mlmodel"),
-        13: URL(fileURLWithPath: "/Saved/13/Other.mlpackage"),
+        360451: URL(fileURLWithPath: "/Saved/360451/Model.mlmodel"),
+        425987: URL(fileURLWithPath: "/Saved/425987/Other.mlpackage"),
       ]
       try await document.apply(snapshot: incoming, previous: nil)
       expectWorkspaceContent(state.editingWorkspace, equals: incoming)
       expectWorkspaceContent(document.workspaceSnapshot, equals: incoming)
       setDisplayName("Local edits", in: state)
       state.editWorkspace(undoManager: nil) { workspace in
-        workspace.preferences.audioChannelGainsDecibels[7] = .with {
+        workspace.preferences.audioChannelGainsDecibels[229379] = .with {
           $0.set(num: -20, den: 10)
         }
       }
@@ -555,8 +557,8 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       state.editWorkspace(undoManager: nil) { workspace in
         workspace.visionModels = [
-          11: URL(fileURLWithPath: "/External/Model.mlmodel"),
-          15: URL(fileURLWithPath: "/External/Pending.mlpackage"),
+          360451: URL(fileURLWithPath: "/External/Model.mlmodel"),
+          491523: URL(fileURLWithPath: "/External/Pending.mlpackage"),
         ]
       }
       state.inspectorSelector = .init(kind: .workspaceCanvas)
@@ -567,18 +569,18 @@ extension AppUIComponentTestSuite.Shard1 {
         }
       }
       var expected = local
-      expected.visionModels[11] = incoming.visionModels[11]
+      expected.visionModels[360451] = incoming.visionModels[360451]
       expectWorkspaceContent(state.editingWorkspace, equals: expected)
-      expectTrue(state.visionModels[13] == nil)
-      expectEqual(state.visionModels[15], local.visionModels[15])
+      expectTrue(state.visionModels[425987] == nil)
+      expectEqual(state.visionModels[491523], local.visionModels[491523])
 
       // Reader applied synchronously. Later edits and explicit URL replacements
       // belong to the current editable value; URL routing must not replay the read.
       coordinator.synchronizeDocument()
       expectWorkspaceContent(state.editingWorkspace, equals: expected)
       expectWorkspaceContent(document.workspaceSnapshot, equals: incoming)
-      expectTrue(state.visionModels[13] == nil)
-      expectEqual(state.visionModels[15], local.visionModels[15])
+      expectTrue(state.visionModels[425987] == nil)
+      expectEqual(state.visionModels[491523], local.visionModels[491523])
       expectEqual(state.inspectorSelector, .init(kind: .workspaceCanvas))
       await coordinator.shutdown()
     }
@@ -642,15 +644,15 @@ extension AppUIComponentTestSuite.Shard1 {
         }
         return vision.modelInternalID
       }
-      state.setVisionModelURL(first, for: 5, undoManager: nil)
+      state.setVisionModelURL(first, for: 163843, undoManager: nil)
       let firstID = try require(modelID(in: state.workspaceDefinition))
       expectTrue(firstID > 0)
-      state.setVisionModelURL(first, for: 5, undoManager: nil)
+      state.setVisionModelURL(first, for: 163843, undoManager: nil)
       expectEqual(modelID(in: state.workspaceDefinition), firstID)
       let snapshot = try await document.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
       expectEqual(modelID(in: snapshot.definition), firstID)
-      state.setVisionModelURL(second, for: 5, undoManager: nil)
+      state.setVisionModelURL(second, for: 163843, undoManager: nil)
       let secondID = try require(modelID(in: state.workspaceDefinition))
       expectTrue(secondID != firstID)
       let progress = ProgressManager(totalCount: 1)
@@ -683,13 +685,13 @@ extension AppUIComponentTestSuite.Shard1 {
         secondURL.resolvingSymlinksInPath())
       try expectEqual(Data(contentsOf: firstURL), Data([1]))
       try expectEqual(Data(contentsOf: secondURL), Data([2]))
-      state.setVisionModelURL(nil, for: 5, undoManager: nil)
+      state.setVisionModelURL(nil, for: 163843, undoManager: nil)
       expectTrue(modelID(in: state.workspaceDefinition) == nil)
       try await saveWorkspaceDocument(document, to: url)
       try expectEqual(Data(contentsOf: firstURL), Data([1]))
       try expectEqual(Data(contentsOf: secondURL), Data([2]))
       let missing = root.appendingPathComponent("Missing.mlmodel")
-      state.setVisionModelURL(missing, for: 5, undoManager: nil)
+      state.setVisionModelURL(missing, for: 163843, undoManager: nil)
       let missingID = try require(modelID(in: state.workspaceDefinition))
       let saved = document.persistenceCoordinator.runtimeWorkspace
       do {
@@ -867,7 +869,7 @@ extension AppUIComponentTestSuite.Shard1 {
     private func configureCamera(in document: WorkspaceDocument) {
       document.editWorkspace(undoManager: nil) { workspace in
         var camera = Ldtx_Workspace_V4_VfxSourceComponent()
-        camera.internalID = 7
+        camera.internalID = 229379
         camera.displayName = "Camera"
         camera.deviceWidth = 1920
         camera.deviceHeight = 1080
@@ -880,9 +882,9 @@ extension AppUIComponentTestSuite.Shard1 {
     private func configureClassifier(in document: WorkspaceDocument) {
       document.editWorkspace(undoManager: nil) { workspace in
         var classifier = Ldtx_Workspace_V4_LdtxSceneDetectorVision()
-        classifier.internalID = 5
+        classifier.internalID = 163843
         classifier.displayName = "Classifier"
-        classifier.videoComponentInternalID = 7
+        classifier.videoComponentInternalID = 229379
         var vision = Ldtx_Workspace_V4_VisionWrapper()
         vision.vision = .ldtxSceneDetectorVision(classifier)
         workspace.definition.visions = [vision]
