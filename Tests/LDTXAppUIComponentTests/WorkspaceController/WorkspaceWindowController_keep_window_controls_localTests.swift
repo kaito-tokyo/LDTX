@@ -224,6 +224,27 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(minimum.height <= 40)
     }
 
+    @Test("LUB-1049: Program lists key each Program by its checked internal ID")
+    func programListsKeyByCheckedInternalID() {
+      var first = Ldtx_Workspace_V4_ProgramDefinition()
+      first.internalID = 22
+      first.displayName = "First"
+      var missing = Ldtx_Workspace_V4_ProgramDefinition()
+      missing.displayName = "Missing"
+      var last = Ldtx_Workspace_V4_ProgramDefinition()
+      last.internalID = 11
+      last.displayName = "Last"
+      var reported: [Int] = []
+      let list = IdentifiedProgram.list([first, missing, last]) { reported.append($0) }
+      // Workspace order is kept, and a Program without an ID is reported by position and left out.
+      expectEqual(list.map(\.id), [22, 11])
+      expectEqual(list.map(\.definition.displayName), ["First", "Last"])
+      expectEqual(reported, [1])
+      var none: [Int] = []
+      _ = IdentifiedProgram.list([first, last]) { none.append($0) }
+      expectEqual(none, [])
+    }
+
     @Test("LUB-1049: An empty Program Switcher remains visible")
     func emptyProgramSwitcherHasVisibleContent() {
       _ = NSApplication.shared
