@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # Testing Policy
 
-See [presentation timestamp testing](../../Sources/LDTXProgramRuntime/docs/presentation-timestamps.md)
+See [presentation timestamp testing](../Sources/LDTXProgramRuntime/docs/presentation-timestamps.md)
 for the PTS test requirements.
 
 ## Test gate
@@ -17,7 +17,7 @@ suite in the `LDTXApp` scheme. Corelibs tests run separately on Linux. The hostl
 covers SwiftUI bindings and directly constructed AppKit components, Documents,
 Windows, and Sheets under a serialized MainActor parent suite. Its shared
 Document Controller resolves both Workspace and Recording document types.
-Its behavior definitions live in [`behaviors/`](../../docs/behaviors/README.md), alongside
+Its behavior definitions live in [`behaviors/`](behaviors/README.md), alongside
 the contracts for the other test targets.
 Shared setup and probes live in the test target's `Support` directory.
 Tests that would launch the application solely to inspect menus or operating
@@ -35,7 +35,7 @@ tests. Full-app archive validation is owned by the release workflow and is
 intentionally separate from the GitHub test gate. This repository does not use
 GitHub's merge queue.
 
-For XcodeGen-managed tests, [the classification inventory](xcodegen-test-classification.md)
+For XcodeGen-managed tests, [the classification inventory](test-classification.md)
 is the authoritative classification policy. Easy covers pure logic, Medium covers macOS APIs such as CoreGraphics,
 CoreAudio, and AudioToolbox, and Hard covers Vision, VideoToolbox, CoreML, Metal,
 and AVFoundation. CI availability does not determine the tier;
@@ -52,7 +52,7 @@ Debug configuration and macOS 27. Leave signing to
 Xcode Cloud and keep the existing release Archive workflows unchanged.
 `ci_scripts/ci_post_clone.sh` generates the project before the test action.
 HardTests is a hostless unit-test bundle exercising the Hard-tier frameworks listed in
-[the classification inventory](xcodegen-test-classification.md). It neither uses XCUI nor launches an application host. Only `LDTXAppHostedTests`
+[the classification inventory](test-classification.md). It neither uses XCUI nor launches an application host. Only `LDTXAppHostedTests`
 may use `TEST_HOST`.
 The local command for the same test run is:
 
@@ -133,4 +133,4 @@ xcodebuild -project LDTX.xcodeproj -scheme LDTXModuleTests \
   -only-testing:LDTXModuleTests/ManualOCRRecognitionIntegrationTestSuite test
 ```
 
-See [public-log privacy regression](public-log-privacy.md) for the unified-log privacy probe.
+See [public-log privacy regression](../Tests/docs/public-log-privacy.md) for the unified-log privacy probe.

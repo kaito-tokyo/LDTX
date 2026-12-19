@@ -186,8 +186,9 @@ image retrieval through the `AXImageData` accessibility attribute.
 [`docs/ui-rules.md`](docs/ui-rules.md) are the source of truth for
 implementation, tests, and reviews across the project. Rules in a module's
 `docs/` directory are the source of truth for that module. Apart from the two
-project-wide documents, `docs/` holds only the C++
-style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
+project-wide documents, `docs/` holds only the repository-wide test policy
+(`docs/testing.md`) and test classification (`docs/test-classification.md`),
+the C++ style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
 documentation site build (`_BUILD.mjs`, `_lib/`, `protos/`). Other documentation
 lives beside what it describes:
 
@@ -197,6 +198,5 @@ lives beside what it describes:
   `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`.
 - Build, code generation, and dependency update procedures live in
   `project/docs/`.
-- Repository-wide test policy and test classification live in `Tests/docs/`.
 
 Place new documents according to this layout.
