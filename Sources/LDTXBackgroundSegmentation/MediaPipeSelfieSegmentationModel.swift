@@ -51,10 +51,18 @@ public final class BackgroundRemovalInferenceGate {
     let clampedThreshold = min(max(motionThreshold, 0), 1)
     #if canImport(Metal)
       if let metalDevice {
-        metalGate = try? MetalBackgroundRemovalInferenceGate(
-          device: metalDevice,
-          motionThreshold: clampedThreshold
-        )
+        do {
+          metalGate = try MetalBackgroundRemovalInferenceGate(
+            device: metalDevice,
+            motionThreshold: clampedThreshold
+          )
+        } catch {
+          // Without the motion gate every frame runs inference: correct, but costlier.
+          backgroundRemovalLogger.error(
+            "Background removal motion gate is unavailable; inferring every frame error=\(error.localizedDescription, privacy: .public)"
+          )
+          metalGate = nil
+        }
       } else {
         metalGate = nil
       }
@@ -111,6 +119,7 @@ public final class MediaPipeSelfieSegmentationModel {
   private let rawMaskBacking: MLMultiArray
   private let predictionOptions: MLPredictionOptions
   private let maskRefiner = BackgroundRemovalMaskRefiner(width: inputWidth, height: inputHeight)
+  private var predictionFailures = BackgroundRemovalFailureRun()
   #if canImport(Metal)
     private let inputBuffer: MTLBuffer?
     private let inputPreprocessor: MediaPipeSelfieSegmentationInputPreprocessor?
@@ -352,10 +361,16 @@ public final class MediaPipeSelfieSegmentationModel {
         "pixel_values": MLFeatureValue(multiArray: inputArray)
       ])
       let output = try model.prediction(from: input, options: predictionOptions)
+      predictionFailures.succeed()
       return SegmentationPrediction(
         rawMask: output.featureValue(for: "alphas")?.multiArrayValue
       )
     } catch {
+      predictionFailures.fail {
+        backgroundRemovalLogger.error(
+          "Background removal prediction failed error=\(error.localizedDescription, privacy: .public)"
+        )
+      }
       return nil
     }
   }

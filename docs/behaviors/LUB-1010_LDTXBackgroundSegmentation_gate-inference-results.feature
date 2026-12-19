@@ -30,3 +30,9 @@ Feature: LDTXBackgroundSegmentation gate inference results
       | one texel away from the edges is at least 0.5           |
       | one corner texel is at least 0.5                        |
       | texels are exactly 0.5, just below 0.5, or not a number |
+
+  @LUB-1010.4 @Unit
+  Scenario: Log why background removal fails
+    Given background removal whose model load, frame textures, motion gate or prediction fails
+    When frames keep arriving
+    Then the failure is logged with its cause once until a success ends it, and the camera layer is omitted

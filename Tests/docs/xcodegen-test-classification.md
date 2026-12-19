@@ -44,6 +44,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Tier | Suite | Source |
 | --- | --- | --- |
 | Output | `OutputSettingsModelUnitTestSuite` | `Tests/LDTXOutputTests/App/OutputSettingsModelTests.swift` |
+| Easy | `BackgroundRemovalFailureRunUnitTestSuite` | `Tests/LDTXModuleTests/LDTXBackgroundSegmentation/BackgroundRemovalFailureRunTests.swift` |
 | Easy | `ProgramPairPreviewRegionsUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramPairPreviewRegionsTests.swift` |
 | Easy | `WorkspaceSelectionUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/WorkspaceSelectionTests.swift` |
 | Easy | `WorkspaceShutdownCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceShutdownCoordinatorTests.swift` |

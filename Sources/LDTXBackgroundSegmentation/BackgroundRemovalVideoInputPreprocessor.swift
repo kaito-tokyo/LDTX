@@ -29,6 +29,7 @@ public final class BackgroundRemovalVideoInputPreprocessor:
   private var nextMaskTextureIndex = 0
   private var lastEvaluatedSequenceNumber: UInt64?
   private var lastMaskTexture: (any MTLTexture)?
+  private var textureFailures = BackgroundRemovalFailureRun()
 
   public init(device: any MTLDevice) {
     self.device = device
@@ -52,9 +53,16 @@ public final class BackgroundRemovalVideoInputPreprocessor:
       model = readyModel
     }
 
-    guard
-      let inputTextures = try? NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
-    else {
+    let inputTextures: NV12PlaneTextures
+    do {
+      inputTextures = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device)
+      textureFailures.succeed()
+    } catch {
+      textureFailures.fail {
+        backgroundRemovalLogger.error(
+          "Background removal cannot read the camera frame error=\(error.localizedDescription, privacy: .public)"
+        )
+      }
       return .unavailable
     }
 
@@ -105,7 +113,12 @@ public final class BackgroundRemovalVideoInputPreprocessor:
       self?.stateLock.withLock {
         switch result {
         case .success(let model): self?.modelState = .ready(model)
-        case .failure: self?.modelState = .failed
+        case .failure(let error):
+          // The bundled model does not change, so a failed load is not retried.
+          backgroundRemovalLogger.fault(
+            "Background removal model failed to load error=\(error.localizedDescription, privacy: .public)"
+          )
+          self?.modelState = .failed
         }
       }
     }
