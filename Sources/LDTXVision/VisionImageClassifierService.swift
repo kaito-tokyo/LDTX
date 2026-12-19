@@ -13,6 +13,10 @@ public actor VisionImageClassifierService {
   private let modelContainer: CoreMLModelContainer
   public nonisolated let modelInformation: ModelInformation
 
+  /// The model metadata key, in `creatorDefined`, for how images are fitted to the input.
+  /// LDTXVisionTraining writes it and `ModelInformation` reads it.
+  public static let cropAndScaleMetadataKey = "tokyo.kaito.LDTX.cropAndScale"
+
   public struct ModelInformation: Equatable, Sendable {
     public let cropAndScaleAction: ImageCropAndScaleAction
     public let description: String?
@@ -24,7 +28,7 @@ public actor VisionImageClassifierService {
       creatorDefined: [String: String], description: String? = nil, author: String? = nil,
       inputWidth: Int? = nil, inputHeight: Int? = nil
     ) {
-      switch creatorDefined["tokyo.kaito.LDTX.cropAndScale"] {
+      switch creatorDefined[VisionImageClassifierService.cropAndScaleMetadataKey] {
       case "scaleFit": cropAndScaleAction = .scaleToFit
       case "scaleFill": cropAndScaleAction = .scaleToFill
       case "scaleFitRotate90CCW": cropAndScaleAction = .scaleToFitPlus90CCWRotation

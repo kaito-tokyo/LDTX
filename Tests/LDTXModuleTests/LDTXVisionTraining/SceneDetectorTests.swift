@@ -77,7 +77,7 @@ struct SceneDetectorIntegrationTestSuite {
     ]
     for (value, expected) in cases {
       let information = VisionImageClassifierService.ModelInformation(
-        creatorDefined: ["tokyo.kaito.LDTX.cropAndScale": value])
+        creatorDefined: [VisionImageClassifierService.cropAndScaleMetadataKey: value])
       expectEqual(information.cropAndScaleAction, expected)
     }
     expectEqual(

@@ -4,6 +4,7 @@
 
 import CreateMLComponents
 import Foundation
+import LDTXVision
 import Vision
 
 public struct LDTXSceneDetectorTrainer {
@@ -51,7 +52,8 @@ public struct LDTXSceneDetectorTrainer {
 
     var metadata = self.metadata
     metadata.creatorDefined["tokyo.kaito.LDTX.maxIterations"] = String(maxIterations)
-    metadata.creatorDefined["tokyo.kaito.LDTX.cropAndScale"] = cropAndScale.string
+    metadata.creatorDefined[VisionImageClassifierService.cropAndScaleMetadataKey] =
+      cropAndScale.string
 
     try featureExtractor.appending(fittedClassifier).export(to: url, metadata: metadata)
 

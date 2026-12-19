@@ -23,6 +23,8 @@ targets:
     platform: macOS
     sources:
       - Sources/LDTXVisionTraining
+    dependencies:
+      - target: LDTXVision
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXVisionTraining
