@@ -61,10 +61,11 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       outputPixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
       device: device)
 
-    _ = try compositor.render([
-      SolidColorComponent(color: SIMD4<Float>(1, 1, 1, 1), destinationRect: [0, 0, 8, 8])
+    _ = try compositor.renderCommands([
+      .solidColor(
+        SolidColorComponent(color: SIMD4<Float>(1, 1, 1, 1), destinationRect: [0, 0, 8, 8]))
     ])
-    let planes = try Planes(compositor.render([]))
+    let planes = try Planes(compositor.renderCommands([]))
 
     expectTrue(planes.luma.allSatisfy { $0 == 16 })
     expectTrue(planes.chroma.allSatisfy { $0 == 128 })
@@ -91,11 +92,12 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       ), device: device)
 
     #expect(throws: VideoCompositorError.self) {
-      try compositor.render([
-        RetainedTextureComponent(
-          colorTexture: texture,
-          destinationRect: SIMD4<UInt32>(3, 0, 5, 2)
-        )
+      try compositor.renderCommands([
+        .retainedTexture(
+          RetainedTextureComponent(
+            colorTexture: texture,
+            destinationRect: SIMD4<UInt32>(3, 0, 5, 2)
+          ))
       ])
     }
   }
@@ -120,12 +122,13 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelBufferPoolMinimumBufferCount: 1
       ), device: device)
 
-    _ = try compositor.render([
-      RetainedTextureComponent(
-        colorTexture: texture,
-        destinationRect: SIMD4<UInt32>(0, 0, 4, 4),
-        sourceRect: SIMD4<Float>(1, 1, 0, 0)
-      )
+    _ = try compositor.renderCommands([
+      .retainedTexture(
+        RetainedTextureComponent(
+          colorTexture: texture,
+          destinationRect: SIMD4<UInt32>(0, 0, 4, 4),
+          sourceRect: SIMD4<Float>(1, 1, 0, 0)
+        ))
     ])
   }
 
@@ -151,11 +154,12 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       ), device: device)
 
     #expect(throws: VideoCompositorError.self) {
-      try compositor.render([
-        RetainedTextureComponent(
-          colorTexture: texture,
-          destinationRect: SIMD4<UInt32>(0, 0, 2, 2)
-        )
+      try compositor.renderCommands([
+        .retainedTexture(
+          RetainedTextureComponent(
+            colorTexture: texture,
+            destinationRect: SIMD4<UInt32>(0, 0, 2, 2)
+          ))
       ])
     }
   }
@@ -185,16 +189,18 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelBufferPoolMinimumBufferCount: 3
       ), device: device)
 
-    let output = try compositor.render([
-      SolidColorComponent(
-        color: SIMD4<Float>(0, 0, 0, 1),
-        destinationRect: SIMD4<UInt32>(0, 0, 128, 72)
-      ),
-      RetainedTextureComponent(
-        colorTexture: overlay.colorTexture,
-        alphaTexture: overlay.alphaTexture,
-        destinationRect: SIMD4<UInt32>(16, 8, 112, 64)
-      ),
+    let output = try compositor.renderCommands([
+      .solidColor(
+        SolidColorComponent(
+          color: SIMD4<Float>(0, 0, 0, 1),
+          destinationRect: SIMD4<UInt32>(0, 0, 128, 72)
+        )),
+      .retainedTexture(
+        RetainedTextureComponent(
+          colorTexture: overlay.colorTexture,
+          alphaTexture: overlay.alphaTexture,
+          destinationRect: SIMD4<UInt32>(16, 8, 112, 64)
+        )),
     ])
 
     // Outside the glyphs the retained image must leave the canvas untouched.
@@ -211,12 +217,13 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelHeight: 72
       ))
     expectTrue(transparentGlyphs.alphaTexture != nil)
-    let glyphOutput = try compositor.render([
-      RetainedTextureComponent(
-        colorTexture: transparentGlyphs.colorTexture,
-        alphaTexture: transparentGlyphs.alphaTexture,
-        destinationRect: SIMD4<UInt32>(0, 0, 128, 72)
-      )
+    let glyphOutput = try compositor.renderCommands([
+      .retainedTexture(
+        RetainedTextureComponent(
+          colorTexture: transparentGlyphs.colorTexture,
+          alphaTexture: transparentGlyphs.alphaTexture,
+          destinationRect: SIMD4<UInt32>(0, 0, 128, 72)
+        ))
     ])
     let extrema = lumaExtrema(in: glyphOutput)
     expectEqual(extrema.minimum, 0)
@@ -250,12 +257,13 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         height: height,
         pixelBufferPoolMinimumBufferCount: 1
       ), device: device)
-    let output = try compositor.render([
-      RetainedTextureComponent(
-        colorTexture: overlay.colorTexture,
-        alphaTexture: alphaTexture,
-        destinationRect: SIMD4<UInt32>(0, 0, UInt32(width), UInt32(height))
-      )
+    let output = try compositor.renderCommands([
+      .retainedTexture(
+        RetainedTextureComponent(
+          colorTexture: overlay.colorTexture,
+          alphaTexture: alphaTexture,
+          destinationRect: SIMD4<UInt32>(0, 0, UInt32(width), UInt32(height))
+        ))
     ])
 
     var edgeCell: (x: Int, y: Int, alphaSum: Int)?
@@ -310,11 +318,12 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelBufferPoolMinimumBufferCount: 1
       ), device: device)
 
-    let output = try compositor.render([
-      RetainedTextureComponent(
-        colorTexture: texture,
-        destinationRect: SIMD4<UInt32>(1, 1, 3, 3)
-      )
+    let output = try compositor.renderCommands([
+      .retainedTexture(
+        RetainedTextureComponent(
+          colorTexture: texture,
+          destinationRect: SIMD4<UInt32>(1, 1, 3, 3)
+        ))
     ])
 
     // Each chroma cell covers one red luma sample and three untouched
@@ -336,11 +345,12 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         height: 48,
         pixelBufferPoolMinimumBufferCount: 3
       ))
-    let output = try compositor.render([
-      SolidColorComponent(
-        color: SIMD4<Float>(1, 0, 0, 1),
-        destinationRect: SIMD4<UInt32>(0, 0, 64, 48)
-      )
+    let output = try compositor.renderCommands([
+      .solidColor(
+        SolidColorComponent(
+          color: SIMD4<Float>(1, 0, 0, 1),
+          destinationRect: SIMD4<UInt32>(0, 0, 64, 48)
+        ))
     ])
 
     expectEqual(
@@ -366,10 +376,11 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       let gray = Float(levels[index]) / 255
       outputs.store(
         Result {
-          try compositor.render([
-            SolidColorComponent(
-              color: SIMD4<Float>(gray, gray, gray, 1),
-              destinationRect: SIMD4<UInt32>(0, 0, 16, 8))
+          try compositor.renderCommands([
+            .solidColor(
+              SolidColorComponent(
+                color: SIMD4<Float>(gray, gray, gray, 1),
+                destinationRect: SIMD4<UInt32>(0, 0, 16, 8)))
           ])
         }, at: index)
     }
@@ -390,14 +401,15 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       configuration: VideoCompositorConfiguration(
         width: 16, height: 8, pixelBufferPoolMinimumBufferCount: 1),
       device: device)
-    let output = try compositor.render([])
+    let output = try compositor.renderCommands([])
     for level in [UInt8(64), 192] {
       let gray = Float(level) / 255
-      try compositor.render(
+      try compositor.renderCommands(
         [
-          SolidColorComponent(
-            color: SIMD4<Float>(gray, gray, gray, 1),
-            destinationRect: SIMD4<UInt32>(0, 0, 16, 8))
+          .solidColor(
+            SolidColorComponent(
+              color: SIMD4<Float>(gray, gray, gray, 1),
+              destinationRect: SIMD4<UInt32>(0, 0, 16, 8)))
         ], into: output)
       let luma = try readR8Texture(
         NV12PlaneTextures(pixelBuffer: output, device: device).luma, using: device)
@@ -417,27 +429,34 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         height: 72,
         pixelBufferPoolMinimumBufferCount: 3
       ), device: device)
-    let programs: [[any MetalVideoComponent]] = [
-      MetalVideoComponentPrograms.fillSolidColor(width: 128, height: 72),
-      MetalVideoComponentPrograms.fillLinearGradient(width: 128, height: 72),
-      MetalVideoComponentPrograms.fillRadialGradient(width: 128, height: 72),
-      MetalVideoComponentPrograms.fillConicGradient(width: 128, height: 72),
-      MetalVideoComponentPrograms.inputCameraDevice(
-        width: 128,
-        height: 72,
-        source: try makeNV12InputSource(
-          width: 128,
-          height: 72,
-          device: device
-        )
-      ),
-      MetalVideoComponentPrograms.testPattern(width: 128, height: 72, timeSeconds: 1.25),
+    let fullFrame = SIMD4<UInt32>(0, 0, 128, 72)
+    let commands: [MetalVideoComponentCommand] = [
+      .solidColor(
+        SolidColorComponent(color: SIMD4<Float>(0.95, 0.20, 0.18, 1), destinationRect: fullFrame)),
+      .linearGradient(
+        LinearGradientComponent(
+          start: SIMD2<Float>(0, 0), end: SIMD2<Float>(1, 1),
+          startColor: SIMD4<Float>(0.10, 0.72, 0.95, 1),
+          endColor: SIMD4<Float>(0.08, 0.16, 0.50, 1), destinationRect: fullFrame)),
+      .radialGradient(
+        RadialGradientComponent(
+          center: SIMD2<Float>(0.5, 0.5), outerRadius: 0.72,
+          innerColor: SIMD4<Float>(0.96, 0.96, 0.98, 1),
+          outerColor: SIMD4<Float>(0.42, 0.10, 0.80, 1), destinationRect: fullFrame)),
+      .conicGradient(
+        ConicGradientComponent(
+          center: SIMD2<Float>(0.5, 0.5), startColor: SIMD4<Float>(0.95, 0.18, 0.60, 1),
+          endColor: SIMD4<Float>(0.12, 0.75, 0.90, 1), destinationRect: fullFrame)),
+      .cameraInput(
+        CameraInputComponent(
+          source: try makeNV12InputSource(width: 128, height: 72, device: device),
+          destinationRect: fullFrame)),
+      .testPattern(TestPatternComponent(timeSeconds: 1.25, destinationRect: fullFrame)),
     ]
 
-    for components in programs {
-      let output = try compositor.render(components)
+    for command in commands {
+      let output = try compositor.renderCommands([command])
 
-      expectEqual(components.count, 1)
       expectEqual(
         CVPixelBufferGetPixelFormatType(output), kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
       expectEqual(CVPixelBufferGetWidth(output), 128)
@@ -458,12 +477,12 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         pixelBufferPoolMinimumBufferCount: 2
       ), device: device)
 
-    let first = try compositor.render(
-      MetalVideoComponentPrograms.testPattern(width: 128, height: 72, timeSeconds: 0)
-    )
-    let advanced = try compositor.render(
-      MetalVideoComponentPrograms.testPattern(width: 128, height: 72, timeSeconds: 1)
-    )
+    let first = try compositor.renderCommands([
+      .testPattern(TestPatternComponent(timeSeconds: 0, destinationRect: [0, 0, 128, 72]))
+    ])
+    let advanced = try compositor.renderCommands([
+      .testPattern(TestPatternComponent(timeSeconds: 1, destinationRect: [0, 0, 128, 72]))
+    ])
 
     expectTrue(luma(in: first, x: 0, y: 0) != luma(in: advanced, x: 0, y: 0))
   }
@@ -640,50 +659,56 @@ private struct Fixture {
       sourceRect: SIMD4<Float> = [0, 0, 1, 1]
     ) throws -> MetalVideoComponentCommand {
       let planes = try NV12PlaneTextures(pixelBuffer: pixelBuffer, device: device, normalized: true)
-      return CameraInputComponent(
-        source: .nv12Textures(
-          pixelBuffer: pixelBuffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
-          alphaTexture: mask, alphaMaskKind: mask == nil ? nil : .foregroundShare,
-          contentKind: .captured),
-        destinationRect: rect, sourceRect: sourceRect
-      ).makeCommand()
+      return .cameraInput(
+        CameraInputComponent(
+          source: .nv12Textures(
+            pixelBuffer: pixelBuffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
+            alphaTexture: mask, alphaMaskKind: mask == nil ? nil : .foregroundShare,
+            contentKind: .captured),
+          destinationRect: rect, sourceRect: sourceRect
+        ))
     }
 
-    let background = SolidColorComponent(
-      color: SIMD4<Float>(0.372, 0.698, 0.796, 1), destinationRect: [0, 0, 96, 64]
-    ).makeCommand()
+    let background: MetalVideoComponentCommand = .solidColor(
+      SolidColorComponent(
+        color: SIMD4<Float>(0.372, 0.698, 0.796, 1), destinationRect: [0, 0, 96, 64]
+      ))
     compositions = [
       ("solid", [background]),
       (
         "translucent solid",
         [
           background,
-          SolidColorComponent(
-            color: SIMD4<Float>(0.9, 0.2, 0.1, 1), destinationRect: [8, 8, 72, 40], opacity: 0.5
-          ).makeCommand(),
+          .solidColor(
+            SolidColorComponent(
+              color: SIMD4<Float>(0.9, 0.2, 0.1, 1), destinationRect: [8, 8, 72, 40], opacity: 0.5
+            )),
         ]
       ),
       (
         "gradients",
         [
           background,
-          LinearGradientComponent(
-            start: [0, 0], end: [1, 1], startColor: [1, 0, 0, 1], endColor: [0, 0, 1, 0.5],
-            destinationRect: [0, 0, 48, 32]
-          ).makeCommand(),
-          RadialGradientComponent(
-            center: [0.5, 0.5], innerRadius: 0.1, outerRadius: 0.5, innerColor: [1, 1, 0, 1],
-            outerColor: [0, 1, 0, 0], destinationRect: [48, 0, 96, 32], opacity: 0.8
-          ).makeCommand(),
-          ConicGradientComponent(
-            center: [0.5, 0.5], startAngleRadians: 0.3, startColor: [0, 1, 1, 1],
-            endColor: [1, 0, 1, 1], destinationRect: [0, 32, 48, 64]
-          ).makeCommand(),
+          .linearGradient(
+            LinearGradientComponent(
+              start: [0, 0], end: [1, 1], startColor: [1, 0, 0, 1], endColor: [0, 0, 1, 0.5],
+              destinationRect: [0, 0, 48, 32]
+            )),
+          .radialGradient(
+            RadialGradientComponent(
+              center: [0.5, 0.5], innerRadius: 0.1, outerRadius: 0.5, innerColor: [1, 1, 0, 1],
+              outerColor: [0, 1, 0, 0], destinationRect: [48, 0, 96, 32], opacity: 0.8
+            )),
+          .conicGradient(
+            ConicGradientComponent(
+              center: [0.5, 0.5], startAngleRadians: 0.3, startColor: [0, 1, 1, 1],
+              endColor: [1, 0, 1, 1], destinationRect: [0, 32, 48, 64]
+            )),
         ]
       ),
       (
         "test pattern",
-        [TestPatternComponent(timeSeconds: 0.25, destinationRect: [0, 0, 96, 64]).makeCommand()]
+        [.testPattern(TestPatternComponent(timeSeconds: 0.25, destinationRect: [0, 0, 96, 64]))]
       ),
       ("video-range camera", [try camera(videoCamera, rect: [0, 0, 96, 64])]),
       (
@@ -702,14 +727,16 @@ private struct Fixture {
         "retained texture",
         [
           background,
-          RetainedTextureComponent(
-            colorTexture: overlayColor, alphaTexture: overlayAlpha,
-            destinationRect: [8, 8, 88, 56]
-          ).makeCommand(),
-          RetainedTextureComponent(
-            colorTexture: overlayColor, destinationRect: [0, 48, 32, 64],
-            sourceRect: [1, 1, 0, 0]
-          ).makeCommand(),
+          .retainedTexture(
+            RetainedTextureComponent(
+              colorTexture: overlayColor, alphaTexture: overlayAlpha,
+              destinationRect: [8, 8, 88, 56]
+            )),
+          .retainedTexture(
+            RetainedTextureComponent(
+              colorTexture: overlayColor, destinationRect: [0, 48, 32, 64],
+              sourceRect: [1, 1, 0, 0]
+            )),
         ]
       ),
     ]

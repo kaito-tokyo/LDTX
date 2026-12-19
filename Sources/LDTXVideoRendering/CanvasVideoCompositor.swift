@@ -184,16 +184,6 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     }
   }
 
-  public func render(_ components: [any MetalVideoComponent]) throws -> CVPixelBuffer {
-    try renderCommands(components.map { $0.makeCommand() })
-  }
-
-  public func render(_ components: [any MetalVideoComponent], into outputPixelBuffer: CVPixelBuffer)
-    throws
-  {
-    try renderCommands(components.map { $0.makeCommand() }, into: outputPixelBuffer)
-  }
-
   public func renderCommands(_ components: [MetalVideoComponentCommand]) throws -> CVPixelBuffer {
     let outputPixelBuffer = try outputCanvasResourceManager.pixelBuffer(
       for: outputPixelBufferRequest)

@@ -134,13 +134,10 @@ struct ProgramRenderingOrderIntegrationTestSuite {
           ))),
     ])
 
-    let components = composite.components(
-      width: 64,
-      height: 64,
-      source: nil,
-      timeSeconds: 0
-    )
-    let commands = components.map { $0.makeCommand() }
+    var commands: [MetalVideoComponentCommand] = []
+    composite.appendComponentCommands(
+      to: &commands, worldWidth: 64, worldHeight: 64, outputWidth: 64, outputHeight: 64,
+      timeSeconds: 0)
 
     let first = try require(commands.first)
     let last = try require(commands.last)
