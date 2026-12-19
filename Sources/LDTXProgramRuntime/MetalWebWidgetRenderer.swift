@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXInternalProtocols
 import LDTXWebWidget
 import LDTXWebWidgetWire
 import Metal
 
 enum MetalWebWidgetRendererError: Error, Equatable {
   case commandQueueCreationFailed
-  case shaderLibraryUnavailable
   case shaderFunctionUnavailable
   case textureCreationFailed
   case bufferCreationFailed
@@ -135,7 +135,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text = WebWidgetTextRasterizer(device: device, usesAtlas: usesGlyphAtlas)
     images = WebWidgetImageCache(device: device, limits: imageLimits)
     painter = WebWidgetPainter(device: device)
-    let library = try Self.makeShaderLibrary(device: device)
+    let library = try MetalBundleLibrary.make(
+      device: device, bundleOf: LDTXProgramRuntimeBundleMarker.self)
     func function(_ name: String) throws -> MTLFunction {
       guard let function = library.makeFunction(name: name) else {
         throw MetalWebWidgetRendererError.shaderFunctionUnavailable
@@ -644,19 +645,5 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       colorTexture: texture(.b5g6r5Unorm), alphaTexture: texture(.r8Unorm))
     outputs.append(Slot(output: output))
     return (output, nil)
-  }
-
-  private static func makeShaderLibrary(device: MTLDevice) throws -> MTLLibrary {
-    if let library = try? device.makeDefaultLibrary(bundle: ldtxProgramRuntimeBundle),
-      library.functionNames.contains("webWidgetBoxVertex")
-    {
-      return library
-    }
-    guard
-      let sourceURL = ldtxProgramRuntimeBundle.url(
-        forResource: "WebWidgetShaders", withExtension: "metal"),
-      let source = try? String(contentsOf: sourceURL, encoding: .utf8)
-    else { throw MetalWebWidgetRendererError.shaderLibraryUnavailable }
-    return try device.makeLibrary(source: source, options: nil)
   }
 }

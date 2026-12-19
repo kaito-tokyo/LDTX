@@ -123,8 +123,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     )
 
     do {
-      let library = try MetalShaderLibraryLoader.makeLibrary(
-        device: device, bundleToken: CanvasVideoCompositorBundleToken.self)
+      let library = try MetalBundleLibrary.make(
+        device: device, bundleOf: CanvasVideoCompositorBundleToken.self)
       func render(_ fragment: String, constants: MTLFunctionConstantValues? = nil) throws
         -> MTLRenderPipelineState
       {

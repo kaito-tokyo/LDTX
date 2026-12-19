@@ -6,6 +6,7 @@ import CoreML
 import CoreVideo
 import Darwin
 import Foundation
+import LDTXInternalProtocols
 import OSLog
 import os
 
@@ -592,10 +593,8 @@ private struct SegmentationPrediction {
       guard let commandQueue = device.makeCommandQueue() else {
         throw MediaPipeSelfieSegmentationModelError.allocationFailed
       }
-      let library = try MediaPipeSelfieSegmentationShaderLibraryLoader.makeLibrary(
-        device: device,
-        bundleToken: MediaPipeSelfieSegmentationModel.self
-      )
+      let library = try MetalBundleLibrary.make(
+        device: device, bundleOf: MediaPipeSelfieSegmentationModel.self)
       guard
         let spatialAggregateFunction = library.makeFunction(
           name: "backgroundRemovalSpatialAggregateKernel"
@@ -965,10 +964,8 @@ private struct SegmentationPrediction {
       guard let commandQueue = device.makeCommandQueue() else {
         throw MediaPipeSelfieSegmentationModelError.allocationFailed
       }
-      let library = try MediaPipeSelfieSegmentationShaderLibraryLoader.makeLibrary(
-        device: device,
-        bundleToken: MediaPipeSelfieSegmentationModel.self
-      )
+      let library = try MetalBundleLibrary.make(
+        device: device, bundleOf: MediaPipeSelfieSegmentationModel.self)
       self.commandQueue = commandQueue
       self.inputBuffer = inputBuffer
       self.inputWidth = inputWidth
@@ -1095,60 +1092,6 @@ private struct SegmentationPrediction {
       default:
         nil
       }
-    }
-  }
-
-  private enum MediaPipeSelfieSegmentationShaderLibraryLoader {
-    static func makeLibrary(
-      device: MTLDevice,
-      bundleToken: AnyClass
-    ) throws -> MTLLibrary {
-      let bundle = shaderBundle(bundleToken: bundleToken)
-
-      if let bundle,
-        let library = try? device.makeDefaultLibrary(bundle: bundle)
-      {
-        return library
-      }
-
-      if let bundle,
-        let library = try makeLibraryFromSource(device: device, bundle: bundle)
-      {
-        return library
-      }
-
-      if let library = device.makeDefaultLibrary() {
-        return library
-      }
-
-      throw MediaPipeSelfieSegmentationModelError.shaderFunctionMissing(
-        "BackgroundSegmentationShaders"
-      )
-    }
-
-    private static func shaderBundle(bundleToken: AnyClass) -> Bundle? {
-      #if SWIFT_PACKAGE
-        .module
-      #else
-        Bundle(for: bundleToken)
-      #endif
-    }
-
-    private static func makeLibraryFromSource(
-      device: MTLDevice,
-      bundle: Bundle
-    ) throws -> MTLLibrary? {
-      guard
-        let sourceURL = bundle.url(
-          forResource: "BackgroundSegmentationShaders",
-          withExtension: "metal"
-        )
-      else {
-        return nil
-      }
-
-      let source = try String(contentsOf: sourceURL, encoding: .utf8)
-      return try device.makeLibrary(source: source, options: nil)
     }
   }
 #endif

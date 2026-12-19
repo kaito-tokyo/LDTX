@@ -4,7 +4,7 @@
 
 import Foundation
 
-private final class LDTXProgramRuntimeBundleMarker: NSObject {}
+final class LDTXProgramRuntimeBundleMarker: NSObject {}
 
 let ldtxProgramRuntimeBundle = Bundle(for: LDTXProgramRuntimeBundleMarker.self)
 

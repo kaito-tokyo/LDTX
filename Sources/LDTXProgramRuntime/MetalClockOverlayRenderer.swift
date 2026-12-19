@@ -7,6 +7,7 @@ import CoreText
 import Foundation
 import LDTXCorelibs
 import LDTXFontRasterizer
+import LDTXInternalProtocols
 import LDTXRichText
 import Metal
 import simd
@@ -15,7 +16,6 @@ enum MetalClockOverlayRendererError: Error, LocalizedError {
   case commandQueueCreationFailed
   case fontDataUnavailable
   case glyphAtlasCreationFailed
-  case shaderLibraryUnavailable
   case shaderFunctionUnavailable
   case textureCreationFailed
   case glyphBufferCreationFailed
@@ -33,8 +33,6 @@ enum MetalClockOverlayRendererError: Error, LocalizedError {
       "The bundled Noto Sans font could not be read."
     case .glyphAtlasCreationFailed:
       "The Clock renderer could not create its glyph atlas."
-    case .shaderLibraryUnavailable:
-      "The Clock Metal shader library is unavailable."
     case .shaderFunctionUnavailable:
       "The Clock Metal shader functions are unavailable."
     case .textureCreationFailed:
@@ -114,7 +112,8 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     atlasTexture = atlas.texture
     metrics = atlas.metrics
 
-    let library = try Self.makeShaderLibrary(device: device)
+    let library = try MetalBundleLibrary.make(
+      device: device, bundleOf: LDTXProgramRuntimeBundleMarker.self)
     guard let vertex = library.makeFunction(name: "clockOverlayVertex"),
       let colorAlphaFragment = library.makeFunction(name: "clockOverlayColorAlphaFragment")
     else {
@@ -514,21 +513,6 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       )
     }
     return (pixels, metrics)
-  }
-
-  private static func makeShaderLibrary(device: MTLDevice) throws -> MTLLibrary {
-    if let library = try? device.makeDefaultLibrary(bundle: ldtxProgramRuntimeBundle) {
-      return library
-    }
-    guard
-      let sourceURL = ldtxProgramRuntimeBundle.url(
-        forResource: "ClockOverlayShaders",
-        withExtension: "metal"
-      ), let source = try? String(contentsOf: sourceURL, encoding: .utf8)
-    else {
-      throw MetalClockOverlayRendererError.shaderLibraryUnavailable
-    }
-    return try device.makeLibrary(source: source, options: nil)
   }
 }
 

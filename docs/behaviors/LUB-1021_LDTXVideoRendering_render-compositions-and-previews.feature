@@ -29,3 +29,9 @@ Feature: LDTXVideoRendering render compositions and previews
     Given a composition of solid colors, gradients, cameras, masks, and retained textures
     When it is rendered into a full-range and a video-range output buffer
     Then the video-range buffer receives the full-range values mapped to 16...235 luma and 16...240 chroma
+
+  @LUB-1021.5 @Integration
+  Scenario: Load each framework's compiled shaders or report why not
+    Given a framework whose shaders Xcode compiled into its default Metal library
+    When a renderer loads them
+    Then it uses that library, and a bundle without one fails at once with its name and cause
