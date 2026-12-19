@@ -40,3 +40,10 @@ Feature: deliver preview frames and accessibility
     Given a Workspace with a saved preview height
     When its content is reopened or its saved identity is adopted
     Then the preview height for that Workspace identity is restored
+
+  @LUB-1058.7 @Integration
+  Scenario: Stop an output that would miss a Program frame
+    Given an output subscribed to a Program runtime with the every-frame delivery policy
+    When the output has not taken a frame when the next one arrives, the runtime misses a clock tick, or a render fails
+    Then the subscription ends and reports the cause once, so the output stops with that error instead of skipping frames
+    And a preview subscription keeps receiving the latest frame

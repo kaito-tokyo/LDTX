@@ -5,6 +5,7 @@
 import CoreVideo
 import Foundation
 @testable import LDTXProgramRuntime
+import Synchronization
 import Testing
 
 @Suite(.tags(.hard))
@@ -137,6 +138,60 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     mailbox.close()
 
     expectEqual(deliveredLock.withLock { deliveredFrameIDs }, [1, 3])
+  }
+
+  @Test("LUB-1058: An output subscriber that falls behind fails once instead of skipping")
+  func everyFrameSubscriberThatFallsBehindFailsOnce() async throws {
+    let firstDeliveryStarted = DispatchSemaphore(value: 0)
+    let releaseFirstDelivery = DispatchSemaphore(value: 0)
+    let lock = NSLock()
+    var deliveredFrameIDs: [UInt64] = []
+    let failures = Mutex<[ProgramFrameDeliveryFailure]>([])
+    let mailbox = ProgramFrameMailbox(
+      executor: ProgramFrameDeliveryExecutor(
+        label: "ProgramFrameDeliveryIntegrationTestSuite.every-frame"),
+      policy: .everyFrame { failure in failures.withLock { $0.append(failure) } }
+    ) { frame in
+      lock.withLock { deliveredFrameIDs.append(frame.frameID) }
+      if frame.frameID == 1 {
+        firstDeliveryStarted.signal()
+        releaseFirstDelivery.wait()
+      }
+    }
+
+    mailbox.submit(try frame(id: 1))
+    await expectEqual(
+      Task.detached {
+        waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
+      }.value, .success)
+    mailbox.submit(try frame(id: 2))
+    mailbox.submit(try frame(id: 3))
+    mailbox.submit(try frame(id: 4))
+    mailbox.fail(.renderFellBehind)
+    releaseFirstDelivery.signal()
+    await mailbox.drain()
+
+    expectEqual(lock.withLock { deliveredFrameIDs }, [1])
+    expectEqual(failures.withLock { $0 }, [.subscriberFellBehind])
+  }
+
+  @Test("LUB-1058: A preview subscriber ignores delivery failures")
+  func latestFrameSubscriberIgnoresFailures() async throws {
+    let lock = NSLock()
+    var deliveredFrameIDs: [UInt64] = []
+    let mailbox = ProgramFrameMailbox(
+      executor: ProgramFrameDeliveryExecutor(
+        label: "ProgramFrameDeliveryIntegrationTestSuite.latest-ignores-failure")
+    ) { frame in
+      lock.withLock { deliveredFrameIDs.append(frame.frameID) }
+    }
+
+    mailbox.fail(.renderFailed(message: "test"))
+    mailbox.submit(try frame(id: 1))
+    await mailbox.drain()
+    mailbox.close()
+
+    expectEqual(lock.withLock { deliveredFrameIDs }, [1])
   }
 
   @Test("LUB-1058: Close drops pending frame and drain waits for in flight delivery")

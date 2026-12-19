@@ -132,6 +132,17 @@ extension OutputTestSuite {
       expectTrue(backlog.isEmpty)
     }
 
+    @Test("LUB-1058: The backlog reports each tick it coalesces away")
+    func backlogReportsCoalescedTicks() {
+      var backlog = WorkspaceProgramClockTickBacklog()
+      expectTrue(!backlog.append(TickBacklogCase.tick(1)))
+      expectTrue(backlog.append(TickBacklogCase.tick(2)))
+      _ = backlog.next()
+      expectTrue(!backlog.append(TickBacklogCase.tick(3, key: true)))
+      expectTrue(!backlog.append(TickBacklogCase.tick(4)))
+      expectTrue(backlog.append(TickBacklogCase.tick(5)))
+    }
+
     private static func configuration(width: Int, height: Int) -> ProgramRuntimeConfiguration {
       ProgramRuntimeConfiguration(
         composite: CompositeProgramDefinition(),

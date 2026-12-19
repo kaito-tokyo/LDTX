@@ -420,7 +420,9 @@ public final class ActiveProgramOutputSession {
       runtimeFrameGate.begin(with: runtime)
       frameSubscription = runtime.subscribeFrames(
         replayLatestFrame: false,
-        policy: .latestFrame,
+        policy: .everyFrame { [weak self] failure in
+          dispatchToProgramOutputMainActor { self?.handleOutputFailure(failure) }
+        },
         executor: frameDeliveryExecutor
       ) {
         [weak self, runtime, runtimeFrameGate] frame in
@@ -611,7 +613,9 @@ public final class ActiveProgramOutputSession {
     )
     self.frameSubscription = runtime.subscribeFrames(
       replayLatestFrame: false,
-      policy: .latestFrame,
+      policy: .everyFrame { [weak self] failure in
+        dispatchToProgramOutputMainActor { self?.handleOutputFailure(failure) }
+      },
       executor: frameDeliveryExecutor
     ) {
       [weak self, runtime, runtimeFrameGate] frame in

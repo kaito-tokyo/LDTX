@@ -284,7 +284,10 @@ struct WorkspaceProgramClockTickBacklog: Sendable, Equatable {
 
   var isEmpty: Bool { pendingKeyFrameTick == nil && latestTick == nil }
 
-  mutating func append(_ tick: WorkspaceProgramClockTick) {
+  /// Adds `tick` and returns whether that coalesced away a tick not rendered yet.
+  @discardableResult
+  mutating func append(_ tick: WorkspaceProgramClockTick) -> Bool {
+    let retainedBefore = retainedCount
     // A renderer more than a key frame interval behind keeps only the earliest key frame tick
     // of the current timeline; a key frame tick of an ended timeline is never rendered.
     if let latestTick, latestTick.isKeyFrameTick,
@@ -293,6 +296,11 @@ struct WorkspaceProgramClockTickBacklog: Sendable, Equatable {
       pendingKeyFrameTick = latestTick
     }
     latestTick = tick
+    return retainedCount <= retainedBefore
+  }
+
+  private var retainedCount: Int {
+    (pendingKeyFrameTick == nil ? 0 : 1) + (latestTick == nil ? 0 : 1)
   }
 
   /// Removes and returns the tick to render next: a skipped key frame tick first.

@@ -50,7 +50,35 @@ public struct ProgramFrame: @unchecked Sendable {
 }
 
 public enum ProgramFrameDeliveryPolicy: Sendable {
+  /// Delivers the latest frame, replacing one the subscriber has not taken yet. For previews,
+  /// which only show the newest frame.
   case latestFrame
+  /// Delivers every frame the runtime renders, for outputs. The subscription ends with a
+  /// ``ProgramFrameDeliveryFailure``, reported once to the handler, when the subscriber has not
+  /// taken a frame by the time the next one arrives, when the runtime misses a clock tick, or
+  /// when a render fails.
+  case everyFrame(failureHandler: @Sendable (ProgramFrameDeliveryFailure) -> Void)
+}
+
+/// Why a subscription that must receive every frame ended.
+public enum ProgramFrameDeliveryFailure: Error, Equatable, LocalizedError {
+  /// The subscriber had not taken a frame when the next one arrived.
+  case subscriberFellBehind
+  /// The runtime rendered slower than the frame interval and missed a clock tick.
+  case renderFellBehind
+  /// The runtime failed to render a frame.
+  case renderFailed(message: String)
+
+  public var errorDescription: String? {
+    switch self {
+    case .subscriberFellBehind:
+      "The output could not keep up with the Program frames, so it was stopped."
+    case .renderFellBehind:
+      "The Program rendered slower than its frame rate, so the output was stopped."
+    case .renderFailed(let message):
+      "The Program failed to render a frame, so the output was stopped: \(message)"
+    }
+  }
 }
 
 public final class ProgramFrameSubscription: Sendable {
@@ -100,32 +128,61 @@ final class ProgramFrameMailbox: @unchecked Sendable {
     var isOpen = true
     var isScheduled = false
     var pendingFrame: ProgramFrame?
+    var hasFailed = false
     var drainWaiters: [CheckedContinuation<Void, Never>] = []
   }
 
   private let lock = NSLock()
   private var state = State()
   private let executor: ProgramFrameDeliveryExecutor
+  private let policy: ProgramFrameDeliveryPolicy
   private let handler: (ProgramFrame) -> Void
 
   init(
     executor: ProgramFrameDeliveryExecutor,
+    policy: ProgramFrameDeliveryPolicy = .latestFrame,
     handler: @escaping (ProgramFrame) -> Void
   ) {
     self.executor = executor
+    self.policy = policy
     self.handler = handler
   }
 
+  /// Whether a missed frame ends this subscription instead of being skipped.
+  var requiresEveryFrame: Bool {
+    if case .everyFrame = policy { true } else { false }
+  }
+
   func submit(_ frame: ProgramFrame) {
-    let shouldSchedule = lock.withLock { () -> Bool in
-      guard state.isOpen else { return false }
+    enum Outcome { case none, schedule, fellBehind }
+    let requiresEveryFrame = requiresEveryFrame
+    let outcome = lock.withLock { () -> Outcome in
+      guard state.isOpen else { return .none }
+      if requiresEveryFrame, state.pendingFrame != nil { return .fellBehind }
       state.pendingFrame = frame
-      guard !state.isScheduled else { return false }
+      guard !state.isScheduled else { return .none }
       state.isScheduled = true
+      return .schedule
+    }
+    switch outcome {
+    case .none: return
+    case .schedule: executor.queue.async { [self] in deliverOneFrame() }
+    case .fellBehind: fail(.subscriberFellBehind)
+    }
+  }
+
+  /// Ends a subscription that requires every frame, reporting `failure` once. A subscription
+  /// that delivers only the latest frame ignores failures.
+  func fail(_ failure: ProgramFrameDeliveryFailure) {
+    guard case .everyFrame(let failureHandler) = policy else { return }
+    let shouldReport = lock.withLock { () -> Bool in
+      guard state.isOpen, !state.hasFailed else { return false }
+      state.hasFailed = true
       return true
     }
-    guard shouldSchedule else { return }
-    executor.queue.async { [self] in deliverOneFrame() }
+    guard shouldReport else { return }
+    close()
+    failureHandler(failure)
   }
 
   func close() {
@@ -370,12 +427,12 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
 
   func subscribeFrames(
     replayLatestFrame: Bool,
-    policy _: ProgramFrameDeliveryPolicy,
+    policy: ProgramFrameDeliveryPolicy,
     executor: ProgramFrameDeliveryExecutor,
     _ handler: @escaping FrameHandler
   ) -> ProgramFrameSubscription {
     let subscriptionID = UUID()
-    let mailbox = ProgramFrameMailbox(executor: executor, handler: handler)
+    let mailbox = ProgramFrameMailbox(executor: executor, policy: policy, handler: handler)
     let latestFrame = lock.withLock { () -> ProgramFrame? in
       frameMailboxesByID[subscriptionID] = mailbox
       ensureRenderLoopLocked()
@@ -432,13 +489,16 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
   }
 
   func programClockDidTick(_ tick: WorkspaceProgramClockTick) {
-    let sessionToRender = lock.withLock { () -> Int? in
-      guard isAttachedToClock else { return nil }
-      tickBacklog.append(tick)
-      guard !isRenderScheduled else { return nil }
+    let (sessionToRender, fellBehind) = lock.withLock {
+      () -> (Int?, [ProgramFrameMailbox]) in
+      guard isAttachedToClock else { return (nil, []) }
+      let missedTick = tickBacklog.append(tick)
+      let fellBehind = missedTick ? mailboxesRequiringEveryFrameLocked() : []
+      guard !isRenderScheduled else { return (nil, fellBehind) }
       isRenderScheduled = true
-      return sessionID
+      return (sessionID, fellBehind)
     }
+    for mailbox in fellBehind { mailbox.fail(.renderFellBehind) }
     guard let sessionToRender else { return }
     renderQueue.async { [weak self] in
       self?.renderBacklog(sessionID: sessionToRender)
@@ -494,7 +554,15 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         return
       }
       logProgramRuntimeRenderFailed(error, configuration: configuration)
+      let mailboxes = lock.withLock { mailboxesRequiringEveryFrameLocked() }
+      for mailbox in mailboxes {
+        mailbox.fail(.renderFailed(message: error.localizedDescription))
+      }
     }
+  }
+
+  private func mailboxesRequiringEveryFrameLocked() -> [ProgramFrameMailbox] {
+    frameMailboxesByID.values.filter(\.requiresEveryFrame)
   }
 
   private func publish(_ frame: ProgramFrame) {
