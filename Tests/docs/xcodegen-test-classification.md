@@ -100,6 +100,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Output | `ActiveProgramOutputSessionIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ActiveProgramOutputSessionTests.swift` |
 | Hard | `ClockOverlayRuntimeIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ClockOverlayRuntimeTests.swift` |
 | Hard | `ManualCapturePipelineIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ManualCapturePipelineTests.swift` |
+| Hard | `CapturedInputNormalizerScalingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/CapturedInputNormalizerScalingTests.swift` |
 | Hard | `ProgramFrameDeliveryIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramFrameDeliveryTests.swift` |
 | Hard | `ProgramRuntimePreferencesUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramRuntimePreferencesTests.swift` |
 | Hard | `VideoInputPreprocessingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/VideoInputPreprocessingTests.swift` |

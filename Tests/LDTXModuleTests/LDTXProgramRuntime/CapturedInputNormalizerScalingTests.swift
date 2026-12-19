@@ -4,11 +4,11 @@
 
 import CoreVideo
 import Foundation
-@testable import LDTXUtils
+@_spi(CaptureConversion) import LDTXProgramRuntime
 import Metal
 import Testing
 
-@Suite(.tags(.hard)) struct ProgramRenderCameraFrameStoreIntegrationTestSuite {
+@Suite(.tags(.hard)) struct CapturedInputNormalizerScalingIntegrationTestSuite {
   @Test(
     "LUB-1053: Negotiated1080p is scaled to requested720p in its own range",
     arguments: [
@@ -17,51 +17,46 @@ import Testing
     ])
   func negotiated1080pIsScaledToRequested720pInItsOwnRange(format: OSType) throws {
     let device = try require(MTLCreateSystemDefaultDevice())
-    let store = ProgramRenderCameraFrameStore(width: 1280, height: 720, device: device)
+    let normalizer = CapturedInputNormalizer(device: device)
     let input = try buffer(width: 1920, height: 1080, format: format)
     let black: UInt8 = format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 16 : 0
     fill(input, luma: black)
-    store.copyAndYield(input)
-    let frame = try require(try store.wait(timeout: 1))
-    expectEqual(CVPixelBufferGetWidth(frame.pixelBuffer), 1280)
-    expectEqual(CVPixelBufferGetHeight(frame.pixelBuffer), 720)
-    expectEqual(CVPixelBufferGetPixelFormatType(frame.pixelBuffer), format)
-    expectTrue(abs(Int(firstLuma(frame.pixelBuffer)) - Int(black)) <= 1)
-    expectTrue(frame.pixelBuffer !== input)
+    let output = try normalizer.normalize(pixelBuffer: input, width: 1280, height: 720)
+    expectEqual(CVPixelBufferGetWidth(output), 1280)
+    expectEqual(CVPixelBufferGetHeight(output), 720)
+    expectEqual(CVPixelBufferGetPixelFormatType(output), format)
+    expectTrue(abs(Int(firstLuma(output)) - Int(black)) <= 1)
+    expectTrue(output !== input)
     expectTrue(
       CFEqual(
-        CVBufferCopyAttachment(frame.pixelBuffer, kCVImageBufferTransferFunctionKey, nil),
+        CVBufferCopyAttachment(output, kCVImageBufferTransferFunctionKey, nil),
         kCVImageBufferTransferFunction_ITU_R_709_2))
   }
 
-  @Test("LUB-1053: Owned frames survive later captures")
-  func ownedFramesSurviveLaterCaptures() throws {
-    let store = ProgramRenderCameraFrameStore(
-      width: 8, height: 12, device: try require(MTLCreateSystemDefaultDevice()))
+  @Test("LUB-1053: Normalized frames survive later captures")
+  func normalizedFramesSurviveLaterCaptures() throws {
+    let normalizer = CapturedInputNormalizer(device: try require(MTLCreateSystemDefaultDevice()))
     let input = try buffer(
       width: 16, height: 8, format: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
     fill(input, luma: 81, cb: 90, cr: 240)
-    store.copyAndYield(input)
-    let first = try require(try store.wait(timeout: 1))
-    let retainedPixels = lumaBytes(first.pixelBuffer)
+    let first = try normalizer.normalize(pixelBuffer: input, width: 8, height: 12)
+    let retainedPixels = lumaBytes(first)
     for (x, y) in [(0, 0), (7, 0), (0, 11), (7, 11), (4, 6)] {
-      let value = Int(firstLuma(first.pixelBuffer, x: x, y: y))
+      let value = Int(firstLuma(first, x: x, y: y))
       expectTrue(abs(value - 81) <= 1, "scaled luma at (\(x), \(y)) = \(value)")
     }
-    // More frames than the old three-buffer ring must not overwrite a lease.
+    // More frames than the old three-buffer ring must not overwrite a retained frame.
     fill(input, luma: 16)
-    for _ in 0..<5 { store.copyAndYield(input) }
-    let next = try require(try store.wait(after: first.serial, timeout: 1))
-    expectTrue(first.serial < next.serial)
+    var next = first
+    for _ in 0..<5 { next = try normalizer.normalize(pixelBuffer: input, width: 8, height: 12) }
     // Lifetime is an exact byte comparison, independent of the color expectation.
-    expectEqual(lumaBytes(first.pixelBuffer), retainedPixels)
-    expectTrue(abs(Int(firstLuma(next.pixelBuffer)) - 16) <= 1)
+    expectEqual(lumaBytes(first), retainedPixels)
+    expectTrue(abs(Int(firstLuma(next)) - 16) <= 1)
   }
 
   @Test("LUB-1053: Scaling uses the whole input instead of cropping to canvas")
   func scalingUsesTheWholeInputInsteadOfCroppingToCanvas() throws {
-    let store = ProgramRenderCameraFrameStore(
-      width: 8, height: 12, device: try require(MTLCreateSystemDefaultDevice()))
+    let normalizer = CapturedInputNormalizer(device: try require(MTLCreateSystemDefaultDevice()))
     let input = try buffer(
       width: 16, height: 8, format: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
     fill(input, luma: 16)
@@ -71,29 +66,28 @@ import Testing
       for column in 8..<16 { y[row * CVPixelBufferGetBytesPerRowOfPlane(input, 0) + column] = 235 }
     }
     CVPixelBufferUnlockBaseAddress(input, [])
-    store.copyAndYield(input)
-    let output = try require(try store.wait(timeout: 1)).pixelBuffer
+    let output = try normalizer.normalize(pixelBuffer: input, width: 8, height: 12)
     expectTrue(firstLuma(output, x: 1, y: 10) <= 17)
     expectTrue(firstLuma(output, x: 6, y: 10) >= 234)
   }
 
   @Test("LUB-1053: Rejected input is reported and next valid frame recovers")
   func rejectedInputIsReportedAndNextValidFrameRecovers() throws {
-    let store = ProgramRenderCameraFrameStore(
-      width: 8, height: 8, device: try require(MTLCreateSystemDefaultDevice()))
+    let normalizer = CapturedInputNormalizer(device: try require(MTLCreateSystemDefaultDevice()))
     let bgra = try buffer(width: 16, height: 16, format: kCVPixelFormatType_32BGRA)
-    store.copyAndYield(bgra)
-    #expect(throws: (any Error).self) { try store.wait(timeout: 1) }
+    #expect(throws: (any Error).self) {
+      try normalizer.normalize(pixelBuffer: bgra, width: 8, height: 8)
+    }
     let input = try buffer(
       width: 16, height: 16, format: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
     fill(input, luma: 0)
     CVBufferSetAttachment(
       input, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
-    store.copyAndYield(input)
-    #expect(throws: (any Error).self) { try store.wait(timeout: 1) }
+    #expect(throws: (any Error).self) {
+      try normalizer.normalize(pixelBuffer: input, width: 8, height: 8)
+    }
     CVBufferRemoveAttachment(input, kCVImageBufferYCbCrMatrixKey)
-    store.copyAndYield(input)
-    try expectTrue(store.wait(timeout: 1) != nil)
+    _ = try normalizer.normalize(pixelBuffer: input, width: 8, height: 8)
   }
 
   private func buffer(width: Int, height: Int, format: OSType, iosurface: Bool = true) throws
