@@ -433,7 +433,12 @@ targets:
           - WorkspaceDocumentConnection.swift
           - WorkspaceDocumentCloseCoordinator.swift
           - WorkspaceAppletCoordinator.swift
+          - WorkspaceAppletCoordinator+Actions.swift
+          - WorkspaceAppletCoordinator+Close.swift
+          - WorkspaceAppletCoordinator+Inputs.swift
           - WorkspaceAppletCoordinator+ModelInformation.swift
+          - WorkspaceAppletCoordinator+OutputStart.swift
+          - WorkspaceAppletCoordinator+Programs.swift
           - WorkspaceVideoLayerMeasurer.swift
           - Preview
           - WorkspaceStreamDeck.swift
