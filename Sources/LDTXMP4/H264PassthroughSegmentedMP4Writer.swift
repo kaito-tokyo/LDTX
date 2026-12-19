@@ -5,6 +5,7 @@
 @preconcurrency import AVFoundation
 import CoreMedia
 import Foundation
+import LDTXAudioKit
 
 public enum H264PassthroughSegmentedMP4WriterError: Error, LocalizedError {
   case invalidConfiguration

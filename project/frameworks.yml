@@ -143,6 +143,10 @@ targets:
     platform: macOS
     sources:
       - Sources/LDTXMP4
+    dependencies:
+      # One process-wide AVAssetWriter lifecycle gate, shared with the audio side streams.
+      - package: LDTXAudioKit
+        product: LDTXAudioKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXMP4

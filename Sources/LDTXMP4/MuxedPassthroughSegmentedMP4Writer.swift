@@ -5,6 +5,7 @@
 @preconcurrency import AVFoundation
 import CoreMedia
 import Foundation
+import LDTXAudioKit
 import OSLog
 
 private let muxedPassthroughSegmentLogger = Logger(

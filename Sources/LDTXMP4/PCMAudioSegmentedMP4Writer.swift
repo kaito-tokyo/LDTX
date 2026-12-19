@@ -5,6 +5,7 @@
 @preconcurrency import AVFoundation
 import CoreMedia
 import Foundation
+import LDTXAudioKit
 
 // @unchecked Sendable: Every mutable member (`pending`, `pendingAAC`, `nextSegmentNumber`,
 // `didStartSession`, `isFinishing`, `storedFailure`, `finishHandler` and the non-thread-safe

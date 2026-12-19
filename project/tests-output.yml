@@ -28,6 +28,8 @@ targets:
       - target: LDTXYouTubeRTMPS
       - package: LDTXEnhancedRTMP
         product: LDTXEnhancedRTMP
+      - package: LDTXAudioKit
+        product: LDTXAudioKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

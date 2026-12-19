@@ -116,7 +116,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
       lastAppendUptimeNanoseconds = arrival
       if !didStartSession {
         do {
-          try InputDeviceAVAssetWriterLifecycleGate.start { try assetWriter.start() }
+          try AVAssetWriterLifecycleGate.start { try assetWriter.start() }
         } catch {
           fail(error)
           return
@@ -167,7 +167,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
       finishHandler = completionHandler
       if !didStartSession, let finishTime, CMTimeCompare(finishTime, .zero) > 0 {
         do {
-          try InputDeviceAVAssetWriterLifecycleGate.start { try assetWriter.start() }
+          try AVAssetWriterLifecycleGate.start { try assetWriter.start() }
           assetWriter.startSession(atSourceTime: .zero)
           didStartSession = true
           nextPresentationTime = .zero
@@ -199,7 +199,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
       }
       if !didStartSession {
         do {
-          try InputDeviceAVAssetWriterLifecycleGate.start { try assetWriter.start() }
+          try AVAssetWriterLifecycleGate.start { try assetWriter.start() }
         } catch {
           fail(error)
           return
@@ -458,7 +458,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     guard didStartSession else {
       self.finishHandler = nil
       if assetWriter.status == .writing {
-        InputDeviceAVAssetWriterLifecycleGate.cancel { assetWriter.cancelWriting() }
+        AVAssetWriterLifecycleGate.cancel { assetWriter.cancelWriting() }
       }
       finishHandler(.success(()))
       return
@@ -480,7 +480,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     }
     self.finishHandler = nil
     audioReceiver.finish()
-    InputDeviceAVAssetWriterLifecycleGate.finish(
+    AVAssetWriterLifecycleGate.finish(
       { [self] in
         await self.assetWriter.finishWriting()
       },
@@ -509,7 +509,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     pending.removeAll()
     pendingAAC.removeAll()
     if assetWriter.status == .writing {
-      InputDeviceAVAssetWriterLifecycleGate.cancel { assetWriter.cancelWriting() }
+      AVAssetWriterLifecycleGate.cancel { assetWriter.cancelWriting() }
     }
     onFailure(error)
     finishHandler?(.failure(error))
