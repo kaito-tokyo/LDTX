@@ -3,30 +3,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-@testable import LDTXYouTubeRTMPS
+@testable import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {
   @Suite
-  struct YouTubeRTMPSDestinationUnitTestSuite {
+  struct RTMPSDestinationUnitTestSuite {
     @Test("LUB-1016: Destination requires secure shape") func destinationRequiresSecureShape()
       throws
     {
-      _ = try YouTubeRTMPSDestination(
+      _ = try RTMPSDestination(
         ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2")),
         streamName: "secret")
-      #expect(throws: YouTubeRTMPSError.invalidDestination) {
-        try YouTubeRTMPSDestination(
+      #expect(throws: RTMPSError.invalidDestination) {
+        try RTMPSDestination(
           ingestionURL: require(URL(string: "rtmp://example.com/live")),
           streamName: "secret")
       }
-      #expect(throws: YouTubeRTMPSError.invalidDestination) {
-        try YouTubeRTMPSDestination(
+      #expect(throws: RTMPSError.invalidDestination) {
+        try RTMPSDestination(
           ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com")),
           streamName: "secret")
       }
-      #expect(throws: YouTubeRTMPSError.invalidDestination) {
-        try YouTubeRTMPSDestination(
+      #expect(throws: RTMPSError.invalidDestination) {
+        try RTMPSDestination(
           ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2/extra")),
           streamName: "secret")
       }
@@ -34,7 +34,7 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Destination descriptions redact stream names")
     func destinationDescriptionsRedactStreamNames() throws {
-      let destination = try YouTubeRTMPSDestination(
+      let destination = try RTMPSDestination(
         ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2")),
         streamName: "secret")
       expectEqual(String(describing: destination).contains("secret"), false)
@@ -43,13 +43,13 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Dual destinations require different stream names")
     func dualDestinationsRequireDifferentStreamNames() throws {
-      let primary = try YouTubeRTMPSDestination(
+      let primary = try RTMPSDestination(
         ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2")),
         streamName: "secret")
-      let backup = try YouTubeRTMPSDestination(
+      let backup = try RTMPSDestination(
         ingestionURL: require(URL(string: "rtmps://b.rtmps.youtube.com/live2")),
         streamName: "secret")
-      #expect(throws: YouTubeRTMPSError.self) {
+      #expect(throws: RTMPSError.self) {
         try YouTubeDualRTMPSDestinations(landscape: primary, portrait: backup)
       }
     }

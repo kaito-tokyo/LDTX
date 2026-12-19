@@ -379,7 +379,7 @@ public final class WorkspaceAppletData {
 /// A stream-key configuration that the app keeps in the Keychain.
 protocol StoredStreamKeyConfiguration: Codable, Identifiable where ID == String {
   var streamKey: String { get }
-  func destination() throws -> YouTubeRTMPSDestination
+  func destination() throws -> RTMPSDestination
 }
 
 extension YouTubeRTMPSStreamKeyConfiguration: StoredStreamKeyConfiguration {}

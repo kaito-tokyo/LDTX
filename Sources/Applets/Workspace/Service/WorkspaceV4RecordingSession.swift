@@ -10,12 +10,12 @@ import LDTXBackgroundSegmentation
 import LDTXCapture
 import LDTXCorelibs
 import LDTXProgramRuntime
+import LDTXRTMPS
 import LDTXRecording
 import LDTXTaskQueue
 import LDTXTwitchEnhancedBroadcasting
 import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletStore
-import LDTXYouTubeRTMPS
 import OSLog
 import Observation
 import Synchronization
@@ -28,7 +28,7 @@ private enum WorkspaceV4RecordingSessionError: Error, LocalizedError {
   }
 }
 
-private let rtmpsEventLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "YouTubeRTMPS")
+private let rtmpsEventLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "RTMPS")
 private let twitchEventLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "TwitchRTMPS")
 
 private final class VisionArchiveFailure: Sendable {
@@ -67,8 +67,8 @@ public final class WorkspaceV4RecordingSession {
   private let cutBoundaryTimeout: Duration
   private let cutFinalizationTimeout: Duration
   public private(set) var latestRecordingBundleURL: URL?
-  private var youtubeRTMPSService: YouTubeRTMPSWorkspaceService?
-  private var twitchRTMPSService: YouTubeRTMPSWorkspaceService?
+  private var youtubeRTMPSService: RTMPSWorkspaceService?
+  private var twitchRTMPSService: RTMPSWorkspaceService?
   private var twitchMultitrackService: TwitchMultitrackRTMPSService?
   /// The Canvas that mixes the Twitch VOD audio during output, or `nil` without a VOD track.
   private var vodAudioMixCanvas: ActiveDualProgramOutputSession.Canvas?
@@ -270,14 +270,14 @@ public final class WorkspaceV4RecordingSession {
       }
     }
 
-    let youtubeService: YouTubeRTMPSWorkspaceService?
-    let twitchService: YouTubeRTMPSWorkspaceService?
+    let youtubeService: RTMPSWorkspaceService?
+    let twitchService: RTMPSWorkspaceService?
     // The Canvases' H.264 settings, announced to RTMPS ingest in its metadata.
     let canvasEncodings = [
-      YouTubeRTMPSCanvas.landscape: landscapeConfiguration, .portrait: portraitConfiguration,
+      RTMPSCanvas.landscape: landscapeConfiguration, .portrait: portraitConfiguration,
     ].mapValues { configuration in
       let encoding = ProgramOutputEncodingConfiguration.make(configuration: configuration)
-      return YouTubeRTMPSVideoEncodingMetadata(
+      return RTMPSVideoEncodingMetadata(
         frameRate: Double(encoding.frameRate), bitRate: encoding.videoBitRate)
     }
     do {
@@ -648,7 +648,7 @@ public final class WorkspaceV4RecordingSession {
   ) -> TwitchMultitrackOutput {
     let attemptID = outputAttemptID
     // The plan was validated: track IDs fit in a byte and the URL and name form a destination.
-    let destination = try! YouTubeRTMPSDestination(
+    let destination = try! RTMPSDestination(
       ingestionURL: plan.ingestURL, streamName: plan.streamName)
     let service = TwitchMultitrackRTMPSService(
       destination: destination,
@@ -1258,7 +1258,7 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private func installYouTubeRTMPSSubscriptions(
-    _ service: YouTubeRTMPSWorkspaceService,
+    _ service: RTMPSWorkspaceService,
     landscapeHub: ProgramOutputMediaHub,
     portraitHub: ProgramOutputMediaHub
   ) {
@@ -1592,9 +1592,9 @@ public final class WorkspaceV4RecordingSession {
 
   private func makeYouTubeRTMPSService(
     for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
-    canvasEncodings: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
-  ) throws -> YouTubeRTMPSWorkspaceService {
-    let destinations: YouTubeRTMPSDestinations
+    canvasEncodings: [RTMPSCanvas: RTMPSVideoEncodingMetadata]
+  ) throws -> RTMPSWorkspaceService {
+    let destinations: RTMPSDestinations
     do {
       destinations = try WorkspaceV4YouTubeRTMPSDestinationResolver.resolve(
         output: output, configurations: try streamKeyConfigurationsProvider(),
@@ -1604,7 +1604,7 @@ public final class WorkspaceV4RecordingSession {
       throw WorkspaceStreamingOutputError.youtube(tagging: error)
     }
     let attemptID = outputAttemptID
-    return YouTubeRTMPSWorkspaceService(
+    return RTMPSWorkspaceService(
       destinations: destinations,
       videoEncodingMetadata: canvasEncodings,
       eventHandler: { canvas, event in
@@ -1621,9 +1621,9 @@ public final class WorkspaceV4RecordingSession {
 
   private func makeTwitchRTMPSService(
     for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
-    canvasEncodings: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
-  ) throws -> YouTubeRTMPSWorkspaceService {
-    let destinations: YouTubeRTMPSDestinations
+    canvasEncodings: [RTMPSCanvas: RTMPSVideoEncodingMetadata]
+  ) throws -> RTMPSWorkspaceService {
+    let destinations: RTMPSDestinations
     do {
       destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
         output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
@@ -1633,10 +1633,10 @@ public final class WorkspaceV4RecordingSession {
     }
     let attemptID = outputAttemptID
     // Twitch's own encoding, when it has one, runs at the Twitch limit; see the media hubs.
-    return YouTubeRTMPSWorkspaceService(
+    return RTMPSWorkspaceService(
       destinations: destinations,
       videoEncodingMetadata: canvasEncodings.mapValues {
-        YouTubeRTMPSVideoEncodingMetadata(
+        RTMPSVideoEncodingMetadata(
           frameRate: $0.frameRate,
           bitRate: min($0.bitRate, WorkspaceV4TwitchVideoEncoding.maximumVideoBitRate))
       },

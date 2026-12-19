@@ -11,8 +11,8 @@ is an output of its own: it can run alone or together with recording and YouTube
 output in the same Output Session. The Workspace chooses whether the Landscape
 or the Portrait Canvas is sent; an unspecified Canvas sends Landscape.
 
-Twitch accepts the client-side RTMPS subset implemented by `LDTXYouTubeRTMPS`
-(see [YouTube RTMPS output](../../LDTXYouTubeRTMPS/docs/youtube-rtmps.md)), so Twitch output uses the same
+Twitch accepts the client-side RTMPS subset implemented by `LDTXRTMPS`
+(see [YouTube RTMPS output](../../LDTXRTMPS/docs/rtmps.md)), so Twitch output uses the same
 publisher and destination types. Like each YouTube output, it owns its own
 publisher, AAC encoder, queues, protocol state and reconnection state.
 
@@ -38,7 +38,7 @@ the Keychain.
 Twitch configurations are stored in their own generic-password item, service
 `tokyo.kaito.ldtx.twitch-stream-keys`, under the same data-protection Keychain
 policy as YouTube configurations. The credential rules in
-[YouTube RTMPS output](../../LDTXYouTubeRTMPS/docs/youtube-rtmps.md) apply unchanged: credentials are never
+[YouTube RTMPS output](../../LDTXRTMPS/docs/rtmps.md) apply unchanged: credentials are never
 written to Workspace files, preferences, Unified Logger messages, error
 descriptions, or state restoration data. RTMPS events are logged in the
 `TwitchRTMPS` category with fixed phases only.

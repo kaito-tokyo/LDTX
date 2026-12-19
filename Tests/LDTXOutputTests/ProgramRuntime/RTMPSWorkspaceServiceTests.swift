@@ -8,20 +8,20 @@ import CoreVideo
 import Foundation
 import LDTXMP4
 @testable import LDTXProgramRuntime
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {
   @Suite
-  struct YouTubeRTMPSWorkspaceServiceIntegrationTestSuite {
+  struct RTMPSWorkspaceServiceIntegrationTestSuite {
     @Test("LUB-1016: Starts for only the configured landscape canvas")
     func startsForOnlyTheConfiguredLandscapeCanvas() async throws {
       let publisher = FakeDualRTMPSPublisher()
-      let destination = try YouTubeRTMPSDestination(
+      let destination = try RTMPSDestination(
         ingestionURL: try require(URL(string: "rtmps://a.rtmp.youtube.com/live2")),
         streamName: "landscape")
-      let service = YouTubeRTMPSWorkspaceService(
-        destinations: try YouTubeRTMPSDestinations(landscape: destination),
+      let service = RTMPSWorkspaceService(
+        destinations: try RTMPSDestinations(landscape: destination),
         publisher: publisher,
         failureHandler: { Issue.record("unexpected failure: \($0)") })
       let video = try await makeVideoSample()
@@ -46,15 +46,15 @@ extension OutputTestSuite {
     @Test("Announces the configured frame rate and bit rates in the stream metadata")
     func announcesConfiguredEncodingMetadata() async throws {
       let publisher = FakeDualRTMPSPublisher()
-      let destination = try YouTubeRTMPSDestination(
+      let destination = try RTMPSDestination(
         ingestionURL: try require(
           URL(string: "rtmps://ingest.global-contribute.live-video.net/app")),
         streamName: "twitch")
-      let service = YouTubeRTMPSWorkspaceService(
-        destinations: try YouTubeRTMPSDestinations(landscape: destination),
+      let service = RTMPSWorkspaceService(
+        destinations: try RTMPSDestinations(landscape: destination),
         publisher: publisher,
         videoEncodingMetadata: [
-          .landscape: YouTubeRTMPSVideoEncodingMetadata(frameRate: 60, bitRate: 5_000_000)
+          .landscape: RTMPSVideoEncodingMetadata(frameRate: 60, bitRate: 5_000_000)
         ],
         failureHandler: { Issue.record("unexpected failure: \($0)") })
 
@@ -73,7 +73,7 @@ extension OutputTestSuite {
     @Test("LUB-1016: Starts after both canvas formats and discards media until it publishes")
     func startsAfterBothCanvasFormatsAndDiscardsMediaUntilItPublishes() async throws {
       let publisher = FakeDualRTMPSPublisher()
-      let service = YouTubeRTMPSWorkspaceService(
+      let service = RTMPSWorkspaceService(
         destinations: try destinations(),
         publisher: publisher,
         failureHandler: { Issue.record("unexpected failure: \($0)") })
@@ -108,7 +108,7 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Publishing wait fails when service finishes before formats arrive")
     func publishingWaitFailsWhenServiceFinishesBeforeFormatsArrive() async throws {
-      let service = YouTubeRTMPSWorkspaceService(
+      let service = RTMPSWorkspaceService(
         destinations: try destinations(),
         publisher: FakeDualRTMPSPublisher(),
         failureHandler: { Issue.record("unexpected failure: \($0)") })
@@ -120,16 +120,16 @@ extension OutputTestSuite {
         try await waiter.value
         Issue.record("expected stopped error")
       } catch {
-        expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .stopped)
+        expectEqual(error as? RTMPSWorkspaceServiceError, .stopped)
       }
     }
 
     private func destinations() throws -> YouTubeDualRTMPSDestinations {
       try YouTubeDualRTMPSDestinations(
-        landscape: YouTubeRTMPSDestination(
+        landscape: RTMPSDestination(
           ingestionURL: try require(URL(string: "rtmps://a.rtmp.youtube.com/live2")),
           streamName: "landscape"),
-        portrait: YouTubeRTMPSDestination(
+        portrait: RTMPSDestination(
           ingestionURL: try require(URL(string: "rtmps://b.rtmp.youtube.com/live2")),
           streamName: "portrait"))
     }
@@ -243,31 +243,31 @@ private func waitForRTMPSWorkspaceSemaphore(_ semaphore: DispatchSemaphore, time
   semaphore.wait(timeout: .now() + timeout) == .success
 }
 
-private actor FakeDualRTMPSPublisher: YouTubeRTMPSPublishing {
+private actor FakeDualRTMPSPublisher: RTMPSPublishing {
   struct Snapshot: Sendable {
     var startCount: Int
     var stopCount: Int
-    var videoCanvases: [YouTubeRTMPSCanvas]
-    var audioCanvases: [YouTubeRTMPSCanvas]
+    var videoCanvases: [RTMPSCanvas]
+    var audioCanvases: [RTMPSCanvas]
     var landscapeAudioSpecificConfig: Data
     var portraitAudioSpecificConfig: Data
-    var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat]
-    var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat]
+    var videoFormats: [RTMPSCanvas: RTMPSVideoFormat]
+    var audioFormats: [RTMPSCanvas: RTMPSAudioFormat]
   }
 
   private var startCount = 0
   private var stopCount = 0
-  private var videoCanvases: [YouTubeRTMPSCanvas] = []
-  private var audioCanvases: [YouTubeRTMPSCanvas] = []
+  private var videoCanvases: [RTMPSCanvas] = []
+  private var audioCanvases: [RTMPSCanvas] = []
   private var landscapeAudioSpecificConfig = Data()
   private var portraitAudioSpecificConfig = Data()
-  private var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat] = [:]
-  private var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat] = [:]
+  private var videoFormats: [RTMPSCanvas: RTMPSVideoFormat] = [:]
+  private var audioFormats: [RTMPSCanvas: RTMPSAudioFormat] = [:]
 
   func start(
-    destinations _: YouTubeRTMPSDestinations,
-    videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat],
-    audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat]
+    destinations _: RTMPSDestinations,
+    videoFormats: [RTMPSCanvas: RTMPSVideoFormat],
+    audioFormats: [RTMPSCanvas: RTMPSAudioFormat]
   ) async throws {
     startCount += 1
     self.videoFormats = videoFormats
@@ -277,15 +277,15 @@ private actor FakeDualRTMPSPublisher: YouTubeRTMPSPublishing {
   }
 
   func appendVideo(
-    _: YouTubeRTMPSVideoSample,
-    canvas: YouTubeRTMPSCanvas
+    _: RTMPSVideoSample,
+    canvas: RTMPSCanvas
   ) async throws {
     videoCanvases.append(canvas)
   }
 
   func appendAudio(
-    _: YouTubeRTMPSAudioSample,
-    canvas: YouTubeRTMPSCanvas
+    _: RTMPSAudioSample,
+    canvas: RTMPSCanvas
   ) async throws {
     audioCanvases.append(canvas)
   }

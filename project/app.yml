@@ -184,7 +184,7 @@ targets:
         embed: true
       - target: LDTXYouTube
         embed: true
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
         embed: true
       - target: LDTXTwitchEnhancedBroadcasting
         embed: true

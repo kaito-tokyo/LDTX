@@ -64,7 +64,7 @@ reconstructed. Capture and active-program stages do not retain output-session
 state to hide such a gap.
 
 For YouTube output, `WorkspaceV4RecordingSession` owns a
-`YouTubeRTMPSWorkspaceService` for the output's RTMPS destinations rather than
+`RTMPSWorkspaceService` for the output's RTMPS destinations rather than
 `ActiveProgramOutputSession`. The service converts and delivers media in the
 application process; output delivery has no process boundary of its own.
 

@@ -2,8 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-@LUB-1016 @LDTXYouTubeRTMPS
-Feature: LDTXYouTubeRTMPS encode and publish media
+@LUB-1016 @LDTXRTMPS
+Feature: LDTXRTMPS encode and publish media
 
   @LUB-1016.1 @Unit
   Scenario: Encode protocol packets

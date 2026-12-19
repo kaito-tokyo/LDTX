@@ -63,9 +63,9 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Easy | `YouTubeLiveAPIClientUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTube/YouTubeLiveAPIClientTests.swift` |
 | Easy | `YouTubeStreamKeyConfigurationImportUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTube/YouTubeStreamKeyConfigurationImportTests.swift` |
 | Easy | `GoogleOAuthClientConfigurationUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTubeAuth/GoogleOAuthClientConfigurationTests.swift` |
-| Output | `YouTubeRTMPSDestinationUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSDestinationTests.swift` |
-| Output | `YouTubeRTMPSPublisherIntegrationTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSPublisherTests.swift` |
-| Output | `YouTubeRTMPSStreamKeyConfigurationUnitTestSuite` | `Tests/LDTXOutputTests/YouTubeRTMPS/YouTubeRTMPSStreamKeyConfigurationTests.swift` |
+| Output | `RTMPSDestinationUnitTestSuite` | `Tests/LDTXOutputTests/RTMPS/RTMPSDestinationTests.swift` |
+| Output | `RTMPSPublisherIntegrationTestSuite` | `Tests/LDTXOutputTests/RTMPS/RTMPSPublisherTests.swift` |
+| Output | `YouTubeRTMPSStreamKeyConfigurationUnitTestSuite` | `Tests/LDTXOutputTests/RTMPS/YouTubeRTMPSStreamKeyConfigurationTests.swift` |
 | Medium | `AudioMixRoutingUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/AudioMixRoutingTests.swift` |
 | Output | `LocalOutputServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/App/LocalOutputServiceTests.swift` |
 | Output | `ApplicationSettingsStoreIntegrationTestSuite` | `Tests/LDTXOutputTests/App/ApplicationOutputPreferencesTests.swift` |
@@ -109,7 +109,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Hard | `WorkspaceSpeechEndDetectorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
 | Output | `RTMPSPublishingStateUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/RTMPSPublishingStateTests.swift` |
 | Output | `YouTubeOutputMediaSampleConverterIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeOutputMediaSampleConverterTests.swift` |
-| Output | `YouTubeRTMPSWorkspaceServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeRTMPSWorkspaceServiceTests.swift` |
+| Output | `RTMPSWorkspaceServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/RTMPSWorkspaceServiceTests.swift` |
 | Hard | `CanvasVideoCompositorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/CanvasVideoCompositorTests.swift` |
 | Hard | `MetalBundleLibraryIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/MetalBundleLibraryTests.swift` |
 | Hard | `ProgramPairPreviewRendererIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/ProgramPairPreviewRendererTests.swift` |

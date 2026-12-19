@@ -4,7 +4,7 @@
 
 import Foundation
 @testable import LDTXProgramRuntime
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {
@@ -61,7 +61,7 @@ extension OutputTestSuite {
       -> TwitchMultitrackInterleaver.Media
     {
       .video(
-        YouTubeRTMPSVideoSample(
+        RTMPSVideoSample(
           avccData: Data([1]), presentationTime: .init(milliseconds: milliseconds),
           decodeTime: .init(milliseconds: milliseconds), isKeyFrame: true),
         trackID: trackID, arrival: Date())
@@ -71,7 +71,7 @@ extension OutputTestSuite {
       -> TwitchMultitrackInterleaver.Media
     {
       .audio(
-        YouTubeRTMPSAudioSample(
+        RTMPSAudioSample(
           rawAACData: Data([1]), presentationTime: .init(milliseconds: milliseconds)),
         trackID: trackID)
     }

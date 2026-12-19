@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-@testable import LDTXYouTubeRTMPS
+@testable import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {
@@ -44,13 +44,13 @@ extension OutputTestSuite {
     func rejectsInvalidServer(serverURL: String) {
       let configuration = TwitchStreamKeyConfiguration(
         name: "Main", serverURL: serverURL, streamKey: "live_1_abc")
-      #expect(throws: YouTubeRTMPSError.invalidDestination) { try configuration.destination() }
+      #expect(throws: RTMPSError.invalidDestination) { try configuration.destination() }
     }
 
     @Test("Rejects empty name or key") func rejectsEmptyNameOrKey() {
       for (name, key) in [("", "key"), ("Main", "  ")] {
         let configuration = TwitchStreamKeyConfiguration(name: name, streamKey: key)
-        #expect(throws: YouTubeRTMPSError.invalidDestination) { try configuration.destination() }
+        #expect(throws: RTMPSError.invalidDestination) { try configuration.destination() }
       }
     }
   }

@@ -4,8 +4,8 @@
 
 import Foundation
 import LDTXCorelibs
+import LDTXRTMPS
 import LDTXWorkspaceAppletModel
-import LDTXYouTubeRTMPS
 
 public enum WorkspaceV4TwitchOutputError: LocalizedError, Equatable {
   case missingStreamKey
@@ -47,13 +47,13 @@ public enum WorkspaceV4TwitchRTMPSDestinationResolver {
     output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
     configurations: [TwitchStreamKeyConfiguration],
     streamKeyID: String?
-  ) throws -> YouTubeRTMPSDestinations {
+  ) throws -> RTMPSDestinations {
     let destination = try self.configuration(
       configurations: configurations, streamKeyID: streamKeyID
     ).destination()
     if (output.twitchSettings?.canvas ?? .unspecified).usesPortrait {
-      return try YouTubeRTMPSDestinations(portrait: destination)
+      return try RTMPSDestinations(portrait: destination)
     }
-    return try YouTubeRTMPSDestinations(landscape: destination)
+    return try RTMPSDestinations(landscape: destination)
   }
 }

@@ -14,7 +14,7 @@ Default and Vertical for the corresponding YouTube destinations. YouTube owns
 the association between those keys; LDTX does not create, infer, or persist that
 association.
 
-`LDTXYouTubeRTMPS` implements only the client-side subset needed to publish
+`LDTXRTMPS` implements only the client-side subset needed to publish
 H.264 and AAC to YouTube:
 
 - RTMP 1.0 over authenticated TLS with SNI, using an `rtmps` URL on port 443.
@@ -38,8 +38,8 @@ with `swift test`:
   also records live interoperability checks.
 - `LDTXEnhancedRTMPNetwork` provides the TLS transport over Network.framework.
 
-The first two depend only on Foundation. `LDTXYouTubeRTMPS` wraps the session as
-`YouTubeRTMPSPublisher`, mapping LDTX's media values, states, events and errors, and logs
+The first two depend only on Foundation. `LDTXRTMPS` wraps the session as
+`RTMPSPublisher`, mapping LDTX's media values, states, events and errors, and logs
 the session's diagnostics.
 
 It does not support clear-text RTMP, receiving, playback, server operation,
@@ -103,7 +103,7 @@ publisher per Canvas; queues, protocol state, and reconnection state are not
 shared. Start succeeds only after both publishers enter publishing state. A
 terminal failure in either publisher stops both publishers and fails the Output
 Session. Both platforms follow one reconnect rule,
-`YouTubeRTMPSPublisherOptions.standard`, first set for Twitch: a disconnect
+`RTMPSPublisherOptions.standard`, first set for Twitch: a disconnect
 within ten seconds of publishing is the server refusing the stream and stops
 the output, and a later disconnect reconnects up to 25 times with exponential
 backoff, then resumes at a keyframe after resending both codec sequence

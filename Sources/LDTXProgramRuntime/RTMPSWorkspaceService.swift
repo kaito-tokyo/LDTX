@@ -5,22 +5,22 @@
 import CoreMedia
 import Foundation
 import LDTXMP4
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 
-protocol YouTubeRTMPSPublishing: Sendable {
+protocol RTMPSPublishing: Sendable {
   func start(
-    destinations: YouTubeRTMPSDestinations,
-    videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat],
-    audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat]
+    destinations: RTMPSDestinations,
+    videoFormats: [RTMPSCanvas: RTMPSVideoFormat],
+    audioFormats: [RTMPSCanvas: RTMPSAudioFormat]
   ) async throws
-  func appendVideo(_ sample: YouTubeRTMPSVideoSample, canvas: YouTubeRTMPSCanvas) async throws
-  func appendAudio(_ sample: YouTubeRTMPSAudioSample, canvas: YouTubeRTMPSCanvas) async throws
+  func appendVideo(_ sample: RTMPSVideoSample, canvas: RTMPSCanvas) async throws
+  func appendAudio(_ sample: RTMPSAudioSample, canvas: RTMPSCanvas) async throws
   func stop() async
 }
 
-extension YouTubeDualRTMPSPublisher: YouTubeRTMPSPublishing {}
+extension YouTubeDualRTMPSPublisher: RTMPSPublishing {}
 
-public enum YouTubeRTMPSWorkspaceServiceError: Error, LocalizedError, Equatable {
+public enum RTMPSWorkspaceServiceError: Error, LocalizedError, Equatable {
   case stopped
 
   public var errorDescription: String? {
@@ -35,7 +35,7 @@ public enum YouTubeRTMPSWorkspaceServiceError: Error, LocalizedError, Equatable 
 ///
 /// Encoded samples carry neither their encoder's bit rate nor, without durations, its frame
 /// rate, so the Workspace supplies the values it configured the encoder with.
-public struct YouTubeRTMPSVideoEncodingMetadata: Sendable, Equatable {
+public struct RTMPSVideoEncodingMetadata: Sendable, Equatable {
   public var frameRate: Double
   public var bitRate: Int
 
@@ -48,7 +48,7 @@ public struct YouTubeRTMPSVideoEncodingMetadata: Sendable, Equatable {
 /// Converts and serially delivers the configured Workspace Canvas outputs to
 /// YouTube RTMPS. The service starts only after receiving H.264 and PCM
 /// formats for every configured Canvas, and discards media until it publishes.
-public final class YouTubeRTMPSWorkspaceService: Sendable {
+public final class RTMPSWorkspaceService: Sendable {
   public typealias FailureHandler = @Sendable (any Error) -> Void
 
   // @unchecked Sendable: The `CMSampleBuffer` is only read, and is handed once to the `Core` actor
@@ -64,20 +64,20 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     destinations: YouTubeDualRTMPSDestinations,
     eventHandler:
       @escaping @Sendable (
-        YouTubeRTMPSCanvas, YouTubeRTMPSPublisherEvent
+        RTMPSCanvas, RTMPSPublisherEvent
       ) -> Void = { _, _ in },
     failureHandler: @escaping FailureHandler
   ) {
     self.init(
-      destinations: YouTubeRTMPSDestinations(destinations),
+      destinations: RTMPSDestinations(destinations),
       publisher: YouTubeDualRTMPSPublisher(eventHandler: eventHandler),
       failureHandler: failureHandler)
   }
 
   init(
-    destinations: YouTubeRTMPSDestinations,
-    publisher: any YouTubeRTMPSPublishing,
-    videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata] = [:],
+    destinations: RTMPSDestinations,
+    publisher: any RTMPSPublishing,
+    videoEncodingMetadata: [RTMPSCanvas: RTMPSVideoEncodingMetadata] = [:],
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
     failureHandler: @escaping FailureHandler
   ) {
@@ -93,20 +93,20 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
 
   convenience init(
     destinations: YouTubeDualRTMPSDestinations,
-    publisher: any YouTubeRTMPSPublishing,
+    publisher: any RTMPSPublishing,
     failureHandler: @escaping FailureHandler
   ) {
     self.init(
-      destinations: YouTubeRTMPSDestinations(destinations), publisher: publisher,
+      destinations: RTMPSDestinations(destinations), publisher: publisher,
       failureHandler: failureHandler)
   }
 
   public convenience init(
-    destinations: YouTubeRTMPSDestinations,
-    videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata] = [:],
+    destinations: RTMPSDestinations,
+    videoEncodingMetadata: [RTMPSCanvas: RTMPSVideoEncodingMetadata] = [:],
     eventHandler:
       @escaping @Sendable (
-        YouTubeRTMPSCanvas, YouTubeRTMPSPublisherEvent
+        RTMPSCanvas, RTMPSPublisherEvent
       ) -> Void = { _, _ in },
     failureHandler: @escaping FailureHandler
   ) {
@@ -158,18 +158,18 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
 
   private actor Core {
     private enum Media: Sendable {
-      case video(YouTubeRTMPSVideoSample, YouTubeRTMPSCanvas)
-      case audio(YouTubeRTMPSAudioSample, YouTubeRTMPSCanvas)
+      case video(RTMPSVideoSample, RTMPSCanvas)
+      case audio(RTMPSAudioSample, RTMPSCanvas)
     }
 
     private struct CanvasState {
-      var videoFormat: YouTubeRTMPSVideoFormat?
+      var videoFormat: RTMPSVideoFormat?
       var audio: RTMPSAACEncoding?
     }
 
-    private let destinations: YouTubeRTMPSDestinations
-    private let publisher: any YouTubeRTMPSPublishing
-    private let videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
+    private let destinations: RTMPSDestinations
+    private let publisher: any RTMPSPublishing
+    private let videoEncodingMetadata: [RTMPSCanvas: RTMPSVideoEncodingMetadata]
     private let failureHandler: FailureHandler
     private var landscape = CanvasState()
     private var portrait = CanvasState()
@@ -177,9 +177,9 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     private var publishing = RTMPSPublishingState()
 
     init(
-      destinations: YouTubeRTMPSDestinations,
-      publisher: any YouTubeRTMPSPublishing,
-      videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata],
+      destinations: RTMPSDestinations,
+      publisher: any RTMPSPublishing,
+      videoEncodingMetadata: [RTMPSCanvas: RTMPSVideoEncodingMetadata],
       failureHandler: @escaping FailureHandler
     ) {
       self.destinations = destinations
@@ -190,7 +190,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
 
     var result: Result<Void, any Error> { publishing.result }
 
-    func appendVideo(_ sampleBuffer: CMSampleBuffer, canvas: YouTubeRTMPSCanvas) async {
+    func appendVideo(_ sampleBuffer: CMSampleBuffer, canvas: RTMPSCanvas) async {
       guard canAcceptMedia else { return }
       do {
         if videoFormat(for: canvas) == nil {
@@ -207,7 +207,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
       }
     }
 
-    func appendAudio(_ sampleBuffer: CMSampleBuffer, canvas: YouTubeRTMPSCanvas) async {
+    func appendAudio(_ sampleBuffer: CMSampleBuffer, canvas: RTMPSCanvas) async {
       guard canAcceptMedia else { return }
       do {
         for packet in try audioEncoding(for: canvas, sampleBuffer: sampleBuffer).encode(
@@ -222,7 +222,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     }
 
     func finish() async {
-      guard publishing.finish(stopped: YouTubeRTMPSWorkspaceServiceError.stopped) else { return }
+      guard publishing.finish(stopped: RTMPSWorkspaceServiceError.stopped) else { return }
       if publishing.failure == nil, publishing.isPublishing {
         do {
           for canvas in destinations.canvases {
@@ -245,7 +245,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     static let audioBitRate = 128_000
 
     private func audioEncoding(
-      for canvas: YouTubeRTMPSCanvas,
+      for canvas: RTMPSCanvas,
       sampleBuffer: CMSampleBuffer
     ) throws -> RTMPSAACEncoding {
       if let audio = state(for: canvas).audio { return audio }
@@ -262,8 +262,8 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     /// time by the time the connection took.
     private func startIfReady() {
       guard !publishing.isPublishing, startTask == nil else { return }
-      var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat] = [:]
-      var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat] = [:]
+      var videoFormats: [RTMPSCanvas: RTMPSVideoFormat] = [:]
+      var audioFormats: [RTMPSCanvas: RTMPSAudioFormat] = [:]
       for canvas in destinations.canvases {
         guard var videoFormat = videoFormat(for: canvas),
           let audioFormat = state(for: canvas).audio?.format
@@ -312,25 +312,25 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     }
 
     func waitUntilPublishing() async throws {
-      guard try !publishing.checkPublishing(stopped: YouTubeRTMPSWorkspaceServiceError.stopped)
+      guard try !publishing.checkPublishing(stopped: RTMPSWorkspaceServiceError.stopped)
       else { return }
       try await withCheckedThrowingContinuation { publishing.addWaiter($0) }
     }
 
-    private func state(for canvas: YouTubeRTMPSCanvas) -> CanvasState {
+    private func state(for canvas: RTMPSCanvas) -> CanvasState {
       switch canvas {
       case .landscape: landscape
       case .portrait: portrait
       }
     }
 
-    private func videoFormat(for canvas: YouTubeRTMPSCanvas) -> YouTubeRTMPSVideoFormat? {
+    private func videoFormat(for canvas: RTMPSCanvas) -> RTMPSVideoFormat? {
       state(for: canvas).videoFormat
     }
 
     private func setVideoFormat(
-      _ format: YouTubeRTMPSVideoFormat,
-      for canvas: YouTubeRTMPSCanvas
+      _ format: RTMPSVideoFormat,
+      for canvas: RTMPSCanvas
     ) {
       switch canvas {
       case .landscape: landscape.videoFormat = format

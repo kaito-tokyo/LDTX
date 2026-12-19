@@ -4,16 +4,16 @@
 
 import Foundation
 import LDTXEnhancedRTMP
-@testable import LDTXYouTubeRTMPS
+@testable import LDTXRTMPS
 import Synchronization
 import Testing
 
 extension OutputTestSuite {
   @Suite
-  struct YouTubeRTMPSPublisherIntegrationTestSuite {
+  struct RTMPSPublisherIntegrationTestSuite {
     @Test("LUB-1016: Describes detected media format without destination")
     func describesDetectedMediaFormatWithoutDestination() {
-      let event = YouTubeRTMPSPublisherEvent.formatDetected(
+      let event = RTMPSPublisherEvent.formatDetected(
         "AVC 1920x1080 fps=60.0 naluLength=4 spsBytes=4 ppsBytes=2; "
           + "AAC sampleRate=48000.0 channels=2 asc=1190")
 
@@ -26,24 +26,24 @@ extension OutputTestSuite {
     @Test("LUB-1016: Reports the package's states, events and errors as LDTX values")
     func reportsThePackagesStatesEventsAndErrorsAsLDTXValues() async throws {
       let events = EventLog()
-      let publisher = YouTubeRTMPSPublisher(
+      let publisher = RTMPSPublisher(
         transport: RefusingRTMPTransport(), options: .init(reconnectDelays: []),
         eventHandler: { event in events.append(event) })
-      await #expect(throws: YouTubeRTMPSError.connectionFailed) {
+      await #expect(throws: RTMPSError.connectionFailed) {
         try await publisher.connect(
-          to: YouTubeRTMPSDestination(
+          to: RTMPSDestination(
             ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2")),
             streamName: "secret"),
-          videoFormat: YouTubeRTMPSVideoFormat(
+          videoFormat: RTMPSVideoFormat(
             sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]), pictureParameterSet: Data([0x68])),
-          audioFormat: YouTubeRTMPSAudioFormat(audioSpecificConfig: Data([0x11, 0x90])))
+          audioFormat: RTMPSAudioFormat(audioSpecificConfig: Data([0x11, 0x90])))
       }
       expectEqual(await publisher.state, .stopped)
       expectEqual(events.values.last, .stopped)
       expectTrue(events.values.contains(.connecting))
-      await #expect(throws: YouTubeRTMPSError.invalidTimestamp) {
+      await #expect(throws: RTMPSError.invalidTimestamp) {
         try await publisher.appendVideo(
-          YouTubeRTMPSVideoSample(
+          RTMPSVideoSample(
             avccData: Data([1]), presentationTime: .init(milliseconds: -1),
             decodeTime: .init(milliseconds: -1), isKeyFrame: true))
       }
@@ -51,7 +51,7 @@ extension OutputTestSuite {
 
     struct ErrorCase: Sendable, CustomTestStringConvertible {
       var package: RTMPPublisherError
-      var ldtx: YouTubeRTMPSError
+      var ldtx: RTMPSError
       var testDescription: String { "\(package)" }
 
       static let all = [
@@ -67,14 +67,14 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Package errors keep their LDTX errors", arguments: ErrorCase.all)
     func packageErrorsKeepTheirLDTXErrors(_ testCase: ErrorCase) {
-      expectEqual(YouTubeRTMPSError(testCase.package), testCase.ldtx)
+      expectEqual(RTMPSError(testCase.package), testCase.ldtx)
     }
 
     @Test("LUB-1016: Back off exponentially with jitter")
     func backOffExponentiallyWithJitter() {
-      let longest = YouTubeRTMPSPublisherOptions.exponentialBackoffDelays(
+      let longest = RTMPSPublisherOptions.exponentialBackoffDelays(
         attempts: 8, jitter: { $0.upperBound })
-      let shortest = YouTubeRTMPSPublisherOptions.exponentialBackoffDelays(
+      let shortest = RTMPSPublisherOptions.exponentialBackoffDelays(
         attempts: 2, jitter: { $0.lowerBound })
       #expect(longest == [1, 2, 4, 8, 16, 32, 60, 60].map { Duration.seconds($0) })
       #expect(shortest == [.milliseconds(800), .milliseconds(1_600)])
@@ -82,7 +82,7 @@ extension OutputTestSuite {
 
     @Test("LUB-1016: Every platform follows the standard reconnect rule")
     func everyPlatformFollowsTheStandardReconnectRule() {
-      let standard = YouTubeRTMPSPublisherOptions.standard
+      let standard = RTMPSPublisherOptions.standard
       #expect(standard.reconnectDelays.count == 25)
       #expect(standard.reconnectDelays.allSatisfy { $0 <= .seconds(60) })
       #expect(standard.unpublishesOnFinish)
@@ -92,9 +92,9 @@ extension OutputTestSuite {
 }
 
 private final class EventLog: Sendable {
-  private let storage = Mutex<[YouTubeRTMPSPublisherEvent]>([])
-  var values: [YouTubeRTMPSPublisherEvent] { storage.withLock { $0 } }
-  func append(_ event: YouTubeRTMPSPublisherEvent) { storage.withLock { $0.append(event) } }
+  private let storage = Mutex<[RTMPSPublisherEvent]>([])
+  var values: [RTMPSPublisherEvent] { storage.withLock { $0 } }
+  func append(_ event: RTMPSPublisherEvent) { storage.withLock { $0.append(event) } }
 }
 
 private struct RefusingRTMPTransport: RTMPTransport {

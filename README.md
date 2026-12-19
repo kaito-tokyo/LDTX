@@ -163,7 +163,7 @@ remain SwiftPM dependencies.
 | LDTXWorkspaceAppletUI       | Observable Workspace document, SwiftUI interface, Metal bridges, and local app data. |
 | LDTXYouTube                | YouTube Live API models and client.                                |
 | LDTXYouTubeAuth            | Google OAuth authorization and token refresh for YouTube.          |
-| LDTXYouTubeRTMPS           | YouTube-specific secure RTMP publishing and dual-output coordination. |
+| LDTXRTMPS           | YouTube-specific secure RTMP publishing and dual-output coordination. |
 
 Linux-compatible modules are maintained under `Packages/LDTXCorelibs` and share one
 SwiftPM manifest. XcodeGen consumes the local package product; see the [Corelibs build guide](project/docs/build.md#corelibs)
@@ -193,7 +193,7 @@ lives beside what it describes:
 
 - Module documentation, including test requirements specific to one module,
   lives in a `docs/` directory beside the module's sources, such as
-  `Sources/LDTXYouTubeRTMPS/docs/` or
+  `Sources/LDTXRTMPS/docs/` or
   `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`.
 - Build, code generation, and dependency update procedures live in
   `project/docs/`.

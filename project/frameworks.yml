@@ -226,11 +226,11 @@ targets:
         PRODUCT_MODULE_NAME: LDTXProgramRendering
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
-  LDTXYouTubeRTMPS:
+  LDTXRTMPS:
     type: framework
     platform: macOS
     sources:
-      - Sources/LDTXYouTubeRTMPS
+      - Sources/LDTXRTMPS
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
@@ -238,8 +238,8 @@ targets:
         product: LDTXEnhancedRTMP
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXYouTubeRTMPS
-        PRODUCT_MODULE_NAME: LDTXYouTubeRTMPS
+        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXRTMPS
+        PRODUCT_MODULE_NAME: LDTXRTMPS
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
   LDTXTwitchEnhancedBroadcasting:
@@ -264,7 +264,7 @@ targets:
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXYouTube
@@ -311,7 +311,7 @@ targets:
       - target: LDTXInternalProtocols
       - target: LDTXMP4
       - target: LDTXTwitchEnhancedBroadcasting
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
       - package: LDTXEnhancedRTMP
         product: LDTXEnhancedRTMP
       - package: Corelibs
@@ -412,7 +412,7 @@ targets:
       - target: LDTXTaskQueue
       - target: LDTXVision
       - target: LDTXTwitchEnhancedBroadcasting
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXWorkspaceAppletService
@@ -454,7 +454,7 @@ targets:
       - target: LDTXProgramRuntime
       - target: LDTXVideoRendering
       - target: LDTXTaskQueue
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXWorkspaceAppletController

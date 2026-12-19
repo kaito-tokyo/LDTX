@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 
 public enum YouTubeLiveScope {
   public static let manageLiveStreaming = "https://www.googleapis.com/auth/youtube"
@@ -140,9 +140,9 @@ public struct YouTubeLiveStream: Codable, Equatable, Sendable, Identifiable,
       return URL(string: rtmpsIngestionAddress)
     }
 
-    public var rtmpsDestination: YouTubeRTMPSDestination? {
+    public var rtmpsDestination: RTMPSDestination? {
       guard let rtmpsURL, let streamName else { return nil }
-      return try? YouTubeRTMPSDestination(ingestionURL: rtmpsURL, streamName: streamName)
+      return try? RTMPSDestination(ingestionURL: rtmpsURL, streamName: streamName)
     }
   }
 
@@ -257,7 +257,7 @@ public struct YouTubeLiveStreamPickerItem: Decodable, Equatable, Sendable, Ident
       let address = try container.decodeIfPresent(String.self, forKey: .rtmpsIngestionAddress)
       if let streamName, let address, let url = URL(string: address) {
         hasCompleteDestination =
-          (try? YouTubeRTMPSDestination(ingestionURL: url, streamName: streamName)) != nil
+          (try? RTMPSDestination(ingestionURL: url, streamName: streamName)) != nil
       } else {
         hasCompleteDestination = false
       }

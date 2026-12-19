@@ -5,23 +5,23 @@
 import CoreMedia
 import Foundation
 import LDTXMP4
+import LDTXRTMPS
 import LDTXTwitchEnhancedBroadcasting
-import LDTXYouTubeRTMPS
 
 protocol TwitchMultitrackPublishing: Sendable {
   func connect(
-    to destination: YouTubeRTMPSDestination,
-    videoFormat: YouTubeRTMPSVideoFormat,
-    audioFormat: YouTubeRTMPSAudioFormat,
-    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)],
-    additionalAudioFormats: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)]
+    to destination: RTMPSDestination,
+    videoFormat: RTMPSVideoFormat,
+    audioFormat: RTMPSAudioFormat,
+    additionalVideoFormats: [(trackID: UInt8, format: RTMPSVideoFormat)],
+    additionalAudioFormats: [(trackID: UInt8, format: RTMPSAudioFormat)]
   ) async throws
-  func appendVideo(_ sample: YouTubeRTMPSVideoSample, trackID: UInt8) async throws
-  func appendAudio(_ sample: YouTubeRTMPSAudioSample, trackID: UInt8) async throws
+  func appendVideo(_ sample: RTMPSVideoSample, trackID: UInt8) async throws
+  func appendAudio(_ sample: RTMPSAudioSample, trackID: UInt8) async throws
   func finish() async
 }
 
-extension YouTubeRTMPSPublisher: TwitchMultitrackPublishing {}
+extension RTMPSPublisher: TwitchMultitrackPublishing {}
 
 /// One video track of a Twitch Enhanced Broadcasting stream, as announced in `onMetaData`.
 public struct TwitchMultitrackVideoTrack: Sendable, Equatable {
@@ -83,22 +83,22 @@ public final class TwitchMultitrackRTMPSService: Sendable {
   private let chain: ProgramOutputMediaChain<Core>
 
   public convenience init(
-    destination: YouTubeRTMPSDestination,
+    destination: RTMPSDestination,
     videoTracks: [TwitchMultitrackVideoTrack],
     audioBitRate: Int,
     vodAudioTrack: TwitchMultitrackVODAudioTrack? = nil,
-    eventHandler: @escaping @Sendable (YouTubeRTMPSPublisherEvent) -> Void = { _ in },
+    eventHandler: @escaping @Sendable (RTMPSPublisherEvent) -> Void = { _ in },
     failureHandler: @escaping FailureHandler
   ) {
     self.init(
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
       vodAudioTrack: vodAudioTrack,
-      publisher: YouTubeRTMPSPublisher(options: .standard, eventHandler: eventHandler),
+      publisher: RTMPSPublisher(options: .standard, eventHandler: eventHandler),
       failureHandler: failureHandler)
   }
 
   init(
-    destination: YouTubeRTMPSDestination,
+    destination: RTMPSDestination,
     videoTracks: [TwitchMultitrackVideoTrack],
     audioBitRate: Int,
     vodAudioTrack: TwitchMultitrackVODAudioTrack? = nil,
@@ -158,18 +158,18 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     private struct AudioEncoding {
       let trackID: UInt8
       let aac: RTMPSAACEncoding
-      var format: YouTubeRTMPSAudioFormat { aac.format }
+      var format: RTMPSAudioFormat { aac.format }
     }
 
     var interleaver: TwitchMultitrackInterleaver
-    private let destination: YouTubeRTMPSDestination
+    private let destination: RTMPSDestination
     private let videoTracks: [TwitchMultitrackVideoTrack]
     private let audioBitRate: Int
     private let vodAudioTrack: TwitchMultitrackVODAudioTrack?
     private let publisher: any TwitchMultitrackPublishing
     private let now: @Sendable () -> Date
     private let failureHandler: FailureHandler
-    private var videoFormats: [UInt8: YouTubeRTMPSVideoFormat] = [:]
+    private var videoFormats: [UInt8: RTMPSVideoFormat] = [:]
     private var liveAudio: AudioEncoding?
     private var vodAudio: AudioEncoding?
     private var metrics = TwitchBroadcastPerformanceMetricsTracker()
@@ -179,7 +179,7 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     private var publishing = RTMPSPublishingState()
 
     init(
-      destination: YouTubeRTMPSDestination,
+      destination: RTMPSDestination,
       videoTracks: [TwitchMultitrackVideoTrack],
       audioBitRate: Int,
       vodAudioTrack: TwitchMultitrackVODAudioTrack?,
@@ -296,12 +296,12 @@ public final class TwitchMultitrackRTMPSService: Sendable {
       else { return }
       // Every announced track sends its sequence header first, so the VOD track waits for its
       // first sample like the video tracks.
-      var additionalAudio: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)] = []
+      var additionalAudio: [(trackID: UInt8, format: RTMPSAudioFormat)] = []
       if vodAudioTrack != nil {
         guard let vodAudio else { return }
         additionalAudio.append((vodAudio.trackID, vodAudio.format))
       }
-      var additional: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = []
+      var additional: [(trackID: UInt8, format: RTMPSVideoFormat)] = []
       for track in videoTracks.dropFirst() {
         guard var format = videoFormats[track.trackID] else { return }
         format.frameRate = Double(track.frameRate)
@@ -355,7 +355,7 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     }
 
     private static func mapped(_ error: any Error) -> any Error {
-      error as? YouTubeRTMPSError == .protocolFailure("publish")
+      error as? RTMPSError == .protocolFailure("publish")
         ? TwitchMultitrackRTMPSServiceError.closedAfterPublishing : error
     }
 
@@ -384,8 +384,8 @@ public final class TwitchMultitrackRTMPSService: Sendable {
 /// other tracks' key frames at the same time.
 struct TwitchMultitrackInterleaver {
   enum Media: Sendable {
-    case video(YouTubeRTMPSVideoSample, trackID: UInt8, arrival: Date)
-    case audio(YouTubeRTMPSAudioSample, trackID: UInt8)
+    case video(RTMPSVideoSample, trackID: UInt8, arrival: Date)
+    case audio(RTMPSAudioSample, trackID: UInt8)
 
     var milliseconds: Int64 {
       switch self {

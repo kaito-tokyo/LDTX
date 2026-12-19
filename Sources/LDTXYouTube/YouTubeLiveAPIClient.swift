@@ -4,7 +4,7 @@
 
 import Foundation
 import LDTXCorelibs
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 
 public enum YouTubeLiveAPIError: Error, Equatable, LocalizedError {
   case invalidURL
@@ -115,7 +115,7 @@ public struct YouTubeLiveAPIClient: Sendable {
 
   private static func rtmpsDestination(
     from stream: YouTubeLiveStream?
-  ) throws -> YouTubeRTMPSDestination {
+  ) throws -> RTMPSDestination {
     guard let stream else { throw YouTubeDualRTMPSConfigurationError.liveStreamNotFound }
     guard stream.cdn?.ingestionType == "rtmp" else {
       throw YouTubeDualRTMPSConfigurationError.unsupportedIngestionType

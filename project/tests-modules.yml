@@ -43,7 +43,7 @@ targets:
       - target: LDTXWorkspaceAppletUI
       - target: LDTXYouTube
       - target: LDTXYouTubeAuth
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

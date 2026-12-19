@@ -8,7 +8,7 @@
   import Foundation
 #endif
 
-public struct YouTubeRTMPSDestination: Sendable, Equatable, CustomStringConvertible,
+public struct RTMPSDestination: Sendable, Equatable, CustomStringConvertible,
   CustomDebugStringConvertible
 {
   public let ingestionURL: URL
@@ -20,16 +20,16 @@ public struct YouTubeRTMPSDestination: Sendable, Equatable, CustomStringConverti
       ingestionURL.port == nil || ingestionURL.port == 443,
       ingestionURL.path.split(separator: "/").count == 1,
       !streamName.isEmpty
-    else { throw YouTubeRTMPSError.invalidDestination }
+    else { throw RTMPSError.invalidDestination }
     self.ingestionURL = ingestionURL
     self.streamName = streamName
   }
 
-  public var description: String { "YouTubeRTMPSDestination(<redacted>)" }
+  public var description: String { "RTMPSDestination(<redacted>)" }
   public var debugDescription: String { description }
 }
 
-public struct YouTubeRTMPSTime: Sendable, Equatable {
+public struct RTMPSTime: Sendable, Equatable {
   public var milliseconds: Int64
 
   public init(milliseconds: Int64) {
@@ -37,7 +37,7 @@ public struct YouTubeRTMPSTime: Sendable, Equatable {
   }
 }
 
-public struct YouTubeRTMPSVideoFormat: Sendable, Equatable {
+public struct RTMPSVideoFormat: Sendable, Equatable {
   public var sequenceParameterSet: Data
   public var pictureParameterSet: Data
   public var nalUnitHeaderLength: Int
@@ -65,16 +65,16 @@ public struct YouTubeRTMPSVideoFormat: Sendable, Equatable {
   }
 }
 
-public struct YouTubeRTMPSVideoSample: Sendable, Equatable {
+public struct RTMPSVideoSample: Sendable, Equatable {
   public var avccData: Data
-  public var presentationTime: YouTubeRTMPSTime
-  public var decodeTime: YouTubeRTMPSTime
+  public var presentationTime: RTMPSTime
+  public var decodeTime: RTMPSTime
   public var isKeyFrame: Bool
 
   public init(
     avccData: Data,
-    presentationTime: YouTubeRTMPSTime,
-    decodeTime: YouTubeRTMPSTime,
+    presentationTime: RTMPSTime,
+    decodeTime: RTMPSTime,
     isKeyFrame: Bool
   ) {
     self.avccData = avccData
@@ -84,7 +84,7 @@ public struct YouTubeRTMPSVideoSample: Sendable, Equatable {
   }
 }
 
-public struct YouTubeRTMPSAudioFormat: Sendable, Equatable {
+public struct RTMPSAudioFormat: Sendable, Equatable {
   public var audioSpecificConfig: Data
   public var sampleRate: Double
   public var channelCount: Int
@@ -103,7 +103,7 @@ public struct YouTubeRTMPSAudioFormat: Sendable, Equatable {
   }
 }
 
-public enum YouTubeRTMPSPublisherEvent: Sendable, Equatable {
+public enum RTMPSPublisherEvent: Sendable, Equatable {
   case formatDetected(String)
   case connecting
   case transportConnected
@@ -139,17 +139,17 @@ public enum YouTubeRTMPSPublisherEvent: Sendable, Equatable {
   }
 }
 
-public struct YouTubeRTMPSAudioSample: Sendable, Equatable {
+public struct RTMPSAudioSample: Sendable, Equatable {
   public var rawAACData: Data
-  public var presentationTime: YouTubeRTMPSTime
+  public var presentationTime: RTMPSTime
 
-  public init(rawAACData: Data, presentationTime: YouTubeRTMPSTime) {
+  public init(rawAACData: Data, presentationTime: RTMPSTime) {
     self.rawAACData = rawAACData
     self.presentationTime = presentationTime
   }
 }
 
-public enum YouTubeRTMPSPublisherState: Sendable, Equatable {
+public enum RTMPSPublisherState: Sendable, Equatable {
   case idle
   case connecting
   case publishing
@@ -157,7 +157,7 @@ public enum YouTubeRTMPSPublisherState: Sendable, Equatable {
   case stopped
 }
 
-public enum YouTubeRTMPSError: Error, LocalizedError, Equatable,
+public enum RTMPSError: Error, LocalizedError, Equatable,
   PublicErrorDiagnosticDetailProviding
 {
   case invalidDestination

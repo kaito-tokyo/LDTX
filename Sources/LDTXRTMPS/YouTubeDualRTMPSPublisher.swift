@@ -5,65 +5,18 @@
 import Foundation
 import LDTXCorelibs
 
-public enum YouTubeRTMPSCanvas: String, Sendable, Equatable, Hashable {
-  case landscape
-  case portrait
-}
-
-/// One or two Canvas destinations used by an RTMPS publishing session.
-public struct YouTubeRTMPSDestinations: Sendable, Equatable, CustomStringConvertible,
-  CustomDebugStringConvertible
-{
-  public let landscape: YouTubeRTMPSDestination?
-  public let portrait: YouTubeRTMPSDestination?
-
-  public init(
-    landscape: YouTubeRTMPSDestination? = nil,
-    portrait: YouTubeRTMPSDestination? = nil
-  ) throws {
-    guard landscape != nil || portrait != nil,
-      landscape != portrait,
-      landscape?.streamName != portrait?.streamName
-    else { throw YouTubeRTMPSError.invalidDestination }
-    self.landscape = landscape
-    self.portrait = portrait
-  }
-
-  public init(_ dual: YouTubeDualRTMPSDestinations) {
-    landscape = dual.landscape
-    portrait = dual.portrait
-  }
-
-  public var canvases: Set<YouTubeRTMPSCanvas> {
-    var result: Set<YouTubeRTMPSCanvas> = []
-    if landscape != nil { result.insert(.landscape) }
-    if portrait != nil { result.insert(.portrait) }
-    return result
-  }
-
-  public func destination(for canvas: YouTubeRTMPSCanvas) -> YouTubeRTMPSDestination? {
-    switch canvas {
-    case .landscape: landscape
-    case .portrait: portrait
-    }
-  }
-
-  public var description: String { "YouTubeRTMPSDestinations(<redacted>)" }
-  public var debugDescription: String { description }
-}
-
 public struct YouTubeDualRTMPSDestinations: Sendable, Equatable, CustomStringConvertible,
   CustomDebugStringConvertible
 {
-  public let landscape: YouTubeRTMPSDestination
-  public let portrait: YouTubeRTMPSDestination
+  public let landscape: RTMPSDestination
+  public let portrait: RTMPSDestination
 
   public init(
-    landscape: YouTubeRTMPSDestination,
-    portrait: YouTubeRTMPSDestination
+    landscape: RTMPSDestination,
+    portrait: RTMPSDestination
   ) throws {
     guard landscape != portrait, landscape.streamName != portrait.streamName else {
-      throw YouTubeRTMPSError.invalidDestination
+      throw RTMPSError.invalidDestination
     }
     self.landscape = landscape
     self.portrait = portrait
@@ -74,24 +27,24 @@ public struct YouTubeDualRTMPSDestinations: Sendable, Equatable, CustomStringCon
 }
 
 public actor YouTubeDualRTMPSPublisher {
-  public typealias PublisherFactory = @Sendable (YouTubeRTMPSCanvas) -> YouTubeRTMPSPublisher
+  public typealias PublisherFactory = @Sendable (RTMPSCanvas) -> RTMPSPublisher
   public typealias EventHandler =
     @Sendable (
-      YouTubeRTMPSCanvas, YouTubeRTMPSPublisherEvent
+      RTMPSCanvas, RTMPSPublisherEvent
     ) -> Void
 
-  private let landscape: YouTubeRTMPSPublisher
-  private let portrait: YouTubeRTMPSPublisher
+  private let landscape: RTMPSPublisher
+  private let portrait: RTMPSPublisher
   private enum State { case idle, starting, started, stopping }
   private var state = State.idle
-  private var activeCanvases: Set<YouTubeRTMPSCanvas> = []
+  private var activeCanvases: Set<RTMPSCanvas> = []
   private var generation: UInt64 = 0
   private var stopTask: Task<Void, Never>?
 
   public init(eventHandler: @escaping EventHandler = { _, _ in }) {
-    landscape = YouTubeRTMPSPublisher(
+    landscape = RTMPSPublisher(
       options: .standard, eventHandler: { eventHandler(.landscape, $0) })
-    portrait = YouTubeRTMPSPublisher(
+    portrait = RTMPSPublisher(
       options: .standard, eventHandler: { eventHandler(.portrait, $0) })
   }
 
@@ -102,26 +55,26 @@ public actor YouTubeDualRTMPSPublisher {
 
   public func start(
     destinations: YouTubeDualRTMPSDestinations,
-    landscapeVideoFormat: YouTubeRTMPSVideoFormat,
-    portraitVideoFormat: YouTubeRTMPSVideoFormat,
-    landscapeAudioFormat: YouTubeRTMPSAudioFormat,
-    portraitAudioFormat: YouTubeRTMPSAudioFormat
+    landscapeVideoFormat: RTMPSVideoFormat,
+    portraitVideoFormat: RTMPSVideoFormat,
+    landscapeAudioFormat: RTMPSAudioFormat,
+    portraitAudioFormat: RTMPSAudioFormat
   ) async throws {
     try await start(
-      destinations: YouTubeRTMPSDestinations(destinations),
+      destinations: RTMPSDestinations(destinations),
       videoFormats: [.landscape: landscapeVideoFormat, .portrait: portraitVideoFormat],
       audioFormats: [.landscape: landscapeAudioFormat, .portrait: portraitAudioFormat])
   }
 
   public func start(
-    destinations: YouTubeRTMPSDestinations,
-    videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat],
-    audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat]
+    destinations: RTMPSDestinations,
+    videoFormats: [RTMPSCanvas: RTMPSVideoFormat],
+    audioFormats: [RTMPSCanvas: RTMPSAudioFormat]
   ) async throws {
-    guard state == .idle else { throw YouTubeRTMPSError.protocolFailure("dual start") }
+    guard state == .idle else { throw RTMPSError.protocolFailure("dual start") }
     let canvases = destinations.canvases
     guard canvases.allSatisfy({ videoFormats[$0] != nil && audioFormats[$0] != nil })
-    else { throw YouTubeRTMPSError.invalidDestination }
+    else { throw RTMPSError.invalidDestination }
     generation &+= 1
     let startGeneration = generation
     state = .starting
@@ -153,7 +106,7 @@ public actor YouTubeDualRTMPSPublisher {
         }
       }
       guard generation == startGeneration, state == .starting else {
-        throw YouTubeRTMPSError.notPublishing
+        throw RTMPSError.notPublishing
       }
       activeCanvases = canvases
       state = .started
@@ -170,11 +123,11 @@ public actor YouTubeDualRTMPSPublisher {
   }
 
   public func appendVideo(
-    _ sample: YouTubeRTMPSVideoSample,
-    canvas: YouTubeRTMPSCanvas
+    _ sample: RTMPSVideoSample,
+    canvas: RTMPSCanvas
   ) async throws {
     guard state == .started, activeCanvases.contains(canvas) else {
-      throw YouTubeRTMPSError.notPublishing
+      throw RTMPSError.notPublishing
     }
     let appendGeneration = generation
     do {
@@ -182,7 +135,7 @@ public actor YouTubeDualRTMPSPublisher {
       case .landscape: try await landscape.appendVideo(sample)
       case .portrait: try await portrait.appendVideo(sample)
       }
-    } catch let error as YouTubeRTMPSError where error == .queueLimitExceeded {
+    } catch let error as RTMPSError where error == .queueLimitExceeded {
       throw error
     } catch {
       if generation == appendGeneration { await stop() }
@@ -191,11 +144,11 @@ public actor YouTubeDualRTMPSPublisher {
   }
 
   public func appendAudio(
-    _ sample: YouTubeRTMPSAudioSample,
-    canvas: YouTubeRTMPSCanvas
+    _ sample: RTMPSAudioSample,
+    canvas: RTMPSCanvas
   ) async throws {
     guard state == .started, activeCanvases.contains(canvas) else {
-      throw YouTubeRTMPSError.notPublishing
+      throw RTMPSError.notPublishing
     }
     let appendGeneration = generation
     do {
@@ -203,7 +156,7 @@ public actor YouTubeDualRTMPSPublisher {
       case .landscape: try await landscape.appendAudio(sample)
       case .portrait: try await portrait.appendAudio(sample)
       }
-    } catch let error as YouTubeRTMPSError where error == .queueLimitExceeded {
+    } catch let error as RTMPSError where error == .queueLimitExceeded {
       throw error
     } catch {
       if generation == appendGeneration { await stop() }

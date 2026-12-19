@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-@testable import LDTXYouTubeRTMPS
+@testable import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {
@@ -41,14 +41,14 @@ extension OutputTestSuite {
       let configuration = YouTubeRTMPSStreamKeyConfiguration(
         name: "Example", streamURL: "rtmps://primary.example/live2",
         backupServerURL: backup, streamKey: "test-key")
-      #expect(throws: YouTubeRTMPSError.invalidDestination) { try configuration.destination() }
+      #expect(throws: RTMPSError.invalidDestination) { try configuration.destination() }
     }
 
     @Test("LUB-1016: Rejects empty name or key") func rejectsEmptyNameOrKey() {
       for (name, key) in [("", "key"), ("Example", "  ")] {
         let configuration = YouTubeRTMPSStreamKeyConfiguration(
           name: name, streamURL: "rtmps://primary.example/live2", streamKey: key)
-        #expect(throws: YouTubeRTMPSError.invalidDestination) { try configuration.destination() }
+        #expect(throws: RTMPSError.invalidDestination) { try configuration.destination() }
       }
     }
 
@@ -56,7 +56,7 @@ extension OutputTestSuite {
     {
       let configuration = YouTubeRTMPSStreamKeyConfiguration(
         name: "Example", streamURL: "rtmps://primary.example/live2", streamKey: "test-key")
-      #expect(throws: YouTubeRTMPSError.invalidDestination) {
+      #expect(throws: RTMPSError.invalidDestination) {
         try YouTubeDualRTMPSDestinations(
           landscape: configuration.destination(), portrait: configuration.destination())
       }

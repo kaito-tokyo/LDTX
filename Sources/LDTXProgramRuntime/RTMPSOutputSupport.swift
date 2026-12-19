@@ -8,7 +8,7 @@ import LDTXAudioKit
 /// One AAC encoder of an RTMPS output and the audio format it announces.
 struct RTMPSAACEncoding {
   let encoder: AACAudioEncoder
-  let format: YouTubeRTMPSAudioFormat
+  let format: RTMPSAudioFormat
 
   /// Creates the encoder for the format of a track's first sample.
   init(firstSample sampleBuffer: CMSampleBuffer, bitRate: Int) throws {
@@ -23,16 +23,16 @@ struct RTMPSAACEncoding {
   }
 
   /// The RTMPS packets of `sampleBuffer`.
-  func encode(_ sampleBuffer: CMSampleBuffer) throws -> [YouTubeRTMPSAudioSample] {
+  func encode(_ sampleBuffer: CMSampleBuffer) throws -> [RTMPSAudioSample] {
     try Self.packets(of: encoder.encode(sampleBuffer))
   }
 
   /// The packets of the audio the encoder still holds; every output sends them before it stops.
-  func finish() throws -> [YouTubeRTMPSAudioSample] {
+  func finish() throws -> [RTMPSAudioSample] {
     try Self.packets(of: encoder.finish())
   }
 
-  private static func packets(of samples: [CMSampleBuffer]) throws -> [YouTubeRTMPSAudioSample] {
+  private static func packets(of samples: [CMSampleBuffer]) throws -> [RTMPSAudioSample] {
     try samples.flatMap(YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from:))
   }
 }

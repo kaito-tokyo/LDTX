@@ -10,7 +10,7 @@ import Foundation
 /// an output that cannot keep up stops instead of piling up latency.
 ///
 /// Media produced while a connection is being made or remade is discarded, not queued, so the
-/// budget only ever measures a working connection; see `LDTXYouTubeRTMPS/docs/youtube-rtmps.md`.
+/// budget only ever measures a working connection; see `LDTXRTMPS/docs/rtmps.md`.
 public enum ProgramOutputLatency {
   public static let budget = Duration.seconds(2)
 }

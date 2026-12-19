@@ -8,16 +8,16 @@ internal import LDTXEnhancedRTMP
 internal import LDTXEnhancedRTMPNetwork
 import OSLog
 
-private let rtmpsLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "YouTubeRTMPS")
+private let rtmpsLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "RTMPS")
 
 /// How a publisher recovers from disconnects and ends a stream.
-public struct YouTubeRTMPSPublisherOptions: Sendable {
+public struct RTMPSPublisherOptions: Sendable {
   /// The wait before each reconnect attempt; empty stops at the first disconnect.
   public var reconnectDelays: [Duration]
   /// Whether finishing a publishing stream sends `FCUnpublish` and `deleteStream` first.
   public var unpublishesOnFinish: Bool
   /// A disconnect this soon after publishing started ends the stream with
-  /// ``YouTubeRTMPSError/protocolFailure(_:)`` for `publish` instead of reconnecting: the
+  /// ``RTMPSError/protocolFailure(_:)`` for `publish` instead of reconnecting: the
   /// server refused what was published, and reconnecting would send it again.
   public var earlyDisconnectWindow: Duration?
 
@@ -60,14 +60,14 @@ public struct YouTubeRTMPSPublisherOptions: Sendable {
 
 /// The RTMPS publisher of YouTube and Twitch output: `RTMPPublisher` from the
 /// LDTXEnhancedRTMP package over Network.framework TLS, with LDTX's value types and logging.
-public actor YouTubeRTMPSPublisher {
-  public typealias StateHandler = @Sendable (YouTubeRTMPSPublisherState) -> Void
-  public typealias EventHandler = @Sendable (YouTubeRTMPSPublisherEvent) -> Void
+public actor RTMPSPublisher {
+  public typealias StateHandler = @Sendable (RTMPSPublisherState) -> Void
+  public typealias EventHandler = @Sendable (RTMPSPublisherEvent) -> Void
 
   private let publisher: RTMPPublisher
 
   public init(
-    options: YouTubeRTMPSPublisherOptions = .init(),
+    options: RTMPSPublisherOptions = .init(),
     stateHandler: @escaping StateHandler = { _ in },
     eventHandler: @escaping EventHandler = { _ in }
   ) {
@@ -88,24 +88,24 @@ public actor YouTubeRTMPSPublisher {
   ) {
     publisher = RTMPPublisher(
       transport: transport, options: options,
-      stateHandler: { stateHandler(YouTubeRTMPSPublisherState($0)) },
-      eventHandler: { eventHandler(YouTubeRTMPSPublisherEvent($0)) },
+      stateHandler: { stateHandler(RTMPSPublisherState($0)) },
+      eventHandler: { eventHandler(RTMPSPublisherEvent($0)) },
       diagnosticHandler: Self.log)
   }
 
-  public var state: YouTubeRTMPSPublisherState {
-    get async { YouTubeRTMPSPublisherState(await publisher.state) }
+  public var state: RTMPSPublisherState {
+    get async { RTMPSPublisherState(await publisher.state) }
   }
 
   /// Connects and publishes. `additionalVideoFormats` and `additionalAudioFormats` add
   /// Enhanced RTMP v2 multitrack H.264 and AAC tracks beside track 0, each with a distinct
   /// nonzero track ID within its media type.
   public func connect(
-    to destination: YouTubeRTMPSDestination,
-    videoFormat: YouTubeRTMPSVideoFormat,
-    audioFormat: YouTubeRTMPSAudioFormat,
-    additionalVideoFormats: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)] = [],
-    additionalAudioFormats: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)] = []
+    to destination: RTMPSDestination,
+    videoFormat: RTMPSVideoFormat,
+    audioFormat: RTMPSAudioFormat,
+    additionalVideoFormats: [(trackID: UInt8, format: RTMPSVideoFormat)] = [],
+    additionalAudioFormats: [(trackID: UInt8, format: RTMPSAudioFormat)] = []
   ) async throws {
     try await publisherErrors {
       try await publisher.connect(
@@ -125,7 +125,7 @@ public actor YouTubeRTMPSPublisher {
   /// Sends a video sample of `trackID`. Track 0 drives the stream: it sets the timestamp
   /// origin and resumes a reconnect at its key frame. Each additional track starts at its own
   /// first key frame after track 0, and its samples are dropped while track 0 waits.
-  public func appendVideo(_ sample: YouTubeRTMPSVideoSample, trackID: UInt8 = 0) async throws {
+  public func appendVideo(_ sample: RTMPSVideoSample, trackID: UInt8 = 0) async throws {
     try await publisherErrors {
       try await publisher.appendVideo(
         RTMPVideoSample(
@@ -139,7 +139,7 @@ public actor YouTubeRTMPSPublisher {
 
   /// Sends an AAC frame of `trackID`; frames of an additional track are dropped until track
   /// 0's sequence start, which carries every audio track's, has been sent.
-  public func appendAudio(_ sample: YouTubeRTMPSAudioSample, trackID: UInt8 = 0) async throws {
+  public func appendAudio(_ sample: RTMPSAudioSample, trackID: UInt8 = 0) async throws {
     try await publisherErrors {
       try await publisher.appendAudio(
         RTMPAudioSample(
@@ -153,12 +153,12 @@ public actor YouTubeRTMPSPublisher {
     await publisher.finish()
   }
 
-  /// Reports the package's errors as ``YouTubeRTMPSError``; anything else passes through.
+  /// Reports the package's errors as ``RTMPSError``; anything else passes through.
   private func publisherErrors(_ body: () async throws -> Void) async throws {
     do {
       try await body()
     } catch let error as RTMPPublisherError {
-      throw YouTubeRTMPSError(error)
+      throw RTMPSError(error)
     }
   }
 
@@ -174,7 +174,7 @@ public actor YouTubeRTMPSPublisher {
   }
 }
 
-extension YouTubeRTMPSError {
+extension RTMPSError {
   init(_ error: RTMPPublisherError) {
     switch error {
     case .invalidDestination: self = .invalidDestination
@@ -188,7 +188,7 @@ extension YouTubeRTMPSError {
   }
 }
 
-extension YouTubeRTMPSPublisherState {
+extension RTMPSPublisherState {
   init(_ state: RTMPPublisherState) {
     switch state {
     case .idle: self = .idle
@@ -200,7 +200,7 @@ extension YouTubeRTMPSPublisherState {
   }
 }
 
-extension YouTubeRTMPSPublisherEvent {
+extension RTMPSPublisherEvent {
   init(_ event: RTMPPublisherEvent) {
     switch event {
     case .formatDetected(let description): self = .formatDetected(description)
@@ -221,7 +221,7 @@ extension YouTubeRTMPSPublisherEvent {
 }
 
 extension RTMPVideoFormat {
-  init(_ format: YouTubeRTMPSVideoFormat) {
+  init(_ format: RTMPSVideoFormat) {
     self.init(
       sequenceParameterSet: format.sequenceParameterSet,
       pictureParameterSet: format.pictureParameterSet,
@@ -232,7 +232,7 @@ extension RTMPVideoFormat {
 }
 
 extension RTMPAudioFormat {
-  init(_ format: YouTubeRTMPSAudioFormat) {
+  init(_ format: RTMPSAudioFormat) {
     self.init(
       audioSpecificConfig: format.audioSpecificConfig, sampleRate: format.sampleRate,
       channelCount: format.channelCount, bitRate: format.bitRate)

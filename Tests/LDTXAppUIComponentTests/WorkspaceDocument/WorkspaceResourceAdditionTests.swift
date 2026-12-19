@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXRTMPS
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletUI
-import LDTXYouTubeRTMPS
 import Testing
 
 extension AppUIComponentTestSuite.Shard1 {

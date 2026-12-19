@@ -11,7 +11,7 @@
 /// A named Twitch ingest server and stream key managed as one unit.
 ///
 /// Twitch accepts the same RTMPS client subset that LDTX uses for YouTube, so a configuration
-/// resolves to a ``YouTubeRTMPSDestination`` and is published by the shared RTMPS publisher.
+/// resolves to a ``RTMPSDestination`` and is published by the shared RTMPS publisher.
 public struct TwitchStreamKeyConfiguration: Codable, Identifiable, Equatable, Sendable,
   CustomStringConvertible, CustomDebugStringConvertible
 {
@@ -33,14 +33,14 @@ public struct TwitchStreamKeyConfiguration: Codable, Identifiable, Equatable, Se
     self.streamKey = streamKey
   }
 
-  public func destination() throws -> YouTubeRTMPSDestination {
+  public func destination() throws -> RTMPSDestination {
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       !streamKey.isEmpty,
       streamKey == streamKey.trimmingCharacters(in: .whitespacesAndNewlines),
       let url = URL(string: serverURL), url.user == nil, url.password == nil,
       url.query == nil, url.fragment == nil
-    else { throw YouTubeRTMPSError.invalidDestination }
-    return try YouTubeRTMPSDestination(ingestionURL: url, streamName: streamKey)
+    else { throw RTMPSError.invalidDestination }
+    return try RTMPSDestination(ingestionURL: url, streamName: streamKey)
   }
 
   public var description: String { "TwitchStreamKeyConfiguration(<redacted>)" }

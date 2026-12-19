@@ -24,7 +24,7 @@ targets:
       - target: LDTXWorkspaceAppletStore
       - target: LDTXWorkspaceAppletUI
       - target: LDTXTwitchEnhancedBroadcasting
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
       - package: LDTXEnhancedRTMP
         product: LDTXEnhancedRTMP
       - package: LDTXAudioKit
