@@ -66,6 +66,34 @@ struct TextOverlayRenderRequest: Sendable, Equatable {
   var pixelHeight: Int
 }
 
+/// Schedules the one-second refresh of a Clock and the one-second retry of Dynamic Text. Tests
+/// replace it to fire the schedule by hand instead of waiting for wall-clock time.
+protocol TextOverlayScheduling: Sendable {
+  /// Calls `handler` one second from now, and then every second when `repeats` is true, until
+  /// the returned closure cancels it.
+  func schedule(
+    repeats: Bool, handler: @escaping @Sendable () -> Void
+  ) -> @Sendable () -> Void
+}
+
+/// Schedules on a Dispatch timer with 100 ms of leeway.
+struct DispatchTextOverlayScheduler: TextOverlayScheduling {
+  func schedule(
+    repeats: Bool, handler: @escaping @Sendable () -> Void
+  ) -> @Sendable () -> Void {
+    let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+    timer.setEventHandler(handler: handler)
+    timer.schedule(
+      deadline: .now() + .seconds(1), repeating: repeats ? .seconds(1) : .never,
+      leeway: .milliseconds(100))
+    timer.resume()
+    return {
+      timer.setEventHandler {}
+      timer.cancel()
+    }
+  }
+}
+
 /// Metal implementation point for the retained Clock texture generator.
 ///
 /// Implementations may use half/float working textures and structured buffers,
@@ -95,7 +123,7 @@ final class TextOverlayRuntime: @unchecked Sendable {
     var renderInFlight = false
     var renderRequested = false
     var renderGeneration: UInt64 = 0
-    var timer: DispatchSourceTimer?
+    var cancelTimer: (@Sendable () -> Void)?
     var timerGeneration: UInt64 = 0
     var retainedTexture: RetainedOverlayTexture?
     var lastSuccessfulRequest: TextOverlayRenderRequest?
@@ -108,6 +136,7 @@ final class TextOverlayRuntime: @unchecked Sendable {
   private let formatter: ClockTextFormatter
   private let renderer: any TextOverlayRendering
   private let rendererQueue: DispatchQueue
+  private let scheduler: any TextOverlayScheduling
   private let overlayDidChange: OverlayDidChange
 
   init(
@@ -121,6 +150,7 @@ final class TextOverlayRuntime: @unchecked Sendable {
       label: "tokyo.kaito.ldtx.TextOverlayRuntime.renderer",
       qos: .userInitiated
     ),
+    scheduler: any TextOverlayScheduling = DispatchTextOverlayScheduler(),
     overlayDidChange: @escaping OverlayDidChange = { _ in }
   ) {
     lock = NSLock()
@@ -133,6 +163,7 @@ final class TextOverlayRuntime: @unchecked Sendable {
     self.formatter = formatter
     self.renderer = renderer
     self.rendererQueue = rendererQueue
+    self.scheduler = scheduler
     self.overlayDidChange = overlayDidChange
   }
 
@@ -150,26 +181,24 @@ final class TextOverlayRuntime: @unchecked Sendable {
   private func synchronizeTimerLocked() {
     let isDynamicText = state.component.resolvedRTFD != nil
     if isDynamicText && !state.needsRetry {
-      if state.timer != nil {
+      if state.cancelTimer != nil {
         state.timerGeneration &+= 1
-        state.timer?.setEventHandler {}
-        state.timer?.cancel()
-        state.timer = nil
+        cancelTimerLocked()
       }
       return
     }
-    guard state.timer == nil else { return }
-    let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+    guard state.cancelTimer == nil else { return }
     state.timerGeneration &+= 1
     let generation = state.timerGeneration
-    timer.setEventHandler { [weak self] in
+    state.cancelTimer = scheduler.schedule(repeats: !isDynamicText) { [weak self] in
       self?.requestRender(timerGeneration: generation)
     }
-    timer.schedule(
-      deadline: .now() + .seconds(1), repeating: isDynamicText ? .never : .seconds(1),
-      leeway: .milliseconds(100))
-    state.timer = timer
-    timer.resume()
+  }
+
+  /// Called only while holding the state lock.
+  private func cancelTimerLocked() {
+    state.cancelTimer?()
+    state.cancelTimer = nil
   }
 
   func update(
@@ -216,9 +245,7 @@ final class TextOverlayRuntime: @unchecked Sendable {
       state.isActive = false
       state.renderRequested = false
       state.timerGeneration &+= 1
-      state.timer?.setEventHandler {}
-      state.timer?.cancel()
-      state.timer = nil
+      cancelTimerLocked()
     }
   }
 
@@ -245,9 +272,7 @@ final class TextOverlayRuntime: @unchecked Sendable {
       // Cancellation does not remove callbacks already queued by an older timer.
       if let timerGeneration, timerGeneration != state.timerGeneration { return false }
       if timerGeneration != nil, state.component.resolvedRTFD != nil {
-        state.timer?.setEventHandler {}
-        state.timer?.cancel()
-        state.timer = nil
+        cancelTimerLocked()
       }
       state.renderRequested = true
       guard !state.renderInFlight else { return false }

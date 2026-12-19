@@ -100,8 +100,11 @@ struct ManualCapturePipelineIntegrationTestSuite {
     assertEqual(service.startCount, 2)
 
     service.emitRuntimeFailure(.deviceDisconnected(deviceID: "virtual-camera"))
+    // The second failure waits 250 ms before reconnecting, so the frame arrives first.
+    assertTrue(coordinator.hasPendingReconnectForTesting(cameraID: "virtual-camera"))
     assertNotNil(try service.emitVideo(frameIndex: 1))
-    try await Task.sleep(for: .milliseconds(400))
+    assertFalse(coordinator.hasPendingReconnectForTesting(cameraID: "virtual-camera"))
+    assertEqual(coordinator.reconnectAttemptForTesting(cameraID: "virtual-camera"), 0)
     assertEqual(service.startCount, 2)
 
     await withCheckedContinuation { continuation in

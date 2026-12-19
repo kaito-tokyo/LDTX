@@ -185,14 +185,18 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("text")
     let queue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.invalid-size")
+    let scheduler = ManualTextOverlayScheduler()
     let runtime = TextOverlayRuntime(
       component: component, pixelWidth: 16_384, pixelHeight: 16_384,
-      renderer: renderer, rendererQueue: queue)
+      renderer: renderer, rendererQueue: queue, scheduler: scheduler)
     defer { runtime.deactivate() }
     runtime.activate()
     queue.sync {}
     for _ in 0..<10 { runtime.update(component: component) }
-    try await Task.sleep(for: .milliseconds(1200))
+    queue.sync {}
+    expectEqual(scheduler.armedCount, 0)
+    scheduler.fire()
+    queue.sync {}
     expectEqual(renderer.requests.count, 1)
     expectTrue(runtime.retainedOverlay() == nil)
     runtime.update(component: component, pixelWidth: 256, pixelHeight: 96)
@@ -206,21 +210,33 @@ struct TextOverlayRuntimeIntegrationTestSuite {
       device: try unwrap(MTLCreateSystemDefaultDevice()), failingCalls: [1, 3])
     var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("first")
-    let runtime = TextOverlayRuntime(component: component, renderer: renderer)
+    let queue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.retry")
+    let scheduler = ManualTextOverlayScheduler()
+    let runtime = TextOverlayRuntime(
+      component: component, renderer: renderer, rendererQueue: queue, scheduler: scheduler)
     defer { runtime.deactivate() }
     runtime.activate()
-    try await waitForClock(timeout: 10) {
-      renderer.requests.count == 2 && runtime.retainedOverlay() != nil
-    }
+    queue.sync {}
+    expectEqual(renderer.requests.count, 1)
+    expectEqual(scheduler.armedCount, 1)
+    scheduler.fire()
+    queue.sync {}
+    expectEqual(renderer.requests.count, 2)
+    expectEqual(scheduler.armedCount, 0)
     let firstTexture = try unwrap(runtime.retainedOverlay())
     component.resolvedRTFD = try richTextData("second")
     runtime.update(component: component)
-    try await waitForClock(timeout: 10) { renderer.requests.count == 3 }
+    queue.sync {}
+    expectEqual(renderer.requests.count, 3)
     expectTrue(runtime.retainedOverlay() === firstTexture)
-    try await waitForClock(timeout: 10) {
-      renderer.requests.count == 4 && runtime.retainedOverlay() !== firstTexture
-    }
-    try await Task.sleep(for: .milliseconds(1200))
+    expectEqual(scheduler.armedCount, 1)
+    scheduler.fire()
+    queue.sync {}
+    expectEqual(renderer.requests.count, 4)
+    expectTrue(runtime.retainedOverlay() !== firstTexture)
+    expectEqual(scheduler.armedCount, 0)
+    scheduler.fire()
+    queue.sync {}
     expectEqual(renderer.requests.count, 4)
   }
 
@@ -231,12 +247,16 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("text")
     let queue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.retry-cancellation")
+    let scheduler = ManualTextOverlayScheduler()
     let runtime = TextOverlayRuntime(
-      component: component, renderer: renderer, rendererQueue: queue)
+      component: component, renderer: renderer, rendererQueue: queue, scheduler: scheduler)
     runtime.activate()
     queue.sync {}
+    expectEqual(scheduler.armedCount, 1)
     runtime.deactivate()
-    try await Task.sleep(for: .milliseconds(1200))
+    expectEqual(scheduler.armedCount, 0)
+    scheduler.fire()
+    queue.sync {}
     expectEqual(renderer.requests.count, 1)
     expectTrue(runtime.retainedOverlay() == nil)
   }
@@ -345,17 +365,24 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     let renderer = ClockOverlayRendererSpy(device: device)
     var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("first")
+    let queue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.no-polling")
+    let scheduler = ManualTextOverlayScheduler()
     let runtime = TextOverlayRuntime(
-      component: component, currentTimeProvider: time, renderer: renderer)
+      component: component, currentTimeProvider: time, renderer: renderer,
+      rendererQueue: queue, scheduler: scheduler)
     defer { runtime.deactivate() }
     runtime.activate()
-    try await waitForClock(timeout: 3) { renderer.requests.count == 1 }
-    try await Task.sleep(for: .milliseconds(1200))
+    queue.sync {}
+    assertEqual(renderer.requests.count, 1)
+    assertEqual(scheduler.armedCount, 0)
+    scheduler.fire()
+    queue.sync {}
     assertEqual(renderer.requests.count, 1)
     assertEqual(time.invocationCount, 0)
     component.resolvedRTFD = try richTextData("second")
     runtime.update(component: component)
-    try await waitForClock(timeout: 3) { renderer.requests.count == 2 }
+    queue.sync {}
+    assertEqual(renderer.requests.count, 2)
     assertEqual(renderer.requests.last?.component.resolvedRTFD, component.resolvedRTFD)
   }
 
@@ -409,22 +436,35 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     let timeProvider = CountingClockCurrentTimeProvider(
       date: Date(timeIntervalSince1970: 1_700_000_000))
     let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.timer")
+    let scheduler = ManualTextOverlayScheduler()
     let runtime = TextOverlayRuntime(
       component: TextOverlayComponent(), currentTimeProvider: timeProvider,
-      renderer: ClockOverlayRendererSpy(device: device), rendererQueue: rendererQueue)
+      renderer: ClockOverlayRendererSpy(device: device), rendererQueue: rendererQueue,
+      scheduler: scheduler)
     defer { runtime.deactivate() }
 
     runtime.activate()
     runtime.activate()
-    try await waitForClock(timeout: 10) { timeProvider.invocationCount >= 2 }
+    rendererQueue.sync {}
+    assertEqual(scheduler.armedCount, 1)
+    let activeCount = timeProvider.invocationCount
+    scheduler.fire()
+    rendererQueue.sync {}
+    assertEqual(timeProvider.invocationCount, activeCount + 1)
     runtime.deactivate()
     rendererQueue.sync {}
+    assertEqual(scheduler.armedCount, 0)
     let stoppedCount = timeProvider.invocationCount
-    try await Task.sleep(for: .seconds(1.3))
+    scheduler.fire()
+    rendererQueue.sync {}
     assertEqual(timeProvider.invocationCount, stoppedCount)
 
     runtime.activate()
-    try await waitForClock(timeout: 10) { timeProvider.invocationCount >= stoppedCount + 2 }
+    rendererQueue.sync {}
+    assertEqual(scheduler.armedCount, 1)
+    scheduler.fire()
+    rendererQueue.sync {}
+    assertEqual(timeProvider.invocationCount, stoppedCount + 2)
   }
 
   @Test("LUB-1054: Deinitialization cancels timer without retaining runtime")
@@ -433,19 +473,23 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     let timeProvider = CountingClockCurrentTimeProvider(
       date: Date(timeIntervalSince1970: 1_700_000_000))
     let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.timer-deinit")
+    let scheduler = ManualTextOverlayScheduler()
     weak var releasedRuntime: TextOverlayRuntime?
     do {
       let runtime = TextOverlayRuntime(
         component: TextOverlayComponent(), currentTimeProvider: timeProvider,
-        renderer: ClockOverlayRendererSpy(device: device), rendererQueue: rendererQueue)
+        renderer: ClockOverlayRendererSpy(device: device), rendererQueue: rendererQueue,
+        scheduler: scheduler)
       releasedRuntime = runtime
       runtime.activate()
-      waitUntil(timeout: 2) { timeProvider.invocationCount >= 1 }
       rendererQueue.sync {}
+      assertEqual(scheduler.armedCount, 1)
     }
     waitUntil(timeout: 2) { releasedRuntime == nil }
+    assertEqual(scheduler.armedCount, 0)
     let stoppedCount = timeProvider.invocationCount
-    Thread.sleep(forTimeInterval: 1.3)
+    scheduler.fire()
+    rendererQueue.sync {}
     assertEqual(timeProvider.invocationCount, stoppedCount)
   }
 
@@ -913,9 +957,8 @@ struct TextOverlayRuntimeIntegrationTestSuite {
       ]))
 
     producer.update(configuration: configuration)
-    try await waitForClock(timeout: 2) { attempts.value == 1 }
     producer.update(configuration: configuration)
-    try await Task.sleep(for: .milliseconds(100))
+    producer.waitForPendingUpdates()
     expectEqual(attempts.value, 1)
     expectTrue(producer.textures.snapshot().isEmpty)
   }
@@ -953,19 +996,24 @@ struct TextOverlayRuntimeIntegrationTestSuite {
   func producerRetriesUnchangedConfigurationAfterSetupFailure() async throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let attempts = ClockOverlayInitializationAttemptCounter()
-    let producer = ProgramOverlayProducer(registryFactory: {
-      attempts.increment()
-      if attempts.value == 1 { throw ClockOverlayRendererSpyError.requestedFailure }
-      return try ProgramOverlayRegistry(
-        device: device, currentTimeProvider: SystemClockCurrentTimeProvider())
-    })
+    let uptime = ManualUptime()
+    let producer = ProgramOverlayProducer(
+      registryFactory: {
+        attempts.increment()
+        if attempts.value == 1 { throw ClockOverlayRendererSpyError.requestedFailure }
+        return try ProgramOverlayRegistry(
+          device: device, currentTimeProvider: SystemClockCurrentTimeProvider())
+      }, uptime: { uptime.seconds })
     defer { producer.stop() }
     let configuration = clockRuntimeConfiguration(component: TextOverlayComponent())
     producer.update(configuration: configuration)
-    try await waitForClock(timeout: 2) { attempts.value == 1 }
-    producer.update(configuration: configuration)
-    try await Task.sleep(for: .milliseconds(1100))
+    producer.waitForPendingUpdates()
     expectEqual(attempts.value, 1)
+    uptime.advance(by: 0.9)
+    producer.update(configuration: configuration)
+    producer.waitForPendingUpdates()
+    expectEqual(attempts.value, 1)
+    uptime.advance(by: 0.1)
     producer.update(configuration: configuration)
     try await waitForClock(timeout: 3) { !producer.textures.snapshot().isEmpty }
     expectEqual(attempts.value, 2)
@@ -1951,4 +1999,59 @@ private final class DrainCompletionCounter: @unchecked Sendable {
   private var count = 0
   var value: Int { lock.withLock { count } }
   func increment() { lock.withLock { count += 1 } }
+}
+
+/// Fires the runtime's one-second schedule by hand, as if a second had passed, so tests observe
+/// what the runtime does and does not do without waiting for wall-clock time.
+// @unchecked Sendable: `entries` and `nextID` are read and written only inside `lock`.
+private final class ManualTextOverlayScheduler: TextOverlayScheduling, @unchecked Sendable {
+  private struct Entry {
+    let id: Int
+    let repeats: Bool
+    let handler: @Sendable () -> Void
+  }
+
+  private let lock = NSLock()
+  private var entries: [Entry] = []
+  private var nextID = 0
+
+  /// The schedules that are neither cancelled nor, for a one-shot schedule, fired.
+  var armedCount: Int { lock.withLock { entries.count } }
+
+  func schedule(
+    repeats: Bool, handler: @escaping @Sendable () -> Void
+  ) -> @Sendable () -> Void {
+    let id = lock.withLock { () -> Int in
+      nextID += 1
+      entries.append(Entry(id: nextID, repeats: repeats, handler: handler))
+      return nextID
+    }
+    return { [weak self] in
+      guard let self else { return }
+      self.lock.withLock { self.entries.removeAll { $0.id == id } }
+    }
+  }
+
+  /// Fires every armed schedule once.
+  func fire() {
+    let due = lock.withLock { () -> [Entry] in
+      let due = entries
+      entries.removeAll { !$0.repeats }
+      return due
+    }
+    for entry in due { entry.handler() }
+  }
+}
+
+/// A system uptime that moves only when a test advances it.
+// @unchecked Sendable: `value` is read and written only inside `lock`.
+private final class ManualUptime: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: TimeInterval = 1_000
+
+  var seconds: TimeInterval { lock.withLock { value } }
+
+  func advance(by seconds: TimeInterval) {
+    lock.withLock { value += seconds }
+  }
 }

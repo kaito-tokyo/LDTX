@@ -630,6 +630,13 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     stateLock.withLock { capturesByCameraID[cameraID]?.reconnectAttempt }
   }
 
+  /// Whether a reconnect is scheduled and not yet cancelled for `cameraID`.
+  func hasPendingReconnectForTesting(cameraID: String) -> Bool {
+    stateLock.withLock {
+      capturesByCameraID[cameraID]?.reconnectWorkItem.map { !$0.isCancelled } ?? false
+    }
+  }
+
   private func makeFrame(
     _ sampleBuffer: CMSampleBuffer,
     capture: WorkspaceCaptureSessionCapture
