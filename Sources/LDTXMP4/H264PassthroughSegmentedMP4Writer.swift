@@ -29,7 +29,7 @@ public enum H264PassthroughSegmentedMP4WriterError: Error, LocalizedError {
 }
 
 // @unchecked Sendable: Every mutable member (`videoInput`, `pending`, `nextSegmentNumber`,
-// `isFinishing`, `isDrainScheduled`, `storedFailure`, `finishHandler`) and the `AVAssetWriter` are
+// `isFinishing`, `isDrainScheduled`, `storedFailure`, `finishHandler`, `finishCallers`) and the `AVAssetWriter` are
 // used only on the serial `queue`: `append`, `appendFirst`, `finish` and the segment delegate
 // callback hop onto it with `queue.async` (or `queue.sync`), and all other members are `let`s set
 // in `init`.
@@ -51,6 +51,7 @@ public final class H264PassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDel
   private var isDrainScheduled = false
   private var storedFailure: (any Error)?
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var finishCallers = SegmentedMP4FinishCallers()
 
   public init(
     targetSegmentDurationSeconds: Int,
@@ -132,15 +133,19 @@ public final class H264PassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDel
   ) {
     queue.async { [self] in
       guard !isFinishing else {
-        completionHandler(.success(()))
+        finishCallers.join(completionHandler)
         return
       }
       isFinishing = true
       if let storedFailure {
+        finishCallers.complete(.failure(storedFailure))
         completionHandler(.failure(storedFailure))
         return
       }
-      finishHandler = completionHandler
+      finishHandler = { [self] result in
+        completionHandler(result)
+        queue.async { self.finishCallers.complete(result) }
+      }
       finishWhenDrained()
     }
   }

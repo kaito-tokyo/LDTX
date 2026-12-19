@@ -7,7 +7,7 @@ import CoreMedia
 import Foundation
 
 // @unchecked Sendable: Every mutable member (`pending`, `pendingAAC`, `nextSegmentNumber`,
-// `didStartSession`, `isFinishing`, `storedFailure`, `finishHandler` and the non-thread-safe
+// `didStartSession`, `isFinishing`, `storedFailure`, `finishHandler`, `finishCallers` and the non-thread-safe
 // `pcmNormalizer`, `aacEncoder` and `recordingClock`) and the `AVAssetWriter` are used only on the
 // serial `queue`: `append`, `finish`, `cancel(with:)` and the segment delegate callback hop onto it
 // with `queue.async` (or `queue.sync`), and all other members are `let`s set in `init`.
@@ -44,6 +44,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   private let aacEncoder: InputDeviceAACAudioEncoder
   private let recordingClock: InputDeviceRecordingAudioClock
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var finishCallers = SegmentedMP4FinishCallers()
   /// The pending media bounds of LDTXMP4's `SegmentedMP4PendingMediaLimit`, which this package
   /// cannot import.
   static let maximumPendingDuration = CMTime(seconds: 30, preferredTimescale: 600)
@@ -153,7 +154,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   ) {
     queue.async { [self] in
       guard !isFinishing else {
-        completionHandler(.success(()))
+        finishCallers.join(completionHandler)
         return
       }
       isFinishing = true
@@ -161,10 +162,14 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
       liveSilenceTarget = nil
       finishTime = presentationTime?.isNumeric == true ? presentationTime : nil
       if let storedFailure {
+        finishCallers.complete(.failure(storedFailure))
         completionHandler(.failure(storedFailure))
         return
       }
-      finishHandler = completionHandler
+      finishHandler = { [self] result in
+        completionHandler(result)
+        queue.async { self.finishCallers.complete(result) }
+      }
       if !didStartSession, let finishTime, CMTimeCompare(finishTime, .zero) > 0 {
         do {
           try AVAssetWriterLifecycleGate.start { try assetWriter.start() }

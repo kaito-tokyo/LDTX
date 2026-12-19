@@ -64,3 +64,9 @@ Feature: finalize complete recording packages
     Given a record of two Canvases where one has accepted its first sync sample
     When the held video of that Canvas spans more than 60 seconds before the other starts
     Then the record fails with an error naming the cause, and no held video is dropped silently
+
+  @LUB-1060.10 @Unit
+  Scenario: Give a repeated finish the first finish's result
+    Given a segmented writer whose finish is running or has completed
+    When finish is called again
+    Then the later caller receives the first finish's result when it is known, never an unconditional success

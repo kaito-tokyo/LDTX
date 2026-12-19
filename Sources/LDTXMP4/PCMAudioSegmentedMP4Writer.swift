@@ -8,7 +8,7 @@ import Foundation
 import LDTXAudioKit
 
 // @unchecked Sendable: Every mutable member (`pending`, `pendingAAC`, `nextSegmentNumber`,
-// `didStartSession`, `isFinishing`, `storedFailure`, `finishHandler` and the non-thread-safe
+// `didStartSession`, `isFinishing`, `storedFailure`, `finishHandler`, `finishCallers` and the non-thread-safe
 // `pcmNormalizer`, `aacEncoder` and `recordingClock`) and the `AVAssetWriter` are used only on the
 // serial `queue`: `append`, `finish`, `cancel(with:)` and the segment delegate callback hop onto it
 // with `queue.async` (or `queue.sync`), and all other members are `let`s set in `init`.
@@ -38,6 +38,7 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate, 
   private let aacEncoder: AACAudioEncoder
   private let recordingClock: RecordingAudioClock
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var finishCallers = SegmentedMP4FinishCallers()
 
   public init(
     formatDescription: CMAudioFormatDescription,
@@ -140,16 +141,20 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate, 
   ) {
     queue.async { [self] in
       guard !isFinishing else {
-        completionHandler(.success(()))
+        finishCallers.join(completionHandler)
         return
       }
       isFinishing = true
       finishTime = presentationTime?.isNumeric == true ? presentationTime : nil
       if let storedFailure {
+        finishCallers.complete(.failure(storedFailure))
         completionHandler(.failure(storedFailure))
         return
       }
-      finishHandler = completionHandler
+      finishHandler = { [self] result in
+        completionHandler(result)
+        queue.async { self.finishCallers.complete(result) }
+      }
       if !didStartSession, let finishTime, CMTimeCompare(finishTime, .zero) > 0 {
         do {
           try AVAssetWriterLifecycleGate.start { try assetWriter.start() }

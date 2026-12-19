@@ -37,7 +37,7 @@ public enum MuxedPassthroughSegmentedMP4WriterError: Error, LocalizedError {
 /// Muxes pre-encoded H.264 and AAC into fragmented MP4 without rewriting boxes.
 // @unchecked Sendable: Every mutable member (`pending`, `nextSegmentNumber`, `segmentStartTime`,
 // `latestVideoTime`, `latestAudioTime`, `hasAppendedSample`, `isFinishing`, `storedFailure`,
-// `finishHandler`) and the `AVAssetWriter` are used only on the serial `queue`:
+// `finishHandler`, `finishCallers`) and the `AVAssetWriter` are used only on the serial `queue`:
 // `append(video:audio:)`, `finish` and the segment delegate callback hop onto it with `queue.async`
 // (or `queue.sync`), and all other members are `let`s set in `init`.
 public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
@@ -70,6 +70,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   private var isDrainScheduled = false
   private var storedFailure: (any Error)?
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var finishCallers = SegmentedMP4FinishCallers()
 
   public init(
     videoFormatDescription: CMVideoFormatDescription,
@@ -146,15 +147,19 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   ) {
     queue.async { [self] in
       guard !isFinishing else {
-        completionHandler(.success(()))
+        finishCallers.join(completionHandler)
         return
       }
       isFinishing = true
       if let storedFailure {
+        finishCallers.complete(.failure(storedFailure))
         completionHandler(.failure(storedFailure))
         return
       }
-      finishHandler = completionHandler
+      finishHandler = { [self] result in
+        completionHandler(result)
+        queue.async { self.finishCallers.complete(result) }
+      }
       finishWhenDrained()
     }
   }
