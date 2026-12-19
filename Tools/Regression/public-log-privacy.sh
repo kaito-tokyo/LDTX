@@ -25,6 +25,10 @@ module LDTXFontRasterizer {
   umbrella header "$repository/Packages/LDTXFontRasterizer/Sources/LDTXFontRasterizer/include/LDTXFontRasterizer.h"
   export *
 }
+module LDTXWebWidgetWire {
+  umbrella "$repository/Packages/LDTXWebWidget/Sources/LDTXWebWidgetWire/include"
+  export *
+}
 EOF
 xcrun swiftc -swift-version 6 -parse-as-library \
   -module-cache-path "$probe_directory/cache" -F "$products" -F "$products/PackageFrameworks" -I "$products" \
@@ -32,7 +36,7 @@ xcrun swiftc -swift-version 6 -parse-as-library \
   -Xcc -fmodule-map-file="$probe_directory/nanopb.modulemap" \
   -Xcc -fmodule-map-file="$probe_directory/runtime-c.modulemap" \
   -Xcc -I"$repository/Packages/LDTXCorelibs/Sources/nanopb/include" \
-  -framework LDTXDash -framework LDTXCorelibs -framework LDTXProgramRuntime \
+  -framework LDTXCorelibs -framework LDTXProgramRuntime \
   -framework LDTXWorkspaceAppletModel \
   -Xlinker -rpath -Xlinker "$products" \
   -Xlinker -rpath -Xlinker "$products/PackageFrameworks" \
@@ -51,10 +55,6 @@ import sys
 with open(sys.argv[1]) as source:
     messages = [entry.get("eventMessage", "") for entry in json.load(source)]
 assert any("discardedCount=1" in message for message in messages), "Missing normalization event"
-assert any(
-    "DASH PUT transport failure" in message and "code=220" in message
-    for message in messages
-), "Missing transport error event/code"
 assert any(
     "folder bookmark creation failed" in message
     and "domain=NSCocoaErrorDomain code=" in message

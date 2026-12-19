@@ -18,9 +18,9 @@ Tools/Regression/public-log-privacy.sh
 ```
 
 An optional argument selects the absolute Debug products directory. The probe calls production duplicate-step
-normalization and a mock-only DASH transport failure with distinctive private
-names, an error domain, a path and OCR-like text. It checks ordinary unified-log
-collection for both expected events, the public count/error code, and absence of
+normalization and a failing folder bookmark creation with distinctive private
+names, a path and OCR-like text. It checks ordinary unified-log collection for
+both expected events, the public count and error domain and code, and absence of
 the fixtures. It does not contact the network or use capture devices or recordings.
 
 Xcode's test runner can collect private values, so its logs are not a substitute
