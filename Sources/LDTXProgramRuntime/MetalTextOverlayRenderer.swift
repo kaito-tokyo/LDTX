@@ -12,7 +12,7 @@ import LDTXRichText
 import Metal
 import simd
 
-enum MetalClockOverlayRendererError: Error, LocalizedError {
+enum MetalTextOverlayRendererError: Error, LocalizedError {
   case commandQueueCreationFailed
   case fontDataUnavailable
   case glyphAtlasCreationFailed
@@ -56,7 +56,7 @@ enum MetalClockOverlayRendererError: Error, LocalizedError {
 // @unchecked Sendable: Every stored property is an immutable `let` and the Metal device, command
 // queue, atlas texture and pipeline state are only read after `init`; each render creates its own
 // command buffer and textures.
-final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendable {
+final class MetalTextOverlayRenderer: TextOverlayRendering, @unchecked Sendable {
   private struct GlyphMetric {
     var atlasRect: SIMD4<Float>
     var offset: SIMD2<Float>
@@ -94,7 +94,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
 
   convenience init(device: MTLDevice) throws {
     guard let fontURL = NotoSansFontResources.bundledUprightVariableFontURL else {
-      throw MetalClockOverlayRendererError.fontDataUnavailable
+      throw MetalTextOverlayRendererError.fontDataUnavailable
     }
     try self.init(device: device, fontURL: fontURL)
   }
@@ -103,7 +103,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
   // the bundled, verified Noto Sans asset through init(device:).
   init(device: MTLDevice, fontURL: URL) throws {
     guard let commandQueue = device.makeCommandQueue() else {
-      throw MetalClockOverlayRendererError.commandQueueCreationFailed
+      throw MetalTextOverlayRendererError.commandQueueCreationFailed
     }
     self.device = device
     self.commandQueue = commandQueue
@@ -117,7 +117,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     guard let vertex = library.makeFunction(name: "clockOverlayVertex"),
       let colorAlphaFragment = library.makeFunction(name: "clockOverlayColorAlphaFragment")
     else {
-      throw MetalClockOverlayRendererError.shaderFunctionUnavailable
+      throw MetalTextOverlayRendererError.shaderFunctionUnavailable
     }
 
     let colorAlphaDescriptor = MTLRenderPipelineDescriptor()
@@ -129,13 +129,13 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     colorAlphaPipeline = try device.makeRenderPipelineState(descriptor: colorAlphaDescriptor)
   }
 
-  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> RetainedOverlayTexture {
+  func renderTextOverlay(_ request: TextOverlayRenderRequest) throws -> RetainedOverlayTexture {
     let request = request.normalizedForRendering
     guard request.pixelWidth > 0, request.pixelHeight > 0,
       request.pixelWidth <= 16_384,
       request.pixelHeight <= 16_384
     else {
-      throw MetalClockOverlayRendererError.invalidTextureSize
+      throw MetalTextOverlayRendererError.invalidTextureSize
     }
 
     if request.component.resolvedRTFD != nil {
@@ -164,7 +164,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
         options: .storageModeShared
       )
     else {
-      throw MetalClockOverlayRendererError.glyphBufferCreationFailed
+      throw MetalTextOverlayRendererError.glyphBufferCreationFailed
     }
 
     var uniforms = Uniforms(
@@ -178,7 +178,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       glyphCount: UInt32(glyphs.count)
     )
     guard let commandBuffer = commandQueue.makeCommandBuffer() else {
-      throw MetalClockOverlayRendererError.commandBufferCreationFailed
+      throw MetalTextOverlayRendererError.commandBufferCreationFailed
     }
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = colorTexture
@@ -188,7 +188,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     pass.colorAttachments[1].loadAction = .dontCare
     pass.colorAttachments[1].storeAction = .store
     guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
-      throw MetalClockOverlayRendererError.renderEncoderCreationFailed
+      throw MetalTextOverlayRendererError.renderEncoderCreationFailed
     }
     encoder.label = "Clock Overlay Retained Texture"
     encoder.setRenderPipelineState(colorAlphaPipeline)
@@ -200,24 +200,24 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     commandBuffer.commit()
     commandBuffer.waitUntilCompleted()
     guard commandBuffer.status == .completed else {
-      throw MetalClockOverlayRendererError.renderFailed
+      throw MetalTextOverlayRendererError.renderFailed
     }
     return try RetainedOverlayTexture(colorTexture: colorTexture, alphaTexture: alphaTexture)
   }
 
   /// Core Text provides Unicode shaping and system font fallback on the overlay worker queue.
-  private func renderDynamicText(_ request: ClockOverlayRenderRequest) throws
+  private func renderDynamicText(_ request: TextOverlayRenderRequest) throws
     -> RetainedOverlayTexture
   {
     let width = request.pixelWidth
     let height = request.pixelHeight
     guard width <= Self.dynamicTextPixelBudget / height else {
-      throw MetalClockOverlayRendererError.invalidTextureSize
+      throw MetalTextOverlayRendererError.invalidTextureSize
     }
     let component = request.component
     // A document that cannot be decoded fails with its own error, not as a texture failure.
     guard let data = component.resolvedRTFD else {
-      throw MetalClockOverlayRendererError.dynamicTextDocumentMissing
+      throw MetalTextOverlayRendererError.dynamicTextDocumentMissing
     }
     let original = try LDTXRichTextDocument(rtfd: data).attributedString()
     var rgba = [UInt8](repeating: 0, count: width * height * 4)
@@ -250,7 +250,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
         CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil), context)
       return true
     }
-    guard rendered else { throw MetalClockOverlayRendererError.textureCreationFailed }
+    guard rendered else { throw MetalTextOverlayRendererError.textureCreationFailed }
     var rgb565 = [UInt16](repeating: 0, count: width * height)
     var alpha = [UInt8](repeating: 0, count: width * height)
     for index in alpha.indices {
@@ -271,7 +271,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       descriptor.storageMode = .shared
       descriptor.usage = .shaderRead
       guard let texture = device.makeTexture(descriptor: descriptor) else {
-        throw MetalClockOverlayRendererError.textureCreationFailed
+        throw MetalTextOverlayRendererError.textureCreationFailed
       }
       return texture
     }
@@ -303,14 +303,14 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     descriptor.usage = [.renderTarget, .shaderRead]
     descriptor.storageMode = .private
     guard let texture = device.makeTexture(descriptor: descriptor) else {
-      throw MetalClockOverlayRendererError.textureCreationFailed
+      throw MetalTextOverlayRendererError.textureCreationFailed
     }
     return texture
   }
 
   /// Reserve enough room for every formatted digit, avoiding a size change on each tick.
   /// This uses the same bundled-font atlas metrics as glyph rendering, on the producer queue.
-  func naturalClockSize(for component: ClockComponent) -> SIMD2<Float>? {
+  func naturalClockSize(for component: TextOverlayComponent) -> SIMD2<Float>? {
     Self.naturalClockSize(for: component, metrics: metrics)
   }
 
@@ -321,12 +321,12 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
   }()
 
   /// The size `naturalClockSize(for:)` gives a renderer that uses the bundled font.
-  static func bundledNaturalClockSize(for component: ClockComponent) -> SIMD2<Float>? {
+  static func bundledNaturalClockSize(for component: TextOverlayComponent) -> SIMD2<Float>? {
     bundledMetrics.flatMap { naturalClockSize(for: component, metrics: $0) }
   }
 
   private static func naturalClockSize(
-    for component: ClockComponent, metrics: [GlyphMetric]
+    for component: TextOverlayComponent, metrics: [GlyphMetric]
   ) -> SIMD2<Float>? {
     guard let fontSize = component.fontSize, fontSize.isFinite, fontSize > 0 else { return nil }
     func metric(_ character: Character) -> GlyphMetric {
@@ -354,7 +354,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       (glyphs.map { $0.offset.y + $0.size.y }.max() ?? 0)
       - (glyphs.map { $0.offset.y }.min() ?? 0)
     let height = component.showsDate ? lineHeight * 2 + Self.atlasPixelHeight * 0.12 : lineHeight
-    let outlines = component.normalizedForClockOverlayRendering.outlines
+    let outlines = component.normalizedForTextOverlayRendering.outlines
     let padding = 4 + outlines.reduce(Float(0)) { $0 + $1.thickness }
     let size = SIMD2(
       ceil(width * fontSize / Self.atlasPixelHeight + padding * 2),
@@ -365,7 +365,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     return size
   }
 
-  private func makeGlyphInstances(for request: ClockOverlayRenderRequest) -> [GlyphInstance] {
+  private func makeGlyphInstances(for request: TextOverlayRenderRequest) -> [GlyphInstance] {
     let lines = request.text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
       line.unicodeScalars.compactMap { scalar -> GlyphMetric? in
         let value = scalar.value
@@ -459,7 +459,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     descriptor.usage = .shaderRead
     descriptor.storageMode = .shared
     guard let texture = device.makeTexture(descriptor: descriptor) else {
-      throw MetalClockOverlayRendererError.textureCreationFailed
+      throw MetalTextOverlayRendererError.textureCreationFailed
     }
     pixels.withUnsafeBytes { bytes in
       texture.replace(
@@ -474,7 +474,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
 
   private static func bakeGlyphs(fontURL: URL) throws -> (pixels: [UInt8], metrics: [GlyphMetric]) {
     guard let fontData = try? Data(contentsOf: fontURL) else {
-      throw MetalClockOverlayRendererError.fontDataUnavailable
+      throw MetalTextOverlayRendererError.fontDataUnavailable
     }
     var pixels = [UInt8](repeating: 0, count: atlasWidth * atlasHeight)
     var bakedGlyphs = [LDTXBakedGlyph](repeating: LDTXBakedGlyph(), count: glyphCount)
@@ -494,7 +494,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       }
     }
     guard result > 0 else {
-      throw MetalClockOverlayRendererError.glyphAtlasCreationFailed
+      throw MetalTextOverlayRendererError.glyphAtlasCreationFailed
     }
 
     let atlasSize = SIMD2<Float>(Float(atlasWidth), Float(atlasHeight))
@@ -517,7 +517,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
   }
 }
 
-extension ClockComponent {
+extension TextOverlayComponent {
   fileprivate var foregroundColor: SIMD4<Float> {
     SIMD4<Float>(foregroundRed, foregroundGreen, foregroundBlue, foregroundAlpha)
   }

@@ -38,7 +38,7 @@ MainActor when they do not access Session state or Session-owned output.
 
 ## Clock refresh uses a native timer
 
-Each `ClockOverlayRuntime` owns a `DispatchSourceTimer` while active. It requests
+Each `TextOverlayRuntime` owns a `DispatchSourceTimer` while active. It requests
 refreshes roughly once per second on a utility queue and dispatches rendering to
 its renderer queue. Activation also requests an immediate render. Deactivation
 cancels the timer; stale callbacks from earlier activations are ignored.

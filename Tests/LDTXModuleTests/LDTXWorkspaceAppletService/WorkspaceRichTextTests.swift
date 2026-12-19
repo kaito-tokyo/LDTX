@@ -35,7 +35,7 @@ import Testing
     let values = [LDTXVariableKey(visionID: 11, item: .text): "勝利 <b>literal</b>"]
     let components = WorkspaceV4RenderGraph.componentsByInternalID(
       definition, variableStore: values)
-    guard case .clock(let overlay) = components[2] else {
+    guard case .textOverlay(let overlay) = components[2] else {
       Issue.record("Missing text overlay")
       return
     }

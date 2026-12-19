@@ -12,17 +12,17 @@ import LDTXRichText
 import Metal
 import Testing
 
-extension ClockOverlayRuntimeIntegrationTestSuite {
+extension TextOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Oversized clock refresh preserves previous texture")
   func oversizedClockRefreshPreservesPreviousTexture() throws {
     let device = try require(MTLCreateSystemDefaultDevice())
     let registry = try ProgramOverlayRegistry(
       device: device, currentTimeProvider: FixedClockCurrentTimeProvider(date: Date()))
     defer { registry.deactivateAll() }
-    var component = ClockComponent(fontSize: 48)
+    var component = TextOverlayComponent(fontSize: 48)
     func synchronize() {
       registry.synchronize(
-        composite: .init(steps: [.init(id: "clock", component: .clock(component))]),
+        composite: .init(steps: [.init(id: "clock", component: .textOverlay(component))]),
         outputWidth: 1920, outputHeight: 1080)
     }
     synchronize()
@@ -63,8 +63,8 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
 
   @Test("LUB-1054: Natural clock extent includes both outlines")
   func naturalClockExtentIncludesBothOutlines() throws {
-    let renderer = try MetalClockOverlayRenderer(device: require(MTLCreateSystemDefaultDevice()))
-    var component = ClockComponent(fontSize: 48)
+    let renderer = try MetalTextOverlayRenderer(device: require(MTLCreateSystemDefaultDevice()))
+    var component = TextOverlayComponent(fontSize: 48)
     let plain = try require(renderer.naturalClockSize(for: component))
     component.outlines = [
       ClockTextOutline(thickness: 8, color: "black"),
@@ -86,21 +86,22 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
 
   @Test("Bundled Clock metrics match the renderer without a Metal device")
   func bundledClockMetricsMatchRenderer() throws {
-    let renderer = try MetalClockOverlayRenderer(device: require(MTLCreateSystemDefaultDevice()))
-    var component = ClockComponent(fontSize: 48)
+    let renderer = try MetalTextOverlayRenderer(device: require(MTLCreateSystemDefaultDevice()))
+    var component = TextOverlayComponent(fontSize: 48)
     component.showsDate = true
     component.outlines = [ClockTextOutline(thickness: 4, color: "black")]
     let expected = try require(renderer.naturalClockSize(for: component))
-    expectEqual(ClockOverlayMetrics.naturalPixelSize(for: component), expected)
+    expectEqual(TextOverlayMetrics.naturalPixelSize(for: component), expected)
     component.fontSize = nil
-    expectTrue(ClockOverlayMetrics.naturalPixelSize(for: component) == nil)
+    expectTrue(TextOverlayMetrics.naturalPixelSize(for: component) == nil)
   }
 
   @Test("LUB-1054: Font sized clock uses native raster before layer scaling on either canvas")
   func fontSizedClockUsesNativeRasterBeforeLayerScalingOnEitherCanvas() throws {
     let device = try require(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalClockOverlayRenderer(device: device)
-    let component = ClockComponent(destinationWidth: 0.5, destinationHeight: 0.5, fontSize: 48)
+    let renderer = try MetalTextOverlayRenderer(device: device)
+    let component = TextOverlayComponent(
+      destinationWidth: 0.5, destinationHeight: 0.5, fontSize: 48)
     let native = try require(renderer.naturalClockSize(for: component))
     for (width, height) in [(1920, 1080), (1080, 1920)] {
       let registry = try ProgramOverlayRegistry(
@@ -109,7 +110,7 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
           date: Date(timeIntervalSince1970: 1_700_000_000)))
       defer { registry.deactivateAll() }
       registry.synchronize(
-        composite: .init(steps: [.init(id: "font-sized", component: .clock(component))]),
+        composite: .init(steps: [.init(id: "font-sized", component: .textOverlay(component))]),
         outputWidth: width, outputHeight: height)
       waitUntil(timeout: 2) { registry.retainedTexture(forStepNamed: "font-sized") != nil }
       let texture = try require(registry.retainedTexture(forStepNamed: "font-sized"))
@@ -123,8 +124,8 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Font size determines natural extent and retained texture")
   func fontSizeDeterminesNaturalExtentAndRetainedTexture() throws {
     let device = try require(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalClockOverlayRenderer(device: device)
-    let small = ClockComponent(fontSize: 24)
+    let renderer = try MetalTextOverlayRenderer(device: device)
+    let small = TextOverlayComponent(fontSize: 24)
     var large = small
     large.fontSize = 48
     let smallSize = try require(renderer.naturalClockSize(for: small))
@@ -134,7 +135,7 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
     dated.showsDate = true
     let dateSize = try require(renderer.naturalClockSize(for: dated))
     expectTrue(dateSize.y > largeSize.y)
-    let rendered = try renderer.renderClockOverlay(
+    let rendered = try renderer.renderTextOverlay(
       .init(
         text: "12:34:56", component: large,
         pixelWidth: Int(largeSize.x), pixelHeight: Int(largeSize.y)))
@@ -149,12 +150,12 @@ extension ClockOverlayRuntimeIntegrationTestSuite {
 }
 
 @Suite(.tags(.hard), .serialized)
-struct ClockOverlayRuntimeIntegrationTestSuite {
+struct TextOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Deactivate drain waits for in flight render")
   func deactivateDrainWaitsForInFlightRender() async throws {
     let renderer = ClockOverlayRendererSpy(
       device: try require(MTLCreateSystemDefaultDevice()), blocksFirstCall: true)
-    let runtime = ClockOverlayRuntime(component: ClockComponent(), renderer: renderer)
+    let runtime = TextOverlayRuntime(component: TextOverlayComponent(), renderer: renderer)
     runtime.activate()
     guard renderer.waitForFirstCall(timeout: 2) else {
       renderer.unblockFirstCall()
@@ -181,10 +182,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let renderer = ClockOverlayRendererSpy(
       device: try unwrap(MTLCreateSystemDefaultDevice()), failingCalls: [1],
       failure: .invalidTextureSize)
-    var component = ClockComponent()
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("text")
-    let queue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.invalid-size")
-    let runtime = ClockOverlayRuntime(
+    let queue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.invalid-size")
+    let runtime = TextOverlayRuntime(
       component: component, pixelWidth: 16_384, pixelHeight: 16_384,
       renderer: renderer, rendererQueue: queue)
     defer { runtime.deactivate() }
@@ -203,9 +204,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   func dynamicTextRetriesFailuresWithoutUpdatesAndStopsAfterSuccess() async throws {
     let renderer = ClockOverlayRendererSpy(
       device: try unwrap(MTLCreateSystemDefaultDevice()), failingCalls: [1, 3])
-    var component = ClockComponent()
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("first")
-    let runtime = ClockOverlayRuntime(component: component, renderer: renderer)
+    let runtime = TextOverlayRuntime(component: component, renderer: renderer)
     defer { runtime.deactivate() }
     runtime.activate()
     try await waitForClock(timeout: 10) {
@@ -227,10 +228,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   func dynamicTextDeactivationCancelsPendingRetry() async throws {
     let renderer = ClockOverlayRendererSpy(
       device: try unwrap(MTLCreateSystemDefaultDevice()), failingCalls: [1])
-    var component = ClockComponent()
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("text")
-    let queue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.retry-cancellation")
-    let runtime = ClockOverlayRuntime(
+    let queue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.retry-cancellation")
+    let runtime = TextOverlayRuntime(
       component: component, renderer: renderer, rendererQueue: queue)
     runtime.activate()
     queue.sync {}
@@ -243,7 +244,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Rich text preserves colors and font sizes without shrinking")
   func richTextPreservesColorsAndFontSizesWithoutShrinking() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalClockOverlayRenderer(device: device)
+    let renderer = try MetalTextOverlayRenderer(device: device)
     let text = NSMutableAttributedString(
       string: "Red ",
       attributes: [.font: NSFont(name: "Helvetica-Bold", size: 48)!, .foregroundColor: NSColor.red])
@@ -253,9 +254,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         attributes: [
           .font: NSFont(name: "Helvetica-Oblique", size: 24)!, .foregroundColor: NSColor.blue,
         ]))
-    var component = ClockComponent()
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try LDTXRichTextDocument(text).rtfd
-    let overlay = try renderer.renderClockOverlay(
+    let overlay = try renderer.renderTextOverlay(
       .init(text: "", component: component, pixelWidth: 256, pixelHeight: 80))
     let alpha = try readR8Texture(unwrap(overlay.alphaTexture), using: device)
     var color = [UInt16](repeating: 0, count: 256 * 80)
@@ -290,9 +291,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       to: URL(fileURLWithPath: "/tmp/ldtx-rtfd-render.png"))
     // Adding text beyond a one-line frame must not reduce the first glyph's size.
     func cropped(_ value: String) throws -> [UInt8] {
-      var component = ClockComponent()
+      var component = TextOverlayComponent()
       component.resolvedRTFD = try richTextData(value)
-      let output = try renderer.renderClockOverlay(
+      let output = try renderer.renderTextOverlay(
         .init(text: "", component: component, pixelWidth: 40, pixelHeight: 60))
       return try readR8Texture(unwrap(output.alphaTexture), using: device)
     }
@@ -301,18 +302,18 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
 
   @Test("LUB-1054: Dynamic text rejects excessive raster memory before allocation")
   func dynamicTextRejectsExcessiveRasterMemoryBeforeAllocation() throws {
-    let renderer = try MetalClockOverlayRenderer(device: unwrap(MTLCreateSystemDefaultDevice()))
-    var component = ClockComponent()
+    let renderer = try MetalTextOverlayRenderer(device: unwrap(MTLCreateSystemDefaultDevice()))
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("Text")
     for (width, height) in [(16_384, 16_384), (4096, 2049)] {
       do {
-        _ = try renderer.renderClockOverlay(
+        _ = try renderer.renderTextOverlay(
           .init(text: "Text", component: component, pixelWidth: width, pixelHeight: height))
         Issue.record("Expected oversized Dynamic Text to be rejected")
-      } catch MetalClockOverlayRendererError.invalidTextureSize {}
+      } catch MetalTextOverlayRendererError.invalidTextureSize {}
     }
     // Exercise the inclusive budget boundary without drawing millions of glyph pixels.
-    let overlay = try renderer.renderClockOverlay(
+    let overlay = try renderer.renderTextOverlay(
       .init(text: "", component: component, pixelWidth: 4096, pixelHeight: 2048))
     expectEqual(overlay.colorTexture.width, 4096)
     expectEqual(overlay.colorTexture.height, 2048)
@@ -321,10 +322,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Dynamic text texture preserves upright glyph orientation")
   func dynamicTextTexturePreservesUprightGlyphOrientation() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalClockOverlayRenderer(device: device)
-    var component = ClockComponent()
+    let renderer = try MetalTextOverlayRenderer(device: device)
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("F")
-    let overlay = try renderer.renderClockOverlay(
+    let overlay = try renderer.renderTextOverlay(
       .init(
         text: "F", component: component, pixelWidth: 128, pixelHeight: 128))
     let alpha = try readR8Texture(unwrap(overlay.alphaTexture), using: device)
@@ -342,9 +343,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let time = CountingClockCurrentTimeProvider(date: Date())
     let renderer = ClockOverlayRendererSpy(device: device)
-    var component = ClockComponent()
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("first")
-    let runtime = ClockOverlayRuntime(
+    let runtime = TextOverlayRuntime(
       component: component, currentTimeProvider: time, renderer: renderer)
     defer { runtime.deactivate() }
     runtime.activate()
@@ -383,11 +384,11 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Dynamic text renders unicode and clears empty values")
   func dynamicTextRendersUnicodeAndClearsEmptyValues() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalClockOverlayRenderer(device: device)
-    var component = ClockComponent()
+    let renderer = try MetalTextOverlayRenderer(device: device)
+    var component = TextOverlayComponent()
     component.resolvedRTFD = try richTextData("勝利\nピカチュウ")
-    let overlay = try renderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let overlay = try renderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "", component: component, pixelWidth: 320, pixelHeight: 100))
     let alpha = try readR8Texture(unwrap(overlay.alphaTexture), using: device)
     assertEqual(alpha.min(), 0)
@@ -395,8 +396,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertEqual(alpha.last, 0)
     assertGreaterThan(alpha.max() ?? 0, 0)
     component.resolvedRTFD = try richTextData("")
-    let empty = try renderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let empty = try renderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "", component: component, pixelWidth: 320, pixelHeight: 100))
     let emptyAlpha = try readR8Texture(unwrap(empty.alphaTexture), using: device)
     assertEqual(emptyAlpha.max(), 0)
@@ -407,9 +408,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let timeProvider = CountingClockCurrentTimeProvider(
       date: Date(timeIntervalSince1970: 1_700_000_000))
-    let rendererQueue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.timer")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(), currentTimeProvider: timeProvider,
+    let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.timer")
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(), currentTimeProvider: timeProvider,
       renderer: ClockOverlayRendererSpy(device: device), rendererQueue: rendererQueue)
     defer { runtime.deactivate() }
 
@@ -431,11 +432,11 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let timeProvider = CountingClockCurrentTimeProvider(
       date: Date(timeIntervalSince1970: 1_700_000_000))
-    let rendererQueue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.timer-deinit")
-    weak var releasedRuntime: ClockOverlayRuntime?
+    let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.timer-deinit")
+    weak var releasedRuntime: TextOverlayRuntime?
     do {
-      let runtime = ClockOverlayRuntime(
-        component: ClockComponent(), currentTimeProvider: timeProvider,
+      let runtime = TextOverlayRuntime(
+        component: TextOverlayComponent(), currentTimeProvider: timeProvider,
         renderer: ClockOverlayRendererSpy(device: device), rendererQueue: rendererQueue)
       releasedRuntime = runtime
       runtime.activate()
@@ -542,11 +543,11 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Metal renderer creates retained rgb565 and r8 textures")
   func metalRendererCreatesRetainedRGB565AndR8Textures() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let renderer = try MetalClockOverlayRenderer(device: device)
-    let translucent = try renderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let renderer = try MetalTextOverlayRenderer(device: device)
+    let translucent = try renderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "12:34:56",
-        component: ClockComponent(),
+        component: TextOverlayComponent(),
         pixelWidth: 320,
         pixelHeight: 96
       ))
@@ -556,10 +557,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertEqual(translucent.colorTexture.width, 320)
     assertEqual(translucent.colorTexture.height, 96)
 
-    let malformed = try renderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let malformed = try renderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "12:34",
-        component: ClockComponent(
+        component: TextOverlayComponent(
           foregroundRed: .nan,
           foregroundGreen: -1,
           foregroundBlue: 2,
@@ -578,9 +579,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let missingFontURL = URL(fileURLWithPath: "/nonexistent/ldtx-clock-font.ttf")
 
     assertThrowsError(
-      try MetalClockOverlayRenderer(device: device, fontURL: missingFontURL)
+      try MetalTextOverlayRenderer(device: device, fontURL: missingFontURL)
     ) { error in
-      guard case MetalClockOverlayRendererError.fontDataUnavailable = error else {
+      guard case MetalTextOverlayRendererError.fontDataUnavailable = error else {
         fail("Expected fontDataUnavailable, got \(error)")
         return
       }
@@ -598,7 +599,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     )
     let step = CompositeProgramStep(
       id: "clock",
-      component: .clock(ClockComponent())
+      component: .textOverlay(TextOverlayComponent())
     )
     registry.synchronize(
       composite: CompositeProgramDefinition(steps: [step]),
@@ -630,7 +631,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     )
     let visibleStep = CompositeProgramStep(
       id: "clock",
-      component: .clock(ClockComponent(destinationWidth: 0.5, destinationHeight: 0.2))
+      component: .textOverlay(TextOverlayComponent(destinationWidth: 0.5, destinationHeight: 0.2))
     )
 
     registry.synchronize(
@@ -644,7 +645,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
 
     let zeroSizedStep = CompositeProgramStep(
       id: visibleStep.id,
-      component: .clock(ClockComponent(destinationWidth: 0, destinationHeight: 0.2))
+      component: .textOverlay(TextOverlayComponent(destinationWidth: 0, destinationHeight: 0.2))
     )
     registry.synchronize(
       composite: CompositeProgramDefinition(steps: [zeroSizedStep]),
@@ -667,7 +668,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
 
   @Test("LUB-1054: Clock destination rect clamps extreme output dimensions without trapping")
   func clockDestinationRectClampsExtremeOutputDimensionsWithoutTrapping() {
-    let rect = ClockComponent(
+    let rect = TextOverlayComponent(
       destinationX: 0,
       destinationY: 0,
       destinationWidth: 1,
@@ -679,7 +680,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       SIMD4<UInt32>(0, 0, UInt32.max, UInt32.max)
     )
     assertEqual(
-      ClockComponent().destinationRect(outputWidth: -1, outputHeight: -1),
+      TextOverlayComponent().destinationRect(outputWidth: -1, outputHeight: -1),
       .zero
     )
   }
@@ -695,12 +696,12 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     )
     let first = CompositeProgramStep(
       id: "first-clock",
-      component: .clock(ClockComponent(destinationWidth: 0.25))
+      component: .textOverlay(TextOverlayComponent(destinationWidth: 0.25))
     )
     let second = CompositeProgramStep(
       id: "second-clock",
-      component: .clock(
-        ClockComponent(destinationX: 0.5, destinationWidth: 0.4, showsSeconds: false))
+      component: .textOverlay(
+        TextOverlayComponent(destinationX: 0.5, destinationWidth: 0.4, showsSeconds: false))
     )
 
     registry.synchronize(
@@ -746,7 +747,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       composite: CompositeProgramDefinition(steps: [
         CompositeProgramStep(
           id: stepName,
-          component: .clock(ClockComponent(destinationX: 0.25))
+          component: .textOverlay(TextOverlayComponent(destinationX: 0.25))
         )
       ]),
       outputWidth: 640,
@@ -763,7 +764,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       composite: CompositeProgramDefinition(steps: [
         CompositeProgramStep(
           id: stepName,
-          component: .clock(ClockComponent(destinationX: 0.5))
+          component: .textOverlay(TextOverlayComponent(destinationX: 0.5))
         )
       ]),
       outputWidth: 640,
@@ -788,8 +789,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       composite: CompositeProgramDefinition(steps: [
         CompositeProgramStep(
           id: "clock",
-          component: .clock(
-            ClockComponent(
+          component: .textOverlay(
+            TextOverlayComponent(
               destinationX: 0.5, destinationY: 1,
               destinationWidth: -1, destinationHeight: -1)))
       ]), outputWidth: 640, outputHeight: 360)
@@ -814,7 +815,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
             destinationX: x, destinationY: y, destinationWidth: width,
             destinationHeight: height)))
     }
-    let clock = CompositeProgramStep(id: "clock", component: .clock(ClockComponent()))
+    let clock = CompositeProgramStep(id: "clock", component: .textOverlay(TextOverlayComponent()))
 
     registry.synchronize(
       composite: CompositeProgramDefinition(steps: [
@@ -929,7 +930,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     })
     let renderer = ActiveProgramRenderer(
       captureSessionCoordinator: WorkspaceCaptureSessionCoordinator())
-    var configuration = clockRuntimeConfiguration(component: ClockComponent(foregroundRed: .nan))
+    var configuration = clockRuntimeConfiguration(
+      component: TextOverlayComponent(foregroundRed: .nan))
     configuration.overlayTextures = producer.textures
     producer.update(configuration: configuration)
     producer.update(configuration: configuration)
@@ -939,7 +941,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     _ = try renderer.render(configuration: configuration, sessionID: 1, frameID: 1)
     _ = try renderer.render(configuration: configuration, sessionID: 1, frameID: 2)
     assertEqual(attempts.value, 1)
-    configuration = clockRuntimeConfiguration(component: ClockComponent(showsSeconds: false))
+    configuration = clockRuntimeConfiguration(component: TextOverlayComponent(showsSeconds: false))
     producer.update(configuration: configuration)
     waitUntil(timeout: 2) { attempts.value == 2 }
     producer.stop()
@@ -958,7 +960,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         device: device, currentTimeProvider: SystemClockCurrentTimeProvider())
     })
     defer { producer.stop() }
-    let configuration = clockRuntimeConfiguration(component: ClockComponent())
+    let configuration = clockRuntimeConfiguration(component: TextOverlayComponent())
     producer.update(configuration: configuration)
     try await waitForClock(timeout: 2) { attempts.value == 1 }
     producer.update(configuration: configuration)
@@ -982,7 +984,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     )
     let producer = ProgramOverlayProducer(registryFactory: { registry })
     var configuration = prepared(
-      clockRuntimeConfiguration(component: ClockComponent()), using: producer)
+      clockRuntimeConfiguration(component: TextOverlayComponent()), using: producer)
 
     try await waitForClock(timeout: 10) { producer.textures.snapshot()["clock"] != nil }
     let initial = try unwrap(producer.textures.snapshot()["clock"])
@@ -1023,8 +1025,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
           composite: CompositeProgramDefinition(steps: [
             CompositeProgramStep(
               id: "clock",
-              component: .clock(
-                ClockComponent(
+              component: .textOverlay(
+                TextOverlayComponent(
                   destinationX: 0.1,
                   destinationY: 0.1,
                   destinationWidth: 0.5,
@@ -1068,7 +1070,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     runtime.startPreview()
     defer { runtime.stopPreview() }
 
-    let redClock = ClockComponent(
+    let redClock = TextOverlayComponent(
       destinationX: 0,
       destinationY: 0,
       destinationWidth: 1,
@@ -1111,7 +1113,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       )
       releasedRuntime = runtime
       runtime.updateProgram(
-        prepared(clockRuntimeConfiguration(component: ClockComponent()), using: producer))
+        prepared(clockRuntimeConfiguration(component: TextOverlayComponent()), using: producer))
       runtime.startPreview()
     }
 
@@ -1146,21 +1148,21 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertEqual(
       formatter.string(
         from: date,
-        component: ClockComponent(showsSeconds: true, uses24HourTime: true)
+        component: TextOverlayComponent(showsSeconds: true, uses24HourTime: true)
       ),
       "07:13:20"
     )
     assertEqual(
       formatter.string(
         from: date,
-        component: ClockComponent(showsSeconds: false, uses24HourTime: false)
+        component: TextOverlayComponent(showsSeconds: false, uses24HourTime: false)
       ),
       "7:13 AM"
     )
     assertEqual(
       formatter.string(
         from: date,
-        component: ClockComponent(
+        component: TextOverlayComponent(
           showsSeconds: false,
           uses24HourTime: true,
           showsDate: true,
@@ -1176,8 +1178,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device)
     let published = expectation(description: "initial retained overlay published")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1205,8 +1207,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let renderer = ClockOverlayRendererSpy(device: device, failingCalls: [2]) {
       calls.fulfill()
     }
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1220,7 +1222,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     waitUntil(timeout: 2) { runtime.retainedOverlay() != nil }
     let firstTexture = try unwrap(runtime.retainedOverlay())
 
-    var changed = ClockComponent()
+    var changed = TextOverlayComponent()
     changed.foregroundAlpha = 0.9
     runtime.update(component: changed)
     waitUntil(timeout: 2) { renderer.requests.count == 2 }
@@ -1239,9 +1241,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device, failingCalls: [2])
     let rendererQueue = DispatchQueue(
-      label: "ClockOverlayRuntimeIntegrationTestSuite.failed-frame-sync")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+      label: "TextOverlayRuntimeIntegrationTestSuite.failed-frame-sync")
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1253,7 +1255,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     runtime.activate()
     rendererQueue.sync {}
 
-    let changed = ClockComponent(foregroundAlpha: 0.9)
+    let changed = TextOverlayComponent(foregroundAlpha: 0.9)
     runtime.update(component: changed)
     rendererQueue.sync {}
     assertEqual(renderer.requests.count, 2)
@@ -1277,9 +1279,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device, failingCalls: [2])
     let rendererQueue = DispatchQueue(
-      label: "ClockOverlayRuntimeIntegrationTestSuite.destination-retry")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+      label: "TextOverlayRuntimeIntegrationTestSuite.destination-retry")
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1292,7 +1294,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     rendererQueue.sync {}
     let firstTexture = try unwrap(runtime.retainedOverlay())
 
-    var changed = ClockComponent()
+    var changed = TextOverlayComponent()
     changed.foregroundAlpha = 0.9
     runtime.update(component: changed)
     rendererQueue.sync {}
@@ -1317,9 +1319,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
       blocksFirstCall: true
     )
     let rendererQueue = DispatchQueue(
-      label: "ClockOverlayRuntimeIntegrationTestSuite.in-flight-destination-retry")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+      label: "TextOverlayRuntimeIntegrationTestSuite.in-flight-destination-retry")
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1331,7 +1333,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     runtime.activate()
     assertTrue(renderer.waitForFirstCall(timeout: 2))
 
-    runtime.update(component: ClockComponent(destinationX: 0.4))
+    runtime.update(component: TextOverlayComponent(destinationX: 0.4))
     renderer.unblockFirstCall()
     rendererQueue.sync {}
 
@@ -1345,9 +1347,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device)
     let rendererQueue = DispatchQueue(
-      label: "ClockOverlayRuntimeIntegrationTestSuite.destination-only")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+      label: "TextOverlayRuntimeIntegrationTestSuite.destination-only")
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1362,7 +1364,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertEqual(renderer.requests.count, 1)
 
     runtime.update(
-      component: ClockComponent(
+      component: TextOverlayComponent(
         destinationX: 0.4,
         destinationY: 0.6,
         destinationWidth: 0.32,
@@ -1374,7 +1376,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertEqual(renderer.requests.count, 1)
     assertTrue(runtime.retainedOverlay() === initialTexture)
 
-    runtime.update(component: ClockComponent(foregroundAlpha: 0.5))
+    runtime.update(component: TextOverlayComponent(foregroundAlpha: 0.5))
     rendererQueue.sync {}
     assertEqual(renderer.requests.count, 2)
     assertFalse(runtime.retainedOverlay() === initialTexture)
@@ -1386,9 +1388,9 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device)
     let rendererQueue = DispatchQueue(
-      label: "ClockOverlayRuntimeIntegrationTestSuite.malformed-colors")
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(
+      label: "TextOverlayRuntimeIntegrationTestSuite.malformed-colors")
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(
         foregroundRed: .nan,
         foregroundGreen: -1,
         foregroundBlue: 2,
@@ -1409,10 +1411,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
 
     assertEqual(renderer.requests.count, 1)
     let request = try unwrap(renderer.requests.first)
-    assertEqual(request.component.foregroundRed, ClockComponent().foregroundRed)
+    assertEqual(request.component.foregroundRed, TextOverlayComponent().foregroundRed)
     assertEqual(request.component.foregroundGreen, 0)
     assertEqual(request.component.foregroundBlue, 1)
-    assertEqual(request.component.foregroundAlpha, ClockComponent().foregroundAlpha)
+    assertEqual(request.component.foregroundAlpha, TextOverlayComponent().foregroundAlpha)
     runtime.deactivate()
   }
 
@@ -1420,10 +1422,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   func requestsCoalesceToLatestConfigurationWhileRenderIsInFlight() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device, blocksFirstCall: true)
-    let rendererQueue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.coalescing")
+    let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.coalescing")
     let publicationCount = ClockOverlayPublicationCounter()
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(foregroundAlpha: 0.8),
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(foregroundAlpha: 0.8),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1436,8 +1438,8 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     runtime.activate()
     assertTrue(renderer.waitForFirstCall(timeout: 2))
 
-    runtime.update(component: ClockComponent(foregroundAlpha: 0.6))
-    runtime.update(component: ClockComponent(foregroundAlpha: 0.4))
+    runtime.update(component: TextOverlayComponent(foregroundAlpha: 0.6))
+    runtime.update(component: TextOverlayComponent(foregroundAlpha: 0.4))
     runtime.requestRender()
     renderer.unblockFirstCall()
     rendererQueue.sync {}
@@ -1453,10 +1455,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device, blocksFirstCall: true)
     let rendererQueue = DispatchQueue(
-      label: "ClockOverlayRuntimeIntegrationTestSuite.notification-coalescing")
+      label: "TextOverlayRuntimeIntegrationTestSuite.notification-coalescing")
     let publicationCount = ClockOverlayPublicationCounter()
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1485,10 +1487,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   func deactivationDuringRenderSuppressesPublication() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device, blocksFirstCall: true)
-    let rendererQueue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.deactivation")
+    let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.deactivation")
     let publicationCount = ClockOverlayPublicationCounter()
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(),
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(),
       renderer: renderer,
       rendererQueue: rendererQueue,
       overlayDidChange: { _ in publicationCount.increment() }
@@ -1508,10 +1510,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   func reactivationDuringRenderPublishesOnlyTheReactivatedGeneration() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
     let renderer = ClockOverlayRendererSpy(device: device, blocksFirstCall: true)
-    let rendererQueue = DispatchQueue(label: "ClockOverlayRuntimeIntegrationTestSuite.reactivation")
+    let rendererQueue = DispatchQueue(label: "TextOverlayRuntimeIntegrationTestSuite.reactivation")
     let publicationCount = ClockOverlayPublicationCounter()
-    let runtime = ClockOverlayRuntime(
-      component: ClockComponent(foregroundAlpha: 0.8),
+    let runtime = TextOverlayRuntime(
+      component: TextOverlayComponent(foregroundAlpha: 0.8),
       currentTimeProvider: FixedClockCurrentTimeProvider(
         date: Date(timeIntervalSince1970: 1_700_000_000)
       ),
@@ -1524,7 +1526,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     runtime.activate()
     assertTrue(renderer.waitForFirstCall(timeout: 2))
     runtime.deactivate()
-    runtime.update(component: ClockComponent(foregroundAlpha: 0.4))
+    runtime.update(component: TextOverlayComponent(foregroundAlpha: 0.4))
     runtime.activate()
 
     renderer.unblockFirstCall()
@@ -1570,11 +1572,11 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   }
 
   private func clockRuntimeConfiguration(
-    component: ClockComponent
+    component: TextOverlayComponent
   ) -> ProgramRuntimeConfiguration {
     clockRuntimeConfiguration(
       composite: CompositeProgramDefinition(steps: [
-        CompositeProgramStep(id: "clock", component: .clock(component))
+        CompositeProgramStep(id: "clock", component: .textOverlay(component))
       ])
     )
   }
@@ -1873,21 +1875,21 @@ private final class ClockOverlayPublicationCounter: @unchecked Sendable {
   }
 }
 
-private final class ClockOverlayRendererSpy: ClockOverlayRendering, @unchecked Sendable {
+private final class ClockOverlayRendererSpy: TextOverlayRendering, @unchecked Sendable {
   private let lock = NSLock()
   private let device: MTLDevice
   private let failingCalls: Set<Int>
-  private let failure: MetalClockOverlayRendererError?
+  private let failure: MetalTextOverlayRendererError?
   private let blocksFirstCall: Bool
   private let onRender: @Sendable () -> Void
   private let firstCallStarted = DispatchSemaphore(value: 0)
   private let firstCallRelease = DispatchSemaphore(value: 0)
-  private var storedRequests: [ClockOverlayRenderRequest] = []
+  private var storedRequests: [TextOverlayRenderRequest] = []
 
   init(
     device: MTLDevice,
     failingCalls: Set<Int> = [],
-    failure: MetalClockOverlayRendererError? = nil,
+    failure: MetalTextOverlayRendererError? = nil,
     blocksFirstCall: Bool = false,
     onRender: @escaping @Sendable () -> Void = {}
   ) {
@@ -1898,7 +1900,7 @@ private final class ClockOverlayRendererSpy: ClockOverlayRendering, @unchecked S
     self.onRender = onRender
   }
 
-  var requests: [ClockOverlayRenderRequest] {
+  var requests: [TextOverlayRenderRequest] {
     lock.withLock { storedRequests }
   }
 
@@ -1910,7 +1912,7 @@ private final class ClockOverlayRendererSpy: ClockOverlayRendering, @unchecked S
     firstCallRelease.signal()
   }
 
-  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> RetainedOverlayTexture {
+  func renderTextOverlay(_ request: TextOverlayRenderRequest) throws -> RetainedOverlayTexture {
     let call = lock.withLock { () -> Int in
       storedRequests.append(request)
       return storedRequests.count

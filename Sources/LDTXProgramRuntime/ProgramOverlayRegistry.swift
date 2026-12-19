@@ -18,7 +18,7 @@ import OSLog
 // thread-safe `DispatchGroup`, and the other members are immutable `let`s.
 final class ProgramOverlayRegistry: @unchecked Sendable {
   private struct Entry {
-    var runtime: ClockOverlayRuntime
+    var runtime: TextOverlayRuntime
     var generation: UUID
   }
 
@@ -30,7 +30,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
   }
 
   private let currentTimeProvider: any ClockCurrentTimeProviding
-  private let renderer: MetalClockOverlayRenderer
+  private let renderer: MetalTextOverlayRenderer
   private var entriesByStepName: [String: Entry] = [:]
   /// Web Widget entries attached to `webWidgets`, whose runtimes publish into them.
   private var webWidgetGenerationsByStepName: [String: UUID] = [:]
@@ -45,7 +45,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
   ) throws {
     self.currentTimeProvider = currentTimeProvider
     self.webWidgets = webWidgets
-    renderer = try MetalClockOverlayRenderer(device: device)
+    renderer = try MetalTextOverlayRenderer(device: device)
   }
 
   func synchronize(
@@ -83,7 +83,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
             component, outputWidth: outputWidth, outputHeight: outputHeight))
         continue
       }
-      guard case .clock(var component) = step.component else { continue }
+      guard case .textOverlay(var component) = step.component else { continue }
       var nativeSize: SIMD2<Float>?
       var preservesRaster = false
       if component.fontSize != nil, component.resolvedRTFD == nil {
@@ -148,7 +148,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
       textureStore.place(
         step.name, generation: generation,
         destination: placement.destinationRect, source: placement.sourceRect)
-      let runtime = ClockOverlayRuntime(
+      let runtime = TextOverlayRuntime(
         component: component,
         pixelWidth: placement.pixelWidth,
         pixelHeight: placement.pixelHeight,
@@ -198,7 +198,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
     draining.notify(queue: .global(qos: .utility), execute: completionHandler)
   }
 
-  private func retire(_ runtime: ClockOverlayRuntime) {
+  private func retire(_ runtime: TextOverlayRuntime) {
     draining.enter()
     runtime.deactivateAndDrain { [draining, runtime] in
       withExtendedLifetime(runtime) { draining.leave() }

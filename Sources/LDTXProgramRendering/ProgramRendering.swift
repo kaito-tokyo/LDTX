@@ -32,7 +32,7 @@ extension CompositeProgramDefinition {
         component = .inputCameraDevice(payload)
       }
       switch component {
-      case .clock, .webWidget:
+      case .textOverlay, .webWidget:
         // Overlays draw only the retained texture their producer published.
         if let retainedTexture = retainedTextureForStep(step) {
           commands.append(.retainedTexture(retainedTexture))
@@ -62,7 +62,7 @@ extension CompositeProgramDefinition {
   }
 }
 
-extension ClockComponent {
+extension TextOverlayComponent {
   public func destinationRect(outputWidth: Int, outputHeight: Int) -> SIMD4<UInt32> {
     let width = UInt32(clamping: outputWidth)
     let height = UInt32(clamping: outputHeight)
@@ -200,7 +200,7 @@ extension ProgramComponent {
             colorRangeOverride: colorRangeOverride
           )
         ))
-    case .clock:
+    case .textOverlay:
       // Clock commands are supplied by retainedTextureForStep after the
       // runtime has produced its first retained Metal texture. Until
       // then, preserve the underlying composition without stand-in pixels.

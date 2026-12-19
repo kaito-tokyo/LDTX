@@ -160,11 +160,11 @@ extension CompositeProgramDefinition {
   fileprivate func normalizingLivePresentation() -> Self {
     var normalized = self
     for index in normalized.steps.indices {
-      if case .clock(var overlay) = normalized.steps[index].component,
+      if case .textOverlay(var overlay) = normalized.steps[index].component,
         overlay.resolvedRTFD != nil
       {
         overlay.resolvedRTFD = Data()
-        normalized.steps[index].component = .clock(overlay)
+        normalized.steps[index].component = .textOverlay(overlay)
       }
       guard case .inputCameraDevice(var component) = normalized.steps[index].component else {
         continue
@@ -305,12 +305,12 @@ public final class ProgramDestinationState: Sendable {
       let step = result.steps[index]
       guard let destination = overlayDestinations[step.name] else { continue }
       switch step.component {
-      case .clock(var component):
+      case .textOverlay(var component):
         component.destinationX = destination.x
         component.destinationY = destination.y
         component.destinationWidth = destination.width
         component.destinationHeight = destination.height
-        result.steps[index].component = .clock(component)
+        result.steps[index].component = .textOverlay(component)
       case .webWidget(var component):
         component.destinationX = destination.x
         component.destinationY = destination.y
@@ -344,7 +344,7 @@ public final class ProgramDestinationState: Sendable {
     for step in composite.steps {
       guard destinations[step.name] == nil else { continue }
       switch step.component {
-      case .clock(let component):
+      case .textOverlay(let component):
         destinations[step.name] = OverlayDestination(
           x: component.destinationX,
           y: component.destinationY,

@@ -83,7 +83,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
         image.destinationScaleY = scaleY
         component = .image(image)
       }
-      if case .clock(var clock) = component {
+      if case .textOverlay(var clock) = component {
         clock.destinationX = translationXRational
         clock.destinationY = translationYRational
         if clock.fontSize == nil {
@@ -92,7 +92,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
         }
         clock.destinationWidth *= scaleX
         clock.destinationHeight *= scaleY
-        component = .clock(clock)
+        component = .textOverlay(clock)
       }
       if case .webWidget(var widget) = component {
         // Like a font-sized Clock, the layer's translation is the origin and its scale applies
@@ -136,8 +136,10 @@ public struct WorkspaceV4RenderGraph: Sendable {
   }
 
   /// The Program Clock for a V4 Clock component, before any layer transform applies.
-  public static func clockComponent(_ clock: Ldtx_Workspace_V4_ClockComponent) -> ClockComponent {
-    ClockComponent(
+  public static func clockComponent(_ clock: Ldtx_Workspace_V4_ClockComponent)
+    -> TextOverlayComponent
+  {
+    TextOverlayComponent(
       fontSize: (clock.fontSize?.float ?? 48),
       showsSeconds: (clock.showsSeconds ?? false),
       uses24HourTime: (clock.uses24HourTime ?? false),
@@ -251,9 +253,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
               InputDeviceComponent(inputDeviceID: WorkspaceRuntimeKey.key(for: id)))
           )
         case .clock(let clock):
-          return (id, .clock(clockComponent(clock)))
+          return (id, .textOverlay(clockComponent(clock)))
         case .dynamicText(let text):
-          var overlay = ClockComponent(
+          var overlay = TextOverlayComponent(
             destinationWidth: (text.width?.float ?? 0),
             destinationHeight: (text.height?.float ?? 0)
           )
@@ -272,7 +274,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
               )
             }
           }
-          return (id, .clock(overlay))
+          return (id, .textOverlay(overlay))
         case .testPattern(let pattern): return (id, .testPattern)
         case .webWidget(let widget):
           return (
@@ -482,10 +484,10 @@ extension WorkspaceV4RenderGraph {
     else {
       throw WorkspaceV4RenderGraphError.missingVideoLayer(componentID)
     }
-    if case .clock(var clock) = component {
+    if case .textOverlay(var clock) = component {
       clock.destinationWidth = 1
       clock.destinationHeight = 1
-      component = .clock(clock)
+      component = .textOverlay(clock)
     }
     if case .webWidget(var widget) = component, width > 0, height > 0 {
       // The component on its own is drawn at its intrinsic size, like a Clock at Scale 1.

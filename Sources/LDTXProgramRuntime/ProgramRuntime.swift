@@ -736,7 +736,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         presentationTime: presentationTime,
         isPreparingRenderResources: isPreparingRenderResources
           || renderComposite.steps.contains {
-            guard case .clock = $0.component else { return false }
+            guard case .textOverlay = $0.component else { return false }
             return overlayTextures[$0.name] == nil
           },
         videoPipelineID: videoPipelineID,

@@ -165,7 +165,7 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       let canvas = try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: target)
       let graph = try WorkspaceV4RenderGraph(definition: definition, canvas: canvas)
-      guard case .clock(let value) = graph.composite.steps.first?.component else {
+      guard case .textOverlay(let value) = graph.composite.steps.first?.component else {
         Issue.record("Clock component missing")
         return
       }

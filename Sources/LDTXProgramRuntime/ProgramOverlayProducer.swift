@@ -31,7 +31,7 @@ public final class ProgramOverlayProducer: Sendable {
   ) {
     self.init(registryFactory: {
       guard let device = MTLCreateSystemDefaultDevice() else {
-        throw MetalClockOverlayRendererError.textureCreationFailed
+        throw MetalTextOverlayRendererError.textureCreationFailed
       }
       return try ProgramOverlayRegistry(
         device: device, currentTimeProvider: currentTimeProvider, webWidgets: webWidgets)
@@ -51,7 +51,7 @@ public final class ProgramOverlayProducer: Sendable {
     queue.async { [state, textures] in
       let hasOverlays = composite.steps.contains {
         switch $0.component {
-        case .clock, .webWidget: true
+        case .textOverlay, .webWidget: true
         default: false
         }
       }
@@ -64,7 +64,7 @@ public final class ProgramOverlayProducer: Sendable {
       let key = InitializationConfiguration(
         steps: composite.steps.compactMap {
           switch $0.component {
-          case .clock(let component):
+          case .textOverlay(let component):
             InitializationConfiguration.Step(name: $0.name, component: component)
           case .webWidget(let component):
             InitializationConfiguration.Step(name: $0.name, component: component)
@@ -127,7 +127,7 @@ public final class ProgramOverlayProducer: Sendable {
       var outlineDescriptions: [String]
       var webWidgetDescriptions: [String] = []
 
-      init(name: String, component: ClockComponent) {
+      init(name: String, component: TextOverlayComponent) {
         self.name = name
         scalarBitPatterns = [
           component.destinationX.bitPattern,

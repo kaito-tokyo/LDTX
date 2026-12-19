@@ -32,7 +32,7 @@ struct ClockTextFormatter: Sendable {
     self.timeZoneProvider = timeZoneProvider
   }
 
-  func string(from date: Date, component: ClockComponent) -> String {
+  func string(from date: Date, component: TextOverlayComponent) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.calendar = Calendar(identifier: .gregorian)
@@ -59,9 +59,9 @@ struct ClockTextFormatter: Sendable {
   }
 }
 
-struct ClockOverlayRenderRequest: Sendable, Equatable {
+struct TextOverlayRenderRequest: Sendable, Equatable {
   var text: String
-  var component: ClockComponent
+  var component: TextOverlayComponent
   var pixelWidth: Int
   var pixelHeight: Int
 }
@@ -70,8 +70,8 @@ struct ClockOverlayRenderRequest: Sendable, Equatable {
 ///
 /// Implementations may use half/float working textures and structured buffers,
 /// but must return an RGB565 cache and optional R8 alpha cache.
-protocol ClockOverlayRendering: Sendable {
-  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> RetainedOverlayTexture
+protocol TextOverlayRendering: Sendable {
+  func renderTextOverlay(_ request: TextOverlayRenderRequest) throws -> RetainedOverlayTexture
 }
 
 /// Owns the low-frequency lifecycle and retained output for one Clock component.
@@ -84,11 +84,11 @@ protocol ClockOverlayRendering: Sendable {
 // @unchecked Sendable: All mutable state lives in `state` and is read and written only inside
 // `lock`; the other members are immutable `let`s, and rendering runs on `rendererQueue` without
 // holding `lock`.
-final class ClockOverlayRuntime: @unchecked Sendable {
+final class TextOverlayRuntime: @unchecked Sendable {
   typealias OverlayDidChange = @Sendable (RetainedOverlayTexture) -> Void
 
   private struct State {
-    var component: ClockComponent
+    var component: TextOverlayComponent
     var pixelWidth: Int
     var pixelHeight: Int
     var isActive = false
@@ -98,7 +98,7 @@ final class ClockOverlayRuntime: @unchecked Sendable {
     var timer: DispatchSourceTimer?
     var timerGeneration: UInt64 = 0
     var retainedTexture: RetainedOverlayTexture?
-    var lastSuccessfulRequest: ClockOverlayRenderRequest?
+    var lastSuccessfulRequest: TextOverlayRenderRequest?
     var needsRetry = false
   }
 
@@ -106,19 +106,19 @@ final class ClockOverlayRuntime: @unchecked Sendable {
   private var state: State
   private let currentTimeProvider: any ClockCurrentTimeProviding
   private let formatter: ClockTextFormatter
-  private let renderer: any ClockOverlayRendering
+  private let renderer: any TextOverlayRendering
   private let rendererQueue: DispatchQueue
   private let overlayDidChange: OverlayDidChange
 
   init(
-    component: ClockComponent,
+    component: TextOverlayComponent,
     pixelWidth: Int = 256,
     pixelHeight: Int = 96,
     currentTimeProvider: any ClockCurrentTimeProviding = SystemClockCurrentTimeProvider(),
     formatter: ClockTextFormatter = ClockTextFormatter(),
-    renderer: any ClockOverlayRendering,
+    renderer: any TextOverlayRendering,
     rendererQueue: DispatchQueue = DispatchQueue(
-      label: "tokyo.kaito.ldtx.ClockOverlayRuntime.renderer",
+      label: "tokyo.kaito.ldtx.TextOverlayRuntime.renderer",
       qos: .userInitiated
     ),
     overlayDidChange: @escaping OverlayDidChange = { _ in }
@@ -173,7 +173,7 @@ final class ClockOverlayRuntime: @unchecked Sendable {
   }
 
   func update(
-    component: ClockComponent,
+    component: TextOverlayComponent,
     pixelWidth: Int? = nil,
     pixelHeight: Int? = nil
   ) {
@@ -263,7 +263,7 @@ final class ClockOverlayRuntime: @unchecked Sendable {
   private func renderRequestedOverlays() {
     while true {
       let renderConfiguration = lock.withLock {
-        () -> (ClockComponent, Int, Int, UInt64)? in
+        () -> (TextOverlayComponent, Int, Int, UInt64)? in
         guard state.isActive, state.renderRequested else {
           state.renderInFlight = false
           return nil
@@ -280,7 +280,7 @@ final class ClockOverlayRuntime: @unchecked Sendable {
         return
       }
 
-      let request = ClockOverlayRenderRequest(
+      let request = TextOverlayRenderRequest(
         text: component.resolvedRTFD == nil
           ? formatter.string(from: currentTimeProvider.now(), component: component) : "",
         component: component,
@@ -302,7 +302,7 @@ final class ClockOverlayRuntime: @unchecked Sendable {
       }
 
       do {
-        let texture = try renderer.renderClockOverlay(request)
+        let texture = try renderer.renderTextOverlay(request)
         let shouldPublish = lock.withLock { () -> Bool in
           guard state.isActive, state.renderGeneration == generation else {
             return false
@@ -326,7 +326,7 @@ final class ClockOverlayRuntime: @unchecked Sendable {
         )
         lock.withLock {
           if state.isActive, state.renderGeneration == generation {
-            if case MetalClockOverlayRendererError.invalidTextureSize = error {
+            if case MetalTextOverlayRendererError.invalidTextureSize = error {
               state.needsRetry = false
             } else {
               state.needsRetry = true
@@ -339,10 +339,10 @@ final class ClockOverlayRuntime: @unchecked Sendable {
   }
 }
 
-extension ClockOverlayRenderRequest {
+extension TextOverlayRenderRequest {
   var normalizedForRendering: Self {
     var normalized = self
-    normalized.component = component.normalizedForClockOverlayRendering
+    normalized.component = component.normalizedForTextOverlayRendering
     return normalized
   }
 
@@ -354,8 +354,8 @@ extension ClockOverlayRenderRequest {
   }
 }
 
-extension ClockComponent {
-  var normalizedForClockOverlayRendering: Self {
+extension TextOverlayComponent {
+  var normalizedForTextOverlayRendering: Self {
     let defaults = Self()
     var normalized = self
     normalized.foregroundRed = Self.normalizedUnit(foregroundRed, fallback: defaults.foregroundRed)
@@ -383,9 +383,9 @@ extension ClockComponent {
 
   fileprivate func hasEquivalentOverlayContent(to other: Self) -> Bool {
     // Placement is consumed by the compositor, while its resulting pixel size
-    // is compared separately by ClockOverlayRuntime.
-    var lhs = normalizedForClockOverlayRendering
-    var rhs = other.normalizedForClockOverlayRendering
+    // is compared separately by TextOverlayRuntime.
+    var lhs = normalizedForTextOverlayRendering
+    var rhs = other.normalizedForTextOverlayRendering
     lhs.destinationX = 0
     lhs.destinationY = 0
     lhs.destinationWidth = 0
@@ -398,8 +398,8 @@ extension ClockComponent {
   }
 
   fileprivate func hasEquivalentClockConfiguration(to other: Self) -> Bool {
-    let lhs = normalizedForClockOverlayRendering
-    let rhs = other.normalizedForClockOverlayRendering
+    let lhs = normalizedForTextOverlayRendering
+    let rhs = other.normalizedForTextOverlayRendering
     return lhs.destinationX.bitPattern == rhs.destinationX.bitPattern
       && lhs.fontSize?.bitPattern == rhs.fontSize?.bitPattern
       && lhs.destinationY.bitPattern == rhs.destinationY.bitPattern

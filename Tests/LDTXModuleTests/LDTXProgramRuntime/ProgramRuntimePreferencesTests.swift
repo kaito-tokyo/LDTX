@@ -29,7 +29,7 @@ struct ProgramRuntimePreferencesUnitTestSuite {
   @Test("LUB-1052: Shared program state preserves runtime values without serialization")
   func sharedProgramStatePreservesRuntimeValuesWithoutSerialization() throws {
     var configuration = runtimeConfiguration(componentName: "Clock")
-    var clock = ClockComponent(
+    var clock = TextOverlayComponent(
       destinationX: 0.3, destinationY: 0.4,
       destinationWidth: 0.5, destinationHeight: 0.6,
       showsSeconds: false, uses24HourTime: false
@@ -40,7 +40,7 @@ struct ProgramRuntimePreferencesUnitTestSuite {
       ClockTextOutline(thickness: 3, color: "#ff0000"),
     ]
     configuration.composite.steps = [
-      CompositeProgramStep(id: "Clock", component: .clock(clock)),
+      CompositeProgramStep(id: "Clock", component: .textOverlay(clock)),
       CompositeProgramStep(id: "Clock", component: .testPattern),
     ]
     configuration.audioChannels = [ProgramAudioChannel(component: .silentAudio)]
@@ -134,7 +134,7 @@ struct ProgramRuntimePreferencesUnitTestSuite {
         id: "Radial", component: .fillRadialGradient(FillRadialGradientComponent())),
       CompositeProgramStep(
         id: "Conic", component: .fillConicGradient(FillConicGradientComponent())),
-      CompositeProgramStep(id: "Clock", component: .clock(ClockComponent())),
+      CompositeProgramStep(id: "Clock", component: .textOverlay(TextOverlayComponent())),
       CompositeProgramStep(id: "Pattern", component: .testPattern),
     ])
     let hiddenLayers = composite.steps.map {
@@ -207,15 +207,15 @@ struct ProgramRuntimePreferencesUnitTestSuite {
     initial.composite.steps = [
       CompositeProgramStep(
         id: "Clock",
-        component: .clock(ClockComponent(destinationX: 0.1, destinationY: 0.2))
+        component: .textOverlay(TextOverlayComponent(destinationX: 0.1, destinationY: 0.2))
       )
     ]
     runtime.updateProgram(initial)
     let pipelineRevision = runtime.programState.opaqueRevisionID
 
     var updated = initial
-    updated.composite.steps[0].component = .clock(
-      ClockComponent(
+    updated.composite.steps[0].component = .textOverlay(
+      TextOverlayComponent(
         destinationX: 0.3,
         destinationY: 0.4,
         destinationWidth: 0.5,
@@ -225,7 +225,7 @@ struct ProgramRuntimePreferencesUnitTestSuite {
 
     let applied = runtime.programDestinationState.applying(to: initial.composite)
     let component = try require(applied.steps.first?.component)
-    guard case .clock(let clock) = component else {
+    guard case .textOverlay(let clock) = component else {
       Issue.record("Expected Clock")
       return
     }

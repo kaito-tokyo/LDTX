@@ -15,7 +15,7 @@ public enum ProgramComponentDefinition: String, CaseIterable, Identifiable, Coda
   case fillLinearGradient
   case fillRadialGradient
   case fillConicGradient
-  case clock
+  case textOverlay
   case testPattern
   case webWidget
   case image
@@ -26,7 +26,7 @@ public enum ProgramComponentDefinition: String, CaseIterable, Identifiable, Coda
     .fillLinearGradient,
     .fillRadialGradient,
     .fillConicGradient,
-    .clock,
+    .textOverlay,
     .testPattern,
     .webWidget,
     .image,
@@ -49,8 +49,8 @@ public enum ProgramComponentDefinition: String, CaseIterable, Identifiable, Coda
       "Fill Radial Gradient"
     case .fillConicGradient:
       "Fill Conic Gradient"
-    case .clock:
-      "Clock"
+    case .textOverlay:
+      "Text Overlay"
     case .testPattern:
       "Test Pattern"
     case .webWidget:
@@ -883,7 +883,7 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
   case fillLinearGradient(FillLinearGradientComponent)
   case fillRadialGradient(FillRadialGradientComponent)
   case fillConicGradient(FillConicGradientComponent)
-  case clock(ClockComponent)
+  case textOverlay(TextOverlayComponent)
   case inputCameraDevice(InputDeviceComponent)
   case testPattern
   case webWidget(WebWidgetComponent)
@@ -910,9 +910,10 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
     case .fillConicGradient:
       self = .fillConicGradient(
         try container.decode(FillConicGradientComponent.self, forKey: .parameters))
-    case .clock:
-      self = .clock(
-        try container.decodeIfPresent(ClockComponent.self, forKey: .parameters) ?? ClockComponent())
+    case .textOverlay:
+      self = .textOverlay(
+        try container.decodeIfPresent(TextOverlayComponent.self, forKey: .parameters)
+          ?? TextOverlayComponent())
     case .inputCameraDevice:
       self = .inputCameraDevice(
         try container.decode(InputDeviceComponent.self, forKey: .parameters))
@@ -945,7 +946,7 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
       try payload.encodeComponentParameters(to: encoder)
     case .fillConicGradient(let payload):
       try payload.encodeComponentParameters(to: encoder)
-    case .clock(let payload):
+    case .textOverlay(let payload):
       try payload.encodeComponentParameters(to: encoder)
     case .inputCameraDevice(let payload):
       try payload.encodeComponentParameters(to: encoder)
@@ -970,8 +971,8 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
       .fillRadialGradient(FillRadialGradientComponent())
     case .fillConicGradient:
       .fillConicGradient(FillConicGradientComponent())
-    case .clock:
-      .clock(ClockComponent())
+    case .textOverlay:
+      .textOverlay(TextOverlayComponent())
     case .inputCameraDevice:
       .inputCameraDevice(InputDeviceComponent())
     case .testPattern:
@@ -993,8 +994,8 @@ public enum ProgramComponent: Codable, Equatable, Sendable {
       .fillRadialGradient
     case .fillConicGradient:
       .fillConicGradient
-    case .clock:
-      .clock
+    case .textOverlay:
+      .textOverlay
     case .inputCameraDevice:
       .inputCameraDevice
     case .testPattern:
@@ -1318,7 +1319,7 @@ public struct FillConicGradientComponent: ProgramComponentParameters {
 /// Coordinates are normalized to the Program canvas. The Clock runtime reads
 /// its own current-time provider; frame timestamps are intentionally absent
 /// from this persisted definition.
-public struct ClockComponent: ProgramComponentParameters {
+public struct TextOverlayComponent: ProgramComponentParameters {
   /// Nil retains the legacy fixed-extent Program representation. Workspace Clocks
   /// specify a pixel font size and use destinationWidth/Height as layer scales.
   public var fontSize: Float?

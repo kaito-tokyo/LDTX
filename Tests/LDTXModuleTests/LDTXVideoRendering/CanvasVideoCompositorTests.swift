@@ -169,11 +169,11 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func retainedClockTextureCompositesIntoNV12Planes() throws {
     let device = try require(MTLCreateSystemDefaultDevice())
-    let clockRenderer = try MetalClockOverlayRenderer(device: device)
-    let overlay = try clockRenderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let clockRenderer = try MetalTextOverlayRenderer(device: device)
+    let overlay = try clockRenderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "12:34:56",
-        component: ClockComponent(
+        component: TextOverlayComponent(
           foregroundRed: 1,
           foregroundGreen: 0,
           foregroundBlue: 0,
@@ -209,10 +209,10 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     expectEqual(lumaExtrema(in: output).maximum, 27)
     expectEqual(luma(in: output, x: 8, y: 4), 0)
 
-    let transparentGlyphs = try clockRenderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let transparentGlyphs = try clockRenderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "12:34:56",
-        component: ClockComponent(),
+        component: TextOverlayComponent(),
         pixelWidth: 128,
         pixelHeight: 72
       ))
@@ -237,11 +237,11 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     let device = try require(MTLCreateSystemDefaultDevice())
     let width = 128
     let height = 72
-    let clockRenderer = try MetalClockOverlayRenderer(device: device)
-    let overlay = try clockRenderer.renderClockOverlay(
-      ClockOverlayRenderRequest(
+    let clockRenderer = try MetalTextOverlayRenderer(device: device)
+    let overlay = try clockRenderer.renderTextOverlay(
+      TextOverlayRenderRequest(
         text: "12:34",
-        component: ClockComponent(
+        component: TextOverlayComponent(
           foregroundRed: 1,
           foregroundGreen: 0,
           foregroundBlue: 0,

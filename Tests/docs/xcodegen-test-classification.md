@@ -98,7 +98,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Output | `H264VideoEncoderIntegrationTestSuite` | `Tests/LDTXOutputTests/Integration/H264VideoEncoderTests.swift` |
 | Hard | `ProgramRenderingOrderIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRendering/ProgramRenderingOrderTests.swift` |
 | Output | `ActiveProgramOutputSessionIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ActiveProgramOutputSessionTests.swift` |
-| Hard | `ClockOverlayRuntimeIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ClockOverlayRuntimeTests.swift` |
+| Hard | `TextOverlayRuntimeIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/TextOverlayRuntimeTests.swift` |
 | Hard | `ManualCapturePipelineIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ManualCapturePipelineTests.swift` |
 | Hard | `CapturedInputNormalizerScalingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/CapturedInputNormalizerScalingTests.swift` |
 | Hard | `ProgramFrameDeliveryIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramFrameDeliveryTests.swift` |
