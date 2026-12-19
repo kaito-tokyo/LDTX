@@ -131,6 +131,8 @@ targets:
     sources:
       - Sources/LDTXDash
     dependencies:
+      - package: Corelibs
+        product: LDTXCorelibs
       - target: LDTXMP4
       - package: LDTXAudioKit
         product: LDTXAudioKit

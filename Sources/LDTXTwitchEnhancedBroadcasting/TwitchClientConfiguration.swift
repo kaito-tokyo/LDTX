@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXCorelibs
 
 /// A Canvas Twitch should plan tracks for, in the order of the request's `canvases`.
 public struct TwitchClientConfigurationCanvas: Equatable, Sendable {
@@ -247,28 +248,17 @@ public enum TwitchClientConfigurationError: Error, Equatable, LocalizedError {
   }
 }
 
-/// Sends HTTP requests; `URLSession` conforms, and tests substitute a fake.
-public protocol TwitchHTTPTransport: Sendable {
-  func send(_ request: URLRequest) async throws -> (Data, URLResponse)
-}
-
-extension URLSession: TwitchHTTPTransport {
-  public func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-    try await data(for: request, delegate: nil)
-  }
-}
-
 /// Requests an Enhanced Broadcasting configuration from Twitch.
 public struct TwitchClientConfigurationClient: Sendable {
   public static let defaultURL = URL(
     string: "https://ingest.twitch.tv/api/v3/GetClientConfiguration")!
   static let maximumMessageLength = 500
 
-  public var transport: any TwitchHTTPTransport
+  public var transport: any HTTPSession
   public var url: URL
 
   public init(
-    transport: any TwitchHTTPTransport = URLSession.shared,
+    transport: any HTTPSession = URLSession.shared,
     url: URL = TwitchClientConfigurationClient.defaultURL
   ) {
     self.transport = transport

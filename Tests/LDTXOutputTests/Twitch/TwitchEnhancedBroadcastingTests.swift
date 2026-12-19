@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXCorelibs
 @testable import LDTXTwitchEnhancedBroadcasting
 import Testing
 
@@ -346,14 +347,17 @@ extension OutputTestSuite {
       return output
     }
 
-    private struct FixedTransport: TwitchHTTPTransport {
+    private struct FixedTransport: HTTPSession {
       var statusCode: Int
       var body: Data
 
-      func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+      func data(
+        for request: URLRequest,
+        completionHandler: @escaping @Sendable (Result<(Data, URLResponse), any Error>) -> Void
+      ) {
         let response = HTTPURLResponse(
           url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
-        return (body, response)
+        completionHandler(.success((body, response)))
       }
     }
 

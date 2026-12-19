@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXCorelibs
 import LDTXYouTube
 
 @MainActor
@@ -54,11 +55,14 @@ public struct YouTubeAuthorizationService {
   private let authorizationStore: YouTubeAuthorizationStore
   private let oauthClientStore: OAuthClientConfigurationStore
   private let authorizationPresenter = LoopbackOAuthAuthorizationPresenter()
+  private let session: any HTTPSession
 
   public init(
     authorizationStore: YouTubeAuthorizationStore? = nil,
-    oauthClientStore: OAuthClientConfigurationStore? = nil
+    oauthClientStore: OAuthClientConfigurationStore? = nil,
+    session: any HTTPSession = URLSession.shared
   ) {
+    self.session = session
     #if !LDTX_DISTRIBUTION
       if let file = Self.applicationFile {
         self.authorizationStore = authorizationStore ?? YouTubeAuthorizationStore(file: file)
@@ -298,12 +302,12 @@ public struct YouTubeAuthorizationService {
       throw YouTubeAuthorizationServiceError.invalidTokenEndpoint
     }
     let body = encodeOAuthForm(parameters)
-    var request = URLRequest(url: configuration.tokenURI)
+    var request = URLRequest(url: configuration.tokenURI, timeoutInterval: 30)
     request.httpMethod = "POST"
     request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.httpBody = body
-    let (data, response) = try await URLSession.shared.data(for: request)
+    let (data, response) = try await session.send(request)
     guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode)
     else {
       throw YouTubeAuthorizationServiceError.tokenRequestFailed
