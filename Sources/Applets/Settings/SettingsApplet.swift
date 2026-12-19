@@ -53,7 +53,11 @@ private struct StoredSettingsAuthorizationProvider: SettingsAuthorizationProvidi
   func restoreStoredAuthorization(
     configuration: GoogleOAuthClientConfiguration
   ) async throws -> YouTubeAuthorizationService.AuthorizationRestoreResult {
-    try await service.restoreStoredAuthorization(configuration: configuration)
+    try await withCheckedThrowingContinuation { continuation in
+      service.restoreStoredAuthorization(configuration: configuration) {
+        continuation.resume(with: $0)
+      }
+    }
   }
 
   func authenticatedChannelID(accessToken: String) async throws -> String? {
@@ -73,7 +77,11 @@ private struct StoredSettingsAuthorizationProvider: SettingsAuthorizationProvidi
   }
 
   func authorize(configuration: GoogleOAuthClientConfiguration) async throws -> String {
-    try await service.authorize(configuration: configuration).accessToken
+    try await withCheckedThrowingContinuation { continuation in
+      service.authorize(configuration: configuration) {
+        continuation.resume(with: $0.map(\.accessToken))
+      }
+    }
   }
 
   func cancelAuthorization() { service.cancelAuthorization() }

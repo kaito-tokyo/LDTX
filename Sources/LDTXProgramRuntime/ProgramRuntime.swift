@@ -103,9 +103,10 @@ public final class ProgramFrameSubscription: Sendable {
     runtime?.removeFrameSubscription(self)
   }
 
-  public func cancelAndDrain() async {
+  /// Cancels, then calls `drained` once a frame already being delivered has finished.
+  public func cancel(drained: @escaping @Sendable () -> Void) {
     cancel()
-    await mailbox.drain()
+    mailbox.drain(completionHandler: drained)
   }
 
   deinit {
@@ -129,7 +130,7 @@ final class ProgramFrameMailbox: @unchecked Sendable {
     var isScheduled = false
     var pendingFrame: ProgramFrame?
     var hasFailed = false
-    var drainWaiters: [CheckedContinuation<Void, Never>] = []
+    var drainWaiters: [@Sendable () -> Void] = []
   }
 
   private let lock = NSLock()
@@ -186,7 +187,7 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   }
 
   func close() {
-    let waiters = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+    let waiters = lock.withLock { () -> [@Sendable () -> Void] in
       state.isOpen = false
       state.pendingFrame = nil
       guard !state.isScheduled else { return [] }
@@ -194,18 +195,17 @@ final class ProgramFrameMailbox: @unchecked Sendable {
       state.drainWaiters.removeAll()
       return waiters
     }
-    for waiter in waiters { waiter.resume() }
+    for waiter in waiters { waiter() }
   }
 
-  func drain() async {
-    await withCheckedContinuation { continuation in
-      let shouldResume = lock.withLock { () -> Bool in
-        guard state.isScheduled else { return true }
-        state.drainWaiters.append(continuation)
-        return false
-      }
-      if shouldResume { continuation.resume() }
+  /// Calls `completionHandler` once no frame delivery is scheduled.
+  func drain(completionHandler: @escaping @Sendable () -> Void) {
+    let isIdle = lock.withLock { () -> Bool in
+      guard state.isScheduled else { return true }
+      state.drainWaiters.append(completionHandler)
+      return false
     }
+    if isIdle { completionHandler() }
   }
 
   private func deliverOneFrame() {
@@ -218,7 +218,7 @@ final class ProgramFrameMailbox: @unchecked Sendable {
     if let frame { handler(frame) }
 
     let completion = lock.withLock {
-      () -> (reschedule: Bool, waiters: [CheckedContinuation<Void, Never>]) in
+      () -> (reschedule: Bool, waiters: [@Sendable () -> Void]) in
       if state.isOpen, state.pendingFrame != nil {
         return (true, [])
       }
@@ -230,7 +230,7 @@ final class ProgramFrameMailbox: @unchecked Sendable {
     if completion.reschedule {
       executor.queue.async { [self] in deliverOneFrame() }
     }
-    for waiter in completion.waiters { waiter.resume() }
+    for waiter in completion.waiters { waiter() }
   }
 }
 

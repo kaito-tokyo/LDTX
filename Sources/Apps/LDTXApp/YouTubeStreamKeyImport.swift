@@ -50,8 +50,10 @@ enum YouTubeStreamKeyImport {
 
   private static func authorizedClient() async throws -> YouTubeLiveAPIClient {
     do {
-      return YouTubeLiveAPIClient(
-        accessToken: try await YouTubeAuthorizationService().validAccessToken())
+      let accessToken = try await withCheckedThrowingContinuation { continuation in
+        YouTubeAuthorizationService().validAccessToken { continuation.resume(with: $0) }
+      }
+      return YouTubeLiveAPIClient(accessToken: accessToken)
     } catch YouTubeAuthorizationServiceError.missingAuthorization,
       YouTubeAuthorizationServiceError.missingOAuthConfiguration
     {

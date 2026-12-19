@@ -43,8 +43,13 @@ extension OutputTestSuite {
       await fulfillment(of: [started], timeout: 2)
       var completed = false
       let reconfiguration = Task {
-        try await session.reconfigureAudioAndWait(
-          programPreferences: .init(), audioDeviceIDsByInputKey: [:])
+        try await withCheckedThrowingContinuation {
+          (continuation: CheckedContinuation<Void, any Error>) in
+          let accepted = session.reconfigureAudio(
+            programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+            completionHandler: { continuation.resume(with: $0) })
+          if !accepted { continuation.resume(throwing: CancellationError()) }
+        }
         completed = true
       }
       await expectTrue(waitUntil { mixer.isStartPending })

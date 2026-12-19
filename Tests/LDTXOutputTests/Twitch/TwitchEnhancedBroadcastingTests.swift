@@ -267,7 +267,9 @@ extension OutputTestSuite {
         throws: TwitchClientConfigurationError.rejected(
           statusCode: 400, message: #"{"error":"bad key <redacted>"}"#)
       ) {
-        try await client.fetch(request)
+        try await withCheckedThrowingContinuation { continuation in
+          client.fetch(request) { continuation.resume(with: $0) }
+        }
       }
     }
 

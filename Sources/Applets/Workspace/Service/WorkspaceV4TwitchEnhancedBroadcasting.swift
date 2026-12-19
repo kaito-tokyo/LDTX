@@ -59,10 +59,11 @@ public struct WorkspaceV4TwitchEnhancedBroadcasting: Sendable {
     keyFrameIntervalSeconds: Int,
     vodTrackAudio: Bool = false
   ) async throws -> TwitchEnhancedBroadcastingPlan {
-    let response = try await client.fetch(
-      request(
-        settings: settings, streamKey: streamKey, canvases: canvases,
-        vodTrackAudio: vodTrackAudio))
+    let request = request(
+      settings: settings, streamKey: streamKey, canvases: canvases, vodTrackAudio: vodTrackAudio)
+    let response = try await withCheckedThrowingContinuation { continuation in
+      client.fetch(request) { continuation.resume(with: $0) }
+    }
     return try TwitchEnhancedBroadcastingPlan(
       response: response, canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds)
   }

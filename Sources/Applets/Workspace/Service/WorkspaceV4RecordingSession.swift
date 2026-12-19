@@ -1098,13 +1098,23 @@ public final class WorkspaceV4RecordingSession {
       return
     }
     do {
-      try await activeSession.reconfigureAudioAndWait(
-        landscapePreferences: preferences(
-          windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
-          mix: .landscape),
-        portraitPreferences: portraitPreferences(for: programID),
-        vodPreferences: vodPreferences(for: programID),
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey())
+      let landscapePreferences = preferences(
+        windowRuntime.preferences.landscapeProgramPreferences[programID] ?? .init(),
+        mix: .landscape)
+      let portraitPreferences = portraitPreferences(for: programID)
+      let vodPreferences = vodPreferences(for: programID)
+      let audioDeviceIDsByInputKey = audioDeviceIDsByInputKey()
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<Void, any Error>) in
+        let accepted = activeSession.reconfigureAudio(
+          landscapePreferences: landscapePreferences, portraitPreferences: portraitPreferences,
+          vodPreferences: vodPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+          completionHandler: { continuation.resume(with: $0) })
+        if !accepted {
+          continuation.resume(
+            throwing: ActiveProgramOutputSessionError.missingProgramConfiguration)
+        }
+      }
       _ = await stoppingTask?.value
       if case .failed(let message) = state {
         throw NSError(
@@ -1715,6 +1725,17 @@ public final class WorkspaceV4RecordingSession {
       false
     @unknown default:
       false
+    }
+  }
+}
+
+extension ProgramOutputMediaHub {
+  /// Awaits ``unsubscribe(_:drained:)``; the runtime package offers only the callback.
+  fileprivate func unsubscribeAndDrain(
+    _ subscription: Subscription
+  ) async -> Result<Void, ProgramOutputMediaChannelError> {
+    await withCheckedContinuation { continuation in
+      unsubscribe(subscription) { continuation.resume(returning: $0) }
     }
   }
 }

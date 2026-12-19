@@ -265,26 +265,39 @@ public struct TwitchClientConfigurationClient: Sendable {
     self.url = url
   }
 
-  public func fetch(_ request: TwitchClientConfigurationRequest) async throws
-    -> TwitchClientConfigurationResponse
-  {
+  public func fetch(
+    _ request: TwitchClientConfigurationRequest,
+    completionHandler:
+      @escaping @Sendable (Result<TwitchClientConfigurationResponse, any Error>) -> Void
+  ) {
     var urlRequest = URLRequest(url: url, timeoutInterval: 30)
     urlRequest.httpMethod = "POST"
     urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    urlRequest.httpBody = try request.httpBody()
-    let (data, response) = try await transport.send(urlRequest)
-    guard let response = response as? HTTPURLResponse else {
-      throw TwitchClientConfigurationError.nonHTTPResponse
-    }
-    guard response.statusCode == 200 else {
-      throw TwitchClientConfigurationError.rejected(
-        statusCode: response.statusCode,
-        message: Self.redactedMessage(data, removing: request.streamKey))
-    }
     do {
-      return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
+      urlRequest.httpBody = try request.httpBody()
     } catch {
-      throw TwitchClientConfigurationError.unreadableResponse
+      completionHandler(.failure(error))
+      return
+    }
+    let streamKey = request.streamKey
+    transport.data(for: urlRequest) { result in
+      completionHandler(
+        Result {
+          let (data, response) = try result.get()
+          guard let response = response as? HTTPURLResponse else {
+            throw TwitchClientConfigurationError.nonHTTPResponse
+          }
+          guard response.statusCode == 200 else {
+            throw TwitchClientConfigurationError.rejected(
+              statusCode: response.statusCode,
+              message: Self.redactedMessage(data, removing: streamKey))
+          }
+          do {
+            return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
+          } catch {
+            throw TwitchClientConfigurationError.unreadableResponse
+          }
+        })
     }
   }
 

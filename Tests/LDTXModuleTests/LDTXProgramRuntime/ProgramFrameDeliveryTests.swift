@@ -37,8 +37,8 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     firstMailbox.submit(try frame(id: 2))
     secondMailbox.submit(try frame(id: 1))
     releaseFirstDelivery.signal()
-    await firstMailbox.drain()
-    await secondMailbox.drain()
+    await firstMailbox.drained()
+    await secondMailbox.drained()
     firstMailbox.close()
     secondMailbox.close()
 
@@ -75,7 +75,9 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
         group.addTask { subscription.cancel() }
       }
     }
-    await subscription.cancelAndDrain()
+    await withCheckedContinuation { continuation in
+      subscription.cancel { continuation.resume() }
+    }
   }
 
   @Test("LUB-1058: Cancellation closes mailbox after runtime is released")
@@ -106,7 +108,9 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
 
     subscription.cancel()
     releaseBlocker.signal()
-    await subscription.cancelAndDrain()
+    await withCheckedContinuation { continuation in
+      subscription.cancel { continuation.resume() }
+    }
   }
 
   @Test("LUB-1058: Slow consumer coalesces pending frames to latest")
@@ -134,7 +138,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     mailbox.submit(try frame(id: 2))
     mailbox.submit(try frame(id: 3))
     releaseFirstDelivery.signal()
-    await mailbox.drain()
+    await mailbox.drained()
     mailbox.close()
 
     expectEqual(deliveredLock.withLock { deliveredFrameIDs }, [1, 3])
@@ -169,7 +173,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     mailbox.submit(try frame(id: 4))
     mailbox.fail(.renderFellBehind)
     releaseFirstDelivery.signal()
-    await mailbox.drain()
+    await mailbox.drained()
 
     expectEqual(lock.withLock { deliveredFrameIDs }, [1])
     expectEqual(failures.withLock { $0 }, [.subscriberFellBehind])
@@ -188,7 +192,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
 
     mailbox.fail(.renderFailed(message: "test"))
     mailbox.submit(try frame(id: 1))
-    await mailbox.drain()
+    await mailbox.drained()
     mailbox.close()
 
     expectEqual(lock.withLock { deliveredFrameIDs }, [1])
@@ -216,7 +220,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
       }.value, .success)
     mailbox.submit(try frame(id: 2))
     mailbox.close()
-    let drain = Task { await mailbox.drain() }
+    let drain = Task { await mailbox.drained() }
     await expectEqual(
       Task.detached {
         waitForFrameSemaphore(deliveryFinished, timeout: .now() + 0.02)
@@ -259,4 +263,13 @@ private func waitForFrameSemaphore(
 
 private enum ProgramFrameDeliveryTestError: Error {
   case pixelBufferCreationFailed(CVReturn)
+}
+
+extension ProgramFrameMailbox {
+  /// Awaits ``drain(completionHandler:)``.
+  fileprivate func drained() async {
+    await withCheckedContinuation { continuation in
+      drain { continuation.resume() }
+    }
+  }
 }

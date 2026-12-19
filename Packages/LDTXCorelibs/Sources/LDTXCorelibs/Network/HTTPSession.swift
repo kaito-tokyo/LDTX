@@ -15,15 +15,6 @@ public protocol HTTPSession: Sendable {
   )
 }
 
-extension HTTPSession {
-  /// Sends `request` for callers that are already asynchronous.
-  public func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-    try await withCheckedThrowingContinuation { continuation in
-      data(for: request) { continuation.resume(with: $0) }
-    }
-  }
-}
-
 extension URLSession: HTTPSession {
   public func data(
     for request: URLRequest,

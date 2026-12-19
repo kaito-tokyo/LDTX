@@ -284,3 +284,14 @@ private func makeEmptyMediaHubSampleBuffer() throws -> CMSampleBuffer {
   }
   return sampleBuffer
 }
+
+extension ProgramOutputMediaHub {
+  /// Awaits ``unsubscribe(_:drained:)``.
+  fileprivate func unsubscribeAndDrain(
+    _ subscription: Subscription
+  ) async -> Result<Void, ProgramOutputMediaChannelError> {
+    await withCheckedContinuation { continuation in
+      unsubscribe(subscription) { continuation.resume(returning: $0) }
+    }
+  }
+}

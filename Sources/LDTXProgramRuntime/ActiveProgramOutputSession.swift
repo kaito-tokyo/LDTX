@@ -470,11 +470,9 @@ public final class ActiveProgramOutputSession {
     if wasStarting { completePendingStart(.failure(CancellationError())) }
     var subscriptionsToDrain: [ProgramFrameSubscription] = []
     if let frameSubscription {
-      frameSubscription.cancel()
       subscriptionsToDrain.append(frameSubscription)
     }
     if let previous = runtimeFrameGate.finish() {
-      previous.subscription.cancel()
       subscriptionsToDrain.append(previous.subscription)
       previous.runtime.endOutput()
     }
@@ -485,11 +483,23 @@ public final class ActiveProgramOutputSession {
     if let vodAudioSampleHandlerID {
       vodAudioMixer?.removeMainAudioMixHandler(id: vodAudioSampleHandlerID)
     }
-    Task { [weak self] in
-      for subscription in subscriptionsToDrain { await subscription.cancelAndDrain() }
-      guard let self else { return }
-      self.finishMediaShutdownAfterFrameDrain()
+    Self.cancel(subscriptionsToDrain[...]) { [weak self] in
+      dispatchToProgramOutputMainActor { self?.finishMediaShutdownAfterFrameDrain() }
     }
+  }
+
+  /// Cancels each subscription in turn, then calls `drained` once none is delivering a frame.
+  private nonisolated static func cancel(
+    _ subscriptions: ArraySlice<ProgramFrameSubscription>,
+    drained: @escaping @Sendable () -> Void
+  ) {
+    for subscription in subscriptions { subscription.cancel() }
+    guard let first = subscriptions.first else {
+      drained()
+      return
+    }
+    let rest = subscriptions.dropFirst()
+    first.cancel { cancel(rest, drained: drained) }
   }
 
   private func finishMediaShutdownAfterFrameDrain() {
@@ -540,6 +550,8 @@ public final class ActiveProgramOutputSession {
     vodAudioMixer?.updateGains(audioChannels: audioChannels, programPreferences: preferences)
   }
 
+  /// A rejected reconfiguration returns false and has no callback; accepted work owns its
+  /// callback until the mixer reaches a terminal result.
   @discardableResult
   public func reconfigureAudio(
     programPreferences: ProgramPreferences,
@@ -572,23 +584,6 @@ public final class ActiveProgramOutputSession {
         }
       })
     return true
-  }
-
-  /// A rejected reconfiguration has no callback; accepted work owns its callback
-  /// until the mixer reaches a terminal result.
-  public func reconfigureAudioAndWait(
-    programPreferences: ProgramPreferences, vodPreferences: ProgramPreferences? = nil,
-    audioDeviceIDsByInputKey: [String: String]
-  ) async throws {
-    try await withCheckedThrowingContinuation { continuation in
-      let accepted = reconfigureAudio(
-        programPreferences: programPreferences, vodPreferences: vodPreferences,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-        completionHandler: { continuation.resume(with: $0) })
-      if !accepted {
-        continuation.resume(throwing: ActiveProgramOutputSessionError.missingProgramConfiguration)
-      }
-    }
   }
 
   /// Reconnects this fixed output session to another already-configured
