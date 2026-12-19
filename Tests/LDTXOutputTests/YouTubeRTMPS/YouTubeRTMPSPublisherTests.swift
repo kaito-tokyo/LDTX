@@ -79,6 +79,15 @@ extension OutputTestSuite {
       #expect(longest == [1, 2, 4, 8, 16, 32, 60, 60].map { Duration.seconds($0) })
       #expect(shortest == [.milliseconds(800), .milliseconds(1_600)])
     }
+
+    @Test("LUB-1016: Every platform follows the standard reconnect rule")
+    func everyPlatformFollowsTheStandardReconnectRule() {
+      let standard = YouTubeRTMPSPublisherOptions.standard
+      #expect(standard.reconnectDelays.count == 25)
+      #expect(standard.reconnectDelays.allSatisfy { $0 <= .seconds(60) })
+      #expect(standard.unpublishesOnFinish)
+      #expect(standard.earlyDisconnectWindow == .seconds(10))
+    }
   }
 }
 

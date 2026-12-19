@@ -31,6 +31,22 @@ public struct YouTubeRTMPSPublisherOptions: Sendable {
     self.earlyDisconnectWindow = earlyDisconnectWindow
   }
 
+  /// The reconnect attempts after a disconnect outside the early disconnect window.
+  public static let standardReconnectAttempts = 25
+  /// A disconnect this soon after publishing is the server refusing the stream.
+  public static let standardEarlyDisconnectWindow = Duration.seconds(10)
+
+  /// The rule every LDTX stream follows, whichever platform it goes to: up to
+  /// ``standardReconnectAttempts`` reconnects with ``exponentialBackoffDelays(attempts:initial:maximum:jitter:)``,
+  /// `FCUnpublish` and `deleteStream` on finish, and a stop instead of a reconnect for a
+  /// disconnect within ``standardEarlyDisconnectWindow`` of publishing.
+  public static var standard: Self {
+    Self(
+      reconnectDelays: exponentialBackoffDelays(attempts: standardReconnectAttempts),
+      unpublishesOnFinish: true,
+      earlyDisconnectWindow: standardEarlyDisconnectWindow)
+  }
+
   /// Exponential backoff from one second, doubling to at most a minute, each delay shortened
   /// by up to a fifth at random so clients do not reconnect in step.
   public static func exponentialBackoffDelays(

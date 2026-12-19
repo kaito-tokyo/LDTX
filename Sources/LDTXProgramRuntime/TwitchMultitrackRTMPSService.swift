@@ -83,11 +83,6 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     let value: CMSampleBuffer
   }
 
-  /// A disconnect this soon after publishing is Twitch refusing the stream.
-  public static let earlyDisconnectWindow = Duration.seconds(10)
-  /// The reconnect attempts after a later disconnect.
-  public static let reconnectAttempts = 25
-
   private let lock = NSLock()
   private let core: Core
   private let pendingMediaLimit: Int
@@ -104,15 +99,10 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     eventHandler: @escaping @Sendable (YouTubeRTMPSPublisherEvent) -> Void = { _ in },
     failureHandler: @escaping FailureHandler
   ) {
-    let options = YouTubeRTMPSPublisherOptions(
-      reconnectDelays: YouTubeRTMPSPublisherOptions.exponentialBackoffDelays(
-        attempts: Self.reconnectAttempts),
-      unpublishesOnFinish: true,
-      earlyDisconnectWindow: Self.earlyDisconnectWindow)
     self.init(
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
       vodAudioTrack: vodAudioTrack,
-      publisher: YouTubeRTMPSPublisher(options: options, eventHandler: eventHandler),
+      publisher: YouTubeRTMPSPublisher(options: .standard, eventHandler: eventHandler),
       pendingMediaLimit: pendingMediaLimit, failureHandler: failureHandler)
   }
 

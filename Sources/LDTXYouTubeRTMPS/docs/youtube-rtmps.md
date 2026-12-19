@@ -102,8 +102,12 @@ The existing DASH Landscape output remains available. RTMPS owns one
 publisher per Canvas; queues, protocol state, and reconnection state are not
 shared. Start succeeds only after both publishers enter publishing state. A
 terminal failure in either publisher stops both publishers and fails the Output
-Session. A transient failure uses a finite exponential-backoff reconnect and
-resumes at a keyframe after resending both codec sequence headers.
+Session. Both platforms follow one reconnect rule,
+`YouTubeRTMPSPublisherOptions.standard`, first set for Twitch: a disconnect
+within ten seconds of publishing is the server refusing the stream and stops
+the output, and a later disconnect reconnects up to 25 times with exponential
+backoff, then resumes at a keyframe after resending both codec sequence
+headers.
 
 Normative references:
 

@@ -90,9 +90,9 @@ public actor YouTubeDualRTMPSPublisher {
 
   public init(eventHandler: @escaping EventHandler = { _, _ in }) {
     landscape = YouTubeRTMPSPublisher(
-      eventHandler: { eventHandler(.landscape, $0) })
+      options: .standard, eventHandler: { eventHandler(.landscape, $0) })
     portrait = YouTubeRTMPSPublisher(
-      eventHandler: { eventHandler(.portrait, $0) })
+      options: .standard, eventHandler: { eventHandler(.portrait, $0) })
   }
 
   public init(factory: PublisherFactory) {

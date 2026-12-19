@@ -61,3 +61,9 @@ Feature: LDTXYouTubeRTMPS encode and publish media
     Given a number of reconnect attempts
     When backoff delays are made
     Then each delay doubles from one second up to one minute, shortened by at most a fifth
+
+  @LUB-1016.9 @Unit
+  Scenario: Follow one reconnect rule on every platform
+    Given a YouTube or Twitch stream
+    When its publisher is made
+    Then it stops for a disconnect within ten seconds of publishing, reconnects up to 25 times with backoff after a later one, and unpublishes on finish
