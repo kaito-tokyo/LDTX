@@ -8,6 +8,7 @@ import Foundation
 import LDTXCapture
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
+import OSLog
 import Observation
 
 public enum DeviceRegistryServiceError: Error, LocalizedError {
@@ -50,6 +51,8 @@ public final class DeviceRegistryService: WorkspaceDeviceRegistry {
 }
 
 enum CoreAudioInputDeviceEnumerator {
+  private static let logger = Logger(subsystem: "tokyo.kaito.ldtx", category: "DeviceRegistry")
+
   static func availableDevices() throws -> [AudioInputDevice] {
     var address = AudioObjectPropertyAddress(
       mSelector: kAudioHardwarePropertyDevices,
@@ -70,12 +73,30 @@ enum CoreAudioInputDeviceEnumerator {
           buffer.baseAddress!))
     }
 
-    return try deviceIDs.compactMap { deviceID in
+    return listedDevices(deviceIDs) { deviceID in
       let channelCount = try inputChannelCount(of: deviceID)
       guard let uid = try stringProperty(kAudioDevicePropertyDeviceUID, of: deviceID),
         let name = try stringProperty(kAudioObjectPropertyName, of: deviceID)
       else { return nil }
       return makeInputDevice(uid: uid, name: name, inputChannelCount: channelCount)
+    }
+  }
+
+  /// The input devices `read` makes of `deviceIDs`, sorted by name. A device whose properties
+  /// cannot be read, as happens while it is being plugged in or out, is left out and logged; it
+  /// must not hide every other microphone.
+  static func listedDevices(
+    _ deviceIDs: [AudioDeviceID], read: (AudioDeviceID) throws -> AudioInputDevice?
+  ) -> [AudioInputDevice] {
+    deviceIDs.compactMap { deviceID in
+      do {
+        return try read(deviceID)
+      } catch {
+        logger.error(
+          "Skipping an audio device whose properties cannot be read deviceID=\(deviceID, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+        )
+        return nil
+      }
     }
     .sorted {
       let order = $0.name.localizedStandardCompare($1.name)

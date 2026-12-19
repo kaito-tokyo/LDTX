@@ -100,7 +100,7 @@ struct TwitchStreamKeySettingsModelIntegrationTestSuite {
   func invalidDraftWritesNothing() throws {
     try withAppletData { appletData, keychain, _ in
       let model = TwitchStreamKeySettingsModel(appletData: appletData)
-      #expect(throws: YouTubeStreamKeySettingsError(message: "Enter a stream key.")) {
+      #expect(throws: StreamKeySettingsError(message: "Enter a stream key.")) {
         try model.save(.init(name: "Main"))
       }
       expectTrue(keychain.items.isEmpty)

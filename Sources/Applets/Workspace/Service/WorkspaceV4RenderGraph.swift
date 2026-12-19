@@ -8,6 +8,7 @@ import LDTXProgramRuntime
 import LDTXRichText
 import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletStore
+import OSLog
 
 /// A renderer-only projection of one V4 Program. This is derived at the
 /// rendering boundary and does not mutate persisted state.
@@ -58,7 +59,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
       )
       let scaleX = (transform.scaleX?.float ?? 1)
       let scaleY = (transform.scaleY?.float ?? 1)
-      let name = "v4-\(internalID)"
+      let name = WorkspaceRuntimeKey.key(for: internalID)
       if case .inputCameraDevice(var input) = component {
         input.sourceCropTop = topInsetRational * 100
         input.sourceCropRight = rightInsetRational * 100
@@ -82,7 +83,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
         image.destinationScaleY = scaleY
         component = .image(image)
       }
-      if case .clock(var clock) = component {
+      if case .textOverlay(var clock) = component {
         clock.destinationX = translationXRational
         clock.destinationY = translationYRational
         if clock.fontSize == nil {
@@ -91,7 +92,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
         }
         clock.destinationWidth *= scaleX
         clock.destinationHeight *= scaleY
-        component = .clock(clock)
+        component = .textOverlay(clock)
       }
       if case .webWidget(var widget) = component {
         // Like a font-sized Clock, the layer's translation is the origin and its scale applies
@@ -123,19 +124,22 @@ public struct WorkspaceV4RenderGraph: Sendable {
     )
     let gains = canvas.audioChannelGainsDecibels
     for channel in audioChannels {
-      guard let id = Int64(channel.name.dropFirst(3)) else { continue }
+      guard let id = WorkspaceRuntimeKey.internalID(in: channel.name) else { continue }
       audioPreferences.audioChannelGainsByName[channel.name] = Self.linearGain(
         (gains[id]?.double ?? 0))
       audioPreferences.audioMutedByInputDeviceName[channel.name] =
         canvas.silentAudioChannelIDs.contains(id)
     }
-    audioPreferences.videoLayersByProgramName["v4-\(canvas.programInternalID)"] = layerPreferences
+    audioPreferences.videoLayersByProgramName[
+      WorkspaceRuntimeKey.key(for: canvas.programInternalID)] = layerPreferences
     self.audioPreferences = audioPreferences
   }
 
   /// The Program Clock for a V4 Clock component, before any layer transform applies.
-  public static func clockComponent(_ clock: Ldtx_Workspace_V4_ClockComponent) -> ClockComponent {
-    ClockComponent(
+  public static func clockComponent(_ clock: Ldtx_Workspace_V4_ClockComponent)
+    -> TextOverlayComponent
+  {
+    TextOverlayComponent(
       fontSize: (clock.fontSize?.float ?? 48),
       showsSeconds: (clock.showsSeconds ?? false),
       uses24HourTime: (clock.uses24HourTime ?? false),
@@ -159,7 +163,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
   ) -> [String: WebWidgetComponent] {
     var components: [String: WebWidgetComponent] = [:]
     for (id, component) in componentsByInternalID(definition) {
-      if case .webWidget(let widget) = component { components["v4-\(id)"] = widget }
+      if case .webWidget(let widget) = component {
+        components[WorkspaceRuntimeKey.key(for: id)] = widget
+      }
     }
     return components
   }
@@ -172,7 +178,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
     Dictionary(
       uniqueKeysWithValues: definition.videoComponents.compactMap {
         wrapper -> (Int64, ProgramComponent)? in
-        guard let concrete = wrapper.videoComponent, let id = wrapper.internalID else { return nil }
+        guard let concrete = wrapper.videoComponent,
+          let id = WorkspaceInternalID.checked(wrapper.internalID, of: "Video Component")
+        else { return nil }
         switch concrete {
         case .solidColorFill(let fill):
           return (
@@ -241,24 +249,32 @@ public struct WorkspaceV4RenderGraph: Sendable {
         case .vfxSource(let source):
           return (
             id,
-            .inputCameraDevice(InputDeviceComponent(inputDeviceID: "v4-\(id)"))
+            .inputCameraDevice(
+              InputDeviceComponent(inputDeviceID: WorkspaceRuntimeKey.key(for: id)))
           )
         case .clock(let clock):
-          return (id, .clock(clockComponent(clock)))
+          return (id, .textOverlay(clockComponent(clock)))
         case .dynamicText(let text):
-          var overlay = ClockComponent(
+          var overlay = TextOverlayComponent(
             destinationWidth: (text.width?.float ?? 0),
             destinationHeight: (text.height?.float ?? 0)
           )
           overlay.resolvedRTFD = text.rtfdDocument
-          if let rtfd = text.rtfdDocument, let document = try? LDTXRichTextDocument(rtfd: rtfd),
-            let expanded = try? document.expanded(resolve: { reference in
-              variableStore?[LDTXVariableKey(id: reference.id, sel: reference.sel)] ?? ""
-            }), let resolved = try? LDTXRichTextDocument(expanded)
-          {
-            overlay.resolvedRTFD = resolved.rtfd
+          // The adopted Workspace passed validateRichTextDocuments, so expansion fails only on a
+          // bug; the Dynamic Text then shows its unexpanded RTFD and the failure is logged.
+          if let rtfd = text.rtfdDocument {
+            do {
+              let expanded = try LDTXRichTextDocument(rtfd: rtfd).expanded { reference in
+                variableStore?[LDTXVariableKey(id: reference.id, sel: reference.sel)] ?? ""
+              }
+              overlay.resolvedRTFD = try LDTXRichTextDocument(expanded).rtfd
+            } catch {
+              renderGraphLogger.fault(
+                "Dynamic Text expansion failed internalID=\(id, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+              )
+            }
           }
-          return (id, .clock(overlay))
+          return (id, .textOverlay(overlay))
         case .testPattern(let pattern): return (id, .testPattern)
         case .webWidget(let widget):
           return (
@@ -288,18 +304,21 @@ public struct WorkspaceV4RenderGraph: Sendable {
     _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
   ) -> [ProgramAudioChannel] {
     let devices = definition.audioDevices.compactMap { device -> ProgramAudioChannel? in
-      guard let id = device.internalID else { return nil }
+      guard let id = WorkspaceInternalID.checked(device.internalID, of: "Audio Input Device") else {
+        return nil
+      }
       return ProgramAudioChannel(
-        name: "v4-\(id)",
+        name: WorkspaceRuntimeKey.key(for: id),
         component: .inputAudioDevice(
-          InputAudioDeviceComponent(inputDeviceID: "v4-\(id)"))
+          InputAudioDeviceComponent(inputDeviceID: WorkspaceRuntimeKey.key(for: id)))
       )
     }
     return devices
       + audioCapturingWebWidgetIDs(definition).map { id in
         ProgramAudioChannel(
-          name: "v4-\(id)",
-          component: .webWidget(WebWidgetAudioChannelComponent(widgetName: "v4-\(id)")))
+          name: WorkspaceRuntimeKey.key(for: id),
+          component: .webWidget(
+            WebWidgetAudioChannelComponent(widgetName: WorkspaceRuntimeKey.key(for: id))))
       }
   }
 
@@ -310,7 +329,7 @@ public struct WorkspaceV4RenderGraph: Sendable {
     definition.videoComponents.compactMap { wrapper in
       guard case .webWidget(let widget) = wrapper.videoComponent, widget.capturesAudio == true
       else { return nil }
-      return wrapper.internalID
+      return WorkspaceInternalID.checked(wrapper.internalID, of: "Video Component")
     }
   }
 
@@ -321,9 +340,11 @@ public struct WorkspaceV4RenderGraph: Sendable {
   ) -> ProgramPreferences {
     var result = ProgramPreferences(masterVolume: linearGain(volumeDecibels))
     let ids =
-      definition.audioDevices.compactMap(\.internalID) + audioCapturingWebWidgetIDs(definition)
+      WorkspaceInternalID.checkedIDs(
+        definition.audioDevices, of: "Audio Input Device", internalID: \.internalID)
+      + audioCapturingWebWidgetIDs(definition)
     for id in ids {
-      result.audioChannelGainsByName["v4-\(id)"] =
+      result.audioChannelGainsByName[WorkspaceRuntimeKey.key(for: id)] =
         linearGain(
           preferences.audioChannelGainsDecibels[id]?.double ?? 0)
     }
@@ -411,19 +432,21 @@ extension WorkspaceV4RenderGraph {
     let frameRate = canvas.frameRate
     var cameraIDs: [String: String] = [:]
     for wrapper in definition.videoComponents {
-      guard case .vfxSource(let source)? = wrapper.videoComponent, let sourceID = source.internalID,
+      guard case .vfxSource(let source)? = wrapper.videoComponent,
+        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         layerIDs.contains(sourceID),
         case .avCaptureDevice(let physicalID)? =
           physicalDeviceIDs[sourceID]
       else { continue }
-      cameraIDs["v4-\(sourceID)"] = physicalID
+      cameraIDs[WorkspaceRuntimeKey.key(for: sourceID)] = physicalID
     }
     var inputDeviceNames: [String: String] = [:]
     for wrapper in definition.videoComponents {
-      guard case .vfxSource(let source)? = wrapper.videoComponent, let sourceID = source.internalID,
+      guard case .vfxSource(let source)? = wrapper.videoComponent,
+        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         layerIDs.contains(sourceID)
       else { continue }
-      inputDeviceNames["v4-\(sourceID)"] = source.displayName
+      inputDeviceNames[WorkspaceRuntimeKey.key(for: sourceID)] = source.displayName
     }
     let masterCameraID = videoPTSMasterCameraID(
       definition: definition, physicalDeviceIDs: physicalDeviceIDs)
@@ -444,7 +467,7 @@ extension WorkspaceV4RenderGraph {
         cameraInputColorOverrides: [:],
         backgroundRemovalInputKeys: backgroundRemovalInputKeys(
           definition: definition, layerIDs: layerIDs),
-        videoLayerProgramName: "v4-\(canvas.programInternalID)"
+        videoLayerProgramName: WorkspaceRuntimeKey.key(for: canvas.programInternalID)
       ),
       preferences: graph.audioPreferences
     )
@@ -461,10 +484,10 @@ extension WorkspaceV4RenderGraph {
     else {
       throw WorkspaceV4RenderGraphError.missingVideoLayer(componentID)
     }
-    if case .clock(var clock) = component {
+    if case .textOverlay(var clock) = component {
       clock.destinationWidth = 1
       clock.destinationHeight = 1
-      component = .clock(clock)
+      component = .textOverlay(clock)
     }
     if case .webWidget(var widget) = component, width > 0, height > 0 {
       // The component on its own is drawn at its intrinsic size, like a Clock at Scale 1.
@@ -472,7 +495,7 @@ extension WorkspaceV4RenderGraph {
       widget.destinationHeight = Float(widget.viewportHeight) / Float(height)
       component = .webWidget(widget)
     }
-    let key = "v4-\(componentID)"
+    let key = WorkspaceRuntimeKey.key(for: componentID)
     var cameraIDs: [String: String] = [:]
     if case .avCaptureDevice(let id)? = physicalDeviceIDs[componentID] {
       cameraIDs[key] = id
@@ -494,14 +517,14 @@ extension WorkspaceV4RenderGraph {
     Set(
       definition.videoComponents.compactMap { wrapper -> String? in
         guard case .vfxSource(let source)? = wrapper.videoComponent,
-          let sourceID = source.internalID,
+          let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
           layerIDs.contains(sourceID),
           source.effects.contains(where: { effect in
             guard case .backgroundRemoval(let removal)? = effect.videoEffect else { return false }
             return removal.model == .mediapipeLandscape
           })
         else { return nil }
-        return "v4-\(sourceID)"
+        return WorkspaceRuntimeKey.key(for: sourceID)
       })
   }
 }
@@ -527,3 +550,5 @@ public enum WorkspaceV4RenderGraphError: Error, Equatable {
   case missingVideoLayer(Int64)
   case unsupportedOutputProfile(String)
 }
+
+private let renderGraphLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "RenderGraph")

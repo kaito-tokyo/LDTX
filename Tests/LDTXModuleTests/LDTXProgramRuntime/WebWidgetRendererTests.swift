@@ -134,7 +134,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     return try read(output, device: device)
   }
 
-  private func read(_ output: ClockOverlayTexture, device: MTLDevice) throws -> Image {
+  private func read(_ output: RetainedOverlayTexture, device: MTLDevice) throws -> Image {
     let width = output.colorTexture.width
     let height = output.colorTexture.height
     let colorBuffer = try require(
@@ -861,7 +861,7 @@ struct WebWidgetRendererIntegrationTestSuite {
       WebWidgetDisplayList(
         items: [Self.box(Float(frame), 0, 4, 4, fill: Self.red)], strings: Self.strings)
     }
-    var held: [ClockOverlayTexture] = []
+    var held: [RetainedOverlayTexture] = []
     for frame in 0..<MetalWebWidgetRenderer.outputPoolSize {
       held.append(try require(try renderer.render(list(frame), width: 8, height: 8, scale: 1)))
     }
@@ -955,7 +955,7 @@ struct WebWidgetRendererIntegrationTestSuite {
     for (scale, holds) in [(1, 0), (2, 0), (1, 2)] as [(Float, Int)] {
       let damaged = try MetalWebWidgetRenderer(device: device)
       let full = try MetalWebWidgetRenderer(device: device, rendersDamage: false)
-      var held: [ClockOverlayTexture] = []
+      var held: [RetainedOverlayTexture] = []
       for frame in 0..<8 {
         let next = list(frame, extraLine: frame == 5)
         let output = try require(try damaged.render(next, width: 320, height: 240, scale: scale))

@@ -107,7 +107,7 @@ public final class CameraCaptureService: CameraCaptureStreaming, Sendable {
       return CameraCaptureServiceError.cannotAddVideoOutput
     case .unsupportedVideoPixelFormat(let format):
       return CameraCaptureServiceError.unsupportedVideoPixelFormat(format)
-    case .videoDeviceNotAllowed, .invalidRequest:
+    case .videoDeviceNotAllowed, .invalidRequest, .managerReleased:
       return error
     }
   }

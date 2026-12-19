@@ -410,7 +410,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       at: source.appendingPathComponent("Data"), withIntermediateDirectories: true)
     try Data("{}".utf8).write(to: source.appendingPathComponent("Manifest.json"))
     try Data([1, 2, 3]).write(to: source.appendingPathComponent("Data/model.bin"))
-    var workspace = makeWorkspace()
+    var workspace = makeWorkspace(referencingModel: 294915)
     workspace.visionModels = [294915: source]
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: bundle)
@@ -477,7 +477,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: root) }
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([7]).write(to: source)
-    var workspace = makeWorkspace()
+    var workspace = makeWorkspace(referencingModel: 294915)
     workspace.visionModels = [294915: source]
     let original = root.appendingPathComponent("Original.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: original)
@@ -570,7 +570,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: root) }
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([1]).write(to: source)
-    var workspace = makeWorkspace()
+    var workspace = makeWorkspace(referencingModel: 294915)
     workspace.visionModels = [294915: source]
     let outside = root.appendingPathComponent("Outside")
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
@@ -588,7 +588,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try expectTrue(FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
-  @Test("LUB-1002: Saving keeps assigned images by ID through reload and clearing")
+  @Test("LUB-1002: Saving keeps assigned images by ID and removes cleared ones")
   func savesImagesByID() throws {
     let root = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -618,8 +618,9 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     cleared.definition.videoComponents[cleared.definition.videoComponents.count - 1] = makeImage(
       id: 163843, imageID: nil)
     try WorkspaceBundleWriterV4().write(cleared, to: bundle)
-    try expectEqual(Data(contentsOf: embedded), data)
-    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [294915])
+    // Nothing refers to the image any more, so the package no longer carries it.
+    expectTrue(!FileManager.default.fileExists(atPath: embedded.path))
+    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [])
   }
 
   @Test(
@@ -697,6 +698,22 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
           if let imageID { $0.imageInternalID = imageID }
         })
     }
+  }
+
+  /// A workspace whose Scene Detector refers to `modelID`, so that saving keeps that model.
+  private func makeWorkspace(referencingModel modelID: Int64) -> WorkspaceV4Bundle {
+    var workspace = makeWorkspace()
+    workspace.definition.visions.append(
+      .with {
+        $0.vision = .ldtxSceneDetectorVision(
+          .with {
+            $0.internalID = 163843
+            $0.displayName = "Classifier"
+            $0.videoComponentInternalID = 65539
+            $0.modelInternalID = modelID
+          })
+      })
+    return workspace
   }
 
   private func makeWorkspace() -> WorkspaceV4Bundle {
@@ -798,127 +815,19 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
 }
 
 extension WorkspaceBundleFormatIntegrationTestSuite {
-  @Test("Workspace launcher round-trips through launcher.json")
-  func launcherRoundTrip() throws {
-    let root = try makeTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
-    var workspace = makeWorkspace()
-    workspace.launcher.entries = [
-      WorkspaceLauncherEntry(
-        name: "YouTube Studio", url: "https://studio.youtube.com/",
-        applicationBundleIdentifier: "com.apple.Safari"),
-      WorkspaceLauncherEntry(name: "Chat", url: "https://example.com/chat", color: .purple),
-      WorkspaceLauncherEntry(name: "Calc", applicationBundleIdentifier: "com.apple.calculator"),
-    ]
-    try WorkspaceBundleWriterV4().write(workspace, to: destination)
-    try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
-    expectTrue(
-      FileManager.default.fileExists(
-        atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
-  }
-
-  @Test("Workspace launcher is not written when empty and reads as empty when missing")
-  func emptyLauncherIsOmitted() throws {
-    let root = try makeTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
-    try WorkspaceBundleWriterV4().write(makeWorkspace(), to: destination)
-    expectTrue(
-      !FileManager.default.fileExists(
-        atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
-    try expectEqual(WorkspaceBundleReaderV4(at: destination).read().launcher, WorkspaceLauncher())
-  }
-
-  @Test("Writing an empty launcher over a package removes its old launcher.json")
-  func emptyLauncherReplacesOldLinks() throws {
-    let root = try makeTemporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
-    var workspace = makeWorkspace()
-    workspace.launcher.entries = [WorkspaceLauncherEntry(name: "Chat", url: "https://example.com/")]
-    try WorkspaceBundleWriterV4().write(workspace, to: destination)
-    workspace.launcher = WorkspaceLauncher()
-    try WorkspaceBundleWriterV4().write(workspace, to: destination)
-    expectTrue(
-      !FileManager.default.fileExists(
-        atPath: destination.appendingPathComponent(WorkspaceLauncher.fileName).path))
-    try expectEqual(WorkspaceBundleReaderV4(at: destination).read().launcher, WorkspaceLauncher())
-  }
-
-  @Test("Workspace launcher never prevents a Workspace from opening")
-  func unreadableLauncherIsEmpty() throws {
+  @Test("A launcher.json left by earlier builds is ignored and left in place")
+  func obsoleteLauncherFileIsRemoved() throws {
     let root = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let destination = root.appendingPathComponent("Workspace.ldtxworkspace")
     let workspace = makeWorkspace()
     try WorkspaceBundleWriterV4().write(workspace, to: destination)
-    try Data("not json".utf8).write(
-      to: destination.appendingPathComponent(WorkspaceLauncher.fileName))
+    let launcherURL = destination.appendingPathComponent("launcher.json")
+    try Data(#"{"entries":[{"name":"Chat","url":"https://example.com/"}]}"#.utf8)
+      .write(to: launcherURL)
     try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
-  }
-
-  @Test("Workspace launcher decodes permissively")
-  func launcherDecodesPermissively() {
-    let launcher = WorkspaceLauncher.decode(
-      Data(
-        """
-        {
-          "version": 99,
-          "entries": [
-            {"name": "Studio", "url": "https://studio.youtube.com/", "color": "red", "icon": 1},
-            42,
-            {"url": "https://example.com/", "applicationBundleIdentifier": "", "color": "teal"},
-            {"name": 7, "url": "https://example.com/name"},
-            "text"
-          ]
-        }
-        """.utf8))
-    expectEqual(
-      launcher.entries,
-      [
-        WorkspaceLauncherEntry(name: "Studio", url: "https://studio.youtube.com/", color: .red),
-        WorkspaceLauncherEntry(url: "https://example.com/"),
-        WorkspaceLauncherEntry(url: "https://example.com/name"),
-      ])
-    expectEqual(WorkspaceLauncher.decode(Data("{}".utf8)), WorkspaceLauncher())
-    expectEqual(WorkspaceLauncher.decode(Data("[]".utf8)), WorkspaceLauncher())
-  }
-
-  @Test(
-    "Workspace launcher opens only http and https URLs with a host",
-    arguments: [
-      ("https://studio.youtube.com/", true),
-      ("  HTTP://example.com/path  ", true),
-      ("", false),
-      ("studio.youtube.com", false),
-      ("file:///etc/hosts", false),
-      ("javascript:alert(1)", false),
-      ("https://", false),
-    ])
-  func launcherOpenableURL(url: String, isOpenable: Bool) {
-    expectEqual(WorkspaceLauncherEntry(url: url).openableURL != nil, isOpenable)
-  }
-
-  @Test("Workspace launcher entry with an application and no URL opens only the application")
-  func launcherApplicationOnly() {
-    let application = WorkspaceLauncherEntry(url: "  ", applicationBundleIdentifier: "com.example")
-    expectTrue(application.opensApplicationOnly)
-    expectTrue(application.isOpenable)
-    expectEqual(application.openableURL, nil)
-
-    let empty = WorkspaceLauncherEntry()
-    expectTrue(!empty.opensApplicationOnly)
-    expectTrue(!empty.isOpenable)
-
-    let link = WorkspaceLauncherEntry(
-      url: "https://example.com/", applicationBundleIdentifier: "com.example")
-    expectTrue(!link.opensApplicationOnly)
-    expectTrue(link.isOpenable)
-
-    let invalid = WorkspaceLauncherEntry(
-      url: "not a url", applicationBundleIdentifier: "com.example")
-    expectTrue(!invalid.opensApplicationOnly)
-    expectTrue(!invalid.isOpenable)
+    try WorkspaceBundleWriterV4().write(workspace, to: destination)
+    expectTrue(FileManager.default.fileExists(atPath: launcherURL.path))
+    try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
   }
 }

@@ -20,7 +20,7 @@ extension AppUIComponentTestSuite.Shard2 {
       var runs = 0
       let hosting = NSHostingView(
         rootView: OcrVisionInspector(
-          stateService: state, vision: .constant(vision), canRun: { true },
+          document: state, vision: .constant(vision), canRun: { true },
           run: {
             runs += 1
             state.visionResults[11] = "Manual OCR visible result"

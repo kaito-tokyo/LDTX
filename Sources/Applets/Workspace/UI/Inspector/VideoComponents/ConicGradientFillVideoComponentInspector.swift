@@ -8,27 +8,12 @@ import SwiftUI
 
 struct ConicGradientFillVideoComponentInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
-  let videoComponentID: Int64
-
-  init(
-    stateService: WorkspaceDocument,
-    appletData: WorkspaceAppletData,
-    videoComponentID: Int64
-  ) {
-    self.stateService = stateService
-    self.appletData = appletData
-    self.videoComponentID = videoComponentID
-  }
+  let internalID: Int64
 
   private var component: Ldtx_Workspace_V4_FillConicGradientComponent? {
-    stateService.workspaceDefinition.videoComponents
-      .first(where: { $0.internalID == videoComponentID })
-      .flatMap { wrapper in
-        guard case .conicGradientFill(let component) = wrapper.videoComponent else { return nil }
-        return component
-      }
+    document.videoComponent(internalID)
   }
 
   private var centerX: Ldtx_Workspace_V4_Rational32 {
@@ -65,7 +50,7 @@ struct ConicGradientFillVideoComponentInspector: View {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
       Group {
         VideoComponentProgramLayers(
-          stateService: stateService, appletData: appletData, componentID: videoComponentID)
+          document: document, appletData: appletData, componentID: internalID)
         Section("Conic Gradient Fill") {
           HStack(alignment: .center, spacing: 4) {
             Rectangle()
@@ -82,18 +67,19 @@ struct ConicGradientFillVideoComponentInspector: View {
             text: componentBinding(
               \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
           )
+          .groupsWorkspaceEdits()
           LabeledContent("Center X") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Center Y") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerY, initial: centerY, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Start Angle") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(
                 \.startAngleRadians, initial: startAngleRadians, undoManager: undoManager
               ).sliderValue(denominator: 1_000_000), in: 0...(Double.pi * 2))
@@ -109,9 +95,10 @@ struct ConicGradientFillVideoComponentInspector: View {
               \.endExtendedSrgbColor, initial: endColor, undoManager: undoManager),
             supportsOpacity: true)
         }
-        VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
+        WorkspaceResourceDeleteButton(
+          document: document, kind: .videoComponent, id: internalID)
       }
-      .disabled(stateService.isOutputActive || component == nil)
+      .disabled(document.isOutputActive || component == nil)
     }
     .formStyle(.grouped)
   }
@@ -120,45 +107,18 @@ struct ConicGradientFillVideoComponentInspector: View {
     _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_FillConicGradientComponent, Value?>,
     initial: Value, undoManager: UndoManager?
   ) -> Binding<Value> {
-    Binding(
-      get: { component?[keyPath: keyPath] ?? initial },
-      set: { next in
-        updateComponent(undoManager: undoManager) { $0[keyPath: keyPath] = next }
-      })
+    document.videoComponentBinding(internalID, keyPath, fallback: nil, undoManager: undoManager)
+      .defaulting(to: initial)
   }
 
   func colorBinding(
     _ keyPath: WritableKeyPath<
       Ldtx_Workspace_V4_FillConicGradientComponent, Ldtx_Workspace_V4_Color?
-    >,
-    initial: Color, undoManager: UndoManager?
+    >, initial: Color,
+    undoManager: UndoManager?
   ) -> Binding<Color> {
-    Binding(
-      get: {
-        component.flatMap { ($0[keyPath: keyPath] ?? .init()).extendedSRGBSwiftUIColor } ?? initial
-      },
-      set: { next in
-        guard let value = Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: next) else { return }
-        updateComponent(undoManager: undoManager) { $0[keyPath: keyPath] = value }
-      })
-  }
-
-  private func updateComponent(
-    undoManager: UndoManager?,
-    _ mutation: (inout Ldtx_Workspace_V4_FillConicGradientComponent) -> Void
-  ) {
-    guard !stateService.isOutputActive else { return }
-    var definition = stateService.workspaceDefinition
-    guard
-      let index = definition.videoComponents.firstIndex(where: { $0.internalID == videoComponentID }
-      ),
-      case .conicGradientFill(var component) = definition.videoComponents[index].videoComponent
-    else { return }
-    mutation(&component)
-    definition.videoComponents[index].videoComponent = .conicGradientFill(component)
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition = definition
-    }
+    document.videoComponentColorBinding(
+      internalID, keyPath, fallback: initial, undoManager: undoManager)
   }
 
   private var gradient: AngularGradient {
@@ -175,10 +135,10 @@ struct ConicGradientFillVideoComponentInspector: View {
 
 #if DEBUG
   #Preview("Default") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .conicGradientFillVideoComponent, internalID: 7))
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .conicGradientFillVideoComponent(7))
     ConicGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 7
+      document: document, appletData: WorkspaceAppletData(), internalID: 7
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)
@@ -186,11 +146,11 @@ struct ConicGradientFillVideoComponentInspector: View {
   }
 
   #Preview("Output Active") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .conicGradientFillVideoComponent, internalID: 7),
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .conicGradientFillVideoComponent(7),
       isOutputActive: true)
     ConicGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 7
+      document: document, appletData: WorkspaceAppletData(), internalID: 7
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)

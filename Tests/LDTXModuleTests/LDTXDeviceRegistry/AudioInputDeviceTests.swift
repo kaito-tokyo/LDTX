@@ -24,4 +24,13 @@ struct AudioInputDeviceUnitTestSuite {
       CoreAudioInputDeviceEnumerator.makeInputDevice(
         uid: "", name: "Unnamed Device", inputChannelCount: 1) == nil)
   }
+
+  @Test("LUB-1009: An unreadable device leaves the other devices listed")
+  func unreadableDeviceLeavesTheOtherDevicesListed() {
+    let devices = CoreAudioInputDeviceEnumerator.listedDevices([1, 2, 3]) { deviceID in
+      if deviceID == 2 { throw DeviceRegistryServiceError.coreAudio(-1) }
+      return AudioInputDevice(uid: "uid-\(deviceID)", name: "Mic \(deviceID)", inputChannelCount: 1)
+    }
+    expectEqual(devices.map(\.uid), ["uid-1", "uid-3"])
+  }
 }

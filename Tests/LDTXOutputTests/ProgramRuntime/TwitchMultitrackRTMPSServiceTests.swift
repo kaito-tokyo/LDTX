@@ -8,7 +8,7 @@ import CoreVideo
 import Foundation
 import LDTXMP4
 @testable import LDTXProgramRuntime
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {
@@ -63,7 +63,7 @@ extension OutputTestSuite {
     private func makeService(
       publisher: FakeTwitchMultitrackPublisher, vodAudioTrack: TwitchMultitrackVODAudioTrack?
     ) throws -> TwitchMultitrackRTMPSService {
-      let destination = try YouTubeRTMPSDestination(
+      let destination = try RTMPSDestination(
         ingestionURL: try #require(URL(string: "rtmps://ingest.example.test/app")),
         streamName: "stream")
       return TwitchMultitrackRTMPSService(
@@ -91,20 +91,20 @@ private actor FakeTwitchMultitrackPublisher: TwitchMultitrackPublishing {
   private var audioTrackIDs: [UInt8] = []
 
   func connect(
-    to _: YouTubeRTMPSDestination,
-    videoFormat _: YouTubeRTMPSVideoFormat,
-    audioFormat _: YouTubeRTMPSAudioFormat,
-    additionalVideoFormats _: [(trackID: UInt8, format: YouTubeRTMPSVideoFormat)],
-    additionalAudioFormats: [(trackID: UInt8, format: YouTubeRTMPSAudioFormat)]
+    to _: RTMPSDestination,
+    videoFormat _: RTMPSVideoFormat,
+    audioFormat _: RTMPSAudioFormat,
+    additionalVideoFormats _: [(trackID: UInt8, format: RTMPSVideoFormat)],
+    additionalAudioFormats: [(trackID: UInt8, format: RTMPSAudioFormat)]
   ) async throws {
     connectCount += 1
     additionalAudioTrackIDs = additionalAudioFormats.map(\.trackID)
     additionalAudioBitRates = additionalAudioFormats.map(\.format.bitRate)
   }
 
-  func appendVideo(_: YouTubeRTMPSVideoSample, trackID _: UInt8) async throws {}
+  func appendVideo(_: RTMPSVideoSample, trackID _: UInt8) async throws {}
 
-  func appendAudio(_: YouTubeRTMPSAudioSample, trackID: UInt8) async throws {
+  func appendAudio(_: RTMPSAudioSample, trackID: UInt8) async throws {
     audioTrackIDs.append(trackID)
   }
 

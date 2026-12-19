@@ -52,3 +52,21 @@ Feature: finalize complete recording packages
     Given a recording session that has not accepted its first video sample
     When the session stops normally
     Then stopping succeeds and leaves no recording package
+
+  @LUB-1060.8 @Integration
+  Scenario: Fail a recording whose writes fall behind
+    Given a recording writer or segment queue that cannot keep up with the media
+    When it holds more than 30 seconds or 10,000 samples of media
+    Then the recording fails with an error saying the limit was exceeded, instead of growing without bound
+
+  @LUB-1060.9 @Unit
+  Scenario: Fail a record whose other Canvas never starts
+    Given a record of two Canvases where one has accepted its first sync sample
+    When the held video of that Canvas spans more than 60 seconds before the other starts
+    Then the record fails with an error naming the cause, and no held video is dropped silently
+
+  @LUB-1060.10 @Unit
+  Scenario: Give a repeated finish the first finish's result
+    Given a segmented writer whose finish is running or has completed
+    When finish is called again
+    Then the later caller receives the first finish's result when it is known, never an unconditional success

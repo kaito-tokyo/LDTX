@@ -4,6 +4,7 @@
 
 @preconcurrency import AVFoundation
 import Foundation
+import LDTXAudioKit
 @testable import LDTXMP4
 import Testing
 import UniformTypeIdentifiers

@@ -192,7 +192,10 @@ public struct RTMPChunkDecoder: Sendable {
     var payload: Data
   }
 
+  /// Received bytes; those before `readOffset` are already decoded. Offsets are absolute
+  /// positions in `buffer`, whose start index is always zero.
   private var buffer = Data()
+  private var readOffset = 0
   private var states: [Int: ChunkState] = [:]
   public private(set) var chunkSize = 128
 
@@ -201,6 +204,7 @@ public struct RTMPChunkDecoder: Sendable {
   public mutating func append(_ data: Data) throws(RTMPFormatError) -> [RTMPMessage] {
     buffer.append(data)
     var messages: [RTMPMessage] = []
+    defer { compactBuffer() }
     while let result = try decodeChunk() {
       guard let message = result else { continue }
       if message.typeID == 1, let size = Self.uint32(message.payload, at: 0) {
@@ -214,8 +218,8 @@ public struct RTMPChunkDecoder: Sendable {
   }
 
   private mutating func decodeChunk() throws(RTMPFormatError) -> RTMPMessage?? {
-    guard !buffer.isEmpty else { return nil }
-    var offset = 0
+    guard buffer.count > readOffset else { return nil }
+    var offset = readOffset
     let first = buffer[offset]
     offset += 1
     let format = Int(first >> 6)
@@ -306,13 +310,25 @@ public struct RTMPChunkDecoder: Sendable {
     let count = min(chunkSize, state.messageLength - state.payload.count)
     guard buffer.count >= offset + count else { return nil }
     if count > 0 { state.payload.append(buffer[offset..<(offset + count)]) }
-    buffer = Data(buffer.dropFirst(offset + count))
+    readOffset = offset + count
     states[chunkStreamID] = state
     guard state.payload.count == state.messageLength else { return .some(nil) }
     return .some(
       RTMPMessage(
         typeID: state.typeID, streamID: state.streamID, timestamp: state.timestamp,
         payload: state.payload))
+  }
+
+  /// Drops decoded bytes once they are at least half the buffer, so each byte is copied a
+  /// bounded number of times however the stream is split.
+  private mutating func compactBuffer() {
+    if readOffset == buffer.count {
+      buffer.removeAll(keepingCapacity: true)
+      readOffset = 0
+    } else if readOffset >= 4_096, readOffset * 2 >= buffer.count {
+      buffer = Data(buffer[readOffset...])
+      readOffset = 0
+    }
   }
 
   private static func uint24(_ data: Data, at offset: Int) -> UInt32? {

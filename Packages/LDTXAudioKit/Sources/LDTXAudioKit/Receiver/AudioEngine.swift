@@ -6,6 +6,17 @@ import CoreAudio
 import CoreMedia
 import Foundation
 
+public enum AudioEngineError: Error, LocalizedError, Equatable {
+  /// The engine did not confirm that it stopped within the timeout.
+  case stopTimedOut
+
+  public var errorDescription: String? {
+    switch self {
+    case .stopTimedOut: "The audio engine did not stop in time."
+    }
+  }
+}
+
 // @unchecked Sendable: `native` is a `let` handle to the C++ engine, whose C API serializes every
 // call onto its own worker, and `subscriptions` is read and written only while holding `lock`.
 public final class AudioEngine: @unchecked Sendable {
@@ -31,12 +42,14 @@ public final class AudioEngine: @unchecked Sendable {
   }
 
   deinit {
+    // Destroy the engine first: its callbacks may still run until it is gone, and they use the
+    // callback boxes, which are released only afterwards.
+    LDTXAudioDestroy(native)
     lock.lock()
     let values = subscriptions.values
     subscriptions.removeAll()
     lock.unlock()
     for value in values { value.release() }
-    LDTXAudioDestroy(native)
   }
 
   public func addInput(uid: String, sampleRate: Double = 48_000, channels: UInt32 = 2)
@@ -100,15 +113,20 @@ public final class AudioEngine: @unchecked Sendable {
     box.release()
   }
 
-  public func stop() {
+  /// Stops the engine and waits for it to confirm, failing with ``AudioEngineError/stopTimedOut``
+  /// when it does not confirm within `timeout`.
+  public func stop(timeout: DispatchTimeInterval = .seconds(5)) throws {
     let semaphore = DispatchSemaphore(value: 0)
+    // The completion owns a reference, so a confirmation after the timeout is still safe.
     LDTXAudioStop(
       native,
       { context in
         guard let context else { return }
-        Unmanaged<DispatchSemaphore>.fromOpaque(context).takeUnretainedValue().signal()
-      }, Unmanaged.passUnretained(semaphore).toOpaque())
-    semaphore.wait()
+        Unmanaged<DispatchSemaphore>.fromOpaque(context).takeRetainedValue().signal()
+      }, Unmanaged.passRetained(semaphore).toOpaque())
+    guard semaphore.wait(timeout: .now() + timeout) == .success else {
+      throw AudioEngineError.stopTimedOut
+    }
   }
 
   private final class CallbackBox: Sendable {

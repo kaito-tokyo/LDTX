@@ -132,6 +132,17 @@ extension WorkspaceBundleValidatorV4 {
     return collector.issues
   }
 
+  /// The internal ID issues alone: a concrete resource without a positive internal ID, or one
+  /// whose ID another resource shares. Editing checks these after every change, because the full
+  /// validation also rejects drafts, such as an empty name, that editing passes through.
+  public static func internalIDIssues(
+    in definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
+  ) -> [WorkspaceV4ValidationIssue] {
+    var collector = Collector()
+    collector.internalIDs(definition)
+    return collector.issues
+  }
+
   public static func validate(_ workspace: WorkspaceV4Bundle) throws {
     try requireNoIssues(validationIssues(in: workspace))
   }
@@ -198,7 +209,8 @@ extension WorkspaceBundleValidatorV4 {
         * Int128((lhs?.den ?? 1))
     }
 
-    func componentPath(_ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper, _ path: String) -> String
+    static func componentPath(_ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper, _ path: String)
+      -> String
     {
       switch wrapper.videoComponent {
       case .solidColorFill: path + ".solid_color_fill"
@@ -215,7 +227,7 @@ extension WorkspaceBundleValidatorV4 {
       }
     }
 
-    func visionPath(_ wrapper: Ldtx_Workspace_V4_VisionWrapper, _ path: String) -> String {
+    static func visionPath(_ wrapper: Ldtx_Workspace_V4_VisionWrapper, _ path: String) -> String {
       switch wrapper.vision {
       case .ocrVision: path + ".ocr_vision"
       case .ldtxSceneDetectorVision: path + ".ldtx_scene_detector_vision"
@@ -288,49 +300,62 @@ extension WorkspaceBundleValidatorV4 {
       if value.scaleY != nil { _ = rational(value.scaleY, path: path + ".scale_y", id: id) }
     }
 
-    mutating func definition(_ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4) {
-      func entities() -> [(String, Int64?, String?, Bool)] {
-        definition.audioDevices.enumerated().map {
+    /// Every top-level resource: its field path, internal ID, display name and whether its
+    /// concrete definition is set.
+    static func resources(
+      _ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4
+    ) -> [(path: String, id: Int64?, name: String?, isConcrete: Bool)] {
+      definition.audioDevices.enumerated().map {
+        (
+          "definition.audio_devices[\($0.offset)]", $0.element.internalID, $0.element.displayName,
+          true
+        )
+      }
+        + definition.videoComponents.enumerated().map {
           (
-            "definition.audio_devices[\($0.offset)]", $0.element.internalID, $0.element.displayName,
+            componentPath($0.element, "definition.video_components[\($0.offset)]"),
+            $0.element.internalID, $0.element.displayName, $0.element.videoComponent != nil
+          )
+        }
+        + definition.programs.enumerated().map {
+          (
+            "definition.programs[\($0.offset)]", $0.element.internalID, $0.element.displayName,
             true
           )
         }
-          + definition.videoComponents.enumerated().map {
-            (
-              componentPath($0.element, "definition.video_components[\($0.offset)]"),
-              $0.element.internalID, $0.element.displayName, $0.element.videoComponent != nil
-            )
-          }
-          + definition.programs.enumerated().map {
-            (
-              "definition.programs[\($0.offset)]", $0.element.internalID, $0.element.displayName,
-              true
-            )
-          }
-          + definition.visions.enumerated().map {
-            (
-              visionPath($0.element, "definition.visions[\($0.offset)]"), $0.element.internalID,
-              $0.element.displayName, $0.element.vision != nil
-            )
-          }
-      }
-      let resources = entities()
-      let idCounts = Dictionary(grouping: resources.compactMap { $0.1 }, by: { $0 }).mapValues(
+        + definition.visions.enumerated().map {
+          (
+            visionPath($0.element, "definition.visions[\($0.offset)]"), $0.element.internalID,
+            $0.element.displayName, $0.element.vision != nil
+          )
+        }
+    }
+
+    /// Requires every concrete resource to have a positive internal ID unique in the Workspace.
+    mutating func internalIDs(_ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4) {
+      let resources = Self.resources(definition)
+      let idCounts = Dictionary(grouping: resources.compactMap(\.id), by: { $0 }).mapValues(
         \.count)
-      let nameCounts = Dictionary(grouping: resources.compactMap { $0.2 }, by: { $0 }).mapValues(
+      for resource in resources where resource.isConcrete {
+        if let id = resource.id, id > 0 {
+          if idCounts[id, default: 0] > 1 {
+            add(resource.path + ".internal_id", .duplicateInternalID, id: id)
+          }
+        } else {
+          add(resource.path + ".internal_id", .invalidInternalID, id: resource.id)
+        }
+      }
+    }
+
+    mutating func definition(_ definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4) {
+      internalIDs(definition)
+      let resources = Self.resources(definition)
+      let nameCounts = Dictionary(grouping: resources.compactMap(\.name), by: { $0 }).mapValues(
         \.count)
       for (path, id, name, concrete) in resources {
         if !concrete {
           add(path, .missingConcreteDefinition, id: id)
           continue
-        }
-        if let id, id > 0 {
-          if idCounts[id, default: 0] > 1 {
-            add(path + ".internal_id", .duplicateInternalID, id: id)
-          }
-        } else {
-          add(path + ".internal_id", .invalidInternalID, id: id)
         }
         if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           if nameCounts[name, default: 0] > 1 {
@@ -381,7 +406,7 @@ extension WorkspaceBundleValidatorV4 {
     mutating func videoComponent(
       _ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper, path: String, id: Int64?
     ) {
-      let path = componentPath(wrapper, path)
+      let path = Self.componentPath(wrapper, path)
       switch wrapper.videoComponent {
       case .vfxSource(let source):
         for (i, effect) in source.effects.enumerated() where effect.videoEffect == nil {
@@ -487,7 +512,7 @@ extension WorkspaceBundleValidatorV4 {
       _ wrapper: Ldtx_Workspace_V4_VisionWrapper, path: String,
       components: [Ldtx_Workspace_V4_VideoComponentWrapper], audioDeviceIDs: Set<Int64>
     ) {
-      let path = visionPath(wrapper, path)
+      let path = Self.visionPath(wrapper, path)
       if case .liveTranscriptionVision(let vision) = wrapper.vision {
         liveTranscription(vision, path: path, audioDeviceIDs: audioDeviceIDs)
         return

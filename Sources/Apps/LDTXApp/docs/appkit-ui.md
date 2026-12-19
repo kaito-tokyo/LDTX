@@ -20,9 +20,12 @@ provides settings content and VisionProgrammerView owns training state and proce
 is suppressed as a default launch window in LDTXApp, but opens normally in the
 standalone test app.
 
-LDTXApp groups these Scenes and installs VisionProgrammerCommands, RecordPlayerCommands, and WorkspaceCommands on
-the Group so the shared menu remains available across windows and without an
-open document. Standard Open and editing commands come from SwiftUI.
+LDTXApp installs RecordPlayerCommands on the Record Player DocumentGroup,
+WorkspaceCommands and TextFormattingCommands on the Workspace DocumentGroup, and
+VisionProgrammerCommands on the Vision Programmer window. SwiftUI keeps every
+Scene's commands in the main menu across windows and without an open document.
+Standard Open and editing commands come from SwiftUI. VisionProgrammerWindow
+defines the Vision Programmer window once for LDTXApp and the standalone app.
 
 WorkspaceDocument conforms to the macOS 27 Document API. DocumentGroup owns
 creation, opening, standard Save and Close commands, autosaving, restoration,
@@ -357,8 +360,12 @@ Physical input assignments are app-wide and keyed only by InputDevice internalID
 WorkspaceAppletData owns the observable dictionary and stores it as a binary plist
 under tokyo.kaito.ldtx.input-device-assignments.v1. Same IDs share assignments across
 workspaces; nil removes an assignment. Closing a document or deleting an input does
-not remove its stored assignment. Legacy URL-keyed device assignments are ignored
-and require reselection; the remaining WorkspaceLocalState fields are retained.
+not remove its stored assignment. The map is deliberately not scoped per Workspace:
+the generator gives every internal ID a millisecond no other ID of the app uses, so
+IDs of different Workspaces practically never meet, and a copied package shares its
+original's assignments because it means the same devices on the same Mac. Entries
+outlive a deleted input so that undoing the deletion restores its assignment.
+Legacy URL-keyed device assignments are ignored and require reselection; the remaining WorkspaceLocalState fields are retained.
 UI bindings access the assignment API without a document URL. Runtime projections
 and recording sessions receive an explicit assignment provider or snapshot. Each
 window observes shared changes and updates program runtimes, physical captures,
@@ -404,16 +411,8 @@ The preview starts at 280 points. A SwiftUI drag gesture changes its height,
 and an accessibility adjustment changes it in 20-point increments. The height
 is clamped to the available space without overwriting the requested height
 during window resizing. The editors absorb the remaining space and scroll.
-WorkspaceContentLayout saves the requested height to application preferences
-under `WorkspaceContentPane.<externalID>.previewHeight`; the document's external
-ID keeps it stable across renaming. Repeated configuration does not reset a drag.
-The content View observes external ID changes and restores the corresponding
-height when a Reader snapshot replaces the initially generated ID.
-When the new height key is absent, the first frame in the legacy AppKit
-`NSSplitView Subview Frames WorkspaceContentPane.<externalID>` array supplies
-the height. A finite nonnegative height is copied once into the new key;
-existing new values take precedence and the old preference remains untouched.
-Divider configuration is not stored in the Workspace package.
+The height lasts as long as the window and is not saved, in preferences or in
+the Workspace package. Repeated configuration does not reset a drag.
 Shutdown pauses the MTKView, detaches its delegate,
 and stops the renderer before shutting down the runtimes.
 

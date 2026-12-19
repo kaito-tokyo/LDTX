@@ -35,8 +35,11 @@ Feature: deliver preview frames and accessibility
     When selection or its parent view changes
     Then the same preview remains addressable and selection actions target the requested canvas
 
-  @LUB-1058.6 @UIComponent
-  Scenario: Restore preview height by Workspace identity
-    Given a Workspace with a saved preview height
-    When its content is reopened or its saved identity is adopted
-    Then the preview height for that Workspace identity is restored
+  @LUB-1058.7 @Integration
+  Scenario: Stop an output that would miss a Program frame
+    Given an output subscribed to a Program runtime with the every-frame delivery policy
+    When the output or the renderer falls behind for no more than half a second
+    Then every frame is still delivered in order
+    When the output or the renderer falls more than half a second behind, or a render fails
+    Then the subscription ends and reports the cause once, so the output stops with that error instead of skipping frames
+    And a preview subscription keeps receiving the latest frame

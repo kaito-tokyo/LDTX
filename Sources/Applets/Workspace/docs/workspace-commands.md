@@ -40,7 +40,7 @@ there is no separate dirty flag, desired-value store, revision, or rollback hist
 | SwitchProgram | Await both enabled output audio mixers. On failure restore only the previous selected ID and projections, preserve edits and output failure/cleanup, and do not restart output. |
 | StartOutputSession | Await model preparation, canonical validation and service startup result. A failed started operation awaits cleanup; a discarded pending Start does not stop an existing session. |
 | StopOutputSession | Stop/Pause await subscription/media/archive drain and finalization. Stop during Start queues behind Start without interrupting it. Current stop errors are distinct from retained prior UI failure text. |
-| CloseWorkspace | Reject during active output or admitted Start. Queue after prior work, await inference/Vision, output drain, preview GPU completion, runtime rendering, Overlay rendering (including retired overlays), component rendering, Capture and Audio stop. Verify stopped native coordinators before marking closed and releasing registration. |
+| CloseWorkspace | Reject during active output or admitted Start. Queue after prior work, drain the output first so its failure rejects the close with nothing torn down, then await inference/Vision, preview GPU completion, runtime rendering, Overlay rendering (including retired overlays), component rendering, Capture and Audio stop. Verify stopped native coordinators before marking closed and releasing registration. |
 
 While output is active, Reconstruct, assignment, Start and Close are forbidden;
 Switch and Stop are allowed. Close during Start is forbidden: the user must wait

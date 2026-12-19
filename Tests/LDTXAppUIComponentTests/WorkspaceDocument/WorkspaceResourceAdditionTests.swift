@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXRTMPS
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletUI
-import LDTXYouTubeRTMPS
 import Testing
 
 extension AppUIComponentTestSuite.Shard1 {
@@ -35,7 +35,7 @@ extension AppUIComponentTestSuite.Shard1 {
       ]
       let store = WorkspaceDocument(definition: definition, preferences: .init())
       let inspector = WorkspaceProgramActions(
-        stateService: store, appletData: WorkspaceAppletData())
+        document: store, appletData: WorkspaceAppletData())
       expectEqual(inspector.uniqueProgramDisplayName("Program"), "Program 5")
       expectEqual(inspector.uniqueProgramDisplayName("Other"), "Other")
     }
@@ -49,20 +49,20 @@ extension AppUIComponentTestSuite.Shard1 {
         id: .avCaptureDevice(uniqueID: "camera"), name: "Camera", width: 1920, height: 1080)
       expectTrue(
         WorkspaceResourceAddition.validationMessage(
-          sheet: .videoComponent, draft: draft, devices: [camera], stateService: store) != nil)
+          sheet: .videoComponent, draft: draft, devices: [camera], document: store) != nil)
       draft.physicalDeviceID = camera.id
       expectTrue(
         WorkspaceResourceAddition.validationMessage(
-          sheet: .videoComponent, draft: draft, devices: [], stateService: store) != nil)
+          sheet: .videoComponent, draft: draft, devices: [], document: store) != nil)
       var invalidCamera = camera
       invalidCamera.width = 0
       expectTrue(
         WorkspaceResourceAddition.validationMessage(
-          sheet: .videoComponent, draft: draft, devices: [invalidCamera], stateService: store)
+          sheet: .videoComponent, draft: draft, devices: [invalidCamera], document: store)
           != nil)
       expectTrue(
         WorkspaceResourceAddition.validationMessage(
-          sheet: .videoComponent, draft: draft, devices: [camera], stateService: store) == nil)
+          sheet: .videoComponent, draft: draft, devices: [camera], document: store) == nil)
     }
 
     @Test("LUB-1050: Vision rejects generated inputs", arguments: WorkspaceAddVisionKind.allCases)
@@ -79,7 +79,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.videoComponentID = 1
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .vision, draft: draft, devices: [], stateService: store)
+          sheet: .vision, draft: draft, devices: [], document: store)
       }
       expectTrue(store.workspaceDefinition.visions.isEmpty)
     }
@@ -97,12 +97,12 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.visionKind = .liveTranscription
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .vision, draft: draft, devices: [], stateService: store)
+          sheet: .vision, draft: draft, devices: [], document: store)
       }
       expectTrue(store.workspaceDefinition.visions.isEmpty)
       draft.audioDeviceID = 1
       let id = try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: store)
+        sheet: .vision, draft: draft, devices: [], document: store)
       guard
         case .liveTranscriptionVision(let vision)? = store.workspaceDefinition.visions.first?.vision
       else {
@@ -113,7 +113,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(vision.audioInputDeviceInternalID, 1)
       expectEqual(vision.model, .speechTranscriber)
       expectTrue(!(vision.locale ?? "").isEmpty)
-      expectTrue(store.inspectorSelector == .init(kind: .liveTranscriptionVision, internalID: id))
+      expectTrue(store.inspectorSelector == .liveTranscriptionVision(id))
       expectTrue(
         WorkspaceBundleValidatorV4.validationIssues(
           in: store.workspaceDefinition, preferences: store.workspacePreferences
@@ -129,7 +129,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.physicalDeviceID = camera.id
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .device, draft: draft, devices: [camera], stateService: state)
+          sheet: .device, draft: draft, devices: [camera], document: state)
       }
       expectTrue(state.workspaceDefinition.audioDevices.isEmpty)
     }
@@ -142,7 +142,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.physicalDeviceID = audio.id
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .device, draft: draft, devices: [audio], stateService: state,
+          sheet: .device, draft: draft, devices: [audio], document: state,
           audioDiscoveryError: "Audio discovery failed")
       }
       expectTrue(state.workspaceDefinition.audioDevices.isEmpty)
@@ -172,7 +172,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.name = "Color"
       expectEqual(
         (WorkspaceResourceAddition.validationMessage(
-          sheet: .videoComponent, draft: draft, devices: [], stateService: state) == nil),
+          sheet: .videoComponent, draft: draft, devices: [], document: state) == nil),
         data.allowed)
     }
 
@@ -195,9 +195,9 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.physicalDeviceID = device.id
       draft.name = data.input
       let id = try WorkspaceResourceAddition.add(
-        sheet: .device, draft: draft, devices: [device], stateService: state)
+        sheet: .device, draft: draft, devices: [device], document: state)
       expectEqual(state.workspaceDefinition.audioDevices.first?.displayName, data.expected)
-      expectEqual(state.inspectorSelector, .init(kind: .audioInputDevice, internalID: id))
+      expectEqual(state.inspectorSelector, .audioInputDevice(id))
     }
 
     @Test("LUB-1050: Rejected adds leave definition and selection unchanged")
@@ -210,25 +210,25 @@ extension AppUIComponentTestSuite.Shard1 {
       let selection = state.inspectorSelector
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .videoComponent, draft: draft, devices: [], stateService: state)
+          sheet: .videoComponent, draft: draft, devices: [], document: state)
       }
       draft.name = "Solid Color"
       state.isOutputActive = true
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .videoComponent, draft: draft, devices: [], stateService: state)
+          sheet: .videoComponent, draft: draft, devices: [], document: state)
       }
       state.isOutputActive = false
       draft.componentKind = .vfxSource
       draft.videoComponentID = 99
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .vision, draft: draft, devices: [], stateService: state)
+          sheet: .vision, draft: draft, devices: [], document: state)
       }
       draft.physicalDeviceID = .avCaptureDevice(uniqueID: "disconnected")
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .device, draft: draft, devices: [], stateService: state)
+          sheet: .device, draft: draft, devices: [], document: state)
       }
       expectEqual(state.workspaceDefinition, definition)
       expectEqual(state.inspectorSelector, selection)
@@ -248,11 +248,11 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.videoComponentID = 1
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .videoComponent, draft: draft, devices: [], stateService: state)
+          sheet: .videoComponent, draft: draft, devices: [], document: state)
       }
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .vision, draft: draft, devices: [], stateService: state)
+          sheet: .vision, draft: draft, devices: [], document: state)
       }
       expectEqual(state.workspaceDefinition.videoComponents.count, 1)
       expectTrue(state.workspaceDefinition.visions.isEmpty)
@@ -277,8 +277,8 @@ extension AppUIComponentTestSuite.Shard1 {
         id: .avCaptureDevice(uniqueID: "camera"), name: "Camera", width: 1920, height: 1080)
       draft.physicalDeviceID = camera.id
       let id = try WorkspaceResourceAddition.add(
-        sheet: .videoComponent, draft: draft, devices: [camera], stateService: state)
-      expectEqual(state.inspectorSelector, .init(kind: kind.inspectorKind, internalID: id))
+        sheet: .videoComponent, draft: draft, devices: [camera], document: state)
+      expectEqual(state.inspectorSelector, kind.inspectorSelector(id))
       let component = try require(state.workspaceDefinition.videoComponents.first)
       switch kind {
       case .vfxSource:
@@ -399,7 +399,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.name = "Widget"
       draft.url = url
       let message = WorkspaceResourceAddition.validationMessage(
-        sheet: .videoComponent, draft: draft, devices: [], stateService: state)
+        sheet: .videoComponent, draft: draft, devices: [], document: state)
       expectEqual((message == nil), isAccepted)
       if !isAccepted { expectEqual(message, "Enter an absolute https or http URL.") }
     }
@@ -416,7 +416,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.name = "OCR"
       draft.videoComponentID = 7
       let id = try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: state)
+        sheet: .vision, draft: draft, devices: [], document: state)
       guard case .ocrVision(let vision) = state.workspaceDefinition.visions.first?.vision else {
         Issue.record("Missing OCR")
         return
@@ -432,7 +432,7 @@ extension AppUIComponentTestSuite.Shard1 {
           $0.num = 5
           $0.den = 1
         })
-      expectEqual(state.inspectorSelector, .init(kind: .ocrVision, internalID: id))
+      expectEqual(state.inspectorSelector, .ocrVision(id))
     }
     @Test("LUB-1050: Resource drafts and sidebar start unselected") @MainActor
     func resourceDraftsAndSidebarStartUnselected() {
@@ -444,10 +444,10 @@ extension AppUIComponentTestSuite.Shard1 {
       let before = state.workspaceDefinition
       expectTrue(
         WorkspaceResourceAddition.validationMessage(
-          sheet: .device, draft: draft, devices: [], stateService: state) != nil)
+          sheet: .device, draft: draft, devices: [], document: state) != nil)
       expectTrue(
         WorkspaceResourceAddition.validationMessage(
-          sheet: .vision, draft: draft, devices: [], stateService: state) != nil)
+          sheet: .vision, draft: draft, devices: [], document: state) != nil)
       expectEqual(state.workspaceDefinition, before)
     }
   }

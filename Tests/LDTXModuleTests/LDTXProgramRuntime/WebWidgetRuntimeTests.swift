@@ -98,6 +98,33 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1072: A Web Widget that cannot start reports why and starts on reload")
+  func widgetThatCannotStartReportsWhy() throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    var failing = true
+    let pool = WebWidgetSessionPool(board: WebWidgetPublicationBoard()) { name, component, board in
+      if failing { throw MetalWebWidgetRendererError.textureCreationFailed }
+      return WebWidgetOverlayRuntime(
+        name: name, component: component, board: board,
+        worker: try WebWidgetRenderWorker(device: device), session: FakePageSession(),
+        clock: VirtualClock().runtimeClock)
+    }
+    defer { pool.retireAll() }
+
+    pool.synchronize(["v4-1": Self.component()])
+    guard case .failedToStart = pool.status(named: "v4-1") else {
+      Issue.record(
+        "Expected a start failure, got \(String(describing: pool.status(named: "v4-1")))")
+      return
+    }
+    expectTrue(pool.hasRuntimes)
+    failing = false
+    pool.reload(named: "v4-1")
+    expectEqual(pool.status(named: "v4-1"), .loading)
+    pool.synchronize([:])
+    expectEqual(pool.status(named: "v4-1"), nil)
+  }
+
   @Test("LUB-1072: A hidden Web Widget only advances page time")
   func hiddenWidgetOnlyAdvances() async throws {
     let (pool, box) = try makePool()
@@ -187,7 +214,7 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 1, height: 1, mipmapped: false)
-    let texture = try ClockOverlayTexture(
+    let texture = try RetainedOverlayTexture(
       colorTexture: try require(device.makeTexture(descriptor: descriptor)))
     expectTrue(!pool.board.publish(texture, name: "v4-2", generation: removed.generation))
   }
@@ -208,7 +235,7 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 1, height: 1, mipmapped: false)
-    let texture = try ClockOverlayTexture(
+    let texture = try RetainedOverlayTexture(
       colorTexture: try require(device.makeTexture(descriptor: descriptor)))
     expectTrue(!pool.board.publish(texture, name: "v4-1", generation: silent.generation))
     // Other changes keep the runtime.

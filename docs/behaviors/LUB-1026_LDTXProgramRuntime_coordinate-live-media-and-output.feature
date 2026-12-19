@@ -36,3 +36,10 @@ Feature: LDTXProgramRuntime coordinate live media and output
     When the session starts with its additional encodings
     Then no Canvas encoder is created, and the additional encodings' hubs still receive the audio mix
     And a session with neither a Canvas encoding nor additional encodings refuses to start
+
+  @LUB-1026.6 @Unit
+  Scenario: Share the publishing state of the RTMPS outputs
+    Given a YouTube or Twitch RTMPS output with callers waiting for it to publish
+    When it publishes, fails, or finishes before publishing
+    Then the waiters resume once with success, the first failure, or the output's stopped error
+    And a later failure or a second finish changes nothing

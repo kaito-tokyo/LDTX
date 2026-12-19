@@ -28,11 +28,12 @@ with a fragment function per component kind:
 - **Solid color and gradients:** colors are converted to Y′CbCr on the CPU.
   Linear, radial and conic gradients are evaluated per fragment.
 - **Camera input:** the luma and chroma planes are sampled with a hardware
-  linear sampler. Video-range input is expanded per draw. Crop, rotation and
-  flips are a UV transform in the vertex stage, so one vertex and one fragment
-  function serve every orientation. An 8-bit alpha mask or a background-removal
-  mask is sampled in the same fragment.
-- **Retained textures** (such as Clock, Dynamic Text and Web Widget): the color
+  linear sampler. Video-range input is expanded per draw. The crop is a
+  normalized source rectangle (`sourceOrigin`, `sourceScale`) that the fragment
+  function applies to the quad's coordinates. Camera input has no rotation or
+  flip. An 8-bit alpha mask or a background-removal mask is sampled in the same
+  fragment.
+- **Retained textures** (such as Text Overlay and Web Widget): the color
   texture and an optional separate alpha texture are sampled with hardware
   filtering and converted to Y′CbCr per fragment.
 - **Test pattern:** a fragment function.
@@ -63,5 +64,3 @@ exact chroma values at odd rectangle edges differ slightly from the source.
   `waitUntilCompleted()`. Moving to completion handlers would not lower CPU or
   GPU work and would extend buffer lifetimes past `render`. Revisit it if render
   ticks start to run late, for example on an older GPU or with more Programs.
-
-`Tools/CompositorBench` compares compositor variants on a synthetic workload.

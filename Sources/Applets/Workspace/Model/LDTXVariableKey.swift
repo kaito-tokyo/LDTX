@@ -30,14 +30,20 @@ extension Dictionary where Key == LDTXVariableKey, Value == String {
     for wrapper in definition.visions {
       switch wrapper.vision {
       case .ocrVision(let vision):
-        guard let id = vision.internalID else { continue }
+        guard let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision") else {
+          continue
+        }
         self[.init(visionID: id, item: .text)] = ""
       case .ldtxSceneDetectorVision(let vision):
-        guard let id = vision.internalID else { continue }
+        guard let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision") else {
+          continue
+        }
         self[.init(visionID: id, item: .label)] = ""
         self[.init(visionID: id, item: .confidence)] = "0"
       case .liveTranscriptionVision(let vision):
-        guard let id = vision.internalID else { continue }
+        guard let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision") else {
+          continue
+        }
         self[.init(visionID: id, item: .text)] = ""
       case nil: break
       }

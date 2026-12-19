@@ -31,6 +31,17 @@ tests. Features describe expectations, not test results.
   shared behavior. Describe situations with data, not case names or operation
   scripts. Match Examples and Swift datasets by meaning without a runtime link.
 
+## Site pages
+
+`node docs/_BUILD.mjs dist` emits one page per Feature at a stable
+`docs/dist/behaviors/LUB-1000/index.html` URL, independent of the module and
+description in the filename. A page embeds the escaped source in a `<pre>`
+inside `<gherkin-scenario>`; the Custom Element parses it in the browser with the
+fixed `@cucumber/gherkin@42.0.1` CDN bundle and renders the behavior
+description. The source stays readable when JavaScript or the CDN is
+unavailable. The pages describe behavior; they do not execute tests or report
+test results.
+
 ## Maintenance
 
 - Assign new numbers sequentially. Keep existing IDs; leave retired numbers

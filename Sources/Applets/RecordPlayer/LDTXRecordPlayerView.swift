@@ -24,9 +24,7 @@ public struct LDTXRecordPlayerView: View {
   private var canModifyMarkers: Bool { document?.canModifyMarkers == true }
   @State private var pendingMarkerDeletion: RecordingMarker?
   @Bindable private var model: LDTXRecordPlayerModel
-  @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
   @State private var isInspectorPresented = true
-  @State private var selectedFeature: PlayerFeature? = .markers
   private let requestClose: () -> Void
   @Environment(\.undoManager) private var undoManager
   @State private var pendingMarkerTime: CMTime?
@@ -37,48 +35,43 @@ public struct LDTXRecordPlayerView: View {
   @FocusState private var focusedMarkerField: MarkerField?
 
   public var body: some View {
-    NavigationSplitView(columnVisibility: $columnVisibility) {
-      featureSidebar
-        .navigationSplitViewColumnWidth(min: 160, ideal: 200)
-    } detail: {
-      playerContent
-        .frame(minWidth: 400, minHeight: 360)
-    }
-    .inspector(isPresented: $isInspectorPresented) {
-      featureDetail
-        .inspectorColumnWidth(min: 220, ideal: 280, max: 360)
-    }
-    .toolbar {
-      ToolbarItem(placement: .primaryAction) {
-        Button {
-          isInspectorPresented.toggle()
-        } label: {
-          Label("Toggle Inspector", systemImage: "sidebar.right")
+    playerContent
+      .frame(minWidth: 400, minHeight: 360)
+      .inspector(isPresented: $isInspectorPresented) {
+        markerList
+          .inspectorColumnWidth(min: 220, ideal: 280, max: 360)
+      }
+      .toolbar {
+        ToolbarItem(placement: .primaryAction) {
+          Button {
+            isInspectorPresented.toggle()
+          } label: {
+            Label("Toggle Inspector", systemImage: "sidebar.right")
+          }
         }
       }
-    }
-    .focusedSceneValue(\.recordPlayerInspector, $isInspectorPresented)
-    .task { model.start() }
-    .onChange(of: model.shouldClose, initial: true) { _, shouldClose in
-      if shouldClose { requestClose() }
-    }
-    .alert(
-      model.alert?.title ?? "Error",
-      isPresented: Binding(
-        get: { model.alert != nil },
-        set: { if !$0 { model.alert = nil } }),
-      presenting: model.alert
-    ) { pending in
-      Button("OK") {
-        model.alert = nil
-        if pending.closeAfterDismissal { requestClose() }
+      .focusedSceneValue(\.recordPlayerInspector, $isInspectorPresented)
+      .task { model.start() }
+      .onChange(of: model.shouldClose, initial: true) { _, shouldClose in
+        if shouldClose { requestClose() }
       }
-    } message: { pending in
-      Text(pending.message)
-    }
-    .onChange(of: markers.map(\.fileName)) { _, names in
-      if let selectedMarkerID, !names.contains(selectedMarkerID) { self.selectedMarkerID = nil }
-    }
+      .alert(
+        model.alert?.title ?? "Error",
+        isPresented: Binding(
+          get: { model.alert != nil },
+          set: { if !$0 { model.alert = nil } }),
+        presenting: model.alert
+      ) { pending in
+        Button("OK") {
+          model.alert = nil
+          if pending.closeAfterDismissal { requestClose() }
+        }
+      } message: { pending in
+        Text(pending.message)
+      }
+      .onChange(of: markers.map(\.fileName)) { _, names in
+        if let selectedMarkerID, !names.contains(selectedMarkerID) { self.selectedMarkerID = nil }
+      }
   }
 
   init(
@@ -88,15 +81,6 @@ public struct LDTXRecordPlayerView: View {
     self.document = document
     self.model = model
     self.requestClose = requestClose
-  }
-
-  private var featureSidebar: some View {
-    List(selection: $selectedFeature) {
-      Label("Markers", systemImage: "bookmark")
-        .tag(PlayerFeature.markers)
-    }
-    .listStyle(.sidebar)
-    .navigationTitle("Player")
   }
 
   private var playerContent: some View {
@@ -135,20 +119,6 @@ public struct LDTXRecordPlayerView: View {
         }
       }
       markerBar
-    }
-  }
-
-  @ViewBuilder
-  private var featureDetail: some View {
-    switch selectedFeature {
-    case .some(.markers):
-      markerList
-    case nil:
-      ContentUnavailableView(
-        "No Feature Selected",
-        systemImage: "sidebar.left",
-        description: Text("Select a feature in the sidebar.")
-      )
     }
   }
 
@@ -284,10 +254,6 @@ public struct LDTXRecordPlayerView: View {
     case note
   }
 
-  enum PlayerFeature: Hashable {
-    case markers
-  }
-
   private var markerList: some View {
     VStack(alignment: .leading, spacing: 0) {
       Group {
@@ -394,18 +360,15 @@ final class LDTXRecordPlayerModel {
   var selectedCanvas: RecordingCanvas = .landscape
 
   private weak var document: RecordPlayerDocument?
-  private let scenarioFixture: RecordingPreviewScenarioFixture?
   private let assetLoader: LDTXRecordPlayerAssetLoader
   private var loadTask: Task<Void, Never>?
   private var isStopped = false
 
   init(
     document: RecordPlayerDocument,
-    scenarioFixture: RecordingPreviewScenarioFixture?,
     assetLoader: @escaping LDTXRecordPlayerAssetLoader
   ) {
     self.document = document
-    self.scenarioFixture = scenarioFixture
     self.assetLoader = assetLoader
   }
 
@@ -449,7 +412,6 @@ final class LDTXRecordPlayerModel {
     recordingPreviewLogger.info(
       "Loading recording preview"
     )
-    if await loadScenarioFixtureIfNeeded() { return }
 
     do {
       let package = try RecordingPackage(contentsOf: recordingURL)
@@ -489,36 +451,9 @@ final class LDTXRecordPlayerModel {
     }
   }
 
-  private func closeAfterInternalError(_ message: String) {
-    recordingPreviewLogger.error(
-      "Recording preview internal failure: \(message, privacy: .private)")
-    shouldClose = true
-  }
-
   private static func validSeconds(_ time: CMTime) -> Double {
     let seconds = time.seconds
     return seconds.isFinite && seconds >= 0 ? seconds : 0
-  }
-
-  private func loadScenarioFixtureIfNeeded() async -> Bool {
-    guard let scenarioFixture else { return false }
-    recordingPreviewLogger.notice(
-      "Activating recording preview fixture \(scenarioFixture.rawValue, privacy: .public)"
-    )
-
-    switch scenarioFixture {
-    case .initialLoadFailure:
-      isLoading = false
-      alert = LDTXRecordPlayerAlert(
-        title: "Recording Could Not Be Opened",
-        message: "The scenario fixture could not open the recording.",
-        closeAfterDismissal: true
-      )
-    case .internalStateFailure:
-      await Task.yield()
-      closeAfterInternalError("The internal-state-failure scenario fixture was activated.")
-    }
-    return true
   }
 }
 

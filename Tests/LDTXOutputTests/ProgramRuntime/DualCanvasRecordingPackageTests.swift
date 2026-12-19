@@ -32,17 +32,15 @@ extension OutputTestSuite {
         isDirectory: true)
       defer { try? FileManager.default.removeItem(at: directory) }
 
-      _ = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      _ = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: directory,
           recordID: "dual-canvas-test",
           targetDurationSeconds: 2,
           videoCodecs: "avc1.64002a",
           audioCodecs: "mp4a.40.2",
           bandwidth: 1_000_000,
-          includesMainAudioTrack: true,
           audioTracks: [],
-          formatVersion: 3,
           recordsLandscape: enabled.0,
           recordsPortrait: enabled.1))
 

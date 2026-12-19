@@ -19,6 +19,7 @@ import Testing
         attachment: try LDTXVariableReference(id: "11", sel: "text", body: "ignored()").attachment()
       ))
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.visions = [.with { $0.vision = .ocrVision(.with { $0.internalID = 11 }) }]
     definition.videoComponents = [
       .with {
         $0.videoComponent = .dynamicText(
@@ -34,7 +35,7 @@ import Testing
     let values = [LDTXVariableKey(visionID: 11, item: .text): "勝利 <b>literal</b>"]
     let components = WorkspaceV4RenderGraph.componentsByInternalID(
       definition, variableStore: values)
-    guard case .clock(let overlay) = components[2] else {
+    guard case .textOverlay(let overlay) = components[2] else {
       Issue.record("Missing text overlay")
       return
     }
@@ -50,6 +51,34 @@ import Testing
     text.rtfdDocument = Data("<macro/>".utf8)
     definition.videoComponents[0].videoComponent = .dynamicText(text)
     #expect(throws: (any Error).self) { try definition.validateRichTextDocuments() }
+  }
+
+  @Test("LUB-1005: Dynamic Text variables must name an item of an existing Vision")
+  func dynamicTextVariablesMustNameAnExistingVisionItem() throws {
+    func definition(visionID: Int64, sel: String) throws -> Ldtx_Workspace_V4_WorkspaceDefinitionV4
+    {
+      let content = NSAttributedString(
+        attachment: try LDTXVariableReference(id: "11", sel: sel).attachment())
+      return .with {
+        $0.visions = [.with { $0.vision = .ocrVision(.with { $0.internalID = visionID }) }]
+        $0.videoComponents = [
+          .with {
+            $0.videoComponent = .dynamicText(
+              .with {
+                $0.internalID = 2
+                $0.rtfdDocument = try! LDTXRichTextDocument(content).rtfd
+              })
+          }
+        ]
+      }
+    }
+    try definition(visionID: 11, sel: "text").validateRichTextDocuments()
+    #expect(throws: WorkspaceRichTextUnknownVariableError(key: .init(id: "11", sel: "text"))) {
+      try definition(visionID: 12, sel: "text").validateRichTextDocuments()
+    }
+    #expect(throws: WorkspaceRichTextUnknownVariableError(key: .init(id: "11", sel: "label"))) {
+      try definition(visionID: 11, sel: "label").validateRichTextDocuments()
+    }
   }
 
   @Test("Dynamic Text variables follow their Vision to sub number 1")

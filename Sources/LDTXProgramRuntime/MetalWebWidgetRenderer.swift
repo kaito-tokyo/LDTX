@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXInternalProtocols
 import LDTXWebWidget
 import LDTXWebWidgetWire
 import Metal
 
 enum MetalWebWidgetRendererError: Error, Equatable {
   case commandQueueCreationFailed
-  case shaderLibraryUnavailable
   case shaderFunctionUnavailable
   case textureCreationFailed
   case bufferCreationFailed
@@ -76,7 +76,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   private(set) var canvas: MTLTexture?
   /// An output texture and the frame it holds, if it holds a whole frame.
   private struct Slot {
-    var output: ClockOverlayTexture
+    var output: RetainedOverlayTexture
     var frame: Frame?
   }
   private var outputs: [Slot] = []
@@ -116,7 +116,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// Whether a frame that changes only part of the frame its output holds draws only that part.
   private let rendersDamage: Bool
   /// The last frame drawn and its output, kept while every image it draws was loaded.
-  private var last: (frame: Frame, output: ClockOverlayTexture)?
+  private var last: (frame: Frame, output: RetainedOverlayTexture)?
   /// The part of the target that the last render drew, or nil if it drew all of it, for tests.
   private(set) var lastDamage: MTLScissorRect?
 
@@ -135,7 +135,8 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
     text = WebWidgetTextRasterizer(device: device, usesAtlas: usesGlyphAtlas)
     images = WebWidgetImageCache(device: device, limits: imageLimits)
     painter = WebWidgetPainter(device: device)
-    let library = try Self.makeShaderLibrary(device: device)
+    let library = try MetalBundleLibrary.make(
+      device: device, bundleOf: LDTXProgramRuntimeBundleMarker.self)
     func function(_ name: String) throws -> MTLFunction {
       guard let function = library.makeFunction(name: name) else {
         throw MetalWebWidgetRendererError.shaderFunctionUnavailable
@@ -196,7 +197,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// the previous texture.
   func render(
     _ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float
-  ) throws -> ClockOverlayTexture? {
+  ) throws -> RetainedOverlayTexture? {
     // A frame drawn from the same list at the same size, with every image already drawn, has
     // the same pixels, so the last output is returned again. Kept outputs are never reused for
     // another frame while they are kept.
@@ -316,7 +317,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   }
 
   /// Records that `output` holds `frame`.
-  private func hold(_ frame: Frame, in output: ClockOverlayTexture) {
+  private func hold(_ frame: Frame, in output: RetainedOverlayTexture) {
     if let index = outputs.firstIndex(where: { $0.output === output }) {
       outputs[index].frame = frame
     }
@@ -618,7 +619,7 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
   /// An output texture of the given size that nothing outside this renderer references, and the
   /// frame it holds. The texture is marked as holding none until a render records one, so a
   /// failed render leaves no frame recorded for pixels it may have changed.
-  private func reusableOutput(width: Int, height: Int) throws -> (ClockOverlayTexture, Frame?)? {
+  private func reusableOutput(width: Int, height: Int) throws -> (RetainedOverlayTexture, Frame?)? {
     outputs.removeAll {
       $0.output.colorTexture.width != width || $0.output.colorTexture.height != height
     }
@@ -640,23 +641,9 @@ final class MetalWebWidgetRenderer: @unchecked Sendable {
       }
       return texture
     }
-    let output = try ClockOverlayTexture(
+    let output = try RetainedOverlayTexture(
       colorTexture: texture(.b5g6r5Unorm), alphaTexture: texture(.r8Unorm))
     outputs.append(Slot(output: output))
     return (output, nil)
-  }
-
-  private static func makeShaderLibrary(device: MTLDevice) throws -> MTLLibrary {
-    if let library = try? device.makeDefaultLibrary(bundle: ldtxProgramRuntimeBundle),
-      library.functionNames.contains("webWidgetBoxVertex")
-    {
-      return library
-    }
-    guard
-      let sourceURL = ldtxProgramRuntimeBundle.url(
-        forResource: "WebWidgetShaders", withExtension: "metal"),
-      let source = try? String(contentsOf: sourceURL, encoding: .utf8)
-    else { throw MetalWebWidgetRendererError.shaderLibraryUnavailable }
-    return try device.makeLibrary(source: source, options: nil)
   }
 }

@@ -1,0 +1,145 @@
+<!--
+SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# XcodeGen test classification inventory
+
+This document is the source of truth for classifying XcodeGen-managed tests. Classify the APIs exercised by each test and
+its SUT, rather than imports, computational cost, permissions, or CI availability.
+Unit and Integration scope is independent of the Easy, Medium, and Hard tiers.
+These tiers are suite tags in the shared `LDTXModuleTests` target. Standard
+test runs execute all tiers; tags remain useful for classification.
+Output-related suites use the macOS-only, hostless `LDTXOutputTests` target,
+including logic, media processing, and service integration. Tests that need
+the signed application host's entitlements remain in `LDTXAppHostedTests`.
+
+- Easy contains pure logic, including controlled fake-based interactions and
+  serialization that do not execute platform APIs.
+- Medium contains macOS API tests, including filesystem, SQLite, Keychain,
+  OAuth loopback, CoreGraphics, CoreAudio, AudioToolbox, CoreMedia, CoreVideo,
+  CoreImage, and non-View SwiftUI value APIs. CoreImage image copying does not
+  itself exercise Vision OCR.
+- Hard contains tests exercising Vision, VideoToolbox, CoreML, Sound Analysis,
+  Metal, or AVFoundation. This includes SUT initialization that creates a Metal device,
+  such as `ProgramRuntime`, even when capture sources are controlled fakes.
+  Mixed suites stay in Hard when any case exercises a Hard framework.
+
+The AVAssetWriter lifecycle parent and its extensions remain together in OutputTests
+under `OutputTestSuite`
+with their serialized execution control. Serialization does not create a
+SystemTests isolation boundary.
+
+All three tiers share one hostless target. Xcode Cloud runs the hostless targets
+through the `LDTXApp` scheme. UI components are tested by directly
+constructing their windows in `LDTXAppUIComponentTests`; only `LDTXAppHostedTests` may use an
+application host. UI component and Corelibs target boundaries are unchanged.
+
+## Tier suite inventory
+
+Paths are relative to the repository root. The listed tier includes dependencies
+exercised through the SUT, even when they do not appear as imports in the test.
+
+| Tier | Suite | Source |
+| --- | --- | --- |
+| Output | `OutputSettingsModelUnitTestSuite` | `Tests/LDTXOutputTests/App/OutputSettingsModelTests.swift` |
+| Easy | `BackgroundRemovalFailureRunUnitTestSuite` | `Tests/LDTXModuleTests/LDTXBackgroundSegmentation/BackgroundRemovalFailureRunTests.swift` |
+| Easy | `ProgramPairPreviewRegionsUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramPairPreviewRegionsTests.swift` |
+| Easy | `WorkspaceSelectionUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/WorkspaceSelectionTests.swift` |
+| Easy | `WorkspaceShutdownCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceShutdownCoordinatorTests.swift` |
+| Easy | `WorkspaceV4RenderGraphUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceV4RenderGraphTests.swift` |
+| Easy | `WorkspaceV4VisionFeatureUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceV4VisionFeatureTests.swift` |
+| Easy | `WorkspaceLiveTranscriptUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
+| Easy | `WorkspaceLiveTranscriptionFeatureIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
+| Easy | `CaptureSessionRuntimeFailurePolicyUnitTestSuite` | `Tests/LDTXModuleTests/LDTXCapture/CaptureSessionRuntimeFailurePolicyTests.swift` |
+| Easy | `AudioInputDeviceUnitTestSuite` | `Tests/LDTXModuleTests/LDTXDeviceRegistry/AudioInputDeviceTests.swift` |
+| Output | `ProgramFramePacerUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramFramePacerTests.swift` |
+| Output | `SessionRecordAudioTrackUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/SessionRecordAudioTrackTests.swift` |
+| Easy | `EventTaskQueueIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXTaskQueue/EventTaskQueueTests.swift` |
+| Easy | `WorkspaceAppletDataPropertyListUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/WorkspaceAppletDataPropertyListTests.swift` |
+| Easy | `YouTubeStreamKeySettingsModelIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/YouTubeStreamKeySettingsModelTests.swift` |
+| Easy | `WorkspaceResourcePathComponentCodecUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceResourcePathComponentCodecTests.swift` |
+| Easy | `YouTubeLiveAPIClientUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTube/YouTubeLiveAPIClientTests.swift` |
+| Easy | `YouTubeStreamKeyConfigurationImportUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTube/YouTubeStreamKeyConfigurationImportTests.swift` |
+| Easy | `GoogleOAuthClientConfigurationUnitTestSuite` | `Tests/LDTXModuleTests/LDTXYouTubeAuth/GoogleOAuthClientConfigurationTests.swift` |
+| Output | `RTMPSDestinationUnitTestSuite` | `Tests/LDTXOutputTests/RTMPS/RTMPSDestinationTests.swift` |
+| Output | `RTMPSPublisherIntegrationTestSuite` | `Tests/LDTXOutputTests/RTMPS/RTMPSPublisherTests.swift` |
+| Output | `YouTubeRTMPSStreamKeyConfigurationUnitTestSuite` | `Tests/LDTXOutputTests/RTMPS/YouTubeRTMPSStreamKeyConfigurationTests.swift` |
+| Medium | `AudioMixRoutingUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/AudioMixRoutingTests.swift` |
+| Output | `LocalOutputServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/App/LocalOutputServiceTests.swift` |
+| Output | `ApplicationSettingsStoreIntegrationTestSuite` | `Tests/LDTXOutputTests/App/ApplicationOutputPreferencesTests.swift` |
+| Medium | `RationalFormatStyleUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/RationalFormatStyleTests.swift` |
+| Medium | `RecordingMarkerStoreIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXRecordPlayerApplet/RecordingMarkerStoreTests.swift` |
+| Medium | `ScreenCaptureServiceIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/ScreenCaptureServiceTests.swift` |
+| Medium | `WorkspaceV4PersistenceCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceV4PersistenceCoordinatorTests.swift` |
+| Medium | `YouTubeAuthStateIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXSettingsApplet/YouTubeAuthStateTests.swift` |
+| Medium | `WorkspaceCaptureSessionCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/WorkspaceCaptureSessionCoordinatorTests.swift` |
+| Output | `MP4TimingBoxUnitTestSuite` | `Tests/LDTXOutputTests/MP4/MP4TimingBoxTests.swift` |
+| Output | `DualCanvasRecordingPackageIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/DualCanvasRecordingPackageTests.swift` |
+| Medium | `ProgramAudioMonitorMixerIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramAudioMonitorMixerTests.swift` |
+| Output | `SegmentedMP4FinishCallersTests` | `Tests/LDTXOutputTests/Integration/SegmentedMP4FinishCallersTests.swift` |
+| Output | `ProgramOutputMediaChainTests` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramOutputMediaChainTests.swift` |
+| Output | `ProgramOutputMediaHubIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramOutputMediaHubTests.swift` |
+| Output | `ProgramOutputVideoTimelineUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramOutputVideoTimelineTests.swift` |
+| Output | `ProgramVideoPTSSelectorHostClockIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramVideoPTSSelectorHostClockTests.swift` |
+| Output | `ProgramVideoPTSSelectorUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramVideoPTSSelectorTests.swift` |
+| Output | `RecordingTimelineNormalizerUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/RecordingTimelineNormalizerTests.swift` |
+| Corelibs | `RecordingPackageIntegrationTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/RecordBundleFormat/RecordingPackageTests.swift` |
+| Medium | `VisionFramePoolUnitTestSuite` | `Tests/LDTXModuleTests/LDTXVision/VisionFramePoolTests.swift` |
+| Medium | `YouTubeAuthFileIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXYouTubeAuth/YouTubeAuthFileTests.swift` |
+| Easy | `YouTubeAuthorizationServiceIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXYouTubeAuth/YouTubeAuthorizationServiceKeychainTests.swift` |
+| Hard | `WorkspaceWindowRuntimeIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceWindowRuntimeTests.swift` |
+| Hard | `BackgroundRemovalInferenceGateIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXBackgroundSegmentation/BackgroundRemovalInferenceGateTests.swift` |
+| Output | `AVAssetWriterLifecycleIntegrationTestSuite` | `Tests/LDTXOutputTests/Integration/AVAssetWriterLifecycleIntegrationTestSuite.swift` |
+| Output | `AVAssetWriterLifecycleIntegrationTestSuite` | `Tests/LDTXOutputTests/Integration/AudioSideStreamSegmentPipelineTests.swift` |
+| Output | `AudioSideStreamSegmentPipelineIntegrationTestSuite` | `Tests/LDTXOutputTests/Integration/AudioSideStreamSegmentPipelineTests.swift` |
+| Output | `AVAssetWriterLifecycleIntegrationTestSuite` | `Tests/LDTXOutputTests/Integration/H264VideoEncoderTests.swift` |
+| Output | `H264VideoEncoderIntegrationTestSuite` | `Tests/LDTXOutputTests/Integration/H264VideoEncoderTests.swift` |
+| Hard | `ProgramRenderingOrderIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRendering/ProgramRenderingOrderTests.swift` |
+| Output | `ActiveProgramOutputSessionIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ActiveProgramOutputSessionTests.swift` |
+| Hard | `TextOverlayRuntimeIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/TextOverlayRuntimeTests.swift` |
+| Hard | `ManualCapturePipelineIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ManualCapturePipelineTests.swift` |
+| Hard | `CapturedInputNormalizerScalingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/CapturedInputNormalizerScalingTests.swift` |
+| Hard | `ProgramFrameDeliveryIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramFrameDeliveryTests.swift` |
+| Hard | `ProgramRuntimePreferencesUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramRuntimePreferencesTests.swift` |
+| Hard | `VideoInputPreprocessingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/VideoInputPreprocessingTests.swift` |
+| Hard | `WorkspaceClockOCRIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceClockOCRTests.swift` |
+| Hard | `WorkspaceVideoComponentVisionIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceVideoComponentVisionTests.swift` |
+| Hard | `WorkspaceSpeechEndDetectorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
+| Output | `RTMPSPublishingStateUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/RTMPSPublishingStateTests.swift` |
+| Output | `YouTubeOutputMediaSampleConverterIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/YouTubeOutputMediaSampleConverterTests.swift` |
+| Output | `RTMPSWorkspaceServiceIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/RTMPSWorkspaceServiceTests.swift` |
+| Hard | `CanvasVideoCompositorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/CanvasVideoCompositorTests.swift` |
+| Hard | `MetalBundleLibraryIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/MetalBundleLibraryTests.swift` |
+| Hard | `ProgramPairPreviewRendererIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXVideoRendering/ProgramPairPreviewRendererTests.swift` |
+| Hard | `VisionOCRConfigurationUnitTestSuite` | `Tests/LDTXModuleTests/LDTXVision/VisionOCRConfigurationTests.swift` |
+| Hard | `WorkspaceProgramSwitchingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceProgramSwitchingTests.swift` |
+
+## Separate execution boundaries
+
+`LDTXUtilsTests` preserves the CLI process boundary because its suites redirect
+process stdout/stderr and mutate environment variables. It remains hostless.
+macOS protobuf-extra suites run in LDTXModuleTests with Medium tags.
+
+Corelibs suites under `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/<area>` belong to SwiftPM's
+`LDTXCorelibsTests`, including deterministic Unit suites and filesystem Integration
+suites. Xcode schemes reference the package target directly rather than defining
+a second target. These tests are outside the tier rule.
+
+Direct UI component and Document tests remain in `LDTXAppUIComponentTests` with
+its serialized MainActor parent. Application launch, menu, and system-dialog
+automation is not included; entitlement-dependent tests remain in `LDTXAppHostedTests` with its host.
+
+| Target | Suite | Source |
+| --- | --- | --- |
+| `LDTXCorelibsTests` | `ProgramComponentPersistenceUnitTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/Program/ProgramComponentPersistenceTests.swift` |
+| `LDTXCorelibsTests` | `ProgramPreferencesUnitTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/Program/ProgramPreferencesTests.swift` |
+| `LDTXCorelibsTests` | `Rational32UnitTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/Messages/Rational32Tests.swift` |
+| `LDTXCorelibsTests` | `WorkspaceBundleValidatorV4UnitTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/WorkspaceBundleFormat/WorkspaceBundleValidatorTests.swift` |
+| `LDTXCorelibsTests` | `WorkspaceV4DiagnosticsIntegrationTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/WorkspaceBundleFormat/WorkspaceV4DiagnosticsTests.swift` |
+| `LDTXCorelibsTests` | `WorkspaceBundleFormatIntegrationTestSuite` | `Packages/LDTXCorelibs/Tests/LDTXCorelibsTests/WorkspaceBundleFormat/WorkspaceBundleFormatTests.swift` |
+
+Output suites share the serialized `OutputTestSuite` parent to coordinate
+media-session startup and callbacks while preserving individual Unit and
+Integration suite names. This remains a hostless unit-test target.

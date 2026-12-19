@@ -183,52 +183,38 @@ public final class ActiveDualProgramOutputSession {
     }
   }
 
+  /// Reconfigures the audio of each running Canvas. A rejection returns false and has no
+  /// callback; otherwise `completionHandler` runs once every Canvas has applied it.
   @discardableResult
   public func reconfigureAudio(
     landscapePreferences: ProgramPreferences, portraitPreferences: ProgramPreferences,
     vodPreferences: ProgramPreferences? = nil,
-    audioDeviceIDsByInputKey: [String: String]
+    audioDeviceIDsByInputKey: [String: String],
+    completionHandler: @escaping @MainActor @Sendable () -> Void = {}
   ) -> Bool {
     self.portraitPreferences = portraitPreferences
     self.portraitAudioDeviceIDsByInputKey = audioDeviceIDsByInputKey
+    let join = AudioReconfigurationJoin(completionHandler: completionHandler)
     let landscapeAccepted =
       !runsLandscape
       || landscape.reconfigureAudio(
         programPreferences: landscapePreferences,
         vodPreferences: vodAudioMixCanvas == .landscape ? vodPreferences : nil,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+        completionHandler: join.track())
     let portraitAccepted =
       !runsPortrait
       || portrait.reconfigureAudio(
         programPreferences: portraitPreferences,
         vodPreferences: vodAudioMixCanvas == .portrait ? vodPreferences : nil,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
+        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+        completionHandler: join.track())
+    join.seal(accepted: landscapeAccepted && portraitAccepted)
     return landscapeAccepted && portraitAccepted
   }
 
   public func updateProgramPreferences(_ preferences: ProgramPreferences) {
     landscape.updateProgramPreferences(preferences)
-  }
-
-  public func reconfigureAudioAndWait(
-    landscapePreferences: ProgramPreferences, portraitPreferences: ProgramPreferences,
-    vodPreferences: ProgramPreferences? = nil,
-    audioDeviceIDsByInputKey: [String: String]
-  ) async throws {
-    self.portraitPreferences = portraitPreferences
-    self.portraitAudioDeviceIDsByInputKey = audioDeviceIDsByInputKey
-    if runsLandscape {
-      try await landscape.reconfigureAudioAndWait(
-        programPreferences: landscapePreferences,
-        vodPreferences: vodAudioMixCanvas == .landscape ? vodPreferences : nil,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
-    }
-    if runsPortrait {
-      try await portrait.reconfigureAudioAndWait(
-        programPreferences: portraitPreferences,
-        vodPreferences: vodAudioMixCanvas == .portrait ? vodPreferences : nil,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey)
-    }
   }
 
   public func updatePortraitProgramPreferences(_ preferences: ProgramPreferences) {
@@ -269,5 +255,38 @@ private final class DualTransitionState {
   func setPortrait(_ value: Bool) {
     portrait = value
     handler(landscape || portrait)
+  }
+}
+
+/// Calls its handler once every Canvas reconfiguration it tracks has finished.
+@MainActor
+private final class AudioReconfigurationJoin {
+  private let completionHandler: @MainActor @Sendable () -> Void
+  private var pending = 0
+  private var isSealed = false
+  private var isAccepted = true
+
+  init(completionHandler: @escaping @MainActor @Sendable () -> Void) {
+    self.completionHandler = completionHandler
+  }
+
+  func track() -> @MainActor @Sendable () -> Void {
+    pending += 1
+    return { [self] in
+      pending -= 1
+      finishIfDone()
+    }
+  }
+
+  func seal(accepted: Bool) {
+    isSealed = true
+    isAccepted = accepted
+    finishIfDone()
+  }
+
+  private func finishIfDone() {
+    guard isSealed, isAccepted, pending == 0 else { return }
+    isAccepted = false
+    completionHandler()
   }
 }

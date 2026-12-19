@@ -21,6 +21,8 @@ struct LdtxSceneDetectorVisionInspector: View {
   var readModelInformation: (URL) async throws -> WorkspaceVisionModelInformation = { _ in
     throw CocoaError(.featureUnsupported)
   }
+  /// The Delete button, which needs the document; nil in previews.
+  var deleteButton: WorkspaceResourceDeleteButton? = nil
   @State private var modelInformation: WorkspaceVisionModelInformation?
   @State private var modelInformationFailure: String?
 
@@ -30,6 +32,7 @@ struct LdtxSceneDetectorVisionInspector: View {
     Form {
       Section("Vision - Create ML Image Classifier") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
+          .groupsWorkspaceEdits()
         VisionInputVideoComponentDropdown(
           videoComponents: videoComponents, selection: $vision.videoComponentInternalIDIfPresent,
           title: "Input video", requiresPositiveSize: true)
@@ -80,6 +83,7 @@ struct LdtxSceneDetectorVisionInspector: View {
             .textSelection(.enabled)
         }
       }
+      deleteButton
     }
     .formStyle(.grouped)
     .task(

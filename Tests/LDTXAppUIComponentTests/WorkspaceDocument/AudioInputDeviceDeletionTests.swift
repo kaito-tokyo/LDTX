@@ -3,6 +3,7 @@
 
 import Foundation
 import LDTXCorelibs
+import LDTXRichText
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletUI
 import Testing
@@ -47,8 +48,8 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("Deleting an Audio Input Device clears its gain, mute, membership and Program mutes")
     func deletionClearsGainAndProgramMutes() throws {
       let state = Self.makeState()
-      state.inspectorSelector = .init(kind: .audioInputDevice, internalID: 10)
-      AudioInputDeviceDeletion.delete(10, from: state)
+      state.inspectorSelector = .audioInputDevice(10)
+      WorkspaceResourceDeletion.delete(10, kind: .audioDevice, from: state)
       expectEqual(state.workspaceDefinition.audioDevices.compactMap(\.internalID), [20])
       expectEqual(state.workspacePreferences.audioChannelGainsDecibels.keys.sorted(), [20])
       expectEqual(state.workspacePreferences.audioChannelMuted, [20: true])
@@ -80,22 +81,54 @@ extension AppUIComponentTestSuite.Shard1 {
             id: 30, name: "Transcript", audioDeviceID: 10, locale: "ja-JP")
         ]
       }
-      let original = state.editingWorkspace
-      expectTrue(!AudioInputDeviceDeletion.canDelete(10, in: state))
-      AudioInputDeviceDeletion.delete(10, from: state)
-      expectTrue(state.editingWorkspace == original)
-      expectTrue(AudioInputDeviceDeletion.canDelete(20, in: state))
+      let original = state.workspace
+      expectTrue(!WorkspaceResourceDeletion.canDelete(10, kind: .audioDevice, in: state))
+      WorkspaceResourceDeletion.delete(10, kind: .audioDevice, from: state)
+      expectTrue(state.workspace == original)
+      expectTrue(WorkspaceResourceDeletion.canDelete(20, kind: .audioDevice, in: state))
+    }
+
+    @Test("LUB-1048.32: A Vision is deleted unless a Dynamic Text shows its values")
+    func visionDeletionFollowsDynamicTextReferences() throws {
+      let state = Self.makeState()
+      let content = NSAttributedString(
+        attachment: try LDTXVariableReference(id: "30", sel: "text").attachment())
+      var text = try WorkspaceResourceFactory.makeDynamicText(id: 40, name: "Text")
+      guard case .dynamicText(var component) = text.videoComponent else {
+        Issue.record("Missing dynamic text")
+        return
+      }
+      component.rtfdDocument = try LDTXRichTextDocument(content).rtfd
+      text.videoComponent = .dynamicText(component)
+      state.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.visions = [
+          WorkspaceResourceFactory.makeLiveTranscriptionVision(
+            id: 30, name: "Transcript", audioDeviceID: 10, locale: "ja-JP")
+        ]
+        workspace.definition.videoComponents = [text]
+      }
+      let original = state.workspace
+      expectTrue(WorkspaceResourceDeletion.isInUse(30, kind: .vision, in: state))
+      WorkspaceResourceDeletion.delete(30, kind: .vision, from: state)
+      expectTrue(state.workspace == original)
+
+      state.editWorkspace(undoManager: nil) { $0.definition.videoComponents = [] }
+      state.inspectorSelector = .liveTranscriptionVision(30)
+      WorkspaceResourceDeletion.delete(30, kind: .vision, from: state)
+      expectTrue(state.workspaceDefinition.visions.isEmpty)
+      expectTrue(state.inspectorSelector == nil)
     }
 
     @Test("Deleting an Audio Input Device is one Undo step")
     func deletionIsOneUndoStep() {
       let state = Self.makeState()
-      let original = state.editingWorkspace
+      let original = state.workspace
       let undoManager = UndoManager()
-      AudioInputDeviceDeletion.delete(10, from: state, undoManager: undoManager)
-      expectTrue(state.editingWorkspace != original)
+      WorkspaceResourceDeletion.delete(
+        10, kind: .audioDevice, from: state, undoManager: undoManager)
+      expectTrue(state.workspace != original)
       undoManager.undo()
-      expectEqual(state.editingWorkspace, original)
+      expectEqual(state.workspace, original)
       expectTrue(!undoManager.canUndo)
     }
 
@@ -114,12 +147,12 @@ extension AppUIComponentTestSuite.Shard1 {
       ])
     func unavailableDeletionPreservesContent(_ data: DeletionState) {
       let state = Self.makeState()
-      let original = state.editingWorkspace
+      let original = state.workspace
       state.isOutputActive = data.outputActive
       state.isClosed = data.closed
-      expectTrue(!AudioInputDeviceDeletion.canDelete(data.targetID, in: state))
-      AudioInputDeviceDeletion.delete(data.targetID, from: state)
-      expectEqual(state.editingWorkspace, original)
+      expectTrue(!WorkspaceResourceDeletion.canDelete(data.targetID, kind: .audioDevice, in: state))
+      WorkspaceResourceDeletion.delete(data.targetID, kind: .audioDevice, from: state)
+      expectEqual(state.workspace, original)
     }
   }
 }

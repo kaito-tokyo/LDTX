@@ -16,3 +16,9 @@ Feature: bound and convert output media
     Given supported H264 or AAC samples
     When they are converted for RTMPS output
     Then codec configuration, timestamps, and payload boundaries survive while malformed or unsupported formats fail
+
+  @LUB-1067.3 @Unit
+  Scenario: Fail an output that falls behind the latency budget
+    Given an output whose destination takes media more slowly than the Program produces it
+    When its oldest pending media has waited two seconds, in the media hub or in its service
+    Then the output fails with an error saying it fell behind, instead of piling up latency

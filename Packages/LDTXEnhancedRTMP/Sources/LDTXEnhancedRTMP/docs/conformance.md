@@ -50,12 +50,13 @@ These rules come from LDTX's output design, not a specification.
 
 | ID | Behavior | Tests |
 |---|---|---|
-| LDTX-1 | After a disconnect, media is dropped, not buffered, until the connection is re-established and track 0 has a key frame. | `LDTX-1: Reconnects at next key frame without buffering media` |
+| LDTX-1 | After a disconnect, the publisher reconnects in the background. Appends return at once and media is dropped, not buffered, until the connection is re-established and track 0 has a key frame; the `resumed` event reports how many samples were dropped. | `LDTX-1: Reconnects in the background and discards media until a key frame` |
 | LDTX-2 | A media value the format module refuses ends the call with that error, without reconnecting. | `LDTX-2: Media encoding failure does not reconnect` |
 | LDTX-3 | Connecting, the handshake and the commands share one deadline; the transport is closed when it passes. Sending one media message has its own deadline. | `LDTX-3: Connection establishment has a deadline` |
 | LDTX-4 | `finish()` cancels a reconnect that is waiting. | `LDTX-4: Finish cancels a sleeping reconnect` |
-| LDTX-5 | A disconnect within the owner's early-disconnect window after publishing stops with `protocolFailure("publish")` instead of reconnecting, because the server refused what was published. | `LDTX-5: Stop instead of reconnecting right after publish` |
+| LDTX-5 | A disconnect within the owner's early-disconnect window after publishing stops with `closedAfterPublishing` instead of reconnecting, because the server refused what was published. | `LDTX-5: Stop instead of reconnecting right after publish` |
 | LDTX-6 | `RTMPPublisherOptions.exponentialBackoffDelays` doubles from one second to at most a minute, each delay shortened by up to a fifth. | `LDTX-6: Back off exponentially with jitter` |
+| LDTX-7 | A `NetStream.Publish.*` status other than `Start` while publishing stops the publisher with `protocolFailure` carrying that status code instead of reconnecting, and every later append throws it. Only a dropped connection reconnects, and a reconnect that cannot start is kept as the cause too. | `LDTX-7: Stop with the server's status when publishing is rejected` |
 | LDTX-7 | Events, errors and descriptions never contain the stream name or the ingestion URL. | `SES-1: Performs handshake and publish without exposing destination` |
 
 ## Interoperability record

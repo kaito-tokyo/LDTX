@@ -4,13 +4,13 @@
 import SwiftUI
 
 private struct WorkspaceErrorAlert: ViewModifier {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   @State private var error: NSError?
 
   func body(content: Content) -> some View {
     content
-      .onChange(of: stateService.operationErrors, initial: true) { _, errors in
-        error = stateService.isClosed ? nil : errors.first
+      .onChange(of: document.operationErrors, initial: true) { _, errors in
+        error = document.isClosed ? nil : errors.first
       }
       .alert(
         error?.localizedDescription ?? "",
@@ -19,7 +19,7 @@ private struct WorkspaceErrorAlert: ViewModifier {
           set: { presented in
             guard !presented else { return }
             error = nil
-            if !stateService.operationErrors.isEmpty { stateService.operationErrors.removeFirst() }
+            if !document.operationErrors.isEmpty { document.operationErrors.removeFirst() }
           })
       ) {
         Button("OK") {}
@@ -32,7 +32,7 @@ private struct WorkspaceErrorAlert: ViewModifier {
 }
 
 extension View {
-  public func workspaceErrorAlert(stateService: WorkspaceDocument) -> some View {
-    modifier(WorkspaceErrorAlert(stateService: stateService))
+  public func workspaceErrorAlert(document: WorkspaceDocument) -> some View {
+    modifier(WorkspaceErrorAlert(document: document))
   }
 }

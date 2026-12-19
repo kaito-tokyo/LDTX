@@ -5,7 +5,25 @@
 import Foundation
 import LDTXCorelibs
 import LDTXWorkspaceAppletModel
+import OSLog
 import Observation
+
+/// App-local data that could not be read. The stored bytes were kept under `backupKey`, so
+/// the next write to `key` does not lose them.
+public struct WorkspaceAppletDataUnreadableError: LocalizedError, Equatable {
+  public let key: String
+  public let backupKey: String
+
+  public var errorDescription: String? {
+    String(
+      localized:
+        "Some app settings for Workspaces could not be read and were reset. The unreadable data was kept as \(backupKey)."
+    )
+  }
+}
+
+private let appletDataLogger = Logger(
+  subsystem: "tokyo.kaito.ldtx", category: "WorkspaceAppletData")
 
 /// Persists app-local state for Workspace packages.
 @MainActor
@@ -40,16 +58,53 @@ public final class WorkspaceAppletData {
   }
 
   private func persist<Value: Encodable>(_ values: [UUID: Value], key: String) {
-    guard let data = try? PropertyListEncoder().encode(values) else { return }
-    userDefaults.set(data, forKey: Self.outputDataKey(key))
+    write(key: Self.outputDataKey(key)) { try PropertyListEncoder().encode(values) }
+  }
+
+  /// Stores the encoded value, or logs why it cannot be encoded and keeps the stored data.
+  private func write(key: String, _ encode: () throws -> Data) {
+    do {
+      userDefaults.set(try encode(), forKey: key)
+    } catch {
+      appletDataLogger.fault(
+        "app-local data not written key=\(key, privacy: .public) error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
+      )
+    }
+  }
+
+  /// Data that failed to load since the last ``takeLoadFailures()``.
+  public private(set) var loadFailures: [WorkspaceAppletDataUnreadableError] = []
+
+  /// Returns the load failures not yet reported, so that each is reported once.
+  public func takeLoadFailures() -> [WorkspaceAppletDataUnreadableError] {
+    defer { loadFailures = [] }
+    return loadFailures
+  }
+
+  /// Decodes the data stored at `key`. Data that does not decode is copied to a backup key,
+  /// unless an earlier failure already kept a copy there, and reported in ``loadFailures``.
+  private func readStored<Value>(_ key: String, _ decode: (Data) throws -> Value) -> Value? {
+    guard let data = userDefaults.data(forKey: key) else { return nil }
+    do {
+      return try decode(data)
+    } catch {
+      let backupKey = key + ".unreadable"
+      if userDefaults.object(forKey: backupKey) == nil {
+        userDefaults.set(data, forKey: backupKey)
+      }
+      appletDataLogger.error(
+        "app-local data unreadable key=\(key, privacy: .public) backup=\(backupKey, privacy: .public) error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
+      )
+      loadFailures.append(.init(key: key, backupKey: backupKey))
+      return nil
+    }
   }
 
   private func loadOutputData() {
     func load<Value: Decodable>(_ key: String) -> [UUID: Value] {
-      guard let data = userDefaults.data(forKey: Self.outputDataKey(key)),
-        let values = try? PropertyListDecoder().decode([UUID: Value].self, from: data)
-      else { return [:] }
-      return values
+      readStored(Self.outputDataKey(key)) {
+        try PropertyListDecoder().decode([UUID: Value].self, from: $0)
+      } ?? [:]
     }
     recordingFolderPaths = load("recording-folder-paths")
     recordingFolderBookmarks = load("recording-folder-bookmarks")
@@ -84,6 +139,13 @@ public final class WorkspaceAppletData {
 
   public static let shared = WorkspaceAppletData()
 
+  /// The physical device assigned to each resource, for every Workspace at once.
+  ///
+  /// The map is keyed by internal ID alone on purpose. Internal IDs of different Workspaces
+  /// practically never meet, because ``WorkspaceInternalIDGenerator`` gives each one a millisecond
+  /// no other ID of the app uses, and a copied package sharing its original's assignments is
+  /// intended: it means the same devices on the same Mac. Entries are kept after a resource
+  /// is deleted so that undoing the deletion restores its assignment.
   public private(set) var physicalDeviceIDsByResourceInternalID:
     [Int64: WorkspacePhysicalDeviceID] = [:]
   private static let assignmentsKey = "tokyo.kaito.ldtx.input-device-assignments.v1"
@@ -97,15 +159,17 @@ public final class WorkspaceAppletData {
     updated[internalID] = identifier
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
-    guard let data = try? encoder.encode(updated) else { return }
-    userDefaults.set(data, forKey: Self.assignmentsKey)
+    write(key: Self.assignmentsKey) { try encoder.encode(updated) }
     physicalDeviceIDsByResourceInternalID = updated
   }
 
   private func loadAssignments() {
-    guard let data = userDefaults.data(forKey: Self.assignmentsKey),
-      let assignments = try? PropertyListDecoder().decode(
-        [Int64: WorkspacePhysicalDeviceID].self, from: data)
+    guard
+      let assignments = readStored(
+        Self.assignmentsKey,
+        {
+          try PropertyListDecoder().decode([Int64: WorkspacePhysicalDeviceID].self, from: $0)
+        })
     else { return }
     // Reading a Workspace rewrites IDs saved before sub numbers to sub number 1; an entry
     // already in that form wins over one that only maps to it.
@@ -137,7 +201,7 @@ public final class WorkspaceAppletData {
   private let userDefaults: UserDefaults
   private let streamKeyKeychainItem: DataProtectionKeychainItem
   private let twitchStreamKeyKeychainItem: DataProtectionKeychainItem
-  private(set) var statesByWorkspacePath: [String: WorkspaceLocalState]
+  private(set) var statesByWorkspacePath: [String: WorkspaceLocalState] = [:]
   public private(set) var youtubeStreamKeyConfigurations: [YouTubeRTMPSStreamKeyConfiguration] = []
   public private(set) var twitchStreamKeyConfigurations: [TwitchStreamKeyConfiguration] = []
 
@@ -168,12 +232,8 @@ public final class WorkspaceAppletData {
       ?? DataProtectionKeychainItem(
         service: Self.twitchStreamKeyKeychainService, account: Self.streamKeyKeychainAccount,
         operations: streamKeyKeychainItem.operations)
-    if let data = userDefaults.data(forKey: Self.persistenceKey),
-      let store = try? Self.decodeLocalStateStore(from: data)
-    {
+    if let store = readStored(Self.persistenceKey, Self.decodeLocalStateStore(from:)) {
       statesByWorkspacePath = store.mapValues { $0.withEntityInternalIDs() }
-    } else {
-      statesByWorkspacePath = [:]
     }
     loadOutputData()
     loadAssignments()
@@ -207,11 +267,9 @@ public final class WorkspaceAppletData {
   public func setState(_ state: WorkspaceLocalState, for workspaceURL: URL) {
     var updatedStates = statesByWorkspacePath
     updatedStates[workspaceURL.standardizedFileURL.path] = state
-    guard
-      let data = try? Self.encodeLocalStateStore(
-        updatedStates.filter { !transientPaths.contains($0.key) })
-    else { return }
-    userDefaults.set(data, forKey: Self.persistenceKey)
+    write(key: Self.persistenceKey) {
+      try Self.encodeLocalStateStore(updatedStates.filter { !transientPaths.contains($0.key) })
+    }
     statesByWorkspacePath = updatedStates
   }
 
@@ -231,87 +289,68 @@ public final class WorkspaceAppletData {
   public func loadYouTubeStreamKeyConfigurations() throws
     -> [YouTubeRTMPSStreamKeyConfiguration]
   {
-    let loadedData: Data?
-    do {
-      loadedData = try streamKeyKeychainItem.load()
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
-    guard let data = loadedData else {
-      youtubeStreamKeyConfigurations = []
-      return []
-    }
-    do {
-      let configurations = try JSONDecoder().decode(
-        [YouTubeRTMPSStreamKeyConfiguration].self, from: data)
-      youtubeStreamKeyConfigurations = configurations
-      return configurations
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
+    let configurations: [YouTubeRTMPSStreamKeyConfiguration] = try Self.loadStreamKeys(
+      from: streamKeyKeychainItem, service: .youtube)
+    youtubeStreamKeyConfigurations = configurations
+    return configurations
   }
 
   public func saveYouTubeStreamKeyConfigurations(
     _ configurations: [YouTubeRTMPSStreamKeyConfiguration]
   ) throws {
-    for configuration in configurations { _ = try configuration.destination() }
-    guard Set(configurations.map(\.id)).count == configurations.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
-    }
-    let streamKeys = configurations.map {
-      $0.streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    guard Set(streamKeys).count == streamKeys.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
-    }
-    do {
-      try streamKeyKeychainItem.save(JSONEncoder().encode(configurations))
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
-    }
+    try Self.saveStreamKeys(configurations, to: streamKeyKeychainItem, service: .youtube)
     youtubeStreamKeyConfigurations = configurations
   }
 
   public func loadTwitchStreamKeyConfigurations() throws -> [TwitchStreamKeyConfiguration] {
-    let loadedData: Data?
-    do {
-      loadedData = try twitchStreamKeyKeychainItem.load()
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
-    guard let data = loadedData else {
-      twitchStreamKeyConfigurations = []
-      return []
-    }
-    do {
-      let configurations = try JSONDecoder().decode(
-        [TwitchStreamKeyConfiguration].self, from: data)
-      twitchStreamKeyConfigurations = configurations
-      return configurations
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
+    let configurations: [TwitchStreamKeyConfiguration] = try Self.loadStreamKeys(
+      from: twitchStreamKeyKeychainItem, service: .twitch)
+    twitchStreamKeyConfigurations = configurations
+    return configurations
   }
 
   public func saveTwitchStreamKeyConfigurations(
     _ configurations: [TwitchStreamKeyConfiguration]
   ) throws {
+    try Self.saveStreamKeys(configurations, to: twitchStreamKeyKeychainItem, service: .twitch)
+    twitchStreamKeyConfigurations = configurations
+  }
+
+  /// Reads a stream-key collection; an absent item is an empty collection.
+  private static func loadStreamKeys<Configuration: StoredStreamKeyConfiguration>(
+    from item: DataProtectionKeychainItem, service: StreamKeyService
+  ) throws -> [Configuration] {
+    do {
+      guard let data = try item.load() else { return [] }
+      return try JSONDecoder().decode([Configuration].self, from: data)
+    } catch {
+      throw StreamKeyConfigurationError.loadFailed(service, cause: error.localizedDescription)
+    }
+  }
+
+  /// Writes a stream-key collection whose entries all have valid destinations and distinct IDs
+  /// and stream keys.
+  private static func saveStreamKeys<Configuration: StoredStreamKeyConfiguration>(
+    _ configurations: [Configuration], to item: DataProtectionKeychainItem,
+    service: StreamKeyService
+  ) throws {
     for configuration in configurations { _ = try configuration.destination() }
     guard Set(configurations.map(\.id)).count == configurations.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
+      throw StreamKeyConfigurationError.saveFailed(
+        service, cause: "Two configurations have the same ID.")
     }
     let streamKeys = configurations.map {
       $0.streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     guard Set(streamKeys).count == streamKeys.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
+      throw StreamKeyConfigurationError.saveFailed(
+        service, cause: "Two configurations have the same stream key.")
     }
     do {
-      try twitchStreamKeyKeychainItem.save(JSONEncoder().encode(configurations))
+      try item.save(JSONEncoder().encode(configurations))
     } catch {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
+      throw StreamKeyConfigurationError.saveFailed(service, cause: error.localizedDescription)
     }
-    twitchStreamKeyConfigurations = configurations
   }
 
   /// The Keychain item holding the encoded stream-key collection. It lives in the data-protection
@@ -337,14 +376,32 @@ public final class WorkspaceAppletData {
   }
 }
 
-public enum YouTubeStreamKeyConfigurationError: Error, LocalizedError {
-  case loadFailed
-  case saveFailed
+/// A stream-key configuration that the app keeps in the Keychain.
+protocol StoredStreamKeyConfiguration: Codable, Identifiable where ID == String {
+  var streamKey: String { get }
+  func destination() throws -> RTMPSDestination
+}
+
+extension YouTubeRTMPSStreamKeyConfiguration: StoredStreamKeyConfiguration {}
+extension TwitchStreamKeyConfiguration: StoredStreamKeyConfiguration {}
+
+/// The platform whose stream keys a Keychain item holds.
+public enum StreamKeyService: String, Equatable, Sendable {
+  case youtube = "YouTube"
+  case twitch = "Twitch"
+}
+
+/// The stream keys of one platform could not be read from or written to the Keychain.
+public enum StreamKeyConfigurationError: Error, LocalizedError, Equatable {
+  case loadFailed(StreamKeyService, cause: String)
+  case saveFailed(StreamKeyService, cause: String)
 
   public var errorDescription: String? {
     switch self {
-    case .loadFailed: "Stream key configurations could not be loaded from Keychain."
-    case .saveFailed: "Stream key configurations could not be saved to Keychain."
+    case .loadFailed(let service, let cause):
+      "\(service.rawValue) stream key configurations could not be loaded from Keychain: \(cause)"
+    case .saveFailed(let service, let cause):
+      "\(service.rawValue) stream key configurations could not be saved to Keychain: \(cause)"
     }
   }
 }

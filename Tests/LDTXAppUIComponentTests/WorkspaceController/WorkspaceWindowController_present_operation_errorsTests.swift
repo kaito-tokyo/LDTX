@@ -13,6 +13,20 @@ extension AppUIComponentTestSuite.Shard1 {
   @Suite("present-operation-errors", .serialized)
   @MainActor
   struct WorkspaceOperationErrorsIntegrationTestSuite {
+    @Test("LUB-1051: An edit to a resource that no longer exists is reported")
+    func editToMissingResourceIsReported() {
+      let document = WorkspaceDocument()
+      let before = document.workspace
+
+      document.setImageURL(
+        URL(fileURLWithPath: "/tmp/missing.png"), for: 9_999_999, undoManager: nil)
+
+      expectEqual(document.workspace, before)
+      expectEqual(document.operationErrors.count, 1)
+      expectTrue(
+        document.operationErrors.first?.localizedDescription.contains("no longer exists") == true)
+    }
+
     @Test("LUB-1051: Inactive output does not reopen stalled assignments")
     func inactiveOutputDoesNotReopenStalledAssignments() async {
       let document = WorkspaceDocument()
@@ -121,20 +135,20 @@ extension AppUIComponentTestSuite.Shard1 {
         await Task.yield()
       }
       expectEqual(first.transactionalCommands.pendingCommandCount, 2)
-      expectTrue(!first.stateService.isClosed)
+      expectTrue(!first.document.isClosed)
       guard case .succeeded = await second.closeWorkspace() else {
         Issue.record("Workspaces must not share a shutdown barrier")
         release?.resume()
         return
       }
-      expectTrue(!first.stateService.isClosed)
+      expectTrue(!first.document.isClosed)
       release?.resume()
       _ = await running.value
       guard case .succeeded = await close.value else {
         Issue.record("Close failed")
         return
       }
-      expectTrue(first.stateService.isClosed)
+      expectTrue(first.document.isClosed)
     }
 
     @Test("LUB-1051: Discarded close does not close or automatically return")
@@ -165,14 +179,14 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Close must be discarded")
         return
       }
-      expectTrue(!coordinator.stateService.isClosed)
+      expectTrue(!coordinator.document.isClosed)
       expectEqual(coordinator.transactionalCommands.retryNumber, 1)
-      expectEqual(coordinator.stateService.operationErrors.count, 1)
+      expectEqual(coordinator.document.operationErrors.count, 1)
       guard case .succeeded = await coordinator.closeWorkspace() else {
         Issue.record("Explicit new close failed")
         return
       }
-      expectTrue(coordinator.stateService.isClosed)
+      expectTrue(coordinator.document.isClosed)
       expectEqual(coordinator.transactionalCommands.retryNumber, 1)
     }
 
@@ -239,7 +253,7 @@ extension AppUIComponentTestSuite.Shard1 {
           ]
         }, preferences: .init())
       let coordinator = WorkspaceAppletCoordinator(document: document, appletData: data)
-      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
+      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.workspace)
       guard
         case .succeeded = await (try coordinator.updateDeviceAssignments(availableCameraIDs: []))
           .value
@@ -265,7 +279,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .appendingPathExtension("ldtxworkspace")
       defer { try? FileManager.default.removeItem(at: url) }
-      try WorkspaceBundleWriterV4().write(document.editingWorkspace, to: url)
+      try WorkspaceBundleWriterV4().write(document.workspace, to: url)
       await coordinator.refreshPersistedWorkspace(at: url) { true }
       _ = await coordinator.transactionalCommands.submit(.switchProgram) {
         throw NSError(domain: "test-stall", code: 95)
@@ -286,7 +300,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .appendingPathExtension("ldtxworkspace")
       defer { try? FileManager.default.removeItem(at: url) }
-      try WorkspaceBundleWriterV4().write(document.editingWorkspace, to: url)
+      try WorkspaceBundleWriterV4().write(document.workspace, to: url)
       // Let commands queued by the coordinator's own startup finish first.
       for _ in 0..<10 { await Task.yield() }
       await coordinator.transactionalCommands.waitForCurrentRequests()
@@ -416,7 +430,7 @@ extension AppUIComponentTestSuite.Shard1 {
           ]
         }, preferences: .init())
       let coordinator = WorkspaceAppletCoordinator(document: document, appletData: data)
-      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
+      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.workspace)
       await Task.yield()
       await coordinator.transactionalCommands.waitForCurrentRequests()
       coordinator.updateCaptureFailures([])
@@ -438,7 +452,7 @@ extension AppUIComponentTestSuite.Shard1 {
     func commandQueuePublishesRetryGuidanceWithoutEditingDocument() async {
       let document = WorkspaceDocument()
       let coordinator = WorkspaceAppletCoordinator(document: document)
-      let baseline = document.editingWorkspace
+      let baseline = document.workspace
       let result = await coordinator.transactionalCommands.submit(.reconstructRuntime) {
         throw NSError(
           domain: "test-command", code: 51,
@@ -448,7 +462,7 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Expected failed command")
         return
       }
-      expectEqual(document.editingWorkspace, baseline)
+      expectEqual(document.workspace, baseline)
       expectEqual(document.operationErrors.count, 1)
       expectEqual(
         document.operationErrors.first?.localizedRecoverySuggestion?.contains("save"), true)
@@ -460,7 +474,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let document = WorkspaceDocument(
         definition: .with { $0.programs = [.with { $0.internalID = 1 }] }, preferences: .init())
       let coordinator = WorkspaceAppletCoordinator(document: document)
-      let baseline = document.editingWorkspace
+      let baseline = document.workspace
       do {
         _ = await (try coordinator.selectProgram(internalID: .max)).value
         Issue.record("Expected missing Program")
@@ -469,8 +483,8 @@ extension AppUIComponentTestSuite.Shard1 {
           (error as NSError).localizedRecoverySuggestion?.contains("select the Program again"), true
         )
       }
-      expectEqual(document.editingWorkspace, baseline)
-      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
+      expectEqual(document.workspace, baseline)
+      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.workspace)
       document.editWorkspace(undoManager: nil) {
         $0.preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [
           999
@@ -482,7 +496,7 @@ extension AppUIComponentTestSuite.Shard1 {
       document.editWorkspace(undoManager: nil) { $0.preferences = baseline.preferences }
       do {
         _ = await (try coordinator.selectProgram(internalID: 1)).value
-        expectEqual(document.editingWorkspace, baseline)
+        expectEqual(document.workspace, baseline)
       } catch { Issue.record("Explicit user reapplication should succeed: \(error)") }
       await coordinator.shutdown()
     }
@@ -490,7 +504,7 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("LUB-1051: Alert acknowledges queued errors in order")
     func alertAcknowledgesQueuedErrorsInOrder() async throws {
       let state = WorkspaceDocument()
-      let window = makeWorkspaceTestWindow(stateService: state)
+      let window = makeWorkspaceTestWindow(document: state)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       state.operationErrors = [1, 2].map {
@@ -535,7 +549,7 @@ extension AppUIComponentTestSuite.Shard1 {
         ])
       coordinator.reportError(error)
       coordinator.reportError(NSError(domain: "test", code: 2))
-      let state = coordinator.stateService
+      let state = coordinator.document
       expectEqual(state.operationErrors.first?.code, 1)
       expectEqual(state.operationErrors.first?.localizedFailureReason, "A retained failure reason.")
       expectEqual(state.operationErrors.first?.localizedRecoverySuggestion, "Retry the edit.")
@@ -557,14 +571,14 @@ extension AppUIComponentTestSuite.Shard1 {
       let first = WorkspaceAppletCoordinator(document: firstDocument)
       let second = WorkspaceAppletCoordinator(document: secondDocument)
       first.updateMonitorFailure(-50)
-      expectTrue(first.stateService.operationErrors.first != nil)
-      expectTrue(second.stateService.operationErrors.first == nil)
-      first.stateService.operationErrors.removeFirst()
+      expectTrue(first.document.operationErrors.first != nil)
+      expectTrue(second.document.operationErrors.first == nil)
+      first.document.operationErrors.removeFirst()
       first.updateMonitorFailure(-50)
-      expectTrue(first.stateService.operationErrors.first == nil)
+      expectTrue(first.document.operationErrors.first == nil)
       first.updateMonitorFailure(nil)
       first.updateMonitorFailure(-50)
-      expectTrue(first.stateService.operationErrors.first != nil)
+      expectTrue(first.document.operationErrors.first != nil)
       await first.shutdown()
       await second.shutdown()
     }

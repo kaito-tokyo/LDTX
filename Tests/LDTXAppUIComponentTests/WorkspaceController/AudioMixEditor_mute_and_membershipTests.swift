@@ -23,7 +23,7 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       state.selectedAudioMix = .portrait
       let editor = AudioMixEditor(
-        stateService: state, appletData: WorkspaceAppletData(),
+        document: state, appletData: WorkspaceAppletData(),
         peakMeter: StubAudioPeakMeter())
       editor.muteBinding(10).wrappedValue = true
       expectEqual(state.workspacePreferences.audioChannelMuted, [10: true])
@@ -46,7 +46,7 @@ extension AppUIComponentTestSuite.Shard2 {
           WorkspaceResourceFactory.makeAudioInput(id: 10, name: "Input")
         ]
       }
-      let section = AudioSourceMixSection(stateService: state, internalID: 10)
+      let section = AudioSourceMixSection(document: state, internalID: 10)
       section.membershipBinding(.vod).wrappedValue = false
       expectTrue(state.workspacePreferences.audioChannel(10, joins: .landscape))
       expectTrue(state.workspacePreferences.audioChannel(10, joins: .portrait))
@@ -79,7 +79,7 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(
         AudioMixEditor.sources(state.workspaceDefinition).map(\.name), ["Input", "Alerts"])
       let editor = AudioMixEditor(
-        stateService: state, appletData: WorkspaceAppletData(),
+        document: state, appletData: WorkspaceAppletData(),
         peakMeter: StubAudioPeakMeter())
       editor.muteBinding(21).wrappedValue = true
       expectEqual(state.workspacePreferences.audioChannelMuted[21], true)
@@ -91,7 +91,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func hostedMixerUpdatesWhenDevicesChange() async throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let editor = AudioMixEditor(
-        stateService: state, appletData: WorkspaceAppletData(),
+        document: state, appletData: WorkspaceAppletData(),
         peakMeter: StubAudioPeakMeter())
       let window = hostWorkspaceView(editor)
       defer { window.close() }

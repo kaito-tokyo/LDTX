@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import Darwin
 import Foundation
 import LDTXCorelibs
 import LDTXRecording
@@ -9,7 +10,7 @@ import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletService
 import LDTXWorkspaceAppletStore
 
-public struct CLIValidationError: Error, LocalizedError {
+public struct CLIValidationError: Error, LocalizedError, Equatable {
   private let message: String
 
   public init(_ message: String) {
@@ -90,8 +91,24 @@ private struct CLIArguments {
   }
 }
 
+/// One parsed command line, ready to run.
+public protocol LdtxCLICommand {
+  func run() async throws
+}
+
 public enum LdtxCLI {
-  public static func parseAsRoot(_ arguments: [String]) throws -> Any {
+  /// The `main` of the ldtx executable. An error is written to standard error, and the
+  /// process exits with a failing status.
+  public static func main() async {
+    do {
+      try await run()
+    } catch {
+      FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+      exit(EXIT_FAILURE)
+    }
+  }
+
+  public static func parseAsRoot(_ arguments: [String]) throws -> any LdtxCLICommand {
     guard let command = arguments.first else {
       throw CLIValidationError("Expected 'workspace' or 'record'.")
     }
@@ -105,23 +122,21 @@ public enum LdtxCLI {
     }
   }
 
-  public static func run(arguments: [String] = Array(CommandLine.arguments.dropFirst()))
-    async throws
-  {
+  public static func run(
+    arguments: [String] = Array(CommandLine.arguments.dropFirst())
+  ) async throws {
     if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") {
-      print("Usage: ldtx <workspace create|dump|validate|record inspect|verify|remux> …")
+      let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "ldtx")
+        .lastPathComponent
+      print(usage(executable: executable))
       return
     }
-    let command = try parseAsRoot(arguments)
-    switch command {
-    case let command as WorkspaceCommand.Create: try await command.run()
-    case let command as WorkspaceCommand.Dump: try command.run()
-    case let command as WorkspaceCommand.Validate: try command.run()
-    case let command as RecordCommand.Inspect: try await command.run()
-    case let command as RecordCommand.Verify: try await command.run()
-    case let command as RecordCommand.Remux: try await command.run()
-    default: throw CLIValidationError("Unsupported command.")
-    }
+    try await parseAsRoot(arguments).run()
+  }
+
+  static func usage(executable: String) -> String {
+    let commands = ["workspace create|dump|validate", "record inspect|verify|remux"]
+    return "Usage: \(executable) <\(commands.joined(separator: "|"))> …"
   }
 
   public static func inspect(_ path: String) throws {
@@ -171,7 +186,7 @@ public enum LdtxCLI {
 }
 
 public enum WorkspaceCommand {
-  static func parse(_ arguments: [String]) throws -> Any {
+  static func parse(_ arguments: [String]) throws -> any LdtxCLICommand {
     guard let command = arguments.first else {
       throw CLIValidationError("Expected 'create', 'dump', or 'validate'.")
     }
@@ -184,7 +199,7 @@ public enum WorkspaceCommand {
     }
   }
 
-  struct Create {
+  struct Create: LdtxCLICommand {
     let package: String
     let name: String?
     let json: String?
@@ -210,8 +225,7 @@ public enum WorkspaceCommand {
       }
       let command = self
       try coordinateWorkspace(at: url, writing: true) { url in
-        let createdPackageDirectory = !FileManager.default.fileExists(atPath: url.path)
-        guard createdPackageDirectory else {
+        guard !FileManager.default.fileExists(atPath: url.path) else {
           throw CLIValidationError("Workspace already exists: \(url.path)")
         }
         do {
@@ -256,16 +270,14 @@ public enum WorkspaceCommand {
           workspace.outputSettingsExternalID = outputSettingsExternalID.uuidString.lowercased()
           print("Created Workspace v4: \(url.path)")
         } catch {
-          if createdPackageDirectory {
-            try? FileManager.default.removeItem(at: url)
-          }
+          try? FileManager.default.removeItem(at: url)
           throw error
         }
       }
     }
   }
 
-  struct Dump {
+  struct Dump: LdtxCLICommand {
     let package: String
     let program: String?
 
@@ -290,7 +302,7 @@ public enum WorkspaceCommand {
     }
   }
 
-  struct Validate {
+  struct Validate: LdtxCLICommand {
     let package: String
 
     static func parse(_ arguments: [String]) throws -> Validate {
@@ -381,7 +393,7 @@ public enum RecordingCanvasArgument: String {
 }
 
 public enum RecordCommand {
-  static func parse(_ arguments: [String]) throws -> Any {
+  static func parse(_ arguments: [String]) throws -> any LdtxCLICommand {
     guard let command = arguments.first else {
       throw CLIValidationError("Expected 'inspect', 'verify', or 'remux'.")
     }
@@ -394,7 +406,7 @@ public enum RecordCommand {
     }
   }
 
-  struct Inspect {
+  struct Inspect: LdtxCLICommand {
     let path: String
     static func parse(_ arguments: [String]) throws -> Inspect {
       let parsed = try CLIArguments.parse(arguments)
@@ -406,7 +418,7 @@ public enum RecordCommand {
     func run() async throws { try LdtxCLI.inspect(path) }
   }
 
-  struct Verify {
+  struct Verify: LdtxCLICommand {
     let path: String
     let strict: Bool
     static func parse(_ arguments: [String]) throws -> Verify {
@@ -419,7 +431,7 @@ public enum RecordCommand {
     func run() async throws { try await LdtxCLI.verify(path, strict: strict) }
   }
 
-  struct Remux {
+  struct Remux: LdtxCLICommand {
     let path: String
     let output: String?
     let replace: Bool

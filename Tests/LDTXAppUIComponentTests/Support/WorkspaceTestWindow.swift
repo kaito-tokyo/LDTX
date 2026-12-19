@@ -10,51 +10,51 @@ import SwiftUI
 
 @MainActor
 final class WorkspaceTestWindow: NSWindow {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let contentPane: WorkspaceContentPane
   let workspaceDocument: (any WorkspaceDocumentContext)?
   private let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   private var inferenceTask: Task<Void, Never>?
 
   init(
-    stateService: WorkspaceDocument, appletData: WorkspaceAppletData,
+    document: WorkspaceDocument, appletData: WorkspaceAppletData,
     deviceRegistry: DeviceRegistryService, peakMeter: ProgramAudioPeakMeter,
     pairedPreview: ProgramCanvasPairedPreview,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?,
-    document: (any WorkspaceDocumentContext)? = nil
+    documentContext: (any WorkspaceDocumentContext)? = nil
   ) {
-    self.stateService = stateService
+    self.document = document
     self.runtimeActions = runtimeActions
-    workspaceDocument = document
+    workspaceDocument = documentContext
     contentPane = WorkspaceContentPane(
-      stateService: stateService, appletData: appletData, peakMeter: peakMeter,
-      reportError: { stateService.operationErrors.append($0 as NSError) },
+      document: document, appletData: appletData, peakMeter: peakMeter,
+      reportError: { document.operationErrors.append($0 as NSError) },
       pairedPreview: pairedPreview, runtimeActions: runtimeActions)
     super.init(
       contentRect: NSRect(x: 0, y: 0, width: 1062, height: 700),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     isReleasedWhenClosed = false
-    pairedPreview.attachWindow = { [weak stateService] _ in
-      guard let stateService else { return nil }
-      return WorkspaceDocumentActions(stateService: stateService)
+    pairedPreview.attachWindow = { [weak document] _ in
+      guard let document else { return nil }
+      return WorkspaceDocumentActions(document: document)
     }
     let root = WorkspaceLayout(
-      stateService: stateService,
+      document: document,
       sidebar: WorkspaceSidebar(
-        stateService: stateService, deviceRegistry: deviceRegistry,
-        appletData: appletData, document: document, runtimeActions: runtimeActions),
+        document: document, deviceRegistry: deviceRegistry,
+        appletData: appletData, documentContext: documentContext, runtimeActions: runtimeActions),
       content: contentPane.workspaceProgramSwitcherBar(
-        stateService: stateService, appletData: appletData, runtimeActions: runtimeActions),
+        document: document, appletData: appletData, runtimeActions: runtimeActions),
       inspector: WorkspaceInspectorContainer(
-        deviceRegistry: deviceRegistry, stateService: stateService, appletData: appletData,
-        document: document, runtimeWorkspace: { [weak document] in document?.runtimeWorkspace },
+        deviceRegistry: deviceRegistry, document: document, appletData: appletData,
+        documentContext: documentContext,
+        runtimeWorkspace: { [weak documentContext] in documentContext?.workspaceSnapshot },
         runtimeActions: runtimeActions, runInference: { [weak self] in self?.runInference() })
     )
     .toolbar {
-      WorkspaceToolbar(stateService: stateService, runtimeActions: runtimeActions)
+      WorkspaceToolbar(document: document, runtimeActions: runtimeActions)
     }
-    .workspaceErrorAlert(stateService: stateService)
-    .workspaceLauncherEditor(stateService: stateService)
+    .workspaceErrorAlert(document: document)
     let host = NSHostingController(rootView: root)
     host.sizingOptions = []
     host.sceneBridgingOptions = [.toolbars]
@@ -66,28 +66,28 @@ final class WorkspaceTestWindow: NSWindow {
     item.menuFormRepresentation?.isEnabled ?? false
   }
   func runInference() {
-    guard !stateService.isClosed, inferenceTask == nil, let actions = runtimeActions() else {
+    guard !document.isClosed, inferenceTask == nil, let actions = runtimeActions() else {
       return
     }
     inferenceTask = Task { [self] in
       defer { inferenceTask = nil }
       await actions.inferSelectedVision(
-        stateService: stateService, document: workspaceDocument,
-        runtimeWorkspace: { [weak self] in self?.workspaceDocument?.runtimeWorkspace })
+        document: document, documentContext: workspaceDocument,
+        runtimeWorkspace: { [weak self] in self?.workspaceDocument?.workspaceSnapshot })
     }
   }
   func toggleOutput() {
     Task {
-      await runtimeActions()?.toggleOutput(stateService: stateService, document: workspaceDocument)
+      await runtimeActions()?.toggleOutput(document: document, documentContext: workspaceDocument)
     }
   }
   func stopOutput() {
-    guard !stateService.isClosed, stateService.recordingState.canStop else { return }
+    guard !document.isClosed, document.recordingState.canStop else { return }
     Task { await runtimeActions()?.stopOutput() }
   }
   override func close() {
-    stateService.isClosed = true
-    stateService.operationErrors.removeAll()
+    document.isClosed = true
+    document.operationErrors.removeAll()
     super.close()
   }
 }

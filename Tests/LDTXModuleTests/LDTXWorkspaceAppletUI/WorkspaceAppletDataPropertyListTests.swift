@@ -40,6 +40,30 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     }
   }
 
+  @Test("LUB-1057: Unreadable app-local data is kept aside and reported once")
+  func unreadableDataIsKeptAndReported() throws {
+    let suite = UUID().uuidString
+    let defaults = try require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let key = "tokyo.kaito.ldtx.workspace-local-state.v2"
+    let corrupt = Data("not a property list".utf8)
+    defaults.set(corrupt, forKey: key)
+
+    let data = WorkspaceAppletData(userDefaults: defaults)
+    expectEqual(data.loadFailures.map(\.key), [key])
+    expectEqual(data.takeLoadFailures().map(\.backupKey), [key + ".unreadable"])
+    expectTrue(data.takeLoadFailures().isEmpty)
+
+    // A later write replaces the main key, but the unreadable bytes stay in the backup.
+    data.setState(.init(selectedProgramInternalID: 1), for: URL(fileURLWithPath: "/tmp/A"))
+    expectEqual(defaults.data(forKey: key + ".unreadable"), corrupt)
+
+    // A second failure keeps the first backup instead of overwriting it.
+    defaults.set(Data("other".utf8), forKey: key)
+    _ = WorkspaceAppletData(userDefaults: defaults)
+    expectEqual(defaults.data(forKey: key + ".unreadable"), corrupt)
+  }
+
   @Test("LUB-1057: Transient local state is only persisted after save")
   func transientLocalStateIsOnlyPersistedAfterSave() throws {
     let suite = UUID().uuidString

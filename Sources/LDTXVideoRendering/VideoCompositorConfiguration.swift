@@ -22,8 +22,6 @@ public enum VideoCompositorError: Error, LocalizedError {
   case invalidConfiguration
   case shaderCompilationFailed(String)
   case pixelBufferPoolCreationFailed(CVReturn)
-  case pixelBufferPoolPrewarmFailed(CVReturn)
-  case outputPixelBufferCreationFailed(CVReturn)
   case unsupportedPixelBufferFormat(OSType)
   case textureCreationFailed
   case commandBufferCreationFailed
@@ -40,10 +38,6 @@ public enum VideoCompositorError: Error, LocalizedError {
       "The Metal video compositor shader could not be compiled: \(message)"
     case .pixelBufferPoolCreationFailed(let status):
       "CVPixelBufferPoolCreate failed with status \(status)."
-    case .pixelBufferPoolPrewarmFailed(let status):
-      "CVPixelBufferPool prewarm failed with status \(status)."
-    case .outputPixelBufferCreationFailed(let status):
-      "CVPixelBufferPoolCreatePixelBuffer failed with status \(status)."
     case .unsupportedPixelBufferFormat(let pixelFormat):
       "The pixel buffer format is unsupported: \(Self.fourCC(pixelFormat))."
     case .textureCreationFailed:

@@ -17,7 +17,7 @@ struct ManualCapturePipelineIntegrationTestSuite {
     let coordinator = WorkspaceCaptureSessionCoordinator()
     let cameraID = "nonexistent-camera-\(UUID())"
     let unavailable = await withCheckedContinuation { continuation in
-      coordinator.synchronizePhysicalInputCapturesReportingResult(
+      coordinator.synchronizePhysicalInputCaptures(
         videoCameraIDs: [cameraID], audioDeviceIDs: [], availableCameraIDs: [],
         canvasWidth: 320, canvasHeight: 180, frameRate: 30,
         completionHandler: { continuation.resume(returning: $0) })
@@ -27,7 +27,7 @@ struct ManualCapturePipelineIntegrationTestSuite {
     expectTrue(unavailable.operationError == nil)
     // Exercise AVFoundation discovery, but never open an actual camera.
     let failed = await withCheckedContinuation { continuation in
-      coordinator.synchronizePhysicalInputCapturesReportingResult(
+      coordinator.synchronizePhysicalInputCaptures(
         videoCameraIDs: [cameraID], audioDeviceIDs: [], availableCameraIDs: [cameraID],
         canvasWidth: 320, canvasHeight: 180, frameRate: 30,
         completionHandler: { continuation.resume(returning: $0) })
@@ -44,12 +44,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func runtimeFailureInvalidatesFrameAndRestartsCapture() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let input = ProgramInputDeviceRecord(
-      name: "Virtual camera", kind: .video, physicalDeviceID: "virtual-camera"
-    )
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [input],
+      coordinator.synchronizeReportingFailedCameraIDs(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -78,55 +76,14 @@ struct ManualCapturePipelineIntegrationTestSuite {
     }
   }
 
-  @Test("LUB-1008: Explicit restart cancels pending delayed reconnect")
-  func explicitRestartCancelsPendingDelayedReconnect() async throws {
-    let service = ManualCameraCaptureService()
-    let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let input = ProgramInputDeviceRecord(
-      name: "Virtual camera", kind: .video, physicalDeviceID: "virtual-camera"
-    )
-    let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [input],
-        availableCameraIDs: ["virtual-camera"],
-        canvasWidth: 320,
-        canvasHeight: 180,
-        frameRate: 60,
-        completionHandler: { continuation.resume(returning: $0) }
-      )
-    }
-    assertEqual(failures, [])
-
-    service.emitRuntimeFailure(.deviceDisconnected(deviceID: "virtual-camera"))
-    for _ in 0..<100 where service.startCount < 2 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    assertEqual(service.startCount, 2)
-    service.emitRuntimeFailure(.deviceDisconnected(deviceID: "virtual-camera"))
-
-    let restartFailures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.restartAllCaptureSessions { continuation.resume(returning: $0) }
-    }
-    assertEqual(restartFailures, [])
-    assertEqual(service.startCount, 3)
-    try await Task.sleep(for: .milliseconds(400))
-    assertEqual(service.startCount, 3)
-
-    await withCheckedContinuation { continuation in
-      coordinator.stopAndReset { continuation.resume() }
-    }
-  }
-
   @Test("LUB-1008: Accepted frame cancels pending delayed reconnect")
   func acceptedFrameCancelsPendingDelayedReconnect() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let input = ProgramInputDeviceRecord(
-      name: "Virtual camera", kind: .video, physicalDeviceID: "virtual-camera"
-    )
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [input],
+      coordinator.synchronizeReportingFailedCameraIDs(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -143,8 +100,11 @@ struct ManualCapturePipelineIntegrationTestSuite {
     assertEqual(service.startCount, 2)
 
     service.emitRuntimeFailure(.deviceDisconnected(deviceID: "virtual-camera"))
+    // The second failure waits 250 ms before reconnecting, so the frame arrives first.
+    assertTrue(coordinator.hasPendingReconnectForTesting(cameraID: "virtual-camera"))
     assertNotNil(try service.emitVideo(frameIndex: 1))
-    try await Task.sleep(for: .milliseconds(400))
+    assertFalse(coordinator.hasPendingReconnectForTesting(cameraID: "virtual-camera"))
+    assertEqual(coordinator.reconnectAttemptForTesting(cameraID: "virtual-camera"), 0)
     assertEqual(service.startCount, 2)
 
     await withCheckedContinuation { continuation in
@@ -193,14 +153,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
     let failures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [
-          ProgramInputDeviceRecord(
-            name: "Virtual camera",
-            kind: .video,
-            physicalDeviceID: "virtual-camera"
-          )
-        ],
+      coordinator.synchronizeReportingFailedCameraIDs(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -274,10 +229,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func closeWaitsForPreviouslyRemovedCameraPhysicalStop() async {
     let service = DelayedStopCameraService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    coordinator.synchronizePhysicalInputCaptures(
+    coordinator.synchronizeReportingFailedCameraIDs(
       videoCameraIDs: ["camera"], audioDeviceIDs: [], availableCameraIDs: ["camera"],
       canvasWidth: 320, canvasHeight: 180, frameRate: 30, completionHandler: { _ in })
-    coordinator.synchronizePhysicalInputCaptures(
+    coordinator.synchronizeReportingFailedCameraIDs(
       videoCameraIDs: [], audioDeviceIDs: [], availableCameraIDs: [],
       canvasWidth: 320, canvasHeight: 180, frameRate: 30, completionHandler: { _ in })
     let stopped = expectation(description: "physical camera drained")
@@ -295,14 +250,9 @@ struct ManualCapturePipelineIntegrationTestSuite {
     let startRequested = expectation(description: "start requested")
     service.startRequested = { startRequested.fulfill() }
 
-    coordinator.synchronizeInputDeviceCaptures(
-      inputDevices: [
-        ProgramInputDeviceRecord(
-          name: "Virtual camera",
-          kind: .video,
-          physicalDeviceID: "virtual-camera"
-        )
-      ],
+    coordinator.synchronizeReportingFailedCameraIDs(
+      videoCameraIDs: ["virtual-camera"],
+      audioDeviceIDs: [],
       availableCameraIDs: ["virtual-camera"],
       canvasWidth: 320,
       canvasHeight: 180,
@@ -388,21 +338,12 @@ struct ManualCapturePipelineIntegrationTestSuite {
     let coordinator = WorkspaceCaptureSessionCoordinator(
       captureServiceFactory: { service }
     )
-    let ticks = TickRecorder()
-    let tickObserverID = coordinator.addTickHandler { tick in
-      ticks.append(tick)
-    }
-    assertEqual(ticks.values, [0])
+    assertNil(coordinator.latestFrame(forCameraID: "virtual-camera"))
 
     let failedCameraIDs: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: [
-          ProgramInputDeviceRecord(
-            name: "Virtual camera",
-            kind: .video,
-            physicalDeviceID: "virtual-camera"
-          )
-        ],
+      coordinator.synchronizeReportingFailedCameraIDs(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -418,7 +359,7 @@ struct ManualCapturePipelineIntegrationTestSuite {
     assertNotNil(try service.scheduleVideo(frameIndex: 9, atNanoseconds: 150_000_000))
     assertEqual(service.advance(toNanoseconds: 49_000_000), 0)
     assertEqual(service.advance(toNanoseconds: 50_000_000), 1)
-    await fulfillment(of: [ticks.expect(1)], timeout: 1)
+    try await waitForFrame(coordinator, presentationTime: CMTime(value: 3, timescale: 60))
     let firstFrameValue = coordinator.latestFrame(forCameraID: "virtual-camera")
     let firstFrame = try unwrap(firstFrameValue)
     assertEqual(firstFrame.sourcePresentationTime, CMTime(value: 3, timescale: 60))
@@ -427,7 +368,7 @@ struct ManualCapturePipelineIntegrationTestSuite {
     // frames without sleeping or coupling delivery time to sample PTS.
     assertEqual(service.advance(toNanoseconds: 149_000_000), 0)
     assertEqual(service.advance(toNanoseconds: 150_000_000), 1)
-    await fulfillment(of: [ticks.expect(2)], timeout: 1)
+    try await waitForFrame(coordinator, presentationTime: CMTime(value: 9, timescale: 60))
     let secondFrameValue = coordinator.latestFrame(forCameraID: "virtual-camera")
     let secondFrame = try unwrap(secondFrameValue)
     assertEqual(secondFrame.sourcePresentationTime, CMTime(value: 9, timescale: 60))
@@ -436,7 +377,6 @@ struct ManualCapturePipelineIntegrationTestSuite {
       CMTime(value: 6, timescale: 60)
     )
 
-    coordinator.removeTickHandler(tickObserverID)
     await withCheckedContinuation { continuation in
       coordinator.stopAndReset {
         continuation.resume()
@@ -448,17 +388,10 @@ struct ManualCapturePipelineIntegrationTestSuite {
   func coordinatorDoesNotContinueVideoTimelineAcrossCaptureRestart() async throws {
     let service = ManualCameraCaptureService()
     let coordinator = WorkspaceCaptureSessionCoordinator(captureServiceFactory: { service })
-    let inputDevices = [
-      ProgramInputDeviceRecord(
-        name: "Virtual camera",
-        kind: .video,
-        physicalDeviceID: "virtual-camera"
-      )
-    ]
-
     let initialFailures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.synchronizeInputDeviceCaptures(
-        inputDevices: inputDevices,
+      coordinator.synchronizeReportingFailedCameraIDs(
+        videoCameraIDs: ["virtual-camera"],
+        audioDeviceIDs: [],
         availableCameraIDs: ["virtual-camera"],
         canvasWidth: 320,
         canvasHeight: 180,
@@ -472,12 +405,12 @@ struct ManualCapturePipelineIntegrationTestSuite {
       coordinator.latestFrame(forCameraID: "virtual-camera")
     )
 
-    let restartFailures: Set<String> = await withCheckedContinuation { continuation in
-      coordinator.restartAllCaptureSessions {
-        continuation.resume(returning: $0)
-      }
+    // A device failure restarts the capture through the reconnect path.
+    service.emitRuntimeFailure(.deviceDisconnected(deviceID: "virtual-camera"))
+    for _ in 0..<100 where service.startCount < 2 {
+      try await Task.sleep(for: .milliseconds(10))
     }
-    assertEqual(restartFailures, [])
+    assertEqual(service.startCount, 2)
     assertNil(coordinator.latestFrame(forCameraID: "virtual-camera"))
     assertNotNil(try service.emitVideo(frameIndex: 1))
     let frameAfterRestart = try unwrap(
@@ -607,39 +540,19 @@ private final class DelayedStartCaptureService: CameraCaptureStreaming, @uncheck
   }
 }
 
-private final class TickRecorder: @unchecked Sendable {
-  private let lock = NSLock()
-  private var recordedValues: [UInt64] = []
-  private var expectationsByValue: [UInt64: [TestExpectation]] = [:]
-
-  var values: [UInt64] {
-    lock.withLock { recordedValues }
+/// Waits until the coordinator's latest frame for the virtual camera has `presentationTime`.
+private func waitForFrame(
+  _ coordinator: WorkspaceCaptureSessionCoordinator, presentationTime: CMTime
+) async throws {
+  for _ in 0..<1000 {
+    if coordinator.latestFrame(forCameraID: "virtual-camera")?.sourcePresentationTime
+      == presentationTime
+    {
+      return
+    }
+    try await Task.sleep(for: .milliseconds(1))
   }
-
-  func append(_ value: UInt64) {
-    let expectations = lock.withLock { () -> [TestExpectation] in
-      recordedValues.append(value)
-      return expectationsByValue.removeValue(forKey: value) ?? []
-    }
-    for expectation in expectations {
-      expectation.fulfill()
-    }
-  }
-
-  func expect(_ value: UInt64) -> TestExpectation {
-    let expectation = TestExpectation(description: "tick \(value)")
-    let alreadyRecorded = lock.withLock { () -> Bool in
-      if recordedValues.contains(value) {
-        return true
-      }
-      expectationsByValue[value, default: []].append(expectation)
-      return false
-    }
-    if alreadyRecorded {
-      expectation.fulfill()
-    }
-    return expectation
-  }
+  Issue.record("No frame with presentation time \(presentationTime.seconds) arrived.")
 }
 
 private final class SampleRecorder: @unchecked Sendable {
@@ -688,5 +601,24 @@ private final class DelayedStopCameraService: CameraCaptureStreaming, @unchecked
       return result
     }
     for completion in completions { completion() }
+  }
+}
+
+extension WorkspaceCaptureSessionCoordinator {
+  /// Synchronizes and reports every requested camera that is unavailable or failed, or all of
+  /// them when the synchronization itself could not run.
+  fileprivate func synchronizeReportingFailedCameraIDs(
+    videoCameraIDs: Set<String>, audioDeviceIDs: Set<String>, availableCameraIDs: Set<String>,
+    canvasWidth: Int, canvasHeight: Int, frameRate: Int,
+    completionHandler: @escaping @Sendable (Set<String>) -> Void
+  ) {
+    synchronizePhysicalInputCaptures(
+      videoCameraIDs: videoCameraIDs, audioDeviceIDs: audioDeviceIDs,
+      availableCameraIDs: availableCameraIDs, canvasWidth: canvasWidth,
+      canvasHeight: canvasHeight, frameRate: frameRate
+    ) { result in
+      completionHandler(
+        result.operationError == nil ? result.unavailableOrFailedCameraIDs : videoCameraIDs)
+    }
   }
 }

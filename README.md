@@ -136,7 +136,6 @@ remain SwiftPM dependencies.
 | LDTXBackgroundSegmentation | Background-removal model loading and compatibility checks.         |
 | LDTXCapture                | AVCapture camera sources, services, and capture-session management. |
 | LDTXDeviceRegistry         | Workspace device discovery using AVCapture cameras and Core Audio input UIDs. |
-| LDTXDash                   | DASH manifest, ingest endpoint, upload, and local-file pipeline.   |
 | LDTXFontRasterizer         | C-backed TrueType glyph rasterization used by runtime overlays.    |
 | LDTXInternalProtocols      | Internal interfaces shared across optional feature boundaries.     |
 | LDTXMP4                    | Segmented MP4 writing and audio/video sample normalization.        |
@@ -164,7 +163,7 @@ remain SwiftPM dependencies.
 | LDTXWorkspaceAppletUI       | Observable Workspace document, SwiftUI interface, Metal bridges, and local app data. |
 | LDTXYouTube                | YouTube Live API models and client.                                |
 | LDTXYouTubeAuth            | Google OAuth authorization and token refresh for YouTube.          |
-| LDTXYouTubeRTMPS           | YouTube-specific secure RTMP publishing and dual-output coordination. |
+| LDTXRTMPS           | YouTube-specific secure RTMP publishing and dual-output coordination. |
 
 Linux-compatible modules are maintained under `Packages/LDTXCorelibs` and share one
 SwiftPM manifest. XcodeGen consumes the local package product; see the [Corelibs build guide](project/docs/build.md#corelibs)
@@ -187,17 +186,22 @@ image retrieval through the `AXImageData` accessibility attribute.
 [`docs/ui-rules.md`](docs/ui-rules.md) are the source of truth for
 implementation, tests, and reviews across the project. Rules in a module's
 `docs/` directory are the source of truth for that module. Apart from the two
-project-wide documents, `docs/` holds only the C++
-style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
+project-wide documents, `docs/` holds only the repository-wide test policy
+(`docs/testing.md`) and test classification (`docs/test-classification.md`),
+the C++ style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
 documentation site build (`_BUILD.mjs`, `_lib/`, `protos/`). Other documentation
 lives beside what it describes:
 
 - Module documentation, including test requirements specific to one module,
   lives in a `docs/` directory beside the module's sources, such as
-  `Sources/LDTXYouTubeRTMPS/docs/` or
+  `Sources/LDTXRTMPS/docs/` or
   `Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/`.
 - Build, code generation, and dependency update procedures live in
   `project/docs/`.
-- Repository-wide test policy and test classification live in `Tests/docs/`.
+
+`docs/behaviors/` is the project-wide catalogue of behavior contracts, numbered
+in one LUB sequence across modules. It is not module design documentation: each
+Feature names its primary module, but module design stays in that module's
+`docs/` directory.
 
 Place new documents according to this layout.

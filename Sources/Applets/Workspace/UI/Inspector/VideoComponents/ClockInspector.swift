@@ -7,7 +7,7 @@ import SwiftUI
 
 struct ClockInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
@@ -16,11 +16,12 @@ struct ClockInspector: View {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
       Group {
         VideoComponentProgramLayers(
-          stateService: stateService, appletData: appletData, componentID: internalID)
+          document: document, appletData: appletData, componentID: internalID)
         formContent
-        VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+        WorkspaceResourceDeleteButton(
+          document: document, kind: .videoComponent, id: internalID)
       }
-      .disabled(isRecording || stateService.isClosed)
+      .disabled(isRecording || document.isClosed)
     }
     .formStyle(.grouped)
   }
@@ -33,6 +34,7 @@ struct ClockInspector: View {
           "Name",
           text: componentBinding(\.displayName, initial: component.displayName).defaulting(to: "")
         )
+        .groupsWorkspaceEdits()
         .disabled(isRecording)
         numericField(
           "Font Size", value: rationalBinding(\.fontSize, initial: component.fontSize))
@@ -51,6 +53,7 @@ struct ClockInspector: View {
         if component.utcOffsetMinutes != nil {
           LabeledContent("UTC Offset (minutes)") {
             TextField("Minutes", value: utcOffsetBinding, format: .number)
+              .groupsWorkspaceEdits()
               .multilineTextAlignment(.trailing)
               .frame(width: 90)
           }
@@ -149,38 +152,22 @@ struct ClockInspector: View {
     undoManager: UndoManager?,
     _ mutation: (inout [Ldtx_Workspace_V4_ClockTextOutline]) -> Void
   ) {
-    updateVideoComponent(undoManager: undoManager) { wrapper in
-      guard case .clock(var value) = wrapper.videoComponent else { return }
+    edit(undoManager: undoManager) { value in
       mutation(&value.outlines)
-      wrapper.videoComponent = .clock(value)
     }
   }
 
   private var component: Ldtx_Workspace_V4_ClockComponent? {
-    stateService.workspaceDefinition.videoComponents.compactMap {
-      wrapper -> Ldtx_Workspace_V4_ClockComponent? in
-      guard case .clock(let component) = wrapper.videoComponent,
-        component.internalID == internalID
-      else { return nil }
-      return component
-    }.first
+    document.videoComponent(internalID)
   }
 
-  private var isRecording: Bool { stateService.isOutputActive }
+  private var isRecording: Bool { document.isOutputActive }
 
   private func componentBinding<Value>(
     _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_ClockComponent, Value>, initial: Value
   ) -> Binding<Value> {
-    Binding(
-      get: { component?[keyPath: keyPath] ?? initial },
-      set: { next in
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
-          value[keyPath: keyPath] = next
-          wrapper.videoComponent = .clock(value)
-        }
-      }
-    )
+    document.videoComponentBinding(
+      internalID, keyPath, fallback: initial, undoManager: undoManager)
   }
 
   private func rationalBinding(
@@ -191,31 +178,18 @@ struct ClockInspector: View {
   }
 
   private func colorBinding(
-    _ colorKeyPath: WritableKeyPath<
-      Ldtx_Workspace_V4_ClockComponent, Ldtx_Workspace_V4_Color?
-    >
+    _ colorKeyPath: WritableKeyPath<Ldtx_Workspace_V4_ClockComponent, Ldtx_Workspace_V4_Color?>
   ) -> Binding<Color> {
-    Binding(
-      get: { component?[keyPath: colorKeyPath]?.extendedSRGBSwiftUIColor ?? .clear },
-      set: { next in
-        guard let color = Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: next) else { return }
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
-          value[keyPath: colorKeyPath] = color
-          wrapper.videoComponent = .clock(value)
-        }
-      }
-    )
+    document.videoComponentColorBinding(
+      internalID, colorKeyPath, fallback: .clear, undoManager: undoManager)
   }
 
   private var hasUtcOffsetBinding: Binding<Bool> {
     Binding(
       get: { component?.utcOffsetMinutes != nil },
       set: { enabled in
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
+        edit(undoManager: undoManager) { value in
           if enabled { value.utcOffsetMinutes = 0 } else { value.utcOffsetMinutes = nil }
-          wrapper.videoComponent = .clock(value)
         }
       }
     )
@@ -225,10 +199,8 @@ struct ClockInspector: View {
     Binding(
       get: { component?.utcOffsetMinutes ?? 0 },
       set: { next in
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
+        edit(undoManager: undoManager) { value in
           value.utcOffsetMinutes = next
-          wrapper.videoComponent = .clock(value)
         }
       }
     )
@@ -239,29 +211,16 @@ struct ClockInspector: View {
   {
     LabeledContent(title) {
       TextField(title, value: value, format: RationalFormatStyle())
+        .groupsWorkspaceEdits()
         .labelsHidden()
         .multilineTextAlignment(.trailing).frame(width: 90).disabled(isRecording)
     }
   }
-  private func updateVideoComponent(
-    _ mutation: (inout Ldtx_Workspace_V4_VideoComponentWrapper) -> Void
+  /// Applies `mutation` to this Clock as one Undo step.
+  private func edit(
+    undoManager: UndoManager?, _ mutation: (inout Ldtx_Workspace_V4_ClockComponent) -> Void
   ) {
-    updateVideoComponent(undoManager: undoManager, mutation)
-  }
-
-  private func updateVideoComponent(
-    undoManager: UndoManager?,
-    _ mutation: (inout Ldtx_Workspace_V4_VideoComponentWrapper) -> Void
-  ) {
-    guard !stateService.isOutputActive, !stateService.isClosed else { return }
-    var definition = stateService.workspaceDefinition
-    guard
-      let index = definition.videoComponents.firstIndex(where: { $0.internalID == internalID })
-    else { return }
-    mutation(&definition.videoComponents[index])
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition = definition
-    }
+    document.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 
 }
@@ -272,6 +231,9 @@ private struct ClockOutlineWidthField: View {
   @State private var draft = ""
   @State private var hasInvalidDraft = false
   @FocusState private var isFocused: Bool
+  @Environment(\.workspaceEditGroup) private var editGroup
+  @Environment(\.undoManager) private var undoManager
+  @State private var editOwner = UUID()
 
   var body: some View {
     LabeledContent("Width (pixels)") {
@@ -295,6 +257,11 @@ private struct ClockOutlineWidthField: View {
       .multilineTextAlignment(.trailing)
       .frame(width: 90)
       .focused($isFocused)
+      // Typing a width is one Undo step.
+      .onChange(of: isFocused) { _, focused in
+        editGroup?.continuousEditChanged(focused, owner: editOwner, undoManager: undoManager)
+      }
+      .onDisappear { editGroup?.endContinuousEdit(editOwner, undoManager: undoManager) }
     }
     .onChange(of: value, initial: true) { _, next in
       guard !isFocused || !hasInvalidDraft else { return }

@@ -15,7 +15,6 @@ targets:
         product: LDTXCorelibs
       - target: LDTXRichText
       - target: LDTXCapture
-      - target: LDTXDash
       - target: LDTXMP4
       - target: LDTXProgramRendering
       - target: LDTXProgramRuntime
@@ -25,9 +24,11 @@ targets:
       - target: LDTXWorkspaceAppletStore
       - target: LDTXWorkspaceAppletUI
       - target: LDTXTwitchEnhancedBroadcasting
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
       - package: LDTXEnhancedRTMP
         product: LDTXEnhancedRTMP
+      - package: LDTXAudioKit
+        product: LDTXAudioKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

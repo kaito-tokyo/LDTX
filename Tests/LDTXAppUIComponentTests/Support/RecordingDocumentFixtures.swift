@@ -22,6 +22,16 @@ func makeRecordingTestPackage() throws -> URL {
   return url
 }
 
+/// Writes a marker file as another app would, outside the document.
+@discardableResult
+func writeExternalRecordingMarker(in url: URL, at time: CMTime, note: String) throws -> URL {
+  let directory = url.appendingPathComponent("Markers", isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  let markerURL = directory.appendingPathComponent(try RecordingMarkerStore.fileName(for: time))
+  try Data((note + "\n").utf8).write(to: markerURL)
+  return markerURL
+}
+
 func readRecordingTestSnapshot(_ url: URL) async throws -> RecordPlayerDocument.Reader.Snapshot {
   let progress = ProgressManager(totalCount: 1)
   return try await RecordPlayerDocument.Reader().read(

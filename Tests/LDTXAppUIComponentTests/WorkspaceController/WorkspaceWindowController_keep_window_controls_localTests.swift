@@ -6,11 +6,11 @@ import LDTXBackgroundSegmentation
 import LDTXCorelibs
 import LDTXDeviceRegistry
 import LDTXProgramRuntime
+import LDTXRTMPS
 import LDTXTaskQueue
 @testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletUI
-import LDTXYouTubeRTMPS
 import Observation
 import Security
 import SwiftUI
@@ -157,7 +157,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func programInspectorRejectsSelectionWithoutRuntime() {
       let service = WorkspaceDocument(definition: .init(), preferences: .init())
       let actions = WorkspaceProgramActions(
-        stateService: service, appletData: WorkspaceAppletData())
+        document: service, appletData: WorkspaceAppletData())
       #expect(throws: WorkspaceSelectionError.self) { try actions.selectProgram(internalID: 1) }
 
     }
@@ -213,7 +213,7 @@ extension AppUIComponentTestSuite.Shard2 {
       state.editWorkspace(undoManager: nil) { $0.definition.programs = programs }
       let controller = NSHostingController(
         rootView: WorkspaceProgramSwitcherBar(
-          actions: WorkspaceProgramActions(stateService: state, appletData: WorkspaceAppletData())))
+          actions: WorkspaceProgramActions(document: state, appletData: WorkspaceAppletData())))
       let wide = controller.sizeThatFits(in: CGSize(width: 4000, height: 1000))
       let narrow = controller.sizeThatFits(in: CGSize(width: 320, height: 1000))
       expectTrue(wide.height <= 40)
@@ -251,7 +251,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let empty = NSHostingView(
         rootView: WorkspaceProgramSwitcherBar(
-          actions: WorkspaceProgramActions(stateService: state, appletData: WorkspaceAppletData())))
+          actions: WorkspaceProgramActions(document: state, appletData: WorkspaceAppletData())))
       expectTrue(empty.fittingSize.width > 0)
       expectTrue(empty.fittingSize.height > 0)
       expectTrue(empty.fittingSize.height <= 40)
@@ -270,11 +270,11 @@ extension AppUIComponentTestSuite.Shard2 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       state.localStateURL = url
       let window = makeWorkspaceTestWindow(
-        stateService: state, appletData: data)
+        document: state, appletData: data)
       defer { window.close() }
       let content = window.contentPane
       let inspector = WorkspaceProgramActions(
-        stateService: state, appletData: data)
+        document: state, appletData: data)
       expectProgramSelection(inspector.selectedProgramID, equals: nil)
       var first = Ldtx_Workspace_V4_ProgramDefinition()
       first.internalID = 11
@@ -289,7 +289,7 @@ extension AppUIComponentTestSuite.Shard2 {
       // Content and the Inspector resolve the same local selection.
       expectProgramSelection(
         content.appletData.selectedProgram(
-          in: content.stateService.workspaceDefinition, for: content.stateService.localStateURL)?
+          in: content.document.workspaceDefinition, for: content.document.localStateURL)?
           .internalID, equals: 22)
       expectTrue(!inspector.canSelectProgram)
       expectProgramSelection(inspector.selectedProgramID, equals: 22)
@@ -308,7 +308,7 @@ extension AppUIComponentTestSuite.Shard2 {
       expectProgramSelection(inspector.selectedProgramID, equals: nil)
       expectTrue(
         content.appletData.selectedProgram(
-          in: content.stateService.workspaceDefinition, for: content.stateService.localStateURL)
+          in: content.document.workspaceDefinition, for: content.document.localStateURL)
           == nil)
       expectProgramSelection(data.state(for: url).selectedProgramInternalID, equals: 22)
     }
@@ -318,14 +318,14 @@ extension AppUIComponentTestSuite.Shard2 {
       _ = NSApplication.shared
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let other = WorkspaceDocument(definition: .init(), preferences: .init())
-      let window = makeWorkspaceTestWindow(stateService: state)
-      let second = makeWorkspaceTestWindow(stateService: other)
+      let window = makeWorkspaceTestWindow(document: state)
+      let second = makeWorkspaceTestWindow(document: other)
       defer {
         window.close()
         second.close()
       }
       expectTrue(state.inspectorSelector == nil)
-      state.inspectorSelector = .init(kind: .workspaceCanvas)
+      state.inspectorSelector = .workspaceCanvas
       expectTrue(state.inspectorSelector != nil)
       expectTrue(other.inspectorSelector == nil)
     }
@@ -347,7 +347,7 @@ extension AppUIComponentTestSuite.Shard2 {
       data.setPhysicalDeviceID(unavailable, for: 101)
       data.setPhysicalDeviceID(unavailable, for: 102)
       let field = WorkspacePhysicalDeviceField(
-        title: "Camera", internalID: 101, isAudio: false, stateService: state,
+        title: "Camera", internalID: 101, isAudio: false, document: state,
         appletData: data, deviceRegistry: DeviceRegistryService())
       let before = state.workspaceDefinition
       _ = field.body
@@ -385,11 +385,11 @@ extension AppUIComponentTestSuite.Shard2 {
         try performWorkspaceToolbarAction(item)
         await settleWorkspaceToolbar(first)
         if id == "workspace.toggleSidebar" {
-          expectTrue(!first.stateService.isSidebarVisible)
-          expectTrue(second.stateService.isSidebarVisible)
+          expectTrue(!first.document.isSidebarVisible)
+          expectTrue(second.document.isSidebarVisible)
         } else {
-          expectTrue(!first.stateService.isInspectorVisible)
-          expectTrue(second.stateService.isInspectorVisible)
+          expectTrue(!first.document.isInspectorVisible)
+          expectTrue(second.document.isInspectorVisible)
         }
         try performWorkspaceToolbarAction(item)
         await settleWorkspaceToolbar(first)
@@ -405,7 +405,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let probe = InspectorDraftProbe()
       let host = NSHostingController(
         rootView: WorkspaceLayout(
-          stateService: state,
+          document: state,
           sidebar: isSidebar ? AnyView(InspectorDraftView(probe: probe)) : AnyView(Text("Sidebar")),
           content: Text("Content"),
           inspector: isSidebar
@@ -440,7 +440,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let host = NSHostingController(
         rootView: WorkspaceLayout(
-          stateService: state,
+          document: state,
           sidebar: List(0..<100, id: \.self) { Text("Resource \($0)") },
           content: Text("Content"), inspector: Text("Inspector")))
       let window = NSWindow(contentViewController: host)
@@ -486,7 +486,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let host = NSHostingController(
         rootView: WorkspaceLayout(
-          stateService: state,
+          document: state,
           sidebar: Text("Sidebar"), content: Text("Content"), inspector: Text("Inspector")))
       let window = NSWindow(contentViewController: host)
       window.isReleasedWhenClosed = false
@@ -525,7 +525,7 @@ extension AppUIComponentTestSuite.Shard2 {
       // The split view mirrors each column's minimum size into constraints on its host view.
       let host = NSHostingController(
         rootView: WorkspaceLayout(
-          stateService: state, sidebar: tall, content: tall, inspector: tall))
+          document: state, sidebar: tall, content: tall, inspector: tall))
       let window = NSWindow(contentViewController: host)
       window.isReleasedWhenClosed = false
       window.setContentSize(.init(width: 1062, height: 700))
@@ -548,7 +548,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let document = WorkspaceDocument()
       let dispatcher = ToolbarDispatcher()
       let window = makeWorkspaceTestWindow(
-        stateService: document.stateService, dispatcher: dispatcher, documentContext: document)
+        document: document, dispatcher: dispatcher, documentContext: document)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let toggle = try require(
@@ -559,10 +559,10 @@ extension AppUIComponentTestSuite.Shard2 {
       window.toggleOutput()
       await drainWorkspaceTestTasks()
       expectTrue(dispatcher.actions.isEmpty)
-      document.stateService.editWorkspace(undoManager: nil) { workspace in
+      document.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.displayName = "Still editable"
       }
-      expectEqual(document.stateService.workspaceDefinition.displayName, "Still editable")
+      expectEqual(document.workspaceDefinition.displayName, "Still editable")
       expectTrue(document.fileURL == nil)
     }
 
@@ -594,7 +594,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func outputControlAvailability(_ data: OutputControls) async throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       state.recordingState = data.state.value
-      let window = makeWorkspaceTestWindow(stateService: state, dispatcher: ToolbarDispatcher())
+      let window = makeWorkspaceTestWindow(document: state, dispatcher: ToolbarDispatcher())
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let items = try require(window.toolbar).items
@@ -625,7 +625,7 @@ extension AppUIComponentTestSuite.Shard2 {
       state.recordingState = data.state.value
       let dispatcher = ToolbarDispatcher()
       let other = ToolbarDispatcher()
-      let first = makeWorkspaceTestWindow(stateService: state, dispatcher: dispatcher)
+      let first = makeWorkspaceTestWindow(document: state, dispatcher: dispatcher)
       let second = makeWorkspaceTestWindow(dispatcher: other)
       defer {
         first.close()
@@ -645,7 +645,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let dispatcher = ToolbarDispatcher()
       dispatcher.failStart = true
-      let window = makeWorkspaceTestWindow(stateService: state, dispatcher: dispatcher)
+      let window = makeWorkspaceTestWindow(document: state, dispatcher: dispatcher)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let item = try require(
@@ -672,7 +672,7 @@ extension AppUIComponentTestSuite.Shard2 {
       state.isOutputActive = data.outputActive
       state.isLocalRecording = data.localRecording
       let dispatcher = ToolbarDispatcher()
-      let window = makeWorkspaceTestWindow(stateService: state, dispatcher: dispatcher)
+      let window = makeWorkspaceTestWindow(document: state, dispatcher: dispatcher)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let item = try require(
@@ -711,32 +711,32 @@ extension AppUIComponentTestSuite.Shard2 {
       _ = await (try secondWindow.selectProgram(internalID: a)).value
       let landscape = try require(firstWindow.windowRuntime.landscapeRuntime)
       let portrait = try require(firstWindow.windowRuntime.portraitRuntime)
-      let definition = first.stateService.workspaceDefinition
-      first.stateService.inspectorSelector = .init(kind: .workspaceCanvas)
+      let definition = first.workspaceDefinition
+      first.inspectorSelector = .workspaceCanvas
       _ = await (try firstWindow.selectProgram(internalID: b)).value
       expectTrue(firstWindow.windowRuntime.landscapeRuntime === landscape)
       expectTrue(firstWindow.windowRuntime.portraitRuntime === portrait)
       expectProgramSelection(
-        data.state(for: first.stateService.localStateURL!).selectedProgramInternalID, equals: b)
+        data.state(for: first.localStateURL!).selectedProgramInternalID, equals: b)
       expectProgramSelection(
-        data.state(for: second.stateService.localStateURL!).selectedProgramInternalID, equals: a)
+        data.state(for: second.localStateURL!).selectedProgramInternalID, equals: a)
       // Content is now the live AppKit controller connected to this document.
       expectProgramSelection(
         data.selectedProgram(
-          in: first.stateService.workspaceDefinition, for: first.stateService.localStateURL)?
+          in: first.workspaceDefinition, for: first.localStateURL)?
           .internalID, equals: b)
-      expectEqual(first.stateService.inspectorSelector, .init(kind: .workspaceCanvas))
+      expectEqual(first.inspectorSelector, .workspaceCanvas)
       let inspector = WorkspaceProgramActions(
-        stateService: first.stateService, appletData: data,
+        document: first, appletData: data,
         runtimeActions: { firstWindow })
       expectTrue(inspector.canSelectProgram)
       expectProgramSelection(inspector.selectedProgramID, equals: b)
-      expectTrue(second.stateService.inspectorSelector == nil)
-      expectEqual(first.stateService.workspaceDefinition, definition)
+      expectTrue(second.inspectorSelector == nil)
+      expectEqual(first.workspaceDefinition, definition)
       #expect(throws: (any Error).self) { try firstWindow.selectProgram(internalID: Int64.max) }
       _ = await (try firstWindow.selectProgram(internalID: a)).value
       expectProgramSelection(
-        data.state(for: first.stateService.localStateURL!).selectedProgramInternalID, equals: a)
+        data.state(for: first.localStateURL!).selectedProgramInternalID, equals: a)
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
       let url = root.appendingPathComponent("Selection.ldtxworkspace")
@@ -748,19 +748,19 @@ extension AppUIComponentTestSuite.Shard2 {
       defer { reopened.close() }
       let reopenedWindow = attachCoordinator(to: reopened, appletData: data)
       // Opening an existing file supplies its URL without moving transient window state.
-      reopened.stateService.localStateURL = nil
+      reopened.localStateURL = nil
       reopenedWindow.adoptDocumentURL(url)
       let reopenedInspector = WorkspaceProgramActions(
-        stateService: reopened.stateService, appletData: data,
+        document: reopened, appletData: data,
         runtimeActions: { reopenedWindow })
       expectProgramSelection(data.state(for: url).selectedProgramInternalID, equals: b)
       expectTrue(reopenedInspector.canSelectProgram)
       expectProgramSelection(reopenedInspector.selectedProgramID, equals: b)
       expectProgramSelection(
         data.selectedProgram(
-          in: reopened.stateService.workspaceDefinition, for: reopened.stateService.localStateURL)?
+          in: reopened.workspaceDefinition, for: reopened.localStateURL)?
           .internalID, equals: b)
-      expectTrue(reopened.stateService.inspectorSelector == nil)
+      expectTrue(reopened.inspectorSelector == nil)
       await reopenedWindow.shutdown()
       await secondWindow.shutdown()
     }
@@ -786,13 +786,13 @@ extension AppUIComponentTestSuite.Shard2 {
       let program = try firstWindow.windowRuntime.addProgram(displayName: "Main")
       try firstWindow.windowRuntime.setVideoLayerOrder(
         [input], forProgramInternalID: program, target: .landscape)
-      data.updateState(for: first.stateService.localStateURL!) {
+      data.updateState(for: first.localStateURL!) {
         $0.selectedProgramInternalID = program
       }
       copyProgramState(from: first, to: second)
       let secondWindow = attachCoordinator(to: second, appletData: data)
       secondWindow.adoptDocumentURL(URL(fileURLWithPath: "/tmp/Second-\(UUID()).ldtxworkspace"))
-      data.updateState(for: second.stateService.localStateURL!) {
+      data.updateState(for: second.localStateURL!) {
         $0.selectedProgramInternalID = program
       }
       let savedRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -844,18 +844,18 @@ extension AppUIComponentTestSuite.Shard2 {
       let second = WorkspaceDocument()
       let firstCoordinator = appDelegate.workspaceCoordinator(for: first)
       let secondCoordinator = appDelegate.workspaceCoordinator(for: second)
-      first.stateService.isOutputActive = true
-      second.stateService.isOutputActive = true
+      first.isOutputActive = true
+      second.isOutputActive = true
       await drainWorkspaceTestTasks()
       expectEqual(dockTile.badgeLabel, "REC")
-      first.stateService.isOutputActive = false
+      first.isOutputActive = false
       await drainWorkspaceTestTasks()
       expectEqual(dockTile.badgeLabel, "REC")
-      second.stateService.isOutputActive = false
+      second.isOutputActive = false
       await drainWorkspaceTestTasks()
       expectTrue(dockTile.badgeLabel == nil)
-      first.stateService.isOutputActive = true
-      second.stateService.isOutputActive = true
+      first.isOutputActive = true
+      second.isOutputActive = true
       await drainWorkspaceTestTasks()
       expectEqual(dockTile.badgeLabel, "REC")
       await firstCoordinator.shutdown()
@@ -863,10 +863,10 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(dockTile.badgeLabel, "REC")
       // This test projects output status without constructing live sessions.
       // Project Stop completion before asking either Workspace to close.
-      first.stateService.isOutputActive = false
+      first.isOutputActive = false
       await firstCoordinator.shutdown()
       expectEqual(dockTile.badgeLabel, "REC")
-      second.stateService.isOutputActive = false
+      second.isOutputActive = false
       await secondCoordinator.shutdown()
       expectTrue(dockTile.badgeLabel == nil)
     }
@@ -886,8 +886,8 @@ extension AppUIComponentTestSuite.Shard2 {
         other.close()
       }
       try await saveWorkspaceDocument(document, to: url)
-      let savedDefinition = document.stateService.workspaceDefinition
-      let otherDefinition = other.stateService.workspaceDefinition
+      let savedDefinition = document.workspaceDefinition
+      let otherDefinition = other.workspaceDefinition
       var draft = WorkspaceAddDraft()
       draft.name = "Camera"
       draft.componentKind = .vfxSource
@@ -895,27 +895,27 @@ extension AppUIComponentTestSuite.Shard2 {
         id: .avCaptureDevice(uniqueID: "test-camera"), name: "Camera", width: 1920, height: 1080)
       draft.physicalDeviceID = camera.id
       let inputID = try WorkspaceResourceAddition.add(
-        sheet: .videoComponent, draft: draft, devices: [camera], stateService: document.stateService
+        sheet: .videoComponent, draft: draft, devices: [camera], document: document
       )
       draft.name = "Color"
       draft.componentKind = .solidColor
       try WorkspaceResourceAddition.add(
-        sheet: .videoComponent, draft: draft, devices: [], stateService: document.stateService)
+        sheet: .videoComponent, draft: draft, devices: [], document: document)
       draft.name = "OCR"
       draft.videoComponentID = inputID
       try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: document.stateService)
-      expectEqual(other.stateService.workspaceDefinition, otherDefinition)
+        sheet: .vision, draft: draft, devices: [], document: document)
+      expectEqual(other.workspaceDefinition, otherDefinition)
       expectTrue(document.hasTestModelChanges)
       try expectEqual(WorkspaceBundleReaderV4(at: url).read().definition, savedDefinition)
-      let expected = document.stateService.workspaceDefinition
+      let expected = document.workspaceDefinition
       try await saveWorkspaceDocument(document, to: url, operation: .saveOperation)
       expectTrue(!document.hasTestModelChanges)
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
-      expectEqual(reopened.stateService.workspaceDefinition, expected)
+      expectEqual(reopened.workspaceDefinition, expected)
       guard
-        case .ocrVision(let vision) = reopened.stateService.workspaceDefinition.visions.first?
+        case .ocrVision(let vision) = reopened.workspaceDefinition.visions.first?
           .vision
       else {
         Issue.record("Missing OCR")
@@ -926,26 +926,26 @@ extension AppUIComponentTestSuite.Shard2 {
 
     @Test("LUB-1049: Sidebar Preview uses its provided state")
     func workspaceSidebarUsesPreviewState() {
-      let stateService = WorkspaceSidebarPreviewFixtures.makeUIState()
+      let document = WorkspaceSidebarPreviewFixtures.makeUIState()
       let sidebar = WorkspaceSidebar(
-        stateService: stateService,
+        document: document,
         deviceRegistry: DeviceRegistryService(),
         appletData: WorkspaceAppletData())
 
-      expectEqual(stateService.workspaceDefinition.displayName, "Workspace Sidebar Preview")
+      expectEqual(document.workspaceDefinition.displayName, "Workspace Sidebar Preview")
       _ = sidebar.body
     }
     @Test(
       "LUB-1050: Sidebar additions require a live Document",
       arguments: [WorkspaceAddSheet.device, .videoComponent, .vision])
     func workspaceSidebarRejectsAdditionWithoutLiveDocument(sheet: WorkspaceAddSheet) {
-      let stateService = WorkspaceSidebarPreviewFixtures.makeUIState()
-      let definition = stateService.workspaceDefinition
-      let selection = stateService.inspectorSelector
+      let document = WorkspaceSidebarPreviewFixtures.makeUIState()
+      let definition = document.workspaceDefinition
+      let selection = document.inspectorSelector
       let data = WorkspaceAppletData()
       let assignments = data.physicalDeviceIDsByResourceInternalID
       let sidebar = WorkspaceSidebar(
-        stateService: stateService,
+        document: document,
         deviceRegistry: DeviceRegistryService(), appletData: data)
       var draft = WorkspaceAddDraft()
       draft.name = "New component"
@@ -958,8 +958,8 @@ extension AppUIComponentTestSuite.Shard2 {
       } catch {
         expectEqual(error.localizedDescription, "The Workspace document is unavailable.")
       }
-      expectEqual(stateService.workspaceDefinition, definition)
-      expectEqual(stateService.inspectorSelector, selection)
+      expectEqual(document.workspaceDefinition, definition)
+      expectEqual(document.inspectorSelector, selection)
       expectEqual(data.physicalDeviceIDsByResourceInternalID, assignments)
     }
 
@@ -985,9 +985,9 @@ extension AppUIComponentTestSuite.Shard2 {
       to document: WorkspaceDocument, appletData: WorkspaceAppletData
     ) -> WorkspaceAppletCoordinator {
       let coordinator = WorkspaceAppletCoordinator(
-        stateService: document.stateService,
+        document: document,
         persistenceCoordinator: document.persistenceCoordinator, appletData: appletData,
-        document: document)
+        documentContext: document)
       document.addWindowController(coordinator)
       return coordinator
     }

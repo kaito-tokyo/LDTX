@@ -17,11 +17,17 @@
   /// item is missing or deleted, the legacy item with the same service and account is deleted as
   /// well, so the user enters the credential again instead of leaving it behind.
   public struct DataProtectionKeychainItem: Sendable {
-    public struct StatusError: Error, Equatable {
+    public struct StatusError: LocalizedError, Equatable {
       public var status: OSStatus
 
       public init(status: OSStatus) {
         self.status = status
+      }
+
+      /// The Security framework's message for the status, with the status itself.
+      public var errorDescription: String? {
+        let message = SecCopyErrorMessageString(status, nil) as String? ?? "Keychain error"
+        return "\(message) (OSStatus \(status))"
       }
     }
 

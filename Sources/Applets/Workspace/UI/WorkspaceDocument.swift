@@ -30,11 +30,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public private(set) var workspaceSnapshot: WorkspaceV4Bundle?
   public var fileURL: URL? { configuration?.fileURL }
   public var lastContentModificationDate: Date? { configuration?.lastContentModificationDate }
-  public var runtimeWorkspace: WorkspaceV4Bundle? { workspaceSnapshot }
   public var localStateURL: URL?
-  // Compatibility for scene/controller clients: this is the Document itself.
-  public var stateService: WorkspaceDocument { self }
-  public var editingWorkspace: WorkspaceV4Bundle { workspace }
 
   public var workspaceDefinition: Ldtx_Workspace_V4_WorkspaceDefinitionV4 { workspace.definition }
   public var workspacePreferences: Ldtx_Workspace_V4_WorkspacePreferencesV4 {
@@ -53,8 +49,6 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public var inspectorSelector: WorkspaceInspectorSelector?
   public var isInspectorVisible = true
   public var isSidebarVisible = true
-  /// Whether the launcher editor sheet is shown. Window-local, like the pane visibility.
-  public var isEditingLauncher = false
 
   /// The narrowest width at which the Content pane's editors stay usable.
   public static let minimumContentWidth: CGFloat = 320
@@ -62,6 +56,11 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public var isClosed = false
   public var isInferring = false
   public var operationErrors: [NSError] = []
+
+  /// Reports an edit whose target resource no longer exists, instead of dropping it silently.
+  public func reportMissingEditTarget(_ internalID: Int64) {
+    operationErrors.append(WorkspaceEditTargetMissingError(internalID: internalID) as NSError)
+  }
 
   public var isOutputActive = false
   public var recordingState: WorkspaceRecordingState = .idle
@@ -108,16 +107,71 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     replaceEditingWorkspace(next, undoManager: undoManager)
   }
 
+  /// Applies `next` as one undoable step. A change that leaves a resource without a valid,
+  /// unique internal ID is a bug: it is reported through ``WorkspaceInternalID`` and not applied.
+  /// While a continuous edit is open, the change is applied and joins that edit's single step.
   public func replaceEditingWorkspace(_ next: WorkspaceV4Bundle, undoManager: UndoManager?) {
     guard next != workspace else { return }
-    let previous = workspace
+    let issues = WorkspaceInternalID.issuesIntroduced(
+      by: next.definition, over: workspace.definition)
+    guard issues.isEmpty else {
+      WorkspaceInternalID.reportRejectedChange(issues)
+      return
+    }
+    if continuousEdit != nil {
+      workspace = next
+      return
+    }
+    registerUndo(restoring: workspace, undoManager: undoManager)
     workspace = next
+  }
+
+  private func registerUndo(restoring previous: WorkspaceV4Bundle, undoManager: UndoManager?) {
     undoManager?.registerUndo(withTarget: self) { [weak undoManager] document in
       MainActor.assumeIsolated {
+        // An open continuous edit is folded into the step being undone: the Redo this
+        // registers returns to the Workspace including that edit's changes.
+        document.continuousEdit = nil
         document.replaceEditingWorkspace(previous, undoManager: undoManager)
       }
     }
     undoManager?.setActionName(String(localized: "Edit Workspace"))
+  }
+
+  /// The continuous edit in progress: the control that owns it and the Workspace before it.
+  private var continuousEdit: (owner: AnyHashable, start: WorkspaceV4Bundle)?
+
+  /// Starts one Undo step for a continuous operation, such as a slider drag or typing in a
+  /// field, owned by `owner`. Edits until ``endContinuousEdit(_:undoManager:)`` form that step.
+  /// Starting another owner's edit first commits the open one.
+  public func beginContinuousEdit(_ owner: AnyHashable, undoManager: UndoManager?) {
+    if let continuousEdit, continuousEdit.owner == owner { return }
+    commitContinuousEdit(undoManager: undoManager)
+    continuousEdit = (owner, workspace)
+  }
+
+  /// Ends `owner`'s continuous edit and registers its changes, if any, as one Undo step.
+  public func endContinuousEdit(_ owner: AnyHashable, undoManager: UndoManager?) {
+    guard continuousEdit?.owner == owner else { return }
+    commitContinuousEdit(undoManager: undoManager)
+  }
+
+  /// Begins or ends `owner`'s continuous edit; suits `Slider(onEditingChanged:)`.
+  public func continuousEditChanged(
+    _ isEditing: Bool, owner: AnyHashable, undoManager: UndoManager?
+  ) {
+    if isEditing {
+      beginContinuousEdit(owner, undoManager: undoManager)
+    } else {
+      endContinuousEdit(owner, undoManager: undoManager)
+    }
+  }
+
+  private func commitContinuousEdit(undoManager: UndoManager?) {
+    guard let continuousEdit else { return }
+    self.continuousEdit = nil
+    guard continuousEdit.start != workspace else { return }
+    registerUndo(restoring: continuousEdit.start, undoManager: undoManager)
   }
 
   /// UI bindings explicitly enter the same synchronous document edit operation.
@@ -142,11 +196,10 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       guard
         let index = workspace.definition.visions.firstIndex(where: { $0.internalID == visionID }),
         case .ldtxSceneDetectorVision(var vision) = workspace.definition.visions[index].vision
-      else { return }
+      else { return reportMissingEditTarget(visionID) }
       if let url {
         if let id = vision.modelInternalID, workspace.visionModels[id] == url { return }
-        let id = WorkspaceResourceFactory.nextInternalID(
-          in: workspace.definition, additionalIDs: workspace.resourceIDs)
+        let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
         workspace.visionModels[id] = url
         vision.modelInternalID = id
       } else {
@@ -157,7 +210,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   }
 
   /// Assigns the image at `url` to an Image Video Component, as `setVisionModelURL` assigns a
-  /// model: a new image gets a new image ID, and earlier images are retained.
+  /// model: a new image gets a new image ID, and earlier images stay in memory for Undo.
   public func setImageURL(_ url: URL?, for componentID: Int64, undoManager: UndoManager?) {
     editWorkspace(undoManager: undoManager) { workspace in
       guard
@@ -165,11 +218,10 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
           $0.internalID == componentID
         }),
         case .image(var image) = workspace.definition.videoComponents[index].videoComponent
-      else { return }
+      else { return reportMissingEditTarget(componentID) }
       if let url {
         if let id = image.imageInternalID, workspace.images[id] == url { return }
-        let id = WorkspaceResourceFactory.nextInternalID(
-          in: workspace.definition, additionalIDs: workspace.resourceIDs)
+        let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
         workspace.images[id] = url
         image.imageInternalID = id
       } else {
@@ -231,8 +283,8 @@ extension WorkspaceDocument: ReadableDocument {
       -> sending Snapshot
     {
       var workspace = try WorkspaceBundleReaderV4(at: source).read()
-      try workspace.definition.validateRichTextDocuments()
       try workspace.definition.normalizeRichTextVariableIDs()
+      try workspace.definition.validateRichTextDocuments()
       workspace.visionModels = try WorkspaceModelFiles.stage(
         workspace.visionModels, in: modelCacheURL)
       workspace.images = try WorkspaceImageFiles.stage(workspace.images, in: modelCacheURL)
@@ -298,7 +350,65 @@ extension WorkspaceDocument: WritableDocument {
 
 extension WorkspaceDocument: Document {}
 
-extension WorkspaceV4Bundle {
-  /// The IDs of every model and image, which entity IDs must not reuse.
-  var resourceIDs: Set<Int64> { Set(visionModels.keys).union(images.keys) }
+/// An edit named a resource that is no longer in the Workspace, typically because another
+/// window or an undo removed it while its inspector was open.
+public struct WorkspaceEditTargetMissingError: LocalizedError {
+  public let internalID: Int64
+
+  public var errorDescription: String? {
+    "The edited resource no longer exists, so the change was not applied."
+  }
+}
+
+extension EnvironmentValues {
+  /// The document whose continuous edits the controls below group into single Undo steps.
+  @Entry public var workspaceEditGroup: WorkspaceDocument?
+}
+
+/// Makes the edits made while this view, typically a text field, has focus one Undo step.
+private struct WorkspaceContinuousEditModifier: ViewModifier {
+  @Environment(\.workspaceEditGroup) private var document
+  @Environment(\.undoManager) private var undoManager
+  @FocusState private var isFocused: Bool
+  @State private var owner = UUID()
+
+  func body(content: Content) -> some View {
+    content
+      .focused($isFocused)
+      .onChange(of: isFocused) { _, focused in
+        document?.continuousEditChanged(focused, owner: owner, undoManager: undoManager)
+      }
+      .onDisappear {
+        document?.endContinuousEdit(owner, undoManager: undoManager)
+      }
+  }
+}
+
+extension View {
+  /// Groups the Workspace edits this view makes while it has focus into one Undo step.
+  public func groupsWorkspaceEdits() -> some View {
+    modifier(WorkspaceContinuousEditModifier())
+  }
+}
+
+/// A slider whose whole drag is one Undo step of the Workspace in the environment.
+public struct WorkspaceEditSlider<Value: BinaryFloatingPoint>: View
+where Value.Stride: BinaryFloatingPoint {
+  @Binding var value: Value
+  let bounds: ClosedRange<Value>
+  @Environment(\.workspaceEditGroup) private var document
+  @Environment(\.undoManager) private var undoManager
+  @State private var owner = UUID()
+
+  public init(value: Binding<Value>, in bounds: ClosedRange<Value>) {
+    _value = value
+    self.bounds = bounds
+  }
+
+  public var body: some View {
+    Slider(value: $value, in: bounds) { editing in
+      document?.continuousEditChanged(editing, owner: owner, undoManager: undoManager)
+    }
+    .onDisappear { document?.endContinuousEdit(owner, undoManager: undoManager) }
+  }
 }

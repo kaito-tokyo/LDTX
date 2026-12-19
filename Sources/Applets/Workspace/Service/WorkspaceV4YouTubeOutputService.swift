@@ -4,8 +4,8 @@
 
 import Foundation
 import LDTXCorelibs
+import LDTXRTMPS
 import LDTXWorkspaceAppletModel
-import LDTXYouTubeRTMPS
 
 public enum WorkspaceV4YouTubeOutputError: LocalizedError, Equatable {
   case missingLandscapeStreamKey
@@ -30,20 +30,20 @@ public enum WorkspaceV4YouTubeRTMPSDestinationResolver {
     configurations: [YouTubeRTMPSStreamKeyConfiguration],
     landscapeStreamID: String?,
     portraitStreamID: String?
-  ) throws -> YouTubeRTMPSDestinations {
+  ) throws -> RTMPSDestinations {
     let landscape = configurations.first { $0.id == landscapeStreamID }
     let portrait = configurations.first { $0.id == portraitStreamID }
     switch output.youtubeSettings?.ingestMode ?? .unspecified {
     case .unspecified, .landscapeRtmps:
       guard let landscape else { throw WorkspaceV4YouTubeOutputError.missingLandscapeStreamKey }
-      return try YouTubeRTMPSDestinations(landscape: landscape.destination())
+      return try RTMPSDestinations(landscape: landscape.destination())
     case .portraitRtmps:
       guard let portrait else { throw WorkspaceV4YouTubeOutputError.missingPortraitStreamKey }
-      return try YouTubeRTMPSDestinations(portrait: portrait.destination())
+      return try RTMPSDestinations(portrait: portrait.destination())
     case .dualRtmps:
       guard let landscape else { throw WorkspaceV4YouTubeOutputError.missingLandscapeStreamKey }
       guard let portrait else { throw WorkspaceV4YouTubeOutputError.missingPortraitStreamKey }
-      return try YouTubeRTMPSDestinations(
+      return try RTMPSDestinations(
         landscape: landscape.destination(), portrait: portrait.destination())
     default:
       throw WorkspaceV4YouTubeOutputError.unsupportedIngestMode

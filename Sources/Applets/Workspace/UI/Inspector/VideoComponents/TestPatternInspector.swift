@@ -7,16 +7,17 @@ import SwiftUI
 
 struct TestPatternInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
   var body: some View {
     Form {
       VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
+        document: document, appletData: appletData, componentID: internalID)
       formContent
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      WorkspaceResourceDeleteButton(
+        document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
@@ -26,7 +27,8 @@ struct TestPatternInspector: View {
     Section("Test Pattern") {
       if component != nil {
         TextField("Name", text: nameBinding)
-          .disabled(stateService.isOutputActive)
+          .groupsWorkspaceEdits()
+          .disabled(document.isOutputActive)
       } else {
         Text("This item is no longer present in the Workspace.")
           .foregroundStyle(.secondary)
@@ -36,37 +38,13 @@ struct TestPatternInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_TestPatternComponent? {
-    stateService.workspaceDefinition.videoComponents.compactMap { wrapper in
-      guard case .testPattern(let value) = wrapper.videoComponent,
-        value.internalID == internalID
-      else { return nil }
-      return value
-    }.first
+    document.videoComponent(internalID)
   }
 
   private var nameBinding: Binding<String> {
-    Binding(
-      get: { component?.displayName ?? "" },
-      set: { name in
-        updateVideoComponent { wrapper in
-          guard case .testPattern(var value) = wrapper.videoComponent else { return }
-          value.displayName = name
-          wrapper.videoComponent = .testPattern(value)
-        }
-      }
-    )
+    document.videoComponentBinding(
+      internalID, \Ldtx_Workspace_V4_TestPatternComponent.displayName, fallback: nil,
+      undoManager: undoManager
+    ).defaulting(to: "")
   }
-  private func updateVideoComponent(
-    _ mutation: (inout Ldtx_Workspace_V4_VideoComponentWrapper) -> Void
-  ) {
-    var definition = stateService.workspaceDefinition
-    guard
-      let index = definition.videoComponents.firstIndex(where: { $0.internalID == internalID })
-    else { return }
-    mutation(&definition.videoComponents[index])
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition = definition
-    }
-  }
-
 }

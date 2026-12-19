@@ -52,7 +52,11 @@ buffer remains bounded without introducing a recording gap. The previous service
 drains accepted audio and finalizes asynchronously. Thus Cut is a Session Record
 boundary, not an Output Session boundary or a Session disconnection. Audio that
 arrives before first-video commit is retained in one cross-track 60-second PTS
-window and older samples are discarded without silence insertion or splitting.
+window and older samples are discarded without silence insertion or splitting. Canvas
+video that arrives after one Canvas's first sync sample, while the other Canvas
+has not produced its own, is held in full; if it spans more than 60 seconds the
+record fails with `otherCanvasVideoDidNotStart` rather than dropping the start
+of the GOP.
 
 Continuity behavior belongs at an output boundary. For example, an output
 service may hold its last accepted video frame while upstream output is being
@@ -60,7 +64,7 @@ reconstructed. Capture and active-program stages do not retain output-session
 state to hide such a gap.
 
 For YouTube output, `WorkspaceV4RecordingSession` owns a
-`YouTubeRTMPSWorkspaceService` for the output's RTMPS destinations rather than
+`RTMPSWorkspaceService` for the output's RTMPS destinations rather than
 `ActiveProgramOutputSession`. The service converts and delivers media in the
 application process; output delivery has no process boundary of its own.
 
@@ -95,16 +99,23 @@ publish convenience `async` wrappers. The app and UI layers may wrap a
 completion-handler API in `async`/`await` when that makes an interaction flow
 clearer.
 
-Media data follows an additional ownership rule. A `CMSampleBuffer`,
-`CVPixelBuffer`, `CVMetalTexture`, or other reference to shared media storage
-must not cross a concurrency boundary merely by being captured in an escaping
-closure, stored in a continuation, or hidden in an `@unchecked Sendable`
-wrapper. A media stage must instead do one of the following:
+Media data follows an additional ownership rule. A `CVPixelBuffer`,
+`CVMetalTexture`, or other reference to shared media storage that a stage may
+write must not cross a concurrency boundary merely by being captured in an
+escaping closure, stored in a continuation, or hidden in an `@unchecked
+Sendable` wrapper. A media stage must instead do one of the following:
 
 - borrow the buffer synchronously on the stage's documented queue;
 - retain it in explicit in-flight state until the downstream consumer reports
   completion; or
 - repack it into storage whose ownership belongs to the downstream stage.
+
+A ready `CMSampleBuffer` is the exception. LDTX never changes a ready sample
+buffer's data, timing or attachments, so one may cross a concurrency boundary,
+including to several readers at once, but only inside `SampleBufferHandoff`,
+the single `@unchecked Sendable` wrapper for this purpose, and only to stages
+that read it. LDTXAudioKit, which does not depend on this module, keeps an
+equivalent private wrapper in its track recorder.
 
 Completion handlers communicate completion, errors, identifiers, and immutable
 summary values. They should not transport media buffers. Each completion

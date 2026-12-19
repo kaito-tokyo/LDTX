@@ -80,9 +80,9 @@ extension AppUIComponentTestSuite.Shard1 {
           workspace.preferences.portraitProgramPreferences[id] = program
         }
       }
-      state.inspectorSelector = .init(kind: .vfxVideoComponent, internalID: 10)
-      let original = state.editingWorkspace
-      VideoComponentDeletion.delete(10, from: state)
+      state.inspectorSelector = .vfxVideoComponent(10)
+      let original = state.workspace
+      WorkspaceResourceDeletion.delete(10, kind: .videoComponent, from: state)
       expectEqual(state.workspaceDefinition.videoComponents.compactMap(\.internalID), [20])
       expectTrue(state.workspaceDefinition.canvasConfiguration?.ptsMasterVfxSourceInternalID == nil)
       expectEqual(state.workspaceDefinition.visions, original.definition.visions)
@@ -126,11 +126,11 @@ extension AppUIComponentTestSuite.Shard1 {
           WorkspaceResourceFactory.makeSolidColor(id: 10, name: "Color")
         ]
       }
-      let original = state.editingWorkspace
+      let original = state.workspace
       state.isOutputActive = data.outputActive
       state.isClosed = data.closed
-      VideoComponentDeletion.delete(data.targetID, from: state)
-      expectEqual(state.editingWorkspace, original)
+      WorkspaceResourceDeletion.delete(data.targetID, kind: .videoComponent, from: state)
+      expectEqual(state.workspace, original)
     }
 
     @Test("Deleting a Web Widget removes its audio gain and mute")
@@ -153,7 +153,7 @@ extension AppUIComponentTestSuite.Shard1 {
           $0.audioChannelMuted[10] = true
         }
       }
-      VideoComponentDeletion.delete(21, from: state)
+      WorkspaceResourceDeletion.delete(21, kind: .videoComponent, from: state)
       expectEqual(Array(state.workspacePreferences.audioChannelGainsDecibels.keys), [10])
       expectEqual(state.workspacePreferences.audioChannelMuted, [10: true])
       expectEqual(state.workspacePreferences.audioMixMembership, [:])
@@ -188,10 +188,10 @@ extension AppUIComponentTestSuite.Shard1 {
           }
         ]
       }
-      let original = state.editingWorkspace
-      expectTrue(VideoComponentDeletion.hasVisionInputReference(10, in: state))
-      VideoComponentDeletion.delete(10, from: state)
-      expectEqual(state.editingWorkspace, original)
+      let original = state.workspace
+      expectTrue(WorkspaceResourceDeletion.isInUse(10, kind: .videoComponent, in: state))
+      WorkspaceResourceDeletion.delete(10, kind: .videoComponent, from: state)
+      expectEqual(state.workspace, original)
     }
   }
 }

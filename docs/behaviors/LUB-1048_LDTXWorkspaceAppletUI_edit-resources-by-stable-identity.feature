@@ -298,3 +298,50 @@ Feature: edit resources by stable identity
     Given a Program canvas containing a VFX Source, Clock, and Dynamic Text
     When each layer is selected
     Then only the VFX Source exposes crop controls
+
+  @LUB-1048.28 @Unit
+  Scenario Outline: Offer resource choices keyed by checked internal IDs
+    Given a Workspace whose <resources> include one without an internal ID
+    When the <picker> choices are built
+    Then each offered <kind> is identified by its internal ID in Workspace order
+    And the resource without an internal ID is reported by its position and not offered
+
+    Examples:
+      | resources              | picker                      | kind               |
+      | Video Components       | PTS Master VFX Source       | VFX Source         |
+      | Audio Input Devices    | Live Transcription input    | Audio Input Device |
+
+  @LUB-1048.29 @UIComponent
+  Scenario: Key sidebar rows by internal IDs and leave out a resource without one
+    Given a sidebar section whose resources include one without an internal ID
+    When the section's rows are built, before and after the resources are reordered
+    Then each row is identified by its resource's internal ID in Workspace order
+    And the resource without an internal ID is reported by its position and not shown
+
+  @LUB-1048.30 @Unit
+  Scenario: Restore an Inspector selection only when its internal ID matches its kind
+    Given restored Inspector selections of Workspace and resource kinds
+    When a resource kind has no internal ID or a Workspace kind has one
+    Then the selection is not restored
+    And every other selection is restored unchanged
+
+  @LUB-1048.31 @Unit
+  Scenario: Delete a component with its references by the one deletion rule
+    Given a video component in a Program's layers and set as the presentation time master
+    When it is deleted while no Vision reads it
+    Then its layers and the master setting are removed with it in one edit
+    And a component that a Vision reads is not deleted
+
+  @LUB-1048.32 @UIComponent
+  Scenario: Delete a Vision from its inspector
+    Given a Vision whose values a Dynamic Text may show
+    When its Delete button is used
+    Then a Vision shown by a Dynamic Text stays and the button explains why
+    And any other Vision is deleted and the inspector is cleared
+
+  @LUB-1048.33 @UIComponent
+  Scenario: Edit every video component through one shared path
+    Given a video component shown in its Inspector
+    When one of its fields is edited
+    Then the edit is one Undo step, an unchanged component records no step, and a missing one is reported
+    And nothing changes during output or after the Workspace closes

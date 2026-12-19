@@ -18,17 +18,13 @@ public enum ProgramOutputEncodingConfiguration {
 }
 
 public struct ProgramOutputMediaChannelLimits: Sendable, Equatable {
-  public var maximumPendingEventCount: Int
   public var maximumPendingDuration: Duration
   public var drainTimeout: Duration
 
   public init(
-    maximumPendingEventCount: Int = 10_000,
-    maximumPendingDuration: Duration = .seconds(30),
+    maximumPendingDuration: Duration = ProgramOutputLatency.budget,
     drainTimeout: Duration = .seconds(30)
   ) {
-    precondition(maximumPendingEventCount > 0)
-    self.maximumPendingEventCount = maximumPendingEventCount
     self.maximumPendingDuration = maximumPendingDuration
     self.drainTimeout = drainTimeout
   }
@@ -41,18 +37,12 @@ public enum ProgramOutputMediaChannelError: Error, Equatable, Sendable {
   case drainTimedOut
 }
 
-// @unchecked Sendable: The `CMSampleBuffer` is never mutated after creation; the same buffer is
-// handed to every channel queue, where it is only read.
-private struct ProgramOutputSendableSampleBuffer: @unchecked Sendable {
-  let value: CMSampleBuffer
-}
-
 private enum ProgramOutputMediaEvent: Sendable {
-  case mainVideo(ProgramOutputSendableSampleBuffer)
-  case mainAudioMix(ProgramOutputSendableSampleBuffer)
+  case mainVideo(SampleBufferHandoff)
+  case mainAudioMix(SampleBufferHandoff)
   /// The mix of the sources that join the Twitch VOD track, published only by a session that
   /// produces it.
-  case vodAudioMix(ProgramOutputSendableSampleBuffer)
+  case vodAudioMix(SampleBufferHandoff)
   case control(@Sendable () -> Void)
   case outputWillStop
 }
@@ -67,7 +57,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     fileprivate let id: UUID
   }
 
-  // @unchecked Sendable: `state` and `drainTask` are read and written only inside `lock`, handlers
+  // @unchecked Sendable: `state` and the drain state are read and written only inside `lock`, handlers
   // run only on the channel's serial `queue`, and the other members are immutable `let`s.
   private final class Channel: @unchecked Sendable {
     private struct State {
@@ -112,7 +102,10 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     private let lock = NSLock()
     private let queue: DispatchQueue
     private var state = State()
-    private var drainTask: Task<Result<Void, ProgramOutputMediaChannelError>, Never>?
+    /// The drain's result once known, and the callers waiting for it until then.
+    private var drainResult: Result<Void, ProgramOutputMediaChannelError>?
+    private var drainWaiters: [@Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void]?
+    private var drainTimeout: DispatchWorkItem?
 
     init(
       id: UUID,
@@ -136,12 +129,11 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
       let now = now()
       let outcome = lock.withLock { () -> EnqueueOutcome in
         guard state.isOpen else { return .closed }
-        let exceededCount = state.pendingEventCount >= limits.maximumPendingEventCount
         let exceededDuration =
           state.oldestPendingEnqueueInstant.map {
             now - $0 >= limits.maximumPendingDuration
           } ?? false
-        if exceededCount || exceededDuration {
+        if exceededDuration {
           state.isOpen = false
           guard !state.didReportOverflow else { return .closed }
           state.didReportOverflow = true
@@ -175,24 +167,57 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
       lock.withLock { state.isOpen = false }
     }
 
-    func drain() async -> Result<Void, ProgramOutputMediaChannelError> {
-      let task = lock.withLock {
-        state.isOpen = false
-        if let drainTask { return drainTask }
-        let task = Task { [queue, limits] in
-          await withCheckedContinuation { continuation in
-            let race = DrainRace(continuation: continuation)
-            queue.async { race.finish(.success(())) }
-            Task {
-              try? await Task.sleep(for: limits.drainTimeout)
-              race.finish(.failure(.drainTimedOut))
-            }
-          }
-        }
-        drainTask = task
-        return task
+    /// Closes the channel and reports once the events already accepted are delivered, or
+    /// `drainTimedOut` after the drain timeout, whichever comes first.
+    func drain(
+      completionHandler: @escaping @Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void
+    ) {
+      enum Step {
+        case report(Result<Void, ProgramOutputMediaChannelError>)
+        case wait, start
       }
-      return await task.value
+      let step = lock.withLock { () -> Step in
+        state.isOpen = false
+        if let drainResult { return .report(drainResult) }
+        if drainWaiters != nil {
+          drainWaiters?.append(completionHandler)
+          return .wait
+        }
+        drainWaiters = [completionHandler]
+        return .start
+      }
+      switch step {
+      case .report(let result): completionHandler(result)
+      case .wait: break
+      case .start:
+        let timeout = DispatchWorkItem { [self] in finishDrain(.failure(.drainTimedOut)) }
+        lock.withLock { drainTimeout = timeout }
+        queue.async { [self] in finishDrain(.success(())) }
+        let components = limits.drainTimeout.components
+        let nanoseconds =
+          Int(components.seconds) * 1_000_000_000
+          + Int(components.attoseconds / 1_000_000_000)
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(
+          deadline: .now() + .nanoseconds(nanoseconds), execute: timeout)
+      }
+    }
+
+    /// Records the first drain result and reports it to every waiter, outside the lock.
+    private func finishDrain(_ result: Result<Void, ProgramOutputMediaChannelError>) {
+      let (waiters, timeout) = lock.withLock {
+        () -> (
+          [@Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void], DispatchWorkItem?
+        ) in
+        guard drainResult == nil else { return ([], nil) }
+        drainResult = result
+        defer {
+          drainWaiters = []
+          drainTimeout = nil
+        }
+        return (drainWaiters ?? [], drainTimeout)
+      }
+      timeout?.cancel()
+      for waiter in waiters { waiter(result) }
     }
 
     private func deliver(_ event: ProgramOutputMediaEvent) {
@@ -206,23 +231,6 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     }
 
     private enum EnqueueOutcome: Equatable { case accepted, closed, overflow }
-  }
-
-  private final class DrainRace: Sendable {
-    private let continuation:
-      Mutex<CheckedContinuation<Result<Void, ProgramOutputMediaChannelError>, Never>?>
-
-    init(
-      continuation: CheckedContinuation<Result<Void, ProgramOutputMediaChannelError>, Never>
-    ) {
-      self.continuation = Mutex(continuation)
-    }
-
-    /// Resumes the continuation at most once, outside the lock.
-    func finish(_ result: Result<Void, ProgramOutputMediaChannelError>) {
-      let continuation = self.continuation.withLock { $0.take() }
-      continuation?.resume(returning: result)
-    }
   }
 
   private struct Handlers: Sendable {
@@ -271,31 +279,38 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     channel?.close()
   }
 
-  public func unsubscribeAndDrain(
-    _ subscription: Subscription
-  ) async -> Result<Void, ProgramOutputMediaChannelError> {
+  /// Unsubscribes, then reports once the subscriber has received every event already accepted
+  /// for it, or `drainTimedOut`.
+  public func unsubscribe(
+    _ subscription: Subscription,
+    drained: @escaping @Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void
+  ) {
     let channel: Channel? = lock.withLock {
       if let channel = drainingChannelsByID[subscription.id] { return channel }
       guard let channel = channelsByID.removeValue(forKey: subscription.id) else { return nil }
       drainingChannelsByID[subscription.id] = channel
       return channel
     }
-    guard let channel else { return .success(()) }
-    let result = await channel.drain()
-    lock.withLock {
-      if drainingChannelsByID[subscription.id] === channel {
-        drainingChannelsByID.removeValue(forKey: subscription.id)
-      }
+    guard let channel else {
+      drained(.success(()))
+      return
     }
-    return result
+    channel.drain { [self] result in
+      lock.withLock {
+        if drainingChannelsByID[subscription.id] === channel {
+          drainingChannelsByID.removeValue(forKey: subscription.id)
+        }
+      }
+      drained(result)
+    }
   }
 
   func publishMainVideo(_ sampleBuffer: CMSampleBuffer) {
-    publish(.mainVideo(ProgramOutputSendableSampleBuffer(value: sampleBuffer)))
+    publish(.mainVideo(SampleBufferHandoff(value: sampleBuffer)))
   }
 
   func publishMainAudioMix(_ sampleBuffer: CMSampleBuffer) {
-    publish(.mainAudioMix(ProgramOutputSendableSampleBuffer(value: sampleBuffer)))
+    publish(.mainAudioMix(SampleBufferHandoff(value: sampleBuffer)))
   }
 
   /// Delivers the VOD mix only to subscribers that asked for it, so it never fills the
@@ -303,7 +318,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
   func publishVODAudioMix(_ sampleBuffer: CMSampleBuffer) {
     let channels = lock.withLock { channelsByID.values.filter(\.receivesVODAudioMix) }
     let event = ProgramOutputMediaEvent.vodAudioMix(
-      ProgramOutputSendableSampleBuffer(value: sampleBuffer))
+      SampleBufferHandoff(value: sampleBuffer))
     for channel in channels { channel.enqueue(event) }
   }
 

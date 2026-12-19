@@ -4,50 +4,54 @@
 import Foundation
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
+import LDTXWorkspaceAppletModel
 
 extension WorkspaceRuntimeActions {
   @MainActor public func inferSelectedVision(
-    stateService: WorkspaceDocument, document: (any WorkspaceDocumentContext)?,
+    document: WorkspaceDocument, documentContext: (any WorkspaceDocumentContext)?,
     runtimeWorkspace: @escaping () -> WorkspaceV4Bundle?
   ) async {
-    guard !stateService.isClosed, !stateService.isInferring,
-      let request = stateService.inferenceRequest(document: document, workspace: runtimeWorkspace())
+    guard !document.isClosed, !document.isInferring,
+      let request = document.inferenceRequest(
+        documentContext: documentContext, workspace: runtimeWorkspace())
     else { return }
-    guard let id = request.vision.internalID else { return }
-    let editingVision = stateService.workspaceDefinition.visions.first { $0.internalID == id }
+    guard let id = WorkspaceInternalID.checked(request.vision.internalID, of: "Vision") else {
+      return
+    }
+    let editingVision = document.workspaceDefinition.visions.first { $0.internalID == id }
     func isCurrent() -> Bool {
-      guard !stateService.isClosed,
-        let current = stateService.inferenceRequest(
-          document: document, workspace: runtimeWorkspace())
+      guard !document.isClosed,
+        let current = document.inferenceRequest(
+          documentContext: documentContext, workspace: runtimeWorkspace())
       else { return false }
       return current.vision == request.vision && current.url == request.url
-        && stateService.workspaceDefinition.visions.first { $0.internalID == id } == editingVision
+        && document.workspaceDefinition.visions.first { $0.internalID == id } == editingVision
     }
-    stateService.isInferring = true
-    stateService.visionResults.removeValue(forKey: id)
-    stateService.visionFailureMessages.removeValue(forKey: id)
-    defer { stateService.isInferring = false }
+    document.isInferring = true
+    document.visionResults.removeValue(forKey: id)
+    document.visionFailureMessages.removeValue(forKey: id)
+    defer { document.isInferring = false }
     do {
       let result = try await classify(vision: request.vision, modelURL: request.url)
       guard isCurrent() else { return }
-      stateService.visionResults[id] = result
+      document.visionResults[id] = result
     } catch is CancellationError {
       return
     } catch {
       guard isCurrent() else { return }
-      stateService.visionFailureMessages[id] = error.localizedDescription
+      document.visionFailureMessages[id] = error.localizedDescription
     }
   }
 
   @MainActor public func toggleOutput(
-    stateService: WorkspaceDocument, document: (any WorkspaceDocumentContext)?
+    document: WorkspaceDocument, documentContext: (any WorkspaceDocumentContext)?
   ) async {
     guard
       WorkspaceOutputControls(
-        stateService: stateService, hasSavedURL: document?.fileURL != nil
+        document: document, hasSavedURL: documentContext?.fileURL != nil
       ).startPauseEnabled
     else { return }
-    let state = stateService.recordingState
+    let state = document.recordingState
     if state == .recording {
       await pauseOutput()
     } else {
@@ -57,7 +61,7 @@ extension WorkspaceRuntimeActions {
         guard !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) else {
           return
         }
-        stateService.outputFailureMessage = error.localizedDescription
+        document.outputFailureMessage = error.localizedDescription
       }
     }
   }
@@ -82,10 +86,10 @@ public struct WorkspaceOutputControls: Equatable, Sendable {
   }
 
   @MainActor public init(
-    stateService: WorkspaceDocument, hasSavedURL: Bool, isClosing: Bool = false
+    document: WorkspaceDocument, hasSavedURL: Bool, isClosing: Bool = false
   ) {
-    let state = stateService.recordingState
-    let available = !stateService.isClosed && !isClosing
+    let state = document.recordingState
+    let available = !document.isClosed && !isClosing
     stopEnabled = available && state.canStop
     startPauseEnabled =
       available

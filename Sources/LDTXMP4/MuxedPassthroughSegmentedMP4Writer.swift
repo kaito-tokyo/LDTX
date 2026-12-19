@@ -5,6 +5,7 @@
 @preconcurrency import AVFoundation
 import CoreMedia
 import Foundation
+import LDTXAudioKit
 import OSLog
 
 private let muxedPassthroughSegmentLogger = Logger(
@@ -36,14 +37,12 @@ public enum MuxedPassthroughSegmentedMP4WriterError: Error, LocalizedError {
 /// Muxes pre-encoded H.264 and AAC into fragmented MP4 without rewriting boxes.
 // @unchecked Sendable: Every mutable member (`pending`, `nextSegmentNumber`, `segmentStartTime`,
 // `latestVideoTime`, `latestAudioTime`, `hasAppendedSample`, `isFinishing`, `storedFailure`,
-// `finishHandler`) and the `AVAssetWriter` are used only on the serial `queue`:
+// `finishHandler`, `finishCallers`) and the `AVAssetWriter` are used only on the serial `queue`:
 // `append(video:audio:)`, `finish` and the segment delegate callback hop onto it with `queue.async`
 // (or `queue.sync`), and all other members are `let`s set in `init`.
 public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
   @unchecked Sendable
 {
-  private static let maximumPendingDuration = CMTime(seconds: 30, preferredTimescale: 600)
-  private static let maximumPendingSampleCount = 10_000
   public typealias SegmentHandler = @Sendable (SegmentedMP4Segment) -> Void
 
   private enum Track { case video, audio }
@@ -61,7 +60,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   private let onFailure: @Sendable (any Error) -> Void
   private let queue = DispatchQueue(
     label: "tokyo.kaito.ldtx.MuxedPassthroughSegmentedMP4Writer")
-  private var pending: [PendingSample] = []
+  private var pending = PendingMediaQueue<PendingSample>()
   private var nextSegmentNumber: Int
   private var segmentStartTime: CMTime?
   private var latestVideoTime: CMTime?
@@ -71,6 +70,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   private var isDrainScheduled = false
   private var storedFailure: (any Error)?
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var finishCallers = SegmentedMP4FinishCallers()
 
   public init(
     videoFormatDescription: CMVideoFormatDescription,
@@ -147,15 +147,19 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   ) {
     queue.async { [self] in
       guard !isFinishing else {
-        completionHandler(.success(()))
+        finishCallers.join(completionHandler)
         return
       }
       isFinishing = true
       if let storedFailure {
+        finishCallers.complete(.failure(storedFailure))
         completionHandler(.failure(storedFailure))
         return
       }
-      finishHandler = completionHandler
+      finishHandler = { [self] result in
+        completionHandler(result)
+        queue.async { self.finishCallers.complete(result) }
+      }
       finishWhenDrained()
     }
   }
@@ -237,7 +241,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   }
 
   private func validatePendingSamples() -> Bool {
-    guard pending.count <= Self.maximumPendingSampleCount else {
+    guard pending.count <= SegmentedMP4PendingMediaLimit.maximumCount else {
       fail(MuxedPassthroughSegmentedMP4WriterError.pendingSamplesExceededLimit)
       return false
     }
@@ -245,7 +249,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
     guard
       first.sortTime.isNumeric,
       last.sortTime.isNumeric,
-      last.sortTime - first.sortTime <= Self.maximumPendingDuration
+      last.sortTime - first.sortTime <= SegmentedMP4PendingMediaLimit.maximumDuration
     else {
       fail(MuxedPassthroughSegmentedMP4WriterError.pendingSamplesExceededLimit)
       return false

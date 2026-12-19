@@ -7,83 +7,74 @@ import SwiftUI
 
 public struct WorkspaceSidebar: View {
   @Environment(\.undoManager) private var undoManager
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   private let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   private let deviceRegistry: any WorkspaceDeviceRegistry
   private let appletData: WorkspaceAppletData
-  private weak var document: (any WorkspaceDocumentContext)?
+  private weak var documentContext: (any WorkspaceDocumentContext)?
   @State private var addSheet: WorkspaceAddSheet?
   @State private var draft = WorkspaceAddDraft()
   @State private var additionFailure: String?
 
   public init(
-    stateService: WorkspaceDocument, deviceRegistry: any WorkspaceDeviceRegistry,
+    document: WorkspaceDocument, deviceRegistry: any WorkspaceDeviceRegistry,
     appletData: WorkspaceAppletData,
-    document: (any WorkspaceDocumentContext)? = nil,
+    documentContext: (any WorkspaceDocumentContext)? = nil,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)? = { nil }
   ) {
-    self.document = document
+    self.documentContext = documentContext
     self.runtimeActions = runtimeActions
     self.deviceRegistry = deviceRegistry
     self.appletData = appletData
-    self._stateService = Bindable(wrappedValue: stateService)
+    self._document = Bindable(wrappedValue: document)
   }
 
+  /// The rows of one sidebar section, keyed by checked internal IDs. A resource without an
+  /// internal ID is a bug: it is reported and not shown.
   static func rows<Value>(
-    _ values: [Value], internalID: (Value) -> Int64?
-  ) -> [(id: Int64, value: Value, isSelectable: Bool)] {
-    let ids = values.map(internalID)
-    let counts = ids.compactMap { $0 }.filter { $0 > 0 }
-      .reduce(into: [Int64: Int]()) { $0[$1, default: 0] += 1 }
-    return values.enumerated().map { index, value in
-      if let id = ids[index], id > 0, counts[id] == 1 {
-        return (id, value, true)
-      }
-      return (-Int64(index) - 1, value, false)
-    }
+    _ values: [Value], kind: StaticString, internalID: (Value) -> Int64?,
+    reportMissingID: ((_ index: Int) -> Void)? = nil
+  ) -> [IdentifiedResource<Value>] {
+    IdentifiedResource.list(
+      values, internalID: internalID,
+      reportMissingID: reportMissingID ?? { reportMissingInternalID(kind: kind, at: $0) })
   }
 
   // NavigationSplitView keeps List selection bindings after the window closes; capturing the
   // Document weakly keeps them from retaining it.
   private var inspectorSelection: Binding<WorkspaceInspectorSelector?> {
     Binding(
-      get: { [weak stateService] in stateService?.inspectorSelector },
-      set: { [weak stateService] in stateService?.inspectorSelector = $0 })
+      get: { [weak document] in document?.inspectorSelector },
+      set: { [weak document] in document?.inspectorSelector = $0 })
   }
 
   public var body: some View {
-    let inputDevices = Self.rows(stateService.workspaceDefinition.audioDevices) {
-      ($0.internalID != nil) ? $0.internalID : nil
-    }
-    let videoComponents = Self.rows(stateService.workspaceDefinition.videoComponents) {
-      $0.internalID
-    }
-    let visions = Self.rows(stateService.workspaceDefinition.visions) { $0.internalID }
+    let inputDevices = Self.rows(
+      document.workspaceDefinition.audioDevices, kind: "Audio Input Device",
+      internalID: \.internalID)
+    let videoComponents = Self.rows(
+      document.workspaceDefinition.videoComponents, kind: "Video Component",
+      internalID: \.internalID)
+    let visions = Self.rows(
+      document.workspaceDefinition.visions, kind: "Vision", internalID: \.internalID)
 
     VStack {
       List(selection: inspectorSelection) {
         Section {
           Label("Canvas", systemImage: "rectangle.on.rectangle")
-            .tag(WorkspaceInspectorSelector(kind: .workspaceCanvas))
+            .tag(WorkspaceInspectorSelector.workspaceCanvas)
           Label("Output", systemImage: "dot.radiowaves.left.and.right")
-            .tag(WorkspaceInspectorSelector(kind: .workspaceOutput))
+            .tag(WorkspaceInspectorSelector.workspaceOutput)
           Label("Variables", systemImage: "list.bullet.rectangle")
-            .tag(WorkspaceInspectorSelector(kind: .variableStore))
+            .tag(WorkspaceInspectorSelector.variableStore)
         } header: {
           Text("WORKSPACE")
         }
 
         Section {
-          ForEach(inputDevices, id: \.id) { row in
-            let device = row.value
-            if row.isSelectable {
-              Label(device.displayName ?? "(invalid)", systemImage: "waveform")
-                .tag(
-                  WorkspaceInspectorSelector(kind: .audioInputDevice, internalID: device.internalID)
-                )
-            } else {
-              Label(device.displayName ?? "(invalid)", systemImage: "waveform").disabled(true)
-            }
+          ForEach(inputDevices) { row in
+            Label(row.definition.displayName ?? "(invalid)", systemImage: "waveform")
+              .tag(WorkspaceInspectorSelector.audioInputDevice(row.id))
           }
 
           Button {
@@ -98,66 +89,50 @@ public struct WorkspaceSidebar: View {
         }
 
         Section {
-          ForEach(videoComponents, id: \.id) { row in
-            let component = row.value
-            if row.isSelectable {
-              switch component.videoComponent {
-              case .vfxSource(let source):
-                Label(source.displayName ?? "(invalid)", systemImage: "play.rectangle")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .vfxVideoComponent, internalID: source.internalID))
-              case .solidColorFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .solidColorFillVideoComponent, internalID: fill.internalID))
-              case .linearGradientFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .linearGradientFillVideoComponent, internalID: fill.internalID))
-              case .radialGradientFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .radialGradientFillVideoComponent, internalID: fill.internalID))
-              case .conicGradientFill(let fill):
-                Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .conicGradientFillVideoComponent, internalID: fill.internalID))
-              case .clock(let clock):
-                Label(clock.displayName ?? "(invalid)", systemImage: "clock")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .clockVideoComponent, internalID: clock.internalID))
-              case .dynamicText(let text):
-                Label(text.displayName ?? "(invalid)", systemImage: "text.badge.plus")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .dynamicTextVideoComponent, internalID: text.internalID))
-              case .testPattern(let testPattern):
-                Label(testPattern.displayName ?? "(invalid)", systemImage: "testtube.2")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .testPatternVideoComponent, internalID: testPattern.internalID))
-              case .webWidget(let widget):
-                Label(widget.displayName ?? "(invalid)", systemImage: "globe")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .webWidgetVideoComponent, internalID: widget.internalID))
-              case .image(let image):
-                Label(image.displayName ?? "(invalid)", systemImage: "photo")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .imageVideoComponent, internalID: image.internalID))
-              case nil:
-                Label("(invalid)", systemImage: "questionmark.square.dashed")
-              }
-            } else {
-              Label(component.displayName ?? "(invalid)", systemImage: "questionmark.square.dashed")
-                .disabled(true)
+          ForEach(videoComponents) { row in
+            switch row.definition.videoComponent {
+            case .vfxSource(let source):
+              Label(source.displayName ?? "(invalid)", systemImage: "play.rectangle")
+                .tag(
+                  WorkspaceInspectorSelector.vfxVideoComponent(row.id))
+            case .solidColorFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector.solidColorFillVideoComponent(row.id))
+            case .linearGradientFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector.linearGradientFillVideoComponent(row.id))
+            case .radialGradientFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector.radialGradientFillVideoComponent(row.id))
+            case .conicGradientFill(let fill):
+              Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
+                .tag(
+                  WorkspaceInspectorSelector.conicGradientFillVideoComponent(row.id))
+            case .clock(let clock):
+              Label(clock.displayName ?? "(invalid)", systemImage: "clock")
+                .tag(
+                  WorkspaceInspectorSelector.clockVideoComponent(row.id))
+            case .dynamicText(let text):
+              Label(text.displayName ?? "(invalid)", systemImage: "text.badge.plus")
+                .tag(
+                  WorkspaceInspectorSelector.dynamicTextVideoComponent(row.id))
+            case .testPattern(let testPattern):
+              Label(testPattern.displayName ?? "(invalid)", systemImage: "testtube.2")
+                .tag(
+                  WorkspaceInspectorSelector.testPatternVideoComponent(row.id))
+            case .webWidget(let widget):
+              Label(widget.displayName ?? "(invalid)", systemImage: "globe")
+                .tag(
+                  WorkspaceInspectorSelector.webWidgetVideoComponent(row.id))
+            case .image(let image):
+              Label(image.displayName ?? "(invalid)", systemImage: "photo")
+                .tag(
+                  WorkspaceInspectorSelector.imageVideoComponent(row.id))
+            case nil:
+              Label("(invalid)", systemImage: "questionmark.square.dashed")
             }
           }
 
@@ -173,35 +148,24 @@ public struct WorkspaceSidebar: View {
         }
 
         Section {
-          ForEach(visions, id: \.id) { row in
-            let vision = row.value
-            if row.isSelectable {
-              switch vision.vision {
-              case .ocrVision(let ocrVision):
-                Label(ocrVision.displayName ?? "(invalid)", systemImage: "eye")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .ocrVision, internalID: ocrVision.internalID))
-              case .ldtxSceneDetectorVision(let classifierVision):
-                Label(classifierVision.displayName ?? "(invalid)", systemImage: "eye")
-                  .tag(
-                    WorkspaceInspectorSelector(
-                      kind: .ldtxSceneDetectorVision,
-                      internalID: classifierVision.internalID))
-              case .liveTranscriptionVision(let transcriptionVision):
-                Label(
-                  transcriptionVision.displayName ?? "(invalid)", systemImage: "captions.bubble"
-                )
+          ForEach(visions) { row in
+            switch row.definition.vision {
+            case .ocrVision(let ocrVision):
+              Label(ocrVision.displayName ?? "(invalid)", systemImage: "eye")
                 .tag(
-                  WorkspaceInspectorSelector(
-                    kind: .liveTranscriptionVision,
-                    internalID: transcriptionVision.internalID))
-              case nil:
-                Label("(invalid)", systemImage: "questionmark.square.dashed")
-              }
-            } else {
-              Label(vision.displayName ?? "(invalid)", systemImage: "questionmark.square.dashed")
-                .disabled(true)
+                  WorkspaceInspectorSelector.ocrVision(row.id))
+            case .ldtxSceneDetectorVision(let classifierVision):
+              Label(classifierVision.displayName ?? "(invalid)", systemImage: "eye")
+                .tag(
+                  WorkspaceInspectorSelector.ldtxSceneDetectorVision(row.id))
+            case .liveTranscriptionVision(let transcriptionVision):
+              Label(
+                transcriptionVision.displayName ?? "(invalid)", systemImage: "captions.bubble"
+              )
+              .tag(
+                WorkspaceInspectorSelector.liveTranscriptionVision(row.id))
+            case nil:
+              Label("(invalid)", systemImage: "questionmark.square.dashed")
             }
           }
 
@@ -221,13 +185,13 @@ public struct WorkspaceSidebar: View {
     .sheet(item: $addSheet) { sheet in
       WorkspaceAddResourceSheet(
         sheet: sheet, draft: $draft, devices: deviceOptions,
-        videoComponents: stateService.workspaceDefinition.videoComponents,
-        audioDevices: stateService.workspaceDefinition.audioDevices,
-        validationMessage: document == nil
+        videoComponents: document.workspaceDefinition.videoComponents,
+        audioDevices: document.workspaceDefinition.audioDevices,
+        validationMessage: documentContext == nil
           ? "The Workspace document is unavailable."
           : additionFailure
             ?? WorkspaceResourceAddition.validationMessage(
-              sheet: sheet, draft: draft, devices: deviceOptions, stateService: stateService,
+              sheet: sheet, draft: draft, devices: deviceOptions, document: document,
               audioDiscoveryError: deviceRegistry.errorMessage),
         submit: { submitResource(sheet) }, cancel: { addSheet = nil },
         refresh: {
@@ -247,7 +211,7 @@ public struct WorkspaceSidebar: View {
       }
   }
 
-  var canAddResource: Bool { document != nil && !stateService.isOutputActive }
+  var canAddResource: Bool { documentContext != nil && !document.isOutputActive }
 
   private func beginAdding(_ sheet: WorkspaceAddSheet) {
     guard canAddResource else { return }
@@ -269,7 +233,7 @@ public struct WorkspaceSidebar: View {
   }
 
   func addResource(_ sheet: WorkspaceAddSheet, draft: WorkspaceAddDraft) throws {
-    guard document != nil else {
+    guard documentContext != nil else {
       throw WorkspaceSelectionError(message: "The Workspace document is unavailable.")
     }
     let selectsCamera = sheet == .videoComponent && draft.componentKind == .vfxSource
@@ -278,7 +242,7 @@ public struct WorkspaceSidebar: View {
       if sheet == .device, let error = deviceRegistry.error { throw error }
     }
     let id = try WorkspaceResourceAddition.add(
-      sheet: sheet, draft: draft, devices: deviceOptions, stateService: stateService,
+      sheet: sheet, draft: draft, devices: deviceOptions, document: document,
       undoManager: undoManager,
       audioDiscoveryError: deviceRegistry.errorMessage)
     if sheet == .device || selectsCamera {
@@ -292,9 +256,9 @@ public struct WorkspaceSidebar: View {
 
 #if DEBUG
   #Preview("Workspace Sidebar") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState()
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState()
     WorkspaceSidebar(
-      stateService: stateService, deviceRegistry: PreviewDeviceRegistry(),
+      document: document, deviceRegistry: PreviewDeviceRegistry(),
       appletData: WorkspaceAppletData()
     )
     .frame(width: 260, height: 640)

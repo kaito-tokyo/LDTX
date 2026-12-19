@@ -45,3 +45,9 @@ Feature: Project saved settings into runtime values
     When its render graph is built
     Then the Image layer takes its crop, translation in Canvas pixels, and scale as a VFX Source does
     And it refers to the saved copy of its image, while the Image without one refers to no image
+
+  @LUB-1072.7 @Integration
+  Scenario: Show why a Web Widget could not start
+    Given a saved Web Widget whose runtime cannot be created
+    When the Workspace synchronizes its Web Widgets
+    Then the Inspector shows that the page could not start and why, and Reload tries to start it again

@@ -18,3 +18,9 @@ Feature: LDTXDeviceRegistry represent device availability
     Then the audio input list is empty and the discovery error is available
     And the registry records that a refresh was attempted
 
+
+  @LUB-1009.3 @Unit
+  Scenario: Keep listing devices when one cannot be read
+    Given several audio input devices, one of whose properties cannot be read during hot-plug
+    When the device list is refreshed
+    Then the readable devices are listed and the unreadable one is left out and logged

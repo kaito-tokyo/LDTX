@@ -61,6 +61,9 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
   public func synchronize(
     visions: [Ldtx_Workspace_V4_VisionWrapper], context: WorkspaceV4VisionFeatureContext
   ) {
+    // Stop is permanent, as it is for Live Transcription: a synchronization that arrives after
+    // the close drain must not restart scheduling or model preparation.
+    guard !stopped else { return }
     let keys = Set(
       visions.compactMap { wrapper -> ModelKey? in
         guard case .ldtxSceneDetectorVision(let vision)? = wrapper.vision,
@@ -69,20 +72,22 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
         return ModelKey(id: modelID, url: url)
       })
     let changed =
-      stopped || self.visions != visions || self.context == nil || keys != modelKeys
+      self.visions != visions || self.context == nil || keys != modelKeys
       || self.context?.videoComponents != context.videoComponents
     modelKeys = keys
     self.context = context
     self.visions = visions
-    stopped = false
     if changed {
       preparationGeneration = UUID()
       modelFailures.removeAll()
-      let validIDs = Set(visions.compactMap(\.internalID))
+      let validIDs = Set(
+        WorkspaceInternalID.checkedIDs(visions, of: "Vision", internalID: \.internalID))
       resultsByVisionInternalID = resultsByVisionInternalID.filter { validIDs.contains($0.key) }
       models = models.filter { keys.contains($0.key) }
       let triggers = visions.flatMap { wrapper -> [WorkspaceVisionSchedule.Trigger] in
-        guard let id = wrapper.internalID else { return [] }
+        guard let id = WorkspaceInternalID.checked(wrapper.internalID, of: "Vision") else {
+          return []
+        }
         let triggers: [Ldtx_Workspace_V4_VisionTriggerWrapper]
         switch wrapper.vision {
         case .ocrVision(let vision):
@@ -126,6 +131,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
     prepareModels()
   }
 
+  /// Stops scheduling and preparation for good; later synchronizations are ignored.
   public func stop() async {
     stopped = true
     preparationGeneration = UUID()
@@ -162,7 +168,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
     guard let context, !context.isOutputActive(), !stopped else { return }
     for wrapper in visions {
       guard case .ldtxSceneDetectorVision(let vision)? = wrapper.vision,
-        let visionID = vision.internalID,
+        let visionID = WorkspaceInternalID.checked(vision.internalID, of: "Vision"),
         let modelID = vision.modelInternalID, let url = context.modelURL(modelID)
       else { continue }
       let key = ModelKey(id: modelID, url: url)
@@ -185,7 +191,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
           models[key] = service
           for wrapper in visions {
             guard case .ldtxSceneDetectorVision(let current)? = wrapper.vision,
-              let currentID = current.internalID,
+              let currentID = WorkspaceInternalID.checked(current.internalID, of: "Vision"),
               current.modelInternalID == key.id, self.context?.modelURL(key.id) == key.url
             else { continue }
             self.context?.reportPreparationRecovered(currentID)
@@ -199,7 +205,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
           modelFailures[key] = error
           for wrapper in visions {
             guard case .ldtxSceneDetectorVision(let current)? = wrapper.vision,
-              let currentID = current.internalID,
+              let currentID = WorkspaceInternalID.checked(current.internalID, of: "Vision"),
               current.modelInternalID == key.id, self.context?.modelURL(key.id) == key.url
             else { continue }
             self.context?.reportFailure(currentID, error)

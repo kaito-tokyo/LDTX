@@ -5,11 +5,11 @@ import AppKit
 import LDTXCorelibs
 import LDTXDeviceRegistry
 import LDTXProgramRuntime
+import LDTXRTMPS
 import LDTXTaskQueue
 @testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletUI
-import LDTXYouTubeRTMPS
 import MetalKit
 import Observation
 import SwiftUI
@@ -24,7 +24,7 @@ extension AppUIComponentTestSuite.Shard1 {
       weak var released: WorkspaceDocument?
       autoreleasepool {
         let window = makeWorkspaceTestWindow()
-        released = window.stateService
+        released = window.document
         window.close()
         window.contentViewController = nil
       }
@@ -126,18 +126,18 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(preview !== second.contentPane.pairedPreview)
       pane.layout.selectedEditor = .portrait
       expectEqual(second.contentPane.layout.selectedEditor, .audio)
-      expectEqual(first.stateService.selectedAudioMix, .landscape)
+      expectEqual(first.document.selectedAudioMix, .landscape)
       let regions = ProgramPairPreviewRegions(
         drawable: metal.convertToBacking(metal.bounds).size,
         landscapeSize: CGSize(width: 16, height: 9), portraitSize: CGSize(width: 9, height: 16))
       preview.selectCanvas(
         at: metal.convertFromBacking(
           CGPoint(x: regions.portrait.midX, y: regions.portrait.midY)))
-      expectEqual(first.stateService.selectedAudioMix, .portrait)
+      expectEqual(first.document.selectedAudioMix, .portrait)
       preview.selectCanvas(
         at: metal.convertFromBacking(
           CGPoint(x: regions.landscape.midX, y: regions.landscape.midY)))
-      expectEqual(first.stateService.selectedAudioMix, .landscape)
+      expectEqual(first.document.selectedAudioMix, .landscape)
       for editor: WorkspaceContentLayout.Editor in [.audio, .landscape, .portrait] {
         pane.layout.selectedEditor = editor
         await settleWorkspaceToolbar(first)
@@ -182,71 +182,6 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(scroll.contentView.bounds.origin.y > 0)
     }
 
-    @Test("LUB-1058: Preview height follows late snapshot adoption and persists by external ID")
-    func previewHeightFollowsLateSnapshotAdoption() async throws {
-      let transientID = UUID().uuidString.lowercased()
-      let savedID = UUID().uuidString.lowercased()
-      let transientKey = "WorkspaceContentPane.\(transientID).previewHeight"
-      let savedKey = "WorkspaceContentPane.\(savedID).previewHeight"
-      defer {
-        UserDefaults.standard.removeObject(forKey: transientKey)
-        UserDefaults.standard.removeObject(forKey: savedKey)
-      }
-      UserDefaults.standard.set(360.0, forKey: savedKey)
-      let state = WorkspaceDocument(definition: .init(), preferences: .init())
-      let window = makeWorkspaceTestWindow(stateService: state, externalID: transientID)
-      defer { window.close() }
-      window.orderFront(nil)
-      await settleWorkspaceToolbar(window)
-      let layout = window.contentPane.layout
-      let metal = window.contentPane.pairedPreview.metalView
-      layout.resizePreview(to: 300)
-      var snapshot = state.editingWorkspace
-      snapshot.definitionExternalID = savedID
-      state.replaceEditingWorkspace(snapshot, undoManager: nil)
-      await settleWorkspaceToolbar(window)
-      expectEqual(layout.previewHeight, 360)
-      expectTrue(window.contentPane.pairedPreview.metalView === metal)
-      layout.resizePreview(to: 340)
-      expectEqual(UserDefaults.standard.double(forKey: savedKey), 340)
-      expectEqual(UserDefaults.standard.double(forKey: transientKey), 300)
-      let reopened = WorkspaceContentLayout()
-      reopened.restore(externalID: savedID)
-      expectEqual(reopened.previewHeight, 340)
-      state.replaceEditingWorkspace(snapshot, undoManager: nil)
-      await settleWorkspaceToolbar(window)
-      expectEqual(layout.previewHeight, 340)
-    }
-
-    @Test("LUB-1058: Legacy AppKit divider height migrates once and never overrides a new value")
-    func migratesLegacyPreviewHeight() {
-      let id = UUID().uuidString.lowercased()
-      let legacyKey = "NSSplitView Subview Frames WorkspaceContentPane.\(id)"
-      let key = "WorkspaceContentPane.\(id).previewHeight"
-      defer {
-        UserDefaults.standard.removeObject(forKey: legacyKey)
-        UserDefaults.standard.removeObject(forKey: key)
-      }
-      UserDefaults.standard.set(
-        [
-          "0.000000, 0.000000, 480.000000, 360.000000, NO, NO",
-          "0.000000, 361.000000, 480.000000, 339.000000, NO, NO",
-        ], forKey: legacyKey)
-      let layout = WorkspaceContentLayout()
-      layout.restore(externalID: id)
-      expectEqual(layout.previewHeight, 360)
-      expectEqual(UserDefaults.standard.double(forKey: key), 360)
-      layout.resizePreview(to: 320)
-      let reopened = WorkspaceContentLayout()
-      reopened.restore(externalID: id)
-      expectEqual(reopened.previewHeight, 320)
-      UserDefaults.standard.removeObject(forKey: key)
-      UserDefaults.standard.set(["invalid"], forKey: legacyKey)
-      let invalid = WorkspaceContentLayout()
-      invalid.restore(externalID: id)
-      expectEqual(invalid.previewHeight, 280)
-    }
-
     @Test("LUB-1049: A new Workspace preserves its initial content size")
     func newWorkspacePreservesInitialContentSize() async throws {
       _ = NSApplication.shared
@@ -273,23 +208,23 @@ extension AppUIComponentTestSuite.Shard1 {
     }
     @Test("LUB-1049: Output status preserves failure information")
     func storesOutputStatusForWorkspaceUI() {
-      let stateService = WorkspaceDocument(definition: .init(), preferences: .init())
+      let document = WorkspaceDocument(definition: .init(), preferences: .init())
 
-      stateService.isOutputActive = true
-      stateService.isLocalRecording = true
-      stateService.outputFailureMessage = nil
+      document.isOutputActive = true
+      document.isLocalRecording = true
+      document.outputFailureMessage = nil
 
-      expectTrue(stateService.isOutputActive)
-      expectTrue(stateService.isLocalRecording)
-      expectTrue(stateService.outputFailureMessage == nil)
+      expectTrue(document.isOutputActive)
+      expectTrue(document.isLocalRecording)
+      expectTrue(document.outputFailureMessage == nil)
 
-      stateService.isOutputActive = false
-      stateService.isLocalRecording = false
-      stateService.outputFailureMessage = "Output failed."
+      document.isOutputActive = false
+      document.isLocalRecording = false
+      document.outputFailureMessage = "Output failed."
 
-      expectTrue(!stateService.isOutputActive)
-      expectTrue(!stateService.isLocalRecording)
-      expectEqual(stateService.outputFailureMessage, "Output failed.")
+      expectTrue(!document.isOutputActive)
+      expectTrue(!document.isLocalRecording)
+      expectEqual(document.outputFailureMessage, "Output failed.")
     }
   }
 }

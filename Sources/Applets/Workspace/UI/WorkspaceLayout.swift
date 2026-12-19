@@ -9,15 +9,15 @@ import SwiftUI
 /// `isInspectorVisible`; collapsing a pane by dragging its divider updates them too. The split
 /// view owns pane widths and restores them with the window.
 public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: View {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let sidebar: Sidebar
   let content: Content
   let inspector: Inspector
 
   public init(
-    stateService: WorkspaceDocument, sidebar: Sidebar, content: Content, inspector: Inspector
+    document: WorkspaceDocument, sidebar: Sidebar, content: Content, inspector: Inspector
   ) {
-    self.stateService = stateService
+    self.document = document
     self.sidebar = sidebar
     self.content = content
     self.inspector = inspector
@@ -63,21 +63,21 @@ public struct WorkspaceLayout<Sidebar: View, Content: View, Inspector: View>: Vi
   /// count, never less than their minimums.
   private var minimumWidth: CGFloat {
     WorkspaceDocument.minimumContentWidth
-      + (stateService.isSidebarVisible ? max(sidebarWidth, Self.sidebarMinimumWidth) : 0)
-      + (stateService.isInspectorVisible ? max(inspectorWidth, Self.inspectorMinimumWidth) : 0)
+      + (document.isSidebarVisible ? max(sidebarWidth, Self.sidebarMinimumWidth) : 0)
+      + (document.isInspectorVisible ? max(inspectorWidth, Self.inspectorMinimumWidth) : 0)
   }
 
   // The split view keeps these bindings after the window closes, so they must not retain the
   // Document.
   private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
     Binding(
-      get: { [weak stateService] in stateService?.isSidebarVisible ?? true ? .all : .detailOnly },
-      set: { [weak stateService] in stateService?.isSidebarVisible = $0 != .detailOnly })
+      get: { [weak document] in document?.isSidebarVisible ?? true ? .all : .detailOnly },
+      set: { [weak document] in document?.isSidebarVisible = $0 != .detailOnly })
   }
 
   private var inspectorVisibility: Binding<Bool> {
     Binding(
-      get: { [weak stateService] in stateService?.isInspectorVisible ?? true },
-      set: { [weak stateService] in stateService?.isInspectorVisible = $0 })
+      get: { [weak document] in document?.isInspectorVisible ?? true },
+      set: { [weak document] in document?.isInspectorVisible = $0 })
   }
 }

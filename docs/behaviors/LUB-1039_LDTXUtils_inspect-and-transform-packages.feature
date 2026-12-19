@@ -17,3 +17,9 @@ Feature: LDTXUtils inspect and transform packages
     When the command executes
     Then it reports failure instead of a successful empty result
 
+
+  @LUB-1039.3 @Unit
+  Scenario: Print usage and reject unknown commands
+    Given the ldtx CLI
+    When it prints help or receives an unknown command
+    Then the usage names the executable and every command it accepts, and an unknown command fails

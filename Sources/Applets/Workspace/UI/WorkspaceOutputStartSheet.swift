@@ -4,25 +4,33 @@
 import LDTXCorelibs
 import SwiftUI
 
+/// Bit rates as the output start sheet and the output Inspector show them.
+enum WorkspaceBitRateText {
+  static func megabits(_ bitsPerSecond: Int) -> String {
+    (Double(bitsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
+      + " Mbps"
+  }
+}
+
 /// Shows what an Enhanced Broadcasting start will send and record, with Twitch's warning if
 /// it gave one, and asks the user to start or cancel.
 private struct WorkspaceOutputStartSheet: ViewModifier {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
 
   func body(content: Content) -> some View {
     content
       .sheet(
         isPresented: Binding(
-          get: { stateService.pendingOutputStart != nil },
+          get: { document.pendingOutputStart != nil },
           set: { presented in
-            if !presented { stateService.resolveOutputStart(proceed: false) }
+            if !presented { document.resolveOutputStart(proceed: false) }
           })
       ) {
-        if let plan = stateService.pendingOutputStart {
+        if let plan = document.pendingOutputStart {
           WorkspaceOutputStartPlanView(
             plan: plan,
-            start: { stateService.resolveOutputStart(proceed: true) },
-            cancel: { stateService.resolveOutputStart(proceed: false) })
+            start: { document.resolveOutputStart(proceed: true) },
+            cancel: { document.resolveOutputStart(proceed: false) })
         }
       }
   }
@@ -62,7 +70,7 @@ struct WorkspaceOutputStartPlanView: View {
             Text(stream.isPortrait ? "Portrait" : "Landscape")
             Text(verbatim: "\(stream.width)×\(stream.height)")
             Text("\(stream.frameRate) fps")
-            Text(Self.megabits(stream.bitRate))
+            Text(WorkspaceBitRateText.megabits(stream.bitRate))
             Text(stream.sharesTwitchTrack ? "Twitch track" : "Own")
               .foregroundStyle(stream.sharesTwitchTrack ? .secondary : .primary)
           }
@@ -72,7 +80,8 @@ struct WorkspaceOutputStartPlanView: View {
       Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
         GridRow {
           Text("Upload")
-          Text("\(Self.megabits(plan.uploadBitRate)) including audio").monospacedDigit()
+          Text("\(WorkspaceBitRateText.megabits(plan.uploadBitRate)) including audio")
+            .monospacedDigit()
         }
         GridRow {
           Text("Encoding")
@@ -102,18 +111,13 @@ struct WorkspaceOutputStartPlanView: View {
     return text
   }
 
-  static func megabits(_ bitsPerSecond: Int) -> String {
-    (Double(bitsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
-      + " Mbps"
-  }
-
   static func megapixels(_ pixelsPerSecond: Int) -> String {
     (Double(pixelsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0)))
   }
 }
 
 extension View {
-  public func workspaceOutputStartSheet(stateService: WorkspaceDocument) -> some View {
-    modifier(WorkspaceOutputStartSheet(stateService: stateService))
+  public func workspaceOutputStartSheet(document: WorkspaceDocument) -> some View {
+    modifier(WorkspaceOutputStartSheet(document: document))
   }
 }

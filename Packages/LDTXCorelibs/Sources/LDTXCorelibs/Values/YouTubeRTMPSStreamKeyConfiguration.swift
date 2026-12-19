@@ -31,28 +31,33 @@ public struct YouTubeRTMPSStreamKeyConfiguration: Codable, Identifiable, Equatab
     self.streamKey = streamKey
   }
 
-  public func destination() throws -> YouTubeRTMPSDestination {
+  public func destination() throws -> RTMPSDestination {
     guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       !streamKey.isEmpty,
       streamKey == streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
-    else { throw YouTubeRTMPSError.invalidDestination }
+    else { throw RTMPSError.invalidDestination }
     let primary = try endpoint(streamURL)
     if !backupServerURL.isEmpty { _ = try endpoint(backupServerURL) }
     return primary
   }
 
-  public func backupDestination() throws -> YouTubeRTMPSDestination? {
+  public func backupDestination() throws -> RTMPSDestination? {
     _ = try destination()
     return backupServerURL.isEmpty ? nil : try endpoint(backupServerURL)
   }
 
-  private func endpoint(_ address: String) throws -> YouTubeRTMPSDestination {
+  private func endpoint(_ address: String) throws -> RTMPSDestination {
     guard let url = URL(string: address), url.user == nil, url.password == nil,
       url.query == nil, url.fragment == nil
-    else { throw YouTubeRTMPSError.invalidDestination }
-    return try YouTubeRTMPSDestination(ingestionURL: url, streamName: streamKey)
+    else { throw RTMPSError.invalidDestination }
+    return try RTMPSDestination(ingestionURL: url, streamName: streamKey)
   }
 
   public var description: String { "YouTubeRTMPSStreamKeyConfiguration(<redacted>)" }
   public var debugDescription: String { description }
+}
+
+/// Reflection shows no stored values, matching the redacted description.
+extension YouTubeRTMPSStreamKeyConfiguration: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
 }

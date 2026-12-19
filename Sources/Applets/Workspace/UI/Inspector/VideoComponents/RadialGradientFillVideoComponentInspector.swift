@@ -8,27 +8,12 @@ import SwiftUI
 
 struct RadialGradientFillVideoComponentInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
-  let videoComponentID: Int64
-
-  init(
-    stateService: WorkspaceDocument,
-    appletData: WorkspaceAppletData,
-    videoComponentID: Int64
-  ) {
-    self.stateService = stateService
-    self.appletData = appletData
-    self.videoComponentID = videoComponentID
-  }
+  let internalID: Int64
 
   private var component: Ldtx_Workspace_V4_FillRadialGradientComponent? {
-    stateService.workspaceDefinition.videoComponents
-      .first(where: { $0.internalID == videoComponentID })
-      .flatMap { wrapper in
-        guard case .radialGradientFill(let component) = wrapper.videoComponent else { return nil }
-        return component
-      }
+    document.videoComponent(internalID)
   }
 
   private var centerX: Ldtx_Workspace_V4_Rational32 {
@@ -72,7 +57,7 @@ struct RadialGradientFillVideoComponentInspector: View {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
       Group {
         VideoComponentProgramLayers(
-          stateService: stateService, appletData: appletData, componentID: videoComponentID)
+          document: document, appletData: appletData, componentID: internalID)
         Section("Radial Gradient Fill") {
           HStack(alignment: .center, spacing: 4) {
             Rectangle()
@@ -89,23 +74,24 @@ struct RadialGradientFillVideoComponentInspector: View {
             text: componentBinding(
               \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
           )
+          .groupsWorkspaceEdits()
           LabeledContent("Center X") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Center Y") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerY, initial: centerY, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Inner Radius") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.innerRadius, initial: innerRadius, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Outer Radius") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.outerRadius, initial: outerRadius, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
@@ -120,9 +106,10 @@ struct RadialGradientFillVideoComponentInspector: View {
               \.outerExtendedSrgbColor, initial: outerColor, undoManager: undoManager),
             supportsOpacity: true)
         }
-        VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
+        WorkspaceResourceDeleteButton(
+          document: document, kind: .videoComponent, id: internalID)
       }
-      .disabled(stateService.isOutputActive || component == nil)
+      .disabled(document.isOutputActive || component == nil)
     }
     .formStyle(.grouped)
   }
@@ -131,45 +118,18 @@ struct RadialGradientFillVideoComponentInspector: View {
     _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_FillRadialGradientComponent, Value?>,
     initial: Value, undoManager: UndoManager?
   ) -> Binding<Value> {
-    Binding(
-      get: { component?[keyPath: keyPath] ?? initial },
-      set: { next in
-        updateComponent(undoManager: undoManager) { $0[keyPath: keyPath] = next }
-      })
+    document.videoComponentBinding(internalID, keyPath, fallback: nil, undoManager: undoManager)
+      .defaulting(to: initial)
   }
 
   func colorBinding(
     _ keyPath: WritableKeyPath<
       Ldtx_Workspace_V4_FillRadialGradientComponent, Ldtx_Workspace_V4_Color?
-    >,
-    initial: Color, undoManager: UndoManager?
+    >, initial: Color,
+    undoManager: UndoManager?
   ) -> Binding<Color> {
-    Binding(
-      get: {
-        component.flatMap { ($0[keyPath: keyPath] ?? .init()).extendedSRGBSwiftUIColor } ?? initial
-      },
-      set: { next in
-        guard let value = Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: next) else { return }
-        updateComponent(undoManager: undoManager) { $0[keyPath: keyPath] = value }
-      })
-  }
-
-  private func updateComponent(
-    undoManager: UndoManager?,
-    _ mutation: (inout Ldtx_Workspace_V4_FillRadialGradientComponent) -> Void
-  ) {
-    guard !stateService.isOutputActive else { return }
-    var definition = stateService.workspaceDefinition
-    guard
-      let index = definition.videoComponents.firstIndex(where: { $0.internalID == videoComponentID }
-      ),
-      case .radialGradientFill(var component) = definition.videoComponents[index].videoComponent
-    else { return }
-    mutation(&component)
-    definition.videoComponents[index].videoComponent = .radialGradientFill(component)
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition = definition
-    }
+    document.videoComponentColorBinding(
+      internalID, keyPath, fallback: initial, undoManager: undoManager)
   }
 
   private var gradient: RadialGradient {
@@ -185,10 +145,10 @@ struct RadialGradientFillVideoComponentInspector: View {
 
 #if DEBUG
   #Preview("Default") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .radialGradientFillVideoComponent, internalID: 6))
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .radialGradientFillVideoComponent(6))
     RadialGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 6
+      document: document, appletData: WorkspaceAppletData(), internalID: 6
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)
@@ -196,11 +156,11 @@ struct RadialGradientFillVideoComponentInspector: View {
   }
 
   #Preview("Output Active") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .radialGradientFillVideoComponent, internalID: 6),
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .radialGradientFillVideoComponent(6),
       isOutputActive: true)
     RadialGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 6
+      document: document, appletData: WorkspaceAppletData(), internalID: 6
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)
@@ -208,10 +168,10 @@ struct RadialGradientFillVideoComponentInspector: View {
   }
 
   #Preview("Invalid") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .radialGradientFillVideoComponent, internalID: 6))
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .radialGradientFillVideoComponent(6))
     RadialGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), videoComponentID: 404
+      document: document, appletData: WorkspaceAppletData(), internalID: 404
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)

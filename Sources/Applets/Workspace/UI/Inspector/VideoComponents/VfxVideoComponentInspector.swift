@@ -8,7 +8,7 @@ import SwiftUI
 
 struct VfxVideoComponentInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let internalID: Int64
   let deviceRegistry: any WorkspaceDeviceRegistry
   let appletData: WorkspaceAppletData
@@ -18,9 +18,10 @@ struct VfxVideoComponentInspector: View {
   var body: some View {
     Form {
       VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
+        document: document, appletData: appletData, componentID: internalID)
       formContent
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      WorkspaceResourceDeleteButton(
+        document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
@@ -30,19 +31,19 @@ struct VfxVideoComponentInspector: View {
     Section("VFX Source") {
       if let component {
         TextField("Name", text: nameBinding)
-          .disabled(stateService.isOutputActive)
+          .disabled(document.isOutputActive)
         WorkspacePhysicalDeviceField(
           title: "Physical Device", internalID: internalID, isAudio: false,
-          stateService: stateService, appletData: appletData, deviceRegistry: deviceRegistry,
+          document: document, appletData: appletData, deviceRegistry: deviceRegistry,
           runtimeActions: runtimeActions)
         Toggle("Background Removal", isOn: backgroundRemovalBinding)
-          .disabled(stateService.isOutputActive)
+          .disabled(document.isOutputActive)
         Picker("Model", selection: backgroundRemovalModelBinding) {
           Text("MediaPipe Landscape").tag(
             Ldtx_Workspace_V4_BackgroundRemovalVfxEffect.Model.mediapipeLandscape)
           Text("Unspecified").tag(Ldtx_Workspace_V4_BackgroundRemovalVfxEffect.Model.unspecified)
         }
-        .disabled(stateService.isOutputActive || !hasBackgroundRemoval)
+        .disabled(document.isOutputActive || !hasBackgroundRemoval)
         Text("Effects: \(component.effects.count)")
           .foregroundStyle(.secondary)
       } else {
@@ -54,25 +55,14 @@ struct VfxVideoComponentInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_VfxSourceComponent? {
-    stateService.workspaceDefinition.videoComponents.compactMap { wrapper in
-      guard case .vfxSource(let component) = wrapper.videoComponent,
-        component.internalID == internalID
-      else { return nil }
-      return component
-    }.first
+    document.videoComponent(internalID)
   }
 
   private var nameBinding: Binding<String> {
-    Binding(
-      get: { component?.displayName ?? "" },
-      set: { name in
-        updateVideoComponent { wrapper in
-          guard case .vfxSource(var value) = wrapper.videoComponent else { return }
-          value.displayName = name
-          wrapper.videoComponent = .vfxSource(value)
-        }
-      }
-    )
+    document.videoComponentBinding(
+      internalID, \Ldtx_Workspace_V4_VfxSourceComponent.displayName, fallback: nil,
+      undoManager: undoManager
+    ).defaulting(to: "")
   }
 
   private var hasBackgroundRemoval: Bool {
@@ -85,8 +75,7 @@ struct VfxVideoComponentInspector: View {
     Binding(
       get: { hasBackgroundRemoval },
       set: { enabled in
-        updateVideoComponent { wrapper in
-          guard case .vfxSource(var value) = wrapper.videoComponent else { return }
+        edit { value in
           value.effects.removeAll {
             if case .backgroundRemoval = $0.videoEffect { true } else { false }
           }
@@ -97,7 +86,6 @@ struct VfxVideoComponentInspector: View {
             effectWrapper.videoEffect = .backgroundRemoval(effect)
             value.effects.append(effectWrapper)
           }
-          wrapper.videoComponent = .vfxSource(value)
         }
       }
     )
@@ -115,8 +103,8 @@ struct VfxVideoComponentInspector: View {
         }.first ?? .mediapipeLandscape
       },
       set: { model in
-        updateVideoComponent { wrapper in
-          guard case .vfxSource(var value) = wrapper.videoComponent,
+        edit { value in
+          guard
             let index = value.effects.firstIndex(where: {
               if case .backgroundRemoval = $0.videoEffect { true } else { false }
             }),
@@ -124,22 +112,13 @@ struct VfxVideoComponentInspector: View {
           else { return }
           effect.model = model
           value.effects[index].videoEffect = .backgroundRemoval(effect)
-          wrapper.videoComponent = .vfxSource(value)
         }
       }
     )
   }
-  private func updateVideoComponent(
-    _ mutation: (inout Ldtx_Workspace_V4_VideoComponentWrapper) -> Void
-  ) {
-    var definition = stateService.workspaceDefinition
-    guard
-      let index = definition.videoComponents.firstIndex(where: { $0.internalID == internalID })
-    else { return }
-    mutation(&definition.videoComponents[index])
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition = definition
-    }
+  /// Applies `mutation` to this VFX source as one Undo step.
+  private func edit(_ mutation: (inout Ldtx_Workspace_V4_VfxSourceComponent) -> Void) {
+    document.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 
 }

@@ -6,9 +6,10 @@ import AudioToolbox
 import CoreMedia
 import CoreVideo
 import Foundation
+import LDTXAudioKit
 import LDTXMP4
 @testable import LDTXProgramRuntime
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 import Testing
 
 extension OutputTestSuite {

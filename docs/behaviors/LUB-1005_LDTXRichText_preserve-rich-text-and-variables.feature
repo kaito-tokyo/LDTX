@@ -23,3 +23,9 @@ Feature: LDTXRichText preserve rich text and variables
     When the document is expanded
     Then known values are inserted literally and unresolved variables render empty
 
+
+  @LUB-1005.4 @Unit
+  Scenario: Reject a Dynamic Text variable that no Vision provides
+    Given a Dynamic Text whose variable names a Vision or a Vision item that the Workspace does not have
+    When the Workspace is read or an edit is adopted
+    Then validation fails with an error that names the variable

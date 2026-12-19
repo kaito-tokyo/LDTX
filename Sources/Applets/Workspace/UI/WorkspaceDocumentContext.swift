@@ -8,11 +8,12 @@ import LDTXCorelibs
 @MainActor
 public protocol WorkspaceDocumentContext: AnyObject {
   var fileURL: URL? { get }
-  var runtimeWorkspace: WorkspaceV4Bundle? { get }
+  /// Last content read from the canonical package.
+  var workspaceSnapshot: WorkspaceV4Bundle? { get }
   var lastContentModificationDate: Date? { get }
 }
 
 extension WorkspaceDocumentContext {
-  public var runtimeWorkspace: WorkspaceV4Bundle? { nil }
+  public var workspaceSnapshot: WorkspaceV4Bundle? { nil }
   public var lastContentModificationDate: Date? { nil }
 }

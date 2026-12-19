@@ -40,7 +40,7 @@ extension AppUIComponentTestSuite.Shard1 {
           .audioMasterVolumeDecibels = .with { $0.set(num: -120, den: 10) }
       }
       let root = MasterVolumeEditor(
-        stateService: state, appletData: WorkspaceAppletData(),
+        document: state, appletData: WorkspaceAppletData(),
         peakMeter: StubAudioPeakMeter(), reportError: { _ in })
       let window = hostWorkspaceView(root)
       defer { window.close() }
@@ -78,7 +78,7 @@ extension AppUIComponentTestSuite.Shard1 {
       data.updateState(for: url) { $0.selectedProgramInternalID = 200 }
       let window = hostWorkspaceView(
         MasterVolumeEditor(
-          stateService: state, appletData: data,
+          document: state, appletData: data,
           peakMeter: StubAudioPeakMeter(), reportError: { _ in }))
       defer { window.close() }
       await settleWorkspaceToolbar(window)
@@ -119,15 +119,15 @@ extension AppUIComponentTestSuite.Shard1 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let url = URL(fileURLWithPath: "/tmp/MonitorVolume.ldtxworkspace")
       state.localStateURL = url
-      let before = state.editingWorkspace
+      let before = state.workspace
       let editor = MasterVolumeEditor(
-        stateService: state, appletData: data,
+        document: state, appletData: data,
         peakMeter: StubAudioPeakMeter(), reportError: { _ in })
       expectTrue(editor.setMonitorVolume(-11.899999999999999))
       expectEqual(data.state(for: url).monitorVolume, -11.9)
       expectTrue(!editor.setMonitorVolume(.infinity))
       expectEqual(data.state(for: url).monitorVolume, -11.9)
-      expectEqual(state.editingWorkspace, before)
+      expectEqual(state.workspace, before)
     }
   }
 }

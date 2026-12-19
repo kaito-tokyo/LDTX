@@ -1,17 +1,44 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
+import Foundation
 import LDTXCorelibs
 import LDTXRichText
 
+/// A Dynamic Text variable names a Vision, or a Vision item, that the Workspace does not have.
+public struct WorkspaceRichTextUnknownVariableError: LocalizedError, Equatable {
+  public let key: LDTXVariableKey
+
+  public init(key: LDTXVariableKey) { self.key = key }
+
+  public var errorDescription: String? {
+    "Dynamic Text refers to {{\(key.id)/\(key.sel)}}, which no Vision in this Workspace provides."
+  }
+}
+
 extension Ldtx_Workspace_V4_WorkspaceDefinitionV4 {
+  /// Checks that every Dynamic Text holds valid RTFD and that each of its variables names an item
+  /// of a Vision in this Workspace. Run it after ``normalizeRichTextVariableIDs()`` when reading.
   public func validateRichTextDocuments() throws {
+    let registered = Set([LDTXVariableKey: String](definition: self).keys)
+    for key in try richTextVariableKeys() where !registered.contains(key) {
+      throw WorkspaceRichTextUnknownVariableError(key: key)
+    }
+  }
+
+  /// The variables that the Dynamic Texts refer to. Throws when a Dynamic Text has no RTFD or
+  /// holds RTFD that cannot be read.
+  public func richTextVariableKeys() throws -> Set<LDTXVariableKey> {
+    var keys: Set<LDTXVariableKey> = []
     for wrapper in videoComponents {
-      if case .dynamicText(let component) = wrapper.videoComponent {
-        guard let document = component.rtfdDocument else { throw NanopbError.malformed }
-        _ = try LDTXRichTextDocument(rtfd: document)
+      guard case .dynamicText(let component) = wrapper.videoComponent else { continue }
+      guard let rtfd = component.rtfdDocument else { throw NanopbError.malformed }
+      _ = try LDTXRichTextDocument(rtfd: rtfd).expanded { reference in
+        keys.insert(LDTXVariableKey(id: reference.id, sel: reference.sel))
+        return ""
       }
     }
+    return keys
   }
 }
 

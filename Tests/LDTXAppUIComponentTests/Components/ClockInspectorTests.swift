@@ -30,7 +30,7 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       let view = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
+        document: document, appletData: WorkspaceAppletData(), internalID: 360451)
       let undo = UndoManager()
       undo.groupsByEvent = false
       func edit(_ action: () -> Void) {
@@ -89,7 +89,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let undo = UndoManager()
       undo.groupsByEvent = false
       let inspector = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
+        document: document, appletData: WorkspaceAppletData(), internalID: 360451)
       let hosting = NSHostingView(rootView: inspector.frame(width: 480, height: 1000))
       let window = ClockInspectorTestWindow(
         contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000),
@@ -224,7 +224,7 @@ extension AppUIComponentTestSuite.Shard1 {
       undo.groupsByEvent = false
       let hosting = NSHostingView(
         rootView: ClockInspector(
-          stateService: document, appletData: WorkspaceAppletData(), internalID: 360451
+          document: document, appletData: WorkspaceAppletData(), internalID: 360451
         ).frame(width: 480, height: 1000))
       let window = ClockInspectorTestWindow(
         contentRect: NSRect(x: 0, y: 0, width: 480, height: 1000),
@@ -287,7 +287,7 @@ extension AppUIComponentTestSuite.Shard1 {
         $0.definition.videoComponents[0].videoComponent = .clock(clock)
       }
       let inspector = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
+        document: document, appletData: WorkspaceAppletData(), internalID: 360451)
       let undo = UndoManager()
       undo.groupsByEvent = false
       let hosting = NSHostingView(rootView: inspector.frame(width: 480, height: 1000))
@@ -386,7 +386,7 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
       }
       let view = ClockInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 360451)
+        document: document, appletData: WorkspaceAppletData(), internalID: 360451)
       view.addOutline(undoManager: nil)
       let width = view.outlineBinding(at: 0, \.thickness, initial: .init(), undoManager: nil)
       let color = view.outlineColorBinding(at: 0, undoManager: nil)

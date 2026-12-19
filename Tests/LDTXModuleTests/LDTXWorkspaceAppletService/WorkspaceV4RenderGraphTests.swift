@@ -14,6 +14,17 @@ import Testing
 @MainActor
 @Suite("Version 4 Workspace render graph", .tags(.easy))
 struct WorkspaceV4RenderGraphUnitTestSuite {
+  @Test("LUB-1064: Audio channels report an Audio Input Device without an internal ID")
+  func audioChannelsReportDeviceWithoutID() {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.audioDevices = [.with { $0.internalID = 7 }, .init()]
+    let (channels, reports) = collectingMissingInternalIDs {
+      WorkspaceV4RenderGraph.audioChannels(definition)
+    }
+    expectEqual(channels.map(\.name), ["v4-7"])
+    expectEqual(reports, ["Audio Input Device"])
+  }
+
   @Test("LUB-1072: Monitor configuration does not require programs")
   func monitorConfigurationDoesNotRequirePrograms() {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
@@ -154,7 +165,7 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
       let canvas = try WorkspaceProgramCanvasSnapshot(
         definition: definition, preferences: preferences, programInternalID: 7, target: target)
       let graph = try WorkspaceV4RenderGraph(definition: definition, canvas: canvas)
-      guard case .clock(let value) = graph.composite.steps.first?.component else {
+      guard case .textOverlay(let value) = graph.composite.steps.first?.component else {
         Issue.record("Clock component missing")
         return
       }

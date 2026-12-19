@@ -9,7 +9,7 @@ import SwiftUI
 
 @MainActor @Observable
 final class VideoLayersEditorState {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let target: WorkspaceCanvasTarget
   let layerMeasurer: (any VideoLayerMeasuring)?
@@ -19,10 +19,10 @@ final class VideoLayersEditorState {
 
   var programID: Int64? {
     appletData.selectedProgram(
-      in: stateService.workspaceDefinition, for: stateService.localStateURL)?.internalID
+      in: document.workspaceDefinition, for: document.localStateURL)?.internalID
   }
   var preferences: Ldtx_Workspace_V4_ProgramPreferences {
-    programID.flatMap { stateService.workspacePreferences[keyPath: target.preferences][$0] }
+    programID.flatMap { document.workspacePreferences[keyPath: target.preferences][$0] }
       ?? .init()
   }
   /// Layer IDs in back-to-front compositing order, as stored in the preferences.
@@ -35,7 +35,7 @@ final class VideoLayersEditorState {
   /// The selected layer's frame, or nil when it cannot be shown on the preview.
   var selectedFrame: VideoLayerFrame? {
     guard let selectedLayerID, layerIDs.contains(selectedLayerID) else { return nil }
-    let component = stateService.workspaceDefinition.videoComponents
+    let component = document.workspaceDefinition.videoComponents
       .first { $0.internalID == selectedLayerID }?.videoComponent
     var clockPixelSize: CGSize?
     if case .clock(let clock) = component {
@@ -55,7 +55,7 @@ final class VideoLayersEditorState {
     let transform = frame.applied(
       to: previous, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
     guard transform != previous else { return }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.preferences[keyPath: target.preferences][programID, default: .init()]
         .videoLayerTransforms[id] = transform
     }
@@ -66,10 +66,10 @@ final class VideoLayersEditorState {
 
   private var displayedProgramID: Int64?
   init(
-    stateService: WorkspaceDocument, appletData: WorkspaceAppletData,
+    document: WorkspaceDocument, appletData: WorkspaceAppletData,
     target: WorkspaceCanvasTarget, layerMeasurer: (any VideoLayerMeasuring)? = nil
   ) {
-    self.stateService = stateService
+    self.document = document
     self.appletData = appletData
     self.target = target
     self.layerMeasurer = layerMeasurer
@@ -123,15 +123,15 @@ final class VideoLayersEditorState {
   }
 
   func commitLayerOrder(_ ids: [Int64], programID: Int64, undoManager: UndoManager? = nil) throws {
-    guard stateService.workspaceDefinition.programs.contains(where: { $0.internalID == programID })
+    guard document.workspaceDefinition.programs.contains(where: { $0.internalID == programID })
     else { throw WorkspaceSelectionError(message: "The Program is unavailable.") }
     let current =
-      stateService.workspacePreferences[keyPath: target.preferences][programID]?
+      document.workspacePreferences[keyPath: target.preferences][programID]?
       .videoLayerInternalIds ?? []
     guard current.sorted() == ids.sorted() else {
       throw WorkspaceSelectionError(message: "The video layer order changed.")
     }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.preferences[keyPath: target.preferences][programID, default: .init()]
         .videoLayerInternalIds = ids
     }
@@ -151,7 +151,7 @@ final class VideoLayersEditorState {
     let program = programID
     for id in layerIDs {
       let row = rows[id] ?? VideoLayersTableRowState()
-      let component = stateService.workspaceDefinition.videoComponents.first { $0.internalID == id }
+      let component = document.workspaceDefinition.videoComponents.first { $0.internalID == id }
       row.name = component?.displayName ?? "Missing Video Layer"
       switch component?.videoComponent {
       case .vfxSource, .image, .clock, .dynamicText, .webWidget: row.supportsPlacement = true
@@ -172,7 +172,7 @@ final class VideoLayersEditorState {
         guard let self, let row, row.hasLocalTextChanges, let program,
           self.programID == program,
           self.rows[id] === row,
-          self.stateService.workspacePreferences[keyPath: self.target.preferences][program]?
+          self.document.workspacePreferences[keyPath: self.target.preferences][program]?
             .videoLayerInternalIds.contains(id) == true
         else { return }
         let (transform, incomplete) = self.parsedTransform(for: row)
@@ -193,7 +193,7 @@ final class VideoLayersEditorState {
           row.hasLocalTextChanges = incomplete
           return
         }
-        self.stateService.editWorkspace(undoManager: undoManager) { workspace in
+        self.document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.preferences[keyPath: self.target.preferences][program, default: .init()]
             .videoLayerTransforms[id] = transform
         }
@@ -203,10 +203,10 @@ final class VideoLayersEditorState {
       row.onSetHidden = { [weak self, weak row] hidden, undoManager in
         guard let self, let row, let program, self.programID == program,
           self.rows[id] === row,
-          self.stateService.workspacePreferences[keyPath: self.target.preferences][program]?
+          self.document.workspacePreferences[keyPath: self.target.preferences][program]?
             .videoLayerInternalIds.contains(id) == true
         else { return }
-        self.stateService.editWorkspace(undoManager: undoManager) { workspace in
+        self.document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.preferences[keyPath: self.target.preferences][program, default: .init()]
             .videoLayerHidden[id] = hidden
         }
@@ -336,7 +336,7 @@ struct VideoLayersEditor: View {
       editor.synchronizeRows()
     }
     .onChange(of: editor.preferences) { _, _ in editor.synchronizeRows() }
-    .onChange(of: editor.stateService.workspaceDefinition) { _, _ in editor.synchronizeRows() }
+    .onChange(of: editor.document.workspaceDefinition) { _, _ in editor.synchronizeRows() }
     Section {
       if let id = editor.selectedLayerID, let row = editor.rows[id] {
         // A String identity keeps List from matching this row to the Int64 layer selection.

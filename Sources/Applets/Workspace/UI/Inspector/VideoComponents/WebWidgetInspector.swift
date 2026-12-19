@@ -13,7 +13,7 @@ import SwiftUI
 /// the Document.
 struct WebWidgetInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
   var runtimeActions: () -> (any WorkspaceRuntimeActions)? = { nil }
@@ -21,16 +21,16 @@ struct WebWidgetInspector: View {
   var body: some View {
     Form {
       VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
+        document: document, appletData: appletData, componentID: internalID)
       if let component {
         appearance(component)
-          .disabled(stateService.isOutputActive || stateService.isClosed)
+          .disabled(document.isOutputActive || document.isClosed)
         localServices(component)
-          .disabled(stateService.isOutputActive || stateService.isClosed)
+          .disabled(document.isOutputActive || document.isClosed)
         audio
-          .disabled(stateService.isOutputActive || stateService.isClosed)
+          .disabled(document.isOutputActive || document.isClosed)
         if component.capturesAudio == true {
-          AudioSourceMixSection(stateService: stateService, internalID: internalID)
+          AudioSourceMixSection(document: document, internalID: internalID)
         }
         page
       } else {
@@ -39,7 +39,8 @@ struct WebWidgetInspector: View {
             .foregroundStyle(.secondary)
         }
       }
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      WorkspaceResourceDeleteButton(
+        document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
@@ -48,9 +49,11 @@ struct WebWidgetInspector: View {
   private func appearance(_ component: Ldtx_Workspace_V4_WebWidgetComponent) -> some View {
     Section("Web Widget") {
       TextField("Name", text: binding(\.displayName, default: "", undoManager: undoManager))
+        .groupsWorkspaceEdits()
       TextField(
         "URL", text: binding(\.url, default: "", undoManager: undoManager), prompt: Text("https://")
       )
+      .groupsWorkspaceEdits()
       .autocorrectionDisabled()
       .accessibilityIdentifier("webWidgetURLField")
       if !WorkspaceBundleValidatorV4.isValidWebWidgetURL(component.url) {
@@ -130,6 +133,7 @@ struct WebWidgetInspector: View {
             "Ports", value: loopbackPortsBinding(undoManager: undoManager),
             formatter: PortListFormatter(), prompt: Text("50021, 8080")
           )
+          .groupsWorkspaceEdits()
           .labelsHidden()
           .multilineTextAlignment(.trailing)
           .frame(width: 160)
@@ -167,7 +171,7 @@ struct WebWidgetInspector: View {
       HStack {
         Spacer()
         Button("Reload", action: reload)
-          .disabled(status == nil || stateService.isClosed)
+          .disabled(status == nil || document.isClosed)
           .accessibilityIdentifier("reloadWebWidget")
       }
       Text("The page follows the saved Workspace. Save to apply changes to it.")
@@ -177,7 +181,7 @@ struct WebWidgetInspector: View {
 
   /// Loads the saved page again. Acts on the runtime only; the Document is not changed.
   func reload() {
-    guard !stateService.isClosed else { return }
+    guard !document.isClosed else { return }
     runtimeActions()?.reloadWebWidget(internalID: internalID)
   }
 
@@ -192,24 +196,19 @@ struct WebWidgetInspector: View {
     case .retrying(let failures):
       failures == 1
         ? "Failed to load. Retrying…" : "Failed to load \(failures) times. Retrying…"
+    case .failedToStart(let message): "Could not start the page: \(message)"
     case nil: "Not running. Save the Workspace to start the page."
     }
   }
 
-  var component: Ldtx_Workspace_V4_WebWidgetComponent? {
-    stateService.workspaceDefinition.videoComponents.first { $0.internalID == internalID }.flatMap {
-      guard case .webWidget(let widget) = $0.videoComponent else { return nil }
-      return widget
-    }
-  }
+  var component: Ldtx_Workspace_V4_WebWidgetComponent? { document.videoComponent(internalID) }
 
   func binding<T: Equatable>(
     _ key: WritableKeyPath<Ldtx_Workspace_V4_WebWidgetComponent, T?>, default fallback: T,
     undoManager: UndoManager?
   ) -> Binding<T> {
-    Binding(
-      get: { component?[keyPath: key] ?? fallback },
-      set: { next in edit(undoManager: undoManager) { $0[keyPath: key] = next } })
+    document.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
+      .defaulting(to: fallback)
   }
 
   /// Whether the frame rate is stored. Turning it off removes it, which means 30 frames per
@@ -288,21 +287,10 @@ struct WebWidgetInspector: View {
     }
   }
 
-  /// Applies `mutation` to the component as one Document edit with Undo. Nothing is recorded
-  /// when the component is unchanged, missing, or output is active.
+  /// Applies `mutation` to the component as one Document edit with Undo.
   func edit(
     undoManager: UndoManager?, _ mutation: (inout Ldtx_Workspace_V4_WebWidgetComponent) -> Void
   ) {
-    guard !stateService.isOutputActive, !stateService.isClosed, var value = component,
-      let index = stateService.workspaceDefinition.videoComponents.firstIndex(where: {
-        $0.internalID == internalID
-      })
-    else { return }
-    let previous = value
-    mutation(&value)
-    guard value != previous else { return }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition.videoComponents[index].videoComponent = .webWidget(value)
-    }
+    document.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 }

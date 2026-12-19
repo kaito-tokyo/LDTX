@@ -2,18 +2,19 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import AppKit
 import CoreImage
 import Foundation
 import LDTXCorelibs
 import LDTXProgramRuntime
+import LDTXRTMPS
 import LDTXRichText
 import LDTXVision
 import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletService
 import LDTXWorkspaceAppletStore
-import LDTXWorkspaceAppletUI
-import LDTXYouTubeRTMPS
+@testable import LDTXWorkspaceAppletUI
 import Testing
 
 @MainActor
@@ -66,6 +67,22 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     #expect(throws: WorkspaceVariableError.unregisteredKey(text)) { try runtime.readVariable(text) }
   }
 
+  @Test("LUB-1064: Classifying a Vision without an internal ID reports it with a specific error")
+  func classifyingVisionWithoutInternalIDReportsIt() async throws {
+    let runtime = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
+    let (error, reports) = await collectingMissingInternalIDsAsync { () async -> (any Error)? in
+      do {
+        _ = try await runtime.classify(
+          vision: .init(),
+          frameForSceneDetector: { WorkspaceVisionAnalysisFrame(image: CIImage()) },
+          classifyResult: { _ in .init(candidates: []) })
+        return nil
+      } catch { return error }
+    }
+    expectEqual(error as? WorkspaceRuntimeError, .missingInternalID)
+    expectEqual(reports, ["Vision"])
+  }
+
   @Test(
     "LUB-1052: Current manual classifications publish results and preserve cancellation state",
     arguments: ["success", "failure", "cancelled"])
@@ -89,21 +106,15 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         })
       expectEqual(outcome, "success")
       expectEqual(result, "Current: 80.0%")
-      expectEqual(runtime.visionResults[22], result)
       try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "Current")
       try expectEqual(runtime.readVariable(.init(visionID: 22, item: .confidence)), "0.8")
-      expectTrue(runtime.visionFailureMessages[22] == nil)
     } catch {
       expectTrue(outcome != "success")
       if outcome == "cancelled" {
         expectTrue(error is CancellationError)
-        expectEqual(runtime.visionResults[22], "Previous result")
-        expectTrue(runtime.visionFailureMessages[22] == nil)
         try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "Previous")
       } else {
         expectTrue(!(error is CancellationError))
-        expectTrue(runtime.visionResults[22] == nil)
-        expectTrue(runtime.visionFailureMessages[22] != nil)
         try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "")
         try expectEqual(runtime.readVariable(.init(visionID: 22, item: .confidence)), "0")
       }
@@ -350,7 +361,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     expectEqual(runtime.url, packageURL)
 
     let reopened = try makeRuntime(capture: capture)
-    try reopened.persistenceCoordinator.open(at: packageURL)
+    try reopened.replaceWorkspace(WorkspaceBundleReaderV4(at: packageURL).read())
     expectEqual(reopened.definition.programs.map(\.displayName), ["Main"])
     expectEqual(reopened.selectedProgramInternalID, programID)
   }
@@ -427,6 +438,35 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     expectEqual(
       programRuntime.programState.read { $0?.cameraIDsByInputKey },
       ["v4-\(videoComponentID)": "camera-id"])
+  }
+
+  @Test("LUB-1052: reports a failed Canvas projection once instead of dropping it")
+  func reportsFailedCanvasProjectionOnce() throws {
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let box = WorkspaceBox(cleanWorkspace(displayName: "Unite"))
+    let url = URL(fileURLWithPath: "/tmp/WorkspaceWindowRuntimeTests-\(UUID()).ldtxworkspace")
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { box.workspace },
+      replaceWorkspace: { try box.replace($0) }, url: url)
+    let windowRuntime = WorkspaceWindowRuntime(
+      persistence: coordinator, captureSessionCoordinator: capture)
+    _ = try windowRuntime.addProgram(displayName: "Main")
+    windowRuntime.installRuntimes(
+      landscape: ProgramRuntime(
+        captureSessionCoordinator: capture, scheduler: ManualProgramRuntimeScheduler()),
+      portrait: ProgramRuntime(
+        captureSessionCoordinator: capture, scheduler: ManualProgramRuntimeScheduler()))
+    var workspace = coordinator.workspace
+    workspace.definition.canvasConfiguration?.landscapeProfileID = "unsupported-profile"
+    try coordinator.adoptRuntimeWorkspace(workspace)
+
+    windowRuntime.updateRuntimes()
+    windowRuntime.updateRuntimes()
+    var reported: [String] = []
+    windowRuntime.projectionFailureHandler = { reported.append($0.localizedDescription) }
+    windowRuntime.updateRuntimes()
+
+    expectEqual(reported.count, 1)
   }
 
   @Test("LUB-1052: uses local state at the document-provided URL")
@@ -589,58 +629,58 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     expectEqual(transitions, [pausing ? .pausing : .stopping, .failed("Encoder shutdown failed")])
   }
 
-  @Test("LUB-1052: Referenced components require explicit reference removal")
-  func referencedComponentsRequireExplicitReferenceRemoval() throws {
+  @Test("LUB-1052: A Vision that Dynamic Text refers to cannot be removed")
+  func visionReferencedByDynamicTextCannotBeRemoved() throws {
+    let runtime = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
+    let source = try runtime.addVFXSource(displayName: "Camera")
+    let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
+    let content = NSAttributedString(
+      attachment: try LDTXVariableReference(id: String(vision), sel: "text").attachment())
+    let rtfd = try LDTXRichTextDocument(content).rtfd
+    var text = try WorkspaceResourceFactory.makeDynamicText(id: source + 100, name: "Text")
+    guard case .dynamicText(var component) = text.videoComponent else {
+      Issue.record("Missing dynamic text")
+      return
+    }
+    component.rtfdDocument = rtfd
+    text.videoComponent = .dynamicText(component)
+    try runtime.editDefinition { $0.videoComponents.append(text) }
+    let before = runtime.definition
+
+    #expect(throws: WorkspaceRuntimeError.resourceInUse(vision, .vision)) {
+      try runtime.removeVision(internalID: vision)
+    }
+    expectEqual(runtime.definition, before)
+  }
+
+  @Test(
+    "LUB-1048.31: Deleting a component removes its layers and master role but not Vision inputs")
+  func deletingAComponentRemovesItsReferences() throws {
     let runtime = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
     let source = try runtime.addVFXSource(displayName: "Camera")
     let program = try runtime.addProgram(displayName: "Main")
     try runtime.setVideoLayerOrder([source], forProgramInternalID: program, target: .landscape)
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
-      try runtime.removeVideoComponent(internalID: source)
-    }
-    try runtime.setVideoLayerOrder([], forProgramInternalID: program, target: .landscape)
-    let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
-      try runtime.removeVideoComponent(internalID: source)
-    }
-    try runtime.removeVision(internalID: vision)
-    let classifierID = source + 1
-    try runtime.editDefinition {
-      let index = $0.videoComponents.firstIndex { $0.internalID == source }!
-      guard case .vfxSource(var component) = $0.videoComponents[index].videoComponent else {
-        Issue.record("Missing VFX source")
-        return
-      }
-      component.deviceWidth = 1920
-      component.deviceHeight = 1080
-      $0.videoComponents[index].videoComponent = .vfxSource(component)
-      $0.visions.append(
-        .with {
-          $0.vision = .ldtxSceneDetectorVision(
-            .with {
-              $0.internalID = classifierID
-              $0.displayName = "Classifier"
-              $0.videoComponentInternalID = source
-            })
-        })
-    }
-    let before = runtime.definition
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
-      try runtime.removeVideoComponent(internalID: source)
-    }
-    expectEqual(runtime.definition, before)
-    try runtime.removeVision(internalID: classifierID)
     try runtime.editDefinition {
       var canvas = $0.canvasConfiguration ?? .init()
       canvas.ptsMasterVfxSourceInternalID = source
       $0.canvasConfiguration = canvas
     }
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
+    let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
+    let before = runtime.definition
+    #expect(throws: WorkspaceRuntimeError.resourceInUse(source, .videoComponent)) {
       try runtime.removeVideoComponent(internalID: source)
     }
-    try runtime.editDefinition { $0.canvasConfiguration?.ptsMasterVfxSourceInternalID = nil }
+    expectEqual(runtime.definition, before)
+
+    try runtime.removeVision(internalID: vision)
     try runtime.removeVideoComponent(internalID: source)
     expectTrue(runtime.definition.videoComponents.isEmpty)
+    expectEqual(runtime.definition.canvasConfiguration?.ptsMasterVfxSourceInternalID, nil)
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[program]?.videoLayerInternalIds, [])
+    #expect(throws: WorkspaceRuntimeError.missingResource(source)) {
+      try runtime.removeVideoComponent(internalID: source)
+    }
   }
 
   private final class WorkspaceBox {

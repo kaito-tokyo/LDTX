@@ -72,15 +72,18 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
       let stored = keychain.items
       keychain.fail("copyMatching", with: errSecInteractionNotAllowed)
 
-      #expect(throws: YouTubeStreamKeyConfigurationError.loadFailed) {
+      let failure = StreamKeyConfigurationError.loadFailed(
+        .youtube,
+        cause: DataProtectionKeychainItem.StatusError(status: errSecInteractionNotAllowed)
+          .localizedDescription)
+      #expect(throws: failure) {
         try model.save(.init(id: "other", name: "Other", streamURL: Self.url, streamKey: "key-2"))
       }
-      #expect(throws: YouTubeStreamKeyConfigurationError.loadFailed) {
+      #expect(throws: failure) {
         try model.delete(id: "main")
       }
       expectEqual(keychain.items, stored)
-      expectEqual(
-        model.loadErrorMessage, YouTubeStreamKeyConfigurationError.loadFailed.localizedDescription)
+      expectEqual(model.loadErrorMessage, failure.localizedDescription)
     }
   }
 
@@ -151,7 +154,7 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
   func invalidDraftWritesNothing() throws {
     try withAppletData { appletData, keychain, _ in
       let model = YouTubeStreamKeySettingsModel(appletData: appletData)
-      #expect(throws: YouTubeStreamKeySettingsError(message: "Enter a stream key.")) {
+      #expect(throws: StreamKeySettingsError(message: "Enter a stream key.")) {
         try model.save(.init(name: "Main", streamURL: Self.url))
       }
       expectTrue(keychain.items.isEmpty)

@@ -43,6 +43,16 @@ struct CommandsSystemTestSuite {
     expectEqual(command.path, "record.ldtxrecord")
   }
 
+  @Test("LUB-1039.3: Usage names the executable and its commands, and unknown commands fail")
+  func usageNamesExecutableAndCommands() async throws {
+    expectEqual(
+      LdtxCLI.usage(executable: "ldtx"),
+      "Usage: ldtx <workspace create|dump|validate|record inspect|verify|remux> …")
+    await #expect(throws: CLIValidationError("Unknown command: app")) {
+      try await LdtxCLI.run(arguments: ["app"])
+    }
+  }
+
   @Test("LUB-1039: parses the Workspace command tree")
   func parsesWorkspaceCommands() throws {
     try expectTrue(

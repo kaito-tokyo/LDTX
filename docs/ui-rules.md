@@ -122,7 +122,23 @@ Implementation, tests, and reviews should follow these rules alongside the
 - Deletion removes the device's gain, mute, mix membership and its legacy
   per-Program mute state, as one edit in the existing Workspace Undo history. App-local physical device
   assignments are retained so Undo restores the device with its assignment.
+- A device used as a Live Transcription input must be reassigned first, as for
+  Video Components.
 
+## Visions are deleted from their Inspectors
+
+- Each Vision Inspector ends with the same right-aligned, borderless red Delete
+  button.
+- Disable deletion during output and after Workspace closure. A Vision whose
+  values a Dynamic Text shows stays until those values are removed from the
+  Dynamic Text; show that reason beside the disabled action.
+
+## One deletion rule
+
+- Every delete, from an Inspector or from the runtime editing API, goes through
+  `WorkspaceV4Bundle.removeResource(_:kind:)`. It refuses only what a Vision or a
+  Dynamic Text still needs, and removes every other reference with the resource
+  in the same edit.
 
 ## Audio sources join mixes in their Inspectors
 
@@ -196,29 +212,6 @@ Implementation, tests, and reviews should follow these rules alongside the
   preview callbacks, capture the Document weakly. The split view can keep its
   column views after the window closes, and a strong capture there keeps the
   Document alive.
-
-## Launcher links are the toolbar's user-defined title
-
-- The Workspace window toolbar shows no document title. The document name stays
-  the window title for the Window menu and Mission Control. In its place, the
-  toolbar's center shows the launcher's links, which the user names, so they
-  serve as the Workspace's user-defined title.
-- The links and a following Edit Launcher… button, shown as a pencil icon,
-  share one toolbar item drawn in one frame, so they read as one title apart from the Workspace controls. A SwiftUI
-  `ToolbarItemGroup` does not do this: AppKit splits it into separate items.
-  An empty launcher shows a single Add Launcher Links… item that opens the
-  editor.
-- Link buttons show their title after the same `arrow.up.forward.app` icon,
-  which tells them apart from the Workspace controls beside them: they open a
-  link or an application. The icon has the same shape on every link, so the
-  title identifies the link. The user may give a link a color from the launcher's
-  fixed palette. The color tints only that icon: every link keeps the same
-  button style, because a filled button in a color stands out too much beside
-  the Workspace controls and would tint the whole shared toolbar frame. The
-  title, not the color, identifies the link.
-- Start/Pause Output and Stop Output have high toolbar visibility priority, so
-  when the window narrows the launcher item moves into the overflow menu, as
-  one item, before the output controls do.
 
 ## Programs are switched from the Program Switcher Bar
 

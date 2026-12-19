@@ -67,6 +67,9 @@ public enum CaptureSessionRuntimeFailure: Error, Sendable, Equatable {
   case deviceDisconnected(deviceID: String)
   case sessionRuntimeError(code: Int)
   case sessionInterrupted(reason: Int)
+  /// The audio engine reported a Core Audio error for `source`: an audio device UID, or
+  /// `"Engine"` when the engine worker stopped responding.
+  case audioEngineFailed(source: String, status: Int32)
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
     switch (lhs, rhs) {
@@ -82,8 +85,32 @@ public enum CaptureSessionRuntimeFailure: Error, Sendable, Equatable {
       lhsCode == rhsCode
     case (.sessionInterrupted(let lhsReason), .sessionInterrupted(let rhsReason)):
       lhsReason == rhsReason
+    case (
+      .audioEngineFailed(let lhsSource, let lhsStatus),
+      .audioEngineFailed(let rhsSource, let rhsStatus)
+    ):
+      lhsSource == rhsSource && lhsStatus == rhsStatus
     default:
       false
+    }
+  }
+}
+
+extension CaptureSessionRuntimeFailure: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .audioFormatChanged:
+      "The format of an audio device changed during capture."
+    case .deviceDisconnected:
+      "A capture device was disconnected."
+    case .sessionRuntimeError(let code):
+      "The capture session failed with error \(code)."
+    case .sessionInterrupted(let reason):
+      "The capture session was interrupted (reason \(reason))."
+    case .audioEngineFailed(let source, let status) where source == "Engine":
+      "The audio engine stopped responding (Core Audio error \(status))."
+    case .audioEngineFailed(let source, let status):
+      "The audio device \(source) failed with Core Audio error \(status)."
     }
   }
 }
@@ -111,6 +138,8 @@ public enum CaptureSessionManagerError: Error, Equatable, LocalizedError {
   case missingInputPort(String)
   case unsupportedVideoPixelFormat(String)
   case invalidRequest
+  /// The manager was released before the session started, so nothing is capturing.
+  case managerReleased
 
   public var errorDescription: String? {
     switch self {
@@ -132,6 +161,8 @@ public enum CaptureSessionManagerError: Error, Equatable, LocalizedError {
       "The capture video pixel format is not supported: \(format)."
     case .invalidRequest:
       "The capture session request is empty."
+    case .managerReleased:
+      "The capture session was released before it started."
     }
   }
 }
@@ -200,7 +231,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
     }
     requestRequiredAccess(for: request) { [weak self] result in
       guard let self else {
-        completionHandler(.success(()))
+        completionHandler(.failure(CaptureSessionManagerError.managerReleased))
         return
       }
       switch result {
@@ -513,7 +544,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
     }
   }
 
-  private func startOnSessionQueue(
+  func startOnSessionQueue(
     request: CaptureSessionRequest,
     handler: @escaping SampleHandler,
     failureHandler: @escaping FailureHandler,
@@ -521,7 +552,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
   ) {
     sessionQueue.async { [weak self] in
       guard let self else {
-        completionHandler(.success(()))
+        completionHandler(.failure(CaptureSessionManagerError.managerReleased))
         return
       }
       do {

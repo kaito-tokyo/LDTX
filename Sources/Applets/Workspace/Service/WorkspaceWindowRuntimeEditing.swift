@@ -14,9 +14,15 @@ extension WorkspaceWindowRuntime {
     try editWorkspace { mutation(&$0.definition) }
   }
 
+  /// A new internal ID allocated against the editing Workspace, which the `add` methods append
+  /// to, so unsaved resources take part in the clash check.
+  private func nextInternalID() -> Int64 {
+    WorkspaceInternalIDGenerator.shared.next(in: persistenceCoordinator.workspace)
+  }
+
   @discardableResult
   public func addAudioInputDevice(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var device = Ldtx_Workspace_V4_AudioInputDevice()
     device.internalID = id
     device.displayName = displayName
@@ -26,7 +32,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addProgram(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var program = Ldtx_Workspace_V4_ProgramDefinition()
     program.internalID = id
     program.displayName = displayName
@@ -36,7 +42,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addVFXSource(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_VfxSourceComponent()
     component.internalID = id
     component.displayName = displayName
@@ -50,7 +56,7 @@ extension WorkspaceWindowRuntime {
   public func addSolidColorFill(displayName: String, color: Ldtx_Workspace_V4_Color)
     throws -> Int64
   {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_FillSolidColorComponent()
     component.internalID = id
     component.displayName = displayName
@@ -66,7 +72,7 @@ extension WorkspaceWindowRuntime {
     displayName: String, startColor: Ldtx_Workspace_V4_Color,
     endColor: Ldtx_Workspace_V4_Color
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_FillLinearGradientComponent()
     component.internalID = id
     component.displayName = displayName
@@ -95,7 +101,7 @@ extension WorkspaceWindowRuntime {
     displayName: String, innerColor: Ldtx_Workspace_V4_Color,
     outerColor: Ldtx_Workspace_V4_Color
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_FillRadialGradientComponent()
     component.internalID = id
     component.displayName = displayName
@@ -124,7 +130,7 @@ extension WorkspaceWindowRuntime {
     displayName: String, startColor: Ldtx_Workspace_V4_Color,
     endColor: Ldtx_Workspace_V4_Color
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_FillConicGradientComponent()
     component.internalID = id
     component.displayName = displayName
@@ -144,7 +150,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addClock(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_ClockComponent()
     component.internalID = id
     component.displayName = displayName
@@ -160,7 +166,7 @@ extension WorkspaceWindowRuntime {
 
   @discardableResult
   public func addTestPattern(displayName: String) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var component = Ldtx_Workspace_V4_TestPatternComponent()
     component.internalID = id
     component.displayName = displayName
@@ -177,7 +183,7 @@ extension WorkspaceWindowRuntime {
       $0.set(num: 5, den: 1)
     }
   ) throws -> Int64 {
-    let id = internalIDGenerator.next(in: workspace)
+    let id = nextInternalID()
     var trigger = Ldtx_Workspace_V4_IntervalVisionTrigger()
     trigger.intervalSeconds = intervalSeconds
     var triggerWrapper = Ldtx_Workspace_V4_VisionTriggerWrapper()
@@ -185,7 +191,6 @@ extension WorkspaceWindowRuntime {
     var vision = Ldtx_Workspace_V4_OcrVision()
     vision.internalID = id
     vision.displayName = displayName
-    vision.videoComponentInternalID = videoComponentInternalID
     vision.videoComponentInternalID = videoComponentInternalID
     vision.triggers = [triggerWrapper]
     var wrapper = Ldtx_Workspace_V4_VisionWrapper()
@@ -195,13 +200,13 @@ extension WorkspaceWindowRuntime {
   }
 
   public func removeVideoComponent(internalID: Int64) throws {
-    try removeResource(internalID, kind: .component)
+    try removeResource(internalID, kind: .videoComponent)
   }
   public func removeVision(internalID: Int64) throws {
     try removeResource(internalID, kind: .vision)
   }
   public func removeInputDevice(internalID: Int64) throws {
-    try removeResource(internalID, kind: .input)
+    try removeResource(internalID, kind: .audioDevice)
   }
 
   public func setVideoLayerOrder(
@@ -299,76 +304,15 @@ extension WorkspaceWindowRuntime {
     return color
   }
 
-  private enum ResourceKind { case component, vision, input }
-  private func removeResource(_ id: Int64, kind: ResourceKind) throws {
+  /// Deletes a resource by the rule of ``WorkspaceV4Bundle/removeResource(_:kind:)``.
+  private func removeResource(_ id: Int64, kind: WorkspaceRemovableResource) throws {
     try editWorkspace { workspace in
-      let removedIDs = [id]
-      switch kind {
-      case .component:
-        let definition = workspace.definition
-        let usedByProgram = [WorkspaceCanvasTarget.landscape, .portrait].contains { target in
-          workspace.preferences[keyPath: target.preferences].values.contains {
-            $0.videoLayerInternalIds.contains(id)
-          }
-        }
-        let usedByVision = definition.visions.contains {
-          switch $0.vision {
-          case .ocrVision(let vision): vision.videoComponentInternalID == id
-          case .ldtxSceneDetectorVision(let vision): vision.videoComponentInternalID == id
-          case .liveTranscriptionVision, nil: false
-          }
-        }
-        guard !usedByProgram, !usedByVision,
-          definition.canvasConfiguration?.ptsMasterVfxSourceInternalID != id
-        else { throw WorkspaceRuntimeError.resourceInUse(id) }
-        let before = workspace.definition.videoComponents.count
-        workspace.definition.videoComponents.removeAll {
-          $0.internalID == id
-        }
-        guard before != workspace.definition.videoComponents.count else {
-          throw WorkspaceRuntimeError.missingResource(id)
-        }
-      case .vision:
-        let before = workspace.definition.visions.count
-        workspace.definition.visions.removeAll {
-          $0.internalID == id
-        }
-        guard before != workspace.definition.visions.count else {
-          throw WorkspaceRuntimeError.missingResource(id)
-        }
-      case .input:
-        let usedByVision = workspace.definition.visions.contains {
-          guard case .liveTranscriptionVision(let vision)? = $0.vision else { return false }
-          return vision.audioInputDeviceInternalIDIfPresent == id
-        }
-        guard !usedByVision else { throw WorkspaceRuntimeError.resourceInUse(id) }
-        let before = workspace.definition.audioDevices.count
-        workspace.definition.audioDevices.removeAll {
-          $0.internalID == id
-        }
-        guard before != workspace.definition.audioDevices.count else {
-          throw WorkspaceRuntimeError.missingResource(id)
-        }
-
-      }
-      for removedID in removedIDs {
-        workspace.preferences.audioChannelGainsDecibels.removeValue(forKey: removedID)
-        workspace.preferences.audioChannelMuted.removeValue(forKey: removedID)
-        workspace.preferences.audioMixMembership.removeValue(forKey: removedID)
-      }
-      for target in [WorkspaceCanvasTarget.landscape, .portrait] {
-        for programID in workspace.preferences[keyPath: target.preferences].keys {
-          guard var pref = workspace.preferences[keyPath: target.preferences][programID] else {
-            continue
-          }
-          pref.videoLayerInternalIds.removeAll { removedIDs.contains($0) }
-          for removedID in removedIDs {
-            pref.audioChannelMuted.removeValue(forKey: removedID)
-            pref.videoLayerTransforms.removeValue(forKey: removedID)
-            pref.videoLayerHidden.removeValue(forKey: removedID)
-          }
-          workspace.preferences[keyPath: target.preferences][programID] = pref
-        }
+      do {
+        try workspace.removeResource(id, kind: kind)
+      } catch WorkspaceResourceRemovalError.inUse(let id) {
+        throw WorkspaceRuntimeError.resourceInUse(id, kind)
+      } catch WorkspaceResourceRemovalError.missing(let id) {
+        throw WorkspaceRuntimeError.missingResource(id)
       }
     }
   }

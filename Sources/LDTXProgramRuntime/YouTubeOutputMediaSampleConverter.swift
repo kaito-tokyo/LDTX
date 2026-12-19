@@ -4,7 +4,7 @@
 
 import CoreMedia
 import Foundation
-import LDTXYouTubeRTMPS
+import LDTXRTMPS
 
 enum YouTubeOutputMediaSampleConverterError: Error, LocalizedError {
   case missingFormatDescription
@@ -27,7 +27,7 @@ enum YouTubeOutputMediaSampleConverterError: Error, LocalizedError {
 enum YouTubeOutputMediaSampleConverter {
   static func rtmpsVideoFormat(
     from sampleBuffer: CMSampleBuffer
-  ) throws -> YouTubeRTMPSVideoFormat {
+  ) throws -> RTMPSVideoFormat {
     let format = try h264Format(from: sampleBuffer)
     guard format.parameterSets.count >= 2 else {
       throw YouTubeOutputMediaSampleConverterError.unsupportedVideoFormat
@@ -35,7 +35,7 @@ enum YouTubeOutputMediaSampleConverter {
     let frameRate =
       sampleBuffer.duration.isValid && sampleBuffer.duration.seconds > 0
       ? 1 / sampleBuffer.duration.seconds : 0
-    return YouTubeRTMPSVideoFormat(
+    return RTMPSVideoFormat(
       sequenceParameterSet: format.parameterSets[0],
       pictureParameterSet: format.parameterSets[1],
       nalUnitHeaderLength: Int(format.nalUnitHeaderLength),
@@ -46,10 +46,10 @@ enum YouTubeOutputMediaSampleConverter {
 
   static func rtmpsVideoSample(
     from sampleBuffer: CMSampleBuffer
-  ) throws -> YouTubeRTMPSVideoSample {
+  ) throws -> RTMPSVideoSample {
     let accessUnit = try h264AccessUnit(from: sampleBuffer)
     let decodeTime = accessUnit.decodeTime ?? accessUnit.presentationTime
-    return YouTubeRTMPSVideoSample(
+    return RTMPSVideoSample(
       avccData: accessUnit.avccData,
       presentationTime: try rtmpsTime(accessUnit.presentationTime),
       decodeTime: try rtmpsTime(decodeTime),
@@ -58,7 +58,7 @@ enum YouTubeOutputMediaSampleConverter {
 
   static func rtmpsAudioFormat(
     from formatDescription: CMAudioFormatDescription
-  ) throws -> YouTubeRTMPSAudioFormat {
+  ) throws -> RTMPSAudioFormat {
     guard
       let stream = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)?.pointee,
       stream.mFormatID == kAudioFormatMPEG4AAC
@@ -69,7 +69,7 @@ enum YouTubeOutputMediaSampleConverter {
     {
       let magicCookie = Data(bytes: cookie, count: cookieSize)
       if let audioSpecificConfig = audioSpecificConfig(fromMagicCookie: magicCookie) {
-        return YouTubeRTMPSAudioFormat(
+        return RTMPSAudioFormat(
           audioSpecificConfig: audioSpecificConfig,
           sampleRate: stream.mSampleRate,
           channelCount: Int(stream.mChannelsPerFrame))
@@ -85,7 +85,7 @@ enum YouTubeOutputMediaSampleConverter {
     let bits =
       UInt16(2 << 11) | UInt16(frequencyIndex << 7)
       | UInt16(stream.mChannelsPerFrame << 3)
-    return YouTubeRTMPSAudioFormat(
+    return RTMPSAudioFormat(
       audioSpecificConfig: Data([UInt8(bits >> 8), UInt8(bits & 0xff)]),
       sampleRate: stream.mSampleRate,
       channelCount: Int(stream.mChannelsPerFrame))
@@ -124,7 +124,7 @@ enum YouTubeOutputMediaSampleConverter {
 
   static func rtmpsAudioSamples(
     from sampleBuffer: CMSampleBuffer
-  ) throws -> [YouTubeRTMPSAudioSample] {
+  ) throws -> [RTMPSAudioSample] {
     guard let formatDescription = sampleBuffer.formatDescription,
       CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)?.pointee.mFormatID
         == kAudioFormatMPEG4AAC,
@@ -134,7 +134,7 @@ enum YouTubeOutputMediaSampleConverter {
     guard sampleCount > 0 else { throw YouTubeOutputMediaSampleConverterError.invalidTiming }
     let bytes = try data(from: sampleBuffer)
     var offset = 0
-    var result: [YouTubeRTMPSAudioSample] = []
+    var result: [RTMPSAudioSample] = []
     result.reserveCapacity(sampleCount)
     for index in 0..<sampleCount {
       let size = CMSampleBufferGetSampleSize(sampleBuffer, at: index)
@@ -148,7 +148,7 @@ enum YouTubeOutputMediaSampleConverter {
         timing.presentationTimeStamp.isValid
       else { throw YouTubeOutputMediaSampleConverterError.invalidTiming }
       result.append(
-        YouTubeRTMPSAudioSample(
+        RTMPSAudioSample(
           rawAACData: bytes.subdata(in: offset..<(offset + size)),
           presentationTime: try rtmpsTime(mediaTime(timing.presentationTimeStamp))))
       offset += size
@@ -229,7 +229,7 @@ enum YouTubeOutputMediaSampleConverter {
     YouTubeOutputMediaTime(value: time.value, timescale: time.timescale)
   }
 
-  static func rtmpsTime(_ time: YouTubeOutputMediaTime) throws -> YouTubeRTMPSTime {
+  static func rtmpsTime(_ time: YouTubeOutputMediaTime) throws -> RTMPSTime {
     guard time.timescale > 0 else {
       throw YouTubeOutputMediaSampleConverterError.invalidTiming
     }
@@ -246,7 +246,7 @@ enum YouTubeOutputMediaSampleConverter {
     guard !milliseconds.overflow else {
       throw YouTubeOutputMediaSampleConverterError.invalidTiming
     }
-    return YouTubeRTMPSTime(
+    return RTMPSTime(
       milliseconds: milliseconds.partialValue)
   }
 

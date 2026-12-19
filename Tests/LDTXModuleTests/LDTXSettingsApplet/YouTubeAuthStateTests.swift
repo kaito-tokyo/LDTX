@@ -37,6 +37,28 @@ struct YouTubeAuthStateIntegrationTestSuite {
     expectEqual(first.authorizationStatus, second.authorizationStatus)
   }
 
+  @Test("LUB-1069: An authorization abandoned by Cancel cannot end a later one")
+  func abandonedAuthorizationCannotEndLaterOne() async throws {
+    let provider = TestAuthorizationProvider()
+    provider.configuration = try makeConfiguration(clientID: "client-id")
+    provider.suspendsAuthorization = true
+    let model = SettingsAccountModel(authorizationService: provider)
+    model.restoreAuthorization()
+    try await waitUntil { model.canAuthorize }
+
+    model.authorizeYouTube()
+    try await waitUntil { provider.pendingAuthorizations.count == 1 }
+    model.cancelAuthorization()
+    model.authorizeYouTube()
+    try await waitUntil { provider.pendingAuthorizations.count == 2 }
+    provider.completeAuthorization(at: 0)
+    for _ in 0..<20 { await Task.yield() }
+    expectTrue(model.isAuthorizing)
+
+    provider.completeAuthorization(at: 1)
+    try await waitUntil { !model.isAuthorizing }
+  }
+
   @Test("LUB-1069: Importing o auth client updates only the settings instance")
   func importingOAuthClientUpdatesOnlyTheSettingsInstance() async throws {
     let provider = TestAuthorizationProvider()
@@ -268,8 +290,16 @@ struct YouTubeAuthStateIntegrationTestSuite {
       return configuration
     }
 
+    var suspendsAuthorization = false
+    private(set) var pendingAuthorizations: [CheckedContinuation<String, any Error>] = []
+
     func authorize(configuration: GoogleOAuthClientConfiguration) async throws -> String {
-      "access-token"
+      guard suspendsAuthorization else { return "access-token" }
+      return try await withCheckedThrowingContinuation { pendingAuthorizations.append($0) }
+    }
+
+    func completeAuthorization(at index: Int) {
+      pendingAuthorizations[index].resume(returning: "access-token")
     }
     func cancelAuthorization() {}
   }

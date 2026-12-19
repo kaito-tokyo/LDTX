@@ -126,3 +126,22 @@ Feature: LDTXCorelibs validate and persist workspaces
       | no Audio Input Device         | ja-JP    | missingVisionAudioInputDevice        |
       | an undefined resource         | ja-JP    | missingTranscriptionAudioInputDevice |
       | a defined Audio Input Device  | none     | missingTranscriptionLocale           |
+
+  @LUB-1002.13 @Unit
+  Scenario: Report internal ID issues alone for editing
+    Given a definition with a duplicated internal ID, a missing internal ID, and empty names
+    When only its internal ID issues are requested
+    Then the duplicated and missing internal IDs are reported by field path
+    And the empty names are not reported
+
+  @LUB-1002.14 @Unit
+  Scenario: Deny loopback access for an unrecognized mode
+    Given a Web Widget whose saved loopback access mode this version does not recognize
+    When its loopback access is read
+    Then loopback access is denied, while an absent or unspecified mode still allows every port
+
+  @LUB-1002.15 @Integration
+  Scenario: Save only the images and models that the Workspace refers to
+    Given a Workspace whose image or Vision model is no longer referred to
+    When the Workspace is saved, also in place
+    Then the package keeps only referred images and models, while the open document can still restore the earlier one with Undo

@@ -82,7 +82,6 @@ struct ProgramPreferencesUnitTestSuite {
   }
 
   private let firstID = "First"
-  private let secondID = "Second"
 
   @Test("LUB-1001: Video visibility uses canonical percent encoded input device name")
   func videoVisibilityUsesCanonicalPercentEncodedInputDeviceName() {
@@ -156,58 +155,5 @@ struct ProgramPreferencesUnitTestSuite {
     let gain = try require(
       preferences.audioChannelGainsByName[composite.audioChannelKey(for: channel)])
     expectTrue(abs(gain - ProgramPreferences.maximumAudioChannelGain) <= 0.000_000_1)
-  }
-
-  @Test(
-    "LUB-1001: Resolved workspace audio channels derive input audio channels from workspace input devices"
-  ) func resolvedWorkspaceAudioChannelsDeriveInputAudioChannelsFromWorkspaceInputDevices()
-    throws
-  {
-    let workspaceInputDevices = [
-      ProgramInputDeviceRecord(
-        name: "Desk Mic",
-        kind: .audio
-      )
-    ]
-
-    let resolvedChannels = workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])
-
-    expectEqual(resolvedChannels.count, 1)
-    let channel = try require(resolvedChannels.first)
-    guard case .inputAudioDevice(let payload) = channel.component else {
-      Issue.record("Expected an input audio device channel.")
-      return
-    }
-    expectEqual(payload.inputDeviceID, "Desk Mic")
-    expectEqual(
-      workspaceInputDevices.resolvedWorkspaceAudioChannels(from: [])[0].id, resolvedChannels[0].id)
-  }
-
-  @Test(
-    "LUB-1001: Resolved workspace audio channels drop stale input device channels but keep generated audio"
-  ) func resolvedWorkspaceAudioChannelsDropStaleInputDeviceChannelsButKeepGeneratedAudio() {
-    let liveChannel = ProgramAudioChannel(
-      id: firstID,
-      component: .inputAudioDevice(InputAudioDeviceComponent(inputDeviceID: "Desk Mic"))
-    )
-    let staleChannel = ProgramAudioChannel(
-      id: secondID,
-      component: .inputAudioDevice(InputAudioDeviceComponent(inputDeviceID: "Missing Mic"))
-    )
-    let silentChannel = ProgramAudioChannel(component: .silentAudio)
-    let workspaceInputDevices = [
-      ProgramInputDeviceRecord(
-        name: "Desk Mic",
-        kind: .audio
-      )
-    ]
-
-    let resolvedChannels = workspaceInputDevices.resolvedWorkspaceAudioChannels(
-      from: [liveChannel, staleChannel, silentChannel]
-    )
-
-    expectEqual(resolvedChannels.count, 2)
-    expectEqual(resolvedChannels[0], liveChannel)
-    expectEqual(resolvedChannels[1], silentChannel)
   }
 }

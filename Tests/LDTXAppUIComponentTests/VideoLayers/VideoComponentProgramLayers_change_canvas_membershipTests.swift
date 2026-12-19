@@ -26,12 +26,12 @@ extension AppUIComponentTestSuite.Shard2 {
         ]
       }
       let controls = VideoComponentProgramLayers(
-        stateService: state, appletData: data, componentID: 10)
+        document: state, appletData: data, componentID: 10)
       for target in [WorkspaceCanvasTarget.landscape, .portrait] {
         let membership = controls.membership(for: 100, target: target)
         membership.wrappedValue = true
         expectTrue(membership.wrappedValue)
-        let editor = VideoLayersEditorState(stateService: state, appletData: data, target: target)
+        let editor = VideoLayersEditorState(document: state, appletData: data, target: target)
         let row = try require(editor.rows[10])
         expectTrue(row.supportsPlacement)
         expectEqual(row.name, "Text")
@@ -53,7 +53,7 @@ extension AppUIComponentTestSuite.Shard2 {
       service.isOutputActive = true
       preferences.videoLayerInternalIds = [20, 10]
       try VideoLayersEditorState(
-        stateService: service, appletData: serviceAppletData,
+        document: service, appletData: serviceAppletData,
         target: .landscape
       ).commitLayerOrder(
         preferences.videoLayerInternalIds, programID: 100)
@@ -61,7 +61,7 @@ extension AppUIComponentTestSuite.Shard2 {
         preferences.videoLayerInternalIds = ids
         #expect(throws: WorkspaceSelectionError.self) {
           try VideoLayersEditorState(
-            stateService: service, appletData: serviceAppletData,
+            document: service, appletData: serviceAppletData,
             target: .landscape
           ).commitLayerOrder(
             preferences.videoLayerInternalIds, programID: 100)
@@ -103,7 +103,7 @@ extension AppUIComponentTestSuite.Shard2 {
       }
       let preferences = service.workspacePreferences
       let controls = VideoComponentProgramLayers(
-        stateService: service, appletData: serviceAppletData, componentID: 10)
+        document: service, appletData: serviceAppletData, componentID: 10)
       let landscape = controls.membership(for: 100, target: .landscape)
       let portrait = controls.membership(for: 100, target: .portrait)
       expectTrue(!landscape.wrappedValue && !portrait.wrappedValue)
@@ -154,13 +154,13 @@ extension AppUIComponentTestSuite.Shard2 {
         [10])
       #expect(throws: WorkspaceSelectionError.self) {
         try VideoComponentProgramLayers(
-          stateService: service, appletData: serviceAppletData, componentID: 999
+          document: service, appletData: serviceAppletData, componentID: 999
         ).setIncluded(
           true, programID: 200, target: .landscape)
       }
       #expect(throws: WorkspaceSelectionError.self) {
         try VideoComponentProgramLayers(
-          stateService: service, appletData: serviceAppletData, componentID: 20
+          document: service, appletData: serviceAppletData, componentID: 20
         ).setIncluded(
           true, programID: 999, target: .landscape)
       }
@@ -182,8 +182,8 @@ extension AppUIComponentTestSuite.Shard2 {
         }
       }
       let other = WorkspaceDocument(definition: state.workspaceDefinition, preferences: .init())
-      let first = makeWorkspaceTestWindow(stateService: state)
-      let second = makeWorkspaceTestWindow(stateService: other)
+      let first = makeWorkspaceTestWindow(document: state)
+      let second = makeWorkspaceTestWindow(document: other)
       defer {
         first.close()
         second.close()
@@ -192,12 +192,12 @@ extension AppUIComponentTestSuite.Shard2 {
         let content = first.contentPane
         for id: Int64 in [10, 20, 30] {
           try VideoComponentProgramLayers(
-            stateService: content.stateService, appletData: content.appletData, componentID: id
+            document: content.document, appletData: content.appletData, componentID: id
           )
           .setIncluded(true, programID: 100, target: target)
         }
         try VideoLayersEditorState(
-          stateService: content.stateService, appletData: content.appletData, target: target
+          document: content.document, appletData: content.appletData, target: target
         ).commitLayerOrder(
           [30, 10, 20], programID: 100)
         expectEqual(
@@ -205,21 +205,21 @@ extension AppUIComponentTestSuite.Shard2 {
             keyPath: target.layerIDs], [30, 10, 20])
         #expect(throws: WorkspaceSelectionError.self) {
           try VideoLayersEditorState(
-            stateService: content.stateService, appletData: content.appletData, target: target
+            document: content.document, appletData: content.appletData, target: target
           )
           .commitLayerOrder([10], programID: 100)
         }
         try VideoComponentProgramLayers(
-          stateService: content.stateService, appletData: content.appletData, componentID: 30
+          document: content.document, appletData: content.appletData, componentID: 30
         )
         .setIncluded(false, programID: 100, target: target)
         var preference =
-          (content.stateService.workspacePreferences[keyPath: target.preferences][100] ?? .init())
+          (content.document.workspacePreferences[keyPath: target.preferences][100] ?? .init())
         preference.audioMasterVolumeDecibels = .with {
           $0.set(num: -80, den: 10)
         }
         preference.videoLayerHidden[10] = true
-        content.stateService.editWorkspace(undoManager: nil) { workspace in
+        content.document.editWorkspace(undoManager: nil) { workspace in
           workspace.preferences[keyPath: target.preferences][100] = preference
         }
         expectEqual(
@@ -233,22 +233,22 @@ extension AppUIComponentTestSuite.Shard2 {
           state.isOutputActive = value.isOutputActive
           #expect(throws: WorkspaceSelectionError.self) {
             try VideoComponentProgramLayers(
-              stateService: content.stateService, appletData: content.appletData, componentID: 20
+              document: content.document, appletData: content.appletData, componentID: 20
             )
             .setIncluded(false, programID: 100, target: target)
           }
           try VideoLayersEditorState(
-            stateService: content.stateService, appletData: content.appletData, target: target
+            document: content.document, appletData: content.appletData, target: target
           )
           .commitLayerOrder([20, 10], programID: 100)
           try VideoLayersEditorState(
-            stateService: content.stateService, appletData: content.appletData, target: target
+            document: content.document, appletData: content.appletData, target: target
           )
           .commitLayerOrder([10, 20], programID: 100)
         }
         state.isOutputActive = false
         try VideoComponentProgramLayers(
-          stateService: content.stateService, appletData: content.appletData, componentID: 20
+          document: content.document, appletData: content.appletData, componentID: 20
         )
         .setIncluded(false, programID: 100, target: target)
       }

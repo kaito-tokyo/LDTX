@@ -10,6 +10,14 @@ final class LDTXAudioKitTests: XCTestCase {
     XCTAssertNotNil(engine)
   }
 
+  func testAudioEngineStopsAndIsDestroyedWithASubscription() throws {
+    var engine: AudioEngine? = AudioEngine(hardwareEnabled: false)
+    let input = try XCTUnwrap(engine).addInput(uid: "missing-device")
+    _ = try XCTUnwrap(engine).subscribe(input: input) { _ in }
+    try XCTUnwrap(engine).stop()
+    engine = nil
+  }
+
   func testInputDevicePlaylistWritesByteRangesAndVODEnd() throws {
     let directory = FileManager.default.temporaryDirectory
       .appendingPathComponent(UUID().uuidString, isDirectory: true)

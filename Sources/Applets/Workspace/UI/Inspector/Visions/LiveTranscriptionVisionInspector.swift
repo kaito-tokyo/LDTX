@@ -2,21 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXWorkspaceAppletModel
 import Speech
 import SwiftUI
 
 struct LiveTranscriptionVisionInspector: View {
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   @Binding var vision: Ldtx_Workspace_V4_LiveTranscriptionVision
 
   @State private var supportedLocales: [String] = []
 
+  private var visionID: Int64? { WorkspaceInternalID.checked(vision.internalID, of: "Vision") }
+
   var body: some View {
     Form {
       Section("Transcript") {
-        if let id = vision.internalID, let failure = stateService.visionFailureMessages[id] {
+        if let id = visionID, let failure = document.visionFailureMessages[id] {
           Text(failure).foregroundStyle(.red)
-        } else if let id = vision.internalID, let result = stateService.visionResults[id] {
+        } else if let id = visionID, let result = document.visionResults[id] {
           Text(result.isEmpty ? "Listening." : result).textSelection(.enabled)
         } else {
           Text("Waiting for the transcription model.").foregroundStyle(.secondary)
@@ -24,12 +27,13 @@ struct LiveTranscriptionVisionInspector: View {
       }
       Section("Live Transcription Vision") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
-          .disabled(stateService.isOutputActive)
+          .groupsWorkspaceEdits()
+          .disabled(document.isOutputActive)
         LiveTranscriptionAudioInputDropdown(
-          audioDevices: stateService.workspaceDefinition.audioDevices,
+          audioDevices: document.workspaceDefinition.audioDevices,
           selection: $vision.audioInputDeviceInternalIDIfPresent
         )
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
       }
       Section {
         Picker("Model", selection: modelSelection) {
@@ -38,27 +42,31 @@ struct LiveTranscriptionVisionInspector: View {
           Text("Dictation Transcriber").tag(
             Ldtx_Workspace_V4_LiveTranscriptionVision.Model.dictationTranscriber)
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
         Picker("Language", selection: $vision.locale.defaulting(to: "")) {
           ForEach(localeChoices, id: \.self) { identifier in
             Text(Self.localizedName(identifier)).tag(identifier)
           }
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
         LabeledContent("Maximum Characters") {
           TextField(
             "Characters", value: maximumTextLength, format: .number
           )
+          .groupsWorkspaceEdits()
           .multilineTextAlignment(.trailing)
           .frame(width: 90)
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
       } header: {
         Text("Transcription")
       } footer: {
         Text(
           "The text variable shows the most recent characters. Words appear as soon as they are heard and are corrected when each sentence is finalized. Speech Transcriber corrects text less often; Dictation Transcriber shows each word sooner."
         )
+      }
+      if let visionID {
+        WorkspaceResourceDeleteButton(document: document, kind: .vision, id: visionID)
       }
     }
     .formStyle(.grouped)
@@ -111,10 +119,21 @@ struct LiveTranscriptionAudioInputDropdown: View {
   var body: some View {
     Picker("Audio Input", selection: $selection) {
       Text("None").tag(Int64?.none)
-      ForEach(audioDevices, id: \.internalID) { device in
-        Text(device.displayName ?? "(invalid)").tag(device.internalID)
+      ForEach(Self.choices(audioDevices)) { device in
+        Text(device.definition.displayName ?? "(invalid)").tag(Optional(device.id))
       }
     }
     .accessibilityIdentifier("workspace.liveTranscription.audioInput")
+  }
+
+  /// The Audio Input Devices offered, each with its checked internal ID.
+  static func choices(
+    _ audioDevices: [Ldtx_Workspace_V4_AudioInputDevice],
+    reportMissingID: (_ index: Int) -> Void = {
+      reportMissingInternalID(kind: "Audio Input Device", at: $0)
+    }
+  ) -> [IdentifiedResource<Ldtx_Workspace_V4_AudioInputDevice>] {
+    IdentifiedResource.list(
+      audioDevices, internalID: \.internalID, reportMissingID: reportMissingID)
   }
 }

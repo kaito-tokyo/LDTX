@@ -39,8 +39,8 @@ extension AppUIComponentTestSuite.Shard1 {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let diskName = "00-00-00.000.TXT"
       try Data("External\n".utf8).write(to: directory.appendingPathComponent(diskName))
-      _ = try RecordingMarkerStore(recordingDirectoryURL: url).createMarker(
-        at: CMTime(value: 1, timescale: 1), note: "Unrelated")
+      try writeExternalRecordingMarker(
+        in: url, at: CMTime(value: 1, timescale: 1), note: "Unrelated")
       try await saveRecordingTestDocument(document, to: url)
       expectEqual(document.markers.first?.fileName, staleName)
       try expectEqual(
@@ -78,8 +78,7 @@ extension AppUIComponentTestSuite.Shard1 {
           progress: manager.subprogress(assigningCount: 1))
       }
       try await write(deletion, previous: nil)
-      _ = try RecordingMarkerStore(recordingDirectoryURL: url).createMarker(
-        at: .zero, note: "External")
+      try writeExternalRecordingMarker(in: url, at: .zero, note: "External")
       let next = try await document.snapshot(
         contentType: RecordPlayerDocument.readableContentTypes[0])
       try await write(next, previous: deletion)
@@ -194,17 +193,17 @@ extension AppUIComponentTestSuite.Shard1 {
       let url = try makeRecordingTestPackage()
       defer { try? FileManager.default.removeItem(at: url) }
       let store = RecordingMarkerStore(recordingDirectoryURL: url)
-      _ = try store.createMarker(at: .zero, note: "Saved note")
-      _ = try store.createMarker(
-        at: CMTime(seconds: 1, preferredTimescale: 1000), note: "Saved marker")
+      try writeExternalRecordingMarker(in: url, at: .zero, note: "Saved note")
+      try writeExternalRecordingMarker(
+        in: url, at: CMTime(seconds: 1, preferredTimescale: 1000), note: "Saved marker")
       let previous = try await readRecordingTestSnapshot(url)
       let document = RecordPlayerDocument(fileURL: url)
       try await document.apply(snapshot: previous, previous: nil)
       try document.createMarker(note: "Edited note", at: .zero)
       try document.deleteMarker(try require(document.markers.last))
       try document.createMarker(note: "Pending", at: CMTime(seconds: 2, preferredTimescale: 1000))
-      _ = try RecordingMarkerStore(recordingDirectoryURL: url).createMarker(
-        at: CMTime(seconds: 3, preferredTimescale: 1000), note: "External")
+      try writeExternalRecordingMarker(
+        in: url, at: CMTime(seconds: 3, preferredTimescale: 1000), note: "External")
       try await document.apply(snapshot: readRecordingTestSnapshot(url), previous: previous)
       expectEqual(document.markers.map(\.note), ["Saved note", "Saved marker", "External"])
       try await saveRecordingTestDocument(document, to: url)
@@ -281,8 +280,8 @@ extension AppUIComponentTestSuite.Shard1 {
       try document.createMarker(note: "Delete", at: .zero)
       try await saveRecordingTestDocument(document, to: url)
       try document.deleteMarker(try require(document.markers.first))
-      _ = try RecordingMarkerStore(recordingDirectoryURL: url).createMarker(
-        at: CMTime(seconds: 1, preferredTimescale: 1000), note: "External")
+      try writeExternalRecordingMarker(
+        in: url, at: CMTime(seconds: 1, preferredTimescale: 1000), note: "External")
       try await saveRecordingTestDocument(document, to: url)
       try expectEqual(
         RecordingMarkerStore(recordingDirectoryURL: url).markers().map(\.note), ["External"])

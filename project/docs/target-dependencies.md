@@ -31,7 +31,7 @@ flowchart TD
     Devices --> Contract
     Devices --> Capture[LDTXCapture]
     Capture --> Corelibs
-    RTMPS[LDTXYouTubeRTMPS] --> Corelibs
+    RTMPS[LDTXRTMPS] --> Corelibs
     RTMPS --> ERTMP[LDTXEnhancedRTMP package]
     Twitch[LDTXTwitchEnhancedBroadcasting] --> Corelibs
 ```
@@ -52,7 +52,7 @@ UI still uses the lightweight Corelibs bundle values and document IO, model/edit
 values, macOS value conversions and reusable text/view components. It has no
 direct target dependency on ProgramRuntime, DeviceRegistry, Capture, Vision,
 BackgroundSegmentation, VideoComposition, VideoRendering, TaskQueue, YouTube,
-YouTubeRTMPS or TwitchEnhancedBroadcasting. Device previews use presentation fixtures; GPU preview
+RTMPS or TwitchEnhancedBroadcasting. Device previews use presentation fixtures; GPU preview
 assembly is compiled in the controller target.
 
 Corelibs depends on `LDTXMessages` and re-exports its Swift message API.

@@ -28,10 +28,7 @@ public final class WorkspaceWindowRuntime {
   private let selectProgramHandler: (Int64?) -> Void
   public private(set) var landscapeRuntime: ProgramRuntime?
   public private(set) var portraitRuntime: ProgramRuntime?
-  let internalIDGenerator = WorkspaceInternalIDGenerator.shared
   public private(set) var recordingState: WorkspaceRecordingState = .idle
-  public private(set) var visionFailureMessages: [Int64: String] = [:]
-  public private(set) var visionResults: [Int64: String] = [:]
   public private(set) var variableStore: [LDTXVariableKey: String]
   private var variableStoreGeneration = UUID()
   /// One Web Widget runtime per Web Widget component, shared by both canvases.
@@ -45,6 +42,20 @@ public final class WorkspaceWindowRuntime {
   var visionArchiveTimedHandler: ((Int64, CIImage, String, UInt64?, URL) -> Void)?
   var visionArchiveTimelineProvider: (() -> UInt64?)?
   var visionArchivePackageURL: URL?
+  /// The latest projection failure of each Canvas, keyed by its preferences target. A Canvas
+  /// whose projection fails keeps its previous Program; the failure is reported once per
+  /// distinct message, and again only after a projection succeeds.
+  @ObservationIgnored private var projectionFailures: [String: String] = [:]
+  @ObservationIgnored private var unreportedProjectionFailures: [any Error] = []
+  /// Receives projection failures. Failures before it is set are delivered when it is set.
+  @ObservationIgnored public var projectionFailureHandler: ((any Error) -> Void)? {
+    didSet {
+      guard let projectionFailureHandler else { return }
+      let failures = unreportedProjectionFailures
+      unreportedProjectionFailures = []
+      failures.forEach(projectionFailureHandler)
+    }
+  }
 
   public init(
     persistence: WorkspaceV4PersistenceCoordinator,
@@ -152,8 +163,33 @@ public final class WorkspaceWindowRuntime {
 
   private func refreshOverlayContent() {
     guard !isShutDown, let programID = selectedProgramInternalID else { return }
-    _ = try? runtimeProjection(programInternalID: programID, target: .landscape)
-    _ = try? runtimeProjection(programInternalID: programID, target: .portrait)
+    for target in [WorkspaceCanvasTarget.landscape, .portrait] {
+      _ = projection(programInternalID: programID, target: target)
+    }
+  }
+
+  /// The projection of a Program onto one Canvas, or nil after reporting why it failed.
+  private func projection(programInternalID: Int64, target: WorkspaceCanvasTarget)
+    -> WorkspaceV4RuntimeProjection?
+  {
+    let key = Self.imageOwner(target)
+    do {
+      let projection = try runtimeProjection(programInternalID: programInternalID, target: target)
+      projectionFailures[key] = nil
+      return projection
+    } catch is CancellationError {
+      return nil
+    } catch {
+      let message = error.localizedDescription
+      guard projectionFailures[key] != message else { return nil }
+      projectionFailures[key] = message
+      if let projectionFailureHandler {
+        projectionFailureHandler(error)
+      } else {
+        unreportedProjectionFailures.append(error)
+      }
+      return nil
+    }
   }
 
   public func setRecordingState(_ state: WorkspaceRecordingState) {
@@ -172,6 +208,13 @@ public final class WorkspaceWindowRuntime {
   ) throws {
     var editedWorkspace = persistenceCoordinator.workspace
     try mutation(&editedWorkspace)
+    // A change that leaves a resource without a valid, unique internal ID is a bug.
+    let issues = WorkspaceInternalID.issuesIntroduced(
+      by: editedWorkspace.definition, over: persistenceCoordinator.workspace.definition)
+    guard issues.isEmpty else {
+      WorkspaceInternalID.reportRejectedChange(issues)
+      throw WorkspaceV4ValidationError(diagnostics: issues)
+    }
     try replaceWorkspace(editedWorkspace)
     updateRuntimes()
   }
@@ -247,8 +290,7 @@ public final class WorkspaceWindowRuntime {
       return
     }
     guard
-      let projection = try? runtimeProjection(
-        programInternalID: selectedProgramInternalID, target: target)
+      let projection = projection(programInternalID: selectedProgramInternalID, target: target)
     else { return }
     images.retain(projection.configuration.composite.imageURLs, owner: Self.imageOwner(target))
     runtime?.updateProgram(projection.configuration)
@@ -279,19 +321,19 @@ public final class WorkspaceWindowRuntime {
     let assignments = physicalDeviceIDsProvider()
     for wrapper in workspace.definition.videoComponents {
       guard case .vfxSource(let source) = wrapper.videoComponent,
-        let sourceID = source.internalID,
+        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
         case .avCaptureDevice(let id)? = assignments[sourceID], !id.isEmpty
       else { continue }
       videoCameraIDs.insert(id)
     }
     for device in workspace.definition.audioDevices {
-      guard let deviceID = device.internalID,
+      guard let deviceID = WorkspaceInternalID.checked(device.internalID, of: "Audio Input Device"),
         case .coreAudioDevice(let id)? = assignments[deviceID], !id.isEmpty
       else { continue }
       audioDeviceIDs.insert(id)
     }
     let frameRate = workspace.definition.canvasConfiguration?.frameRate ?? 0
-    captureSessionCoordinator.synchronizePhysicalInputCapturesReportingResult(
+    captureSessionCoordinator.synchronizePhysicalInputCaptures(
       videoCameraIDs: videoCameraIDs,
       audioDeviceIDs: audioDeviceIDs,
       availableCameraIDs: availableCameraIDs,
@@ -352,16 +394,11 @@ public final class WorkspaceWindowRuntime {
         }.first
       },
       frameForVision: { vision in try await self.frameForVision(vision) },
-      reportResult: { internalID, result in
-        guard self.variableStoreGeneration == generation else { return }
-        self.visionResults[internalID] = result
-        self.visionFailureMessages.removeValue(forKey: internalID)
-      },
-      reportFailure: { internalID, error in
+      // The Workspace document shows results and failures; the runtime keeps only variables.
+      reportResult: { _, _ in },
+      reportFailure: { internalID, _ in
         guard self.variableStoreGeneration == generation else { return }
         self.variableStore.reset(visionID: internalID)
-        self.visionResults.removeValue(forKey: internalID)
-        self.visionFailureMessages[internalID] = error.localizedDescription
       },
       archiveResult: { [weak self] internalID, image, output in
         self?.visionArchiveHandler?(internalID, image, output)
@@ -387,9 +424,6 @@ public final class WorkspaceWindowRuntime {
     }
     context.recordingPackageURL = { [weak self] in self?.visionArchivePackageURL }
     context.videoComponents = definition.videoComponents
-    context.reportPreparationRecovered = { [weak self] id in
-      self?.visionFailureMessages.removeValue(forKey: id)
-    }
     context.modelURL = { [weak self] id in self?.workspace.visionModels[id] }
     context.frameForSceneDetector = { [weak self] vision in
       guard let self else { throw WorkspaceVisionFeatureError.frameUnavailable }
@@ -447,7 +481,9 @@ public final class WorkspaceWindowRuntime {
     classifyResult: (CIImage) async throws -> VisionClassificationResult
   ) async throws -> String {
     let context = visionFeatureContext
-    guard let visionID = vision.internalID else { throw NanopbError.malformed }
+    guard let visionID = WorkspaceInternalID.checked(vision.internalID, of: "Vision") else {
+      throw WorkspaceRuntimeError.missingInternalID
+    }
     do {
       // Keep archive ownership tied to the request that began before any
       // asynchronous frame/model work could cross a recording Cut.
@@ -567,16 +603,21 @@ extension WorkspaceWindowRuntime: WorkspaceWindowRuntimeProtocol {}
 public enum WorkspaceRuntimeError: Error, LocalizedError, Equatable, Sendable {
   case invalidAudioChannelGain
   case invalidAudioMasterVolume
-  case missingVideoLayer(Int64)
   case missingProgram(Int64)
-  case missingVision(Int64)
   case missingResource(Int64)
-  case resourceInUse(Int64)
+  case resourceInUse(Int64, WorkspaceRemovableResource)
+  /// A resource without an internal ID, which is a bug. ``WorkspaceInternalID`` reports it.
+  case missingInternalID
 
   public var errorDescription: String? {
     switch self {
-    case .resourceInUse:
-      "Remove this Video Component from Programs, Visions, and the PTS master before deleting it."
+    case .missingInternalID: "A Workspace resource has no internal ID."
+    case .resourceInUse(_, .videoComponent):
+      "A Vision reads this Video Component. Delete the Vision or choose another input first."
+    case .resourceInUse(_, .audioDevice):
+      "A Vision reads this Audio Input Device. Delete the Vision or choose another input first."
+    case .resourceInUse(_, .vision):
+      "A Dynamic Text shows this Vision. Remove it from the Dynamic Text first."
     default: "The Workspace operation could not be completed: \(self)."
     }
   }

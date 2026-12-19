@@ -121,26 +121,42 @@ public struct SessionRecordAudioTrack: Sendable, Equatable {
 
 public enum SessionRecordFinalizationResult: Sendable {
   case finalized
+  /// The package was left in place without being finished.
   case preservedIncomplete
+  /// The package held no media, or the record was cancelled, so it was deleted.
+  case discarded
   case failed(any Error)
 }
 
+/// Canvas video held after its first sync sample until every recorded Canvas has one.
+///
+/// Dropping the oldest samples would cut the GOP that the sync sample starts, so a window that
+/// spans more than `maximumDuration`, the same 60 seconds as the pending audio window, fails the
+/// record instead.
 struct SessionRecordPendingVideoWindow {
-  static let defaultSampleLimit = 600
+  static let maximumDuration = CMTime(seconds: 60, preferredTimescale: 600)
 
-  private let sampleLimit: Int
+  private let maximumDuration: CMTime
   private var samples: [CMSampleBuffer] = []
+  private var hasOverflowed = false
 
-  init(sampleLimit: Int = defaultSampleLimit) {
-    precondition(sampleLimit > 0)
-    self.sampleLimit = sampleLimit
+  init(maximumDuration: CMTime = Self.maximumDuration) {
+    self.maximumDuration = maximumDuration
   }
 
-  mutating func append(_ sampleBuffer: CMSampleBuffer) {
+  /// Holds `sampleBuffer`. Returns false once, when the window first overflows; it then lets go
+  /// of its samples and ignores later ones, since the record has failed.
+  mutating func append(_ sampleBuffer: CMSampleBuffer) -> Bool {
+    guard !hasOverflowed else { return true }
     samples.append(sampleBuffer)
-    if samples.count > sampleLimit {
-      samples.removeFirst(samples.count - sampleLimit)
-    }
+    guard let first = samples.first,
+      CMTimeCompare(
+        CMTimeSubtract(sampleBuffer.presentationTimeStamp, first.presentationTimeStamp),
+        maximumDuration) > 0
+    else { return true }
+    hasOverflowed = true
+    samples.removeAll(keepingCapacity: false)
+    return false
   }
 
   mutating func drain() -> [CMSampleBuffer] {
@@ -163,11 +179,6 @@ public final class SessionRecordService: @unchecked Sendable {
     let sampleBuffer: CMSampleBuffer
     let audioFormatDescription: CMAudioFormatDescription?
   }
-  // @unchecked Sendable: The `CMSampleBuffer` is only read, and is handed synchronously to a
-  // `mediaQueue.sync` block that finishes before the caller returns.
-  private struct SendableSampleBuffer: @unchecked Sendable {
-    let value: CMSampleBuffer
-  }
 
   private enum State {
     case idle
@@ -178,7 +189,7 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public let packageDirectory: URL
 
-  private var package: HLSByteRangeRecordingPackage?
+  private var package: DASHRecordingPackageWriter?
   private var timelineNormalizer: RecordingTimelineNormalizer?
   private let inputRecordingWindow = SessionRecordInputWindow()
   private let mainAudioRecordingWindow = SessionRecordInputWindow()
@@ -304,18 +315,18 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public func appendMainVideo(_ sampleBuffer: CMSampleBuffer) {
     guard recordsLandscape else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync { appendMainVideoOnMediaQueue(sample.value) }
   }
 
   public func appendPortraitVideo(_ sampleBuffer: CMSampleBuffer) {
     guard recordsPortrait else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync {
       guard isWriting else { return }
       if !hasAcceptedFirstPortraitVideo {
         if pendingFirstPortraitVideo != nil {
-          pendingPortraitVideo.append(sample.value)
+          if !pendingPortraitVideo.append(sample.value) { reportPendingVideoOverflow() }
           return
         }
         do {
@@ -353,10 +364,16 @@ public final class SessionRecordService: @unchecked Sendable {
     _ sampleBuffer: CMSampleBuffer,
     mainAudioFormatDescription: CMAudioFormatDescription? = nil
   ) throws {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     try mediaQueue.sync {
       try acceptFirstPortraitVideoOnMediaQueue(
         sample.value, mainAudioFormatDescription: mainAudioFormatDescription)
+    }
+  }
+
+  private func reportPendingVideoOverflow() {
+    Task { @MainActor in
+      failureHandler(SessionRecordServiceError.otherCanvasVideoDidNotStart)
     }
   }
 
@@ -364,7 +381,7 @@ public final class SessionRecordService: @unchecked Sendable {
     guard isWriting else { return }
     if !acceptedFirstVideo {
       if pendingFirstVideo != nil {
-        pendingLandscapeVideo.append(sampleBuffer)
+        if !pendingLandscapeVideo.append(sampleBuffer) { reportPendingVideoOverflow() }
         return
       }
       do {
@@ -382,7 +399,7 @@ public final class SessionRecordService: @unchecked Sendable {
     _ sampleBuffer: CMSampleBuffer,
     mainAudioFormatDescription: CMAudioFormatDescription? = nil
   ) throws {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     try mediaQueue.sync {
       try acceptFirstVideoOnMediaQueue(
         sample.value, mainAudioFormatDescription: mainAudioFormatDescription)
@@ -484,13 +501,13 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public func appendMainAudioMix(_ sampleBuffer: CMSampleBuffer) {
     guard recordsLandscape else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync { appendMainAudioMixOnMediaQueue(sample.value) }
   }
 
   public func appendPortraitAudioMix(_ sampleBuffer: CMSampleBuffer) {
     guard recordsPortrait else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync {
       guard isWriting else { return }
       guard hasAcceptedFirstPortraitVideo else {
@@ -511,7 +528,7 @@ public final class SessionRecordService: @unchecked Sendable {
   }
 
   public func appendInputAudio(_ sampleBuffer: CMSampleBuffer, trackID: String) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync { appendInputAudioOnMediaQueue(sample.value, trackID: trackID) }
   }
 
@@ -645,13 +662,13 @@ public final class SessionRecordService: @unchecked Sendable {
     do {
       try RecordingCustomFieldsFile.write(customFields, to: packageDirectory)
       let recordingAudioTracks = audioTracks.map {
-        HLSByteRangeRecordingAudioTrack(
+        DASHRecordingAudioTrack(
           id: $0.trackID,
           displayName: $0.displayName,
           fileNameStem: $0.fileNameStem)
       }
-      let package = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      let package = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: packageDirectory,
           recordID: recordID,
           targetDurationSeconds: writerConfiguration.targetSegmentDurationSeconds,
@@ -661,9 +678,7 @@ public final class SessionRecordService: @unchecked Sendable {
           landscapeBandwidth: writerConfiguration.videoBitRate + writerConfiguration.audioBitRate,
           portraitBandwidth: portraitWriterConfiguration.videoBitRate
             + portraitWriterConfiguration.audioBitRate,
-          includesMainAudioTrack: false,
           audioTracks: recordingAudioTracks,
-          formatVersion: 3,
           recordsLandscape: recordsLandscape,
           recordsPortrait: recordsPortrait),
         directoryIsReserved: true)
@@ -843,12 +858,16 @@ public final class SessionRecordService: @unchecked Sendable {
     }
     if stopOptions.discardsPackage {
       discardCancelledPackage()
-      completeStop(.preservedIncomplete)
+      completeStop(.discarded)
       return
     }
     if stopOptions.preservesIncompletePackage {
-      if !stopOptions.acceptedFirstVideo { discardCancelledPackage() }
-      completeStop(.preservedIncomplete)
+      if stopOptions.acceptedFirstVideo {
+        completeStop(.preservedIncomplete)
+      } else {
+        discardCancelledPackage()
+        completeStop(.discarded)
+      }
       return
     }
     do {
@@ -856,7 +875,7 @@ public final class SessionRecordService: @unchecked Sendable {
         if !stopOptions.acceptedFirstVideo && !stopOptions.resourcePreparationFailed {
           // The package holds no media; release the name reserved at creation.
           discardCancelledPackage()
-          completeStop(.preservedIncomplete)
+          completeStop(.discarded)
           return
         }
         completeStop(
@@ -1049,6 +1068,8 @@ public enum SessionRecordServiceError: Error, LocalizedError {
   case firstVideoAlreadyAccepted
   case firstVideoMustBeSync
   case resourcePreparationFailed
+  /// One Canvas started while the other produced no sync sample for the pending video window.
+  case otherCanvasVideoDidNotStart
 
   public var errorDescription: String? {
     switch self {
@@ -1061,6 +1082,8 @@ public enum SessionRecordServiceError: Error, LocalizedError {
     case .firstVideoAlreadyAccepted: "The first video sample was already accepted."
     case .firstVideoMustBeSync: "A Session Record must begin with a sync video sample."
     case .resourcePreparationFailed: "Recording resources could not be prepared."
+    case .otherCanvasVideoDidNotStart:
+      "One Canvas did not start its video within 60 seconds of the other, so the recording stopped."
     }
   }
 }

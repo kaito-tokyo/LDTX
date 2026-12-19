@@ -23,24 +23,14 @@ targets:
     platform: macOS
     sources:
       - Sources/LDTXVisionTraining
+    dependencies:
+      - target: LDTXVision
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXVisionTraining
         PRODUCT_MODULE_NAME: LDTXVisionTraining
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
-  LDTXAppHelper:
-    type: framework
-    platform: macOS
-    sources:
-      - Sources/LDTXAppHelper
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXAppHelper
-        PRODUCT_MODULE_NAME: LDTXAppHelper
-        GENERATE_INFOPLIST_FILE: YES
-        DEFINES_MODULE: YES
-        SKIP_INSTALL: YES
   LDTXUtils:
     type: framework
     platform: macOS
@@ -125,24 +115,15 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
         OTHER_LDFLAGS: "$(inherited) -framework CoreAudio -framework CoreFoundation"
-  LDTXDash:
-    type: framework
-    platform: macOS
-    sources:
-      - Sources/LDTXDash
-    dependencies:
-      - target: LDTXMP4
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXDash
-        PRODUCT_MODULE_NAME: LDTXDash
-        GENERATE_INFOPLIST_FILE: YES
-        DEFINES_MODULE: YES
   LDTXMP4:
     type: framework
     platform: macOS
     sources:
       - Sources/LDTXMP4
+    dependencies:
+      # The AAC encoder, PCM writer, clocks and AVAssetWriter lifecycle gate live in LDTXAudioKit.
+      - package: LDTXAudioKit
+        product: LDTXAudioKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXMP4
@@ -235,11 +216,11 @@ targets:
         PRODUCT_MODULE_NAME: LDTXProgramRendering
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
-  LDTXYouTubeRTMPS:
+  LDTXRTMPS:
     type: framework
     platform: macOS
     sources:
-      - Sources/LDTXYouTubeRTMPS
+      - Sources/LDTXRTMPS
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
@@ -247,8 +228,8 @@ targets:
         product: LDTXEnhancedRTMP
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXYouTubeRTMPS
-        PRODUCT_MODULE_NAME: LDTXYouTubeRTMPS
+        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXRTMPS
+        PRODUCT_MODULE_NAME: LDTXRTMPS
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
   LDTXTwitchEnhancedBroadcasting:
@@ -273,8 +254,7 @@ targets:
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
-      - target: LDTXDash
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXYouTube
@@ -318,11 +298,10 @@ targets:
       - package: LDTXAudioKit
         product: LDTXAudioKit
       - target: LDTXCapture
-      - target: LDTXDash
       - target: LDTXInternalProtocols
       - target: LDTXMP4
       - target: LDTXTwitchEnhancedBroadcasting
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
       - package: LDTXEnhancedRTMP
         product: LDTXEnhancedRTMP
       - package: Corelibs
@@ -423,7 +402,7 @@ targets:
       - target: LDTXTaskQueue
       - target: LDTXVision
       - target: LDTXTwitchEnhancedBroadcasting
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXWorkspaceAppletService
@@ -444,7 +423,12 @@ targets:
           - WorkspaceDocumentConnection.swift
           - WorkspaceDocumentCloseCoordinator.swift
           - WorkspaceAppletCoordinator.swift
+          - WorkspaceAppletCoordinator+Actions.swift
+          - WorkspaceAppletCoordinator+Close.swift
+          - WorkspaceAppletCoordinator+Inputs.swift
           - WorkspaceAppletCoordinator+ModelInformation.swift
+          - WorkspaceAppletCoordinator+OutputStart.swift
+          - WorkspaceAppletCoordinator+Programs.swift
           - WorkspaceVideoLayerMeasurer.swift
           - Preview
           - WorkspaceStreamDeck.swift
@@ -465,7 +449,7 @@ targets:
       - target: LDTXProgramRuntime
       - target: LDTXVideoRendering
       - target: LDTXTaskQueue
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXWorkspaceAppletController

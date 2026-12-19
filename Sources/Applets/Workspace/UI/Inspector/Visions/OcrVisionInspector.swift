@@ -7,21 +7,23 @@ import LDTXWorkspaceAppletModel
 import SwiftUI
 
 struct OcrVisionInspector: View {
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   @Binding var vision: Ldtx_Workspace_V4_OcrVision
 
   var canRun: () -> Bool = { false }
   var run: () -> Void = {}
 
+  private var visionID: Int64? { WorkspaceInternalID.checked(vision.internalID, of: "Vision") }
+
   var body: some View {
     Form {
       Section("Recognition Result") {
         Button("Run", systemImage: "text.viewfinder", action: run)
-          .disabled(stateService.isClosed || !canRun())
+          .disabled(document.isClosed || !canRun())
           .accessibilityIdentifier("workspace.runOCR")
-        if let id = vision.internalID, let failure = stateService.visionFailureMessages[id] {
+        if let id = visionID, let failure = document.visionFailureMessages[id] {
           Text(failure).foregroundStyle(.red)
-        } else if let id = vision.internalID, let result = stateService.visionResults[id] {
+        } else if let id = visionID, let result = document.visionResults[id] {
           Text(result.isEmpty ? "No text recognized." : result).textSelection(.enabled)
         } else {
           Text("Waiting for recognition.").foregroundStyle(.secondary)
@@ -29,12 +31,13 @@ struct OcrVisionInspector: View {
       }
       Section("OCR Vision") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
+          .groupsWorkspaceEdits()
         VisionInputVideoComponentDropdown(
-          videoComponents: stateService.workspaceDefinition.videoComponents,
+          videoComponents: document.workspaceDefinition.videoComponents,
           selection: $vision.videoComponentInternalIDIfPresent)
         TriggerEditor(triggers: $vision.triggers)
       }
-      .disabled(stateService.isOutputActive)
+      .disabled(document.isOutputActive)
       Section("Text Recognition") {
         LabeledContent("Recognition", value: "Accurate")
         Toggle(
@@ -45,29 +48,37 @@ struct OcrVisionInspector: View {
           "Languages (comma separated)",
           text: Binding(
             get: { vision.recognitionLanguages.joined(separator: ", ") },
-            set: { vision.recognitionLanguages = Self.commaSeparatedValues($0) }))
+            set: { vision.recognitionLanguages = Self.commaSeparatedValues($0) })
+        )
+        .groupsWorkspaceEdits()
         TextField(
           "Custom Words (comma separated)",
           text: Binding(
             get: { vision.customWords.joined(separator: ", ") },
-            set: { vision.customWords = Self.commaSeparatedValues($0) }))
+            set: { vision.customWords = Self.commaSeparatedValues($0) })
+        )
+        .groupsWorkspaceEdits()
         LabeledContent("Minimum Text Height") {
           TextField(
             "Fraction", value: $vision.minimumTextHeight.defaulting(to: .init()),
             format: RationalFormatStyle()
           )
+          .groupsWorkspaceEdits()
           .multilineTextAlignment(.trailing)
           .frame(width: 90)
         }
       }
-      .disabled(stateService.isOutputActive)
+      .disabled(document.isOutputActive)
       Section("Region of Interest") {
         RegionOfInterestEditor(
-          inputSize: stateService.workspaceDefinition.videoComponents.first {
+          inputSize: document.workspaceDefinition.videoComponents.first {
             $0.internalID == vision.videoComponentInternalID
           }?.renderingSize ?? (1920, 1080), roi: $vision.regionOfInterest.defaulting(to: .init()))
       }
-      .disabled(stateService.isOutputActive)
+      .disabled(document.isOutputActive)
+      if let visionID {
+        WorkspaceResourceDeleteButton(document: document, kind: .vision, id: visionID)
+      }
     }
     .formStyle(.grouped)
   }
@@ -82,25 +93,25 @@ struct OcrVisionInspector: View {
 
 #if DEBUG
   #Preview("Default") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .ocrVision, internalID: 10))
-    @Bindable var boundStore = stateService
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .ocrVision(10))
+    @Bindable var boundStore = document
     if let vision = $boundStore.ocrVision(internalID: 10) {
       OcrVisionInspector(
-        stateService: stateService, vision: vision
+        document: document, vision: vision
       )
       .frame(width: 480, height: 800, alignment: .topLeading)
     }
   }
 
   #Preview("Output Active") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
-      inspectorSelector: .init(kind: .ocrVision, internalID: 10),
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
+      inspectorSelector: .ocrVision(10),
       isOutputActive: true)
-    @Bindable var boundStore = stateService
+    @Bindable var boundStore = document
     if let vision = $boundStore.ocrVision(internalID: 10) {
       OcrVisionInspector(
-        stateService: stateService, vision: vision
+        document: document, vision: vision
       )
       .frame(width: 480, height: 800, alignment: .topLeading)
     }

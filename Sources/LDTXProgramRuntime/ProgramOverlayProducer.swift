@@ -11,15 +11,20 @@ public final class ProgramOverlayProducer: Sendable {
   public let textures = ProgramOverlayTextureStore()
   private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.overlay-producer", qos: .userInitiated)
   // @unchecked Sendable: Every property is read and written only inside closures run on the
-  // producer's serial `queue` (`update`, `stop` and `deinit`), except `factory`, which is an
-  // immutable `let`.
+  // producer's serial `queue` (`update`, `stop` and `deinit`), except `factory` and `uptime`,
+  // which are immutable `let`s.
   private final class State: @unchecked Sendable {
     var registry: ProgramOverlayRegistry?
     var failedConfiguration: InitializationConfiguration?
     var retryAfter: TimeInterval = 0
     let factory: @Sendable () throws -> ProgramOverlayRegistry
-    init(factory: @escaping @Sendable () throws -> ProgramOverlayRegistry) {
+    let uptime: @Sendable () -> TimeInterval
+    init(
+      factory: @escaping @Sendable () throws -> ProgramOverlayRegistry,
+      uptime: @escaping @Sendable () -> TimeInterval
+    ) {
       self.factory = factory
+      self.uptime = uptime
     }
   }
   private let state: State
@@ -31,15 +36,19 @@ public final class ProgramOverlayProducer: Sendable {
   ) {
     self.init(registryFactory: {
       guard let device = MTLCreateSystemDefaultDevice() else {
-        throw MetalClockOverlayRendererError.textureCreationFailed
+        throw MetalTextOverlayRendererError.textureCreationFailed
       }
       return try ProgramOverlayRegistry(
         device: device, currentTimeProvider: currentTimeProvider, webWidgets: webWidgets)
     })
   }
 
-  init(registryFactory: @escaping @Sendable () throws -> ProgramOverlayRegistry) {
-    state = State(factory: registryFactory)
+  /// `uptime` reads the seconds that the one-second retry delay after a failed setup counts.
+  init(
+    registryFactory: @escaping @Sendable () throws -> ProgramOverlayRegistry,
+    uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+  ) {
+    state = State(factory: registryFactory, uptime: uptime)
   }
 
   public func update(
@@ -51,7 +60,7 @@ public final class ProgramOverlayProducer: Sendable {
     queue.async { [state, textures] in
       let hasOverlays = composite.steps.contains {
         switch $0.component {
-        case .clock, .webWidget: true
+        case .textOverlay, .webWidget: true
         default: false
         }
       }
@@ -64,7 +73,7 @@ public final class ProgramOverlayProducer: Sendable {
       let key = InitializationConfiguration(
         steps: composite.steps.compactMap {
           switch $0.component {
-          case .clock(let component):
+          case .textOverlay(let component):
             InitializationConfiguration.Step(name: $0.name, component: component)
           case .webWidget(let component):
             InitializationConfiguration.Step(name: $0.name, component: component)
@@ -75,14 +84,14 @@ public final class ProgramOverlayProducer: Sendable {
       if state.registry == nil {
         guard
           state.failedConfiguration != key
-            || ProcessInfo.processInfo.systemUptime >= state.retryAfter
+            || state.uptime() >= state.retryAfter
         else { return }
         do {
           state.registry = try state.factory()
           state.failedConfiguration = nil
         } catch {
           state.failedConfiguration = key
-          state.retryAfter = ProcessInfo.processInfo.systemUptime + 1
+          state.retryAfter = state.uptime() + 1
           Logger(subsystem: "tokyo.kaito.ldtx", category: "overlay-producer").error(
             "Overlay preparation failed: \((error as NSError).domain, privacy: .private) code=\((error as NSError).code, privacy: .public) detail=\(error.localizedDescription, privacy: .private)"
           )
@@ -93,6 +102,12 @@ public final class ProgramOverlayProducer: Sendable {
         composite: composite, outputWidth: configuration.outputWidth,
         outputHeight: configuration.outputHeight, textures: textures)
     }
+  }
+
+  /// Returns once every update submitted before the call has been applied. Tests use it to
+  /// observe what an update did not do.
+  func waitForPendingUpdates() {
+    queue.sync {}
   }
 
   public func stop(completionHandler: @escaping @Sendable () -> Void = {}) {
@@ -127,7 +142,7 @@ public final class ProgramOverlayProducer: Sendable {
       var outlineDescriptions: [String]
       var webWidgetDescriptions: [String] = []
 
-      init(name: String, component: ClockComponent) {
+      init(name: String, component: TextOverlayComponent) {
         self.name = name
         scalarBitPatterns = [
           component.destinationX.bitPattern,

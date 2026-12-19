@@ -6,31 +6,19 @@
 Feature: LDTXTaskQueue sequence and finish work
 
   @LUB-1006.1 @Integration
-  Scenario: Preserve FIFO order across suspension
-    Given a resource queue whose first command is suspended and whose second command is pending
-    When the first command is released
-    Then the first command completes before the second executes
+  Scenario: Run event tasks in FIFO order
+    Given an event queue whose first task has not called its completion
+    When a second task is enqueued
+    Then the second task starts only after the first task completes
 
   @LUB-1006.2 @Integration
-  Scenario: Drain accepted commands on finish
-    Given a resource queue with accepted commands
-    When finish is requested
-    Then new commands are rejected and finish completes after the accepted commands
+  Scenario: Discard pending tasks on stop
+    Given an event queue with a running task and pending tasks
+    When stop is requested
+    Then the running task observes its stop token and the pending tasks complete as discarded
 
   @LUB-1006.3 @Integration
-  Scenario: Discard pending commands on stop
-    Given a resource queue with a suspended running command and pending commands
-    When stop is requested and the running command observes cancellation
-    Then pending commands never execute and stop completes after the running command exits
-
-  @LUB-1006.4 @Unit
-  Scenario: Deduplicate background task keys
-    Given a background task key that is running or pending
-    When another task with that key is submitted
-    Then the duplicate is rejected without running its task
-
-  @LUB-1006.5 @Unit
-  Scenario: Ignore repeated background completion
-    Given a background task whose completion has already advanced the queue
-    When that completion is called again
-    Then the next running task is not completed or skipped
+  Scenario: Reject work after a stall
+    Given an event queue whose running task has stalled
+    When more tasks are enqueued
+    Then every pending and new task is rejected without blocking another queue

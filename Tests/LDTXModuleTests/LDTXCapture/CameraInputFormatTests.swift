@@ -217,9 +217,10 @@ import Testing
         pixelBuffer: normalized.pixelBuffer, device: device
       ).makeSource(
         from: input)
-      return try compositor.render([
-        CameraInputComponent(
-          source: source, destinationRect: SIMD4(0, 0, 4, 4), sourceRect: sourceRect)
+      return try compositor.renderCommands([
+        .cameraInput(
+          CameraInputComponent(
+            source: source, destinationRect: SIMD4(0, 0, 4, 4), sourceRect: sourceRect))
       ])
     }
     /// A 4x4 one-channel mask of `value` in every texel.

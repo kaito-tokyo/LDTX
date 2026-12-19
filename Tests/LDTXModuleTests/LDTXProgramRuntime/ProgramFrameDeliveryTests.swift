@@ -5,6 +5,7 @@
 import CoreVideo
 import Foundation
 @testable import LDTXProgramRuntime
+import Synchronization
 import Testing
 
 @Suite(.tags(.hard))
@@ -36,8 +37,8 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     firstMailbox.submit(try frame(id: 2))
     secondMailbox.submit(try frame(id: 1))
     releaseFirstDelivery.signal()
-    await firstMailbox.drain()
-    await secondMailbox.drain()
+    await firstMailbox.drained()
+    await secondMailbox.drained()
     firstMailbox.close()
     secondMailbox.close()
 
@@ -74,7 +75,9 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
         group.addTask { subscription.cancel() }
       }
     }
-    await subscription.cancelAndDrain()
+    await withCheckedContinuation { continuation in
+      subscription.cancel { continuation.resume() }
+    }
   }
 
   @Test("LUB-1058: Cancellation closes mailbox after runtime is released")
@@ -105,7 +108,9 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
 
     subscription.cancel()
     releaseBlocker.signal()
-    await subscription.cancelAndDrain()
+    await withCheckedContinuation { continuation in
+      subscription.cancel { continuation.resume() }
+    }
   }
 
   @Test("LUB-1058: Slow consumer coalesces pending frames to latest")
@@ -133,10 +138,98 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     mailbox.submit(try frame(id: 2))
     mailbox.submit(try frame(id: 3))
     releaseFirstDelivery.signal()
-    await mailbox.drain()
+    await mailbox.drained()
     mailbox.close()
 
     expectEqual(deliveredLock.withLock { deliveredFrameIDs }, [1, 3])
+  }
+
+  @Test("LUB-1058: An output subscriber briefly behind receives every frame in order")
+  func everyFrameSubscriberBrieflyBehindReceivesEveryFrame() async throws {
+    let firstDeliveryStarted = DispatchSemaphore(value: 0)
+    let releaseFirstDelivery = DispatchSemaphore(value: 0)
+    let lock = NSLock()
+    var deliveredFrameIDs: [UInt64] = []
+    let failures = Mutex<[ProgramFrameDeliveryFailure]>([])
+    let mailbox = ProgramFrameMailbox(
+      executor: ProgramFrameDeliveryExecutor(
+        label: "ProgramFrameDeliveryIntegrationTestSuite.every-frame-lag"),
+      policy: .everyFrame { failure in failures.withLock { $0.append(failure) } }
+    ) { frame in
+      lock.withLock { deliveredFrameIDs.append(frame.frameID) }
+      if frame.frameID == 1 {
+        firstDeliveryStarted.signal()
+        releaseFirstDelivery.wait()
+      }
+    }
+    // Frames without a clock tick count at 60 frames per second.
+    let limit = ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60)
+
+    mailbox.submit(try frame(id: 1))
+    await expectEqual(
+      Task.detached {
+        waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
+      }.value, .success)
+    for id in 2...UInt64(limit + 1) { mailbox.submit(try frame(id: id)) }
+    releaseFirstDelivery.signal()
+    await mailbox.drained()
+    mailbox.close()
+
+    expectEqual(lock.withLock { deliveredFrameIDs }, Array(1...UInt64(limit + 1)))
+    expectEqual(failures.withLock { $0 }, [])
+  }
+
+  @Test("LUB-1058: An output subscriber that falls behind fails once instead of skipping")
+  func everyFrameSubscriberThatFallsBehindFailsOnce() async throws {
+    let firstDeliveryStarted = DispatchSemaphore(value: 0)
+    let releaseFirstDelivery = DispatchSemaphore(value: 0)
+    let lock = NSLock()
+    var deliveredFrameIDs: [UInt64] = []
+    let failures = Mutex<[ProgramFrameDeliveryFailure]>([])
+    let mailbox = ProgramFrameMailbox(
+      executor: ProgramFrameDeliveryExecutor(
+        label: "ProgramFrameDeliveryIntegrationTestSuite.every-frame"),
+      policy: .everyFrame { failure in failures.withLock { $0.append(failure) } }
+    ) { frame in
+      lock.withLock { deliveredFrameIDs.append(frame.frameID) }
+      if frame.frameID == 1 {
+        firstDeliveryStarted.signal()
+        releaseFirstDelivery.wait()
+      }
+    }
+
+    mailbox.submit(try frame(id: 1))
+    await expectEqual(
+      Task.detached {
+        waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
+      }.value, .success)
+    let limit = ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60)
+    for id in 2...UInt64(limit + 3) { mailbox.submit(try frame(id: id)) }
+    mailbox.fail(.renderFellBehind)
+    releaseFirstDelivery.signal()
+    await mailbox.drained()
+
+    expectEqual(lock.withLock { deliveredFrameIDs }, [1])
+    expectEqual(failures.withLock { $0 }, [.subscriberFellBehind])
+  }
+
+  @Test("LUB-1058: A preview subscriber ignores delivery failures")
+  func latestFrameSubscriberIgnoresFailures() async throws {
+    let lock = NSLock()
+    var deliveredFrameIDs: [UInt64] = []
+    let mailbox = ProgramFrameMailbox(
+      executor: ProgramFrameDeliveryExecutor(
+        label: "ProgramFrameDeliveryIntegrationTestSuite.latest-ignores-failure")
+    ) { frame in
+      lock.withLock { deliveredFrameIDs.append(frame.frameID) }
+    }
+
+    mailbox.fail(.renderFailed(message: "test"))
+    mailbox.submit(try frame(id: 1))
+    await mailbox.drained()
+    mailbox.close()
+
+    expectEqual(lock.withLock { deliveredFrameIDs }, [1])
   }
 
   @Test("LUB-1058: Close drops pending frame and drain waits for in flight delivery")
@@ -161,7 +254,7 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
       }.value, .success)
     mailbox.submit(try frame(id: 2))
     mailbox.close()
-    let drain = Task { await mailbox.drain() }
+    let drain = Task { await mailbox.drained() }
     await expectEqual(
       Task.detached {
         waitForFrameSemaphore(deliveryFinished, timeout: .now() + 0.02)
@@ -204,4 +297,13 @@ private func waitForFrameSemaphore(
 
 private enum ProgramFrameDeliveryTestError: Error {
   case pixelBufferCreationFailed(CVReturn)
+}
+
+extension ProgramFrameMailbox {
+  /// Awaits ``drain(completionHandler:)``.
+  fileprivate func drained() async {
+    await withCheckedContinuation { continuation in
+      drain { continuation.resume() }
+    }
+  }
 }

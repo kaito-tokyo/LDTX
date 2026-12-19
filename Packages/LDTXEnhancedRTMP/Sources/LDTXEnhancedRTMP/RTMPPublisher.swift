@@ -29,8 +29,8 @@ public struct RTMPPublisherOptions: Sendable {
   /// Whether finishing a publishing stream sends `FCUnpublish` and `deleteStream` first.
   public var unpublishesOnFinish: Bool
   /// A disconnect this soon after publishing started ends the stream with
-  /// ``RTMPPublisherError/protocolFailure(_:)`` for `publish` instead of reconnecting: the
-  /// server refused what was published, and reconnecting would send it again.
+  /// ``RTMPPublisherError/closedAfterPublishing`` instead of reconnecting: the server refused
+  /// what was published, and reconnecting would send it again.
   public var earlyDisconnectWindow: Duration?
   /// The limit on connecting, handshaking and publishing; the transport is closed after it.
   public var establishmentTimeout: Duration
@@ -108,6 +108,9 @@ public actor RTMPPublisher {
   private var mediaDeadlineConnection: UInt64?
   private var awaitingReconnectKeyFrame = false
   private var keyFrameCommitInProgress = false
+  /// Samples discarded since the connection dropped, until a key frame resumes the stream; nil
+  /// outside a reconnect.
+  private var samplesDroppedForReconnect: Int?
   private var sessionGeneration: UInt64 = 0
   private var connectionGeneration: UInt64 = 0
   private let reconnectDelays: [Duration]
@@ -219,22 +222,18 @@ public actor RTMPPublisher {
       try await appendAdditionalVideo(sample, trackID: trackID)
       return
     }
-    let appendGeneration = sessionGeneration
     let appendConnection = connectionGeneration
     var resumesReconnect = false
+    // Media is discarded while the connection is down, not queued: sending it after the
+    // reconnect would put the stream behind real time by the length of the outage.
     if case .reconnecting = state {
-      guard sample.isKeyFrame else { return }
-      guard !keyFrameCommitInProgress else { return }
-      keyFrameCommitInProgress = true
-      resumesReconnect = true
-      try await reconnectOnce()
-      guard sessionGeneration == appendGeneration,
-        connectionGeneration == appendConnection
-      else {
-        throw RTMPPublisherError.notPublishing
-      }
+      dropSampleForReconnect()
+      return
     } else if awaitingReconnectKeyFrame {
-      guard sample.isKeyFrame, !keyFrameCommitInProgress else { return }
+      guard sample.isKeyFrame, !keyFrameCommitInProgress else {
+        dropSampleForReconnect()
+        return
+      }
       keyFrameCommitInProgress = true
       resumesReconnect = true
     }
@@ -320,6 +319,10 @@ public actor RTMPPublisher {
     {
       awaitingReconnectKeyFrame = false
       keyFrameCommitInProgress = false
+      if let dropped = samplesDroppedForReconnect {
+        samplesDroppedForReconnect = nil
+        eventHandler(.resumed(droppedSampleCount: dropped))
+      }
     }
     if sample.isKeyFrame, !sentFirstVideoKeyFrame {
       sentFirstVideoKeyFrame = true
@@ -334,8 +337,14 @@ public actor RTMPPublisher {
     if trackID != 0, !additionalAudioFormats.contains(where: { $0.trackID == trackID }) {
       throw RTMPPublisherError.protocolFailure("AAC track")
     }
-    if case .reconnecting = state { return }
-    if awaitingReconnectKeyFrame { return }
+    if case .reconnecting = state {
+      dropSampleForReconnect()
+      return
+    }
+    if awaitingReconnectKeyFrame {
+      dropSampleForReconnect()
+      return
+    }
     guard state == .publishing, let audioFormat else { throw RTMPPublisherError.notPublishing }
     if trackID != 0, !sentAudioHeader { return }
     guard let timestampOriginMilliseconds,
@@ -509,10 +518,10 @@ public actor RTMPPublisher {
       publishStartedAt.duration(to: .now) < earlyDisconnectWindow
     {
       diagnosticHandler(.disconnectedRightAfterPublishing)
-      terminalFailure = .protocolFailure("publish")
+      terminalFailure = .closedAfterPublishing
       clearSession()
       setState(.stopped)
-      throw RTMPPublisherError.protocolFailure("publish")
+      throw RTMPPublisherError.closedAfterPublishing
     }
     sentVideoHeader = false
     sentAudioHeader = false
@@ -521,38 +530,30 @@ public actor RTMPPublisher {
     connectionGeneration &+= 1
     awaitingReconnectKeyFrame = true
     setState(.reconnecting(attempt: 0))
-    if reconnectDelays.isEmpty {
+    guard !reconnectDelays.isEmpty, let destination else {
       clearSession()
       setState(.stopped)
       throw RTMPPublisherError.connectionFailed
     }
-  }
-
-  private func reconnectOnce() async throws {
-    guard let destination else { throw RTMPPublisherError.connectionFailed }
-    let generation = sessionGeneration
-    if let reconnectTask, reconnectTaskGeneration == generation {
-      do {
-        try await reconnectTask.value
-      } catch {
-        throw sanitized(error)
-      }
-      return
-    }
-    let task = Task { try await self.performReconnect(destination, generation: generation) }
-    reconnectTask = task
+    samplesDroppedForReconnect = 0
+    // The reconnect runs apart from the appends, which discard media meanwhile, so a caller is
+    // never held for the length of the outage.
     reconnectTaskGeneration = generation
-    defer {
+    reconnectTask = Task {
+      do {
+        try await performReconnect(destination, generation: generation)
+      } catch {
+        await stop(with: sanitized(error), generation: generation)
+      }
       if reconnectTaskGeneration == generation {
         reconnectTask = nil
         reconnectTaskGeneration = nil
       }
     }
-    do {
-      try await task.value
-    } catch {
-      throw sanitized(error)
-    }
+  }
+
+  private func dropSampleForReconnect() {
+    if let dropped = samplesDroppedForReconnect { samplesDroppedForReconnect = dropped + 1 }
   }
 
   private func performReconnect(
@@ -586,11 +587,6 @@ public actor RTMPPublisher {
         guard sessionGeneration == generation else { throw RTMPPublisherError.notPublishing }
       }
     }
-    guard sessionGeneration == generation, case .reconnecting = state else {
-      throw RTMPPublisherError.notPublishing
-    }
-    clearSession()
-    setState(.stopped)
     throw RTMPPublisherError.connectionFailed
   }
 
@@ -645,7 +641,10 @@ public actor RTMPPublisher {
     guard state == .publishing, !awaitingReconnectKeyFrame, sentVideoHeader,
       let timestampOriginMilliseconds,
       sample.decodeTime.milliseconds >= timestampOriginMilliseconds
-    else { return }
+    else {
+      dropSampleForReconnect()
+      return
+    }
     if additionalTracksAwaitingKeyFrame.contains(trackID) {
       guard sample.isKeyFrame else { return }
     }
@@ -858,17 +857,50 @@ public actor RTMPPublisher {
       while !Task.isCancelled, sessionGeneration == generation, state == .publishing {
         for message in try await receiveMessages(generation: generation)
         where message.typeID == 20 {
-          if message.payload.range(of: Data("NetStream.Publish".utf8)) != nil,
-            message.payload.range(of: Data("NetStream.Publish.Start".utf8)) == nil
+          if let code = Self.publishStatusCode(in: message.payload),
+            code != "NetStream.Publish.Start"
           {
-            throw RTMPPublisherError.protocolFailure("publish")
+            throw RTMPPublisherError.protocolFailure(code)
           }
         }
       }
     } catch {
-      guard !Task.isCancelled, state == .publishing else { return }
-      try? await beginReconnect(generation: generation, connection: connection)
+      guard !Task.isCancelled, sessionGeneration == generation, state == .publishing else {
+        return
+      }
+      // Only a dropped connection may reconnect. A rejection by the server, or a reconnect
+      // that cannot start, stops the publisher and keeps the cause for the next append.
+      let failure = sanitized(error)
+      guard failure == .connectionFailed else {
+        await stop(with: failure, generation: generation)
+        return
+      }
+      do {
+        try await beginReconnect(generation: generation, connection: connection)
+      } catch {
+        await stop(with: sanitized(error), generation: generation)
+      }
     }
+  }
+
+  /// Stops the session of `generation` and makes every later append throw `failure`.
+  private func stop(with failure: RTMPPublisherError, generation: UInt64) async {
+    guard sessionGeneration == generation else { return }
+    terminalFailure = failure
+    guard state != .stopped else { return }
+    await transport.close()
+    guard sessionGeneration == generation, state != .stopped else { return }
+    clearSession()
+    setState(.stopped)
+  }
+
+  /// The `NetStream.Publish.*` status code in an AMF0 command payload. The code is a fixed
+  /// status name, never destination data.
+  static func publishStatusCode(in payload: Data) -> String? {
+    guard let start = payload.range(of: Data("NetStream.Publish.".utf8)) else { return nil }
+    let allowed = Set(Data("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.".utf8))
+    let end = payload[start.upperBound...].firstIndex { !allowed.contains($0) } ?? payload.endIndex
+    return String(decoding: payload[start.lowerBound..<end], as: UTF8.self)
   }
 
   private func handleControlMessage(_ message: RTMPMessage) async throws {
@@ -990,6 +1022,7 @@ public actor RTMPPublisher {
     timestampOriginMilliseconds = nil
     awaitingReconnectKeyFrame = false
     keyFrameCommitInProgress = false
+    samplesDroppedForReconnect = nil
     bytesReceived = 0
     lastAcknowledgedSequence = 0
     chunkDecoder = RTMPChunkDecoder()

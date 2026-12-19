@@ -26,8 +26,8 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   }
 
   public struct AudioSubscription: Hashable, Sendable {
-    fileprivate let id: UUID
-    fileprivate let deviceID: String
+    let id: UUID
+    let deviceID: String
   }
 
   private static let logger = Logger(
@@ -39,25 +39,23 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   private static let reconnectDelays: [DispatchTimeInterval] = [
     .milliseconds(0), .milliseconds(250), .seconds(1), .seconds(2), .seconds(5), .seconds(10),
   ]
-  private var tickHandlersByObserver: [UUID: @Sendable (UInt64) -> Void] = [:]
   private var capturesByCameraID: [String: WorkspaceCaptureSessionCapture] = [:]
-  private var audioCapturesByDeviceID: [String: WorkspaceAudioCapture] = [:]
+  var audioCapturesByDeviceID: [String: WorkspaceAudioCapture] = [:]
   // A retired capture remains addressable only while callbacks copied before
   // retirement can still be running.  This preserves unsubscribe's callback
   // fence even after a runtime failure removes the physical capture.
-  private var retiredAudioCapturesByDeviceID: [String: [WorkspaceAudioCapture]] = [:]
+  var retiredAudioCapturesByDeviceID: [String: [WorkspaceAudioCapture]] = [:]
   private var inputDeviceCaptureRequests: Set<WorkspaceCaptureSessionRequest> = []
   // Requested cameras whose last start attempt failed; cleared by the next attempt.
   private var failedStartCameraIDs: Set<String> = []
   private var reconnectingCamerasDidChange: (@Sendable () -> Void)?
-  private var isStopping = false
-  private var pendingStartCount = 0
-  private var pendingStopCount = 0
+  var isStopping = false
+  var pendingStartCount = 0
+  var pendingStopCount = 0
   private var stopCompletionHandlers: [@Sendable () -> Void] = []
-  private var tick: UInt64 = 0
-  private let stateLock = NSRecursiveLock()
+  let stateLock = NSRecursiveLock()
   private let captureServiceFactory: @Sendable () -> any CameraCaptureStreaming
-  private let audioCaptureServiceFactory: @Sendable () -> any ProgramAudioCaptureStreaming
+  let audioCaptureServiceFactory: @Sendable () -> any ProgramAudioCaptureStreaming
 
   public init(
     captureServiceFactory: @escaping @Sendable () -> any CameraCaptureStreaming = {
@@ -79,299 +77,8 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     self.audioCaptureServiceFactory = audioCaptureServiceFactory
   }
 
-  @discardableResult
-  public func subscribeAudio(
-    deviceID: String,
-    failureHandler: @escaping @Sendable (CaptureSessionRuntimeFailure) -> Void,
-    sampleHandler: @escaping @Sendable (CMSampleBuffer) -> Void,
-    completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
-  ) -> AudioSubscription {
-    let subscription = AudioSubscription(id: UUID(), deviceID: deviceID)
-    enum SubscriptionAction {
-      case rejected
-      case completed
-      case waiting(WorkspaceAudioCapture?)
-    }
-    let action: SubscriptionAction = stateLock.withLock {
-      guard !isStopping else { return .rejected }
-      let capture: WorkspaceAudioCapture
-      if let existing = audioCapturesByDeviceID[deviceID] {
-        capture = existing
-      } else {
-        capture = WorkspaceAudioCapture(
-          deviceID: deviceID, service: audioCaptureServiceFactory())
-        audioCapturesByDeviceID[deviceID] = capture
-      }
-      capture.subscribers[subscription.id] = WorkspaceAudioSubscriber(
-        failureHandler: failureHandler, sampleHandler: sampleHandler)
-      if capture.isStarted {
-        return .completed
-      }
-      capture.startCompletions.append(completionHandler)
-      guard !capture.isStarting else { return .waiting(nil) }
-      capture.isStarting = true
-      pendingStartCount += 1
-      return .waiting(capture)
-    }
-    switch action {
-    case .rejected:
-      completionHandler(.failure(CancellationError()))
-    case .completed:
-      completionHandler(.success(()))
-    case .waiting(let capture):
-      if let capture { startAudioCapture(capture) }
-    }
-    return subscription
-  }
-
-  public func unsubscribeAudio(_ subscription: AudioSubscription) {
-    stateLock.withLock {
-      guard let capture = audioCapture(for: subscription) else { return }
-      capture.subscribers[subscription.id] = nil
-      capture.retiredSubscriptionIDs.remove(subscription.id)
-    }
-  }
-
-  /// Removes a consumer and invokes `completionHandler` after any capture callback
-  /// that had already copied its handler has finished invoking that handler.
-  ///
-  /// This is intentionally a consumer-level fence: it never stops the shared
-  /// physical capture.
-  public func unsubscribeAudio(
-    _ subscription: AudioSubscription,
-    completionHandler: @escaping @Sendable () -> Void
-  ) {
-    let completeImmediately = stateLock.withLock { () -> Bool in
-      guard let capture = audioCapture(for: subscription) else {
-        return true
-      }
-      capture.subscribers[subscription.id] = nil
-      capture.retiredSubscriptionIDs.remove(subscription.id)
-      guard capture.inFlightSampleDispatchCount > 0 else { return true }
-      capture.sampleDispatchCompletions.append(completionHandler)
-      return false
-    }
-    if completeImmediately { completionHandler() }
-  }
-
-  private func startAudioCapture(_ capture: WorkspaceAudioCapture) {
-    capture.service.startAudioCapture(
-      audioDeviceID: capture.deviceID,
-      failureHandler: { [weak self, weak capture] failure in
-        guard let self, let capture else { return }
-        self.retireAudioCapture(capture, failure: failure)
-      },
-      handler: { [weak self, weak capture] sampleBuffer in
-        guard let self, let capture else { return }
-        let handlers = self.stateLock.withLock { () -> [@Sendable (CMSampleBuffer) -> Void]? in
-          guard self.audioCapturesByDeviceID[capture.deviceID] === capture else { return nil }
-          capture.inFlightSampleDispatchCount += 1
-          return Array(capture.subscribers.values.map(\.sampleHandler))
-        }
-        // A callback copied by the capture service can arrive after this
-        // capture has been retired. It was never accepted into the dispatch
-        // fence, so it must not decrement the in-flight count.
-        guard let handlers else { return }
-        guard !handlers.isEmpty else {
-          self.completeAudioSampleDispatch(for: capture)
-          return
-        }
-        for handler in handlers {
-          handler(sampleBuffer)
-        }
-        self.completeAudioSampleDispatch(for: capture)
-      },
-      completionHandler: { [weak self, capture] result in
-        guard let self else { return }
-        let outcome = self.stateLock.withLock {
-          () -> (
-            [WorkspaceAudioCapture.StartCompletion], wasCancelled: Bool, shouldStop: Bool
-          ) in
-          self.pendingStartCount -= 1
-          capture.isStarting = false
-          let startFailed: Bool
-          if case .failure = result {
-            startFailed = true
-          } else {
-            startFailed = false
-          }
-          let wasCancelled = self.isStopping || capture.mustStopAfterStart
-          let shouldStop = wasCancelled || startFailed
-          if case .success = result, !shouldStop { capture.isStarted = true }
-          let completions = capture.startCompletions
-          capture.startCompletions = []
-          if startFailed, self.audioCapturesByDeviceID[capture.deviceID] === capture {
-            self.audioCapturesByDeviceID[capture.deviceID] = nil
-            capture.retiredSubscriptionIDs = Set(capture.subscribers.keys)
-            capture.subscribers = [:]
-            capture.isStarted = false
-            if capture.inFlightSampleDispatchCount > 0 {
-              self.retiredAudioCapturesByDeviceID[capture.deviceID, default: []].append(capture)
-            } else {
-              capture.retiredSubscriptionIDs = []
-            }
-          }
-          if shouldStop { self.pendingStopCount += 1 }
-          return (completions, wasCancelled, shouldStop)
-        }
-        // A runtime failure can arrive while AVCaptureSession is still
-        // completing its start.  Do not subsequently tell the consumers that
-        // this now-retired capture started successfully.
-        let completionResult: Result<Void, any Error>
-        if outcome.wasCancelled {
-          completionResult = .failure(capture.startRuntimeFailure ?? CancellationError())
-        } else {
-          completionResult = result
-        }
-        for completion in outcome.0 {
-          completion(completionResult)
-        }
-        if outcome.shouldStop {
-          capture.service.stop { [weak self] in self?.completePendingStop() }
-        }
-        self.finishStopIfPossible()
-      })
-  }
-
-  private func retireAudioCapture(
-    _ capture: WorkspaceAudioCapture,
-    failure: CaptureSessionRuntimeFailure
-  ) {
-    let outcome = stateLock.withLock {
-      () -> ([WorkspaceAudioSubscriber], shouldStopNow: Bool) in
-      guard audioCapturesByDeviceID[capture.deviceID] === capture else { return ([], false) }
-      audioCapturesByDeviceID[capture.deviceID] = nil
-      let subscribers = Array(capture.subscribers.values)
-      capture.retiredSubscriptionIDs = Set(capture.subscribers.keys)
-      capture.subscribers = [:]
-      capture.isStarted = false
-      if capture.inFlightSampleDispatchCount > 0 {
-        retiredAudioCapturesByDeviceID[capture.deviceID, default: []].append(capture)
-      }
-      if capture.isStarting {
-        capture.mustStopAfterStart = true
-        capture.startRuntimeFailure = failure
-        return (subscribers, false)
-      }
-      pendingStopCount += 1
-      return (subscribers, true)
-    }
-    for subscriber in outcome.0 {
-      subscriber.failureHandler(failure)
-    }
-    if outcome.shouldStopNow {
-      capture.service.stop { [weak self] in self?.completePendingStop() }
-    }
-  }
-
-  private func completeAudioSampleDispatch(for capture: WorkspaceAudioCapture) {
-    let completions = stateLock.withLock { () -> [@Sendable () -> Void] in
-      capture.inFlightSampleDispatchCount -= 1
-      guard capture.inFlightSampleDispatchCount == 0 else { return [] }
-      let completions = capture.sampleDispatchCompletions
-      capture.sampleDispatchCompletions = []
-      removeRetiredAudioCaptureIfNeeded(capture)
-      return completions
-    }
-    for completion in completions {
-      completion()
-    }
-  }
-
-  private func audioCapture(for subscription: AudioSubscription) -> WorkspaceAudioCapture? {
-    if let capture = audioCapturesByDeviceID[subscription.deviceID],
-      capture.subscribers[subscription.id] != nil
-    {
-      return capture
-    }
-    return retiredAudioCapturesByDeviceID[subscription.deviceID]?.first {
-      $0.retiredSubscriptionIDs.contains(subscription.id)
-    }
-  }
-
-  private func removeRetiredAudioCaptureIfNeeded(_ capture: WorkspaceAudioCapture) {
-    guard var retired = retiredAudioCapturesByDeviceID[capture.deviceID] else { return }
-    retired.removeAll { $0 === capture }
-    if retired.isEmpty {
-      retiredAudioCapturesByDeviceID[capture.deviceID] = nil
-    } else {
-      retiredAudioCapturesByDeviceID[capture.deviceID] = retired
-    }
-  }
-
-  public func synchronizeInputDeviceCaptures(
-    inputDevices: [ProgramInputDeviceRecord],
-    availableCameraIDs: Set<String>,
-    canvasWidth: Int,
-    canvasHeight: Int,
-    frameRate: Int,
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    guard stateLock.withLock({ !isStopping }) else {
-      completionHandler(Set(inputDevices.compactMap(\.physicalDeviceID)))
-      return
-    }
-    audioEngine.synchronizePhysicalInputs(
-      Set(
-        inputDevices.compactMap {
-          $0.kind == .audio ? $0.physicalDeviceID : nil
-        }))
-    let nextRequests = Set<WorkspaceCaptureSessionRequest>(
-      inputDevices.compactMap { inputDevice in
-        guard inputDevice.kind == .video,
-          let cameraID = inputDevice.physicalDeviceID,
-          !cameraID.isEmpty,
-          availableCameraIDs.contains(cameraID)
-        else {
-          return nil
-        }
-        return Self.inputDeviceCaptureRequest(
-          for: cameraID,
-          inputDevice: inputDevice,
-          canvasWidth: canvasWidth,
-          canvasHeight: canvasHeight,
-          frameRate: frameRate
-        )
-      }
-    )
-    let cameraIDs = stateLock.withLock { () -> Set<String> in
-      let previousRequests = inputDeviceCaptureRequests
-      inputDeviceCaptureRequests = nextRequests
-      return affectedCameraIDs(
-        previousRequests: previousRequests,
-        nextRequests: nextRequests
-      )
-    }
-    synchronizeCaptures(
-      for: Array(cameraIDs),
-      failedCameraIDs: [],
-      completionHandler: completionHandler
-    )
-  }
-
   /// Synchronizes capture hardware from concrete physical-device assignments.
-  /// This V4-oriented entry point deliberately does not require a legacy
-  /// Workspace input-device record.
   public func synchronizePhysicalInputCaptures(
-    videoCameraIDs: Set<String>,
-    audioDeviceIDs: Set<String>,
-    availableCameraIDs: Set<String>,
-    canvasWidth: Int,
-    canvasHeight: Int,
-    frameRate: Int,
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    synchronizePhysicalInputCapturesReportingResult(
-      videoCameraIDs: videoCameraIDs, audioDeviceIDs: audioDeviceIDs,
-      availableCameraIDs: availableCameraIDs, canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight, frameRate: frameRate
-    ) { result in
-      completionHandler(
-        result.operationError == nil ? result.unavailableOrFailedCameraIDs : videoCameraIDs)
-    }
-  }
-
-  public func synchronizePhysicalInputCapturesReportingResult(
     videoCameraIDs: Set<String>, audioDeviceIDs: Set<String>, availableCameraIDs: Set<String>,
     canvasWidth: Int, canvasHeight: Int, frameRate: Int,
     completionHandler: @escaping @Sendable (SynchronizationResult) -> Void
@@ -445,76 +152,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
   }
 
-  public func restartAllCaptureSessions(
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    guard stateLock.withLock({ !isStopping }) else {
-      completionHandler([])
-      return
-    }
-    let captures = stateLock.withLock {
-      let captures = Array(capturesByCameraID.values)
-      for capture in captures {
-        capture.reconnectWorkItem?.cancel()
-        capture.reconnectWorkItem = nil
-      }
-      return captures
-    }
-    restartCaptures(
-      captures,
-      failedCameraIDs: [],
-      completionHandler: completionHandler
-    )
-  }
-
-  private func restartCaptures(
-    _ captures: [WorkspaceCaptureSessionCapture],
-    failedCameraIDs: Set<String>,
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    guard let capture = captures.first else {
-      completionHandler(failedCameraIDs)
-      return
-    }
-    let remainingCaptures = Array(captures.dropFirst())
-    let request = stateLock.withLock { () -> WorkspaceCaptureSessionRequest? in
-      guard !isStopping, capturesByCameraID[capture.request.cameraID] === capture else {
-        return nil
-      }
-      pendingStopCount += 1
-      return capture.request
-    }
-    guard let request else {
-      completionHandler(failedCameraIDs.union(captures.map { $0.request.cameraID }))
-      return
-    }
-    capture.captureService.stop { [weak self] in
-      guard let self else {
-        completionHandler(failedCameraIDs.union([request.cameraID]))
-        return
-      }
-      defer { self.completePendingStop() }
-      self.stateLock.withLock {
-        self.resetState(for: capture)
-      }
-      self.startCapture(request: request, capture: capture) { result in
-        var nextFailures = failedCameraIDs
-        if case .failure = result {
-          nextFailures.insert(request.cameraID)
-        }
-        self.restartCaptures(
-          remainingCaptures,
-          failedCameraIDs: nextFailures,
-          completionHandler: completionHandler
-        )
-      }
-    }
-  }
-
-  public func latestPixelBuffer(forCameraID cameraID: String) -> CVPixelBuffer? {
-    latestFrame(forCameraID: cameraID)?.pixelBuffer
-  }
-
   public func latestVisionFrame(forCameraID cameraID: String) -> WorkspaceVisionFrame? {
     guard let frame = latestFrame(forCameraID: cameraID) else { return nil }
     return WorkspaceVisionFrame(
@@ -568,21 +205,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   }
 
   @discardableResult
-  func addTickHandler(_ handler: @escaping @Sendable (UInt64) -> Void) -> UUID {
-    stateLock.withLock {
-      let observerID = UUID()
-      tickHandlersByObserver[observerID] = handler
-      handler(tick)
-      return observerID
-    }
-  }
-
-  func removeTickHandler(_ observerID: UUID) {
-    _ = stateLock.withLock {
-      tickHandlersByObserver.removeValue(forKey: observerID)
-    }
-  }
-
   public func stopAndReset(completionHandler: @escaping @Sendable () -> Void = {}) {
     // Register the entire close barrier atomically: a previously retired camera
     // may finish stopping while this snapshot is being assembled.
@@ -622,14 +244,14 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
   }
 
-  private func completePendingStop() {
+  func completePendingStop() {
     stateLock.withLock {
       pendingStopCount -= 1
     }
     finishStopIfPossible()
   }
 
-  private func finishStopIfPossible() {
+  func finishStopIfPossible() {
     let handlers = stateLock.withLock { () -> [@Sendable () -> Void] in
       guard isStopping, pendingStartCount == 0, pendingStopCount == 0 else { return [] }
       isStopping = false
@@ -640,21 +262,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     for handler in handlers {
       handler()
     }
-  }
-
-  private static func inputDeviceCaptureRequest(
-    for cameraID: String,
-    inputDevice: ProgramInputDeviceRecord,
-    canvasWidth: Int,
-    canvasHeight: Int,
-    frameRate: Int
-  ) -> WorkspaceCaptureSessionRequest {
-    WorkspaceCaptureSessionRequest(
-      cameraID: cameraID,
-      width: inputDevice.captureWidthOverride ?? canvasWidth,
-      height: inputDevice.captureHeightOverride ?? canvasHeight,
-      frameRate: inputDevice.captureFrameRateOverride ?? frameRate
-    )
   }
 
   private func stopCapture(
@@ -887,6 +494,9 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     case .sessionInterrupted(let value):
       phase = "session-interrupted"
       code = value
+    case .audioEngineFailed(_, let status):
+      phase = "audio-engine-failed"
+      code = Int(status)
     }
     Self.logger.error(
       "Invalidated captured video after runtime failure cameraID=\(capture.request.cameraID, privacy: .private(mask: .hash)) phase=\(phase, privacy: .public) code=\(code, privacy: .public)"
@@ -1020,6 +630,13 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     stateLock.withLock { capturesByCameraID[cameraID]?.reconnectAttempt }
   }
 
+  /// Whether a reconnect is scheduled and not yet cancelled for `cameraID`.
+  func hasPendingReconnectForTesting(cameraID: String) -> Bool {
+    stateLock.withLock {
+      capturesByCameraID[cameraID]?.reconnectWorkItem.map { !$0.isCancelled } ?? false
+    }
+  }
+
   private func makeFrame(
     _ sampleBuffer: CMSampleBuffer,
     capture: WorkspaceCaptureSessionCapture
@@ -1041,40 +658,8 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   ) {
     capture.latestFrame = frame
     capture.latestFrameSequence = frame.sequenceNumber
-    tick &+= 1
-    for handler in tickHandlersByObserver.values {
-      handler(tick)
-    }
   }
 
-}
-
-private struct WorkspaceAudioSubscriber: Sendable {
-  var failureHandler: @Sendable (CaptureSessionRuntimeFailure) -> Void
-  var sampleHandler: @Sendable (CMSampleBuffer) -> Void
-}
-
-// @unchecked Sendable: `deviceID` and `service` are immutable, and every mutable property is
-// accessed only while holding the owning `WorkspaceCaptureSessionCoordinator.stateLock`.
-private final class WorkspaceAudioCapture: @unchecked Sendable {
-  typealias StartCompletion = @Sendable (Result<Void, any Error>) -> Void
-
-  let deviceID: String
-  let service: any ProgramAudioCaptureStreaming
-  var subscribers: [UUID: WorkspaceAudioSubscriber] = [:]
-  var startCompletions: [StartCompletion] = []
-  var isStarting = false
-  var isStarted = false
-  var mustStopAfterStart = false
-  var startRuntimeFailure: CaptureSessionRuntimeFailure?
-  var retiredSubscriptionIDs: Set<UUID> = []
-  var inFlightSampleDispatchCount = 0
-  var sampleDispatchCompletions: [@Sendable () -> Void] = []
-
-  init(deviceID: String, service: any ProgramAudioCaptureStreaming) {
-    self.deviceID = deviceID
-    self.service = service
-  }
 }
 
 // @unchecked Sendable: The struct is immutable, and the `CVPixelBuffer` is a captured frame that

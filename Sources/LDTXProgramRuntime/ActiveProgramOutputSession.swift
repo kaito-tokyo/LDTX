@@ -23,6 +23,8 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
   case emptyAudioMix
   case invalidVideoRendition(ProgramOutputVideoRendition)
   case noVideoEncoding
+  /// The Canvas encoder created at start is gone when output begins, which is a bug.
+  case mainVideoEncoderMissing
 
   public var errorDescription: String? {
     switch self {
@@ -38,6 +40,8 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
         + "the Canvas and the Workspace clock."
     case .noVideoEncoding:
       "An output session requires the Canvas encoding or at least one additional encoding."
+    case .mainVideoEncoderMissing:
+      "The output session lost its Canvas video encoder before output began."
     }
   }
 }
@@ -152,7 +156,6 @@ public final class ActiveProgramOutputSession {
   private let runtimeFrameGate = ProgramOutputRuntimeFrameGate()
   private let programRuntimeTransitionStateHandler: @MainActor @Sendable (Bool) -> Void
   private var isProgramRuntimeTransitioning = false
-  private var programRuntimeTransitionWaiters: [CheckedContinuation<Void, Never>] = []
 
   public init(
     id: UUID = UUID(),
@@ -341,22 +344,11 @@ public final class ActiveProgramOutputSession {
       failureHandler: { [weak self] error in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
       },
-      completionHandler: { [weak self] result in
+      completionHandler: { [weak self] in
         dispatchToProgramOutputMainActor {
-          guard let self else { return }
-          switch result {
-          case .success:
-            self.startVODAudioMixer(
-              audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-              completionHandler: { [weak self] result in
-                switch result {
-                case .success:
-                  self?.activate(
-                    outputConfiguration: outputConfiguration, eventHandler: eventHandler)
-                case .failure(let error): self?.failStart(error)
-                }
-              })
-          case .failure(let error): self.failStart(error)
+          self?.startVODAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) {
+            [weak self] in
+            self?.activate(outputConfiguration: outputConfiguration, eventHandler: eventHandler)
           }
         }
       })
@@ -365,10 +357,10 @@ public final class ActiveProgramOutputSession {
   /// Starts the VOD mixer with the current channels, or completes at once without one.
   private func startVODAudioMixer(
     audioDeviceIDsByInputKey: [String: String],
-    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
+    completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     guard let vodAudioMixer else {
-      completionHandler(.success(()))
+      completionHandler()
       return
     }
     vodAudioMixer.start(
@@ -378,9 +370,7 @@ public final class ActiveProgramOutputSession {
       failureHandler: { [weak self] error in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
       },
-      completionHandler: { result in
-        dispatchToProgramOutputMainActor { completionHandler(result) }
-      })
+      completionHandler: { dispatchToProgramOutputMainActor(completionHandler) })
   }
 
   private func activate(
@@ -399,7 +389,7 @@ public final class ActiveProgramOutputSession {
         [ProgramOutputVideoEncoderTarget(encoder: $0, frameSelector: nil)]
       }
       guard encodesMainVideo == (mainTargets != nil) else {
-        throw ActiveProgramOutputSessionError.missingProgramConfiguration
+        throw ActiveProgramOutputSessionError.mainVideoEncoderMissing
       }
       currentProgramRuntime.beginOutput()
       let hubs = [mediaHub] + additionalVideoEncodings.map(\.mediaHub)
@@ -420,7 +410,9 @@ public final class ActiveProgramOutputSession {
       runtimeFrameGate.begin(with: runtime)
       frameSubscription = runtime.subscribeFrames(
         replayLatestFrame: false,
-        policy: .latestFrame,
+        policy: .everyFrame { [weak self] failure in
+          dispatchToProgramOutputMainActor { self?.handleOutputFailure(failure) }
+        },
         executor: frameDeliveryExecutor
       ) {
         [weak self, runtime, runtimeFrameGate] frame in
@@ -468,11 +460,9 @@ public final class ActiveProgramOutputSession {
     if wasStarting { completePendingStart(.failure(CancellationError())) }
     var subscriptionsToDrain: [ProgramFrameSubscription] = []
     if let frameSubscription {
-      frameSubscription.cancel()
       subscriptionsToDrain.append(frameSubscription)
     }
     if let previous = runtimeFrameGate.finish() {
-      previous.subscription.cancel()
       subscriptionsToDrain.append(previous.subscription)
       previous.runtime.endOutput()
     }
@@ -483,11 +473,23 @@ public final class ActiveProgramOutputSession {
     if let vodAudioSampleHandlerID {
       vodAudioMixer?.removeMainAudioMixHandler(id: vodAudioSampleHandlerID)
     }
-    Task { [weak self] in
-      for subscription in subscriptionsToDrain { await subscription.cancelAndDrain() }
-      guard let self else { return }
-      self.finishMediaShutdownAfterFrameDrain()
+    Self.cancel(subscriptionsToDrain[...]) { [weak self] in
+      dispatchToProgramOutputMainActor { self?.finishMediaShutdownAfterFrameDrain() }
     }
+  }
+
+  /// Cancels each subscription in turn, then calls `drained` once none is delivering a frame.
+  private nonisolated static func cancel(
+    _ subscriptions: ArraySlice<ProgramFrameSubscription>,
+    drained: @escaping @Sendable () -> Void
+  ) {
+    for subscription in subscriptions { subscription.cancel() }
+    guard let first = subscriptions.first else {
+      drained()
+      return
+    }
+    let rest = subscriptions.dropFirst()
+    first.cancel { cancel(rest, drained: drained) }
   }
 
   private func finishMediaShutdownAfterFrameDrain() {
@@ -538,12 +540,14 @@ public final class ActiveProgramOutputSession {
     vodAudioMixer?.updateGains(audioChannels: audioChannels, programPreferences: preferences)
   }
 
+  /// A rejected reconfiguration returns false and has no callback; accepted work owns its
+  /// callback until the mixer reaches a terminal result.
   @discardableResult
   public func reconfigureAudio(
     programPreferences: ProgramPreferences,
     vodPreferences: ProgramPreferences? = nil,
     audioDeviceIDsByInputKey: [String: String],
-    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void = { _ in }
+    completionHandler: @escaping @MainActor @Sendable () -> Void = {}
   ) -> Bool {
     guard lifecycleState == .running,
       let configuration = currentProgramRuntime.programState.read({ $0 })
@@ -551,11 +555,7 @@ public final class ActiveProgramOutputSession {
     audioChannels = configuration.audioChannels
     latestProgramPreferences = programPreferences
     if let vodPreferences { latestVODPreferences = vodPreferences }
-    startVODAudioMixer(
-      audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-      completionHandler: { [weak self] result in
-        if case .failure(let error) = result { self?.handleOutputFailure(error) }
-      })
+    startVODAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) {}
     audioMixer.start(
       audioChannels: audioChannels,
       inputAudioDeviceMappings: audioDeviceIDsByInputKey,
@@ -563,30 +563,8 @@ public final class ActiveProgramOutputSession {
       failureHandler: { [weak self] error in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
       },
-      completionHandler: { [weak self] result in
-        dispatchToProgramOutputMainActor {
-          if case .failure(let error) = result { self?.handleOutputFailure(error) }
-          completionHandler(result)
-        }
-      })
+      completionHandler: { dispatchToProgramOutputMainActor(completionHandler) })
     return true
-  }
-
-  /// A rejected reconfiguration has no callback; accepted work owns its callback
-  /// until the mixer reaches a terminal result.
-  public func reconfigureAudioAndWait(
-    programPreferences: ProgramPreferences, vodPreferences: ProgramPreferences? = nil,
-    audioDeviceIDsByInputKey: [String: String]
-  ) async throws {
-    try await withCheckedThrowingContinuation { continuation in
-      let accepted = reconfigureAudio(
-        programPreferences: programPreferences, vodPreferences: vodPreferences,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-        completionHandler: { continuation.resume(with: $0) })
-      if !accepted {
-        continuation.resume(throwing: ActiveProgramOutputSessionError.missingProgramConfiguration)
-      }
-    }
   }
 
   /// Reconnects this fixed output session to another already-configured
@@ -611,7 +589,9 @@ public final class ActiveProgramOutputSession {
     )
     self.frameSubscription = runtime.subscribeFrames(
       replayLatestFrame: false,
-      policy: .latestFrame,
+      policy: .everyFrame { [weak self] failure in
+        dispatchToProgramOutputMainActor { self?.handleOutputFailure(failure) }
+      },
       executor: frameDeliveryExecutor
     ) {
       [weak self, runtime, runtimeFrameGate] frame in
@@ -633,20 +613,6 @@ public final class ActiveProgramOutputSession {
     guard isProgramRuntimeTransitioning else { return }
     isProgramRuntimeTransitioning = false
     programRuntimeTransitionStateHandler(false)
-    let waiters = programRuntimeTransitionWaiters
-    programRuntimeTransitionWaiters.removeAll()
-    for waiter in waiters { waiter.resume() }
-  }
-
-  private func waitForProgramRuntimeTransition() async {
-    guard isProgramRuntimeTransitioning else { return }
-    await withCheckedContinuation { continuation in
-      if isProgramRuntimeTransitioning {
-        programRuntimeTransitionWaiters.append(continuation)
-      } else {
-        continuation.resume()
-      }
-    }
   }
 
   private func handleOutputFailure(_ error: Error) {

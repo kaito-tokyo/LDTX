@@ -39,7 +39,7 @@ func performWorkspaceToolbarAction(_ item: NSToolbarItem) throws {
 
 @MainActor
 func makeWorkspaceTestWindow(
-  stateService: WorkspaceDocument? = nil,
+  document: WorkspaceDocument? = nil,
   dispatcher: (any WorkspaceRuntimeActions)? = nil,
   reportError: @escaping (Error) -> Void = { _ in },
   appletData: WorkspaceAppletData? = nil,
@@ -47,8 +47,7 @@ func makeWorkspaceTestWindow(
   documentContext: (any WorkspaceDocumentContext)? = nil,
   externalID: String = UUID().uuidString.lowercased()
 ) -> WorkspaceTestWindow {
-  let document = WorkspaceDocument()
-  let state = stateService ?? document.stateService
+  let state = document ?? WorkspaceDocument()
   state.editWorkspace(undoManager: nil) { workspace in
     workspace.definitionExternalID = externalID
   }
@@ -69,12 +68,13 @@ func makeWorkspaceTestWindow(
     ?? WorkspaceTestDocumentContext(
       fileURL: url ?? URL(fileURLWithPath: "/tmp/Toolbar-\(UUID()).ldtxworkspace"))
   if let dispatcher = dispatcher as? ToolbarDispatcher {
-    dispatcher.stateService = state
+    dispatcher.document = state
     dispatcher.documentContext = context
   }
   return WorkspaceTestWindow(
-    stateService: state, appletData: data, deviceRegistry: DeviceRegistryService(),
-    peakMeter: .init(), pairedPreview: preview, runtimeActions: { dispatcher }, document: context)
+    document: state, appletData: data, deviceRegistry: DeviceRegistryService(),
+    peakMeter: .init(), pairedPreview: preview, runtimeActions: { dispatcher },
+    documentContext: context)
 }
 
 @MainActor
@@ -92,12 +92,12 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
   func canRunOCR(visionInternalID: Int64) -> Bool { false }
   func runOCR(visionInternalID: Int64) {}
 
-  weak var stateService: WorkspaceDocument?
+  weak var document: WorkspaceDocument?
   var documentContext: (any WorkspaceDocumentContext)?
   func actionState(_ action: WorkspaceAction) -> WorkspaceActionState {
-    guard let stateService else { return .init(isEnabled: false) }
+    guard let document else { return .init(isEnabled: false) }
     return WorkspaceOutputControls(
-      stateService: stateService, hasSavedURL: documentContext?.fileURL != nil
+      document: document, hasSavedURL: documentContext?.fileURL != nil
     ).state(for: action, hasRecording: latestRecordingBundleURL != nil)
   }
   func perform(_ action: WorkspaceAction) async -> [WorkspaceScreenshot]? {
@@ -105,8 +105,8 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
     switch action {
     case .stopOutput: await stopOutput()
     case .startPauseOutput:
-      if let stateService {
-        await toggleOutput(stateService: stateService, document: documentContext)
+      if let document {
+        await toggleOutput(document: document, documentContext: documentContext)
       }
     case .captureScreenshots: return try? await captureScreenshots()
     case .showRecordingInFinder: actions.append("showRecordingInFinder")
@@ -131,7 +131,6 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
     if failStart { throw CocoaError(.fileReadNoSuchFile) }
   }
   func pauseOutput() async { actions.append("pause") }
-  func openLauncherEntry(_ entry: WorkspaceLauncherEntry) { actions.append("open:\(entry.name)") }
   func stopOutput() async { actions.append("stop") }
   func updateDeviceAssignments(availableCameraIDs: Set<String>) throws -> Task<
     WorkspaceCommandOutcome, Never

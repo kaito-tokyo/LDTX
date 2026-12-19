@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXRTMPS
 import LDTXTwitchEnhancedBroadcasting
 @testable import LDTXWorkspaceAppletService
-import LDTXYouTubeRTMPS
 import Testing
 
 @Suite("Workspace V4 Twitch output", .tags(.easy))
@@ -90,9 +90,9 @@ struct WorkspaceV4TwitchOutputUnitTestSuite {
 
   @Test("Streaming errors name the service and keep the underlying diagnostic")
   func streamingErrorsNameTheService() {
-    let twitch = WorkspaceStreamingOutputError.twitch(tagging: YouTubeRTMPSError.connectionFailed)
+    let twitch = WorkspaceStreamingOutputError.twitch(tagging: RTMPSError.connectionFailed)
     let youtube = WorkspaceStreamingOutputError.youtube(
-      tagging: YouTubeRTMPSError.connectionFailed)
+      tagging: RTMPSError.connectionFailed)
 
     expectEqual(
       twitch.localizedDescription, "Twitch: The secure connection to the RTMPS ingest failed.")
@@ -107,7 +107,7 @@ struct WorkspaceV4TwitchOutputUnitTestSuite {
     let missing = WorkspaceStreamingOutputError.twitch(
       tagging: WorkspaceV4TwitchOutputError.missingStreamKey)
     let tagged = WorkspaceStreamingOutputError.twitch(
-      tagging: WorkspaceStreamingOutputError.twitch(tagging: YouTubeRTMPSError.notPublishing))
+      tagging: WorkspaceStreamingOutputError.twitch(tagging: RTMPSError.notPublishing))
 
     expectEqual(missing as? WorkspaceV4TwitchOutputError, .missingStreamKey)
     expectEqual(tagged.localizedDescription, "Twitch: The RTMPS publisher is not connected.")

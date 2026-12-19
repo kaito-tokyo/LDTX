@@ -123,8 +123,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     )
 
     do {
-      let library = try MetalShaderLibraryLoader.makeLibrary(
-        device: device, bundleToken: CanvasVideoCompositorBundleToken.self)
+      let library = try MetalBundleLibrary.make(
+        device: device, bundleOf: CanvasVideoCompositorBundleToken.self)
       func render(_ fragment: String, constants: MTLFunctionConstantValues? = nil) throws
         -> MTLRenderPipelineState
       {
@@ -182,16 +182,6 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     } catch {
       throw VideoCompositorError.shaderCompilationFailed(error.localizedDescription)
     }
-  }
-
-  public func render(_ components: [any MetalVideoComponent]) throws -> CVPixelBuffer {
-    try renderCommands(components.map { $0.makeCommand() })
-  }
-
-  public func render(_ components: [any MetalVideoComponent], into outputPixelBuffer: CVPixelBuffer)
-    throws
-  {
-    try renderCommands(components.map { $0.makeCommand() }, into: outputPixelBuffer)
   }
 
   public func renderCommands(_ components: [MetalVideoComponentCommand]) throws -> CVPixelBuffer {

@@ -142,7 +142,9 @@ struct WorkspaceOutputInspector: View {
           TextField(
             key,
             text:
-              Binding(recording.customFields[key]) ?? .constant(""))
+              Binding(recording.customFields[key]) ?? .constant("")
+          )
+          .groupsWorkspaceEdits()
           Button("Remove", systemImage: "minus", role: .destructive) {
             recording.wrappedValue.customFields.removeValue(forKey: key)
           }
@@ -238,7 +240,7 @@ struct WorkspaceOutputInspector: View {
       ForEach(Array(summary.tracks.enumerated()), id: \.offset) { _, track in
         LabeledContent(track.isPortrait ? "Portrait" : "Landscape") {
           Text(
-            "\(track.width)×\(track.height) \(track.frameRate) fps \(Self.megabits(track.bitRate))"
+            "\(track.width)×\(track.height) \(track.frameRate) fps \(WorkspaceBitRateText.megabits(track.bitRate))"
           )
           .monospacedDigit()
         }
@@ -250,7 +252,7 @@ struct WorkspaceOutputInspector: View {
       }
       LabeledContent("Total Bit Rate") {
         Text(
-          "\(Self.megabits(summary.aggregateBitRate)) (maximum \(summary.maximumAggregateBitrateKbps.map { Self.megabits($0 * 1000) } ?? "Auto"))"
+          "\(WorkspaceBitRateText.megabits(summary.aggregateBitRate)) (maximum \(summary.maximumAggregateBitrateKbps.map { WorkspaceBitRateText.megabits($0 * 1000) } ?? "Auto"))"
         )
       }
       LabeledContent("VOD Audio") {
@@ -260,11 +262,6 @@ struct WorkspaceOutputInspector: View {
     }
     .font(.caption)
     .accessibilityElement(children: .combine)
-  }
-
-  private static func megabits(_ bitsPerSecond: Int) -> String {
-    (Double(bitsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
-      + " Mbps"
   }
 
   /// A menu of preset limits with Auto (`nil`) first. A saved value outside the presets is
@@ -288,6 +285,7 @@ struct WorkspaceOutputInspector: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Add Custom Field").font(.headline)
       TextField("Key", text: $newCustomFieldKey)
+        .groupsWorkspaceEdits()
         .disabled(isOutputActive)
       HStack {
         Spacer()
@@ -458,29 +456,29 @@ private struct RecordingFolderPicker: View {
   }
 
   #Preview("Output Settings") {
-    @Previewable @State var stateService = WorkspaceOutputInspectorPreviewFixtures.makeStore()
+    @Previewable @State var document = WorkspaceOutputInspectorPreviewFixtures.makeStore()
     @Previewable @State var appletData = WorkspaceOutputInspectorPreviewFixtures.makeAppletData()
 
-    @Bindable var boundStore = stateService
+    @Bindable var boundStore = document
     WorkspaceOutputInspector(
       outputSettings: boundStore.editingBinding(\.outputSettings, undoManager: nil),
       externalID: UUID(),
-      isOutputActive: stateService.isOutputActive, appletData: appletData,
+      isOutputActive: document.isOutputActive, appletData: appletData,
       reportError: { _ in }
     )
     .frame(width: 480, height: 640)
   }
 
   #Preview("Output Active") {
-    @Previewable @State var stateService = WorkspaceOutputInspectorPreviewFixtures.makeStore(
+    @Previewable @State var document = WorkspaceOutputInspectorPreviewFixtures.makeStore(
       isOutputActive: true)
     @Previewable @State var appletData = WorkspaceOutputInspectorPreviewFixtures.makeAppletData()
 
-    @Bindable var boundStore = stateService
+    @Bindable var boundStore = document
     WorkspaceOutputInspector(
       outputSettings: boundStore.editingBinding(\.outputSettings, undoManager: nil),
       externalID: UUID(),
-      isOutputActive: stateService.isOutputActive, appletData: appletData,
+      isOutputActive: document.isOutputActive, appletData: appletData,
       reportError: { _ in }
     )
     .frame(width: 480, height: 640)

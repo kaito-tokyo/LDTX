@@ -28,3 +28,15 @@ Feature: update programs without restarting inputs
     Given a Workspace with selected and unselected Programs
     When a Program is selected or removed
     Then the selected runtime follows a valid remaining Program without inventing a missing definition
+
+  @LUB-1052.5 @Unit
+  Scenario: Report a Canvas projection that fails
+    Given a selected Program whose projection onto a Canvas fails
+    When the runtimes are updated repeatedly
+    Then the Canvas keeps its previous Program and the failure is reported once as a Workspace operation error
+
+  @LUB-1052.6 @Unit
+  Scenario: Keep a Vision that Dynamic Text refers to
+    Given a Dynamic Text that refers to a Vision
+    When the Vision is removed
+    Then the removal fails as resource in use and the Workspace is unchanged

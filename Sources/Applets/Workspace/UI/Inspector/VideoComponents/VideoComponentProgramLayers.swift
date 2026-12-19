@@ -9,13 +9,13 @@ import SwiftUI
 struct VideoComponentProgramLayers: View {
   @Environment(\.undoManager) private var undoManager
   @Environment(\.workspaceReportError) private var reportError
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let componentID: Int64
 
   private var internalID: Int64? {
     guard
-      let component = stateService.workspaceDefinition.videoComponents.first(where: {
+      let component = document.workspaceDefinition.videoComponents.first(where: {
         $0.internalID == componentID
       })
     else { return nil }
@@ -25,8 +25,8 @@ struct VideoComponentProgramLayers: View {
   var body: some View {
     Section("Video Layers") {
       if let program = appletData.selectedProgram(
-        in: stateService.workspaceDefinition, for: stateService.localStateURL),
-        let programID = program.internalID
+        in: document.workspaceDefinition, for: document.localStateURL),
+        let programID = WorkspaceInternalID.checked(program.internalID, of: "Program")
       {
         LabeledContent("Program", value: program.displayName ?? "")
         Toggle("Landscape", isOn: membership(for: programID, target: .landscape))
@@ -37,16 +37,16 @@ struct VideoComponentProgramLayers: View {
         Toggle("Portrait", isOn: .constant(false)).disabled(true)
       }
     }
-    .disabled(stateService.isOutputActive || internalID == nil)
+    .disabled(document.isOutputActive || internalID == nil)
   }
 
   func setIncluded(_ included: Bool, programID: Int64, target: WorkspaceCanvasTarget) throws {
-    guard !stateService.isOutputActive,
-      stateService.workspaceDefinition.programs.contains(where: { $0.internalID == programID }),
+    guard !document.isOutputActive,
+      document.workspaceDefinition.programs.contains(where: { $0.internalID == programID }),
       internalID != nil
     else { throw WorkspaceSelectionError(message: "Video layer membership cannot be changed now.") }
     var ids =
-      stateService.workspacePreferences[keyPath: target.preferences][programID]?
+      document.workspacePreferences[keyPath: target.preferences][programID]?
       .videoLayerInternalIds ?? []
     if included {
       guard !ids.contains(componentID) else { return }
@@ -55,7 +55,7 @@ struct VideoComponentProgramLayers: View {
       guard ids.contains(componentID) else { return }
       ids.removeAll { $0 == componentID }
     }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.preferences[keyPath: target.preferences][programID, default: .init()]
         .videoLayerInternalIds = ids
     }
@@ -65,19 +65,19 @@ struct VideoComponentProgramLayers: View {
     Binding(
       get: {
         guard let id = internalID,
-          let program = stateService.workspaceDefinition.programs.first(where: {
+          let program = document.workspaceDefinition.programs.first(where: {
             $0.internalID == programID
           }
           )
         else { return false }
-        return stateService.workspacePreferences[keyPath: target.preferences][programID]?
+        return document.workspacePreferences[keyPath: target.preferences][programID]?
           .videoLayerInternalIds.contains(id) ?? false
       },
       set: { value in
         do {
           guard internalID != nil,
             appletData.selectedProgram(
-              in: stateService.workspaceDefinition, for: stateService.localStateURL)?.internalID
+              in: document.workspaceDefinition, for: document.localStateURL)?.internalID
               == programID
           else {
             throw WorkspaceSelectionError(message: "The Program or Video Component is unavailable.")
@@ -93,7 +93,7 @@ struct VideoComponentProgramLayers: View {
     @Previewable @State var service = WorkspaceSidebarPreviewFixtures.makeUIState()
     Form {
       VideoComponentProgramLayers(
-        stateService: service, appletData: WorkspaceAppletData(), componentID: 4)
+        document: service, appletData: WorkspaceAppletData(), componentID: 4)
     }
     .formStyle(.grouped)
     .frame(width: 320, height: 240)

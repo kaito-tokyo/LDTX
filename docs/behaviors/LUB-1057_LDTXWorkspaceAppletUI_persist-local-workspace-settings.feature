@@ -22,3 +22,10 @@ Feature: persist local workspace settings
     Given old local settings and current persisted values
     When settings are loaded and later explicitly cleared or changed
     Then supported values migrate once and obsolete formats cannot overwrite newer choices
+
+  @LUB-1057.4 @Unit
+  Scenario: Keep unreadable app-local data and report it
+    Given app-local Workspace data stored in user defaults that does not decode
+    When the app reads it
+    Then the stored bytes are kept under a backup key that later failures do not overwrite
+    And the first Workspace window opened reports the failure once

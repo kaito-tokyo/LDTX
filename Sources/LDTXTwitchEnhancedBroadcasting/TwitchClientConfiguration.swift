@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXCorelibs
 
 /// A Canvas Twitch should plan tracks for, in the order of the request's `canvases`.
 public struct TwitchClientConfigurationCanvas: Equatable, Sendable {
@@ -247,54 +248,56 @@ public enum TwitchClientConfigurationError: Error, Equatable, LocalizedError {
   }
 }
 
-/// Sends HTTP requests; `URLSession` conforms, and tests substitute a fake.
-public protocol TwitchHTTPTransport: Sendable {
-  func send(_ request: URLRequest) async throws -> (Data, URLResponse)
-}
-
-extension URLSession: TwitchHTTPTransport {
-  public func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-    try await data(for: request, delegate: nil)
-  }
-}
-
 /// Requests an Enhanced Broadcasting configuration from Twitch.
 public struct TwitchClientConfigurationClient: Sendable {
   public static let defaultURL = URL(
     string: "https://ingest.twitch.tv/api/v3/GetClientConfiguration")!
   static let maximumMessageLength = 500
 
-  public var transport: any TwitchHTTPTransport
+  public var transport: any HTTPSession
   public var url: URL
 
   public init(
-    transport: any TwitchHTTPTransport = URLSession.shared,
+    transport: any HTTPSession = URLSession.shared,
     url: URL = TwitchClientConfigurationClient.defaultURL
   ) {
     self.transport = transport
     self.url = url
   }
 
-  public func fetch(_ request: TwitchClientConfigurationRequest) async throws
-    -> TwitchClientConfigurationResponse
-  {
+  public func fetch(
+    _ request: TwitchClientConfigurationRequest,
+    completionHandler:
+      @escaping @Sendable (Result<TwitchClientConfigurationResponse, any Error>) -> Void
+  ) {
     var urlRequest = URLRequest(url: url, timeoutInterval: 30)
     urlRequest.httpMethod = "POST"
     urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    urlRequest.httpBody = try request.httpBody()
-    let (data, response) = try await transport.send(urlRequest)
-    guard let response = response as? HTTPURLResponse else {
-      throw TwitchClientConfigurationError.nonHTTPResponse
-    }
-    guard response.statusCode == 200 else {
-      throw TwitchClientConfigurationError.rejected(
-        statusCode: response.statusCode,
-        message: Self.redactedMessage(data, removing: request.streamKey))
-    }
     do {
-      return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
+      urlRequest.httpBody = try request.httpBody()
     } catch {
-      throw TwitchClientConfigurationError.unreadableResponse
+      completionHandler(.failure(error))
+      return
+    }
+    let streamKey = request.streamKey
+    transport.data(for: urlRequest) { result in
+      completionHandler(
+        Result {
+          let (data, response) = try result.get()
+          guard let response = response as? HTTPURLResponse else {
+            throw TwitchClientConfigurationError.nonHTTPResponse
+          }
+          guard response.statusCode == 200 else {
+            throw TwitchClientConfigurationError.rejected(
+              statusCode: response.statusCode,
+              message: Self.redactedMessage(data, removing: streamKey))
+          }
+          do {
+            return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
+          } catch {
+            throw TwitchClientConfigurationError.unreadableResponse
+          }
+        })
     }
   }
 
@@ -305,4 +308,13 @@ public struct TwitchClientConfigurationClient: Sendable {
     guard message.count > maximumMessageLength else { return message }
     return String(message.prefix(maximumMessageLength)) + "…"
   }
+}
+
+/// The request holds the stream key, so it never prints its contents.
+extension TwitchClientConfigurationRequest: CustomStringConvertible, CustomDebugStringConvertible,
+  CustomReflectable
+{
+  public var description: String { "TwitchClientConfigurationRequest(<redacted>)" }
+  public var debugDescription: String { description }
+  public var customMirror: Mirror { Mirror(self, children: []) }
 }

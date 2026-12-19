@@ -42,11 +42,21 @@ public final class WorkspaceInternalIDGenerator {
   public func next(
     in definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4, additionalIDs: Set<Int64> = []
   ) -> Int64 {
-    let ids = Set(definition.audioDevices.compactMap(\.internalID))
-      .union(definition.videoComponents.compactMap(\.internalID))
-      .union(definition.programs.compactMap(\.internalID))
-      .union(definition.visions.compactMap(\.internalID))
-      .union(additionalIDs)
+    let ids = Set(
+      WorkspaceInternalID.checkedIDs(
+        definition.audioDevices, of: "Audio Input Device", internalID: \.internalID)
+    )
+    .union(
+      WorkspaceInternalID.checkedIDs(
+        definition.videoComponents, of: "Video Component", internalID: \.internalID)
+    )
+    .union(
+      WorkspaceInternalID.checkedIDs(definition.programs, of: "Program", internalID: \.internalID)
+    )
+    .union(
+      WorkspaceInternalID.checkedIDs(definition.visions, of: "Vision", internalID: \.internalID)
+    )
+    .union(additionalIDs)
     return next(existingIDs: ids)
   }
 

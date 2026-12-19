@@ -5,14 +5,15 @@
 import Foundation
 import LDTXCorelibs
 import LDTXProgramRuntime
+import LDTXRTMPS
 @testable import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletService
 import LDTXWorkspaceAppletStore
 @testable import LDTXWorkspaceAppletUI
-import LDTXYouTubeRTMPS
 import Observation
 import Security
+import Synchronization
 import Testing
 
 @MainActor
@@ -30,6 +31,30 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     expectEqual(coordinator.persistedWorkspace, saved)
     expectEqual(coordinator.runtimeWorkspace.preferences, box.workspace.preferences)
     expectEqual(coordinator.runtimeWorkspace.outputSettings, box.workspace.outputSettings)
+  }
+
+  @Test("LUB-1064: The runtime rejects a Workspace with duplicate internal IDs instead of crashing")
+  func runtimeRejectsDuplicateInternalIDs() throws {
+    let saved = cleanWorkspace(displayName: "Saved")
+    let coordinator = makeCoordinator(WorkspaceBox(saved))
+    try coordinator.adoptRuntimeWorkspace(saved)
+    var duplicated = saved
+    duplicated.definition.audioDevices = [
+      .with { $0.internalID = 3 }, .with { $0.internalID = 3 },
+    ]
+    let rejected = Mutex<[[String]]>([])
+    let report: WorkspaceInternalID.ChangeReport = { issues in
+      rejected.withLock { $0.append(issues.map(\.path)) }
+    }
+    WorkspaceInternalID.$reportRejectedChange.withValue(report) {
+      #expect(throws: WorkspaceV4ValidationError.self) {
+        try coordinator.adoptRuntimeWorkspace(duplicated)
+      }
+    }
+    expectEqual(coordinator.runtimeWorkspace.definition, saved.definition)
+    expectEqual(
+      rejected.withLock { $0 },
+      [["definition.audio_devices[0].internal_id", "definition.audio_devices[1].internal_id"]])
   }
 
   @Test("LUB-1064: Generated IDs are entity IDs of the current millisecond without sleeping")
@@ -92,6 +117,22 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     expectEqual(sleeps, Array(repeating: 0.001, count: 5))
   }
 
+  @Test("LUB-1064: Generated IDs for a Workspace avoid its model and image IDs")
+  func generatedIDsAvoidModelAndImageIDs() {
+    var milliseconds: Int64 = 1_800_000_000_000
+    func id(_ offset: Int64) -> Int64 {
+      LdtxInternalID.make(milliseconds: 1_800_000_000_000 + offset)
+    }
+    var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    workspace.definition.programs = [.with { $0.internalID = id(0) }]
+    workspace.visionModels[id(1)] = URL(fileURLWithPath: "/Model.mlmodel")
+    workspace.images[id(2)] = URL(fileURLWithPath: "/Image.png")
+    let generator = WorkspaceInternalIDGenerator(
+      clock: { Date(timeIntervalSince1970: Double(milliseconds) / 1_000) },
+      sleep: { _ in milliseconds += 1 })
+    expectEqual(generator.next(in: workspace), id(3))
+  }
+
   @Test("LUB-1064: Generated IDs reject issued milliseconds after clock rollback")
   func generatedIDsRejectIssuedMillisecondsAfterClockRollback() {
     let original: Int64 = 1_800_000_000_000
@@ -115,23 +156,6 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
 
   private final class ObservationFlag: @unchecked Sendable {
     var didChange = false
-  }
-
-  @Test("LUB-1029: loads a package without writing or replacing current edits")
-  func loadsWithoutWritingOrMarkingSaved() throws {
-    let rootURL = try temporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: rootURL) }
-    let packageURL = rootURL.appendingPathComponent("Workspace.ldtxworkspace")
-    let box = WorkspaceBox(cleanWorkspace(displayName: "Unite"))
-    let coordinator = makeCoordinator(box)
-
-    try WorkspaceBundleWriterV4().write(box.workspace, to: packageURL)
-    let reloaded = try coordinator.load(at: packageURL)
-
-    expectEqual(reloaded.definition.displayName, "Unite")
-    box.workspace.definition.displayName = "Pending"
-    try expectEqual(coordinator.load(at: packageURL).definition.displayName, "Unite")
-    expectEqual(coordinator.workspace.definition.displayName, "Pending")
   }
 
   @Test("LUB-1057: keeps app-local state keyed by package path and reloads it")
@@ -310,7 +334,10 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
         id: id, name: id, streamURL: "rtmps://a.rtmp.youtube.com/live2", streamKey: "same-key")
     }
 
-    #expect(throws: YouTubeStreamKeyConfigurationError.saveFailed) {
+    #expect(
+      throws: StreamKeyConfigurationError.saveFailed(
+        .youtube, cause: "Two configurations have the same stream key.")
+    ) {
       try appletData.saveYouTubeStreamKeyConfigurations(configurations)
     }
     expectTrue(keychain.items.isEmpty)
@@ -380,14 +407,23 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     ]
 
     keychain.fail("copyMatching", with: errSecMissingEntitlement)
-    #expect(throws: YouTubeStreamKeyConfigurationError.loadFailed) {
+    let missingEntitlement = DataProtectionKeychainItem.StatusError(
+      status: errSecMissingEntitlement
+    ).localizedDescription
+    // The Keychain's own reason is kept, and the platform is named.
+    #expect(
+      throws: StreamKeyConfigurationError.loadFailed(.youtube, cause: missingEntitlement)
+    ) {
       try appletData.loadYouTubeStreamKeyConfigurations()
     }
     keychain.fail("update", with: errSecMissingEntitlement)
-    let error = #expect(throws: YouTubeStreamKeyConfigurationError.saveFailed) {
+    let error = #expect(
+      throws: StreamKeyConfigurationError.saveFailed(.youtube, cause: missingEntitlement)
+    ) {
       try appletData.saveYouTubeStreamKeyConfigurations(configurations)
     }
     expectEqual(error?.localizedDescription.contains("secret-key"), false)
+    expectEqual(error?.localizedDescription.contains("OSStatus \(errSecMissingEntitlement)"), true)
     expectTrue(appletData.youtubeStreamKeyConfigurations.isEmpty)
   }
 

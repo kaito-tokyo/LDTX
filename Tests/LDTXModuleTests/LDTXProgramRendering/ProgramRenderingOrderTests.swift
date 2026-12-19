@@ -15,7 +15,7 @@ struct ProgramRenderingOrderIntegrationTestSuite {
   @Test("LUB-1020: Clock does not emit placeholder pixels before retained texture exists")
   func clockDoesNotEmitPlaceholderPixelsBeforeRetainedTextureExists() {
     var commands: [MetalVideoComponentCommand] = []
-    ProgramComponent.clock(ClockComponent()).appendComponentCommands(
+    ProgramComponent.textOverlay(TextOverlayComponent()).appendComponentCommands(
       to: &commands,
       worldWidth: 1920,
       worldHeight: 1080,
@@ -39,7 +39,7 @@ struct ProgramRenderingOrderIntegrationTestSuite {
     )
     descriptor.usage = .shaderRead
     let texture = try require(device.makeTexture(descriptor: descriptor))
-    let step = CompositeProgramStep(id: "clock", component: .clock(ClockComponent()))
+    let step = CompositeProgramStep(id: "clock", component: .textOverlay(TextOverlayComponent()))
     let composite = CompositeProgramDefinition(steps: [step])
     var commands: [MetalVideoComponentCommand] = []
 
@@ -134,13 +134,10 @@ struct ProgramRenderingOrderIntegrationTestSuite {
           ))),
     ])
 
-    let components = composite.components(
-      width: 64,
-      height: 64,
-      source: nil,
-      timeSeconds: 0
-    )
-    let commands = components.map { $0.makeCommand() }
+    var commands: [MetalVideoComponentCommand] = []
+    composite.appendComponentCommands(
+      to: &commands, worldWidth: 64, worldHeight: 64, outputWidth: 64, outputHeight: 64,
+      timeSeconds: 0)
 
     let first = try require(commands.first)
     let last = try require(commands.last)

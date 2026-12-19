@@ -43,9 +43,11 @@ public struct RecordingRemuxer: Sendable {
     let sources = try await makeTrackSources(package: package, canvas: canvas)
     try await writePassthrough(sources: sources, to: temporaryURL)
     if fileManager.fileExists(atPath: outputURL.path) {
-      try fileManager.removeItem(at: outputURL)
+      // Swaps the files in one step, so a failure leaves the previous export in place.
+      _ = try fileManager.replaceItemAt(outputURL, withItemAt: temporaryURL)
+    } else {
+      try fileManager.moveItem(at: temporaryURL, to: outputURL)
     }
-    try fileManager.moveItem(at: temporaryURL, to: outputURL)
   }
 
   private func makeTrackSources(

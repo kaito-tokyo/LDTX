@@ -4,8 +4,8 @@
 
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
+import LDTXWorkspaceAppletModel
 import SwiftUI
-import os
 
 /// Selects, adds, renames and deletes the Programs of one Workspace window.
 ///
@@ -13,30 +13,30 @@ import os
 /// apply the same output restrictions and name validation.
 @MainActor
 struct WorkspaceProgramActions {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   var runtimeActions: () -> (any WorkspaceRuntimeActions)? = { nil }
 
-  private var workspaceURL: URL? { stateService.localStateURL }
+  private var workspaceURL: URL? { document.localStateURL }
 
   var canSelectProgram: Bool {
     workspaceURL != nil && runtimeActions() != nil
-      && stateService.recordingState.canSelectProgram
+      && document.recordingState.canSelectProgram
   }
 
-  var canEditPrograms: Bool { !stateService.isOutputActive && !stateService.isClosed }
+  var canEditPrograms: Bool { !document.isOutputActive && !document.isClosed }
 
   /// The Program shown as selected: the saved selection when it is still defined, otherwise the
   /// first Program. Reading it never rewrites the saved selection.
   var selectedProgramID: Int64? {
-    appletData.selectedProgram(in: stateService.workspaceDefinition, for: workspaceURL)?
+    appletData.selectedProgram(in: document.workspaceDefinition, for: workspaceURL)?
       .internalID
   }
 
   /// The Workspace's Programs in order, each with its internal ID checked once, for the Program
   /// lists to key their rows by.
   var identifiedPrograms: [IdentifiedProgram] {
-    IdentifiedProgram.list(stateService.workspaceDefinition.programs)
+    IdentifiedProgram.list(document.workspaceDefinition.programs)
   }
 
   func selectProgram(internalID: Int64) throws {
@@ -47,11 +47,11 @@ struct WorkspaceProgramActions {
   }
 
   func renameProgram(internalID: Int64, name: String, undoManager: UndoManager? = nil) throws {
-    guard !stateService.isOutputActive else {
+    guard !document.isOutputActive else {
       throw WorkspaceSelectionError(message: "Programs cannot be edited during output.")
     }
     guard
-      let index = stateService.workspaceDefinition.programs.firstIndex(where: {
+      let index = document.workspaceDefinition.programs.firstIndex(where: {
         $0.internalID == internalID
       })
     else {
@@ -61,14 +61,14 @@ struct WorkspaceProgramActions {
     guard !candidate.isEmpty, isNameAvailable(candidate, renaming: internalID) else {
       throw WorkspaceSelectionError(message: "Enter a unique, nonempty Program name.")
     }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition.programs[index].displayName = candidate
     }
     runtimeActions()?.updateProgramRuntimes()
   }
 
   func isNameAvailable(_ name: String, renaming internalID: Int64) -> Bool {
-    var definition = stateService.workspaceDefinition
+    var definition = document.workspaceDefinition
     definition.programs.removeAll { $0.internalID == internalID }
     return !WorkspaceResourceAddition.existingNames(definition).contains(name)
   }
@@ -78,14 +78,13 @@ struct WorkspaceProgramActions {
     guard canEditPrograms else {
       throw WorkspaceSelectionError(message: "Programs cannot be edited during output.")
     }
-    let id = WorkspaceResourceFactory.nextInternalID(
-      in: stateService.workspaceDefinition, additionalIDs: stateService.workspace.resourceIDs)
+    let id = WorkspaceInternalIDGenerator.shared.next(in: document.workspace)
     var program = Ldtx_Workspace_V4_ProgramDefinition()
     program.internalID = id
     program.displayName = uniqueProgramDisplayName("Program")
-    var definition = stateService.workspaceDefinition
+    var definition = document.workspaceDefinition
     definition.programs.append(program)
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition = definition
     }
     if let workspaceURL {
@@ -107,7 +106,7 @@ struct WorkspaceProgramActions {
   }
 
   func uniqueProgramDisplayName(_ base: String) -> String {
-    let names = WorkspaceResourceAddition.existingNames(stateService.workspaceDefinition)
+    let names = WorkspaceResourceAddition.existingNames(document.workspaceDefinition)
     guard names.contains(base) else { return base }
     var suffix = 2
     while names.contains("\(base) \(suffix)") { suffix += 1 }
@@ -116,40 +115,17 @@ struct WorkspaceProgramActions {
 }
 
 /// A Program whose internal ID has been checked once, so the views built from it never handle
-/// `nil`.
-///
-/// A Program's internal ID is never `nil` by rule. The proto type admits `nil`, but one appearing
-/// in the app is a bug. ``list(_:reportMissingID:)`` checks every Program where a Program list is
-/// built, reports a Program without an internal ID and leaves it out.
-struct IdentifiedProgram: Identifiable {
-  let id: Int64
-  let definition: Ldtx_Workspace_V4_ProgramDefinition
+/// `nil`. See ``IdentifiedResource``.
+typealias IdentifiedProgram = IdentifiedResource<Ldtx_Workspace_V4_ProgramDefinition>
 
+extension IdentifiedResource<Ldtx_Workspace_V4_ProgramDefinition> {
+  /// Checks every Program where a Program list is built.
   static func list(
     _ programs: [Ldtx_Workspace_V4_ProgramDefinition],
-    reportMissingID: (_ index: Int) -> Void = reportMissingProgramInternalID(at:)
+    reportMissingID: (_ index: Int) -> Void = { reportMissingInternalID(kind: "Program", at: $0) }
   ) -> [IdentifiedProgram] {
-    programs.enumerated().compactMap { index, program in
-      guard let id = program.internalID else {
-        reportMissingID(index)
-        return nil
-      }
-      return IdentifiedProgram(id: id, definition: program)
-    }
+    list(programs, internalID: \.internalID, reportMissingID: reportMissingID)
   }
-}
-
-private let programListLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "ProgramList")
-
-/// Reports a Program without an internal ID. A debug build stops at an assertion; a release build
-/// records a fault. Only the Program's position is logged, never its name.
-func reportMissingProgramInternalID(at index: Int) {
-  #if DEBUG
-    assertionFailure("The Program at index \(index) has no internal ID.")
-  #else
-    programListLogger.fault(
-      "The Program at index \(index, privacy: .public) has no internal ID.")
-  #endif
 }
 
 /// The Rename and Delete dialogs for one Program, shared by the bar and the editor sheet.
@@ -214,7 +190,7 @@ struct WorkspaceProgramSwitcherBar: View {
   @State private var deleteTarget: ProgramDialogs.Target?
 
   var body: some View {
-    let programs = actions.stateService.workspaceDefinition.programs
+    let programs = actions.document.workspaceDefinition.programs
     Group {
       if programs.isEmpty {
         HStack(spacing: 6) {
@@ -239,8 +215,7 @@ struct WorkspaceProgramSwitcherBar: View {
             Divider().frame(height: 16)
           }
           ForEach(actions.identifiedPrograms) { entry in
-            programButton(
-              entry.definition, isSelected: entry.id == selectedID, canSelect: canSelect)
+            programButton(entry, isSelected: entry.id == selectedID, canSelect: canSelect)
           }
         }
         .accessibilityElement(children: .contain)
@@ -252,7 +227,7 @@ struct WorkspaceProgramSwitcherBar: View {
     .padding(.horizontal, 8)
     .padding(.vertical, 4)
     .frame(minHeight: 28)
-    .disabled(actions.stateService.isClosed)
+    .disabled(actions.document.isClosed)
     .sheet(isPresented: $isEditing) {
       WorkspaceProgramsEditor(actions: actions)
     }
@@ -264,12 +239,12 @@ struct WorkspaceProgramSwitcherBar: View {
   /// accessibility trait, so its fill is not the only signal.
   @ViewBuilder
   private func programButton(
-    _ program: Ldtx_Workspace_V4_ProgramDefinition, isSelected: Bool, canSelect: Bool
+    _ program: IdentifiedProgram, isSelected: Bool, canSelect: Bool
   ) -> some View {
-    let name = program.displayName ?? ""
+    let name = program.definition.displayName ?? ""
     let button = Button {
-      guard let id = program.internalID, !isSelected else { return }
-      do { try actions.selectProgram(internalID: id) } catch { reportError(error) }
+      guard !isSelected else { return }
+      do { try actions.selectProgram(internalID: program.id) } catch { reportError(error) }
     } label: {
       // Each button carries the Programs icon, so it still reads as a Program however far it
       // sits from the start of the bar. The icon is decorative; the name identifies it.
@@ -285,19 +260,13 @@ struct WorkspaceProgramSwitcherBar: View {
         button.buttonStyle(.bordered)
       }
     }
-    .disabled(!canSelect || program.internalID == nil)
+    .disabled(!canSelect)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
     .contextMenu {
-      Button("Rename…") {
-        guard let id = program.internalID else { return }
-        renameTarget = .init(id: id, name: name)
-      }
-      .disabled(!actions.canEditPrograms || program.internalID == nil)
-      Button("Delete…") {
-        guard let id = program.internalID else { return }
-        deleteTarget = .init(id: id, name: name)
-      }
-      .disabled(!actions.canEditPrograms || program.internalID == nil)
+      Button("Rename…") { renameTarget = .init(id: program.id, name: name) }
+        .disabled(!actions.canEditPrograms)
+      Button("Delete…") { deleteTarget = .init(id: program.id, name: name) }
+        .disabled(!actions.canEditPrograms)
       Divider()
       Button("Edit Programs…") { isEditing = true }
     }
@@ -427,7 +396,7 @@ struct WorkspaceProgramsEditor: View {
   @State private var deleteTarget: ProgramDialogs.Target?
 
   var body: some View {
-    let programs = actions.stateService.workspaceDefinition.programs
+    let programs = actions.document.workspaceDefinition.programs
     let canEdit = actions.canEditPrograms
     VStack(alignment: .leading, spacing: 0) {
       Text("Programs").font(.headline).padding([.horizontal, .top], 20)
@@ -436,27 +405,22 @@ struct WorkspaceProgramsEditor: View {
           Text("No Program").foregroundStyle(.secondary)
         }
         ForEach(actions.identifiedPrograms) { entry in
-          let program = entry.definition
-          let name = program.displayName ?? ""
+          let name = entry.definition.displayName ?? ""
           HStack {
             Text(name)
             Spacer()
-            Button("Rename…") {
-              guard let id = program.internalID else { return }
-              renameTarget = .init(id: id, name: name)
-            }
+            Button("Rename…") { renameTarget = .init(id: entry.id, name: name) }
             Button("Delete…", role: .destructive) {
-              guard let id = program.internalID else { return }
-              deleteTarget = .init(id: id, name: name)
+              deleteTarget = .init(id: entry.id, name: name)
             }
           }
-          .disabled(!canEdit || program.internalID == nil)
+          .disabled(!canEdit)
         }
         Button("Add Program") {
           do { try actions.addProgram(undoManager: undoManager) } catch { reportError(error) }
         }
         .disabled(!canEdit)
-        if actions.stateService.isOutputActive {
+        if actions.document.isOutputActive {
           Text("Programs cannot be edited during output.").foregroundStyle(.secondary)
         }
       }
@@ -477,13 +441,13 @@ struct WorkspaceProgramsEditor: View {
 extension View {
   /// Puts the Program Switcher Bar above this view, at the top of a Workspace's Content pane.
   public func workspaceProgramSwitcherBar(
-    stateService: WorkspaceDocument, appletData: WorkspaceAppletData,
+    document: WorkspaceDocument, appletData: WorkspaceAppletData,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
   ) -> some View {
     VStack(spacing: 0) {
       WorkspaceProgramSwitcherBar(
         actions: WorkspaceProgramActions(
-          stateService: stateService, appletData: appletData, runtimeActions: runtimeActions))
+          document: document, appletData: appletData, runtimeActions: runtimeActions))
       Divider()
       self
     }

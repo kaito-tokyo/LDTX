@@ -28,40 +28,6 @@ public struct RecordingMarkerStore: Sendable {
     self.recordingDirectoryURL = recordingDirectoryURL.standardizedFileURL
   }
 
-  public func createMarker(at time: CMTime, note: String) throws -> URL {
-    guard !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-      throw RecordingMarkerError.emptyNote
-    }
-
-    let fileName = try Self.fileName(for: time)
-    let fileManager = FileManager.default
-    let directoryURL = recordingDirectoryURL.appendingPathComponent(
-      Self.directoryName,
-      isDirectory: true
-    )
-    var isDirectory: ObjCBool = false
-    if fileManager.fileExists(atPath: directoryURL.path, isDirectory: &isDirectory) {
-      let values = try directoryURL.resourceValues(forKeys: [.isSymbolicLinkKey])
-      guard isDirectory.boolValue, values.isSymbolicLink != true else {
-        throw RecordingMarkerError.invalidMarkersDirectory
-      }
-    } else {
-      try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: false)
-    }
-
-    let markerURL = directoryURL.appendingPathComponent(fileName)
-    guard !fileManager.fileExists(atPath: markerURL.path) else {
-      throw RecordingMarkerError.markerAlreadyExists(fileName)
-    }
-
-    let contents = note.hasSuffix("\n") ? note : note + "\n"
-    guard let data = contents.data(using: .utf8) else {
-      throw RecordingMarkerError.cannotEncodeNote
-    }
-    try data.write(to: markerURL, options: .withoutOverwriting)
-    return markerURL
-  }
-
   public func markers() throws -> [RecordingMarker] {
     let fileManager = FileManager.default
     let directoryURL = recordingDirectoryURL.appendingPathComponent(
@@ -111,14 +77,6 @@ public struct RecordingMarkerStore: Sendable {
     }
   }
 
-  public func deleteMarker(
-    _ marker: RecordingMarker, filePresenter: (any NSFilePresenter)? = nil
-  ) throws {
-    try coordinatedWrite(filePresenter: filePresenter) { store in
-      try store.deleteMarkerWithinCoordinatedAccess(fileName: marker.fileName)
-    }
-  }
-
   private func deleteMarkerWithinCoordinatedAccess(fileName: String) throws {
     try Self.validateFileName(fileName)
     let directory = try markerDirectory(create: false)
@@ -144,16 +102,6 @@ public struct RecordingMarkerStore: Sendable {
       where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
     {
       // Unsaved or already deleted markers have no file to remove.
-    }
-  }
-
-  /// Adds or overwrites individual files, then returns the disk contents under the same coordination.
-  @discardableResult
-  public func save(
-    _ snapshot: [RecordingMarker], filePresenter: (any NSFilePresenter)? = nil
-  ) throws -> [RecordingMarker] {
-    try coordinatedWrite(filePresenter: filePresenter) { store in
-      try store.saveWithinCoordinatedAccess(snapshot)
     }
   }
 
@@ -219,24 +167,6 @@ public struct RecordingMarkerStore: Sendable {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     }
     return directory
-  }
-
-  private func coordinatedWrite<T>(
-    filePresenter: (any NSFilePresenter)?, _ operation: (Self) throws -> T
-  ) throws -> T {
-    let coordinator = NSFileCoordinator(filePresenter: filePresenter)
-    var coordinationError: NSError?
-    var result: Result<T, Error>?
-    coordinator.coordinate(
-      writingItemAt: recordingDirectoryURL, options: [], error: &coordinationError
-    ) { url in
-      result = Result {
-        return try operation(Self(recordingDirectoryURL: url))
-      }
-    }
-    if let coordinationError { throw coordinationError }
-    guard let result else { throw CocoaError(.fileWriteUnknown) }
-    return try result.get()
   }
 
   private static func validateFileName(_ name: String) throws {
@@ -321,8 +251,6 @@ public enum RecordingMarkerError: Error, LocalizedError, Equatable, Sendable {
   case emptyNote
   case invalidMarkersDirectory
   case invalidMarkerFile
-  case markerAlreadyExists(String)
-  case cannotEncodeNote
 
   public var errorDescription: String? {
     switch self {
@@ -336,10 +264,6 @@ public enum RecordingMarkerError: Error, LocalizedError, Equatable, Sendable {
       "The recording's Markers item is not a writable directory."
     case .invalidMarkerFile:
       "The selected marker is not a valid marker file."
-    case .markerAlreadyExists(let fileName):
-      "A marker already exists at this time: \(fileName)"
-    case .cannotEncodeNote:
-      "The marker note could not be encoded as UTF-8."
     }
   }
 }

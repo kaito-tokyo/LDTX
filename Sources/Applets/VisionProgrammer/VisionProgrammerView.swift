@@ -14,8 +14,6 @@ public struct VisionProgrammerView: View {
   @State private var datasetURL: URL?
   @State private var iterations = 25
   @State private var isBusy = false
-  @State private var status: String
-  @State private var selectedVision: VisionKind? = .sceneDetector
 
   @State private var isShowingTrainingSheet = false
   @State private var trainingProgress: Progress?
@@ -27,34 +25,19 @@ public struct VisionProgrammerView: View {
 
   public init(
     datasetURL: URL? = nil,
-    isBusy: Bool = false,
-    status: String = "Choose a dataset to begin."
+    isBusy: Bool = false
   ) {
     _datasetURL = State(initialValue: datasetURL)
     _isBusy = State(initialValue: isBusy)
-    _status = State(initialValue: status)
   }
 
   public var body: some View {
-    NavigationSplitView {
-      List(selection: $selectedVision) {
-        Text("Scene Detector")
-          .tag(VisionKind.sceneDetector)
+    sceneDetectorContent
+      .alert("Error", isPresented: $isShowingError, presenting: error) { _ in
+        Button("OK") { error = nil }
+      } message: { error in
+        Text(error.localizedDescription)
       }
-      .navigationTitle("Vision Types")
-      .navigationSplitViewColumnWidth(min: 160, ideal: 180)
-    } detail: {
-      switch selectedVision {
-      case .sceneDetector: sceneDetectorContent
-      case nil:
-        ContentUnavailableView("Choose a Vision type", systemImage: "eye")
-      }
-    }
-    .alert("Error", isPresented: $isShowingError, presenting: error) { _ in
-      Button("OK") { error = nil }
-    } message: { error in
-      Text(error.localizedDescription)
-    }
   }
 
   var sceneDetectorContent: some View {
@@ -113,7 +96,7 @@ public struct VisionProgrammerView: View {
       defaultFilename: modelFileName
     ) { result in
       switch result {
-      case .success(let url): status = "Saved \(url.lastPathComponent)"
+      case .success: break
       case .failure(let error):
         self.error = error
         isShowingError = true
@@ -128,7 +111,6 @@ public struct VisionProgrammerView: View {
     modelFile = nil
     error = nil
     modelFileName = "\(datasetURL.lastPathComponent).mlpackage"
-    status = "Preparing training…"
     isBusy = true
     defer { isBusy = false }
     do {
@@ -179,10 +161,8 @@ public struct VisionProgrammerView: View {
       fitting.completedUnitCount = fitting.totalUnitCount
       exporting.completedUnitCount = 1
       progress.localizedDescription = String(localized: "Training completed.")
-      status = "Training completed."
       isShowingTrainingSheet = false
     } catch {
-      status = "Training failed."
       self.error = error
       if isShowingTrainingSheet {
         isShowingTrainingSheet = false
@@ -209,10 +189,6 @@ public struct VisionProgrammerView: View {
       .padding()
       .frame(minWidth: 320)
     }
-  }
-
-  enum VisionKind: Hashable {
-    case sceneDetector
   }
 
   private struct ModelFile: FileDocument {

@@ -105,16 +105,6 @@ targets:
       - Sources/Apps/LDTXApp
       - path: Resources/LDTX/AppIcon.icon
         buildPhase: resources
-      - path: Resources/LDTX/MCP/server.json
-        buildPhase:
-          copyFiles:
-            destination: resources
-            subpath: MCP
-      - path: Resources/LDTX/MCP/README.md
-        buildPhase:
-          copyFiles:
-            destination: resources
-            subpath: MCP
       - path: Resources/Shared/About/Credits.rtf
         buildPhase:
           copyFiles:
@@ -140,25 +130,11 @@ targets:
         embed: true
       - target: LDTXQuickLookThumbnail
         embed: true
-      - target: LDTXHelper
-        link: false
-        codeSign: true
-        copy:
-          destination: wrapper
-          subpath: Contents/Library/Helpers
-      - target: LDTXUtils
-        embed: true
-        codeSign: true
-      - target: LDTXAppHelper
-        embed: true
-        codeSign: true
       - target: LDTXBackgroundSegmentation
         embed: true
       - target: LDTXCapture
         embed: true
       - target: LDTXDeviceRegistry
-        embed: true
-      - target: LDTXDash
         embed: true
       - target: LDTXInternalProtocols
         embed: true
@@ -186,7 +162,7 @@ targets:
         embed: true
       - target: LDTXYouTube
         embed: true
-      - target: LDTXYouTubeRTMPS
+      - target: LDTXRTMPS
         embed: true
       - target: LDTXTwitchEnhancedBroadcasting
         embed: true
@@ -229,8 +205,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited)"
         LDTX_DOCUMENT_HANDLER_RANK: Owner
-        LDTX_MCP_SERVER_NAME: tokyo.kaito.ldtx.app-automation
-        LDTX_MCP_SERVER_EXECUTABLE: LDTXHelper
         INFOPLIST_FILE: Sources/Apps/LDTXApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: Sources/Apps/LDTXApp/LDTX.entitlements
         DEAD_CODE_STRIPPING: "YES"
@@ -262,7 +236,6 @@ schemes:
     build:
       targets:
         LDTXApp: all
-        LDTXHelper: all
         ldtx: [test]
     test:
       config: Debug

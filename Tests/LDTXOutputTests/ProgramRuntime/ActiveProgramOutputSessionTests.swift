@@ -19,15 +19,6 @@ extension OutputTestSuite {
   struct ActiveProgramOutputSessionIntegrationTestSuite {
     @Test("LUB-1055: Audio reconfiguration waits for mixer completion")
     func audioReconfigurationWaitsForMixerCompletion() async throws {
-      try await checkAudioReconfiguration(failure: false)
-    }
-
-    @Test("LUB-1055: Audio reconfiguration propagates mixer failure")
-    func audioReconfigurationPropagatesMixerFailure() async throws {
-      try await checkAudioReconfiguration(failure: true)
-    }
-
-    private func checkAudioReconfiguration(failure: Bool) async throws {
       let runtime = makeProgramRuntime()
       runtime.updateProgram(Self.outputConfiguration(audioChannels: []))
       let mixer = ProgramMainAudioMixerSpy()
@@ -43,23 +34,19 @@ extension OutputTestSuite {
       await fulfillment(of: [started], timeout: 2)
       var completed = false
       let reconfiguration = Task {
-        try await session.reconfigureAudioAndWait(
-          programPreferences: .init(), audioDeviceIDsByInputKey: [:])
+        await withCheckedContinuation { continuation in
+          let accepted = session.reconfigureAudio(
+            programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+            completionHandler: { continuation.resume() })
+          if !accepted { continuation.resume() }
+        }
         completed = true
       }
       await expectTrue(waitUntil { mixer.isStartPending })
       expectTrue(!completed)
-      mixer.completeStart(
-        with: failure ? .failure(NSError(domain: "test-mixer", code: 93)) : .success(()))
-      do {
-        try await reconfiguration.value
-        expectTrue(!failure)
-        expectTrue(completed)
-      } catch {
-        expectTrue(failure)
-        expectEqual((error as NSError).code, 93)
-        expectTrue(!completed)
-      }
+      mixer.completeStart()
+      await reconfiguration.value
+      expectTrue(completed)
       await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
     }
 
@@ -992,8 +979,8 @@ extension OutputTestSuite {
 
       let stopCompleted = expectation(description: "record stop completed")
       service.stopPreservingIncompletePackage { result in
-        guard case .preservedIncomplete = result else {
-          fail("Expected an incomplete package result")
+        guard case .discarded = result else {
+          fail("Expected the package without video to be discarded")
           stopCompleted.fulfill()
           return
         }
@@ -1003,7 +990,7 @@ extension OutputTestSuite {
 
       let repeatedStop = expectation(description: "terminal result returned once to repeat caller")
       service.stop { result in
-        guard case .preservedIncomplete = result else {
+        guard case .discarded = result else {
           fail("Repeated stop must return the stored terminal result")
           repeatedStop.fulfill()
           return
@@ -1047,21 +1034,23 @@ extension OutputTestSuite {
       assertFalse(FileManager.default.fileExists(atPath: service.packageDirectory.path))
     }
 
-    @Test("LUB-1060: Pending initial canvas video keeps only bounded tail")
-    func pendingInitialCanvasVideoKeepsOnlyBoundedTail() throws {
-      var window = SessionRecordPendingVideoWindow(sampleLimit: 2)
-      let first = try makeEmptySampleBuffer()
-      let second = try makeEmptySampleBuffer()
-      let third = try makeEmptySampleBuffer()
+    @Test("LUB-1060: Pending initial canvas video fails instead of dropping its start")
+    func pendingInitialCanvasVideoFailsInsteadOfDroppingItsStart() throws {
+      var window = SessionRecordPendingVideoWindow(
+        maximumDuration: CMTime(value: 2, timescale: 1))
+      let first = try makeTimedSampleBuffer(seconds: 0)
+      let second = try makeTimedSampleBuffer(seconds: 2)
 
-      window.append(first)
-      window.append(second)
-      window.append(third)
-
+      assertTrue(window.append(first))
+      assertTrue(window.append(second))
       let retained = window.drain()
       assertEqual(retained.count, 2)
-      assertTrue(retained[0] === second)
-      assertTrue(retained[1] === third)
+      assertTrue(retained[0] === first)
+
+      assertTrue(window.append(first))
+      assertFalse(window.append(try makeTimedSampleBuffer(seconds: 3)))
+      assertTrue(window.drain().isEmpty)
+      assertTrue(window.append(first))
       assertTrue(window.drain().isEmpty)
     }
 
@@ -1126,8 +1115,8 @@ extension OutputTestSuite {
 
       let stopped = expectation(description: "normal stop preserves the empty recording")
       service.stop { result in
-        guard case .preservedIncomplete = result else {
-          fail("Expected normal stop without video to be benign")
+        guard case .discarded = result else {
+          fail("Expected normal stop without video to discard the empty package")
           stopped.fulfill()
           return
         }
@@ -1276,6 +1265,28 @@ private func makeEmptySampleBuffer() throws -> CMSampleBuffer {
   return try unwrap(sampleBuffer)
 }
 
+private func makeTimedSampleBuffer(seconds: Int64) throws -> CMSampleBuffer {
+  var timing = CMSampleTimingInfo(
+    duration: .invalid, presentationTimeStamp: CMTime(value: seconds, timescale: 1),
+    decodeTimeStamp: .invalid)
+  var sampleBuffer: CMSampleBuffer?
+  let status = CMSampleBufferCreate(
+    allocator: kCFAllocatorDefault,
+    dataBuffer: nil,
+    dataReady: true,
+    makeDataReadyCallback: nil,
+    refcon: nil,
+    formatDescription: nil,
+    sampleCount: 0,
+    sampleTimingEntryCount: 1,
+    sampleTimingArray: &timing,
+    sampleSizeEntryCount: 0,
+    sampleSizeArray: nil,
+    sampleBufferOut: &sampleBuffer)
+  assertEqual(status, noErr)
+  return try unwrap(sampleBuffer)
+}
+
 private final class SampleBufferSpy: @unchecked Sendable {
   private let lock = NSLock()
   private var storedSampleBuffer: CMSampleBuffer?
@@ -1287,7 +1298,7 @@ private final class SampleBufferSpy: @unchecked Sendable {
 
 private final class ProgramMainAudioMixerSpy: ProgramMainAudioMixing, @unchecked Sendable {
   private let lock = NSLock()
-  private var startCompletion: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var startCompletion: (@Sendable () -> Void)?
   private var storedGainUpdates: [ProgramPreferences] = []
   private var mainAudioMixHandlers: [UUID: @Sendable (CMSampleBuffer) -> Void] = [:]
 
@@ -1299,18 +1310,18 @@ private final class ProgramMainAudioMixerSpy: ProgramMainAudioMixing, @unchecked
     inputAudioDeviceMappings _: [String: String],
     programPreferences _: ProgramPreferences,
     failureHandler _: @escaping @Sendable (CaptureSessionRuntimeFailure) -> Void,
-    completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
+    completionHandler: @escaping @Sendable () -> Void
   ) {
     lock.withLock { startCompletion = completionHandler }
   }
 
-  func completeStart(with result: Result<Void, any Error> = .success(())) {
+  func completeStart() {
     let completion = lock.withLock {
       let completion = startCompletion
       startCompletion = nil
       return completion
     }
-    completion?(result)
+    completion?()
   }
 
   func addMainAudioMixHandler(

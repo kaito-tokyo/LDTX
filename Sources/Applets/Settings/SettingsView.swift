@@ -16,17 +16,6 @@ public struct SettingsView<AccountContent: View, StreamKeysContent: View>: View 
   @AppStorage(ApplicationSettingsTab.defaultsKey) private var selectedTab =
     ApplicationSettingsTab.account
 
-  public init(
-    userDefaults: UserDefaults = .standard,
-    @ViewBuilder accountContent: () -> AccountContent,
-    @ViewBuilder streamKeysContent: () -> StreamKeysContent
-  ) {
-    self.accountContent = accountContent()
-    self.streamKeysContent = streamKeysContent()
-    self.settingsStore = ApplicationSettingsStore(userDefaults: userDefaults)
-    self.monitorSettings = MonitorDeviceSettingsModel(defaults: userDefaults)
-  }
-
   init(
     monitorSettings: MonitorDeviceSettingsModel,
     @ViewBuilder accountContent: () -> AccountContent,

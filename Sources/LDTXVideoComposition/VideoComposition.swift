@@ -72,11 +72,7 @@ public enum MetalVideoSource {
   }
 #endif
 
-public protocol MetalVideoComponent {
-  func makeCommand() -> MetalVideoComponentCommand
-}
-
-public struct SolidColorComponent: MetalVideoComponent {
+public struct SolidColorComponent {
   public var color: SIMD4<Float>
   public var destinationRect: SIMD4<UInt32>
   public var opacity: Float
@@ -90,13 +86,9 @@ public struct SolidColorComponent: MetalVideoComponent {
     self.destinationRect = destinationRect
     self.opacity = opacity
   }
-
-  public func makeCommand() -> MetalVideoComponentCommand {
-    .solidColor(self)
-  }
 }
 
-public struct LinearGradientComponent: MetalVideoComponent {
+public struct LinearGradientComponent {
   public var start: SIMD2<Float>
   public var end: SIMD2<Float>
   public var startColor: SIMD4<Float>
@@ -116,13 +108,9 @@ public struct LinearGradientComponent: MetalVideoComponent {
     self.endColor = endColor
     self.destinationRect = destinationRect
   }
-
-  public func makeCommand() -> MetalVideoComponentCommand {
-    .linearGradient(self)
-  }
 }
 
-public struct RadialGradientComponent: MetalVideoComponent {
+public struct RadialGradientComponent {
   public var center: SIMD2<Float>
   public var innerRadius: Float
   public var outerRadius: Float
@@ -151,13 +139,9 @@ public struct RadialGradientComponent: MetalVideoComponent {
     self.destinationToSource = destinationToSource
     self.opacity = opacity
   }
-
-  public func makeCommand() -> MetalVideoComponentCommand {
-    .radialGradient(self)
-  }
 }
 
-public struct ConicGradientComponent: MetalVideoComponent {
+public struct ConicGradientComponent {
   public var center: SIMD2<Float>
   public var startAngleRadians: Float
   public var startColor: SIMD4<Float>
@@ -183,13 +167,9 @@ public struct ConicGradientComponent: MetalVideoComponent {
     self.destinationToSource = destinationToSource
     self.opacity = opacity
   }
-
-  public func makeCommand() -> MetalVideoComponentCommand {
-    .conicGradient(self)
-  }
 }
 
-public struct CameraInputComponent: MetalVideoComponent {
+public struct CameraInputComponent {
   public var source: MetalVideoSource
   public var destinationRect: SIMD4<UInt32>
   public var sourceRect: SIMD4<Float>
@@ -206,15 +186,11 @@ public struct CameraInputComponent: MetalVideoComponent {
     self.sourceRect = sourceRect
     self.colorRangeOverride = colorRangeOverride
   }
-
-  public func makeCommand() -> MetalVideoComponentCommand {
-    .cameraInput(self)
-  }
 }
 
 #if canImport(Metal)
   /// A retained standard-texture overlay sampled by the integer NV12 compositor.
-  public struct RetainedTextureComponent: MetalVideoComponent {
+  public struct RetainedTextureComponent {
     public var colorTexture: MTLTexture
     public var alphaTexture: MTLTexture?
     public var destinationRect: SIMD4<UInt32>
@@ -236,14 +212,10 @@ public struct CameraInputComponent: MetalVideoComponent {
       self.sourceRect = sourceRect
       self.owner = owner
     }
-
-    public func makeCommand() -> MetalVideoComponentCommand {
-      .retainedTexture(self)
-    }
   }
 #endif
 
-public struct TestPatternComponent: MetalVideoComponent {
+public struct TestPatternComponent {
   public var timeSeconds: Float
   public var destinationRect: SIMD4<UInt32>
 
@@ -253,9 +225,5 @@ public struct TestPatternComponent: MetalVideoComponent {
   ) {
     self.timeSeconds = timeSeconds
     self.destinationRect = destinationRect
-  }
-
-  public func makeCommand() -> MetalVideoComponentCommand {
-    .testPattern(self)
   }
 }

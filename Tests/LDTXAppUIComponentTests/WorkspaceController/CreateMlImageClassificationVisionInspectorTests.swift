@@ -41,7 +41,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.videoComponentID = 32771
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .vision, draft: draft, devices: [], stateService: store)
+          sheet: .vision, draft: draft, devices: [], document: store)
       }
       expectTrue(store.workspaceDefinition.visions.isEmpty)
       store.editWorkspace(undoManager: nil) { workspace in
@@ -63,16 +63,16 @@ extension AppUIComponentTestSuite.Shard1 {
         workspace.definition.videoComponents[0].videoComponent = .vfxSource(source)
       }
       _ = try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: store)
+        sheet: .vision, draft: draft, devices: [], document: store)
       expectEqual(store.workspaceDefinition.visions.count, 1)
     }
 
     @Test("LUB-1048: Revert validation follows output state")
     func revertValidationFollowsOutputState() {
       let store = WorkspaceDocument(definition: .init(), preferences: .init())
-      let window = makeWorkspaceTestWindow(stateService: store, dispatcher: ToolbarDispatcher())
+      let window = makeWorkspaceTestWindow(document: store, dispatcher: ToolbarDispatcher())
       defer { window.close() }
-      let responder = WorkspaceDocumentActions(stateService: store)
+      let responder = WorkspaceDocumentActions(document: store)
       for selector in [
         #selector(WorkspaceDocumentActions.revertDocumentToSaved(_:)),
         #selector(WorkspaceDocumentActions.browseDocumentVersions(_:)),
@@ -112,11 +112,11 @@ extension AppUIComponentTestSuite.Shard1 {
             id: 65539, name: "Scene", componentID: 229379)
         ]
       }
-      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 65539)
+      store.inspectorSelector = .ldtxSceneDetectorVision(65539)
       let dispatcher = ToolbarDispatcher()
       let context = InferenceDocumentContext()
       let window = makeWorkspaceTestWindow(
-        stateService: store, dispatcher: dispatcher, documentContext: context)
+        document: store, dispatcher: dispatcher, documentContext: context)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let items = try require(window.toolbar).items
@@ -124,7 +124,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(!items.contains { $0.itemIdentifier.rawValue == "workspace.runInference" })
       func canRun() -> Bool {
         store.canRunInference(
-          document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: true)
+          documentContext: context, workspace: context.workspaceSnapshot, hasRuntimeActions: true)
       }
       expectTrue(!canRun())
       store.setVisionModelURL(
@@ -138,11 +138,11 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(canRun())
       expectTrue(
         !store.canRunInference(
-          document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: false))
+          documentContext: context, workspace: context.workspaceSnapshot, hasRuntimeActions: false))
       window.runInference()
       await settleWorkspaceToolbar(window)
       expectEqual(store.visionResults[65539], "Test classification")
-      store.inspectorSelector = .init(kind: .workspaceCanvas)
+      store.inspectorSelector = .workspaceCanvas
       expectTrue(!canRun())
     }
 
@@ -169,7 +169,7 @@ extension AppUIComponentTestSuite.Shard1 {
             id: 65539, name: "Scene", componentID: 229379)
         ]
       }
-      store.inspectorSelector = .init(kind: .ldtxSceneDetectorVision, internalID: 65539)
+      store.inspectorSelector = .ldtxSceneDetectorVision(65539)
       store.setVisionModelURL(
         URL(fileURLWithPath: "/tmp/model.mlmodel"), for: 65539, undoManager: nil)
       let dispatcher = ToolbarDispatcher()
@@ -180,7 +180,7 @@ extension AppUIComponentTestSuite.Shard1 {
         try await withCheckedThrowingContinuation { completion = $0 }
       }
       let window = makeWorkspaceTestWindow(
-        stateService: store, dispatcher: dispatcher, documentContext: context)
+        document: store, dispatcher: dispatcher, documentContext: context)
       defer { window.close() }
       window.runInference()
       await settleWorkspaceToolbar(window)
@@ -298,7 +298,7 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { try? FileManager.default.removeItem(at: root) }
       let document = WorkspaceDocument()
       defer { document.close() }
-      let store = document.stateService
+      let store = document
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
           WorkspaceResourceFactory.makeVFXSource(id: 32771, name: "Source")
@@ -327,8 +327,8 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.visionKind = .createMlImageClassifier
       draft.videoComponentID = 32771
       let id = try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: store)
-      expectEqual(store.inspectorSelector, .init(kind: .ldtxSceneDetectorVision, internalID: id))
+        sheet: .vision, draft: draft, devices: [], document: store)
+      expectEqual(store.inspectorSelector, .ldtxSceneDetectorVision(id))
       let boundStore = Bindable(wrappedValue: store)
       let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: id))
       binding.wrappedValue.regionOfInterest = .with {
@@ -342,7 +342,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
       expectEqual(
-        reopened.stateService.workspaceDefinition.visions, store.workspaceDefinition.visions)
+        reopened.workspaceDefinition.visions, store.workspaceDefinition.visions)
       expectEqual(binding.wrappedValue.videoComponentInternalID, 32771)
       guard case .intervalTrigger(let trigger) = binding.wrappedValue.triggers.first?.trigger else {
         Issue.record("Missing interval trigger")

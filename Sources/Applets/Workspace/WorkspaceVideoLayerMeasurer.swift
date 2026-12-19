@@ -11,7 +11,7 @@ import LDTXWorkspaceAppletService
 @MainActor
 final class WorkspaceVideoLayerMeasurer: VideoLayerMeasuring {
   func naturalPixelSize(of clock: Ldtx_Workspace_V4_ClockComponent) -> CGSize? {
-    ClockOverlayMetrics.naturalPixelSize(for: WorkspaceV4RenderGraph.clockComponent(clock))
+    TextOverlayMetrics.naturalPixelSize(for: WorkspaceV4RenderGraph.clockComponent(clock))
       .map { CGSize(width: CGFloat($0.x), height: CGFloat($0.y)) }
   }
 }

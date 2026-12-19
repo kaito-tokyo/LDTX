@@ -132,6 +132,9 @@ public enum RTMPPublisherEvent: Sendable, Equatable {
   case audioSequenceHeaderSent
   case firstAudioSampleSent
   case reconnecting(attempt: Int)
+  /// A key frame resumed the stream after a reconnect; the samples produced while the
+  /// connection was down, and until that key frame, were discarded.
+  case resumed(droppedSampleCount: Int)
   case stopped
 }
 
@@ -150,7 +153,14 @@ public enum RTMPPublisherError: Error, Equatable, Sendable {
   case invalidTimestamp
   /// The phase is always a fixed command or packet name, never destination data.
   case protocolFailure(String)
+  /// The server closed the connection within `earlyDisconnectWindow` of publishing.
+  case closedAfterPublishing
   case connectionFailed
   case queueLimitExceeded
   case notPublishing
+}
+
+/// Reflection shows no stored values, matching the redacted description.
+extension RTMPDestination: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
 }

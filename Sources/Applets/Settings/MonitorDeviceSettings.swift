@@ -39,9 +39,13 @@ final class MonitorDeviceSettingsModel {
     self.deviceProvider = deviceProvider
     currentUID = defaults.string(forKey: WorkspaceAudioEngine.outputDevicePreferenceKey) ?? ""
     if observesChanges {
-      observation = MonitorDeviceObservation { [weak self] in
-        Task { @MainActor [weak self] in self?.refresh() }
-      }
+      observation = MonitorDeviceObservation(
+        onDevicesChange: { [weak self] in
+          Task { @MainActor [weak self] in self?.refresh() }
+        },
+        onDefaultsChange: { [weak self] in
+          Task { @MainActor [weak self] in self?.refreshSelection() }
+        })
     }
   }
 
@@ -49,8 +53,14 @@ final class MonitorDeviceSettingsModel {
     if currentUID.isEmpty { return "System Default" }
     return devices.first { $0.id == currentUID }?.name ?? "Unavailable: \(currentUID)"
   }
-  func refresh() {
+  /// Rereads only the selected device. A UserDefaults write leaves the device list as it was,
+  /// so it does not enumerate Core Audio devices again.
+  func refreshSelection() {
     currentUID = defaults.string(forKey: WorkspaceAudioEngine.outputDevicePreferenceKey) ?? ""
+  }
+
+  func refresh() {
+    refreshSelection()
     do {
       devices =
         [MonitorOutputDevice(id: "", name: "System Default")]
@@ -80,7 +90,7 @@ final class MonitorDeviceSettingsModel {
 
 // @unchecked Sendable: Every property is assigned in `init` and afterwards used only by `deinit`,
 // which unregisters the listener; the HAL listener runs on `queue` and only calls the `@Sendable`
-// `onChange` closure.
+// `onDevicesChange` closure.
 private final class MonitorDeviceObservation: @unchecked Sendable {
   private var address = AudioObjectPropertyAddress(
     mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
@@ -90,14 +100,17 @@ private final class MonitorDeviceObservation: @unchecked Sendable {
   private var defaultsObserver: NSObjectProtocol?
   private let registered: Bool
 
-  init(onChange: @escaping @Sendable () -> Void) {
-    listener = { _, _ in onChange() }
+  init(
+    onDevicesChange: @escaping @Sendable () -> Void,
+    onDefaultsChange: @escaping @Sendable () -> Void
+  ) {
+    listener = { _, _ in onDevicesChange() }
     registered =
       AudioObjectAddPropertyListenerBlock(
         AudioObjectID(kAudioObjectSystemObject), &address, queue, listener) == noErr
     defaultsObserver = NotificationCenter.default.addObserver(
       forName: UserDefaults.didChangeNotification, object: nil, queue: nil
-    ) { _ in onChange() }
+    ) { _ in onDefaultsChange() }
   }
   deinit {
     if registered {

@@ -4,7 +4,8 @@
 
 extension Ldtx_Workspace_V4_WebWidgetComponent {
   /// The saved loopback access. An absent or unspecified mode means every port, and ports outside
-  /// 1...65535 are dropped. Setting it writes the mode and, for `.ports`, the sorted ports; other
+  /// 1...65535 are dropped. A mode this version does not recognize, as written by a later
+  /// version, denies loopback access: an unknown value never widens access. Setting it writes the mode and, for `.ports`, the sorted ports; other
   /// modes keep the saved ports so that switching back restores them.
   public var loopbackFetch: WebWidgetLoopbackFetchAccess {
     get {
@@ -17,7 +18,8 @@ extension Ldtx_Workspace_V4_WebWidgetComponent {
               WorkspaceBundleValidatorV4.webWidgetLoopbackPortRange.contains
             )
             .map(Int.init)))
-      case .allPorts, .unspecified, .unrecognized, nil: .allPorts
+      case .unrecognized: .denied
+      case .allPorts, .unspecified, nil: .allPorts
       }
     }
     set {

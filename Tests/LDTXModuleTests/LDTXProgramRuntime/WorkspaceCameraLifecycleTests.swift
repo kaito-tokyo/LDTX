@@ -123,68 +123,18 @@ import Testing
     try await eventually { manager.active }
     let oldSample = manager.sampleCallback
     let oldFailure = manager.failureCallback
-    await withCheckedContinuation { continuation in
-      workspace.restartAllCaptureSessions { _ in continuation.resume() }
-    }
-    expectEqual(manager.startCount, 2)
+    // A device failure replaces the session through the production reconnect path.
+    manager.emitCopiedFailure()
+    try await eventually { manager.startCount == 2 && manager.active }
+    let attempt = workspace.reconnectAttemptForTesting(cameraID: "A")
     let sample = try sampleBuffer()
     oldSample?(CapturedSample(sourceKey: "A", deviceID: "A", kind: .video, sampleBuffer: sample))
     oldFailure?(.deviceDisconnected(deviceID: "A"))
     expectTrue(workspace.latestFrame(forCameraID: "A") == nil)
-    expectEqual(workspace.reconnectAttemptForTesting(cameraID: "A"), 0)
+    expectEqual(workspace.reconnectAttemptForTesting(cameraID: "A"), attempt)
     manager.emitCopied(sample)
     expectTrue(workspace.latestFrame(forCameraID: "A") != nil)
     await close(workspace)
-  }
-
-  @Test("LUB-1008: Rejected restart does not queue cleanup beyond close barrier")
-  func rejectedRestartDoesNotQueueCleanupBeyondCloseBarrier() async throws {
-    let manager = ControlledCameraManager(delayStop: true)
-    let workspace = workspace(manager)
-    synchronize(workspace, ["A"])
-    try await eventually { manager.active }
-    let restarted = Counter()
-    let closed = Counter()
-    workspace.restartAllCaptureSessions { _ in restarted.increment() }
-    try await eventually { manager.stopCount == 1 }
-    workspace.stopAndReset { closed.increment() }
-    manager.completeStop()
-    try await eventually { manager.stopCount == 2 && restarted.value == 1 }
-    expectEqual(closed.value, 0)
-    manager.completeStop()
-    try await eventually { closed.value == 1 }
-    expectTrue(workspace.isFullyStopped())
-    expectTrue(manager.stopCount == 2 && manager.startCount == 1)
-    expectTrue(!manager.active)
-  }
-
-  @Test("LUB-1008: Close during multi camera restart does not stop retired remainder again")
-  func closeDuringMultiCameraRestartDoesNotStopRetiredRemainderAgain() async throws {
-    let a = ControlledCameraManager(delayStop: true)
-    let b = ControlledCameraManager(delayStop: true)
-    let workspace = CameraFactory([a, b]).workspace()
-    synchronize(workspace, ["A"])
-    try await eventually { a.active }
-    synchronize(workspace, ["A", "B"])
-    try await eventually { b.active }
-    let restarted = Counter()
-    let closed = Counter()
-    workspace.restartAllCaptureSessions { _ in restarted.increment() }
-    try await eventually { a.stopCount + b.stopCount == 1 }
-    let first = a.stopCount == 1 ? a : b
-    let other = a.stopCount == 1 ? b : a
-    workspace.stopAndReset { closed.increment() }
-    try await eventually { other.stopCount == 1 }
-    other.completeStop()
-    expectEqual(closed.value, 0)
-    first.completeStop()
-    try await eventually { first.stopCount == 2 && restarted.value == 1 }
-    expectEqual(closed.value, 0)
-    first.completeStop()
-    try await eventually { closed.value == 1 }
-    expectTrue(workspace.isFullyStopped())
-    expectTrue(first.stopCount == 2 && other.stopCount == 1)
-    expectTrue(a.startCount == 1 && b.startCount == 1)
   }
 
   @Test("LUB-1008: Close during normal reconnect drains stop without restart")
@@ -193,7 +143,6 @@ import Testing
     let workspace = workspace(manager)
     synchronize(workspace, ["A"])
     try await eventually { manager.active }
-    // Exercise the production failure -> reconnect queue, not restartAll.
     manager.emitCopiedFailure()
     try await eventually { manager.stopCount == 1 }
     let closed = Counter()
@@ -262,7 +211,7 @@ import Testing
   func disconnectedOrUnstartableCameraIsUnavailable() async throws {
     let manager = ControlledCameraManager(delayStart: true)
     let workspace = workspace(manager)
-    workspace.synchronizePhysicalInputCaptures(
+    workspace.synchronizeReportingFailedCameraIDs(
       videoCameraIDs: ["A", "missing"], audioDeviceIDs: [], availableCameraIDs: ["A"],
       canvasWidth: 320, canvasHeight: 180, frameRate: 30, completionHandler: { _ in })
     expectTrue(isUnavailable(workspace.frameAvailability(forCameraID: "missing")))
@@ -298,7 +247,7 @@ import Testing
     _ workspace: WorkspaceCaptureSessionCoordinator, _ ids: Set<String>, width: Int = 320,
     frameRate: Int = 30, completion: @escaping @Sendable (Set<String>) -> Void = { _ in }
   ) {
-    workspace.synchronizePhysicalInputCaptures(
+    workspace.synchronizeReportingFailedCameraIDs(
       videoCameraIDs: ids, audioDeviceIDs: [], availableCameraIDs: ids,
       canvasWidth: width, canvasHeight: 180, frameRate: frameRate, completionHandler: completion)
   }
@@ -428,4 +377,23 @@ private final class ControlledCameraManager: CameraCaptureSessionManaging, @unch
       CapturedSample(sourceKey: "A", deviceID: "A", kind: .video, sampleBuffer: sample))
   }
   func emitCopiedFailure() { failureCallback?(.deviceDisconnected(deviceID: "A")) }
+}
+
+extension WorkspaceCaptureSessionCoordinator {
+  /// Synchronizes and reports every requested camera that is unavailable or failed, or all of
+  /// them when the synchronization itself could not run.
+  fileprivate func synchronizeReportingFailedCameraIDs(
+    videoCameraIDs: Set<String>, audioDeviceIDs: Set<String>, availableCameraIDs: Set<String>,
+    canvasWidth: Int, canvasHeight: Int, frameRate: Int,
+    completionHandler: @escaping @Sendable (Set<String>) -> Void
+  ) {
+    synchronizePhysicalInputCaptures(
+      videoCameraIDs: videoCameraIDs, audioDeviceIDs: audioDeviceIDs,
+      availableCameraIDs: availableCameraIDs, canvasWidth: canvasWidth,
+      canvasHeight: canvasHeight, frameRate: frameRate
+    ) { result in
+      completionHandler(
+        result.operationError == nil ? result.unavailableOrFailedCameraIDs : videoCameraIDs)
+    }
+  }
 }

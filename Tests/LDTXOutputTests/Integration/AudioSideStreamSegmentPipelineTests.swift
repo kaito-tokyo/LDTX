@@ -7,6 +7,7 @@ import AudioToolbox
 import CoreMedia
 import CoreVideo
 import Foundation
+@testable import LDTXAudioKit
 import LDTXCorelibs
 @testable import LDTXMP4
 @testable import LDTXProgramRuntime
@@ -25,7 +26,7 @@ private struct RecordingMetadata: Decodable {
   var manifestFile: String
   var masterPlaylist: String?
   var mainPlaylist: String?
-  var mainMediaFile: String
+  var landscapeMediaFile: String?
   var audioTracks: [[String: String]]
 
   enum CodingKeys: String, CodingKey {
@@ -38,7 +39,7 @@ private struct RecordingMetadata: Decodable {
     case manifestFile = "LDTXRecordingManifestFile"
     case masterPlaylist = "LDTXRecordingMasterPlaylist"
     case mainPlaylist = "LDTXRecordingMainPlaylist"
-    case mainMediaFile = "LDTXRecordingMainMediaFile"
+    case landscapeMediaFile = "LDTXRecordingLandscapeMediaFile"
     case audioTracks = "LDTXRecordingAudioTracks"
   }
 }
@@ -77,6 +78,28 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         disconnect: 0, subsampleMainStart: nanoseconds)
     }
 
+    @Test("LUB-1060: Segment writes that fall 30 seconds behind fail the recording")
+    func segmentWritesThatFallBehindFailTheRecording() async throws {
+      let failures = Mutex<[String]>([])
+      let pipeline = AudioSideStreamSegmentPipeline { error in
+        failures.withLock { $0.append(String(describing: error)) }
+      }
+      let blocked = DispatchSemaphore(value: 0)
+      pipeline.start { _ in blocked.wait() }
+      let segment = SegmentedMP4Segment(kind: .media(number: 1), data: Data(), durationSeconds: 10)
+
+      for _ in 0..<3 { pipeline.yield(segment) }
+      #expect(!pipeline.hasFailed)
+      pipeline.yield(segment)
+      #expect(pipeline.hasFailed)
+
+      for _ in 0..<4 { blocked.signal() }
+      await withCheckedContinuation { continuation in
+        pipeline.finish { continuation.resume() }
+      }
+      #expect(failures.withLock { $0 } == ["segmentWritesFellBehind"])
+    }
+
     private func runSyntheticRecording(
       disconnect: Int,
       sourceClockDrift: Bool = false,
@@ -95,17 +118,16 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         try? FileManager.default.removeItem(at: outputURL)
       }
 
-      let package = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      let package = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: directory,
           recordID: "synthetic-test",
           targetDurationSeconds: 2,
           videoCodecs: "avc1.64002a",
           audioCodecs: "mp4a.40.2",
           bandwidth: 1_000_000,
-          includesMainAudioTrack: false,
           audioTracks: [
-            HLSByteRangeRecordingAudioTrack(
+            DASHRecordingAudioTrack(
               id: "desk-microphone",
               displayName: "Desk Microphone",
               fileNameStem: "InputDevices/Desk%20Microphone"
@@ -138,9 +160,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           height: 180,
           frameRate: 30,
           bitRate: 800_000,
-          keyFrameIntervalSeconds: 2,
-          boundsBacklog: false
-        )
+          keyFrameIntervalSeconds: 2
+        ).withUnboundedBacklog()
       ) { encoded.append($0) }
       for index in 0..<90 {
         encoder.encode(
@@ -216,7 +237,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       try require(failures.values.isEmpty)
       try package.finish()
 
-      let fragmentedMainURL = directory.appendingPathComponent("main.fragmented.mp4")
+      let fragmentedMainURL = directory.appendingPathComponent("landscape.fragmented.mp4")
       expectTrue(FileManager.default.fileExists(atPath: fragmentedMainURL.path))
       expectTrue(
         !FileManager.default.fileExists(
@@ -244,7 +265,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let recording = try RecordingPackage(contentsOf: directory)
       expectTrue(recording.isFinalized)
       try await RecordingPackageVerifier().verify(recording)
-      try await RecordingRemuxer().remux(package: recording, to: outputURL)
+      // An earlier export is replaced in one step, never removed first.
+      try Data("previous export".utf8).write(to: outputURL)
+      try await RecordingRemuxer().remux(package: recording, to: outputURL, replaceExisting: true)
+      let siblings = try FileManager.default.contentsOfDirectory(
+        atPath: outputURL.deletingLastPathComponent().path)
+      expectTrue(!siblings.contains { $0.hasSuffix(".tmp.mp4") })
 
       let asset = AVURLAsset(url: outputURL)
       let videoTracks = try await asset.loadTracks(withMediaType: .video)
@@ -346,15 +372,14 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         isDirectory: true
       )
       defer { try? FileManager.default.removeItem(at: directory) }
-      let package = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      let package = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: directory,
           recordID: "failed-test",
           targetDurationSeconds: 2,
           videoCodecs: "avc1.64002a",
           audioCodecs: "mp4a.40.2",
           bandwidth: 1_000_000,
-          includesMainAudioTrack: false,
           audioTracks: []
         )
       )
@@ -385,15 +410,14 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         isDirectory: true
       )
       defer { try? FileManager.default.removeItem(at: directory) }
-      let package = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      let package = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: directory,
           recordID: "incomplete-test",
           targetDurationSeconds: 2,
           videoCodecs: "avc1.64002a",
           audioCodecs: "mp4a.40.2",
           bandwidth: 1_000_000,
-          includesMainAudioTrack: false,
           audioTracks: []
         )
       )
@@ -456,7 +480,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       try require(failures.values.isEmpty)
       try package.finish()
 
-      let asset = AVURLAsset(url: directory.appendingPathComponent("main.fragmented.mp4"))
+      let asset = AVURLAsset(url: directory.appendingPathComponent("landscape.fragmented.mp4"))
       try await expectEqual(asset.loadTracks(withMediaType: .video).count, 1)
       try await expectEqual(asset.loadTracks(withMediaType: .audio).count, 1)
     }
@@ -495,7 +519,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let shiftedVideoManifest = """
         <MPD><Period start="PT5S"><AdaptationSet><Representation>
         <SegmentList timescale="1" presentationTimeOffset="0">
-        <Initialization sourceURL="main.fragmented.mp4"/>
+        <Initialization sourceURL="landscape.fragmented.mp4"/>
         <SegmentTimeline><S t="0" d="1"/></SegmentTimeline>
         </SegmentList></Representation></AdaptationSet></Period></MPD>
         """
@@ -788,17 +812,16 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       )
       defer { try? FileManager.default.removeItem(at: directory) }
 
-      let package = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      let package = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: directory,
           recordID: "test",
           targetDurationSeconds: 2,
           videoCodecs: "avc1.64002a",
           audioCodecs: "mp4a.40.2",
           bandwidth: 1_000_000,
-          includesMainAudioTrack: false,
           audioTracks: [
-            HLSByteRangeRecordingAudioTrack(
+            DASHRecordingAudioTrack(
               id: "side",
               displayName: "Desk / Microphone",
               fileNameStem: "InputDevices/Desk%20%2F%20Microphone"
@@ -839,12 +862,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       expectEqual(info.infoDictionaryVersion, "6.0")
       expectEqual(info.bundleName, "test")
       expectEqual(info.packageType, "BNDL")
-      expectEqual(info.formatVersion, 2)
+      expectEqual(info.formatVersion, 3)
       expectEqual(info.identifier, "test")
       expectEqual(info.manifestFile, "manifest.mpd")
       expectTrue(info.masterPlaylist == nil)
       expectTrue(info.mainPlaylist == nil)
-      expectEqual(info.mainMediaFile, "main.fragmented.mp4")
+      expectEqual(info.landscapeMediaFile, "landscape.fragmented.mp4")
       let audioTracks = info.audioTracks
       expectEqual(
         audioTracks,
@@ -867,7 +890,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       expectTrue(manifest.contains("<ContentComponent id=\"2\" contentType=\"audio\"/>"))
       expectTrue(manifest.contains("codecs=\"avc1.64002a,mp4a.40.2\""))
       expectTrue(manifest.contains("<Label>Desk / Microphone</Label>"))
-      expectTrue(manifest.contains("media=\"main.fragmented.mp4\""))
+      expectTrue(manifest.contains("media=\"landscape.fragmented.mp4\""))
       expectTrue(manifest.contains("media=\"InputDevices/Desk%2520%252F%2520Microphone.m4a\""))
     }
 
@@ -880,7 +903,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       )
       defer { try? FileManager.default.removeItem(at: directory) }
 
-      let recorder = try HLSByteRangeTrackRecorder(
+      let recorder = try DASHRecordingTrackWriter(
         directory: directory,
         mediaFileName: "InputDevices/Desk%20Microphone.mp4"
       )
@@ -901,9 +924,6 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           durationSeconds: 1,
           earliestPresentationTimeSeconds: 42
         ))
-      await withCheckedContinuation { continuation in
-        pipeline.drain { continuation.resume() }
-      }
       await withCheckedContinuation { continuation in
         pipeline.finish { continuation.resume() }
       }
@@ -929,7 +949,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         isDirectory: true
       )
       defer { try? FileManager.default.removeItem(at: directory) }
-      let recorder = try HLSByteRangeTrackRecorder(
+      let recorder = try DASHRecordingTrackWriter(
         directory: directory,
         mediaFileName: "audio.mp4"
       )
@@ -946,38 +966,6 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       expectEqual(snapshot.segments.first?.earliestPresentationTimeSeconds, 0.625)
     }
-
-    @Test("LUB-1060: Perform is serialized with segment writes")
-    func performIsSerializedWithSegmentWrites() async throws {
-      let eventLog = AudioSideStreamPipelineEventLog()
-      let pipeline = AudioSideStreamSegmentPipeline { Issue.record("Unexpected failure: \($0)") }
-      pipeline.start { segment in
-        guard case .media(let number) = segment.kind else { return }
-        eventLog.append("segment-\(number)")
-      }
-
-      pipeline.yield(
-        SegmentedMP4Segment(
-          kind: .media(number: 1),
-          data: Data(),
-          durationSeconds: 1
-        ))
-      try pipeline.perform {
-        eventLog.append("rotate")
-      }
-      pipeline.yield(
-        SegmentedMP4Segment(
-          kind: .media(number: 2),
-          data: Data(),
-          durationSeconds: 1
-        ))
-      await withCheckedContinuation { continuation in
-        pipeline.finish { continuation.resume() }
-      }
-
-      let events = eventLog.snapshot()
-      expectEqual(events, ["segment-1", "rotate", "segment-2"])
-    }
   }
 }
 
@@ -989,7 +977,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     func trackRefusesWritesAfterTerminalFailure() throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let track = try DASHRecordingTrackWriter(directory: root, mediaFileName: "side.m4a")
       let primary = NSError(domain: NSCocoaErrorDomain, code: 640)
       track.markFailed(primary)
       do {
@@ -1050,7 +1038,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       _ = await completions.next()
       _ = await completions.next()
       pipeline.yield(SegmentedMP4Segment(kind: .media(number: 3), data: Data([3])))
-      await withCheckedContinuation { continuation in pipeline.drain { continuation.resume() } }
+      await withCheckedContinuation { continuation in pipeline.finish { continuation.resume() } }
       expectEqual(events.withLock { $0 }, ["write-1", "failure", "finish", "finish"])
       expectTrue(pipeline.hasFailed)
     }
@@ -1061,7 +1049,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     func constructionFailureIsTerminalIncludingSilenceFallback(fallback: Bool) async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let track = try DASHRecordingTrackWriter(directory: root, mediaFileName: "side.m4a")
       let primary = NSError(domain: NSCocoaErrorDomain, code: 640)
       let failures = AsyncStream<NSError>.makeStream()
       let creations = Mutex(0)
@@ -1098,7 +1086,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let track = try DASHRecordingTrackWriter(directory: root, mediaFileName: "side.m4a")
       let primary = NSError(
         domain: NSCocoaErrorDomain, code: 640,
         userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 28)])
@@ -1162,7 +1150,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     func liveSilenceFillsIdleInputBeforeStop() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let track = try DASHRecordingTrackWriter(directory: root, mediaFileName: "side.m4a")
       let timeline = RecordingTimelineNormalizer(origin: .zero)
       let recorder = try AudioSideStreamRecorder(
         trackRecorder: track, targetSegmentDurationSeconds: 2, timelineNormalizer: timeline,
@@ -1186,7 +1174,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     func capturedInputResumingInsideLiveSilenceIsTrimmed() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let track = try DASHRecordingTrackWriter(directory: root, mediaFileName: "side.m4a")
       let timeline = RecordingTimelineNormalizer(origin: .zero)
       let recorder = try AudioSideStreamRecorder(
         trackRecorder: track, targetSegmentDurationSeconds: 2, timelineNormalizer: timeline,
@@ -1218,7 +1206,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     func realPCMWriterAsynchronousFailureNotifiesBeforeFinish() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let track = try HLSByteRangeTrackRecorder(directory: root, mediaFileName: "side.m4a")
+      let track = try DASHRecordingTrackWriter(directory: root, mediaFileName: "side.m4a")
       let primary = NSError(domain: NSCocoaErrorDomain, code: 640)
       let created = AsyncStream<PCMAudioSegmentedMP4Writer>.makeStream()
       let failures = AsyncStream<NSError>.makeStream()
@@ -1375,16 +1363,15 @@ private final class SyntheticRecordingFailures: @unchecked Sendable {
 private func makeSyntheticRecordingPackage(
   directory: URL,
   recordID: String
-) throws -> HLSByteRangeRecordingPackage {
-  try HLSByteRangeRecordingPackage(
-    configuration: HLSByteRangeRecordingPackageConfiguration(
+) throws -> DASHRecordingPackageWriter {
+  try DASHRecordingPackageWriter(
+    configuration: DASHRecordingPackageConfiguration(
       directory: directory,
       recordID: recordID,
       targetDurationSeconds: 2,
       videoCodecs: "avc1.64002a",
       audioCodecs: "mp4a.40.2",
       bandwidth: 1_000_000,
-      includesMainAudioTrack: false,
       audioTracks: []
     )
   )
@@ -1392,7 +1379,7 @@ private func makeSyntheticRecordingPackage(
 
 private func makeCompleteSyntheticPackage(
   directory: URL
-) throws -> HLSByteRangeRecordingPackage {
+) throws -> DASHRecordingPackageWriter {
   let package = try makeSyntheticRecordingPackage(directory: directory, recordID: "finalization")
   try package.mainTrack.write(
     SegmentedMP4Segment(kind: .initialization, data: Data("main-init".utf8)))
@@ -1414,9 +1401,8 @@ private func makeSyntheticVideoSamples(frameCount: Int) async throws -> [CMSampl
       height: 180,
       frameRate: 30,
       bitRate: 800_000,
-      keyFrameIntervalSeconds: 2,
-      boundsBacklog: false
-    )
+      keyFrameIntervalSeconds: 2
+    ).withUnboundedBacklog()
   ) { encoded.append($0) }
   for index in 0..<frameCount {
     encoder.encode(
@@ -1499,12 +1485,12 @@ private func finishSyntheticPipeline(_ pipeline: SessionRecordingPipeline) async
   }
 }
 
-private func writtenAudioSeconds(_ track: HLSByteRangeTrackRecorder) -> Double {
+private func writtenAudioSeconds(_ track: DASHRecordingTrackWriter) -> Double {
   track.snapshot().segments.map(\.durationSeconds).reduce(0, +)
 }
 
 private func waitForWrittenAudioSeconds(
-  _ track: HLSByteRangeTrackRecorder, atLeast seconds: Double
+  _ track: DASHRecordingTrackWriter, atLeast seconds: Double
 ) async -> Double {
   for _ in 0..<200 {
     let written = writtenAudioSeconds(track)
@@ -1629,17 +1615,4 @@ private func makeSyntheticAudioSample(
     throw SyntheticRecordingTestError.coreMedia(status)
   }
   return sampleBuffer
-}
-
-private final class AudioSideStreamPipelineEventLog: @unchecked Sendable {
-  private let lock = NSLock()
-  private var events: [String] = []
-
-  func append(_ event: String) {
-    lock.withLock { events.append(event) }
-  }
-
-  func snapshot() -> [String] {
-    lock.withLock { events }
-  }
 }
