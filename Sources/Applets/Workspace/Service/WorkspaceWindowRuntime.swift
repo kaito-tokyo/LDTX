@@ -603,9 +603,7 @@ extension WorkspaceWindowRuntime: WorkspaceWindowRuntimeProtocol {}
 public enum WorkspaceRuntimeError: Error, LocalizedError, Equatable, Sendable {
   case invalidAudioChannelGain
   case invalidAudioMasterVolume
-  case missingVideoLayer(Int64)
   case missingProgram(Int64)
-  case missingVision(Int64)
   case missingResource(Int64)
   case resourceInUse(Int64)
   /// A resource without an internal ID, which is a bug. ``WorkspaceInternalID`` reports it.

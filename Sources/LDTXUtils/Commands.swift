@@ -246,8 +246,7 @@ public enum WorkspaceCommand {
       }
       let command = self
       try coordinateWorkspace(at: url, writing: true) { url in
-        let createdPackageDirectory = !FileManager.default.fileExists(atPath: url.path)
-        guard createdPackageDirectory else {
+        guard !FileManager.default.fileExists(atPath: url.path) else {
           throw CLIValidationError("Workspace already exists: \(url.path)")
         }
         do {
@@ -292,9 +291,7 @@ public enum WorkspaceCommand {
           workspace.outputSettingsExternalID = outputSettingsExternalID.uuidString.lowercased()
           print("Created Workspace v4: \(url.path)")
         } catch {
-          if createdPackageDirectory {
-            try? FileManager.default.removeItem(at: url)
-          }
+          try? FileManager.default.removeItem(at: url)
           throw error
         }
       }

@@ -192,7 +192,6 @@ extension WorkspaceWindowRuntime {
     vision.internalID = id
     vision.displayName = displayName
     vision.videoComponentInternalID = videoComponentInternalID
-    vision.videoComponentInternalID = videoComponentInternalID
     vision.triggers = [triggerWrapper]
     var wrapper = Ldtx_Workspace_V4_VisionWrapper()
     wrapper.vision = .ocrVision(vision)
