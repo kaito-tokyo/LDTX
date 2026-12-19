@@ -351,7 +351,10 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
         id: id, name: id, streamURL: "rtmps://a.rtmp.youtube.com/live2", streamKey: "same-key")
     }
 
-    #expect(throws: YouTubeStreamKeyConfigurationError.saveFailed) {
+    #expect(
+      throws: StreamKeyConfigurationError.saveFailed(
+        .youtube, cause: "Two configurations have the same stream key.")
+    ) {
       try appletData.saveYouTubeStreamKeyConfigurations(configurations)
     }
     expectTrue(keychain.items.isEmpty)
@@ -421,14 +424,23 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     ]
 
     keychain.fail("copyMatching", with: errSecMissingEntitlement)
-    #expect(throws: YouTubeStreamKeyConfigurationError.loadFailed) {
+    let missingEntitlement = DataProtectionKeychainItem.StatusError(
+      status: errSecMissingEntitlement
+    ).localizedDescription
+    // The Keychain's own reason is kept, and the platform is named.
+    #expect(
+      throws: StreamKeyConfigurationError.loadFailed(.youtube, cause: missingEntitlement)
+    ) {
       try appletData.loadYouTubeStreamKeyConfigurations()
     }
     keychain.fail("update", with: errSecMissingEntitlement)
-    let error = #expect(throws: YouTubeStreamKeyConfigurationError.saveFailed) {
+    let error = #expect(
+      throws: StreamKeyConfigurationError.saveFailed(.youtube, cause: missingEntitlement)
+    ) {
       try appletData.saveYouTubeStreamKeyConfigurations(configurations)
     }
     expectEqual(error?.localizedDescription.contains("secret-key"), false)
+    expectEqual(error?.localizedDescription.contains("OSStatus \(errSecMissingEntitlement)"), true)
     expectTrue(appletData.youtubeStreamKeyConfigurations.isEmpty)
   }
 

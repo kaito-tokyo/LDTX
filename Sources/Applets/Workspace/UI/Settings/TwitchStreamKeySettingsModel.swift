@@ -42,7 +42,7 @@ public final class TwitchStreamKeySettingsModel {
     var stored = try loadForWriting()
     let configuration = Self.normalized(draft)
     if let message = Self.validationMessage(for: configuration, among: stored) {
-      throw YouTubeStreamKeySettingsError(message: message)
+      throw StreamKeySettingsError(message: message)
     }
     if let index = stored.firstIndex(where: { $0.id == configuration.id }) {
       stored[index] = configuration

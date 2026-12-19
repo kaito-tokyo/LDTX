@@ -289,87 +289,68 @@ public final class WorkspaceAppletData {
   public func loadYouTubeStreamKeyConfigurations() throws
     -> [YouTubeRTMPSStreamKeyConfiguration]
   {
-    let loadedData: Data?
-    do {
-      loadedData = try streamKeyKeychainItem.load()
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
-    guard let data = loadedData else {
-      youtubeStreamKeyConfigurations = []
-      return []
-    }
-    do {
-      let configurations = try JSONDecoder().decode(
-        [YouTubeRTMPSStreamKeyConfiguration].self, from: data)
-      youtubeStreamKeyConfigurations = configurations
-      return configurations
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
+    let configurations: [YouTubeRTMPSStreamKeyConfiguration] = try Self.loadStreamKeys(
+      from: streamKeyKeychainItem, service: .youtube)
+    youtubeStreamKeyConfigurations = configurations
+    return configurations
   }
 
   public func saveYouTubeStreamKeyConfigurations(
     _ configurations: [YouTubeRTMPSStreamKeyConfiguration]
   ) throws {
-    for configuration in configurations { _ = try configuration.destination() }
-    guard Set(configurations.map(\.id)).count == configurations.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
-    }
-    let streamKeys = configurations.map {
-      $0.streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    guard Set(streamKeys).count == streamKeys.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
-    }
-    do {
-      try streamKeyKeychainItem.save(JSONEncoder().encode(configurations))
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
-    }
+    try Self.saveStreamKeys(configurations, to: streamKeyKeychainItem, service: .youtube)
     youtubeStreamKeyConfigurations = configurations
   }
 
   public func loadTwitchStreamKeyConfigurations() throws -> [TwitchStreamKeyConfiguration] {
-    let loadedData: Data?
-    do {
-      loadedData = try twitchStreamKeyKeychainItem.load()
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
-    guard let data = loadedData else {
-      twitchStreamKeyConfigurations = []
-      return []
-    }
-    do {
-      let configurations = try JSONDecoder().decode(
-        [TwitchStreamKeyConfiguration].self, from: data)
-      twitchStreamKeyConfigurations = configurations
-      return configurations
-    } catch {
-      throw YouTubeStreamKeyConfigurationError.loadFailed
-    }
+    let configurations: [TwitchStreamKeyConfiguration] = try Self.loadStreamKeys(
+      from: twitchStreamKeyKeychainItem, service: .twitch)
+    twitchStreamKeyConfigurations = configurations
+    return configurations
   }
 
   public func saveTwitchStreamKeyConfigurations(
     _ configurations: [TwitchStreamKeyConfiguration]
   ) throws {
+    try Self.saveStreamKeys(configurations, to: twitchStreamKeyKeychainItem, service: .twitch)
+    twitchStreamKeyConfigurations = configurations
+  }
+
+  /// Reads a stream-key collection; an absent item is an empty collection.
+  private static func loadStreamKeys<Configuration: StoredStreamKeyConfiguration>(
+    from item: DataProtectionKeychainItem, service: StreamKeyService
+  ) throws -> [Configuration] {
+    do {
+      guard let data = try item.load() else { return [] }
+      return try JSONDecoder().decode([Configuration].self, from: data)
+    } catch {
+      throw StreamKeyConfigurationError.loadFailed(service, cause: error.localizedDescription)
+    }
+  }
+
+  /// Writes a stream-key collection whose entries all have valid destinations and distinct IDs
+  /// and stream keys.
+  private static func saveStreamKeys<Configuration: StoredStreamKeyConfiguration>(
+    _ configurations: [Configuration], to item: DataProtectionKeychainItem,
+    service: StreamKeyService
+  ) throws {
     for configuration in configurations { _ = try configuration.destination() }
     guard Set(configurations.map(\.id)).count == configurations.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
+      throw StreamKeyConfigurationError.saveFailed(
+        service, cause: "Two configurations have the same ID.")
     }
     let streamKeys = configurations.map {
       $0.streamKey.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     guard Set(streamKeys).count == streamKeys.count else {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
+      throw StreamKeyConfigurationError.saveFailed(
+        service, cause: "Two configurations have the same stream key.")
     }
     do {
-      try twitchStreamKeyKeychainItem.save(JSONEncoder().encode(configurations))
+      try item.save(JSONEncoder().encode(configurations))
     } catch {
-      throw YouTubeStreamKeyConfigurationError.saveFailed
+      throw StreamKeyConfigurationError.saveFailed(service, cause: error.localizedDescription)
     }
-    twitchStreamKeyConfigurations = configurations
   }
 
   /// The Keychain item holding the encoded stream-key collection. It lives in the data-protection
@@ -395,14 +376,32 @@ public final class WorkspaceAppletData {
   }
 }
 
-public enum YouTubeStreamKeyConfigurationError: Error, LocalizedError {
-  case loadFailed
-  case saveFailed
+/// A stream-key configuration that the app keeps in the Keychain.
+protocol StoredStreamKeyConfiguration: Codable, Identifiable where ID == String {
+  var streamKey: String { get }
+  func destination() throws -> YouTubeRTMPSDestination
+}
+
+extension YouTubeRTMPSStreamKeyConfiguration: StoredStreamKeyConfiguration {}
+extension TwitchStreamKeyConfiguration: StoredStreamKeyConfiguration {}
+
+/// The platform whose stream keys a Keychain item holds.
+public enum StreamKeyService: String, Equatable, Sendable {
+  case youtube = "YouTube"
+  case twitch = "Twitch"
+}
+
+/// The stream keys of one platform could not be read from or written to the Keychain.
+public enum StreamKeyConfigurationError: Error, LocalizedError, Equatable {
+  case loadFailed(StreamKeyService, cause: String)
+  case saveFailed(StreamKeyService, cause: String)
 
   public var errorDescription: String? {
     switch self {
-    case .loadFailed: "Stream key configurations could not be loaded from Keychain."
-    case .saveFailed: "Stream key configurations could not be saved to Keychain."
+    case .loadFailed(let service, let cause):
+      "\(service.rawValue) stream key configurations could not be loaded from Keychain: \(cause)"
+    case .saveFailed(let service, let cause):
+      "\(service.rawValue) stream key configurations could not be saved to Keychain: \(cause)"
     }
   }
 }

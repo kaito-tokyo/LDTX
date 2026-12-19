@@ -84,7 +84,7 @@ public final class YouTubeStreamKeySettingsModel {
     into stored: inout [YouTubeRTMPSStreamKeyConfiguration]
   ) throws {
     if let message = Self.validationMessage(for: configuration, among: stored) {
-      throw YouTubeStreamKeySettingsError(message: message)
+      throw StreamKeySettingsError(message: message)
     }
     if let index = stored.firstIndex(where: { $0.id == configuration.id }) {
       stored[index] = configuration
@@ -165,7 +165,7 @@ public final class YouTubeStreamKeySettingsModel {
   }
 }
 
-public struct YouTubeStreamKeySettingsError: LocalizedError, Equatable {
+public struct StreamKeySettingsError: LocalizedError, Equatable {
   public let message: String
   public init(message: String) { self.message = message }
   public var errorDescription: String? { message }
