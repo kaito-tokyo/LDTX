@@ -139,3 +139,9 @@ Feature: LDTXCorelibs validate and persist workspaces
     Given a Web Widget whose saved loopback access mode this version does not recognize
     When its loopback access is read
     Then loopback access is denied, while an absent or unspecified mode still allows every port
+
+  @LUB-1002.15 @Integration
+  Scenario: Save only the images and models that the Workspace refers to
+    Given a Workspace whose image or Vision model is no longer referred to
+    When the Workspace is saved, also in place
+    Then the package keeps only referred images and models, while the open document can still restore the earlier one with Undo

@@ -20,7 +20,10 @@ Imported Core ML models are stored at
 `model_internal_id` identifies a model resource independently of its referencing
 Vision. Zero means no assignment. Reader selects the first supported basename in
 lexicographic order within each model directory. WorkspaceV4Bundle and StateService
-hold `visionModels: [Int64: URL]`, including retained historical models.
+hold `visionModels: [Int64: URL]`, including earlier models that Undo may restore.
+The Writer stores only the models that a Scene Detector refers to, and the images
+that an Image Video Component refers to, and removes the package's other model and
+image directories, so a package does not grow with every model or image once chosen.
 
 Choosing a new model allocates its ID immediately and records its source URL.
 Reselecting the same current URL preserves the ID. A Document never keeps URLs

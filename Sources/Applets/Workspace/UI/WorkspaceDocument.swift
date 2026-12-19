@@ -169,7 +169,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   }
 
   /// Assigns the image at `url` to an Image Video Component, as `setVisionModelURL` assigns a
-  /// model: a new image gets a new image ID, and earlier images are retained.
+  /// model: a new image gets a new image ID, and earlier images stay in memory for Undo.
   public func setImageURL(_ url: URL?, for componentID: Int64, undoManager: UndoManager?) {
     editWorkspace(undoManager: undoManager) { workspace in
       guard

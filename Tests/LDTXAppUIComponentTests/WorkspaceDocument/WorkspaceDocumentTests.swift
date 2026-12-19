@@ -624,7 +624,7 @@ extension AppUIComponentTestSuite.Shard1 {
     }
 
     @Test(
-      "LUB-1047: Model IDs are assigned on selection and saving preserves newer choices and history"
+      "LUB-1047: Model IDs are assigned on selection and saving keeps only the chosen model"
     )
     func modelSelectionDuringSave() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -670,28 +670,25 @@ extension AppUIComponentTestSuite.Shard1 {
       try expectEqual(Data(contentsOf: firstURL), Data([1]))
       try await saveWorkspaceDocument(document, to: url)
       let secondURL = url.appendingPathComponent("VisionModels/\(secondID)/Second.mlmodel")
+      // The document still knows the earlier model, so Undo can bring it back, but the package
+      // carries only the model that the Vision refers to.
       expectEqual(state.visionModels[firstID], first)
       expectEqual(state.visionModels[secondID], second)
       // The runtime keeps copies outside the package, which later saves replace.
-      for (id, data) in [(firstID, Data([1])), (secondID, Data([2]))] {
-        let copy = try require(document.workspaceSnapshot?.visionModels[id])
-        expectTrue(copy.path.hasPrefix(document.modelCacheURL.path))
-        try expectEqual(Data(contentsOf: copy), data)
-      }
+      let copy = try require(document.workspaceSnapshot?.visionModels[secondID])
+      expectTrue(copy.path.hasPrefix(document.modelCacheURL.path))
+      try expectEqual(Data(contentsOf: copy), Data([2]))
       let reloaded = try WorkspaceBundleReaderV4(at: url).read()
-      expectEqual(
-        reloaded.visionModels[firstID]?.resolvingSymlinksInPath(),
-        firstURL.resolvingSymlinksInPath())
+      expectEqual(Set(reloaded.visionModels.keys), [secondID])
       expectEqual(
         reloaded.visionModels[secondID]?.resolvingSymlinksInPath(),
         secondURL.resolvingSymlinksInPath())
-      try expectEqual(Data(contentsOf: firstURL), Data([1]))
+      expectTrue(!FileManager.default.fileExists(atPath: firstURL.path))
       try expectEqual(Data(contentsOf: secondURL), Data([2]))
       state.setVisionModelURL(nil, for: 163843, undoManager: nil)
       expectTrue(modelID(in: state.workspaceDefinition) == nil)
       try await saveWorkspaceDocument(document, to: url)
-      try expectEqual(Data(contentsOf: firstURL), Data([1]))
-      try expectEqual(Data(contentsOf: secondURL), Data([2]))
+      expectTrue(!FileManager.default.fileExists(atPath: secondURL.path))
       let missing = root.appendingPathComponent("Missing.mlmodel")
       state.setVisionModelURL(missing, for: 163843, undoManager: nil)
       let missingID = try require(modelID(in: state.workspaceDefinition))

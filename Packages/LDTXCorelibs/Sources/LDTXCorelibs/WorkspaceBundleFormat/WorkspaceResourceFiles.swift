@@ -80,10 +80,12 @@ struct WorkspaceResourceFiles: Sendable {
 
   /// Copies every file from its source into `bundleURL`, keeping its ID and basename.
   func write(_ files: [Int64: URL], to bundleURL: URL) throws {
-    guard !files.isEmpty else { return }
     let manager = FileManager.default
     let root = bundleURL.appendingPathComponent(directoryName, isDirectory: true)
+    // Validate before removing anything: a symlinked root must not lead removal outside.
     try Self.validateDirectory(root)
+    try removeUnlisted(files, in: root)
+    guard !files.isEmpty else { return }
     try manager.createDirectory(at: root, withIntermediateDirectories: true)
     for (id, source) in files.sorted(by: { $0.key < $1.key }) {
       let directory = root.appendingPathComponent(String(id), isDirectory: true)
@@ -105,6 +107,17 @@ struct WorkspaceResourceFiles: Sendable {
       try manager.copyItem(at: source, to: staged)
       if manager.fileExists(atPath: target.path) { try manager.removeItem(at: target) }
       try manager.moveItem(at: staged, to: target)
+    }
+  }
+
+  /// Removes the ID directories of an earlier save that `files` no longer lists, so that a
+  /// package written in place does not keep, or read back, files nothing refers to.
+  private func removeUnlisted(_ files: [Int64: URL], in root: URL) throws {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: root.path) else { return }
+    for name in try manager.contentsOfDirectory(atPath: root.path) {
+      guard let id = Int64(name), files[id] == nil else { continue }
+      try manager.removeItem(at: root.appendingPathComponent(name, isDirectory: true))
     }
   }
 }

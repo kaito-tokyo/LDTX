@@ -410,7 +410,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       at: source.appendingPathComponent("Data"), withIntermediateDirectories: true)
     try Data("{}".utf8).write(to: source.appendingPathComponent("Manifest.json"))
     try Data([1, 2, 3]).write(to: source.appendingPathComponent("Data/model.bin"))
-    var workspace = makeWorkspace()
+    var workspace = makeWorkspace(referencingModel: 294915)
     workspace.visionModels = [294915: source]
     let bundle = root.appendingPathComponent("Workspace.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: bundle)
@@ -477,7 +477,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: root) }
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([7]).write(to: source)
-    var workspace = makeWorkspace()
+    var workspace = makeWorkspace(referencingModel: 294915)
     workspace.visionModels = [294915: source]
     let original = root.appendingPathComponent("Original.ldtxworkspace")
     try WorkspaceBundleWriterV4().write(workspace, to: original)
@@ -570,7 +570,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     defer { try? FileManager.default.removeItem(at: root) }
     let source = root.appendingPathComponent("Classifier.mlmodel")
     try Data([1]).write(to: source)
-    var workspace = makeWorkspace()
+    var workspace = makeWorkspace(referencingModel: 294915)
     workspace.visionModels = [294915: source]
     let outside = root.appendingPathComponent("Outside")
     try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
@@ -588,7 +588,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try expectTrue(FileManager.default.contentsOfDirectory(atPath: outside.path).isEmpty)
   }
 
-  @Test("LUB-1002: Saving keeps assigned images by ID through reload and clearing")
+  @Test("LUB-1002: Saving keeps assigned images by ID and removes cleared ones")
   func savesImagesByID() throws {
     let root = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -618,8 +618,9 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     cleared.definition.videoComponents[cleared.definition.videoComponents.count - 1] = makeImage(
       id: 163843, imageID: nil)
     try WorkspaceBundleWriterV4().write(cleared, to: bundle)
-    try expectEqual(Data(contentsOf: embedded), data)
-    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [294915])
+    // Nothing refers to the image any more, so the package no longer carries it.
+    expectTrue(!FileManager.default.fileExists(atPath: embedded.path))
+    try expectEqual(Set(WorkspaceBundleReaderV4(at: bundle).read().images.keys), [])
   }
 
   @Test(
@@ -697,6 +698,22 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
           if let imageID { $0.imageInternalID = imageID }
         })
     }
+  }
+
+  /// A workspace whose Scene Detector refers to `modelID`, so that saving keeps that model.
+  private func makeWorkspace(referencingModel modelID: Int64) -> WorkspaceV4Bundle {
+    var workspace = makeWorkspace()
+    workspace.definition.visions.append(
+      .with {
+        $0.vision = .ldtxSceneDetectorVision(
+          .with {
+            $0.internalID = 163843
+            $0.displayName = "Classifier"
+            $0.videoComponentInternalID = 65539
+            $0.modelInternalID = modelID
+          })
+      })
+    return workspace
   }
 
   private func makeWorkspace() -> WorkspaceV4Bundle {
