@@ -191,7 +191,7 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public let packageDirectory: URL
 
-  private var package: HLSByteRangeRecordingPackage?
+  private var package: DASHRecordingPackageWriter?
   private var timelineNormalizer: RecordingTimelineNormalizer?
   private let inputRecordingWindow = SessionRecordInputWindow()
   private let mainAudioRecordingWindow = SessionRecordInputWindow()
@@ -664,13 +664,13 @@ public final class SessionRecordService: @unchecked Sendable {
     do {
       try RecordingCustomFieldsFile.write(customFields, to: packageDirectory)
       let recordingAudioTracks = audioTracks.map {
-        HLSByteRangeRecordingAudioTrack(
+        DASHRecordingAudioTrack(
           id: $0.trackID,
           displayName: $0.displayName,
           fileNameStem: $0.fileNameStem)
       }
-      let package = try HLSByteRangeRecordingPackage(
-        configuration: HLSByteRangeRecordingPackageConfiguration(
+      let package = try DASHRecordingPackageWriter(
+        configuration: DASHRecordingPackageConfiguration(
           directory: packageDirectory,
           recordID: recordID,
           targetDurationSeconds: writerConfiguration.targetSegmentDurationSeconds,
@@ -680,9 +680,7 @@ public final class SessionRecordService: @unchecked Sendable {
           landscapeBandwidth: writerConfiguration.videoBitRate + writerConfiguration.audioBitRate,
           portraitBandwidth: portraitWriterConfiguration.videoBitRate
             + portraitWriterConfiguration.audioBitRate,
-          includesMainAudioTrack: false,
           audioTracks: recordingAudioTracks,
-          formatVersion: 3,
           recordsLandscape: recordsLandscape,
           recordsPortrait: recordsPortrait),
         directoryIsReserved: true)

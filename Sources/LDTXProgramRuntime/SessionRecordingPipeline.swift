@@ -21,7 +21,7 @@ final class SessionRecordingPipeline: @unchecked Sendable {
     category: "SessionRecording"
   )
   private let lock = NSLock()
-  private let mainTrack: HLSByteRangeTrackRecorder
+  private let mainTrack: DASHRecordingTrackWriter
   private let startNumber: Int
   private let timelineNormalizer: RecordingTimelineNormalizer
   private let failureHandler: @Sendable (Error) -> Void
@@ -38,7 +38,7 @@ final class SessionRecordingPipeline: @unchecked Sendable {
   private var isFinishing = false
 
   init(
-    package: HLSByteRangeRecordingPackage,
+    package: DASHRecordingPackageWriter,
     canvas: RecordingCanvas = .landscape,
     targetSegmentDurationSeconds _: Int,
     startNumber: Int,
@@ -46,7 +46,7 @@ final class SessionRecordingPipeline: @unchecked Sendable {
     failureHandler: @escaping @Sendable (Error) -> Void
   ) throws {
     guard let track = package.canvasTracks[canvas] else {
-      throw HLSByteRangeRecordingPackageError.missingTrack(canvas.rawValue)
+      throw DASHRecordingPackageError.missingTrack(canvas.rawValue)
     }
     mainTrack = track
     self.startNumber = startNumber

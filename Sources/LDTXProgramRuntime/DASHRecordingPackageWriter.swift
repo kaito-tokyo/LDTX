@@ -13,16 +13,16 @@ import OSLog
 
 private let hlsByteRangeRecordingLogger = Logger(
   subsystem: "tokyo.kaito.ldtx",
-  category: "HLSByteRangeRecording"
+  category: "DASHRecordingPackage"
 )
 
-struct HLSByteRangeRecordingAudioTrack: Sendable {
+struct DASHRecordingAudioTrack: Sendable {
   var id: String
   var displayName: String
   var fileNameStem: String
 }
 
-struct HLSByteRangeRecordingPackageConfiguration: Sendable {
+struct DASHRecordingPackageConfiguration: Sendable {
   var directory: URL
   var recordID: String
   var targetDurationSeconds: Int
@@ -31,9 +31,7 @@ struct HLSByteRangeRecordingPackageConfiguration: Sendable {
   var bandwidth: Int
   var landscapeBandwidth: Int
   var portraitBandwidth: Int
-  var includesMainAudioTrack: Bool
-  var audioTracks: [HLSByteRangeRecordingAudioTrack]
-  var formatVersion: Int
+  var audioTracks: [DASHRecordingAudioTrack]
   var recordsLandscape: Bool
   var recordsPortrait: Bool
 
@@ -46,9 +44,7 @@ struct HLSByteRangeRecordingPackageConfiguration: Sendable {
     bandwidth: Int,
     landscapeBandwidth: Int? = nil,
     portraitBandwidth: Int? = nil,
-    includesMainAudioTrack: Bool,
-    audioTracks: [HLSByteRangeRecordingAudioTrack],
-    formatVersion: Int = 2,
+    audioTracks: [DASHRecordingAudioTrack],
     recordsLandscape: Bool = true,
     recordsPortrait: Bool = false
   ) {
@@ -60,9 +56,7 @@ struct HLSByteRangeRecordingPackageConfiguration: Sendable {
     self.bandwidth = bandwidth
     self.landscapeBandwidth = landscapeBandwidth ?? bandwidth
     self.portraitBandwidth = portraitBandwidth ?? bandwidth
-    self.includesMainAudioTrack = includesMainAudioTrack
     self.audioTracks = audioTracks
-    self.formatVersion = formatVersion
     self.recordsLandscape = recordsLandscape
     self.recordsPortrait = recordsPortrait
   }
@@ -71,21 +65,20 @@ struct HLSByteRangeRecordingPackageConfiguration: Sendable {
 // @unchecked Sendable: The mutable `configuration` is read and written only inside
 // `configurationLock`; every other member is an immutable `let` and the track recorders are
 // themselves lock-protected.
-final class HLSByteRangeRecordingPackage: @unchecked Sendable {
-  static let fragmentedMainMediaFileName = "main.fragmented.mp4"
+final class DASHRecordingPackageWriter: @unchecked Sendable {
   static let landscapeMediaFileName = "landscape.fragmented.mp4"
   static let portraitMediaFileName = "portrait.fragmented.mp4"
   let directory: URL
   let recordID: String
-  let mainTrack: HLSByteRangeTrackRecorder
-  let canvasTracks: [RecordingCanvas: HLSByteRangeTrackRecorder]
-  let audioTracks: [String: HLSByteRangeTrackRecorder]
+  let mainTrack: DASHRecordingTrackWriter
+  let canvasTracks: [RecordingCanvas: DASHRecordingTrackWriter]
+  let audioTracks: [String: DASHRecordingTrackWriter]
   private let configurationLock = NSLock()
-  private var configuration: HLSByteRangeRecordingPackageConfiguration
+  private var configuration: DASHRecordingPackageConfiguration
   private let finalizedMarkerURL: URL
 
   init(
-    configuration: HLSByteRangeRecordingPackageConfiguration,
+    configuration: DASHRecordingPackageConfiguration,
     directoryIsReserved: Bool = false
   ) throws {
     directory = configuration.directory
@@ -107,19 +100,11 @@ final class HLSByteRangeRecordingPackage: @unchecked Sendable {
         mediaFile: "\(track.fileNameStem).m4a"
       )
     }
-    let infoData =
-      if configuration.formatVersion == 3 {
-        try RecordingPackageInfo.v3Data(
-          identifier: configuration.recordID,
-          landscapeMediaFile: configuration.recordsLandscape ? Self.landscapeMediaFileName : nil,
-          portraitMediaFile: configuration.recordsPortrait ? Self.portraitMediaFileName : nil,
-          audioTracks: infoAudioTracks)
-      } else {
-        try RecordingPackageInfo.data(
-          identifier: configuration.recordID,
-          mainMediaFile: Self.fragmentedMainMediaFileName,
-          audioTracks: infoAudioTracks)
-      }
+    let infoData = try RecordingPackageInfo.v3Data(
+      identifier: configuration.recordID,
+      landscapeMediaFile: configuration.recordsLandscape ? Self.landscapeMediaFileName : nil,
+      portraitMediaFile: configuration.recordsPortrait ? Self.portraitMediaFileName : nil,
+      audioTracks: infoAudioTracks)
     try infoData.write(
       to: directory.appendingPathComponent(RecordingPackageInfo.fileName),
       options: .atomic
@@ -130,29 +115,24 @@ final class HLSByteRangeRecordingPackage: @unchecked Sendable {
       encoding: .utf8
     )
 
-    var canvasTracks: [RecordingCanvas: HLSByteRangeTrackRecorder] = [:]
-    if configuration.formatVersion == 3 {
-      if configuration.recordsLandscape {
-        canvasTracks[.landscape] = try HLSByteRangeTrackRecorder(
-          directory: directory, mediaFileName: Self.landscapeMediaFileName)
-      }
-      if configuration.recordsPortrait {
-        canvasTracks[.portrait] = try HLSByteRangeTrackRecorder(
-          directory: directory, mediaFileName: Self.portraitMediaFileName)
-      }
-    } else {
-      canvasTracks[.landscape] = try HLSByteRangeTrackRecorder(
-        directory: directory, mediaFileName: Self.fragmentedMainMediaFileName)
+    var canvasTracks: [RecordingCanvas: DASHRecordingTrackWriter] = [:]
+    if configuration.recordsLandscape {
+      canvasTracks[.landscape] = try DASHRecordingTrackWriter(
+        directory: directory, mediaFileName: Self.landscapeMediaFileName)
+    }
+    if configuration.recordsPortrait {
+      canvasTracks[.portrait] = try DASHRecordingTrackWriter(
+        directory: directory, mediaFileName: Self.portraitMediaFileName)
     }
     guard let primaryTrack = canvasTracks[.landscape] ?? canvasTracks[.portrait] else {
-      throw HLSByteRangeRecordingPackageError.missingTrack("canvas")
+      throw DASHRecordingPackageError.missingTrack("canvas")
     }
     self.canvasTracks = canvasTracks
     mainTrack = primaryTrack
 
-    var audioTracks: [String: HLSByteRangeTrackRecorder] = [:]
+    var audioTracks: [String: DASHRecordingTrackWriter] = [:]
     for audioTrack in configuration.audioTracks {
-      audioTracks[audioTrack.id] = try HLSByteRangeTrackRecorder(
+      audioTracks[audioTrack.id] = try DASHRecordingTrackWriter(
         directory: directory,
         mediaFileName: "\(audioTrack.fileNameStem).m4a",
         playlistFileName: "\(audioTrack.fileNameStem).m3u8"
@@ -174,11 +154,11 @@ final class HLSByteRangeRecordingPackage: @unchecked Sendable {
       try recorder.finish()
     }
     for recorder in canvasTracks.values { try recorder.validateForFinalization() }
-    let finalConfiguration: HLSByteRangeRecordingPackageConfiguration =
+    let finalConfiguration: DASHRecordingPackageConfiguration =
       configurationLock.withLock { self.configuration }
     let audioSnapshots = try finalConfiguration.audioTracks.map { track in
       guard let recorder = audioTracks[track.id] else {
-        throw HLSByteRangeRecordingPackageError.missingTrack(track.id)
+        throw DASHRecordingPackageError.missingTrack(track.id)
       }
       try recorder.validateForFinalization()
       return (track, try recorder.playlistSnapshot())
@@ -218,7 +198,7 @@ struct MP4TrackSnapshot: Equatable, Sendable {
 // @unchecked Sendable: All mutable state (byte offsets, segments, presentation starts,
 // `isFinished`, `storedFailure`) and every use of `playlist` and the media file happen only inside
 // `lock`; the other members are immutable `let`s.
-final class HLSByteRangeTrackRecorder: @unchecked Sendable {
+final class DASHRecordingTrackWriter: @unchecked Sendable {
   private let mediaURL: URL
   private let mediaFileName: String
   private let playlist: InputDeviceHLSPlaylist?
@@ -321,7 +301,7 @@ final class HLSByteRangeTrackRecorder: @unchecked Sendable {
     try lock.withLock {
       if let storedFailure { throw storedFailure }
       guard initialization != nil, !segments.isEmpty else {
-        throw HLSByteRangeRecordingPackageError.incompleteTrack(mediaFileName)
+        throw DASHRecordingPackageError.incompleteTrack(mediaFileName)
       }
     }
   }
@@ -359,7 +339,7 @@ final class HLSByteRangeTrackRecorder: @unchecked Sendable {
     }
     let playlist = try InputDeviceHLSPlaylist.read(from: playlistURL)
     guard playlist.isVOD, !playlist.segments.isEmpty else {
-      throw HLSByteRangeRecordingPackageError.incompleteTrack(mediaFileName)
+      throw DASHRecordingPackageError.incompleteTrack(mediaFileName)
     }
     var earliestPresentationTimeSeconds = 0.0
     let segments = playlist.segments.map { segment in
@@ -412,9 +392,9 @@ private enum MPEGDASHManifestWriter {
   private static let timescale: Int64 = 1_000_000_000
 
   static func write(
-    configuration: HLSByteRangeRecordingPackageConfiguration,
+    configuration: DASHRecordingPackageConfiguration,
     videos: [(RecordingCanvas, MP4TrackSnapshot)],
-    audio: [(HLSByteRangeRecordingAudioTrack, MP4TrackSnapshot)]
+    audio: [(DASHRecordingAudioTrack, MP4TrackSnapshot)]
   ) throws {
     let snapshots = videos.map { $0.1 } + audio.map { $0.1 }
     let presentationOrigin =
@@ -577,7 +557,7 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
   private let segmentPipeline: AudioSideStreamSegmentPipeline
   private let timelineNormalizer: RecordingTimelineNormalizer?
   private let timelineTrackID: String
-  private let trackRecorder: HLSByteRangeTrackRecorder
+  private let trackRecorder: DASHRecordingTrackWriter
   private let writerFactory: WriterFactory
   private var writer: (any AudioSideStreamWriting)?
   private var receivedSample = false
@@ -594,7 +574,7 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
   static let liveSilenceInterval = DispatchTimeInterval.seconds(1)
 
   init(
-    trackRecorder: HLSByteRangeTrackRecorder,
+    trackRecorder: DASHRecordingTrackWriter,
     targetSegmentDurationSeconds: Int,
     timelineNormalizer: RecordingTimelineNormalizer? = nil,
     timelineTrackID: String = "audio",
@@ -776,7 +756,7 @@ private struct SendableAudioSideStreamSample: @unchecked Sendable {
   let value: CMSampleBuffer
 }
 
-enum HLSByteRangeRecordingPackageError: Error, LocalizedError {
+enum DASHRecordingPackageError: Error, LocalizedError {
   case missingTrack(String)
   case incompleteTrack(String)
   /// Segments waited to be written for longer than the media writers may hold media.
@@ -872,18 +852,7 @@ final class AudioSideStreamSegmentPipeline: @unchecked Sendable {
       }
       return false
     }
-    if exceeded { fail(HLSByteRangeRecordingPackageError.segmentWritesFellBehind) }
-  }
-
-  func drain(completionHandler: @escaping @Sendable () -> Void) {
-    queue.async { [self] in
-      reportFailure(finishing: false)
-      completionHandler()
-    }
-  }
-
-  func perform(_ operation: @escaping @Sendable () throws -> Void) throws {
-    try queue.sync(execute: operation)
+    if exceeded { fail(DASHRecordingPackageError.segmentWritesFellBehind) }
   }
 
   func finish(completionHandler: @escaping @Sendable () -> Void = {}) {
