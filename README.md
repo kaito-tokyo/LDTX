@@ -199,4 +199,9 @@ lives beside what it describes:
 - Build, code generation, and dependency update procedures live in
   `project/docs/`.
 
+`docs/behaviors/` is the project-wide catalogue of behavior contracts, numbered
+in one LUB sequence across modules. It is not module design documentation: each
+Feature names its primary module, but module design stays in that module's
+`docs/` directory.
+
 Place new documents according to this layout.
