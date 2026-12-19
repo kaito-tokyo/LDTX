@@ -69,11 +69,7 @@ public struct WorkspaceDocumentContent: View {
     .toolbar {
       WorkspaceToolbar(document: document, runtimeActions: actions)
     }
-    // The launcher links take the title's place in the toolbar as the user-defined title. The
-    // document name stays the window title, shown in the Window menu and Mission Control.
-    .toolbar(removing: .title)
     .workspaceErrorAlert(document: document)
-    .workspaceLauncherEditor(document: document)
     .workspaceOutputStartSheet(document: document)
   }
 }

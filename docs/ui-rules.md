@@ -213,29 +213,6 @@ Implementation, tests, and reviews should follow these rules alongside the
   column views after the window closes, and a strong capture there keeps the
   Document alive.
 
-## Launcher links are the toolbar's user-defined title
-
-- The Workspace window toolbar shows no document title. The document name stays
-  the window title for the Window menu and Mission Control. In its place, the
-  toolbar's center shows the launcher's links, which the user names, so they
-  serve as the Workspace's user-defined title.
-- The links and a following Edit Launcher… button, shown as a pencil icon,
-  share one toolbar item drawn in one frame, so they read as one title apart from the Workspace controls. A SwiftUI
-  `ToolbarItemGroup` does not do this: AppKit splits it into separate items.
-  An empty launcher shows a single Add Launcher Links… item that opens the
-  editor.
-- Link buttons show their title after the same `arrow.up.forward.app` icon,
-  which tells them apart from the Workspace controls beside them: they open a
-  link or an application. The icon has the same shape on every link, so the
-  title identifies the link. The user may give a link a color from the launcher's
-  fixed palette. The color tints only that icon: every link keeps the same
-  button style, because a filled button in a color stands out too much beside
-  the Workspace controls and would tint the whole shared toolbar frame. The
-  title, not the color, identifies the link.
-- Start/Pause Output and Stop Output have high toolbar visibility priority, so
-  when the window narrows the launcher item moves into the overflow menu, as
-  one item, before the output controls do.
-
 ## Programs are switched from the Program Switcher Bar
 
 - The Program Switcher Bar is a fixed row at the top of the Content pane,

@@ -131,7 +131,6 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
     if failStart { throw CocoaError(.fileReadNoSuchFile) }
   }
   func pauseOutput() async { actions.append("pause") }
-  func openLauncherEntry(_ entry: WorkspaceLauncherEntry) { actions.append("open:\(entry.name)") }
   func stopOutput() async { actions.append("stop") }
   func updateDeviceAssignments(availableCameraIDs: Set<String>) throws -> Task<
     WorkspaceCommandOutcome, Never

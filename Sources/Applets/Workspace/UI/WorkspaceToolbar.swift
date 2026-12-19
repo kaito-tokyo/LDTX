@@ -29,7 +29,7 @@ public struct WorkspaceToolbar: ToolbarContent {
         WorkspaceActionButton(
           action: action, runtimeActions: runtimeActions)
       }
-      // Output controls must stay reachable in a narrow window, ahead of the launcher links.
+      // Output controls must stay reachable in a narrow window, ahead of the other controls.
       .visibilityPriority(action.isOutputControl ? .high : .automatic)
     }
     ToolbarItem(id: "workspace.cutRecording", placement: .navigation) {
@@ -46,7 +46,6 @@ public struct WorkspaceToolbar: ToolbarContent {
       .disabled(!(runtimeActions()?.hasWebWidgets ?? false))
       .accessibilityIdentifier("workspace.reloadWebWidgets")
     }
-    WorkspaceLauncherToolbarItems(document: document, runtimeActions: runtimeActions)
     ToolbarItem(id: "workspace.toggleInspector", placement: .primaryAction) {
       Button("Toggle Inspector", systemImage: "sidebar.right") {
         document.isInspectorVisible.toggle()

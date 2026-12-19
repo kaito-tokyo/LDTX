@@ -166,52 +166,6 @@ extension WorkspaceAppletCoordinator {
     }
   }
 
-  public func openLauncherEntry(_ entry: WorkspaceLauncherEntry) {
-    let workspace = NSWorkspace.shared
-    let applicationURL = entry.applicationBundleIdentifier.flatMap {
-      workspace.urlForApplication(withBundleIdentifier: $0)
-    }
-    if entry.opensApplicationOnly {
-      openLauncherApplication(entry, at: applicationURL)
-      return
-    }
-    guard let url = entry.openableURL else {
-      reportError(WorkspaceLauncherOpenError(name: entry.name, isInvalidURL: true))
-      return
-    }
-    guard let applicationURL else {
-      if !workspace.open(url) { reportError(WorkspaceLauncherOpenError(name: entry.name)) }
-      return
-    }
-    let name = entry.name
-    workspace.open(
-      [url], withApplicationAt: applicationURL, configuration: NSWorkspace.OpenConfiguration()
-    ) { _, error in
-      guard let error else { return }
-      Task { @MainActor [weak self] in
-        self?.reportError(WorkspaceLauncherOpenError(name: name, underlyingError: error))
-      }
-    }
-  }
-
-  /// Opens the application of an entry that has no URL. Without a URL there is no default
-  /// application to fall back to, so an application that is not installed is an error.
-  private func openLauncherApplication(_ entry: WorkspaceLauncherEntry, at applicationURL: URL?) {
-    guard let applicationURL else {
-      reportError(WorkspaceLauncherOpenError(name: entry.name, isApplicationMissing: true))
-      return
-    }
-    let name = entry.name
-    NSWorkspace.shared.openApplication(
-      at: applicationURL, configuration: NSWorkspace.OpenConfiguration()
-    ) { _, error in
-      guard let error else { return }
-      Task { @MainActor [weak self] in
-        self?.reportError(WorkspaceLauncherOpenError(name: name, underlyingError: error))
-      }
-    }
-  }
-
   public var latestRecordingBundleURL: URL? {
     recordingSession.latestRecordingBundleURL
   }
@@ -234,36 +188,5 @@ extension WorkspaceAppletCoordinator {
 
   public func reloadAllWebWidgets() {
     windowRuntime.webWidgets.reloadAll()
-  }
-}
-
-/// A launcher entry could not be opened.
-struct WorkspaceLauncherOpenError: LocalizedError, CustomNSError {
-  let name: String
-  var isInvalidURL = false
-  var isApplicationMissing = false
-  var underlyingError: (any Error)?
-
-  var errorDescription: String? {
-    name.isEmpty
-      ? String(localized: "The launcher link could not be opened.")
-      : String(localized: "“\(name)” could not be opened.")
-  }
-
-  var failureReason: String? {
-    if isInvalidURL {
-      return String(
-        localized: "The link must be an http or https URL, or empty to open only the application.")
-    }
-    if isApplicationMissing {
-      return String(localized: "The application is not installed.")
-    }
-    return nil
-  }
-
-  var errorUserInfo: [String: Any] {
-    var userInfo: [String: Any] = [:]
-    if let underlyingError { userInfo[NSUnderlyingErrorKey] = underlyingError as NSError }
-    return userInfo
   }
 }

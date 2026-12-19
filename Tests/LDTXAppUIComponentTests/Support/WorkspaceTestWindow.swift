@@ -55,7 +55,6 @@ final class WorkspaceTestWindow: NSWindow {
       WorkspaceToolbar(document: document, runtimeActions: runtimeActions)
     }
     .workspaceErrorAlert(document: document)
-    .workspaceLauncherEditor(document: document)
     let host = NSHostingController(rootView: root)
     host.sizingOptions = []
     host.sceneBridgingOptions = [.toolbars]
