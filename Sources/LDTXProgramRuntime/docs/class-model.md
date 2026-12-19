@@ -52,7 +52,11 @@ buffer remains bounded without introducing a recording gap. The previous service
 drains accepted audio and finalizes asynchronously. Thus Cut is a Session Record
 boundary, not an Output Session boundary or a Session disconnection. Audio that
 arrives before first-video commit is retained in one cross-track 60-second PTS
-window and older samples are discarded without silence insertion or splitting.
+window and older samples are discarded without silence insertion or splitting. Canvas
+video that arrives after one Canvas's first sync sample, while the other Canvas
+has not produced its own, is held in full; if it spans more than 60 seconds the
+record fails with `otherCanvasVideoDidNotStart` rather than dropping the start
+of the GOP.
 
 Continuity behavior belongs at an output boundary. For example, an output
 service may hold its last accepted video frame while upstream output is being

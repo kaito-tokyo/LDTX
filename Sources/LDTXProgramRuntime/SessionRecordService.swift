@@ -125,22 +125,35 @@ public enum SessionRecordFinalizationResult: Sendable {
   case failed(any Error)
 }
 
+/// Canvas video held after its first sync sample until every recorded Canvas has one.
+///
+/// Dropping the oldest samples would cut the GOP that the sync sample starts, so a window that
+/// spans more than `maximumDuration`, the same 60 seconds as the pending audio window, fails the
+/// record instead.
 struct SessionRecordPendingVideoWindow {
-  static let defaultSampleLimit = 600
+  static let maximumDuration = CMTime(seconds: 60, preferredTimescale: 600)
 
-  private let sampleLimit: Int
+  private let maximumDuration: CMTime
   private var samples: [CMSampleBuffer] = []
+  private var hasOverflowed = false
 
-  init(sampleLimit: Int = defaultSampleLimit) {
-    precondition(sampleLimit > 0)
-    self.sampleLimit = sampleLimit
+  init(maximumDuration: CMTime = Self.maximumDuration) {
+    self.maximumDuration = maximumDuration
   }
 
-  mutating func append(_ sampleBuffer: CMSampleBuffer) {
+  /// Holds `sampleBuffer`. Returns false once, when the window first overflows; it then lets go
+  /// of its samples and ignores later ones, since the record has failed.
+  mutating func append(_ sampleBuffer: CMSampleBuffer) -> Bool {
+    guard !hasOverflowed else { return true }
     samples.append(sampleBuffer)
-    if samples.count > sampleLimit {
-      samples.removeFirst(samples.count - sampleLimit)
-    }
+    guard let first = samples.first,
+      CMTimeCompare(
+        CMTimeSubtract(sampleBuffer.presentationTimeStamp, first.presentationTimeStamp),
+        maximumDuration) > 0
+    else { return true }
+    hasOverflowed = true
+    samples.removeAll(keepingCapacity: false)
+    return false
   }
 
   mutating func drain() -> [CMSampleBuffer] {
@@ -315,7 +328,7 @@ public final class SessionRecordService: @unchecked Sendable {
       guard isWriting else { return }
       if !hasAcceptedFirstPortraitVideo {
         if pendingFirstPortraitVideo != nil {
-          pendingPortraitVideo.append(sample.value)
+          if !pendingPortraitVideo.append(sample.value) { reportPendingVideoOverflow() }
           return
         }
         do {
@@ -360,11 +373,17 @@ public final class SessionRecordService: @unchecked Sendable {
     }
   }
 
+  private func reportPendingVideoOverflow() {
+    Task { @MainActor in
+      failureHandler(SessionRecordServiceError.otherCanvasVideoDidNotStart)
+    }
+  }
+
   private func appendMainVideoOnMediaQueue(_ sampleBuffer: CMSampleBuffer) {
     guard isWriting else { return }
     if !acceptedFirstVideo {
       if pendingFirstVideo != nil {
-        pendingLandscapeVideo.append(sampleBuffer)
+        if !pendingLandscapeVideo.append(sampleBuffer) { reportPendingVideoOverflow() }
         return
       }
       do {
@@ -1049,6 +1068,8 @@ public enum SessionRecordServiceError: Error, LocalizedError {
   case firstVideoAlreadyAccepted
   case firstVideoMustBeSync
   case resourcePreparationFailed
+  /// One Canvas started while the other produced no sync sample for the pending video window.
+  case otherCanvasVideoDidNotStart
 
   public var errorDescription: String? {
     switch self {
@@ -1061,6 +1082,8 @@ public enum SessionRecordServiceError: Error, LocalizedError {
     case .firstVideoAlreadyAccepted: "The first video sample was already accepted."
     case .firstVideoMustBeSync: "A Session Record must begin with a sync video sample."
     case .resourcePreparationFailed: "Recording resources could not be prepared."
+    case .otherCanvasVideoDidNotStart:
+      "One Canvas did not start its video within 60 seconds of the other, so the recording stopped."
     }
   }
 }

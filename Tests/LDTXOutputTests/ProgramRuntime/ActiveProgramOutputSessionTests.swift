@@ -1047,21 +1047,23 @@ extension OutputTestSuite {
       assertFalse(FileManager.default.fileExists(atPath: service.packageDirectory.path))
     }
 
-    @Test("LUB-1060: Pending initial canvas video keeps only bounded tail")
-    func pendingInitialCanvasVideoKeepsOnlyBoundedTail() throws {
-      var window = SessionRecordPendingVideoWindow(sampleLimit: 2)
-      let first = try makeEmptySampleBuffer()
-      let second = try makeEmptySampleBuffer()
-      let third = try makeEmptySampleBuffer()
+    @Test("LUB-1060: Pending initial canvas video fails instead of dropping its start")
+    func pendingInitialCanvasVideoFailsInsteadOfDroppingItsStart() throws {
+      var window = SessionRecordPendingVideoWindow(
+        maximumDuration: CMTime(value: 2, timescale: 1))
+      let first = try makeTimedSampleBuffer(seconds: 0)
+      let second = try makeTimedSampleBuffer(seconds: 2)
 
-      window.append(first)
-      window.append(second)
-      window.append(third)
-
+      assertTrue(window.append(first))
+      assertTrue(window.append(second))
       let retained = window.drain()
       assertEqual(retained.count, 2)
-      assertTrue(retained[0] === second)
-      assertTrue(retained[1] === third)
+      assertTrue(retained[0] === first)
+
+      assertTrue(window.append(first))
+      assertFalse(window.append(try makeTimedSampleBuffer(seconds: 3)))
+      assertTrue(window.drain().isEmpty)
+      assertTrue(window.append(first))
       assertTrue(window.drain().isEmpty)
     }
 
@@ -1269,6 +1271,28 @@ private func makeEmptySampleBuffer() throws -> CMSampleBuffer {
     sampleCount: 0,
     sampleTimingEntryCount: 0,
     sampleTimingArray: nil,
+    sampleSizeEntryCount: 0,
+    sampleSizeArray: nil,
+    sampleBufferOut: &sampleBuffer)
+  assertEqual(status, noErr)
+  return try unwrap(sampleBuffer)
+}
+
+private func makeTimedSampleBuffer(seconds: Int64) throws -> CMSampleBuffer {
+  var timing = CMSampleTimingInfo(
+    duration: .invalid, presentationTimeStamp: CMTime(value: seconds, timescale: 1),
+    decodeTimeStamp: .invalid)
+  var sampleBuffer: CMSampleBuffer?
+  let status = CMSampleBufferCreate(
+    allocator: kCFAllocatorDefault,
+    dataBuffer: nil,
+    dataReady: true,
+    makeDataReadyCallback: nil,
+    refcon: nil,
+    formatDescription: nil,
+    sampleCount: 0,
+    sampleTimingEntryCount: 1,
+    sampleTimingArray: &timing,
     sampleSizeEntryCount: 0,
     sampleSizeArray: nil,
     sampleBufferOut: &sampleBuffer)

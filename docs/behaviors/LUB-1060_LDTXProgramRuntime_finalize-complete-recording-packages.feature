@@ -58,3 +58,9 @@ Feature: finalize complete recording packages
     Given a recording writer or segment queue that cannot keep up with the media
     When it holds more than 30 seconds or 10,000 samples of media
     Then the recording fails with an error saying the limit was exceeded, instead of growing without bound
+
+  @LUB-1060.9 @Unit
+  Scenario: Fail a record whose other Canvas never starts
+    Given a record of two Canvases where one has accepted its first sync sample
+    When the held video of that Canvas spans more than 60 seconds before the other starts
+    Then the record fails with an error naming the cause, and no held video is dropped silently
