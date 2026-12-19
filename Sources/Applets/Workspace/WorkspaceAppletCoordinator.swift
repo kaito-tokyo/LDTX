@@ -872,6 +872,18 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         "workspace close id=\(closeID, privacy: .public) phase=\(name, privacy: .public) completed=\(completed)"
       )
     }
+    // The output drains first, while the Workspace still works: its failure rejects the close
+    // before anything is torn down. Everything after it cannot be undone, so a later failure
+    // leaves only a retried close to finish the job.
+    phase("output", completed: false)
+    let stopResult = await recordingSession.stopWithResult()
+    phase("output", completed: true)
+    if case .failure(let error) = stopResult {
+      Self.shutdownLogger.error(
+        "workspace close id=\(closeID, privacy: .public) phase=output code=\(error.code)"
+      )
+      throw error
+    }
     documentObservationTask?.cancel()
     outputObservationTask?.cancel()
     deviceAssignmentsObservationTask?.cancel()
@@ -893,9 +905,6 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     phase("screenshots", completed: false)
     await drainScreenshotCaptures()
     phase("screenshots", completed: true)
-    phase("output", completed: false)
-    let stopResult = await recordingSession.stopWithResult()
-    phase("output", completed: true)
     phase("runtime", completed: false)
     await windowRuntime.shutdownAndWait(diagnosticID: closeID)
     phase("runtime", completed: true)
@@ -916,12 +925,6 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         domain: "WorkspaceClose", code: 2,
         userInfo: [NSLocalizedDescriptionKey: "Workspace resources have not finished stopping."])
     }
-    if case .failure(let error) = stopResult {
-      Self.shutdownLogger.error(
-        "workspace close id=\(closeID, privacy: .public) phase=output code=\(error.code)"
-      )
-    }
-    try stopResult.get()
   }
 
   public func pauseOutput() async {
