@@ -52,3 +52,9 @@ Feature: finalize complete recording packages
     Given a recording session that has not accepted its first video sample
     When the session stops normally
     Then stopping succeeds and leaves no recording package
+
+  @LUB-1060.8 @Integration
+  Scenario: Fail a recording whose writes fall behind
+    Given a recording writer or segment queue that cannot keep up with the media
+    When it holds more than 30 seconds or 10,000 samples of media
+    Then the recording fails with an error saying the limit was exceeded, instead of growing without bound

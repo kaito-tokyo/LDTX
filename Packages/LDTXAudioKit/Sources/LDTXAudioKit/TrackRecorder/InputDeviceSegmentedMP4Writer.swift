@@ -44,6 +44,10 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   private let aacEncoder: InputDeviceAACAudioEncoder
   private let recordingClock: InputDeviceRecordingAudioClock
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
+  /// The pending media bounds of LDTXMP4's `SegmentedMP4PendingMediaLimit`, which this package
+  /// cannot import.
+  static let maximumPendingDuration = CMTime(seconds: 30, preferredTimescale: 600)
+  static let maximumPendingCount = 10_000
 
   public init(
     formatDescription: CMAudioFormatDescription,
@@ -128,6 +132,14 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         }
       } catch {
         fail(error)
+        return
+      }
+      if let first = pending.first, let last = pending.last,
+        pending.count > Self.maximumPendingCount
+          || last.presentationTimeStamp - first.presentationTimeStamp
+            > Self.maximumPendingDuration
+      {
+        fail(InputDeviceSegmentedMP4WriterError.pendingSamplesExceededLimit)
         return
       }
       drain()
@@ -525,12 +537,15 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
 public enum InputDeviceSegmentedMP4WriterError: Error, LocalizedError {
   case invalidConfiguration
   case cannotAddInput
+  case pendingSamplesExceededLimit
   case writerFailed(String)
 
   public var errorDescription: String? {
     switch self {
     case .invalidConfiguration: "The PCM audio writer configuration is invalid."
     case .cannotAddInput: "The PCM audio writer cannot add its input."
+    case .pendingSamplesExceededLimit:
+      "The PCM audio writer exceeded its pending media limit."
     case .writerFailed(let reason): "The PCM audio writer failed: \(reason)"
     }
   }

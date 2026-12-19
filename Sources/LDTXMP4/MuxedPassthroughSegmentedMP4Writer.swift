@@ -42,8 +42,6 @@ public enum MuxedPassthroughSegmentedMP4WriterError: Error, LocalizedError {
 public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
   @unchecked Sendable
 {
-  private static let maximumPendingDuration = CMTime(seconds: 30, preferredTimescale: 600)
-  private static let maximumPendingSampleCount = 10_000
   public typealias SegmentHandler = @Sendable (SegmentedMP4Segment) -> Void
 
   private enum Track { case video, audio }
@@ -237,7 +235,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   }
 
   private func validatePendingSamples() -> Bool {
-    guard pending.count <= Self.maximumPendingSampleCount else {
+    guard pending.count <= SegmentedMP4PendingMediaLimit.maximumCount else {
       fail(MuxedPassthroughSegmentedMP4WriterError.pendingSamplesExceededLimit)
       return false
     }
@@ -245,7 +243,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
     guard
       first.sortTime.isNumeric,
       last.sortTime.isNumeric,
-      last.sortTime - first.sortTime <= Self.maximumPendingDuration
+      last.sortTime - first.sortTime <= SegmentedMP4PendingMediaLimit.maximumDuration
     else {
       fail(MuxedPassthroughSegmentedMP4WriterError.pendingSamplesExceededLimit)
       return false

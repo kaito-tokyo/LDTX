@@ -92,7 +92,7 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     @Test("LUB-1061: Passthrough pending sample limit allows its boundaries")
     func testPassthroughPendingSampleLimitAllowsItsBoundaries() {
       assertFalse(
-        H264PassthroughPendingSampleLimit.isExceeded(
+        SegmentedMP4PendingMediaLimit.isExceeded(
           count: 10_000,
           earliestPresentationTime: .zero,
           latestPresentationTime: CMTime(seconds: 30, preferredTimescale: 600)))
@@ -101,12 +101,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
     @Test("LUB-1061: Passthrough pending sample limit rejects excess count and duration")
     func testPassthroughPendingSampleLimitRejectsExcessCountAndDuration() {
       assertTrue(
-        H264PassthroughPendingSampleLimit.isExceeded(
+        SegmentedMP4PendingMediaLimit.isExceeded(
           count: 10_001,
           earliestPresentationTime: .zero,
           latestPresentationTime: .zero))
       assertTrue(
-        H264PassthroughPendingSampleLimit.isExceeded(
+        SegmentedMP4PendingMediaLimit.isExceeded(
           count: 1,
           earliestPresentationTime: .zero,
           latestPresentationTime: CMTime(seconds: 30.001, preferredTimescale: 1_000)))

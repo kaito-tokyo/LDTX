@@ -77,6 +77,28 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         disconnect: 0, subsampleMainStart: nanoseconds)
     }
 
+    @Test("LUB-1060: Segment writes that fall 30 seconds behind fail the recording")
+    func segmentWritesThatFallBehindFailTheRecording() async throws {
+      let failures = Mutex<[String]>([])
+      let pipeline = AudioSideStreamSegmentPipeline { error in
+        failures.withLock { $0.append(String(describing: error)) }
+      }
+      let blocked = DispatchSemaphore(value: 0)
+      pipeline.start { _ in blocked.wait() }
+      let segment = SegmentedMP4Segment(kind: .media(number: 1), data: Data(), durationSeconds: 10)
+
+      for _ in 0..<3 { pipeline.yield(segment) }
+      #expect(!pipeline.hasFailed)
+      pipeline.yield(segment)
+      #expect(pipeline.hasFailed)
+
+      for _ in 0..<4 { blocked.signal() }
+      await withCheckedContinuation { continuation in
+        pipeline.drain { continuation.resume() }
+      }
+      #expect(failures.withLock { $0 } == ["segmentWritesFellBehind"])
+    }
+
     private func runSyntheticRecording(
       disconnect: Int,
       sourceClockDrift: Bool = false,

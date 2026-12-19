@@ -825,9 +825,13 @@ private struct SendableAudioSideStreamSample: @unchecked Sendable {
 enum HLSByteRangeRecordingPackageError: Error, LocalizedError {
   case missingTrack(String)
   case incompleteTrack(String)
+  /// Segments waited to be written for longer than the media writers may hold media.
+  case segmentWritesFellBehind
 
   var errorDescription: String? {
     switch self {
+    case .segmentWritesFellBehind:
+      "Recording could not write audio segments as fast as they were produced."
     case .missingTrack(let identifier):
       "Recording package is missing track \(identifier)."
     case .incompleteTrack(let mediaFileName):
@@ -837,7 +841,7 @@ enum HLSByteRangeRecordingPackageError: Error, LocalizedError {
 }
 
 // @unchecked Sendable: All mutable state (`write`, `isFinishing`, `storedFailure`,
-// `failureReported`, `isFinished`) is read and written only inside `lock`; segment writes and
+// `failureReported`, `isFinished`, `pendingSeconds`) is read and written only inside `lock`; segment writes and
 // failure reports run serially on `queue` and never while `lock` is held.
 final class AudioSideStreamSegmentPipeline: @unchecked Sendable {
   typealias Write = @Sendable (SegmentedMP4Segment) throws -> Void
@@ -849,6 +853,8 @@ final class AudioSideStreamSegmentPipeline: @unchecked Sendable {
   private var storedFailure: (any Error)?
   private var failureReported = false
   private var isFinished = false
+  /// The media duration of the segments queued or being written.
+  private var pendingSeconds = 0.0
   private let failureHandler: @Sendable (any Error) -> Void
 
   init(failureHandler: @escaping @Sendable (any Error) -> Void) {
@@ -894,8 +900,13 @@ final class AudioSideStreamSegmentPipeline: @unchecked Sendable {
   }
 
   func yield(_ segment: SegmentedMP4Segment) {
-    lock.withLock {
-      guard !isFinishing, storedFailure == nil else { return }
+    let seconds = segment.durationSeconds ?? 0
+    let exceeded = lock.withLock { () -> Bool in
+      guard !isFinishing, storedFailure == nil else { return false }
+      pendingSeconds += seconds
+      guard pendingSeconds <= SegmentedMP4PendingMediaLimit.maximumDuration.seconds else {
+        return true
+      }
       queue.async { [self] in
         let operation = lock.withLock { storedFailure == nil ? write : nil }
         do {
@@ -903,8 +914,11 @@ final class AudioSideStreamSegmentPipeline: @unchecked Sendable {
         } catch {
           fail(error)
         }
+        lock.withLock { pendingSeconds -= seconds }
       }
+      return false
     }
+    if exceeded { fail(HLSByteRangeRecordingPackageError.segmentWritesFellBehind) }
   }
 
   func drain(completionHandler: @escaping @Sendable () -> Void) {

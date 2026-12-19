@@ -27,21 +27,6 @@ public enum H264PassthroughSegmentedMP4WriterError: Error, LocalizedError {
   }
 }
 
-enum H264PassthroughPendingSampleLimit {
-  static let maximumDuration = CMTime(seconds: 30, preferredTimescale: 600)
-  static let maximumCount = 10_000
-
-  static func isExceeded(
-    count: Int, earliestPresentationTime: CMTime, latestPresentationTime: CMTime
-  )
-    -> Bool
-  {
-    guard count <= maximumCount else { return true }
-    guard earliestPresentationTime.isNumeric, latestPresentationTime.isNumeric else { return false }
-    return latestPresentationTime - earliestPresentationTime > maximumDuration
-  }
-}
-
 // @unchecked Sendable: Every mutable member (`videoInput`, `pending`, `nextSegmentNumber`,
 // `isFinishing`, `isDrainScheduled`, `storedFailure`, `finishHandler`) and the `AVAssetWriter` are
 // used only on the serial `queue`: `append`, `appendFirst`, `finish` and the segment delegate
@@ -233,7 +218,7 @@ public final class H264PassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDel
   private func validatePendingSamples() -> Bool {
     guard let first = pending.first, let last = pending.last else { return true }
     guard
-      !H264PassthroughPendingSampleLimit.isExceeded(
+      !SegmentedMP4PendingMediaLimit.isExceeded(
         count: pending.count,
         earliestPresentationTime: first.presentationTimeStamp,
         latestPresentationTime: last.presentationTimeStamp

@@ -120,6 +120,14 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate, 
         fail(error)
         return
       }
+      if let first = pending.first, let last = pending.last,
+        SegmentedMP4PendingMediaLimit.isExceeded(
+          count: pending.count, earliestPresentationTime: first.presentationTimeStamp,
+          latestPresentationTime: last.presentationTimeStamp)
+      {
+        fail(PCMAudioSegmentedMP4WriterError.pendingSamplesExceededLimit)
+        return
+      }
       drain()
       scheduleDrainIfNeeded()
     }
@@ -418,12 +426,15 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate, 
 public enum PCMAudioSegmentedMP4WriterError: Error, LocalizedError {
   case invalidConfiguration
   case cannotAddInput
+  case pendingSamplesExceededLimit
   case writerFailed(String)
 
   public var errorDescription: String? {
     switch self {
     case .invalidConfiguration: "The PCM audio writer configuration is invalid."
     case .cannotAddInput: "The PCM audio writer cannot add its input."
+    case .pendingSamplesExceededLimit:
+      "The PCM audio writer exceeded its pending media limit."
     case .writerFailed(let reason): "The PCM audio writer failed: \(reason)"
     }
   }
