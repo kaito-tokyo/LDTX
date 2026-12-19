@@ -121,4 +121,5 @@ construct their own windows and hosted SwiftUI views.
 See [Vision testing](../Sources/LDTXVision/docs/testing.md) for the suites that
 run real Vision OCR and where they are skipped.
 
-See [public-log privacy regression](../Tests/docs/public-log-privacy.md) for the unified-log privacy probe.
+See [regression probes](../Tools/Regression/README.md) for the unified-log privacy
+probe and the Workspace save and close probe.
