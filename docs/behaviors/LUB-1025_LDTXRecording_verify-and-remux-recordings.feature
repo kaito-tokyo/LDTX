@@ -17,3 +17,9 @@ Feature: LDTXRecording verify and remux recordings
     When the recording is remuxed
     Then the output preserves the recorded audio and video timeline
 
+
+  @LUB-1025.3 @Integration
+  Scenario: Replace an earlier export in one step
+    Given an export file that already exists and replacement is allowed
+    When the recording is remuxed to the same file
+    Then the new file replaces the old one in one step, so a failure leaves the earlier export in place

@@ -265,7 +265,12 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let recording = try RecordingPackage(contentsOf: directory)
       expectTrue(recording.isFinalized)
       try await RecordingPackageVerifier().verify(recording)
-      try await RecordingRemuxer().remux(package: recording, to: outputURL)
+      // An earlier export is replaced in one step, never removed first.
+      try Data("previous export".utf8).write(to: outputURL)
+      try await RecordingRemuxer().remux(package: recording, to: outputURL, replaceExisting: true)
+      let siblings = try FileManager.default.contentsOfDirectory(
+        atPath: outputURL.deletingLastPathComponent().path)
+      expectTrue(!siblings.contains { $0.hasSuffix(".tmp.mp4") })
 
       let asset = AVURLAsset(url: outputURL)
       let videoTracks = try await asset.loadTracks(withMediaType: .video)
