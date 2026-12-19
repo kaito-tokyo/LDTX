@@ -138,6 +138,8 @@ public enum CaptureSessionManagerError: Error, Equatable, LocalizedError {
   case missingInputPort(String)
   case unsupportedVideoPixelFormat(String)
   case invalidRequest
+  /// The manager was released before the session started, so nothing is capturing.
+  case managerReleased
 
   public var errorDescription: String? {
     switch self {
@@ -159,6 +161,8 @@ public enum CaptureSessionManagerError: Error, Equatable, LocalizedError {
       "The capture video pixel format is not supported: \(format)."
     case .invalidRequest:
       "The capture session request is empty."
+    case .managerReleased:
+      "The capture session was released before it started."
     }
   }
 }
@@ -227,7 +231,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
     }
     requestRequiredAccess(for: request) { [weak self] result in
       guard let self else {
-        completionHandler(.success(()))
+        completionHandler(.failure(CaptureSessionManagerError.managerReleased))
         return
       }
       switch result {
@@ -540,7 +544,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
     }
   }
 
-  private func startOnSessionQueue(
+  func startOnSessionQueue(
     request: CaptureSessionRequest,
     handler: @escaping SampleHandler,
     failureHandler: @escaping FailureHandler,
@@ -548,7 +552,7 @@ public final class CaptureSessionManager: NSObject, AVCaptureVideoDataOutputSamp
   ) {
     sessionQueue.async { [weak self] in
       guard let self else {
-        completionHandler(.success(()))
+        completionHandler(.failure(CaptureSessionManagerError.managerReleased))
         return
       }
       do {
