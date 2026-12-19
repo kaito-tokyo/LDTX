@@ -136,7 +136,6 @@ remain SwiftPM dependencies.
 | LDTXBackgroundSegmentation | Background-removal model loading and compatibility checks.         |
 | LDTXCapture                | AVCapture camera sources, services, and capture-session management. |
 | LDTXDeviceRegistry         | Workspace device discovery using AVCapture cameras and Core Audio input UIDs. |
-| LDTXDash                   | DASH manifest, ingest endpoint, upload, and local-file pipeline.   |
 | LDTXFontRasterizer         | C-backed TrueType glyph rasterization used by runtime overlays.    |
 | LDTXInternalProtocols      | Internal interfaces shared across optional feature boundaries.     |
 | LDTXMP4                    | Segmented MP4 writing and audio/video sample normalization.        |

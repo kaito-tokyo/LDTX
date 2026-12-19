@@ -4,9 +4,7 @@
 
 import Foundation
 import LDTXCorelibs
-import LDTXDash
 import LDTXYouTubeRTMPS
-import Synchronization
 
 public enum YouTubeLiveAPIError: Error, Equatable, LocalizedError {
   case invalidURL
@@ -115,38 +113,6 @@ public struct YouTubeLiveAPIClient: Sendable {
     }
   }
 
-  public func dualRTMPSDestinations(
-    landscapeLiveStreamID: String,
-    portraitLiveStreamID: String,
-    completionHandler:
-      @escaping @Sendable (
-        Result<YouTubeDualRTMPSDestinations, any Error>
-      ) -> Void
-  ) {
-    guard landscapeLiveStreamID != portraitLiveStreamID else {
-      completionHandler(.failure(YouTubeDualRTMPSConfigurationError.duplicateLiveStream))
-      return
-    }
-    let collector = DualRTMPSResultCollector { landscapeResult, portraitResult in
-      do {
-        let landscape = try Self.rtmpsDestination(from: landscapeResult.get())
-        let portrait = try Self.rtmpsDestination(from: portraitResult.get())
-        completionHandler(
-          .success(
-            try YouTubeDualRTMPSDestinations(
-              landscape: landscape, portrait: portrait)))
-      } catch {
-        completionHandler(.failure(error))
-      }
-    }
-    liveStream(id: landscapeLiveStreamID) { result in
-      collector.setLandscape(result)
-    }
-    liveStream(id: portraitLiveStreamID) { result in
-      collector.setPortrait(result)
-    }
-  }
-
   private static func rtmpsDestination(
     from stream: YouTubeLiveStream?
   ) throws -> YouTubeRTMPSDestination {
@@ -210,136 +176,6 @@ public struct YouTubeLiveAPIClient: Sendable {
     }
   }
 
-  public func listLiveBroadcasts(
-    broadcastStatus: YouTubeLiveBroadcastListStatus = .upcoming,
-    completionHandler: @escaping @Sendable (Result<[YouTubeLiveBroadcast], any Error>) -> Void
-  ) {
-    var components = URLComponents(
-      url: baseURL.appendingPathComponent("liveBroadcasts"), resolvingAgainstBaseURL: false)
-    components?.queryItems = [
-      URLQueryItem(name: "part", value: "id,snippet,contentDetails,status"),
-      URLQueryItem(name: "broadcastStatus", value: broadcastStatus.rawValue),
-      URLQueryItem(name: "broadcastType", value: "event"),
-      URLQueryItem(name: "maxResults", value: "50"),
-    ]
-    guard let url = components?.url else {
-      completionHandler(.failure(YouTubeLiveAPIError.invalidURL))
-      return
-    }
-
-    var request = authorizedRequest(url: url)
-    request.httpMethod = "GET"
-
-    send(request) { (result: Result<YouTubeLiveBroadcastListResponse, any Error>) in
-      completionHandler(result.map(\.items))
-    }
-  }
-
-  public func createDASHLiveStream(
-    title: String,
-    description: String? = nil,
-    resolution: YouTubeLiveStreamResolution = .p1080,
-    frameRate: YouTubeLiveStreamFrameRate = .fps60,
-    isReusable: Bool = false,
-    completionHandler: @escaping @Sendable (Result<YouTubeLiveStream, any Error>) -> Void
-  ) {
-    var components = URLComponents(
-      url: baseURL.appendingPathComponent("liveStreams"), resolvingAgainstBaseURL: false)
-    components?.queryItems = [
-      URLQueryItem(name: "part", value: "snippet,cdn,contentDetails")
-    ]
-    guard let url = components?.url else {
-      completionHandler(.failure(YouTubeLiveAPIError.invalidURL))
-      return
-    }
-
-    let body = YouTubeLiveStream(
-      snippet: YouTubeLiveStream.Snippet(title: title, description: description),
-      cdn: YouTubeLiveStream.CDN(
-        ingestionType: "dash",
-        resolution: resolution.rawValue,
-        frameRate: frameRate.rawValue
-      ),
-      contentDetails: YouTubeLiveStream.ContentDetails(isReusable: isReusable)
-    )
-
-    var request = authorizedRequest(url: url)
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    do {
-      request.httpBody = try JSONEncoder().encode(body)
-    } catch {
-      completionHandler(.failure(error))
-      return
-    }
-    send(request, completionHandler: completionHandler)
-  }
-
-  public func bindLiveBroadcast(
-    broadcastID: String,
-    streamID: String,
-    completionHandler: @escaping @Sendable (Result<YouTubeLiveBroadcast, any Error>) -> Void
-  ) {
-    var components = URLComponents(
-      url: baseURL.appendingPathComponent("liveBroadcasts/bind"), resolvingAgainstBaseURL: false)
-    components?.queryItems = [
-      URLQueryItem(name: "id", value: broadcastID),
-      URLQueryItem(name: "part", value: "id,snippet,contentDetails,status"),
-      URLQueryItem(name: "streamId", value: streamID),
-    ]
-    guard let url = components?.url else {
-      completionHandler(.failure(YouTubeLiveAPIError.invalidURL))
-      return
-    }
-
-    var request = authorizedRequest(url: url)
-    request.httpMethod = "POST"
-
-    send(request, completionHandler: completionHandler)
-  }
-
-  public func unbindLiveBroadcast(
-    broadcastID: String,
-    completionHandler: @escaping @Sendable (Result<YouTubeLiveBroadcast, any Error>) -> Void
-  ) {
-    var components = URLComponents(
-      url: baseURL.appendingPathComponent("liveBroadcasts/bind"), resolvingAgainstBaseURL: false)
-    components?.queryItems = [
-      URLQueryItem(name: "id", value: broadcastID),
-      URLQueryItem(name: "part", value: "id,snippet,contentDetails,status"),
-    ]
-    guard let url = components?.url else {
-      completionHandler(.failure(YouTubeLiveAPIError.invalidURL))
-      return
-    }
-
-    var request = authorizedRequest(url: url)
-    request.httpMethod = "POST"
-
-    send(request, completionHandler: completionHandler)
-  }
-
-  public func deleteLiveStream(
-    id: String,
-    completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
-  ) {
-    var components = URLComponents(
-      url: baseURL.appendingPathComponent("liveStreams"), resolvingAgainstBaseURL: false)
-    components?.queryItems = [
-      URLQueryItem(name: "id", value: id)
-    ]
-    guard let url = components?.url else {
-      completionHandler(.failure(YouTubeLiveAPIError.invalidURL))
-      return
-    }
-
-    var request = authorizedRequest(url: url)
-    request.httpMethod = "DELETE"
-    responseData(for: request) { result in
-      completionHandler(result.map { _ in () })
-    }
-  }
-
   private func authorizedRequest(url: URL) -> URLRequest {
     var request = URLRequest(url: url)
     request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -381,45 +217,5 @@ public struct YouTubeLiveAPIClient: Sendable {
           return .success(data)
         })
     }
-  }
-}
-
-private final class DualRTMPSResultCollector: Sendable {
-  typealias StreamResult = Result<YouTubeLiveStream?, any Error>
-
-  private struct State {
-    var landscape: StreamResult?
-    var portrait: StreamResult?
-    var didComplete = false
-  }
-
-  private let state = Mutex(State())
-  private let completion: @Sendable (StreamResult, StreamResult) -> Void
-
-  init(completion: @escaping @Sendable (StreamResult, StreamResult) -> Void) {
-    self.completion = completion
-  }
-
-  func setLandscape(_ result: StreamResult) {
-    set(result, isLandscape: true)
-  }
-
-  func setPortrait(_ result: StreamResult) {
-    set(result, isLandscape: false)
-  }
-
-  private func set(_ result: StreamResult, isLandscape: Bool) {
-    let ready: (StreamResult, StreamResult)? = state.withLock { state in
-      if isLandscape { state.landscape = result } else { state.portrait = result }
-      guard !state.didComplete else { return nil }
-      if case .failure = result {
-        state.didComplete = true
-        return (result, result)
-      }
-      guard let landscape = state.landscape, let portrait = state.portrait else { return nil }
-      state.didComplete = true
-      return (landscape, portrait)
-    }
-    if let ready { completion(ready.0, ready.1) }
   }
 }

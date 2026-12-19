@@ -125,23 +125,6 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
         OTHER_LDFLAGS: "$(inherited) -framework CoreAudio -framework CoreFoundation"
-  LDTXDash:
-    type: framework
-    platform: macOS
-    sources:
-      - Sources/LDTXDash
-    dependencies:
-      - package: Corelibs
-        product: LDTXCorelibs
-      - target: LDTXMP4
-      - package: LDTXAudioKit
-        product: LDTXAudioKit
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXDash
-        PRODUCT_MODULE_NAME: LDTXDash
-        GENERATE_INFOPLIST_FILE: YES
-        DEFINES_MODULE: YES
   LDTXMP4:
     type: framework
     platform: macOS
@@ -281,7 +264,6 @@ targets:
     dependencies:
       - package: Corelibs
         product: LDTXCorelibs
-      - target: LDTXDash
       - target: LDTXYouTubeRTMPS
     settings:
       base:
@@ -326,7 +308,6 @@ targets:
       - package: LDTXAudioKit
         product: LDTXAudioKit
       - target: LDTXCapture
-      - target: LDTXDash
       - target: LDTXInternalProtocols
       - target: LDTXMP4
       - target: LDTXTwitchEnhancedBroadcasting

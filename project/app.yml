@@ -158,8 +158,6 @@ targets:
         embed: true
       - target: LDTXDeviceRegistry
         embed: true
-      - target: LDTXDash
-        embed: true
       - target: LDTXInternalProtocols
         embed: true
       - target: LDTXMP4

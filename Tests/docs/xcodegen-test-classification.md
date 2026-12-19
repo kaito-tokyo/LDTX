@@ -53,11 +53,6 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Easy | `WorkspaceLiveTranscriptUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
 | Easy | `WorkspaceLiveTranscriptionFeatureIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceLiveTranscriptionTests.swift` |
 | Easy | `CaptureSessionRuntimeFailurePolicyUnitTestSuite` | `Tests/LDTXModuleTests/LDTXCapture/CaptureSessionRuntimeFailurePolicyTests.swift` |
-| Output | `DASHIngestEndpointUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHIngestEndpointTests.swift` |
-| Output | `DASHLiveUploadPipelineUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHLiveUploadPipelineTests.swift` |
-| Output | `DASHManifestUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHManifestTests.swift` |
-| Output | `DASHUploadClientUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHUploadClientTests.swift` |
-| Output | `DASHUploadFinalizationStateUnitTestSuite` | `Tests/LDTXOutputTests/Dash/DASHUploadFinalizationStateTests.swift` |
 | Easy | `AudioInputDeviceUnitTestSuite` | `Tests/LDTXModuleTests/LDTXDeviceRegistry/AudioInputDeviceTests.swift` |
 | Output | `ProgramFramePacerUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramFramePacerTests.swift` |
 | Output | `SessionRecordAudioTrackUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/SessionRecordAudioTrackTests.swift` |
@@ -83,7 +78,6 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Medium | `ScreenCaptureServiceIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/ScreenCaptureServiceTests.swift` |
 | Medium | `WorkspaceV4PersistenceCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceV4PersistenceCoordinatorTests.swift` |
 | Medium | `YouTubeAuthStateIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXSettingsApplet/YouTubeAuthStateTests.swift` |
-| Output | `DASHLocalFilePipelineIntegrationTestSuite` | `Tests/LDTXOutputTests/Dash/DASHLocalFilePipelineTests.swift` |
 | Medium | `WorkspaceCaptureSessionCoordinatorIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/WorkspaceCaptureSessionCoordinatorTests.swift` |
 | Output | `MP4TimingBoxUnitTestSuite` | `Tests/LDTXOutputTests/MP4/MP4TimingBoxTests.swift` |
 | Output | `DualCanvasRecordingPackageIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/DualCanvasRecordingPackageTests.swift` |

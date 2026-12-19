@@ -18,7 +18,6 @@ targets:
         product: LDTXWebWidget
       - target: LDTXBackgroundSegmentation
       - target: LDTXCapture
-      - target: LDTXDash
       - target: LDTXDeviceRegistry
       - target: LDTXInternalProtocols
       - target: LDTXMP4
