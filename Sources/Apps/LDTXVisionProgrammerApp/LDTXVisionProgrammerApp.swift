@@ -8,10 +8,6 @@ import SwiftUI
 @main
 struct LDTXVisionProgrammerApp: App {
   var body: some Scene {
-    Window("Vision Programmer", id: VisionProgrammerView.id) {
-      VisionProgrammerView()
-    }
-    .defaultSize(width: 700, height: 500)
-    .windowToolbarStyle(.unified)
+    VisionProgrammerWindow()
   }
 }

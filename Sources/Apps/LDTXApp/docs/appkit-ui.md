@@ -20,9 +20,12 @@ provides settings content and VisionProgrammerView owns training state and proce
 is suppressed as a default launch window in LDTXApp, but opens normally in the
 standalone test app.
 
-LDTXApp groups these Scenes and installs VisionProgrammerCommands, RecordPlayerCommands, and WorkspaceCommands on
-the Group so the shared menu remains available across windows and without an
-open document. Standard Open and editing commands come from SwiftUI.
+LDTXApp installs RecordPlayerCommands on the Record Player DocumentGroup,
+WorkspaceCommands and TextFormattingCommands on the Workspace DocumentGroup, and
+VisionProgrammerCommands on the Vision Programmer window. SwiftUI keeps every
+Scene's commands in the main menu across windows and without an open document.
+Standard Open and editing commands come from SwiftUI. VisionProgrammerWindow
+defines the Vision Programmer window once for LDTXApp and the standalone app.
 
 WorkspaceDocument conforms to the macOS 27 Document API. DocumentGroup owns
 creation, opening, standard Save and Close commands, autosaving, restoration,

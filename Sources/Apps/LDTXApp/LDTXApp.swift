@@ -68,15 +68,11 @@ struct LDTXApp: App {
     }
     .defaultLaunchBehavior(.suppressed)
 
-    Window("Vision Programmer", id: VisionProgrammerView.id) {
-      VisionProgrammerView()
-    }
-    .defaultSize(width: 700, height: 500)
-    .windowToolbarStyle(.unified)
-    .defaultLaunchBehavior(.suppressed)
-    .commands {
-      VisionProgrammerCommands()
-    }
+    VisionProgrammerWindow()
+      .defaultLaunchBehavior(.suppressed)
+      .commands {
+        VisionProgrammerCommands()
+      }
   }
 }
 
