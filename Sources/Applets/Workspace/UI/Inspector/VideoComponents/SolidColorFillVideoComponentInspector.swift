@@ -103,7 +103,7 @@ struct SolidColorFillVideoComponentInspector: View {
       let index = definition.videoComponents.firstIndex(where: { $0.internalID == videoComponentID }
       ),
       case .solidColorFill(var component) = definition.videoComponents[index].videoComponent
-    else { return }
+    else { return stateService.reportMissingEditTarget(videoComponentID) }
     mutation(&component)
     definition.videoComponents[index].videoComponent = .solidColorFill(component)
     stateService.editWorkspace(undoManager: undoManager) { workspace in

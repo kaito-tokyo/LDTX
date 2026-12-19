@@ -13,6 +13,20 @@ extension AppUIComponentTestSuite.Shard1 {
   @Suite("present-operation-errors", .serialized)
   @MainActor
   struct WorkspaceOperationErrorsIntegrationTestSuite {
+    @Test("LUB-1051: An edit to a resource that no longer exists is reported")
+    func editToMissingResourceIsReported() {
+      let document = WorkspaceDocument()
+      let before = document.workspace
+
+      document.setImageURL(
+        URL(fileURLWithPath: "/tmp/missing.png"), for: 9_999_999, undoManager: nil)
+
+      expectEqual(document.workspace, before)
+      expectEqual(document.operationErrors.count, 1)
+      expectTrue(
+        document.operationErrors.first?.localizedDescription.contains("no longer exists") == true)
+    }
+
     @Test("LUB-1051: Inactive output does not reopen stalled assignments")
     func inactiveOutputDoesNotReopenStalledAssignments() async {
       let document = WorkspaceDocument()

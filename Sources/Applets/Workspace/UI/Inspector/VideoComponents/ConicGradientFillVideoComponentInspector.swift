@@ -153,7 +153,7 @@ struct ConicGradientFillVideoComponentInspector: View {
       let index = definition.videoComponents.firstIndex(where: { $0.internalID == videoComponentID }
       ),
       case .conicGradientFill(var component) = definition.videoComponents[index].videoComponent
-    else { return }
+    else { return stateService.reportMissingEditTarget(videoComponentID) }
     mutation(&component)
     definition.videoComponents[index].videoComponent = .conicGradientFill(component)
     stateService.editWorkspace(undoManager: undoManager) { workspace in

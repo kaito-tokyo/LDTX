@@ -63,6 +63,11 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public var isInferring = false
   public var operationErrors: [NSError] = []
 
+  /// Reports an edit whose target resource no longer exists, instead of dropping it silently.
+  public func reportMissingEditTarget(_ internalID: Int64) {
+    operationErrors.append(WorkspaceEditTargetMissingError(internalID: internalID) as NSError)
+  }
+
   public var isOutputActive = false
   public var recordingState: WorkspaceRecordingState = .idle
   public var isLocalRecording = false
@@ -150,7 +155,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       guard
         let index = workspace.definition.visions.firstIndex(where: { $0.internalID == visionID }),
         case .ldtxSceneDetectorVision(var vision) = workspace.definition.visions[index].vision
-      else { return }
+      else { return reportMissingEditTarget(visionID) }
       if let url {
         if let id = vision.modelInternalID, workspace.visionModels[id] == url { return }
         let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
@@ -172,7 +177,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
           $0.internalID == componentID
         }),
         case .image(var image) = workspace.definition.videoComponents[index].videoComponent
-      else { return }
+      else { return reportMissingEditTarget(componentID) }
       if let url {
         if let id = image.imageInternalID, workspace.images[id] == url { return }
         let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
@@ -303,3 +308,13 @@ extension WorkspaceDocument: WritableDocument {
 }
 
 extension WorkspaceDocument: Document {}
+
+/// An edit named a resource that is no longer in the Workspace, typically because another
+/// window or an undo removed it while its inspector was open.
+public struct WorkspaceEditTargetMissingError: LocalizedError {
+  public let internalID: Int64
+
+  public var errorDescription: String? {
+    "The edited resource no longer exists, so the change was not applied."
+  }
+}

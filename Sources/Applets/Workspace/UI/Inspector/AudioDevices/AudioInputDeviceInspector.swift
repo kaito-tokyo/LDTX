@@ -72,7 +72,7 @@ struct AudioInputDeviceInspector: View {
     var definition = stateService.workspaceDefinition
     guard
       let index = definition.audioDevices.firstIndex(where: { $0.internalID == internalID })
-    else { return }
+    else { return stateService.reportMissingEditTarget(internalID) }
     mutation(&definition.audioDevices[index])
     stateService.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition = definition

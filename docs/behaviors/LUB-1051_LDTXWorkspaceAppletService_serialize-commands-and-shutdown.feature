@@ -54,3 +54,9 @@ Feature: serialize commands and shutdown
     When the user closes the Workspace before both saves finish
     Then closing waits for the queued save
     And the package contains the later save's captured content
+
+  @LUB-1051.9 @Integration
+  Scenario: Report an edit whose resource no longer exists
+    Given an inspector open on a resource that another window or an undo has removed
+    When the inspector applies an edit
+    Then the Workspace is unchanged and an operation error says that the resource no longer exists
