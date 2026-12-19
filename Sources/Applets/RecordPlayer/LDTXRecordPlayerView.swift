@@ -394,18 +394,15 @@ final class LDTXRecordPlayerModel {
   var selectedCanvas: RecordingCanvas = .landscape
 
   private weak var document: RecordPlayerDocument?
-  private let scenarioFixture: RecordingPreviewScenarioFixture?
   private let assetLoader: LDTXRecordPlayerAssetLoader
   private var loadTask: Task<Void, Never>?
   private var isStopped = false
 
   init(
     document: RecordPlayerDocument,
-    scenarioFixture: RecordingPreviewScenarioFixture?,
     assetLoader: @escaping LDTXRecordPlayerAssetLoader
   ) {
     self.document = document
-    self.scenarioFixture = scenarioFixture
     self.assetLoader = assetLoader
   }
 
@@ -449,7 +446,6 @@ final class LDTXRecordPlayerModel {
     recordingPreviewLogger.info(
       "Loading recording preview"
     )
-    if await loadScenarioFixtureIfNeeded() { return }
 
     do {
       let package = try RecordingPackage(contentsOf: recordingURL)
@@ -489,36 +485,9 @@ final class LDTXRecordPlayerModel {
     }
   }
 
-  private func closeAfterInternalError(_ message: String) {
-    recordingPreviewLogger.error(
-      "Recording preview internal failure: \(message, privacy: .private)")
-    shouldClose = true
-  }
-
   private static func validSeconds(_ time: CMTime) -> Double {
     let seconds = time.seconds
     return seconds.isFinite && seconds >= 0 ? seconds : 0
-  }
-
-  private func loadScenarioFixtureIfNeeded() async -> Bool {
-    guard let scenarioFixture else { return false }
-    recordingPreviewLogger.notice(
-      "Activating recording preview fixture \(scenarioFixture.rawValue, privacy: .public)"
-    )
-
-    switch scenarioFixture {
-    case .initialLoadFailure:
-      isLoading = false
-      alert = LDTXRecordPlayerAlert(
-        title: "Recording Could Not Be Opened",
-        message: "The scenario fixture could not open the recording.",
-        closeAfterDismissal: true
-      )
-    case .internalStateFailure:
-      await Task.yield()
-      closeAfterInternalError("The internal-state-failure scenario fixture was activated.")
-    }
-    return true
   }
 }
 

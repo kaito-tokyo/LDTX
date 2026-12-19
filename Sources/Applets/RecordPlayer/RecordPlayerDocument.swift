@@ -28,7 +28,6 @@ public final class RecordPlayerDocument: Document {
   @ObservationIgnored private var markerReadError: (any Error)?
   @ObservationIgnored private var hasReadContents = false
   @ObservationIgnored private var playbackModel: LDTXRecordPlayerModel?
-  @ObservationIgnored var scenarioFixture: RecordingPreviewScenarioFixture?
   @ObservationIgnored var assetLoader: LDTXRecordPlayerAssetLoader = LDTXRecordPlayerModel.loadAsset
 
   public var fileURL: URL? { configuration?.fileURL ?? initialURL }
@@ -47,7 +46,7 @@ public final class RecordPlayerDocument: Document {
   var model: LDTXRecordPlayerModel {
     if let playbackModel { return playbackModel }
     let model = LDTXRecordPlayerModel(
-      document: self, scenarioFixture: scenarioFixture, assetLoader: assetLoader)
+      document: self, assetLoader: assetLoader)
     playbackModel = model
     return model
   }
