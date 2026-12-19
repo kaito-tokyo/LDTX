@@ -133,3 +133,9 @@ Feature: LDTXCorelibs validate and persist workspaces
     When only its internal ID issues are requested
     Then the duplicated and missing internal IDs are reported by field path
     And the empty names are not reported
+
+  @LUB-1002.14 @Unit
+  Scenario: Deny loopback access for an unrecognized mode
+    Given a Web Widget whose saved loopback access mode this version does not recognize
+    When its loopback access is read
+    Then loopback access is denied, while an absent or unspecified mode still allows every port

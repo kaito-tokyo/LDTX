@@ -137,7 +137,8 @@ public enum WebWidgetLoopbackFetch {
 /// without the page's cookies, and never following a redirect.
 @MainActor
 final class WebWidgetLoopbackFetchRelay: NSObject, WKScriptMessageHandlerWithReply {
-  var policy: WebWidgetLoopbackPolicy = .allowAll
+  /// Denies until the runtime sets the saved policy, so a host nobody configured is closed.
+  var policy: WebWidgetLoopbackPolicy = .deny
 
   private let session: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral

@@ -67,4 +67,15 @@ struct ProgramComponentPersistenceUnitTestSuite {
     expectEqual(widget.loopbackFetch, .allPorts)
   }
 
+  @Test("LUB-1002: An unrecognized loopback access mode denies access")
+  func unrecognizedLoopbackAccessDenies() {
+    var widget = Ldtx_Workspace_V4_WebWidgetComponent()
+    widget.loopbackFetchAccess = .unrecognized(99)
+    expectEqual(widget.loopbackFetch, .denied)
+    widget.loopbackFetchAccess = .unspecified
+    expectEqual(widget.loopbackFetch, .allPorts)
+    widget.loopbackFetchAccess = nil
+    expectEqual(widget.loopbackFetch, .allPorts)
+  }
+
 }
