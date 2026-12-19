@@ -99,9 +99,8 @@ public actor YouTubeDualRTMPSPublisher {
         do {
           while try await group.next() != nil {}
         } catch {
+          // The outer catch finishes both publishers unless a stop has taken over.
           group.cancelAll()
-          await landscape.finish()
-          await portrait.finish()
           throw error
         }
       }

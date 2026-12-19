@@ -57,7 +57,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     fileprivate let id: UUID
   }
 
-  // @unchecked Sendable: `state` and `drainTask` are read and written only inside `lock`, handlers
+  // @unchecked Sendable: `state` and the drain state are read and written only inside `lock`, handlers
   // run only on the channel's serial `queue`, and the other members are immutable `let`s.
   private final class Channel: @unchecked Sendable {
     private struct State {
@@ -105,6 +105,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
     /// The drain's result once known, and the callers waiting for it until then.
     private var drainResult: Result<Void, ProgramOutputMediaChannelError>?
     private var drainWaiters: [@Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void]?
+    private var drainTimeout: DispatchWorkItem?
 
     init(
       id: UUID,
@@ -189,26 +190,33 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
       case .report(let result): completionHandler(result)
       case .wait: break
       case .start:
+        let timeout = DispatchWorkItem { [self] in finishDrain(.failure(.drainTimedOut)) }
+        lock.withLock { drainTimeout = timeout }
         queue.async { [self] in finishDrain(.success(())) }
-        let timeout = limits.drainTimeout.components
+        let components = limits.drainTimeout.components
         let nanoseconds =
-          Int(timeout.seconds) * 1_000_000_000
-          + Int(timeout.attoseconds / 1_000_000_000)
+          Int(components.seconds) * 1_000_000_000
+          + Int(components.attoseconds / 1_000_000_000)
         DispatchQueue.global(qos: .userInitiated).asyncAfter(
-          deadline: .now() + .nanoseconds(nanoseconds)
-        ) { [self] in finishDrain(.failure(.drainTimedOut)) }
+          deadline: .now() + .nanoseconds(nanoseconds), execute: timeout)
       }
     }
 
     /// Records the first drain result and reports it to every waiter, outside the lock.
     private func finishDrain(_ result: Result<Void, ProgramOutputMediaChannelError>) {
-      let waiters = lock.withLock {
-        () -> [@Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void] in
-        guard drainResult == nil else { return [] }
+      let (waiters, timeout) = lock.withLock {
+        () -> (
+          [@Sendable (Result<Void, ProgramOutputMediaChannelError>) -> Void], DispatchWorkItem?
+        ) in
+        guard drainResult == nil else { return ([], nil) }
         drainResult = result
-        defer { drainWaiters = [] }
-        return drainWaiters ?? []
+        defer {
+          drainWaiters = []
+          drainTimeout = nil
+        }
+        return (drainWaiters ?? [], drainTimeout)
       }
+      timeout?.cancel()
       for waiter in waiters { waiter(result) }
     }
 
