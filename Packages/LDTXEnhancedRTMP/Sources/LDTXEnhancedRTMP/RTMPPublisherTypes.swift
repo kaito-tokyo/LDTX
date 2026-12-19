@@ -153,6 +153,8 @@ public enum RTMPPublisherError: Error, Equatable, Sendable {
   case invalidTimestamp
   /// The phase is always a fixed command or packet name, never destination data.
   case protocolFailure(String)
+  /// The server closed the connection within `earlyDisconnectWindow` of publishing.
+  case closedAfterPublishing
   case connectionFailed
   case queueLimitExceeded
   case notPublishing

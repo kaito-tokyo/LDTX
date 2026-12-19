@@ -353,11 +353,11 @@ extension RTMPPublisherTestSuite {
         to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
       try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
       await transport.failNextWriteAndPrepareReconnect()
-      await #expect(throws: RTMPPublisherError.protocolFailure("publish")) {
+      await #expect(throws: RTMPPublisherError.closedAfterPublishing) {
         try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 1))
       }
       await expectEqual(publisher.state, .stopped)
-      await #expect(throws: RTMPPublisherError.protocolFailure("publish")) {
+      await #expect(throws: RTMPPublisherError.closedAfterPublishing) {
         try await publisher.appendAudio(
           RTMPAudioSample(rawAACData: Data([1]), presentationTime: .init(milliseconds: 2)))
       }

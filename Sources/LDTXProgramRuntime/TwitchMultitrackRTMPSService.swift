@@ -355,7 +355,7 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     }
 
     private static func mapped(_ error: any Error) -> any Error {
-      error as? RTMPSError == .protocolFailure("publish")
+      error as? RTMPSError == .closedAfterPublishing
         ? TwitchMultitrackRTMPSServiceError.closedAfterPublishing : error
     }
 

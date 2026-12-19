@@ -164,6 +164,7 @@ public enum RTMPSError: Error, LocalizedError, Equatable,
   case invalidVideoFormat
   case invalidTimestamp
   case protocolFailure(String)
+  case closedAfterPublishing
   case connectionFailed
   case queueLimitExceeded
   case notPublishing
@@ -174,6 +175,7 @@ public enum RTMPSError: Error, LocalizedError, Equatable,
     case .invalidVideoFormat: "The H.264 format cannot be sent over RTMPS."
     case .invalidTimestamp: "A media timestamp cannot be represented by RTMP."
     case .protocolFailure(let phase): "The RTMPS protocol failed during \(phase)."
+    case .closedAfterPublishing: "The RTMPS ingest closed the connection right after publishing."
     case .connectionFailed: "The secure connection to the RTMPS ingest failed."
     case .queueLimitExceeded: "The RTMPS media queue exceeded its limit."
     case .notPublishing: "The RTMPS publisher is not connected."

@@ -17,18 +17,26 @@ public struct RTMPSPublisherOptions: Sendable {
   /// Whether finishing a publishing stream sends `FCUnpublish` and `deleteStream` first.
   public var unpublishesOnFinish: Bool
   /// A disconnect this soon after publishing started ends the stream with
-  /// ``RTMPSError/protocolFailure(_:)`` for `publish` instead of reconnecting: the
-  /// server refused what was published, and reconnecting would send it again.
+  /// ``RTMPSError/closedAfterPublishing`` instead of reconnecting: the server refused what was
+  /// published, and reconnecting would send it again.
   public var earlyDisconnectWindow: Duration?
+  /// The limit on connecting, handshaking and publishing; the connection is closed after it.
+  public var establishmentTimeout: Duration
+  /// The limit on sending one media message; the connection is closed after it.
+  public var mediaSendTimeout: Duration
 
   public init(
     reconnectDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(2)],
     unpublishesOnFinish: Bool = false,
-    earlyDisconnectWindow: Duration? = nil
+    earlyDisconnectWindow: Duration? = nil,
+    establishmentTimeout: Duration = .seconds(15),
+    mediaSendTimeout: Duration = .seconds(10)
   ) {
     self.reconnectDelays = reconnectDelays
     self.unpublishesOnFinish = unpublishesOnFinish
     self.earlyDisconnectWindow = earlyDisconnectWindow
+    self.establishmentTimeout = establishmentTimeout
+    self.mediaSendTimeout = mediaSendTimeout
   }
 
   /// The reconnect attempts after a disconnect outside the early disconnect window.
@@ -76,7 +84,9 @@ public actor RTMPSPublisher {
       options: RTMPPublisherOptions(
         reconnectDelays: options.reconnectDelays,
         unpublishesOnFinish: options.unpublishesOnFinish,
-        earlyDisconnectWindow: options.earlyDisconnectWindow),
+        earlyDisconnectWindow: options.earlyDisconnectWindow,
+        establishmentTimeout: options.establishmentTimeout,
+        mediaSendTimeout: options.mediaSendTimeout),
       stateHandler: stateHandler, eventHandler: eventHandler)
   }
 
@@ -181,6 +191,7 @@ extension RTMPSError {
     case .invalidVideoFormat: self = .invalidVideoFormat
     case .invalidTimestamp: self = .invalidTimestamp
     case .protocolFailure(let phase): self = .protocolFailure(phase)
+    case .closedAfterPublishing: self = .closedAfterPublishing
     case .connectionFailed: self = .connectionFailed
     case .queueLimitExceeded: self = .queueLimitExceeded
     case .notPublishing: self = .notPublishing

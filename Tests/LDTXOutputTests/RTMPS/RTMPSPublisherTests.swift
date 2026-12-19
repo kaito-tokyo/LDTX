@@ -59,6 +59,7 @@ extension OutputTestSuite {
         ErrorCase(package: .invalidVideoFormat, ldtx: .invalidVideoFormat),
         ErrorCase(package: .invalidTimestamp, ldtx: .invalidTimestamp),
         ErrorCase(package: .protocolFailure("publish"), ldtx: .protocolFailure("publish")),
+        ErrorCase(package: .closedAfterPublishing, ldtx: .closedAfterPublishing),
         ErrorCase(package: .connectionFailed, ldtx: .connectionFailed),
         ErrorCase(package: .queueLimitExceeded, ldtx: .queueLimitExceeded),
         ErrorCase(package: .notPublishing, ldtx: .notPublishing),

@@ -29,8 +29,8 @@ public struct RTMPPublisherOptions: Sendable {
   /// Whether finishing a publishing stream sends `FCUnpublish` and `deleteStream` first.
   public var unpublishesOnFinish: Bool
   /// A disconnect this soon after publishing started ends the stream with
-  /// ``RTMPPublisherError/protocolFailure(_:)`` for `publish` instead of reconnecting: the
-  /// server refused what was published, and reconnecting would send it again.
+  /// ``RTMPPublisherError/closedAfterPublishing`` instead of reconnecting: the server refused
+  /// what was published, and reconnecting would send it again.
   public var earlyDisconnectWindow: Duration?
   /// The limit on connecting, handshaking and publishing; the transport is closed after it.
   public var establishmentTimeout: Duration
@@ -518,10 +518,10 @@ public actor RTMPPublisher {
       publishStartedAt.duration(to: .now) < earlyDisconnectWindow
     {
       diagnosticHandler(.disconnectedRightAfterPublishing)
-      terminalFailure = .protocolFailure("publish")
+      terminalFailure = .closedAfterPublishing
       clearSession()
       setState(.stopped)
-      throw RTMPPublisherError.protocolFailure("publish")
+      throw RTMPPublisherError.closedAfterPublishing
     }
     sentVideoHeader = false
     sentAudioHeader = false
