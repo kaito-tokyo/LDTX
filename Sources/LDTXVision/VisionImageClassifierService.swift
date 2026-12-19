@@ -113,9 +113,41 @@ public actor VisionImageClassifierService {
           throw error
         }
       }
+      evictCompiledModels(in: cachesDirectory, keeping: targetURL, fileManager: fileManager)
+    } else {
+      // The modification date records the last use, which eviction keeps the newest of.
+      try? fileManager.setAttributes(
+        [.modificationDate: Date()], ofItemAtPath: targetURL.path(percentEncoded: false))
     }
 
     return try MLModel(contentsOf: targetURL, configuration: configuration)
+  }
+
+  /// The number of compiled models kept in the cache, the most recently used first.
+  static let compiledModelCacheLimit = 8
+
+  /// Removes the least recently used compiled models beyond `compiledModelCacheLimit`.
+  /// Eviction is best effort; a model that cannot be removed stays until the next compile.
+  static func evictCompiledModels(
+    in cachesDirectory: URL, keeping keptURL: URL, fileManager: FileManager
+  ) {
+    let key = URLResourceKey.contentModificationDateKey
+    guard
+      let entries = try? fileManager.contentsOfDirectory(
+        at: cachesDirectory, includingPropertiesForKeys: [key])
+    else { return }
+    let models =
+      entries
+      .filter {
+        $0.pathExtension == "mlmodelc" && $0.lastPathComponent != keptURL.lastPathComponent
+      }
+      .map { url in
+        (url, (try? url.resourceValues(forKeys: [key]))?.contentModificationDate ?? .distantPast)
+      }
+      .sorted { $0.1 > $1.1 }
+    for (url, _) in models.dropFirst(compiledModelCacheLimit - 1) {
+      try? fileManager.removeItem(at: url)
+    }
   }
 
   @concurrent public static func readModelInformation(
