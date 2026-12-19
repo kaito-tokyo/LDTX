@@ -121,10 +121,10 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   /// VideoToolbox scales each frame down inside the compression session.
   public var sourceWidth: Int
   public var sourceHeight: Int
-  /// Whether frames in flight are bounded (see `H264VideoEncoderAdmission`). A real-time output
-  /// keeps the bound; a caller that encodes a finite clip faster than real time, such as a test
-  /// fixture, turns it off.
-  public var boundsBacklog: Bool
+  /// Whether frames in flight are bounded (see `H264VideoEncoderAdmission`). Every encoder in
+  /// the app keeps the bound; only test fixtures that encode a finite clip faster than real time
+  /// turn it off, through `withUnboundedBacklog()`.
+  private(set) var boundsBacklog = true
 
   public init(
     width: Int,
@@ -135,8 +135,7 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     requiresHardwareAcceleration: Bool = true,
     profile: H264VideoEncoderProfile = .high,
     sourceWidth: Int? = nil,
-    sourceHeight: Int? = nil,
-    boundsBacklog: Bool = true
+    sourceHeight: Int? = nil
   ) {
     self.width = width
     self.height = height
@@ -147,7 +146,13 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     self.profile = profile
     self.sourceWidth = sourceWidth ?? width
     self.sourceHeight = sourceHeight ?? height
-    self.boundsBacklog = boundsBacklog
+  }
+
+  /// This configuration without the bound on frames in flight, for test fixtures only.
+  func withUnboundedBacklog() -> Self {
+    var configuration = self
+    configuration.boundsBacklog = false
+    return configuration
   }
 
   var scalesSource: Bool { sourceWidth != width || sourceHeight != height }

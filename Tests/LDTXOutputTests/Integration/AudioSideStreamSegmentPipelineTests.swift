@@ -160,9 +160,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           height: 180,
           frameRate: 30,
           bitRate: 800_000,
-          keyFrameIntervalSeconds: 2,
-          boundsBacklog: false
-        )
+          keyFrameIntervalSeconds: 2
+        ).withUnboundedBacklog()
       ) { encoded.append($0) }
       for index in 0..<90 {
         encoder.encode(
@@ -1436,9 +1435,8 @@ private func makeSyntheticVideoSamples(frameCount: Int) async throws -> [CMSampl
       height: 180,
       frameRate: 30,
       bitRate: 800_000,
-      keyFrameIntervalSeconds: 2,
-      boundsBacklog: false
-    )
+      keyFrameIntervalSeconds: 2
+    ).withUnboundedBacklog()
   ) { encoded.append($0) }
   for index in 0..<frameCount {
     encoder.encode(

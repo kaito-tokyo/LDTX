@@ -864,7 +864,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let encoded = H264EncoderOutput()
       let encoder = try H264VideoEncoder(
         configuration: H264VideoEncoderConfiguration(
-          width: 320, height: 180, frameRate: 30, bitRate: 800_000, boundsBacklog: false)
+          width: 320, height: 180, frameRate: 30, bitRate: 800_000
+        ).withUnboundedBacklog()
       ) { encoded.append($0) }
       for index in 0..<101 {
         // Every keyframe, including intentionally short 0.2- and 1-second GOPs,
@@ -966,8 +967,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           width: 320,
           height: 180,
           frameRate: 30,
-          bitRate: 800_000, boundsBacklog: false
-        )
+          bitRate: 800_000
+        ).withUnboundedBacklog()
       ) { output.append($0) }
       for index in 0..<90 {
         encoder.encode(
@@ -1009,8 +1010,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           frameRate: 60,
           bitRate: 6_000_000,
           keyFrameIntervalSeconds: 2,
-          requiresHardwareAcceleration: true, boundsBacklog: false
-        )
+          requiresHardwareAcceleration: true
+        ).withUnboundedBacklog()
       ) { result in
         output.append(result)
       }
@@ -1058,8 +1059,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           width: 320,
           height: 180,
           frameRate: 30,
-          bitRate: 800_000, boundsBacklog: false
-        )
+          bitRate: 800_000
+        ).withUnboundedBacklog()
       ) { result in
         output.append(result)
       }
@@ -1101,8 +1102,8 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
           height: 180,
           frameRate: 30,
           bitRate: 800_000,
-          keyFrameIntervalSeconds: 2, boundsBacklog: false
-        )
+          keyFrameIntervalSeconds: 2
+        ).withUnboundedBacklog()
       ) { result in
         output.append(result)
       }
