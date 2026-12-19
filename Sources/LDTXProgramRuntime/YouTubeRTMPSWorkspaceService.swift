@@ -4,6 +4,7 @@
 
 import CoreMedia
 import Foundation
+import LDTXAudioKit
 import LDTXMP4
 import LDTXYouTubeRTMPS
 

@@ -6,6 +6,7 @@ import AudioToolbox
 import CoreMedia
 import CoreVideo
 import Foundation
+import LDTXAudioKit
 import LDTXMP4
 @testable import LDTXProgramRuntime
 import LDTXYouTubeRTMPS

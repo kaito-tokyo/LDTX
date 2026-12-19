@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXAudioKit
 import LDTXMP4
 
 public enum DASHLocalFilePipelineEvent: Equatable, Sendable {

@@ -559,53 +559,6 @@ struct AudioSideStreamWriterCallbacks: Sendable {
   let onSegment: @Sendable (SegmentedMP4Segment) -> Void
 }
 
-private final class InputDeviceSegmentedMP4WriterAdapter: AudioSideStreamWriting,
-  Sendable
-{
-  private let writer: InputDeviceSegmentedMP4Writer
-
-  init(
-    formatDescription: CMAudioFormatDescription,
-    targetSegmentDurationSeconds: Int,
-    callbacks: AudioSideStreamWriterCallbacks
-  ) throws {
-    writer = try InputDeviceSegmentedMP4Writer(
-      formatDescription: formatDescription,
-      targetSegmentDurationSeconds: targetSegmentDurationSeconds,
-      onFailure: callbacks.onFailure,
-      onSegment: { segment in
-        let kind: SegmentedMP4SegmentKind
-        switch segment.kind {
-        case .initialization:
-          kind = .initialization
-        case .media(let number):
-          kind = .media(number: number)
-        }
-        callbacks.onSegment(
-          SegmentedMP4Segment(
-            kind: kind,
-            data: segment.data,
-            durationSeconds: segment.durationSeconds,
-            earliestPresentationTimeSeconds: segment.earliestPresentationTimeSeconds))
-      })
-  }
-
-  func append(_ sampleBuffer: CMSampleBuffer) {
-    writer.append(sampleBuffer)
-  }
-
-  func advanceSilence(to presentationTime: CMTime, ifIdleForNanoseconds idleNanoseconds: UInt64) {
-    writer.advanceSilence(to: presentationTime, ifIdleForNanoseconds: idleNanoseconds)
-  }
-
-  func finish(
-    at presentationTime: CMTime?,
-    completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
-  ) {
-    writer.finish(at: presentationTime, completionHandler: completionHandler)
-  }
-}
-
 // @unchecked Sendable: `writer`, `receivedSample`, `state`, `finishHandlers` and
 // `liveSilenceTimer` are read and written only on the serial `queue` (the timer is also set in
 // `init` and cancelled in `deinit`, when no other reference exists), and the other members are
@@ -648,10 +601,11 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
     failureHandler: @escaping @Sendable (any Error) -> Void,
     onInitializationSegment: @escaping @Sendable (Data) -> Void = { _ in },
     writerFactory: @escaping WriterFactory = { format, duration, callbacks in
-      try InputDeviceSegmentedMP4WriterAdapter(
+      try PCMAudioSegmentedMP4Writer(
         formatDescription: format,
         targetSegmentDurationSeconds: duration,
-        callbacks: callbacks)
+        onFailure: callbacks.onFailure,
+        onSegment: callbacks.onSegment)
     }
   ) throws {
     self.trackRecorder = trackRecorder
@@ -703,7 +657,7 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
       guard !receivedSample else { return }
       do {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
-        else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+        else { throw PCMAudioSegmentedMP4WriterError.invalidConfiguration }
         writer = try makeWriter(format: format.formatDescription)
         trackRecorder.notePresentationStart(.zero)
         hlsByteRangeRecordingLogger.notice(
@@ -737,7 +691,7 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
       do {
         if writer == nil {
           guard let format = sample.value.formatDescription else {
-            throw InputDeviceSegmentedMP4WriterError.invalidConfiguration
+            throw PCMAudioSegmentedMP4WriterError.invalidConfiguration
           }
           writer = try makeWriter(format: format)
         }
@@ -775,7 +729,7 @@ final class AudioSideStreamRecorder: @unchecked Sendable {
       {
         do {
           guard let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)
-          else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+          else { throw PCMAudioSegmentedMP4WriterError.invalidConfiguration }
           writer = try makeWriter(format: format.formatDescription)
           trackRecorder.notePresentationStart(.zero)
           hlsByteRangeRecordingLogger.notice(

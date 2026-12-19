@@ -4,6 +4,7 @@
 
 import CoreMedia
 import Foundation
+@testable import LDTXAudioKit
 @testable import LDTXMP4
 import Testing
 

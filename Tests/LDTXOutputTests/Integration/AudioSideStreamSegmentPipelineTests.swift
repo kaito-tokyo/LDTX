@@ -7,6 +7,7 @@ import AudioToolbox
 import CoreMedia
 import CoreVideo
 import Foundation
+@testable import LDTXAudioKit
 import LDTXCorelibs
 @testable import LDTXMP4
 @testable import LDTXProgramRuntime

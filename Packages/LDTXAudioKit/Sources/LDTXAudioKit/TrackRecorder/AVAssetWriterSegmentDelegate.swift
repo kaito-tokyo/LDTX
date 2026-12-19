@@ -12,24 +12,22 @@ import Synchronization
 /// notifications asynchronously. Keeping the weakly referenced delegate alive
 /// independently of an individual writer prevents deferred CoreMedia
 /// notifications from targeting a deallocated writer owner.
-final class InputDeviceAVAssetWriterSegmentDelegate: NSObject, AVAssetWriterDelegate,
-  Sendable
-{
-  typealias Handler = @Sendable (Data, AVAssetSegmentType, AVAssetSegmentReport?) -> Void
+public final class AVAssetWriterSegmentDelegate: NSObject, AVAssetWriterDelegate, Sendable {
+  public typealias Handler = @Sendable (Data, AVAssetSegmentType, AVAssetSegmentReport?) -> Void
 
-  static let shared = InputDeviceAVAssetWriterSegmentDelegate()
+  public static let shared = AVAssetWriterSegmentDelegate()
 
   private let handlers = Mutex<[ObjectIdentifier: Handler]>([:])
 
-  func register(_ writer: AVAssetWriter, handler: @escaping Handler) {
+  public func register(_ writer: AVAssetWriter, handler: @escaping Handler) {
     handlers.withLock { $0[ObjectIdentifier(writer)] = handler }
   }
 
-  func unregister(_ writer: AVAssetWriter) {
+  public func unregister(_ writer: AVAssetWriter) {
     _ = handlers.withLock { $0.removeValue(forKey: ObjectIdentifier(writer)) }
   }
 
-  func assetWriter(
+  public func assetWriter(
     _ writer: AVAssetWriter,
     didOutputSegmentData segmentData: Data,
     segmentType: AVAssetSegmentType,

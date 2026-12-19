@@ -5,10 +5,16 @@
 import CoreMedia
 import Foundation
 
-struct SegmentedMP4TrackTiming: Equatable, Sendable {
-  var trackID: Int32
-  var start: CMTime
-  var duration: CMTime
+public struct SegmentedMP4TrackTiming: Equatable, Sendable {
+  public var trackID: Int32
+  public var start: CMTime
+  public var duration: CMTime
+
+  public init(trackID: Int32, start: CMTime, duration: CMTime) {
+    self.trackID = trackID
+    self.start = start
+    self.duration = duration
+  }
 }
 
 public enum SegmentedMP4SegmentKind: Equatable, Sendable {
@@ -17,7 +23,7 @@ public enum SegmentedMP4SegmentKind: Equatable, Sendable {
 }
 
 public struct SegmentedMP4Segment: Equatable, Sendable {
-  var trackTimings: [SegmentedMP4TrackTiming] = []
+  public var trackTimings: [SegmentedMP4TrackTiming] = []
   public var kind: SegmentedMP4SegmentKind
   public var data: Data
   public var durationSeconds: Double?

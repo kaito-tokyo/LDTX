@@ -11,15 +11,15 @@ import Foundation
 // `pcmNormalizer`, `aacEncoder` and `recordingClock`) and the `AVAssetWriter` are used only on the
 // serial `queue`: `append`, `finish`, `cancel(with:)` and the segment delegate callback hop onto it
 // with `queue.async` (or `queue.sync`), and all other members are `let`s set in `init`.
-public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
+public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
   @unchecked Sendable
 {
-  public typealias SegmentHandler = @Sendable (InputDeviceSegmentedMP4Segment) -> Void
+  public typealias SegmentHandler = @Sendable (SegmentedMP4Segment) -> Void
 
   private let assetWriter: AVAssetWriter
   private let audioInput: AVAssetWriterInput
   private let audioReceiver: AVAssetWriterInput.SampleBufferReceiver
-  private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.InputDeviceSegmentedMP4Writer")
+  private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.PCMAudioSegmentedMP4Writer")
   private let onSegment: SegmentHandler
   private let onFailure: @Sendable (any Error) -> Void
   private var pending: [CMSampleBuffer] = []
@@ -40,15 +40,11 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   // True while the cursor ends on synthesized silence rather than captured PCM.
   private var cursorIsSynthesized = false
   private let initialFormat: CMAudioFormatDescription
-  private let pcmNormalizer: InputDeviceAudioSampleBufferNormalizer
-  private let aacEncoder: InputDeviceAACAudioEncoder
-  private let recordingClock: InputDeviceRecordingAudioClock
+  private let pcmNormalizer: AudioSampleBufferNormalizer
+  private let aacEncoder: AACAudioEncoder
+  private let recordingClock: RecordingAudioClock
   private var finishHandler: (@Sendable (Result<Void, any Error>) -> Void)?
   private var finishCallers = SegmentedMP4FinishCallers()
-  /// The pending media bounds of LDTXMP4's `SegmentedMP4PendingMediaLimit`, which this package
-  /// cannot import.
-  static let maximumPendingDuration = CMTime(seconds: 30, preferredTimescale: 600)
-  static let maximumPendingCount = 10_000
 
   public init(
     formatDescription: CMAudioFormatDescription,
@@ -67,19 +63,19 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
       targetSegmentDurationSeconds > 0,
       startNumber > 0
     else {
-      throw InputDeviceSegmentedMP4WriterError.invalidConfiguration
+      throw PCMAudioSegmentedMP4WriterError.invalidConfiguration
     }
     self.onSegment = onSegment
-    pcmNormalizer = try InputDeviceAudioSampleBufferNormalizer(
+    pcmNormalizer = try AudioSampleBufferNormalizer(
       sampleRate: description.mSampleRate, channelCount: description.mChannelsPerFrame)
     guard
       let recordingFormat = AVAudioFormat(
         commonFormat: .pcmFormatFloat32, sampleRate: description.mSampleRate,
         channels: description.mChannelsPerFrame, interleaved: true)
-    else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+    else { throw PCMAudioSegmentedMP4WriterError.invalidConfiguration }
     initialFormat = recordingFormat.formatDescription
-    recordingClock = try InputDeviceRecordingAudioClock(formatDescription: initialFormat)
-    aacEncoder = try InputDeviceAACAudioEncoder(
+    recordingClock = try RecordingAudioClock(formatDescription: initialFormat)
+    aacEncoder = try AACAudioEncoder(
       inputFormatDescription: initialFormat, bitRate: bitRate)
     self.onFailure = onFailure
     nextSegmentNumber = startNumber
@@ -96,12 +92,12 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
       sourceFormatHint: aacEncoder.outputFormatDescription
     )
     guard assetWriter.canAdd(audioInput) else {
-      throw InputDeviceSegmentedMP4WriterError.cannotAddInput
+      throw PCMAudioSegmentedMP4WriterError.cannotAddInput
     }
     audioReceiver = assetWriter.inputReceiver(for: audioInput)
     super.init()
-    assetWriter.delegate = InputDeviceAVAssetWriterSegmentDelegate.shared
-    InputDeviceAVAssetWriterSegmentDelegate.shared.register(assetWriter) {
+    assetWriter.delegate = AVAssetWriterSegmentDelegate.shared
+    AVAssetWriterSegmentDelegate.shared.register(assetWriter) {
       [weak self] data, type, report in
       guard let self else { return }
       self.assetWriter(
@@ -110,7 +106,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   }
 
   public func append(_ sampleBuffer: CMSampleBuffer) {
-    let sampleBuffer = InputDeviceSendablePCMSampleBuffer(value: sampleBuffer)
+    let sampleBuffer = SendablePCMSampleBuffer(value: sampleBuffer)
     let arrival = DispatchTime.now().uptimeNanoseconds
     queue.async { [self] in
       guard !isFinishing, storedFailure == nil else { return }
@@ -136,11 +132,11 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         return
       }
       if let first = pending.first, let last = pending.last,
-        pending.count > Self.maximumPendingCount
-          || last.presentationTimeStamp - first.presentationTimeStamp
-            > Self.maximumPendingDuration
+        SegmentedMP4PendingMediaLimit.isExceeded(
+          count: pending.count, earliestPresentationTime: first.presentationTimeStamp,
+          latestPresentationTime: last.presentationTimeStamp)
       {
-        fail(InputDeviceSegmentedMP4WriterError.pendingSamplesExceededLimit)
+        fail(PCMAudioSegmentedMP4WriterError.pendingSamplesExceededLimit)
         return
       }
       drain()
@@ -239,12 +235,12 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         case .initialization:
           onSegment(
             try recordingClock.retime(
-              InputDeviceSegmentedMP4Segment(kind: .initialization, data: segmentData))
+              SegmentedMP4Segment(kind: .initialization, data: segmentData))
           )
         case .separable:
           let number = nextSegmentNumber
           nextSegmentNumber += 1
-          var segment = InputDeviceSegmentedMP4Segment(
+          var segment = SegmentedMP4Segment(
             kind: .media(number: number),
             data: segmentData,
             durationSeconds: Self.durationSeconds(from: segmentReport),
@@ -252,7 +248,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
               from: segmentReport))
           segment.trackTimings =
             segmentReport?.trackReports.map {
-              InputDeviceSegmentedMP4TrackTiming(
+              SegmentedMP4TrackTiming(
                 trackID: $0.trackID, start: $0.earliestPresentationTimeStamp, duration: $0.duration)
             } ?? []
           onSegment(try recordingClock.retime(segment))
@@ -361,13 +357,13 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     guard let audioFormat = AVAudioFormat(formatDescription: format),
       let buffer = AVAudioPCMBuffer(
         pcmFormat: audioFormat, frameCapacity: AVAudioFrameCount(remainingFrames))
-    else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+    else { throw PCMAudioSegmentedMP4WriterError.invalidConfiguration }
     buffer.frameLength = AVAudioFrameCount(remainingFrames)
     let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
       sample, at: Int32(overlap.value), frameCount: Int32(remainingFrames),
       into: buffer.mutableAudioBufferList)
     guard status == noErr else {
-      throw InputDeviceSegmentedMP4WriterError.writerFailed("could not trim overlapping audio")
+      throw PCMAudioSegmentedMP4WriterError.writerFailed("could not trim overlapping audio")
     }
     return try makePCMSample(
       buffer, format: format,
@@ -391,12 +387,12 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     format: CMAudioFormatDescription, at time: CMTime, frames: Int
   ) throws -> CMSampleBuffer {
     guard let audioFormat = AVAudioFormat(formatDescription: format) else {
-      throw InputDeviceSegmentedMP4WriterError.invalidConfiguration
+      throw PCMAudioSegmentedMP4WriterError.invalidConfiguration
     }
     guard
       let buffer = AVAudioPCMBuffer(
         pcmFormat: audioFormat, frameCapacity: AVAudioFrameCount(frames))
-    else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+    else { throw PCMAudioSegmentedMP4WriterError.invalidConfiguration }
     buffer.frameLength = AVAudioFrameCount(frames)
     for plane in UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList) {
       if let data = plane.mData {
@@ -425,7 +421,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         sample, blockBufferAllocator: kCFAllocatorDefault,
         blockBufferMemoryAllocator: kCFAllocatorDefault, flags: 0,
         bufferList: buffer.audioBufferList) == noErr
-    else { throw InputDeviceSegmentedMP4WriterError.invalidConfiguration }
+    else { throw PCMAudioSegmentedMP4WriterError.invalidConfiguration }
     return sample
   }
 
@@ -450,7 +446,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
     if assetWriter.status == .failed || assetWriter.status == .cancelled {
       fail(
         assetWriter.error
-          ?? InputDeviceSegmentedMP4WriterError.writerFailed(
+          ?? PCMAudioSegmentedMP4WriterError.writerFailed(
             "writer stopped before pending media drained"))
       return
     }
@@ -490,14 +486,14 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
         await self.assetWriter.finishWriting()
       },
       completion: { [self] in
-        InputDeviceAVAssetWriterSegmentDelegate.shared.unregister(self.assetWriter)
+        AVAssetWriterSegmentDelegate.shared.unregister(self.assetWriter)
         queue.async {
           if let storedFailure = self.storedFailure {
             finishHandler(.failure(storedFailure))
           } else if self.assetWriter.status == .failed {
             let error =
               self.assetWriter.error
-              ?? InputDeviceSegmentedMP4WriterError.writerFailed("finish failed")
+              ?? PCMAudioSegmentedMP4WriterError.writerFailed("finish failed")
             self.fail(error)
             finishHandler(.failure(error))
           } else {
@@ -510,7 +506,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   private func fail(_ error: Error) {
     guard storedFailure == nil else { return }
     storedFailure = error
-    InputDeviceAVAssetWriterSegmentDelegate.shared.unregister(assetWriter)
+    AVAssetWriterSegmentDelegate.shared.unregister(assetWriter)
     pending.removeAll()
     pendingAAC.removeAll()
     if assetWriter.status == .writing {
@@ -539,7 +535,7 @@ public final class InputDeviceSegmentedMP4Writer: NSObject, AVAssetWriterDelegat
   }
 }
 
-public enum InputDeviceSegmentedMP4WriterError: Error, LocalizedError {
+public enum PCMAudioSegmentedMP4WriterError: Error, LocalizedError {
   case invalidConfiguration
   case cannotAddInput
   case pendingSamplesExceededLimit
@@ -558,6 +554,6 @@ public enum InputDeviceSegmentedMP4WriterError: Error, LocalizedError {
 
 // @unchecked Sendable: The PCM `CMSampleBuffer` is handed once from `append(_:)` to `queue`, where
 // it is only read (normalized into a new buffer); callers do not mutate it after handing it over.
-private struct InputDeviceSendablePCMSampleBuffer: @unchecked Sendable {
+private struct SendablePCMSampleBuffer: @unchecked Sendable {
   var value: CMSampleBuffer
 }

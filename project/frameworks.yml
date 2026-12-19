@@ -132,6 +132,8 @@ targets:
       - Sources/LDTXDash
     dependencies:
       - target: LDTXMP4
+      - package: LDTXAudioKit
+        product: LDTXAudioKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXDash
@@ -144,7 +146,7 @@ targets:
     sources:
       - Sources/LDTXMP4
     dependencies:
-      # One process-wide AVAssetWriter lifecycle gate, shared with the audio side streams.
+      # The AAC encoder, PCM writer, clocks and AVAssetWriter lifecycle gate live in LDTXAudioKit.
       - package: LDTXAudioKit
         product: LDTXAudioKit
     settings:

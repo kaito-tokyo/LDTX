@@ -6,7 +6,7 @@ import AVFoundation
 import AudioToolbox
 import CoreMedia
 import CoreVideo
-import LDTXAudioKit
+@testable import LDTXAudioKit
 @testable import LDTXMP4
 import Testing
 
