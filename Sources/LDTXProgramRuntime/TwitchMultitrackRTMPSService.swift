@@ -4,7 +4,6 @@
 
 import CoreMedia
 import Foundation
-import LDTXAudioKit
 import LDTXMP4
 import LDTXTwitchEnhancedBroadcasting
 import LDTXYouTubeRTMPS
@@ -155,11 +154,11 @@ public final class TwitchMultitrackRTMPSService: Sendable {
   actor Core {
     enum AudioTrack { case live, vod }
 
-    /// One AAC encoder and the format it announces.
+    /// One AAC encoder and the track it feeds.
     private struct AudioEncoding {
       let trackID: UInt8
-      let encoder: AACAudioEncoder
-      let format: YouTubeRTMPSAudioFormat
+      let aac: RTMPSAACEncoding
+      var format: YouTubeRTMPSAudioFormat { aac.format }
     }
 
     var interleaver: TwitchMultitrackInterleaver
@@ -177,10 +176,7 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     private var inputCounts: [UInt8: UInt32] = [:]
     private var outputCounts: [UInt8: UInt32] = [:]
     private var startTask: Task<Void, Never>?
-    private var isPublishing = false
-    private var isFinished = false
-    private var failure: (any Error)?
-    private var publishingWaiters: [CheckedContinuation<Void, any Error>] = []
+    private var publishing = RTMPSPublishingState()
 
     init(
       destination: YouTubeRTMPSDestination,
@@ -203,12 +199,9 @@ public final class TwitchMultitrackRTMPSService: Sendable {
         videoTrackIDs: videoTracks.map(\.trackID))
     }
 
-    var result: Result<Void, any Error> {
-      if let failure { return .failure(failure) }
-      return .success(())
-    }
+    var result: Result<Void, any Error> { publishing.result }
 
-    private var canAcceptMedia: Bool { !isFinished && failure == nil }
+    private var canAcceptMedia: Bool { publishing.canAcceptMedia }
 
     func appendVideo(_ sampleBuffer: CMSampleBuffer, trackID: UInt8, arrival: Date) async {
       guard canAcceptMedia, videoTracks.contains(where: { $0.trackID == trackID }) else { return }
@@ -229,10 +222,8 @@ public final class TwitchMultitrackRTMPSService: Sendable {
       guard canAcceptMedia else { return }
       do {
         guard let encoding = try audioEncoding(for: sampleBuffer, track: track) else { return }
-        for sample in try encoding.encoder.encode(sampleBuffer) {
-          for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-            try await enqueue(.audio(packet, trackID: encoding.trackID))
-          }
+        for packet in try encoding.aac.encode(sampleBuffer) {
+          try await enqueue(.audio(packet, trackID: encoding.trackID))
         }
       } catch {
         await reportFailure(error)
@@ -240,18 +231,12 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     }
 
     func finish() async {
-      guard !isFinished else { return }
-      isFinished = true
-      if !isPublishing, failure == nil {
-        resumePublishingWaiters(throwing: TwitchMultitrackRTMPSServiceError.stopped)
-      }
-      if failure == nil, isPublishing {
+      guard publishing.finish(stopped: TwitchMultitrackRTMPSServiceError.stopped) else { return }
+      if publishing.failure == nil, publishing.isPublishing {
         do {
           for encoding in [liveAudio, vodAudio].compactMap({ $0 }) {
-            for sample in try encoding.encoder.finish() {
-              for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-                interleaver.append(.audio(packet, trackID: encoding.trackID))
-              }
+            for packet in try encoding.aac.finish() {
+              interleaver.append(.audio(packet, trackID: encoding.trackID))
             }
           }
           for media in interleaver.drainAll() { try await deliver(media) }
@@ -289,20 +274,14 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     private func makeAudioEncoding(
       for sampleBuffer: CMSampleBuffer, trackID: UInt8, bitRate: Int
     ) throws -> AudioEncoding {
-      guard let format = sampleBuffer.formatDescription else {
-        throw YouTubeOutputMediaSampleConverterError.missingFormatDescription
-      }
-      let encoder = try AACAudioEncoder(inputFormatDescription: format, bitRate: bitRate)
-      var audioFormat = try YouTubeOutputMediaSampleConverter.rtmpsAudioFormat(
-        from: encoder.outputFormatDescription)
-      audioFormat.bitRate = bitRate
-      return AudioEncoding(trackID: trackID, encoder: encoder, format: audioFormat)
+      AudioEncoding(
+        trackID: trackID, aac: try RTMPSAACEncoding(firstSample: sampleBuffer, bitRate: bitRate))
     }
 
     /// Media before the connection publishes is discarded: queuing it would put the stream
     /// behind real time by the time the connection took.
     private func enqueue(_ media: TwitchMultitrackInterleaver.Media) async throws {
-      guard isPublishing else {
+      guard publishing.isPublishing else {
         startIfReady()
         return
       }
@@ -312,7 +291,7 @@ public final class TwitchMultitrackRTMPSService: Sendable {
 
     /// Connects once every track has its format, apart from the media.
     private func startIfReady() {
-      guard !isPublishing, startTask == nil, let audioFormat = liveAudio?.format,
+      guard !publishing.isPublishing, startTask == nil, let audioFormat = liveAudio?.format,
         let primary = videoTracks.first, var primaryFormat = videoFormats[primary.trackID]
       else { return }
       // Every announced track sends its sequence header first, so the VOD track waits for its
@@ -337,11 +316,9 @@ public final class TwitchMultitrackRTMPSService: Sendable {
           try await publisher.connect(
             to: destination, videoFormat: primaryFormat, audioFormat: audioFormat,
             additionalVideoFormats: additional, additionalAudioFormats: additionalAudio)
-          guard canAcceptMedia else { return }
-          isPublishing = true
-          resumePublishingWaiters()
+          _ = publishing.publish()
         } catch {
-          guard !isFinished else { return }
+          guard !publishing.isFinished else { return }
           await reportFailure(Self.mapped(error))
         }
       }
@@ -383,29 +360,16 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     }
 
     func reportFailure(_ error: any Error) async {
-      guard failure == nil else { return }
-      failure = error
-      resumePublishingWaiters(throwing: error)
+      guard publishing.fail(error) else { return }
       interleaver.removeAll()
       await publisher.finish()
       failureHandler(error)
     }
 
     func waitUntilPublishing() async throws {
-      if isPublishing { return }
-      if let failure { throw failure }
-      if isFinished { throw TwitchMultitrackRTMPSServiceError.stopped }
-      try await withCheckedThrowingContinuation { continuation in
-        publishingWaiters.append(continuation)
-      }
-    }
-
-    private func resumePublishingWaiters(throwing error: (any Error)? = nil) {
-      let waiters = publishingWaiters
-      publishingWaiters.removeAll()
-      for waiter in waiters {
-        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
-      }
+      guard try !publishing.checkPublishing(stopped: TwitchMultitrackRTMPSServiceError.stopped)
+      else { return }
+      try await withCheckedThrowingContinuation { publishing.addWaiter($0) }
     }
   }
 }

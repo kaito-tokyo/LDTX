@@ -4,7 +4,6 @@
 
 import CoreMedia
 import Foundation
-import LDTXAudioKit
 import LDTXMP4
 import LDTXYouTubeRTMPS
 
@@ -165,8 +164,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
 
     private struct CanvasState {
       var videoFormat: YouTubeRTMPSVideoFormat?
-      var audioEncoder: AACAudioEncoder?
-      var audioFormat: YouTubeRTMPSAudioFormat?
+      var audio: RTMPSAACEncoding?
     }
 
     private let destinations: YouTubeRTMPSDestinations
@@ -176,10 +174,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     private var landscape = CanvasState()
     private var portrait = CanvasState()
     private var startTask: Task<Void, Never>?
-    private var isPublishing = false
-    private var isFinished = false
-    private var failure: (any Error)?
-    private var publishingWaiters: [CheckedContinuation<Void, any Error>] = []
+    private var publishing = RTMPSPublishingState()
 
     init(
       destinations: YouTubeRTMPSDestinations,
@@ -193,10 +188,7 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
       self.failureHandler = failureHandler
     }
 
-    var result: Result<Void, any Error> {
-      if let failure { return .failure(failure) }
-      return .success(())
-    }
+    var result: Result<Void, any Error> { publishing.result }
 
     func appendVideo(_ sampleBuffer: CMSampleBuffer, canvas: YouTubeRTMPSCanvas) async {
       guard canAcceptMedia else { return }
@@ -218,11 +210,10 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     func appendAudio(_ sampleBuffer: CMSampleBuffer, canvas: YouTubeRTMPSCanvas) async {
       guard canAcceptMedia else { return }
       do {
-        let encoder = try audioEncoder(for: canvas, sampleBuffer: sampleBuffer)
-        for sample in try encoder.encode(sampleBuffer) {
-          for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-            try await deliverIfPublishing(.audio(packet, canvas))
-          }
+        for packet in try audioEncoding(for: canvas, sampleBuffer: sampleBuffer).encode(
+          sampleBuffer)
+        {
+          try await deliverIfPublishing(.audio(packet, canvas))
         }
         startIfReady()
       } catch {
@@ -231,15 +222,13 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     }
 
     func finish() async {
-      guard !isFinished else { return }
-      isFinished = true
-      if !isPublishing, failure == nil {
-        resumePublishingWaiters(throwing: YouTubeRTMPSWorkspaceServiceError.stopped)
-      }
-      if failure == nil, isPublishing {
+      guard publishing.finish(stopped: YouTubeRTMPSWorkspaceServiceError.stopped) else { return }
+      if publishing.failure == nil, publishing.isPublishing {
         do {
           for canvas in destinations.canvases {
-            try await finishAudio(canvas: canvas)
+            for packet in try state(for: canvas).audio?.finish() ?? [] {
+              try await deliver(.audio(packet, canvas))
+            }
           }
         } catch {
           await reportFailure(error)
@@ -250,46 +239,34 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
       await startTask?.value
     }
 
-    private var canAcceptMedia: Bool { !isFinished && failure == nil }
+    private var canAcceptMedia: Bool { publishing.canAcceptMedia }
 
     /// The AAC bit rate of every RTMPS audio track, announced in `onMetaData`.
     static let audioBitRate = 128_000
 
-    private func audioEncoder(
+    private func audioEncoding(
       for canvas: YouTubeRTMPSCanvas,
       sampleBuffer: CMSampleBuffer
-    ) throws -> AACAudioEncoder {
-      if let encoder = state(for: canvas).audioEncoder { return encoder }
-      guard let format = sampleBuffer.formatDescription else {
-        throw YouTubeOutputMediaSampleConverterError.missingFormatDescription
+    ) throws -> RTMPSAACEncoding {
+      if let audio = state(for: canvas).audio { return audio }
+      let audio = try RTMPSAACEncoding(firstSample: sampleBuffer, bitRate: Self.audioBitRate)
+      switch canvas {
+      case .landscape: landscape.audio = audio
+      case .portrait: portrait.audio = audio
       }
-      let encoder = try AACAudioEncoder(inputFormatDescription: format, bitRate: Self.audioBitRate)
-      var audioFormat = try YouTubeOutputMediaSampleConverter.rtmpsAudioFormat(
-        from: encoder.outputFormatDescription)
-      audioFormat.bitRate = Self.audioBitRate
-      setAudioEncoder(encoder, format: audioFormat, for: canvas)
-      return encoder
-    }
-
-    private func finishAudio(canvas: YouTubeRTMPSCanvas) async throws {
-      guard let encoder = state(for: canvas).audioEncoder else { return }
-      for sample in try encoder.finish() {
-        for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-          try await deliverIfPublishing(.audio(packet, canvas))
-        }
-      }
+      return audio
     }
 
     /// Starts publishing once every Canvas has its formats. The start runs apart from the
     /// media, which is discarded until it completes: queuing it would put the stream behind real
     /// time by the time the connection took.
     private func startIfReady() {
-      guard !isPublishing, startTask == nil else { return }
+      guard !publishing.isPublishing, startTask == nil else { return }
       var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat] = [:]
       var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat] = [:]
       for canvas in destinations.canvases {
         guard var videoFormat = videoFormat(for: canvas),
-          let audioFormat = state(for: canvas).audioFormat
+          let audioFormat = state(for: canvas).audio?.format
         else { return }
         // The configured encoding is authoritative; a rate derived from samples is a fallback.
         if let metadata = videoEncodingMetadata[canvas] {
@@ -306,18 +283,16 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
             destinations: destinations,
             videoFormats: videoFormats,
             audioFormats: audioFormats)
-          guard canAcceptMedia else { return }
-          isPublishing = true
-          resumePublishingWaiters()
+          _ = publishing.publish()
         } catch {
-          guard !isFinished else { return }
+          guard !publishing.isFinished else { return }
           await reportFailure(error)
         }
       }
     }
 
     private func deliverIfPublishing(_ media: Media) async throws {
-      guard isPublishing else { return }
+      guard publishing.isPublishing else { return }
       try await deliver(media)
     }
 
@@ -331,32 +306,15 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
     }
 
     func reportFailure(_ error: any Error) async {
-      guard failure == nil else { return }
-      failure = error
-      resumePublishingWaiters(throwing: error)
+      guard publishing.fail(error) else { return }
       await publisher.stop()
       failureHandler(error)
     }
 
     func waitUntilPublishing() async throws {
-      if isPublishing { return }
-      if let failure { throw failure }
-      if isFinished { throw YouTubeRTMPSWorkspaceServiceError.stopped }
-      try await withCheckedThrowingContinuation { continuation in
-        publishingWaiters.append(continuation)
-      }
-    }
-
-    private func resumePublishingWaiters(throwing error: (any Error)? = nil) {
-      let waiters = publishingWaiters
-      publishingWaiters.removeAll()
-      for waiter in waiters {
-        if let error {
-          waiter.resume(throwing: error)
-        } else {
-          waiter.resume()
-        }
-      }
+      guard try !publishing.checkPublishing(stopped: YouTubeRTMPSWorkspaceServiceError.stopped)
+      else { return }
+      try await withCheckedThrowingContinuation { publishing.addWaiter($0) }
     }
 
     private func state(for canvas: YouTubeRTMPSCanvas) -> CanvasState {
@@ -380,19 +338,5 @@ public final class YouTubeRTMPSWorkspaceService: Sendable {
       }
     }
 
-    private func setAudioEncoder(
-      _ encoder: AACAudioEncoder,
-      format: YouTubeRTMPSAudioFormat,
-      for canvas: YouTubeRTMPSCanvas
-    ) {
-      switch canvas {
-      case .landscape:
-        landscape.audioEncoder = encoder
-        landscape.audioFormat = format
-      case .portrait:
-        portrait.audioEncoder = encoder
-        portrait.audioFormat = format
-      }
-    }
   }
 }
