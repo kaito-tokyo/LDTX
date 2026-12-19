@@ -74,11 +74,6 @@ public enum TwitchMultitrackRTMPSServiceError: Error, LocalizedError, Equatable 
 public final class TwitchMultitrackRTMPSService: Sendable {
   public typealias FailureHandler = @Sendable (any Error) -> Void
 
-  // @unchecked Sendable: the sample buffer is only read, and handed once to `Core`.
-  private struct SendableSampleBuffer: @unchecked Sendable {
-    let value: CMSampleBuffer
-  }
-
   private let core: Core
   private let chain: ProgramOutputMediaChain<Core>
 
@@ -118,19 +113,19 @@ public final class TwitchMultitrackRTMPSService: Sendable {
   }
 
   public func appendVideo(_ sampleBuffer: CMSampleBuffer, trackID: UInt8) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     let arrival = Date()
     enqueueMedia { await $0.appendVideo(sample.value, trackID: trackID, arrival: arrival) }
   }
 
   public func appendAudioMix(_ sampleBuffer: CMSampleBuffer) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     enqueueMedia { await $0.appendAudio(sample.value, track: .live) }
   }
 
   /// Appends the VOD mix; ignored without a VOD audio track.
   public func appendVODAudioMix(_ sampleBuffer: CMSampleBuffer) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     enqueueMedia { await $0.appendAudio(sample.value, track: .vod) }
   }
 

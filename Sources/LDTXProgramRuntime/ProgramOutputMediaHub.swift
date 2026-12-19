@@ -37,18 +37,12 @@ public enum ProgramOutputMediaChannelError: Error, Equatable, Sendable {
   case drainTimedOut
 }
 
-// @unchecked Sendable: The `CMSampleBuffer` is never mutated after creation; the same buffer is
-// handed to every channel queue, where it is only read.
-private struct ProgramOutputSendableSampleBuffer: @unchecked Sendable {
-  let value: CMSampleBuffer
-}
-
 private enum ProgramOutputMediaEvent: Sendable {
-  case mainVideo(ProgramOutputSendableSampleBuffer)
-  case mainAudioMix(ProgramOutputSendableSampleBuffer)
+  case mainVideo(SampleBufferHandoff)
+  case mainAudioMix(SampleBufferHandoff)
   /// The mix of the sources that join the Twitch VOD track, published only by a session that
   /// produces it.
-  case vodAudioMix(ProgramOutputSendableSampleBuffer)
+  case vodAudioMix(SampleBufferHandoff)
   case control(@Sendable () -> Void)
   case outputWillStop
 }
@@ -304,11 +298,11 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
   }
 
   func publishMainVideo(_ sampleBuffer: CMSampleBuffer) {
-    publish(.mainVideo(ProgramOutputSendableSampleBuffer(value: sampleBuffer)))
+    publish(.mainVideo(SampleBufferHandoff(value: sampleBuffer)))
   }
 
   func publishMainAudioMix(_ sampleBuffer: CMSampleBuffer) {
-    publish(.mainAudioMix(ProgramOutputSendableSampleBuffer(value: sampleBuffer)))
+    publish(.mainAudioMix(SampleBufferHandoff(value: sampleBuffer)))
   }
 
   /// Delivers the VOD mix only to subscribers that asked for it, so it never fills the
@@ -316,7 +310,7 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
   func publishVODAudioMix(_ sampleBuffer: CMSampleBuffer) {
     let channels = lock.withLock { channelsByID.values.filter(\.receivesVODAudioMix) }
     let event = ProgramOutputMediaEvent.vodAudioMix(
-      ProgramOutputSendableSampleBuffer(value: sampleBuffer))
+      SampleBufferHandoff(value: sampleBuffer))
     for channel in channels { channel.enqueue(event) }
   }
 

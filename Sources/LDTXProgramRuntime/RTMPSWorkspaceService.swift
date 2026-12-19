@@ -51,12 +51,6 @@ public struct RTMPSVideoEncodingMetadata: Sendable, Equatable {
 public final class RTMPSWorkspaceService: Sendable {
   public typealias FailureHandler = @Sendable (any Error) -> Void
 
-  // @unchecked Sendable: The `CMSampleBuffer` is only read, and is handed once to the `Core` actor
-  // through the media chain.
-  private struct SendableSampleBuffer: @unchecked Sendable {
-    let value: CMSampleBuffer
-  }
-
   private let core: Core
   private let chain: ProgramOutputMediaChain<Core>
 
@@ -118,22 +112,22 @@ public final class RTMPSWorkspaceService: Sendable {
   }
 
   public func appendLandscapeVideo(_ sampleBuffer: CMSampleBuffer) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     enqueueMedia { await $0.appendVideo(sample.value, canvas: .landscape) }
   }
 
   public func appendPortraitVideo(_ sampleBuffer: CMSampleBuffer) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     enqueueMedia { await $0.appendVideo(sample.value, canvas: .portrait) }
   }
 
   public func appendLandscapeAudioMix(_ sampleBuffer: CMSampleBuffer) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     enqueueMedia { await $0.appendAudio(sample.value, canvas: .landscape) }
   }
 
   public func appendPortraitAudioMix(_ sampleBuffer: CMSampleBuffer) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     enqueueMedia { await $0.appendAudio(sample.value, canvas: .portrait) }
   }
 

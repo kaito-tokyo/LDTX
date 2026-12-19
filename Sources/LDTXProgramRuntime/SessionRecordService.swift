@@ -179,11 +179,6 @@ public final class SessionRecordService: @unchecked Sendable {
     let sampleBuffer: CMSampleBuffer
     let audioFormatDescription: CMAudioFormatDescription?
   }
-  // @unchecked Sendable: The `CMSampleBuffer` is only read, and is handed synchronously to a
-  // `mediaQueue.sync` block that finishes before the caller returns.
-  private struct SendableSampleBuffer: @unchecked Sendable {
-    let value: CMSampleBuffer
-  }
 
   private enum State {
     case idle
@@ -320,13 +315,13 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public func appendMainVideo(_ sampleBuffer: CMSampleBuffer) {
     guard recordsLandscape else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync { appendMainVideoOnMediaQueue(sample.value) }
   }
 
   public func appendPortraitVideo(_ sampleBuffer: CMSampleBuffer) {
     guard recordsPortrait else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync {
       guard isWriting else { return }
       if !hasAcceptedFirstPortraitVideo {
@@ -369,7 +364,7 @@ public final class SessionRecordService: @unchecked Sendable {
     _ sampleBuffer: CMSampleBuffer,
     mainAudioFormatDescription: CMAudioFormatDescription? = nil
   ) throws {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     try mediaQueue.sync {
       try acceptFirstPortraitVideoOnMediaQueue(
         sample.value, mainAudioFormatDescription: mainAudioFormatDescription)
@@ -404,7 +399,7 @@ public final class SessionRecordService: @unchecked Sendable {
     _ sampleBuffer: CMSampleBuffer,
     mainAudioFormatDescription: CMAudioFormatDescription? = nil
   ) throws {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     try mediaQueue.sync {
       try acceptFirstVideoOnMediaQueue(
         sample.value, mainAudioFormatDescription: mainAudioFormatDescription)
@@ -506,13 +501,13 @@ public final class SessionRecordService: @unchecked Sendable {
 
   public func appendMainAudioMix(_ sampleBuffer: CMSampleBuffer) {
     guard recordsLandscape else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync { appendMainAudioMixOnMediaQueue(sample.value) }
   }
 
   public func appendPortraitAudioMix(_ sampleBuffer: CMSampleBuffer) {
     guard recordsPortrait else { return }
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync {
       guard isWriting else { return }
       guard hasAcceptedFirstPortraitVideo else {
@@ -533,7 +528,7 @@ public final class SessionRecordService: @unchecked Sendable {
   }
 
   public func appendInputAudio(_ sampleBuffer: CMSampleBuffer, trackID: String) {
-    let sample = SendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     mediaQueue.sync { appendInputAudioOnMediaQueue(sample.value, trackID: trackID) }
   }
 

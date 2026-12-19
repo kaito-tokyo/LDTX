@@ -105,13 +105,6 @@ final class WorkspaceRecordCutBarrier: Sendable {
   }
 }
 
-// @unchecked Sendable: It carries one `CMSampleBuffer` from a capture callback to the record media
-// `queue` exactly once; the sender does not mutate the buffer after the hand-off and only the
-// closure on `queue` reads it.
-struct WorkspaceSendableSampleBuffer: @unchecked Sendable {
-  var value: CMSampleBuffer
-}
-
 final class RecordFinalizationRace: Sendable {
   private struct State {
     var continuation: CheckedContinuation<SessionRecordFinalizationResult, Never>?

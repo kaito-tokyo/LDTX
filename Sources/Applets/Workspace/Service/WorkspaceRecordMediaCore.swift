@@ -316,7 +316,7 @@ final class WorkspaceRecordMediaCore: @unchecked Sendable {
   }
 
   func enqueueVideo(_ sampleBuffer: CMSampleBuffer, operationID: UUID) {
-    let sample = WorkspaceSendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     submit { [self, sample] in
       receiveVideo(sample.value, operationID: operationID)
       notifyPendingCommitRequestIfNeeded()
@@ -324,7 +324,7 @@ final class WorkspaceRecordMediaCore: @unchecked Sendable {
   }
 
   func enqueueMainAudio(_ sampleBuffer: CMSampleBuffer) {
-    let sample = WorkspaceSendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     submit { [self, sample] in
       receiveMainAudio(sample.value)
       notifyPendingCommitRequestIfNeeded()
@@ -332,7 +332,7 @@ final class WorkspaceRecordMediaCore: @unchecked Sendable {
   }
 
   func enqueuePortraitVideo(_ sampleBuffer: CMSampleBuffer, operationID: UUID) {
-    let sample = WorkspaceSendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     submit { [self, sample] in
       receivePortraitVideo(sample.value, operationID: operationID)
       notifyPendingCommitRequestIfNeeded()
@@ -340,7 +340,7 @@ final class WorkspaceRecordMediaCore: @unchecked Sendable {
   }
 
   func enqueuePortraitAudio(_ sampleBuffer: CMSampleBuffer) {
-    let sample = WorkspaceSendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     submit { [self, sample] in
       receivePortraitAudio(sample.value)
       notifyPendingCommitRequestIfNeeded()
@@ -365,7 +365,7 @@ final class WorkspaceRecordMediaCore: @unchecked Sendable {
     trackID: String,
     callback: InputAudioCallback
   ) {
-    let sample = WorkspaceSendableSampleBuffer(value: sampleBuffer)
+    let sample = SampleBufferHandoff(value: sampleBuffer)
     let accepted = submit { [self, sample] in
       receiveInputAudio(sample.value, trackID: trackID, callback: callback)
       completeInputAudioCallback(callback)

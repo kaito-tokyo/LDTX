@@ -99,16 +99,23 @@ publish convenience `async` wrappers. The app and UI layers may wrap a
 completion-handler API in `async`/`await` when that makes an interaction flow
 clearer.
 
-Media data follows an additional ownership rule. A `CMSampleBuffer`,
-`CVPixelBuffer`, `CVMetalTexture`, or other reference to shared media storage
-must not cross a concurrency boundary merely by being captured in an escaping
-closure, stored in a continuation, or hidden in an `@unchecked Sendable`
-wrapper. A media stage must instead do one of the following:
+Media data follows an additional ownership rule. A `CVPixelBuffer`,
+`CVMetalTexture`, or other reference to shared media storage that a stage may
+write must not cross a concurrency boundary merely by being captured in an
+escaping closure, stored in a continuation, or hidden in an `@unchecked
+Sendable` wrapper. A media stage must instead do one of the following:
 
 - borrow the buffer synchronously on the stage's documented queue;
 - retain it in explicit in-flight state until the downstream consumer reports
   completion; or
 - repack it into storage whose ownership belongs to the downstream stage.
+
+A ready `CMSampleBuffer` is the exception. LDTX never changes a ready sample
+buffer's data, timing or attachments, so one may cross a concurrency boundary,
+including to several readers at once, but only inside `SampleBufferHandoff`,
+the single `@unchecked Sendable` wrapper for this purpose, and only to stages
+that read it. LDTXAudioKit, which does not depend on this module, keeps an
+equivalent private wrapper in its track recorder.
 
 Completion handlers communicate completion, errors, identifiers, and immutable
 summary values. They should not transport media buffers. Each completion
