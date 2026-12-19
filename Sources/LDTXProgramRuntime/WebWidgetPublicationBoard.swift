@@ -29,7 +29,7 @@ public final class WebWidgetPublicationBoard: @unchecked Sendable {
 
   private let lock = NSLock()
   private var sinks: [String: [ObjectIdentifier: Sink]] = [:]
-  private var latest: [String: ClockOverlayTexture] = [:]
+  private var latest: [String: RetainedOverlayTexture] = [:]
   /// The runtime generation allowed to publish under each name.
   private var publishers: [String: UUID] = [:]
 
@@ -38,7 +38,7 @@ public final class WebWidgetPublicationBoard: @unchecked Sendable {
   func attach(
     _ name: String, store: ProgramOverlayTextureStore, generation: UUID, scale: Float
   ) {
-    let texture: ClockOverlayTexture? = lock.withLock {
+    let texture: RetainedOverlayTexture? = lock.withLock {
       let key = ObjectIdentifier(store)
       let previous = sinks[name]?[key]
       sinks[name, default: [:]][key] = Sink(store: store, generation: generation, scale: scale)
@@ -85,7 +85,7 @@ public final class WebWidgetPublicationBoard: @unchecked Sendable {
   /// Publishes a frame to every attached entry. Frames from a retired or replaced runtime are
   /// dropped.
   @discardableResult
-  func publish(_ texture: ClockOverlayTexture, name: String, generation: UUID) -> Bool {
+  func publish(_ texture: RetainedOverlayTexture, name: String, generation: UUID) -> Bool {
     let targets: [Sink]? = lock.withLock {
       guard publishers[name] == generation else { return nil }
       latest[name] = texture

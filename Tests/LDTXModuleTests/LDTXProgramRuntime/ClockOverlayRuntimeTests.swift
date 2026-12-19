@@ -361,7 +361,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
   @Test("LUB-1054: Texture store rejects removed and replaced generations")
   func textureStoreRejectsRemovedAndReplacedGenerations() throws {
     let device = try unwrap(MTLCreateSystemDefaultDevice())
-    let texture = try ClockOverlayTexture(
+    let texture = try RetainedOverlayTexture(
       colorTexture: makeTexture(
         device: device, pixelFormat: .b5g6r5Unorm, width: 16, height: 16, usage: .shaderRead))
     let store = ProgramOverlayTextureStore()
@@ -467,10 +467,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     )
 
     assertNoThrow(
-      try ClockOverlayTexture(colorTexture: validColor, alphaTexture: validAlpha)
+      try RetainedOverlayTexture(colorTexture: validColor, alphaTexture: validAlpha)
     )
     assertThrowsError(
-      try ClockOverlayTexture(
+      try RetainedOverlayTexture(
         colorTexture: makeTexture(
           device: device,
           pixelFormat: .rgba8Unorm,
@@ -480,10 +480,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         )
       )
     ) { error in
-      assertEqual(error as? ClockOverlayTextureError, .colorTextureMustBeRGB565)
+      assertEqual(error as? RetainedOverlayTextureError, .colorTextureMustBeRGB565)
     }
     assertThrowsError(
-      try ClockOverlayTexture(
+      try RetainedOverlayTexture(
         colorTexture: makeTexture(
           device: device,
           pixelFormat: .b5g6r5Unorm,
@@ -493,10 +493,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         )
       )
     ) { error in
-      assertEqual(error as? ClockOverlayTextureError, .colorTextureMustBeSampleable2D)
+      assertEqual(error as? RetainedOverlayTextureError, .colorTextureMustBeSampleable2D)
     }
     assertThrowsError(
-      try ClockOverlayTexture(
+      try RetainedOverlayTexture(
         colorTexture: validColor,
         alphaTexture: makeTexture(
           device: device,
@@ -507,10 +507,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         )
       )
     ) { error in
-      assertEqual(error as? ClockOverlayTextureError, .alphaTextureMustBeR8)
+      assertEqual(error as? RetainedOverlayTextureError, .alphaTextureMustBeR8)
     }
     assertThrowsError(
-      try ClockOverlayTexture(
+      try RetainedOverlayTexture(
         colorTexture: validColor,
         alphaTexture: makeTexture(
           device: device,
@@ -521,10 +521,10 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         )
       )
     ) { error in
-      assertEqual(error as? ClockOverlayTextureError, .alphaTextureMustBeSampleable2D)
+      assertEqual(error as? RetainedOverlayTextureError, .alphaTextureMustBeSampleable2D)
     }
     assertThrowsError(
-      try ClockOverlayTexture(
+      try RetainedOverlayTexture(
         colorTexture: validColor,
         alphaTexture: makeTexture(
           device: device,
@@ -535,7 +535,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
         )
       )
     ) { error in
-      assertEqual(error as? ClockOverlayTextureError, .textureSizeMismatch)
+      assertEqual(error as? RetainedOverlayTextureError, .textureSizeMismatch)
     }
   }
 
@@ -878,7 +878,7 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     board.register("widget", generation: generation)
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 640, height: 360, mipmapped: false)
-    let texture = try ClockOverlayTexture(
+    let texture = try RetainedOverlayTexture(
       colorTexture: try unwrap(device.makeTexture(descriptor: descriptor)))
     assertTrue(board.publish(texture, name: "widget", generation: generation))
     let retained = try unwrap(registry.retainedTexture(forStepNamed: "widget"))
@@ -1910,7 +1910,7 @@ private final class ClockOverlayRendererSpy: ClockOverlayRendering, @unchecked S
     firstCallRelease.signal()
   }
 
-  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> ClockOverlayTexture {
+  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> RetainedOverlayTexture {
     let call = lock.withLock { () -> Int in
       storedRequests.append(request)
       return storedRequests.count
@@ -1931,7 +1931,7 @@ private final class ClockOverlayRendererSpy: ClockOverlayRendering, @unchecked S
       mipmapped: false
     )
     descriptor.usage = [.shaderRead, .shaderWrite]
-    return try ClockOverlayTexture(
+    return try RetainedOverlayTexture(
       colorTexture: unwrap(device.makeTexture(descriptor: descriptor)))
   }
 }

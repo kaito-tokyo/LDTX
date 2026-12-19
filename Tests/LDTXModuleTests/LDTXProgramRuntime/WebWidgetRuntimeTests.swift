@@ -214,7 +214,7 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 1, height: 1, mipmapped: false)
-    let texture = try ClockOverlayTexture(
+    let texture = try RetainedOverlayTexture(
       colorTexture: try require(device.makeTexture(descriptor: descriptor)))
     expectTrue(!pool.board.publish(texture, name: "v4-2", generation: removed.generation))
   }
@@ -235,7 +235,7 @@ struct WebWidgetRuntimeIntegrationTestSuite {
     let device = try require(MTLCreateSystemDefaultDevice())
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .b5g6r5Unorm, width: 1, height: 1, mipmapped: false)
-    let texture = try ClockOverlayTexture(
+    let texture = try RetainedOverlayTexture(
       colorTexture: try require(device.makeTexture(descriptor: descriptor)))
     expectTrue(!pool.board.publish(texture, name: "v4-1", generation: silent.generation))
     // Other changes keep the runtime.

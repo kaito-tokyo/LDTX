@@ -129,7 +129,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     colorAlphaPipeline = try device.makeRenderPipelineState(descriptor: colorAlphaDescriptor)
   }
 
-  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> ClockOverlayTexture {
+  func renderClockOverlay(_ request: ClockOverlayRenderRequest) throws -> RetainedOverlayTexture {
     let request = request.normalizedForRendering
     guard request.pixelWidth > 0, request.pixelHeight > 0,
       request.pixelWidth <= 16_384,
@@ -202,11 +202,12 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
     guard commandBuffer.status == .completed else {
       throw MetalClockOverlayRendererError.renderFailed
     }
-    return try ClockOverlayTexture(colorTexture: colorTexture, alphaTexture: alphaTexture)
+    return try RetainedOverlayTexture(colorTexture: colorTexture, alphaTexture: alphaTexture)
   }
 
   /// Core Text provides Unicode shaping and system font fallback on the overlay worker queue.
-  private func renderDynamicText(_ request: ClockOverlayRenderRequest) throws -> ClockOverlayTexture
+  private func renderDynamicText(_ request: ClockOverlayRenderRequest) throws
+    -> RetainedOverlayTexture
   {
     let width = request.pixelWidth
     let height = request.pixelHeight
@@ -285,7 +286,7 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       alphaTexture.replace(
         region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width)
     }
-    return try ClockOverlayTexture(colorTexture: colorTexture, alphaTexture: alphaTexture)
+    return try RetainedOverlayTexture(colorTexture: colorTexture, alphaTexture: alphaTexture)
   }
 
   private func makeTexture(

@@ -6,13 +6,13 @@ import LDTXVideoComposition
 
 /// The compositor reads immutable completed textures. Only the independent producer publishes.
 // @unchecked Sendable: `entries` is read and written only inside `lock`, and the published
-// `ClockOverlayTexture` values are immutable once stored.
+// `RetainedOverlayTexture` values are immutable once stored.
 public final class ProgramOverlayTextureStore: @unchecked Sendable {
   private struct Entry {
     var generation: UUID
     var destination: SIMD4<UInt32>
     var source: SIMD4<Float>
-    var texture: ClockOverlayTexture?
+    var texture: RetainedOverlayTexture?
   }
   private let lock = NSLock()
   private var entries: [String: Entry] = [:]
@@ -51,7 +51,7 @@ public final class ProgramOverlayTextureStore: @unchecked Sendable {
     }
   }
 
-  func publish(_ texture: ClockOverlayTexture, name: String, generation: UUID) {
+  func publish(_ texture: RetainedOverlayTexture, name: String, generation: UUID) {
     lock.withLock {
       guard entries[name]?.generation == generation else { return }
       entries[name]?.texture = texture

@@ -63,7 +63,7 @@ final class WebWidgetRenderWorker: @unchecked Sendable {
 
   /// Draws `list` and returns its texture, or nil if the frame was dropped.
   func render(_ list: WebWidgetDisplayList, width: Int, height: Int, scale: Float) async
-    -> ClockOverlayTexture?
+    -> RetainedOverlayTexture?
   {
     await withCheckedContinuation { continuation in
       queue.async { [renderer] in
