@@ -53,18 +53,28 @@ public enum ProgramFrameDeliveryPolicy: Sendable {
   /// Delivers the latest frame, replacing one the subscriber has not taken yet. For previews,
   /// which only show the newest frame.
   case latestFrame
-  /// Delivers every frame the runtime renders, for outputs. The subscription ends with a
-  /// ``ProgramFrameDeliveryFailure``, reported once to the handler, when the subscriber has not
-  /// taken a frame by the time the next one arrives, when the runtime misses a clock tick, or
-  /// when a render fails.
+  /// Delivers every frame the runtime renders, for outputs. Frames and ticks wait in order while
+  /// the subscriber or the renderer is briefly behind. The subscription ends with a
+  /// ``ProgramFrameDeliveryFailure``, reported once to the handler, when either falls more than
+  /// ``maximumOutputLagSeconds`` behind, or when a render fails.
   case everyFrame(failureHandler: @Sendable (ProgramFrameDeliveryFailure) -> Void)
+
+  /// How far an output may fall behind the Program before it stops: long enough to ride out a
+  /// momentary stall, short enough that sustained overload stops the output promptly.
+  public static let maximumOutputLagSeconds = 0.5
+
+  /// The frames or ticks that cover ``maximumOutputLagSeconds`` at `frameRate`; at least two.
+  static func maximumOutputLagFrames(frameRate: Int) -> Int {
+    max(2, Int((Double(frameRate) * maximumOutputLagSeconds).rounded(.up)))
+  }
 }
 
 /// Why a subscription that must receive every frame ended.
 public enum ProgramFrameDeliveryFailure: Error, Equatable, LocalizedError {
-  /// The subscriber had not taken a frame when the next one arrived.
+  /// The subscriber fell more than the allowed lag behind the frames it was given.
   case subscriberFellBehind
-  /// The runtime rendered slower than the frame interval and missed a clock tick.
+  /// The runtime rendered slower than the frame rate until it fell more than the allowed lag
+  /// behind the clock.
   case renderFellBehind
   /// The runtime failed to render a frame.
   case renderFailed(message: String)
@@ -128,7 +138,8 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   private struct State {
     var isOpen = true
     var isScheduled = false
-    var pendingFrame: ProgramFrame?
+    /// Frames not taken yet, oldest first: at most one with the latest-frame policy.
+    var pendingFrames: [ProgramFrame] = []
     var hasFailed = false
     var drainWaiters: [@Sendable () -> Void] = []
   }
@@ -159,8 +170,14 @@ final class ProgramFrameMailbox: @unchecked Sendable {
     let requiresEveryFrame = requiresEveryFrame
     let outcome = lock.withLock { () -> Outcome in
       guard state.isOpen else { return .none }
-      if requiresEveryFrame, state.pendingFrame != nil { return .fellBehind }
-      state.pendingFrame = frame
+      if requiresEveryFrame {
+        let limit = ProgramFrameDeliveryPolicy.maximumOutputLagFrames(
+          frameRate: frame.clockTick?.frameRate ?? 60)
+        if state.pendingFrames.count >= limit { return .fellBehind }
+        state.pendingFrames.append(frame)
+      } else {
+        state.pendingFrames = [frame]
+      }
       guard !state.isScheduled else { return .none }
       state.isScheduled = true
       return .schedule
@@ -189,7 +206,7 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   func close() {
     let waiters = lock.withLock { () -> [@Sendable () -> Void] in
       state.isOpen = false
-      state.pendingFrame = nil
+      state.pendingFrames.removeAll()
       guard !state.isScheduled else { return [] }
       let waiters = state.drainWaiters
       state.drainWaiters.removeAll()
@@ -210,16 +227,14 @@ final class ProgramFrameMailbox: @unchecked Sendable {
 
   private func deliverOneFrame() {
     let frame = lock.withLock { () -> ProgramFrame? in
-      guard state.isOpen else { return nil }
-      let frame = state.pendingFrame
-      state.pendingFrame = nil
-      return frame
+      guard state.isOpen, !state.pendingFrames.isEmpty else { return nil }
+      return state.pendingFrames.removeFirst()
     }
     if let frame { handler(frame) }
 
     let completion = lock.withLock {
       () -> (reschedule: Bool, waiters: [@Sendable () -> Void]) in
-      if state.isOpen, state.pendingFrame != nil {
+      if state.isOpen, !state.pendingFrames.isEmpty {
         return (true, [])
       }
       state.isScheduled = false
@@ -492,8 +507,12 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
     let (sessionToRender, fellBehind) = lock.withLock {
       () -> (Int?, [ProgramFrameMailbox]) in
       guard isAttachedToClock else { return (nil, []) }
-      let missedTick = tickBacklog.append(tick)
-      let fellBehind = missedTick ? mailboxesRequiringEveryFrameLocked() : []
+      let outputs = mailboxesRequiringEveryFrameLocked()
+      let limit =
+        outputs.isEmpty
+        ? nil : ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: tick.frameRate)
+      let missedTick = tickBacklog.append(tick, keepingEveryTickUpTo: limit)
+      let fellBehind = missedTick ? outputs : []
       guard !isRenderScheduled else { return (nil, fellBehind) }
       isRenderScheduled = true
       return (sessionID, fellBehind)
@@ -505,8 +524,10 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
     }
   }
 
-  /// Renders the backlog until it is empty. A render slower than the frame interval coalesces
-  /// the ticks it missed, except a key frame tick, which is rendered before the latest tick.
+  /// Renders the backlog until it is empty. While an output subscribes, ticks are rendered in
+  /// order up to the allowed lag; otherwise, and beyond it, a render slower than the frame
+  /// interval coalesces the ticks it missed, except a key frame tick, which is rendered before
+  /// the latest tick.
   private func renderBacklog(sessionID: Int) {
     dispatchPrecondition(condition: .onQueue(renderQueue))
     while true {

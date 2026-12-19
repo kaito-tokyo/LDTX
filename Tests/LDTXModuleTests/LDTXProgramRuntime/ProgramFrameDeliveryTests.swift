@@ -144,6 +144,41 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
     expectEqual(deliveredLock.withLock { deliveredFrameIDs }, [1, 3])
   }
 
+  @Test("LUB-1058: An output subscriber briefly behind receives every frame in order")
+  func everyFrameSubscriberBrieflyBehindReceivesEveryFrame() async throws {
+    let firstDeliveryStarted = DispatchSemaphore(value: 0)
+    let releaseFirstDelivery = DispatchSemaphore(value: 0)
+    let lock = NSLock()
+    var deliveredFrameIDs: [UInt64] = []
+    let failures = Mutex<[ProgramFrameDeliveryFailure]>([])
+    let mailbox = ProgramFrameMailbox(
+      executor: ProgramFrameDeliveryExecutor(
+        label: "ProgramFrameDeliveryIntegrationTestSuite.every-frame-lag"),
+      policy: .everyFrame { failure in failures.withLock { $0.append(failure) } }
+    ) { frame in
+      lock.withLock { deliveredFrameIDs.append(frame.frameID) }
+      if frame.frameID == 1 {
+        firstDeliveryStarted.signal()
+        releaseFirstDelivery.wait()
+      }
+    }
+    // Frames without a clock tick count at 60 frames per second.
+    let limit = ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60)
+
+    mailbox.submit(try frame(id: 1))
+    await expectEqual(
+      Task.detached {
+        waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
+      }.value, .success)
+    for id in 2...UInt64(limit + 1) { mailbox.submit(try frame(id: id)) }
+    releaseFirstDelivery.signal()
+    await mailbox.drained()
+    mailbox.close()
+
+    expectEqual(lock.withLock { deliveredFrameIDs }, Array(1...UInt64(limit + 1)))
+    expectEqual(failures.withLock { $0 }, [])
+  }
+
   @Test("LUB-1058: An output subscriber that falls behind fails once instead of skipping")
   func everyFrameSubscriberThatFallsBehindFailsOnce() async throws {
     let firstDeliveryStarted = DispatchSemaphore(value: 0)
@@ -168,9 +203,8 @@ struct ProgramFrameDeliveryIntegrationTestSuite {
       Task.detached {
         waitForFrameSemaphore(firstDeliveryStarted, timeout: .now() + 1)
       }.value, .success)
-    mailbox.submit(try frame(id: 2))
-    mailbox.submit(try frame(id: 3))
-    mailbox.submit(try frame(id: 4))
+    let limit = ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60)
+    for id in 2...UInt64(limit + 3) { mailbox.submit(try frame(id: id)) }
     mailbox.fail(.renderFellBehind)
     releaseFirstDelivery.signal()
     await mailbox.drained()

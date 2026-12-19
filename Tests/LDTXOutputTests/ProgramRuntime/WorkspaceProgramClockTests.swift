@@ -143,6 +143,26 @@ extension OutputTestSuite {
       expectTrue(backlog.append(TickBacklogCase.tick(5)))
     }
 
+    @Test("LUB-1058: For an output the backlog keeps every tick up to its limit, in order")
+    func backlogKeepsEveryTickUpToLimit() {
+      var backlog = WorkspaceProgramClockTickBacklog()
+      for index in 1...3 {
+        expectTrue(!backlog.append(TickBacklogCase.tick(Int64(index)), keepingEveryTickUpTo: 3))
+      }
+      expectTrue(backlog.append(TickBacklogCase.tick(4), keepingEveryTickUpTo: 3))
+      var rendered: [Int64] = []
+      while let tick = backlog.next() { rendered.append(tick.index) }
+      expectEqual(rendered, [1, 2, 4])
+      expectTrue(backlog.isEmpty)
+    }
+
+    @Test("LUB-1058: The allowed output lag is half a second of frames, and at least two")
+    func outputLagCoversHalfASecond() {
+      expectEqual(ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60), 30)
+      expectEqual(ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 30), 15)
+      expectEqual(ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 1), 2)
+    }
+
     private static func configuration(width: Int, height: Int) -> ProgramRuntimeConfiguration {
       ProgramRuntimeConfiguration(
         composite: CompositeProgramDefinition(),
