@@ -56,11 +56,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Easy | `AudioInputDeviceUnitTestSuite` | `Tests/LDTXModuleTests/LDTXDeviceRegistry/AudioInputDeviceTests.swift` |
 | Output | `ProgramFramePacerUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramFramePacerTests.swift` |
 | Output | `SessionRecordAudioTrackUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/SessionRecordAudioTrackTests.swift` |
-| Easy | `BackgroundTaskQueueCancellationIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXTaskQueue/BackgroundTaskQueueCancellationTests.swift` |
-| Easy | `SessionTaskQueueIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXTaskQueue/BackgroundTaskQueueTests.swift` |
 | Easy | `EventTaskQueueIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXTaskQueue/EventTaskQueueTests.swift` |
-| Easy | `ResourceTaskQueueIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXTaskQueue/ResourceTaskQueueTests.swift` |
-| Easy | `WorkspaceResourceQueueIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXTaskQueue/WorkspaceResourceQueueTests.swift` |
 | Easy | `WorkspaceAppletDataPropertyListUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/WorkspaceAppletDataPropertyListTests.swift` |
 | Easy | `YouTubeStreamKeySettingsModelIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletUI/YouTubeStreamKeySettingsModelTests.swift` |
 | Easy | `WorkspaceResourcePathComponentCodecUnitTestSuite` | `Tests/LDTXModuleTests/LDTXWorkspaceAppletService/WorkspaceResourcePathComponentCodecTests.swift` |
