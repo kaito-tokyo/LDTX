@@ -858,17 +858,50 @@ public actor RTMPPublisher {
       while !Task.isCancelled, sessionGeneration == generation, state == .publishing {
         for message in try await receiveMessages(generation: generation)
         where message.typeID == 20 {
-          if message.payload.range(of: Data("NetStream.Publish".utf8)) != nil,
-            message.payload.range(of: Data("NetStream.Publish.Start".utf8)) == nil
+          if let code = Self.publishStatusCode(in: message.payload),
+            code != "NetStream.Publish.Start"
           {
-            throw RTMPPublisherError.protocolFailure("publish")
+            throw RTMPPublisherError.protocolFailure(code)
           }
         }
       }
     } catch {
-      guard !Task.isCancelled, state == .publishing else { return }
-      try? await beginReconnect(generation: generation, connection: connection)
+      guard !Task.isCancelled, sessionGeneration == generation, state == .publishing else {
+        return
+      }
+      // Only a dropped connection may reconnect. A rejection by the server, or a reconnect
+      // that cannot start, stops the publisher and keeps the cause for the next append.
+      let failure = sanitized(error)
+      guard failure == .connectionFailed else {
+        await stop(with: failure, generation: generation)
+        return
+      }
+      do {
+        try await beginReconnect(generation: generation, connection: connection)
+      } catch {
+        await stop(with: sanitized(error), generation: generation)
+      }
     }
+  }
+
+  /// Stops the session of `generation` and makes every later append throw `failure`.
+  private func stop(with failure: RTMPPublisherError, generation: UInt64) async {
+    guard sessionGeneration == generation else { return }
+    terminalFailure = failure
+    guard state != .stopped else { return }
+    await transport.close()
+    guard sessionGeneration == generation, state != .stopped else { return }
+    clearSession()
+    setState(.stopped)
+  }
+
+  /// The `NetStream.Publish.*` status code in an AMF0 command payload. The code is a fixed
+  /// status name, never destination data.
+  static func publishStatusCode(in payload: Data) -> String? {
+    guard let start = payload.range(of: Data("NetStream.Publish.".utf8)) else { return nil }
+    let allowed = Set(Data("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.".utf8))
+    let end = payload[start.upperBound...].firstIndex { !allowed.contains($0) } ?? payload.endIndex
+    return String(decoding: payload[start.lowerBound..<end], as: UTF8.self)
   }
 
   private func handleControlMessage(_ message: RTMPMessage) async throws {

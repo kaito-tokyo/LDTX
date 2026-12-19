@@ -355,6 +355,26 @@ extension RTMPPublisherTestSuite {
       await publisher.finish()
     }
 
+    @Test("LDTX-7: Stop with the server's status when publishing is rejected")
+    func stopWithServerStatusWhenPublishingIsRejected() async throws {
+      let transport = MockRTMPTransport()
+      let publisher = RTMPPublisher(
+        transport: transport, options: .init(reconnectDelays: [.zero]))
+      try await publisher.connect(
+        to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
+      await transport.enqueueStatus("NetStream.Publish.BadName")
+      for _ in 0..<200 where await publisher.state != .stopped {
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      await expectEqual(publisher.state, .stopped)
+      await #expect(throws: RTMPPublisherError.protocolFailure("NetStream.Publish.BadName")) {
+        try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 1))
+      }
+      #expect(await transport.connectCount == 1)
+      await publisher.finish()
+    }
+
     @Test("LDTX-6: Back off exponentially with jitter")
     func backOffExponentiallyWithJitter() {
       let longest = RTMPPublisherOptions.exponentialBackoffDelays(
@@ -440,6 +460,12 @@ private actor MockRTMPTransport: RTMPTransport {
     return responses.removeFirst()
   }
   func close() async {}
+
+  func enqueueStatus(_ code: String) {
+    responses.append(
+      Self.commandResponse(
+        AMF0Encoder.encode([.string("onStatus"), .number(0), .string(code)])))
+  }
 
   func failNextWriteAndPrepareReconnect() {
     failsNextWrite = true
