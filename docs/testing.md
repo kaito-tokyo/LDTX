@@ -100,7 +100,14 @@ the standard test invocation runs all of them.
 It does not launch `LDTXApp` or use XCUI automation. Keep archive workflows on
 `LDTXApp` with `Distribution`.
 
-Build the shared test bundle locally with:
+Run the hostless module tests locally with:
+
+```sh
+xcodebuild -project LDTX.xcodeproj -scheme LDTXModuleTests \
+  -destination platform=macOS -derivedDataPath .derivedData test
+```
+
+Build the shared test bundle without running it with:
 
 ```sh
 xcodegen generate

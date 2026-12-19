@@ -143,16 +143,8 @@ node docs/_BUILD.mjs protos
 node docs/_BUILD.mjs dist
 ```
 
-Write English Gherkin cases in `docs/behaviors/` following the
-[naming and tagging rules](../../docs/behaviors/README.md).
-The build emits a stable `docs/dist/behaviors/LUB-1000/index.html` URL
-independently of the module and description in the filename.
-
-The HTML embeds escaped source in a `<pre>` inside `<gherkin-scenario>`.
-The Custom Element parses the source in the browser using the fixed
-`@cucumber/gherkin@42.0.1` CDN bundle and renders the behavior description.
-The original source remains readable when JavaScript or the CDN is unavailable.
-These pages describe behavior; they do not execute tests or report test results.
+See the [behavior contract rules](../../docs/behaviors/README.md) for writing
+Gherkin cases and for the pages this build emits.
 
 The generator updates checked-in sources using `apply_patch` (required on PATH).
 `--check` verifies reproducibility of Swift sources without writing files.
@@ -220,21 +212,10 @@ the shared LDTXModuleTests target with Medium tags.
 See the [recording CLI](../../Sources/ldtx-cli/docs/recording-cli.md) for running the
 standalone `ldtx` command.
 
-**Test the LDTX library if needed:**
+**Test if needed:**
 
-See [presentation timestamp testing](../../Sources/LDTXProgramRuntime/docs/presentation-timestamps.md) for the PTS regression policy and the cases that
-must be retained when changing timing or media pipelines.
-
-```sh
-swift test --package-path Packages/LDTXCorelibs
-```
-
-**Test macOS modules if needed:**
-
-```sh
-xcodebuild -project LDTX.xcodeproj -scheme LDTXModuleTests \
-  -destination platform=macOS -derivedDataPath .derivedData test
-```
+See the [testing policy](../../docs/testing.md) for the test gate, schemes, and
+test commands.
 
 **Build the LDTX app if needed:**
 
@@ -248,50 +229,10 @@ xcodebuild \
   build
 ```
 
-**Build the LDTX app for unit testing if needed:**
-
-```sh
-xcodebuild \
-  -project LDTX.xcodeproj \
-  -scheme LDTXApp \
-  -destination platform=macOS \
-  -derivedDataPath .derivedData \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  build-for-testing
-```
-
-**Run the package and app integration tests if needed:**
-
-```sh
-swift test --package-path Packages/LDTXCorelibs
-
-xcodebuild \
-  -project LDTX.xcodeproj \
-  -scheme LDTXApp \
-  -configuration Debug \
-  -destination platform=macOS \
-  -derivedDataPath .derivedData \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  build-for-testing
-
-xcodebuild \
-  -project LDTX.xcodeproj \
-  -scheme LDTXApp \
-  -configuration Debug \
-  -destination platform=macOS \
-  -derivedDataPath .derivedData \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  test-without-building
-```
-
 **Checks for this repository if needed:**
 
-GitHub Actions is the pull-request merge gate: Swift package tests run in
-parallel with the hosted `LDTX` integration test. The `LDTX`
-application, Vision, and Quick Look release archive is built, signed with
-Developer ID, and notarized by the `Release CD` GitHub Actions workflow. The
-Xcode Cloud Test action runs the hostless framework tests using the
-`LDTXModuleTests` scheme.
+The `LDTX` application, Vision, and Quick Look release archive is built, signed
+with Developer ID, and notarized by the `Release CD` GitHub Actions workflow.
 
 ```sh
 bin/check
