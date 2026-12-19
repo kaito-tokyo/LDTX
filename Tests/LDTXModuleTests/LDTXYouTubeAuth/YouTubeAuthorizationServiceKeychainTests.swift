@@ -60,6 +60,33 @@ struct YouTubeAuthorizationServiceIntegrationTestSuite {
     expectEqual(session.timeouts, [30])
   }
 
+  @Test("LUB-1018: A revoked refresh token is reported as revoked authorization") @MainActor
+  func revokedRefreshTokenIsReported() async throws {
+    let keychain = FakeDataProtectionKeychain()
+    let authorizationStore = YouTubeAuthorizationStore(
+      service: "tokyo.kaito.ldtx.tests.youtube-auth", keychainOperations: keychain.operations)
+    let configuration = GoogleOAuthClientConfiguration(
+      clientID: "client", clientSecret: nil,
+      authURI: URL(string: "https://accounts.example/auth")!,
+      tokenURI: URL(string: "https://oauth.example/token")!, redirectURIs: [])
+    try authorizationStore.save(
+      YouTubeAuthorizationState(
+        accessToken: "old", refreshToken: "refresh", expirationDate: .distantPast),
+      clientID: "client")
+    let service = YouTubeAuthorizationService(
+      authorizationStore: authorizationStore,
+      oauthClientStore: OAuthClientConfigurationStore(
+        service: "tokyo.kaito.ldtx.tests.oauth-client", account: "oauth-client",
+        keychainOperations: keychain.operations),
+      session: TokenSession(statusCode: 400, body: #"{"error":"invalid_grant"}"#))
+
+    await #expect(throws: YouTubeAuthorizationServiceError.authorizationRevoked) {
+      try await withCheckedThrowingContinuation { continuation in
+        service.validAccessToken(configuration: configuration) { continuation.resume(with: $0) }
+      }
+    }
+  }
+
   @MainActor
   private func validAccessToken(_ service: YouTubeAuthorizationService) async throws -> String {
     try await withCheckedThrowingContinuation { continuation in
@@ -70,6 +97,13 @@ struct YouTubeAuthorizationServiceIntegrationTestSuite {
 
 private final class TokenSession: HTTPSession, @unchecked Sendable {
   private(set) var timeouts: [TimeInterval] = []
+  private let statusCode: Int
+  private let body: String
+
+  init(statusCode: Int = 200, body: String = #"{"access_token":"new","expires_in":3600}"#) {
+    self.statusCode = statusCode
+    self.body = body
+  }
 
   func data(
     for request: URLRequest,
@@ -77,8 +111,8 @@ private final class TokenSession: HTTPSession, @unchecked Sendable {
   ) {
     timeouts.append(request.timeoutInterval)
     let response = HTTPURLResponse(
-      url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-    let body = Data(#"{"access_token":"new","expires_in":3600}"#.utf8)
+      url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+    let body = Data(body.utf8)
     DispatchQueue.global().async { completionHandler(.success((body, response))) }
   }
 }

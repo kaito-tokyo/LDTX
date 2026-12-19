@@ -294,10 +294,17 @@ public struct YouTubeAuthorizationService {
     session.data(for: request) { result in
       let decoded = Result {
         let (data, response) = try result.get()
-        guard let response = response as? HTTPURLResponse,
-          (200..<300).contains(response.statusCode)
-        else {
+        guard let response = response as? HTTPURLResponse else {
           throw YouTubeAuthorizationServiceError.tokenRequestFailed
+        }
+        guard (200..<300).contains(response.statusCode) else {
+          // RFC 6749 section 5.2: a rejected request carries an error code in its JSON body.
+          let code = (try? JSONDecoder().decode(OAuthErrorResponse.self, from: data))?.error
+          if code == "invalid_grant" {
+            throw YouTubeAuthorizationServiceError.authorizationRevoked
+          }
+          throw YouTubeAuthorizationServiceError.tokenRequestRejected(
+            statusCode: response.statusCode, error: code)
         }
         do {
           return try JSONDecoder().decode(OAuthTokenResponse.self, from: data)
@@ -328,6 +335,10 @@ func encodeOAuthForm(_ parameters: [String: String]) -> Data {
   return Data(form.utf8)
 }
 
+private struct OAuthErrorResponse: Decodable, Sendable {
+  var error: String
+}
+
 private struct OAuthTokenResponse: Decodable, Sendable {
   var accessToken: String
   var expiresIn: TimeInterval
@@ -340,13 +351,17 @@ private struct OAuthTokenResponse: Decodable, Sendable {
   }
 }
 
-public enum YouTubeAuthorizationServiceError: Error, LocalizedError {
+public enum YouTubeAuthorizationServiceError: Error, LocalizedError, Equatable {
   case missingAuthorization
   case missingOAuthConfiguration
   case invalidAuthorizationEndpoint
   case invalidTokenEndpoint
   case invalidTokenResponse
   case tokenRequestFailed
+  /// The token endpoint answered with an error status; `error` is its OAuth error code.
+  case tokenRequestRejected(statusCode: Int, error: String?)
+  /// Google answered `invalid_grant`: the refresh token was revoked or has expired.
+  case authorizationRevoked
   case authorizationDidNotReturnRefreshToken
 
   public var errorDescription: String? {
@@ -363,6 +378,11 @@ public enum YouTubeAuthorizationServiceError: Error, LocalizedError {
       "The OAuth token endpoint returned an invalid response."
     case .tokenRequestFailed:
       "The OAuth token request failed."
+    case .tokenRequestRejected(let statusCode, let error):
+      "The OAuth token endpoint rejected the request with HTTP \(statusCode)"
+        + (error.map { " (\($0))" } ?? "") + "."
+    case .authorizationRevoked:
+      "Google no longer accepts the saved YouTube authorization. Authorize YouTube again."
     case .authorizationDidNotReturnRefreshToken:
       "Google did not return a refresh token. Authorize YouTube again."
     }

@@ -40,16 +40,23 @@ public struct VisionOCRService: Sendable {
     let output: String
     do {
       output = Self.output(from: try await request.perform(on: image))
-    } catch {
+    } catch let defaultError {
       try Task.checkCancellation()
+      var failures = [defaultError]
       do {
         guard let cpuRequest = makeCPURequest(configuration: configuration) else {
-          throw error
+          throw VisionOCRFallbackError.noSupportedCPUComputeDevice
         }
         output = Self.output(from: try await cpuRequest.perform(on: image))
       } catch {
         try Task.checkCancellation()
-        output = try recognizeTextWithLegacyCPU(in: image, configuration: configuration)
+        failures.append(error)
+        do {
+          output = try recognizeTextWithLegacyCPU(in: image, configuration: configuration)
+        } catch {
+          failures.append(error)
+          throw VisionOCRError.allAttemptsFailed(failures)
+        }
       }
     }
     try Task.checkCancellation()
@@ -142,6 +149,21 @@ public struct VisionOCRService: Sendable {
   }
 }
 
-private enum VisionOCRFallbackError: Error {
+private enum VisionOCRFallbackError: Error, LocalizedError {
   case noSupportedCPUComputeDevice
+
+  var errorDescription: String? { "No CPU compute device supports text recognition." }
+}
+
+/// Text recognition failed on the default devices, on the CPU, and with the legacy request.
+public enum VisionOCRError: Error, LocalizedError {
+  case allAttemptsFailed([any Error])
+
+  public var errorDescription: String? {
+    switch self {
+    case .allAttemptsFailed(let errors):
+      "Text recognition failed on every device: "
+        + errors.map(\.localizedDescription).joined(separator: "; ")
+    }
+  }
 }

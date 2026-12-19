@@ -8,7 +8,9 @@
   import Network
   import Synchronization
 
-  /// TLS over TCP with SNI, from Network.framework.
+  /// TLS over TCP with SNI, from Network.framework. Failures are thrown as Network.framework's
+  /// `NWError`, so the publisher can report their cause before it maps them to
+  /// ``RTMPPublisherError/connectionFailed``.
   public actor NetworkRTMPTransport: RTMPTransport {
     private var connection: NWConnection?
 
@@ -29,7 +31,8 @@
         connection.stateUpdateHandler = { state in
           switch state {
           case .ready: gate.resume(returning: ())
-          case .failed, .cancelled: gate.resume(throwing: RTMPPublisherError.connectionFailed)
+          case .failed(let error): gate.resume(throwing: error)
+          case .cancelled: gate.resume(throwing: RTMPPublisherError.connectionFailed)
           default: break
           }
         }
@@ -40,14 +43,15 @@
 
     public func send(_ data: Data) async throws {
       guard let connection else { throw RTMPPublisherError.connectionFailed }
-      try await withCheckedThrowingContinuation { continuation in
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<Void, any Error>) in
         connection.send(
           content: data,
           completion: .contentProcessed { error in
-            if error == nil {
-              continuation.resume()
+            if let error {
+              continuation.resume(throwing: error)
             } else {
-              continuation.resume(throwing: RTMPPublisherError.connectionFailed)
+              continuation.resume()
             }
           })
       }
@@ -60,7 +64,9 @@
           data, _, complete, error in
           if let data, !data.isEmpty {
             continuation.resume(returning: data)
-          } else if error != nil || complete {
+          } else if let error {
+            continuation.resume(throwing: error)
+          } else if complete {
             continuation.resume(throwing: RTMPPublisherError.connectionFailed)
           } else {
             continuation.resume(returning: Data())
