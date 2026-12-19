@@ -23,6 +23,8 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
   case emptyAudioMix
   case invalidVideoRendition(ProgramOutputVideoRendition)
   case noVideoEncoding
+  /// The Canvas encoder created at start is gone when output begins, which is a bug.
+  case mainVideoEncoderMissing
 
   public var errorDescription: String? {
     switch self {
@@ -38,6 +40,8 @@ public enum ActiveProgramOutputSessionError: Error, LocalizedError {
         + "the Canvas and the Workspace clock."
     case .noVideoEncoding:
       "An output session requires the Canvas encoding or at least one additional encoding."
+    case .mainVideoEncoderMissing:
+      "The output session lost its Canvas video encoder before output began."
     }
   }
 }
@@ -385,7 +389,7 @@ public final class ActiveProgramOutputSession {
         [ProgramOutputVideoEncoderTarget(encoder: $0, frameSelector: nil)]
       }
       guard encodesMainVideo == (mainTargets != nil) else {
-        throw ActiveProgramOutputSessionError.missingProgramConfiguration
+        throw ActiveProgramOutputSessionError.mainVideoEncoderMissing
       }
       currentProgramRuntime.beginOutput()
       let hubs = [mediaHub] + additionalVideoEncodings.map(\.mediaHub)

@@ -647,7 +647,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     try runtime.editDefinition { $0.videoComponents.append(text) }
     let before = runtime.definition
 
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(vision)) {
+    #expect(throws: WorkspaceRuntimeError.resourceInUse(vision, .vision)) {
       try runtime.removeVision(internalID: vision)
     }
     expectEqual(runtime.definition, before)
@@ -667,7 +667,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     }
     let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
     let before = runtime.definition
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
+    #expect(throws: WorkspaceRuntimeError.resourceInUse(source, .videoComponent)) {
       try runtime.removeVideoComponent(internalID: source)
     }
     expectEqual(runtime.definition, before)

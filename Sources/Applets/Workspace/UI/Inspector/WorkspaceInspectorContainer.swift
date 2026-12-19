@@ -98,7 +98,7 @@ public struct WorkspaceInspectorContainer: View {
           reportError: reportError,
           twitchBroadcast: stateService.twitchEnhancedBroadcasting)
       } else {
-        unavailablePreviewInspector
+        missingExternalIDInspector
       }
     case .audioInputDevice(let internalID):
       AudioInputDeviceInspector(
@@ -207,8 +207,9 @@ public struct WorkspaceInspectorContainer: View {
       .foregroundStyle(.secondary)
   }
 
-  private var unavailablePreviewInspector: some View {
-    Text("This Inspector requires a Workspace URL.")
+  /// Output settings are stored under the Workspace's external ID, which is missing or invalid.
+  private var missingExternalIDInspector: some View {
+    Text("Output settings are unavailable because this Workspace has no valid identifier.")
       .foregroundStyle(.secondary)
   }
 

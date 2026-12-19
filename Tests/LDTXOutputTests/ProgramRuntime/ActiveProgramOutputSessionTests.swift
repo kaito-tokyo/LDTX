@@ -979,8 +979,8 @@ extension OutputTestSuite {
 
       let stopCompleted = expectation(description: "record stop completed")
       service.stopPreservingIncompletePackage { result in
-        guard case .preservedIncomplete = result else {
-          fail("Expected an incomplete package result")
+        guard case .discarded = result else {
+          fail("Expected the package without video to be discarded")
           stopCompleted.fulfill()
           return
         }
@@ -990,7 +990,7 @@ extension OutputTestSuite {
 
       let repeatedStop = expectation(description: "terminal result returned once to repeat caller")
       service.stop { result in
-        guard case .preservedIncomplete = result else {
+        guard case .discarded = result else {
           fail("Repeated stop must return the stored terminal result")
           repeatedStop.fulfill()
           return
@@ -1115,8 +1115,8 @@ extension OutputTestSuite {
 
       let stopped = expectation(description: "normal stop preserves the empty recording")
       service.stop { result in
-        guard case .preservedIncomplete = result else {
-          fail("Expected normal stop without video to be benign")
+        guard case .discarded = result else {
+          fail("Expected normal stop without video to discard the empty package")
           stopped.fulfill()
           return
         }

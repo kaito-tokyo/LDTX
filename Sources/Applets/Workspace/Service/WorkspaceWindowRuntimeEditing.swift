@@ -310,7 +310,7 @@ extension WorkspaceWindowRuntime {
       do {
         try workspace.removeResource(id, kind: kind)
       } catch WorkspaceResourceRemovalError.inUse(let id) {
-        throw WorkspaceRuntimeError.resourceInUse(id)
+        throw WorkspaceRuntimeError.resourceInUse(id, kind)
       } catch WorkspaceResourceRemovalError.missing(let id) {
         throw WorkspaceRuntimeError.missingResource(id)
       }

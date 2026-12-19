@@ -121,7 +121,10 @@ public struct SessionRecordAudioTrack: Sendable, Equatable {
 
 public enum SessionRecordFinalizationResult: Sendable {
   case finalized
+  /// The package was left in place without being finished.
   case preservedIncomplete
+  /// The package held no media, or the record was cancelled, so it was deleted.
+  case discarded
   case failed(any Error)
 }
 
@@ -860,12 +863,16 @@ public final class SessionRecordService: @unchecked Sendable {
     }
     if stopOptions.discardsPackage {
       discardCancelledPackage()
-      completeStop(.preservedIncomplete)
+      completeStop(.discarded)
       return
     }
     if stopOptions.preservesIncompletePackage {
-      if !stopOptions.acceptedFirstVideo { discardCancelledPackage() }
-      completeStop(.preservedIncomplete)
+      if stopOptions.acceptedFirstVideo {
+        completeStop(.preservedIncomplete)
+      } else {
+        discardCancelledPackage()
+        completeStop(.discarded)
+      }
       return
     }
     do {
@@ -873,7 +880,7 @@ public final class SessionRecordService: @unchecked Sendable {
         if !stopOptions.acceptedFirstVideo && !stopOptions.resourcePreparationFailed {
           // The package holds no media; release the name reserved at creation.
           discardCancelledPackage()
-          completeStop(.preservedIncomplete)
+          completeStop(.discarded)
           return
         }
         completeStop(

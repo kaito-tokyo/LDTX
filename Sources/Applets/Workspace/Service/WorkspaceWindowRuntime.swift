@@ -605,15 +605,19 @@ public enum WorkspaceRuntimeError: Error, LocalizedError, Equatable, Sendable {
   case invalidAudioMasterVolume
   case missingProgram(Int64)
   case missingResource(Int64)
-  case resourceInUse(Int64)
+  case resourceInUse(Int64, WorkspaceRemovableResource)
   /// A resource without an internal ID, which is a bug. ``WorkspaceInternalID`` reports it.
   case missingInternalID
 
   public var errorDescription: String? {
     switch self {
     case .missingInternalID: "A Workspace resource has no internal ID."
-    case .resourceInUse:
-      "Remove this Video Component from Programs, Visions, and the PTS master before deleting it."
+    case .resourceInUse(_, .videoComponent):
+      "A Vision reads this Video Component. Delete the Vision or choose another input first."
+    case .resourceInUse(_, .audioDevice):
+      "A Vision reads this Audio Input Device. Delete the Vision or choose another input first."
+    case .resourceInUse(_, .vision):
+      "A Dynamic Text shows this Vision. Remove it from the Dynamic Text first."
     default: "The Workspace operation could not be completed: \(self)."
     }
   }
