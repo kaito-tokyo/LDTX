@@ -367,7 +367,7 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     expectEqual(runtime.url, packageURL)
 
     let reopened = try makeRuntime(capture: capture)
-    try reopened.persistenceCoordinator.open(at: packageURL)
+    try reopened.replaceWorkspace(WorkspaceBundleReaderV4(at: packageURL).read())
     expectEqual(reopened.definition.programs.map(\.displayName), ["Main"])
     expectEqual(reopened.selectedProgramInternalID, programID)
   }

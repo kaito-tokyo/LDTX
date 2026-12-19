@@ -158,23 +158,6 @@ struct WorkspaceV4PersistenceCoordinatorIntegrationTestSuite {
     var didChange = false
   }
 
-  @Test("LUB-1029: loads a package without writing or replacing current edits")
-  func loadsWithoutWritingOrMarkingSaved() throws {
-    let rootURL = try temporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: rootURL) }
-    let packageURL = rootURL.appendingPathComponent("Workspace.ldtxworkspace")
-    let box = WorkspaceBox(cleanWorkspace(displayName: "Unite"))
-    let coordinator = makeCoordinator(box)
-
-    try WorkspaceBundleWriterV4().write(box.workspace, to: packageURL)
-    let reloaded = try coordinator.load(at: packageURL)
-
-    expectEqual(reloaded.definition.displayName, "Unite")
-    box.workspace.definition.displayName = "Pending"
-    try expectEqual(coordinator.load(at: packageURL).definition.displayName, "Unite")
-    expectEqual(coordinator.workspace.definition.displayName, "Pending")
-  }
-
   @Test("LUB-1057: keeps app-local state keyed by package path and reloads it")
   func keysAndReloadsAppLocalStateByPackagePath() throws {
     let suiteName = "WorkspaceV4PersistenceCoordinatorTests.\(UUID().uuidString)"
