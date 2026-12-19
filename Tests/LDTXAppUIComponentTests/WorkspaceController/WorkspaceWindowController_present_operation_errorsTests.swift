@@ -253,7 +253,7 @@ extension AppUIComponentTestSuite.Shard1 {
           ]
         }, preferences: .init())
       let coordinator = WorkspaceAppletCoordinator(document: document, appletData: data)
-      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
+      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.workspace)
       guard
         case .succeeded = await (try coordinator.updateDeviceAssignments(availableCameraIDs: []))
           .value
@@ -279,7 +279,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .appendingPathExtension("ldtxworkspace")
       defer { try? FileManager.default.removeItem(at: url) }
-      try WorkspaceBundleWriterV4().write(document.editingWorkspace, to: url)
+      try WorkspaceBundleWriterV4().write(document.workspace, to: url)
       await coordinator.refreshPersistedWorkspace(at: url) { true }
       _ = await coordinator.transactionalCommands.submit(.switchProgram) {
         throw NSError(domain: "test-stall", code: 95)
@@ -300,7 +300,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .appendingPathExtension("ldtxworkspace")
       defer { try? FileManager.default.removeItem(at: url) }
-      try WorkspaceBundleWriterV4().write(document.editingWorkspace, to: url)
+      try WorkspaceBundleWriterV4().write(document.workspace, to: url)
       // Let commands queued by the coordinator's own startup finish first.
       for _ in 0..<10 { await Task.yield() }
       await coordinator.transactionalCommands.waitForCurrentRequests()
@@ -430,7 +430,7 @@ extension AppUIComponentTestSuite.Shard1 {
           ]
         }, preferences: .init())
       let coordinator = WorkspaceAppletCoordinator(document: document, appletData: data)
-      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
+      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.workspace)
       await Task.yield()
       await coordinator.transactionalCommands.waitForCurrentRequests()
       coordinator.updateCaptureFailures([])
@@ -452,7 +452,7 @@ extension AppUIComponentTestSuite.Shard1 {
     func commandQueuePublishesRetryGuidanceWithoutEditingDocument() async {
       let document = WorkspaceDocument()
       let coordinator = WorkspaceAppletCoordinator(document: document)
-      let baseline = document.editingWorkspace
+      let baseline = document.workspace
       let result = await coordinator.transactionalCommands.submit(.reconstructRuntime) {
         throw NSError(
           domain: "test-command", code: 51,
@@ -462,7 +462,7 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Expected failed command")
         return
       }
-      expectEqual(document.editingWorkspace, baseline)
+      expectEqual(document.workspace, baseline)
       expectEqual(document.operationErrors.count, 1)
       expectEqual(
         document.operationErrors.first?.localizedRecoverySuggestion?.contains("save"), true)
@@ -474,7 +474,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let document = WorkspaceDocument(
         definition: .with { $0.programs = [.with { $0.internalID = 1 }] }, preferences: .init())
       let coordinator = WorkspaceAppletCoordinator(document: document)
-      let baseline = document.editingWorkspace
+      let baseline = document.workspace
       do {
         _ = await (try coordinator.selectProgram(internalID: .max)).value
         Issue.record("Expected missing Program")
@@ -483,8 +483,8 @@ extension AppUIComponentTestSuite.Shard1 {
           (error as NSError).localizedRecoverySuggestion?.contains("select the Program again"), true
         )
       }
-      expectEqual(document.editingWorkspace, baseline)
-      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.editingWorkspace)
+      expectEqual(document.workspace, baseline)
+      try coordinator.persistenceCoordinator.adoptRuntimeWorkspace(document.workspace)
       document.editWorkspace(undoManager: nil) {
         $0.preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [
           999
@@ -496,7 +496,7 @@ extension AppUIComponentTestSuite.Shard1 {
       document.editWorkspace(undoManager: nil) { $0.preferences = baseline.preferences }
       do {
         _ = await (try coordinator.selectProgram(internalID: 1)).value
-        expectEqual(document.editingWorkspace, baseline)
+        expectEqual(document.workspace, baseline)
       } catch { Issue.record("Explicit user reapplication should succeed: \(error)") }
       await coordinator.shutdown()
     }

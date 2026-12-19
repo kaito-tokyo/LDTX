@@ -19,10 +19,10 @@ public struct WorkspaceDocumentContent: View {
       if let connection { workspace(connection.runtimeCoordinator) }
     }
     .frame(minWidth: WorkspaceDocument.minimumContentWidth, minHeight: 400)
-    .focusedSceneValue(\.workspaceUndoDisabled, document.stateService.isOutputActive)
+    .focusedSceneValue(\.workspaceUndoDisabled, document.isOutputActive)
     .focusedSceneValue(\.streamDeckWorkspace, connection?.runtimeCoordinator)
     .task {
-      guard !document.stateService.isClosed else { return }
+      guard !document.isClosed else { return }
       guard let appletDelegate else {
         preconditionFailure(
           "WorkspaceAppletDelegate must be injected at the application entry point")
@@ -38,7 +38,7 @@ public struct WorkspaceDocumentContent: View {
   }
 
   private func workspace(_ runtime: WorkspaceAppletCoordinator) -> some View {
-    let stateService = document.stateService
+    let stateService = document
     let actions: () -> (any WorkspaceRuntimeActions)? = { [weak runtime] in
       guard !stateService.isClosed else { return nil }
       return runtime

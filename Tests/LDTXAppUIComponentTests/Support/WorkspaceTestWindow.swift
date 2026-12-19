@@ -47,7 +47,7 @@ final class WorkspaceTestWindow: NSWindow {
         stateService: stateService, appletData: appletData, runtimeActions: runtimeActions),
       inspector: WorkspaceInspectorContainer(
         deviceRegistry: deviceRegistry, stateService: stateService, appletData: appletData,
-        document: document, runtimeWorkspace: { [weak document] in document?.runtimeWorkspace },
+        document: document, runtimeWorkspace: { [weak document] in document?.workspaceSnapshot },
         runtimeActions: runtimeActions, runInference: { [weak self] in self?.runInference() })
     )
     .toolbar {
@@ -73,7 +73,7 @@ final class WorkspaceTestWindow: NSWindow {
       defer { inferenceTask = nil }
       await actions.inferSelectedVision(
         stateService: stateService, document: workspaceDocument,
-        runtimeWorkspace: { [weak self] in self?.workspaceDocument?.runtimeWorkspace })
+        runtimeWorkspace: { [weak self] in self?.workspaceDocument?.workspaceSnapshot })
     }
   }
   func toggleOutput() {

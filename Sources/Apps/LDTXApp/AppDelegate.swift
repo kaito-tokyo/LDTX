@@ -129,7 +129,7 @@ extension AppDelegate: WorkspaceAppletDelegate {
   func workspaceCoordinator(for document: WorkspaceDocument) -> WorkspaceAppletCoordinator {
     if let coordinator = workspaceCoordinators[document.runtimeID] { return coordinator }
     precondition(
-      !document.stateService.isClosed, "A closed Workspace cannot acquire another Coordinator")
+      !document.isClosed, "A closed Workspace cannot acquire another Coordinator")
     let id = document.runtimeID
     let coordinator = WorkspaceAppletCoordinator(document: document) { [weak self] in
       self?.workspaceDidShutdown(runtimeID: id)

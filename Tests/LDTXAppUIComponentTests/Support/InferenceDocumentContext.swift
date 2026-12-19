@@ -9,7 +9,7 @@ import Observation
 @MainActor @Observable
 final class InferenceDocumentContext: WorkspaceDocumentContext {
   let fileURL: URL? = URL(fileURLWithPath: "/tmp/InferenceFixture.ldtxworkspace")
-  var runtimeWorkspace: WorkspaceV4Bundle?
+  var workspaceSnapshot: WorkspaceV4Bundle?
 
   func adopt(_ store: WorkspaceDocument) {
     var definition = store.workspaceDefinition
@@ -25,7 +25,7 @@ final class InferenceDocumentContext: WorkspaceDocumentContext {
     store.editWorkspace(undoManager: nil) { workspace in
       workspace.visionModels[5] = fileURL!.appendingPathComponent("VisionModels/5/model.mlmodel")
     }
-    runtimeWorkspace = WorkspaceV4Bundle(
+    workspaceSnapshot = WorkspaceV4Bundle(
       definition: definition, preferences: store.workspacePreferences,
       visionModels: store.visionModels)
   }

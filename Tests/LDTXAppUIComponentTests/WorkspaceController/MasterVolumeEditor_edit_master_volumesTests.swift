@@ -119,7 +119,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let url = URL(fileURLWithPath: "/tmp/MonitorVolume.ldtxworkspace")
       state.localStateURL = url
-      let before = state.editingWorkspace
+      let before = state.workspace
       let editor = MasterVolumeEditor(
         stateService: state, appletData: data,
         peakMeter: StubAudioPeakMeter(), reportError: { _ in })
@@ -127,7 +127,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(data.state(for: url).monitorVolume, -11.9)
       expectTrue(!editor.setMonitorVolume(.infinity))
       expectEqual(data.state(for: url).monitorVolume, -11.9)
-      expectEqual(state.editingWorkspace, before)
+      expectEqual(state.workspace, before)
     }
   }
 }

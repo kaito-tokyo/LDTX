@@ -437,7 +437,7 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(captured.definition.displayName, "Unwritten edit")
       try expectEqual(WorkspaceBundleReaderV4(at: stagedURL).read(), captured)
       expectEqual(document.workspace, captured)
-      expectEqual(document.runtimeWorkspace, canonical)
+      expectEqual(document.workspaceSnapshot, canonical)
       expectEqual(persistence.persistedWorkspace, canonical)
       expectEqual(persistence.runtimeWorkspace, canonical)
       try expectEqual(WorkspaceBundleReaderV4(at: canonicalURL).read(), canonical)

@@ -124,7 +124,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(!items.contains { $0.itemIdentifier.rawValue == "workspace.runInference" })
       func canRun() -> Bool {
         store.canRunInference(
-          document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: true)
+          document: context, workspace: context.workspaceSnapshot, hasRuntimeActions: true)
       }
       expectTrue(!canRun())
       store.setVisionModelURL(
@@ -138,7 +138,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(canRun())
       expectTrue(
         !store.canRunInference(
-          document: context, workspace: context.runtimeWorkspace, hasRuntimeActions: false))
+          document: context, workspace: context.workspaceSnapshot, hasRuntimeActions: false))
       window.runInference()
       await settleWorkspaceToolbar(window)
       expectEqual(store.visionResults[65539], "Test classification")
@@ -298,7 +298,7 @@ extension AppUIComponentTestSuite.Shard1 {
       defer { try? FileManager.default.removeItem(at: root) }
       let document = WorkspaceDocument()
       defer { document.close() }
-      let store = document.stateService
+      let store = document
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents = [
           WorkspaceResourceFactory.makeVFXSource(id: 32771, name: "Source")
@@ -342,7 +342,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
       expectEqual(
-        reopened.stateService.workspaceDefinition.visions, store.workspaceDefinition.visions)
+        reopened.workspaceDefinition.visions, store.workspaceDefinition.visions)
       expectEqual(binding.wrappedValue.videoComponentInternalID, 32771)
       guard case .intervalTrigger(let trigger) = binding.wrappedValue.triggers.first?.trigger else {
         Issue.record("Missing interval trigger")

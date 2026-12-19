@@ -145,7 +145,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let baseline = try await source.snapshot(
         contentType: WorkspaceDocument.readableContentTypes[0])
       try WorkspaceBundleWriterV4().write(baseline, to: root)
-      source.stateService.editWorkspace(undoManager: nil) { workspace in
+      source.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.displayName = "First save"
       }
       let first = try await source.snapshot(contentType: WorkspaceDocument.readableContentTypes[0])
@@ -160,7 +160,7 @@ extension AppUIComponentTestSuite.Shard1 {
       document.addWindowController(NSWindowController(window: window))
       let gate = WorkspaceDocumentCloseCoordinator()
       gate.attach(to: window)
-      let actions = WorkspaceDocumentActions(stateService: source.stateService, window: window)
+      let actions = WorkspaceDocumentActions(stateService: source, window: window)
       let closed = AsyncStream<Void>.makeStream()
       let observer = NotificationCenter.default.addObserver(
         forName: NSWindow.willCloseNotification, object: window, queue: .main
@@ -186,7 +186,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       termination.request { Issue.record("A repeated pending Quit must be coalesced") }
 
-      source.stateService.editWorkspace(undoManager: nil) { workspace in
+      source.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.displayName = "Latest queued save"
       }
       let latest = try await source.snapshot(contentType: WorkspaceDocument.readableContentTypes[0])
@@ -214,7 +214,7 @@ extension AppUIComponentTestSuite.Shard1 {
         .appendingPathExtension("ldtxworkspace")
       defer { try? FileManager.default.removeItem(at: root) }
       let source = WorkspaceDocument()
-      source.stateService.editWorkspace(undoManager: nil) { workspace in
+      source.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.displayName = "Latest confirmed content"
       }
       let snapshot = try await source.snapshot(
@@ -242,7 +242,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       var started = document.started.stream.makeAsyncIterator()
       for index in 0..<saveCount {
-        source.stateService.editWorkspace(undoManager: nil) { workspace in
+        source.editWorkspace(undoManager: nil) { workspace in
           workspace.definition.displayName = "Confirmed save \(index)"
         }
         let expected = try await source.snapshot(
@@ -290,7 +290,7 @@ extension AppUIComponentTestSuite.Shard1 {
       try WorkspaceBundleWriterV4().write(baseline, to: root)
       // Neither capture nor Writer IO confirms a canonical read on the source.
       expectTrue(source.workspaceSnapshot == nil)
-      source.stateService.editWorkspace(undoManager: nil) { workspace in
+      source.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.displayName = "Unsaved after failure"
       }
       let changed = try await source.snapshot(

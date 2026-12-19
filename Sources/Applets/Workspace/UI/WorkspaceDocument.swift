@@ -30,11 +30,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public private(set) var workspaceSnapshot: WorkspaceV4Bundle?
   public var fileURL: URL? { configuration?.fileURL }
   public var lastContentModificationDate: Date? { configuration?.lastContentModificationDate }
-  public var runtimeWorkspace: WorkspaceV4Bundle? { workspaceSnapshot }
   public var localStateURL: URL?
-  // Compatibility for scene/controller clients: this is the Document itself.
-  public var stateService: WorkspaceDocument { self }
-  public var editingWorkspace: WorkspaceV4Bundle { workspace }
 
   public var workspaceDefinition: Ldtx_Workspace_V4_WorkspaceDefinitionV4 { workspace.definition }
   public var workspacePreferences: Ldtx_Workspace_V4_WorkspacePreferencesV4 {

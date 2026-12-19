@@ -227,10 +227,10 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     onShutdown: @escaping @MainActor () -> Void = {}
   ) {
-    let stateService = document.stateService
+    let stateService = document
     stateService.localStateURL = document.fileURL
     let persistence = WorkspaceV4PersistenceCoordinator(
-      workspaceSnapshot: { stateService.editingWorkspace },
+      workspaceSnapshot: { stateService.workspace },
       replaceWorkspace: { stateService.replaceEditingWorkspace($0, undoManager: nil) },
       url: document.fileURL,
       runtimeSnapshot: {
@@ -756,7 +756,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
   func validateOutputWorkspace() async throws {
     guard let document = workspaceDocument, let url = document.fileURL,
-      document.runtimeWorkspace != nil, persistenceCoordinator.hasPersistedWorkspace
+      document.workspaceSnapshot != nil, persistenceCoordinator.hasPersistedWorkspace
     else {
       throw NSError(
         domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 1,
@@ -774,7 +774,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         && Set(workspace.visionModels.keys) == Set(disk.visionModels.keys)
         && Set(workspace.images.keys) == Set(disk.images.keys)
     }
-    guard document.fileURL == url, let snapshot = document.runtimeWorkspace,
+    guard document.fileURL == url, let snapshot = document.workspaceSnapshot,
       matches(snapshot), matches(runtime)
     else {
       throw NSError(

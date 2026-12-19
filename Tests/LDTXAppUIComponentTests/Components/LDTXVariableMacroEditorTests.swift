@@ -223,7 +223,7 @@ extension AppUIComponentTestSuite.Shard2 {
     @Test("LUB-1032: Hosted chips survive undo redo and render after repeated updates")
     func hostedChipsSurviveUndoRedoAndRenderAfterRepeatedUpdates() async throws {
       let document = WorkspaceDocument()
-      let state = document.stateService
+      let state = document
       let original = richDocument([
         .text("現在のシーン："), .variable(second), .text("\n残り時間："), .variable(first),
       ])

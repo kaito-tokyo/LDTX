@@ -71,7 +71,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func deleteUsesExistingRuntimeAndPreservesOtherPrograms() async throws {
       _ = NSApplication.shared
       let document = WorkspaceDocument()
-      let service = document.stateService
+      let service = document
       service.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.programs = [
           .with {
@@ -129,11 +129,11 @@ extension AppUIComponentTestSuite.Shard2 {
       try await saveWorkspaceDocument(document, to: url, operation: .saveOperation)
       let reopened = try await loadWorkspaceDocument(at: url)
       defer { reopened.close() }
-      expectEqual(reopened.stateService.workspaceDefinition.programs.map(\.internalID), [3_276_803])
+      expectEqual(reopened.workspaceDefinition.programs.map(\.internalID), [3_276_803])
       expectTrue(
-        reopened.stateService.workspacePreferences.landscapeProgramPreferences[3_309_571] == nil)
+        reopened.workspacePreferences.landscapeProgramPreferences[3_309_571] == nil)
       expectTrue(
-        reopened.stateService.workspacePreferences.portraitProgramPreferences[3_309_571] == nil)
+        reopened.workspacePreferences.portraitProgramPreferences[3_309_571] == nil)
       await controller.shutdown()
       controller.window?.close()
       document.close()

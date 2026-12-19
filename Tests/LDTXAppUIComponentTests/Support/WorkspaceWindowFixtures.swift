@@ -48,7 +48,7 @@ func makeWorkspaceTestWindow(
   externalID: String = UUID().uuidString.lowercased()
 ) -> WorkspaceTestWindow {
   let document = WorkspaceDocument()
-  let state = stateService ?? document.stateService
+  let state = stateService ?? document
   state.editWorkspace(undoManager: nil) { workspace in
     workspace.definitionExternalID = externalID
   }

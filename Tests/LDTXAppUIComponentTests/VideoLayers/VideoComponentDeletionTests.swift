@@ -81,7 +81,7 @@ extension AppUIComponentTestSuite.Shard1 {
         }
       }
       state.inspectorSelector = .vfxVideoComponent(10)
-      let original = state.editingWorkspace
+      let original = state.workspace
       WorkspaceResourceDeletion.delete(10, kind: .videoComponent, from: state)
       expectEqual(state.workspaceDefinition.videoComponents.compactMap(\.internalID), [20])
       expectTrue(state.workspaceDefinition.canvasConfiguration?.ptsMasterVfxSourceInternalID == nil)
@@ -126,11 +126,11 @@ extension AppUIComponentTestSuite.Shard1 {
           WorkspaceResourceFactory.makeSolidColor(id: 10, name: "Color")
         ]
       }
-      let original = state.editingWorkspace
+      let original = state.workspace
       state.isOutputActive = data.outputActive
       state.isClosed = data.closed
       WorkspaceResourceDeletion.delete(data.targetID, kind: .videoComponent, from: state)
-      expectEqual(state.editingWorkspace, original)
+      expectEqual(state.workspace, original)
     }
 
     @Test("Deleting a Web Widget removes its audio gain and mute")
@@ -188,10 +188,10 @@ extension AppUIComponentTestSuite.Shard1 {
           }
         ]
       }
-      let original = state.editingWorkspace
+      let original = state.workspace
       expectTrue(WorkspaceResourceDeletion.isInUse(10, kind: .videoComponent, in: state))
       WorkspaceResourceDeletion.delete(10, kind: .videoComponent, from: state)
-      expectEqual(state.editingWorkspace, original)
+      expectEqual(state.workspace, original)
     }
   }
 }

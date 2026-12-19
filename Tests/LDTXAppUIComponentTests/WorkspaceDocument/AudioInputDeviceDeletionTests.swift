@@ -81,10 +81,10 @@ extension AppUIComponentTestSuite.Shard1 {
             id: 30, name: "Transcript", audioDeviceID: 10, locale: "ja-JP")
         ]
       }
-      let original = state.editingWorkspace
+      let original = state.workspace
       expectTrue(!WorkspaceResourceDeletion.canDelete(10, kind: .audioDevice, in: state))
       WorkspaceResourceDeletion.delete(10, kind: .audioDevice, from: state)
-      expectTrue(state.editingWorkspace == original)
+      expectTrue(state.workspace == original)
       expectTrue(WorkspaceResourceDeletion.canDelete(20, kind: .audioDevice, in: state))
     }
 
@@ -107,10 +107,10 @@ extension AppUIComponentTestSuite.Shard1 {
         ]
         workspace.definition.videoComponents = [text]
       }
-      let original = state.editingWorkspace
+      let original = state.workspace
       expectTrue(WorkspaceResourceDeletion.isInUse(30, kind: .vision, in: state))
       WorkspaceResourceDeletion.delete(30, kind: .vision, from: state)
-      expectTrue(state.editingWorkspace == original)
+      expectTrue(state.workspace == original)
 
       state.editWorkspace(undoManager: nil) { $0.definition.videoComponents = [] }
       state.inspectorSelector = .liveTranscriptionVision(30)
@@ -122,13 +122,13 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("Deleting an Audio Input Device is one Undo step")
     func deletionIsOneUndoStep() {
       let state = Self.makeState()
-      let original = state.editingWorkspace
+      let original = state.workspace
       let undoManager = UndoManager()
       WorkspaceResourceDeletion.delete(
         10, kind: .audioDevice, from: state, undoManager: undoManager)
-      expectTrue(state.editingWorkspace != original)
+      expectTrue(state.workspace != original)
       undoManager.undo()
-      expectEqual(state.editingWorkspace, original)
+      expectEqual(state.workspace, original)
       expectTrue(!undoManager.canUndo)
     }
 
@@ -147,12 +147,12 @@ extension AppUIComponentTestSuite.Shard1 {
       ])
     func unavailableDeletionPreservesContent(_ data: DeletionState) {
       let state = Self.makeState()
-      let original = state.editingWorkspace
+      let original = state.workspace
       state.isOutputActive = data.outputActive
       state.isClosed = data.closed
       expectTrue(!WorkspaceResourceDeletion.canDelete(data.targetID, kind: .audioDevice, in: state))
       WorkspaceResourceDeletion.delete(data.targetID, kind: .audioDevice, from: state)
-      expectEqual(state.editingWorkspace, original)
+      expectEqual(state.workspace, original)
     }
   }
 }

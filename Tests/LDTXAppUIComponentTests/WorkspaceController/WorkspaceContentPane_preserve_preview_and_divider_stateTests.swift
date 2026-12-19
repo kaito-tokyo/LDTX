@@ -201,7 +201,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let layout = window.contentPane.layout
       let metal = window.contentPane.pairedPreview.metalView
       layout.resizePreview(to: 300)
-      var snapshot = state.editingWorkspace
+      var snapshot = state.workspace
       snapshot.definitionExternalID = savedID
       state.replaceEditingWorkspace(snapshot, undoManager: nil)
       await settleWorkspaceToolbar(window)
