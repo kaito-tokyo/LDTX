@@ -411,16 +411,8 @@ The preview starts at 280 points. A SwiftUI drag gesture changes its height,
 and an accessibility adjustment changes it in 20-point increments. The height
 is clamped to the available space without overwriting the requested height
 during window resizing. The editors absorb the remaining space and scroll.
-WorkspaceContentLayout saves the requested height to application preferences
-under `WorkspaceContentPane.<externalID>.previewHeight`; the document's external
-ID keeps it stable across renaming. Repeated configuration does not reset a drag.
-The content View observes external ID changes and restores the corresponding
-height when a Reader snapshot replaces the initially generated ID.
-When the new height key is absent, the first frame in the legacy AppKit
-`NSSplitView Subview Frames WorkspaceContentPane.<externalID>` array supplies
-the height. A finite nonnegative height is copied once into the new key;
-existing new values take precedence and the old preference remains untouched.
-Divider configuration is not stored in the Workspace package.
+The height lasts as long as the window and is not saved, in preferences or in
+the Workspace package. Repeated configuration does not reset a drag.
 Shutdown pauses the MTKView, detaches its delegate,
 and stops the renderer before shutting down the runtimes.
 

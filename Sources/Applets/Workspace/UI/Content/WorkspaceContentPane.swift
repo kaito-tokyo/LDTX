@@ -65,9 +65,6 @@ public struct WorkspaceContentPane: View {
       minWidth: WorkspaceDocument.minimumContentWidth,
       minHeight: WorkspaceContentLayout.minimumPreviewHeight + 1
     )
-    .onChange(of: document.externalID, initial: true) { _, id in
-      layout.restore(externalID: id)
-    }
   }
 
   private var issues: [WorkspaceIssue] {
@@ -142,34 +139,9 @@ final class WorkspaceContentLayout {
 
   var selectedEditor: Editor = .audio
   var previewHeight: CGFloat = 280
-  private var persistenceKey: String?
-
-  func restore(externalID: String?) {
-    let key = externalID.map { "WorkspaceContentPane.\($0).previewHeight" }
-    guard key != persistenceKey else { return }
-    persistenceKey = key
-    previewHeight =
-      key.flatMap { UserDefaults.standard.object(forKey: $0) as? Double }
-      .flatMap { $0.isFinite ? max(Self.minimumPreviewHeight, $0) : nil } ?? 280
-    if let key, UserDefaults.standard.object(forKey: key) == nil,
-      let externalID,
-      let frames = UserDefaults.standard.stringArray(
-        forKey: "NSSplitView Subview Frames WorkspaceContentPane.\(externalID)"),
-      let first = frames.first
-    {
-      let fields = first.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-      if fields.count >= 4, let height = Double(fields[3]), height.isFinite {
-        previewHeight = max(Self.minimumPreviewHeight, height)
-        UserDefaults.standard.set(Double(previewHeight), forKey: key)
-      }
-    }
-  }
 
   func resizePreview(to height: CGFloat) {
     guard height.isFinite else { return }
     previewHeight = max(Self.minimumPreviewHeight, height)
-    if let persistenceKey {
-      UserDefaults.standard.set(Double(previewHeight), forKey: persistenceKey)
-    }
   }
 }
