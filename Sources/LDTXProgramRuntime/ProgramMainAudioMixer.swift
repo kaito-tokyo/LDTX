@@ -30,6 +30,7 @@ final class ProgramMainAudioMixer: ProgramMainAudioMixing, @unchecked Sendable {
   private var mappings: [String: String] = [:]
   private var bus: UInt64?
   private var subscription: AudioEngineSubscription?
+  private var failureObservation: AudioEngineFailureObservation?
   private var handlers: [UUID: @Sendable (CMSampleBuffer) -> Void] = [:]
   init(captureSessionCoordinator: WorkspaceCaptureSessionCoordinator) {
     engine = captureSessionCoordinator.audioEngine
@@ -43,6 +44,14 @@ final class ProgramMainAudioMixer: ProgramMainAudioMixing, @unchecked Sendable {
     mappings = inputAudioDeviceMappings
     updateGains(audioChannels: audioChannels, programPreferences: programPreferences)
     completionHandler(.success(()))
+    let observation = AudioEngineFailureObservation(
+      engine: engine, sources: Set(inputAudioDeviceMappings.values).union(["Engine"]),
+      handler: failureHandler)
+    let previous = lock.withLock {
+      defer { failureObservation = observation }
+      return failureObservation
+    }
+    previous?.cancel()
   }
   func updateGains(audioChannels: [ProgramAudioChannel], programPreferences: ProgramPreferences) {
     let next = engine.configureBus(
@@ -79,11 +88,14 @@ final class ProgramMainAudioMixer: ProgramMainAudioMixing, @unchecked Sendable {
     lock.withLock { subscription }?.noteVideoBoundary(presentationTime)
   }
   func stop(completionHandler: @escaping @Sendable () -> Void) {
-    let previous = lock.withLock {
-      let previous = subscription
-      subscription = nil
-      return previous
+    let (previous, observation) = lock.withLock {
+      defer {
+        subscription = nil
+        failureObservation = nil
+      }
+      return (subscription, failureObservation)
     }
+    observation?.cancel()
     previous?.cancel()
     bus = nil
     engine.releaseBus(owner: owner)

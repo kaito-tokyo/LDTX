@@ -820,6 +820,9 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     case .sessionInterrupted(let value):
       phase = "session-interrupted"
       code = value
+    case .audioEngineFailed(_, let status):
+      phase = "audio-engine-failed"
+      code = Int(status)
     }
     Self.logger.error(
       "Invalidated captured video after runtime failure cameraID=\(capture.request.cameraID, privacy: .private(mask: .hash)) phase=\(phase, privacy: .public) code=\(code, privacy: .public)"

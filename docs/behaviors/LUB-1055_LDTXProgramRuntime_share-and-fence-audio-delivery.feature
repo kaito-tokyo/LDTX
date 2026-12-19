@@ -28,3 +28,9 @@ Feature: share and fence audio delivery
     Given a monitor mixer with missing or late input
     When its output clock advances
     Then missing frames become silence and catch-up work remains bounded
+
+  @LUB-1055.5 @Unit
+  Scenario: Report audio device failures to captures and outputs
+    Given a recording audio capture or an output audio mix that uses an audio device
+    When the audio engine reports a Core Audio error for that device or for the engine itself
+    Then the capture or output receives that failure once, so it stops instead of continuing with silence

@@ -67,6 +67,9 @@ public enum CaptureSessionRuntimeFailure: Error, Sendable, Equatable {
   case deviceDisconnected(deviceID: String)
   case sessionRuntimeError(code: Int)
   case sessionInterrupted(reason: Int)
+  /// The audio engine reported a Core Audio error for `source`: an audio device UID, or
+  /// `"Engine"` when the engine worker stopped responding.
+  case audioEngineFailed(source: String, status: Int32)
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
     switch (lhs, rhs) {
@@ -82,8 +85,32 @@ public enum CaptureSessionRuntimeFailure: Error, Sendable, Equatable {
       lhsCode == rhsCode
     case (.sessionInterrupted(let lhsReason), .sessionInterrupted(let rhsReason)):
       lhsReason == rhsReason
+    case (
+      .audioEngineFailed(let lhsSource, let lhsStatus),
+      .audioEngineFailed(let rhsSource, let rhsStatus)
+    ):
+      lhsSource == rhsSource && lhsStatus == rhsStatus
     default:
       false
+    }
+  }
+}
+
+extension CaptureSessionRuntimeFailure: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .audioFormatChanged:
+      "The format of an audio device changed during capture."
+    case .deviceDisconnected:
+      "A capture device was disconnected."
+    case .sessionRuntimeError(let code):
+      "The capture session failed with error \(code)."
+    case .sessionInterrupted(let reason):
+      "The capture session was interrupted (reason \(reason))."
+    case .audioEngineFailed(let source, let status) where source == "Engine":
+      "The audio engine stopped responding (Core Audio error \(status))."
+    case .audioEngineFailed(let source, let status):
+      "The audio device \(source) failed with Core Audio error \(status)."
     }
   }
 }

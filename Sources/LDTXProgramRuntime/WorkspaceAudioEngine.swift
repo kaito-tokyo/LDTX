@@ -433,12 +433,65 @@ final class AudioEngineSubscription: @unchecked Sendable {
   }
 }
 
+/// Reports the first Core Audio error the engine records for one of a set of sources, once.
+final class AudioEngineFailureObservation: Sendable {
+  // @unchecked Sendable: NotificationCenter accepts removal of an observer token from any thread.
+  private final class Token: @unchecked Sendable {
+    let observer: any NSObjectProtocol
+    init(_ observer: any NSObjectProtocol) { self.observer = observer }
+  }
+  private let token = Mutex<Token?>(nil)
+  private let handler = Mutex<(@Sendable (CaptureSessionRuntimeFailure) -> Void)?>(nil)
+
+  /// Observes `sources` of `engine`: audio device UIDs, and `"Engine"` for the worker. A
+  /// failure already recorded is reported at once.
+  init(
+    engine: WorkspaceAudioEngine, sources: Set<String>,
+    handler: @escaping @Sendable (CaptureSessionRuntimeFailure) -> Void
+  ) {
+    self.handler.withLock { $0 = handler }
+    let engineID = engine.statusIdentifier
+    let observer = NotificationCenter.default.addObserver(
+      forName: WorkspaceAudioEngine.statusDidChange, object: nil, queue: nil
+    ) { [weak self] notification in
+      guard notification.object as? UUID == engineID,
+        let failures = notification.userInfo?["failures"] as? [String: Int32]
+      else { return }
+      self?.report(failures, sources: sources)
+    }
+    let box = Token(observer)
+    token.withLock { $0 = box }
+    report(engine.currentFailures, sources: sources)
+  }
+
+  private func report(_ failures: [String: Int32], sources: Set<String>) {
+    guard
+      let (source, status) = failures.filter({ sources.contains($0.key) && $0.value != 0 })
+        .min(by: { $0.key < $1.key }),
+      let handler = handler.withLock({ $0.take() })
+    else { return }
+    cancel()
+    handler(.audioEngineFailed(source: source, status: status))
+  }
+
+  /// Stops observing; no failure is reported after this returns.
+  func cancel() {
+    handler.withLock { $0 = nil }
+    if let token = token.withLock({ $0.take() }) {
+      NotificationCenter.default.removeObserver(token.observer)
+    }
+  }
+
+  deinit { cancel() }
+}
+
 /// Raw subscriber adapter used by recording clients.
 final class NativeAudioCapture: ProgramAudioCaptureStreaming, Sendable {
   private let engine: WorkspaceAudioEngine
   /// `WorkspaceCaptureSessionCoordinator.stopAndReset` can call `stop` while
   /// `startAudioCapture` is still running on another thread, so the slot is locked.
   private let subscription = Mutex<AudioEngineSubscription?>(nil)
+  private let failureObservation = Mutex<AudioEngineFailureObservation?>(nil)
   init(engine: WorkspaceAudioEngine) { self.engine = engine }
   func startAudioCapture(
     audioDeviceID: String?,
@@ -458,8 +511,13 @@ final class NativeAudioCapture: ProgramAudioCaptureStreaming, Sendable {
       return current
     }
     completionHandler(.success(()))
+    let observation = AudioEngineFailureObservation(
+      engine: engine, sources: [audioDeviceID, "Engine"], handler: failureHandler)
+    failureObservation.withLock { $0.take() }?.cancel()
+    failureObservation.withLock { $0 = observation }
   }
   func stop(completionHandler: @escaping @Sendable () -> Void) {
+    failureObservation.withLock { $0.take() }?.cancel()
     subscription.withLock { $0.take() }?.cancel()
     completionHandler()
   }
