@@ -14,7 +14,6 @@ public struct VisionProgrammerView: View {
   @State private var datasetURL: URL?
   @State private var iterations = 25
   @State private var isBusy = false
-  @State private var status: String
   @State private var selectedVision: VisionKind? = .sceneDetector
 
   @State private var isShowingTrainingSheet = false
@@ -27,12 +26,10 @@ public struct VisionProgrammerView: View {
 
   public init(
     datasetURL: URL? = nil,
-    isBusy: Bool = false,
-    status: String = "Choose a dataset to begin."
+    isBusy: Bool = false
   ) {
     _datasetURL = State(initialValue: datasetURL)
     _isBusy = State(initialValue: isBusy)
-    _status = State(initialValue: status)
   }
 
   public var body: some View {
@@ -113,7 +110,7 @@ public struct VisionProgrammerView: View {
       defaultFilename: modelFileName
     ) { result in
       switch result {
-      case .success(let url): status = "Saved \(url.lastPathComponent)"
+      case .success: break
       case .failure(let error):
         self.error = error
         isShowingError = true
@@ -128,7 +125,6 @@ public struct VisionProgrammerView: View {
     modelFile = nil
     error = nil
     modelFileName = "\(datasetURL.lastPathComponent).mlpackage"
-    status = "Preparing training…"
     isBusy = true
     defer { isBusy = false }
     do {
@@ -179,10 +175,8 @@ public struct VisionProgrammerView: View {
       fitting.completedUnitCount = fitting.totalUnitCount
       exporting.completedUnitCount = 1
       progress.localizedDescription = String(localized: "Training completed.")
-      status = "Training completed."
       isShowingTrainingSheet = false
     } catch {
-      status = "Training failed."
       self.error = error
       if isShowingTrainingSheet {
         isShowingTrainingSheet = false

@@ -18,8 +18,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func malformedMarkers() async throws {
       let url = try makeRecordingTestPackage()
       defer { try? FileManager.default.removeItem(at: url) }
-      let markerURL = try RecordingMarkerStore(recordingDirectoryURL: url).createMarker(
-        at: .zero, note: "Original")
+      let markerURL = try writeExternalRecordingMarker(in: url, at: .zero, note: "Original")
       let malformed = Data([0xff, 0xfe])
       try malformed.write(to: markerURL)
       let document = try await openRecordingTestDocument(url)
