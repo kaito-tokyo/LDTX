@@ -89,23 +89,24 @@ struct RadialGradientFillVideoComponentInspector: View {
             text: componentBinding(
               \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
           )
+          .groupsWorkspaceEdits()
           LabeledContent("Center X") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Center Y") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerY, initial: centerY, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Inner Radius") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.innerRadius, initial: innerRadius, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Outer Radius") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.outerRadius, initial: outerRadius, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }

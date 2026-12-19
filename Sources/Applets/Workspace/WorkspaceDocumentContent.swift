@@ -65,6 +65,8 @@ public struct WorkspaceDocumentContent: View {
         runInference: { [weak runtime] in runtime?.runInference() })
     )
     .environment(\.workspaceReportError, { [weak runtime] in runtime?.reportError($0) })
+    // Slider drags and typing in fields become one Undo step each.
+    .environment(\.workspaceEditGroup, stateService)
     .toolbar {
       WorkspaceToolbar(stateService: stateService, runtimeActions: actions)
     }

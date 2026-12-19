@@ -18,6 +18,41 @@ extension AppUIComponentTestSuite.Shard1 {
   @Suite("Workspace DocumentGroup persistence", .serialized)
   @MainActor
   struct WorkspaceDocumentIntegrationTestSuite {
+    @Test("LUB-1047: A continuous edit, such as typing or a slider drag, is one Undo step")
+    func continuousEditIsOneUndoStep() {
+      let state = WorkspaceDocument().stateService
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      func rename(_ name: String) {
+        undo.beginUndoGrouping()
+        state.editWorkspace(undoManager: undo) { $0.definition.displayName = name }
+        undo.endUndoGrouping()
+      }
+      rename("A")
+      let owner = UUID()
+
+      state.beginContinuousEdit(owner, undoManager: undo)
+      for name in ["AB", "ABC", "ABCD"] { rename(name) }
+      undo.beginUndoGrouping()
+      state.endContinuousEdit(owner, undoManager: undo)
+      undo.endUndoGrouping()
+
+      expectEqual(state.workspaceDefinition.displayName, "ABCD")
+      undo.undo()
+      expectEqual(state.workspaceDefinition.displayName, "A")
+      undo.redo()
+      expectEqual(state.workspaceDefinition.displayName, "ABCD")
+
+      // A continuous edit that changes nothing adds no step.
+      undo.undo()
+      expectEqual(state.workspaceDefinition.displayName, "A")
+      expectTrue(undo.canRedo)
+      // No grouping is open here, so registering a step would also fail loudly.
+      state.beginContinuousEdit(owner, undoManager: undo)
+      state.endContinuousEdit(owner, undoManager: undo)
+      expectTrue(undo.canRedo)
+    }
+
     @Test(
       "LUB-1071: Saving unchanged content recreates runtime variables; failed reads preserve them")
     func persistedAdoptionRecreatesVariables() async throws {

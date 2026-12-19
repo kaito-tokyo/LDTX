@@ -31,6 +31,7 @@ struct OcrVisionInspector: View {
       }
       Section("OCR Vision") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
+          .groupsWorkspaceEdits()
         VisionInputVideoComponentDropdown(
           videoComponents: stateService.workspaceDefinition.videoComponents,
           selection: $vision.videoComponentInternalIDIfPresent)
@@ -47,17 +48,22 @@ struct OcrVisionInspector: View {
           "Languages (comma separated)",
           text: Binding(
             get: { vision.recognitionLanguages.joined(separator: ", ") },
-            set: { vision.recognitionLanguages = Self.commaSeparatedValues($0) }))
+            set: { vision.recognitionLanguages = Self.commaSeparatedValues($0) })
+        )
+        .groupsWorkspaceEdits()
         TextField(
           "Custom Words (comma separated)",
           text: Binding(
             get: { vision.customWords.joined(separator: ", ") },
-            set: { vision.customWords = Self.commaSeparatedValues($0) }))
+            set: { vision.customWords = Self.commaSeparatedValues($0) })
+        )
+        .groupsWorkspaceEdits()
         LabeledContent("Minimum Text Height") {
           TextField(
             "Fraction", value: $vision.minimumTextHeight.defaulting(to: .init()),
             format: RationalFormatStyle()
           )
+          .groupsWorkspaceEdits()
           .multilineTextAlignment(.trailing)
           .frame(width: 90)
         }

@@ -33,11 +33,13 @@ struct WorkspaceCanvasInspector: View {
       LabeledContent("Portrait Profile", value: canvas.portraitProfileID ?? "")
       LabeledContent("Landscape Bit Rate") {
         TextField("Bits per second", value: landscapeBitRateBinding, format: .number)
+          .groupsWorkspaceEdits()
           .multilineTextAlignment(.trailing)
           .frame(width: 110)
       }
       LabeledContent("Portrait Bit Rate") {
         TextField("Bits per second", value: portraitBitRateBinding, format: .number)
+          .groupsWorkspaceEdits()
           .multilineTextAlignment(.trailing)
           .frame(width: 110)
       }

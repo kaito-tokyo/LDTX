@@ -142,7 +142,9 @@ struct WorkspaceOutputInspector: View {
           TextField(
             key,
             text:
-              Binding(recording.customFields[key]) ?? .constant(""))
+              Binding(recording.customFields[key]) ?? .constant("")
+          )
+          .groupsWorkspaceEdits()
           Button("Remove", systemImage: "minus", role: .destructive) {
             recording.wrappedValue.customFields.removeValue(forKey: key)
           }
@@ -288,6 +290,7 @@ struct WorkspaceOutputInspector: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Add Custom Field").font(.headline)
       TextField("Key", text: $newCustomFieldKey)
+        .groupsWorkspaceEdits()
         .disabled(isOutputActive)
       HStack {
         Spacer()

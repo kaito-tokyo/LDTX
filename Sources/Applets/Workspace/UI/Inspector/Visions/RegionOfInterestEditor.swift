@@ -43,6 +43,7 @@ struct RegionOfInterestEditor: View {
         formatter: NullableIntegerFormatter<Int32>(),
         prompt: numeratorPrompt
       )
+      .groupsWorkspaceEdits()
       .frame(width: 40)
       Text("/")
       TextField(
@@ -51,6 +52,7 @@ struct RegionOfInterestEditor: View {
         formatter: NullableIntegerFormatter<UInt32>(),
         prompt: Text(String(defaultDenominator))
       )
+      .groupsWorkspaceEdits()
       .frame(width: 40)
     }
     .labelsHidden()

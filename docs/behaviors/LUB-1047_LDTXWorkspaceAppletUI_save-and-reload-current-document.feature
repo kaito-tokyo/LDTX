@@ -65,3 +65,9 @@ Feature: save and reload current document
     When its document acquires a different URL
     Then the coordinator copies its local state to the new location
     And subsequent persistence operations use the new document URL
+
+  @LUB-1047.9 @Integration
+  Scenario: Make a continuous edit one Undo step
+    Given a slider drag, or typing in a field from focus to focus loss
+    When the operation changes the Workspace many times
+    Then Undo reverts the whole operation in one step, and an operation that changes nothing adds no step

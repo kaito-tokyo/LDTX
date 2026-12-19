@@ -115,6 +115,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
 
   /// Applies `next` as one undoable step. A change that leaves a resource without a valid,
   /// unique internal ID is a bug: it is reported through ``WorkspaceInternalID`` and not applied.
+  /// While a continuous edit is open, the change is applied and joins that edit's single step.
   public func replaceEditingWorkspace(_ next: WorkspaceV4Bundle, undoManager: UndoManager?) {
     guard next != workspace else { return }
     let issues = WorkspaceInternalID.issuesIntroduced(
@@ -123,14 +124,60 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       WorkspaceInternalID.reportRejectedChange(issues)
       return
     }
-    let previous = workspace
+    if continuousEdit != nil {
+      workspace = next
+      return
+    }
+    registerUndo(restoring: workspace, undoManager: undoManager)
     workspace = next
+  }
+
+  private func registerUndo(restoring previous: WorkspaceV4Bundle, undoManager: UndoManager?) {
     undoManager?.registerUndo(withTarget: self) { [weak undoManager] document in
       MainActor.assumeIsolated {
+        // An open continuous edit is folded into the step being undone: the Redo this
+        // registers returns to the Workspace including that edit's changes.
+        document.continuousEdit = nil
         document.replaceEditingWorkspace(previous, undoManager: undoManager)
       }
     }
     undoManager?.setActionName(String(localized: "Edit Workspace"))
+  }
+
+  /// The continuous edit in progress: the control that owns it and the Workspace before it.
+  private var continuousEdit: (owner: AnyHashable, start: WorkspaceV4Bundle)?
+
+  /// Starts one Undo step for a continuous operation, such as a slider drag or typing in a
+  /// field, owned by `owner`. Edits until ``endContinuousEdit(_:undoManager:)`` form that step.
+  /// Starting another owner's edit first commits the open one.
+  public func beginContinuousEdit(_ owner: AnyHashable, undoManager: UndoManager?) {
+    if let continuousEdit, continuousEdit.owner == owner { return }
+    commitContinuousEdit(undoManager: undoManager)
+    continuousEdit = (owner, workspace)
+  }
+
+  /// Ends `owner`'s continuous edit and registers its changes, if any, as one Undo step.
+  public func endContinuousEdit(_ owner: AnyHashable, undoManager: UndoManager?) {
+    guard continuousEdit?.owner == owner else { return }
+    commitContinuousEdit(undoManager: undoManager)
+  }
+
+  /// Begins or ends `owner`'s continuous edit; suits `Slider(onEditingChanged:)`.
+  public func continuousEditChanged(
+    _ isEditing: Bool, owner: AnyHashable, undoManager: UndoManager?
+  ) {
+    if isEditing {
+      beginContinuousEdit(owner, undoManager: undoManager)
+    } else {
+      endContinuousEdit(owner, undoManager: undoManager)
+    }
+  }
+
+  private func commitContinuousEdit(undoManager: UndoManager?) {
+    guard let continuousEdit else { return }
+    self.continuousEdit = nil
+    guard continuousEdit.start != workspace else { return }
+    registerUndo(restoring: continuousEdit.start, undoManager: undoManager)
   }
 
   /// UI bindings explicitly enter the same synchronous document edit operation.
@@ -316,5 +363,58 @@ public struct WorkspaceEditTargetMissingError: LocalizedError {
 
   public var errorDescription: String? {
     "The edited resource no longer exists, so the change was not applied."
+  }
+}
+
+extension EnvironmentValues {
+  /// The document whose continuous edits the controls below group into single Undo steps.
+  @Entry public var workspaceEditGroup: WorkspaceDocument?
+}
+
+/// Makes the edits made while this view, typically a text field, has focus one Undo step.
+private struct WorkspaceContinuousEditModifier: ViewModifier {
+  @Environment(\.workspaceEditGroup) private var document
+  @Environment(\.undoManager) private var undoManager
+  @FocusState private var isFocused: Bool
+  @State private var owner = UUID()
+
+  func body(content: Content) -> some View {
+    content
+      .focused($isFocused)
+      .onChange(of: isFocused) { _, focused in
+        document?.continuousEditChanged(focused, owner: owner, undoManager: undoManager)
+      }
+      .onDisappear {
+        document?.endContinuousEdit(owner, undoManager: undoManager)
+      }
+  }
+}
+
+extension View {
+  /// Groups the Workspace edits this view makes while it has focus into one Undo step.
+  public func groupsWorkspaceEdits() -> some View {
+    modifier(WorkspaceContinuousEditModifier())
+  }
+}
+
+/// A slider whose whole drag is one Undo step of the Workspace in the environment.
+public struct WorkspaceEditSlider<Value: BinaryFloatingPoint>: View
+where Value.Stride: BinaryFloatingPoint {
+  @Binding var value: Value
+  let bounds: ClosedRange<Value>
+  @Environment(\.workspaceEditGroup) private var document
+  @Environment(\.undoManager) private var undoManager
+  @State private var owner = UUID()
+
+  public init(value: Binding<Value>, in bounds: ClosedRange<Value>) {
+    _value = value
+    self.bounds = bounds
+  }
+
+  public var body: some View {
+    Slider(value: $value, in: bounds) { editing in
+      document?.continuousEditChanged(editing, owner: owner, undoManager: undoManager)
+    }
+    .onDisappear { document?.endContinuousEdit(owner, undoManager: undoManager) }
   }
 }

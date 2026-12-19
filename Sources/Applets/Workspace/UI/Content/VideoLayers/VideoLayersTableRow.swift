@@ -101,6 +101,7 @@ struct VideoLayersPlacementEditor: View {
   @Environment(\.undoManager) private var undoManager
   @Bindable var state: VideoLayersTableRowState
   @FocusState private var focusedField: Int?
+  @Environment(\.workspaceEditGroup) private var editGroup
 
   var body: some View {
     Group {
@@ -127,12 +128,22 @@ struct VideoLayersPlacementEditor: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 2)
-    .onChange(of: focusedField) { _, new in
+    .onChange(of: focusedField) { old, new in
       state.isEditing = new != nil
+      // Typing in one field is one Undo step; moving to another field starts the next.
+      if let old { editGroup?.endContinuousEdit(editOwner(old), undoManager: undoManager) }
+      if let new { editGroup?.beginContinuousEdit(editOwner(new), undoManager: undoManager) }
     }
     .onDisappear {
       state.isEditing = false
+      if let focusedField {
+        editGroup?.endContinuousEdit(editOwner(focusedField), undoManager: undoManager)
+      }
     }
+  }
+
+  private func editOwner(_ field: Int) -> AnyHashable {
+    [AnyHashable(ObjectIdentifier(state)), AnyHashable(field)]
   }
 
   private func fieldRow(

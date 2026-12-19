@@ -48,9 +48,11 @@ struct WebWidgetInspector: View {
   private func appearance(_ component: Ldtx_Workspace_V4_WebWidgetComponent) -> some View {
     Section("Web Widget") {
       TextField("Name", text: binding(\.displayName, default: "", undoManager: undoManager))
+        .groupsWorkspaceEdits()
       TextField(
         "URL", text: binding(\.url, default: "", undoManager: undoManager), prompt: Text("https://")
       )
+      .groupsWorkspaceEdits()
       .autocorrectionDisabled()
       .accessibilityIdentifier("webWidgetURLField")
       if !WorkspaceBundleValidatorV4.isValidWebWidgetURL(component.url) {
@@ -130,6 +132,7 @@ struct WebWidgetInspector: View {
             "Ports", value: loopbackPortsBinding(undoManager: undoManager),
             formatter: PortListFormatter(), prompt: Text("50021, 8080")
           )
+          .groupsWorkspaceEdits()
           .labelsHidden()
           .multilineTextAlignment(.trailing)
           .frame(width: 160)

@@ -82,18 +82,19 @@ struct ConicGradientFillVideoComponentInspector: View {
             text: componentBinding(
               \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
           )
+          .groupsWorkspaceEdits()
           LabeledContent("Center X") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerX, initial: centerX, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Center Y") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.centerY, initial: centerY, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Start Angle") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(
                 \.startAngleRadians, initial: startAngleRadians, undoManager: undoManager
               ).sliderValue(denominator: 1_000_000), in: 0...(Double.pi * 2))

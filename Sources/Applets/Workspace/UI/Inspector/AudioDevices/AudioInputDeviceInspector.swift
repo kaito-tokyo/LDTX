@@ -28,6 +28,7 @@ struct AudioInputDeviceInspector: View {
     if device != nil {
       Section("Audio Input Device") {
         TextField("Name", text: nameBinding)
+          .groupsWorkspaceEdits()
           .disabled(stateService.isOutputActive)
         if document != nil {
           WorkspacePhysicalDeviceField(

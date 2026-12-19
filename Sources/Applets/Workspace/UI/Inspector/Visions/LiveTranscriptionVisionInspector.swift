@@ -27,6 +27,7 @@ struct LiveTranscriptionVisionInspector: View {
       }
       Section("Live Transcription Vision") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
+          .groupsWorkspaceEdits()
           .disabled(stateService.isOutputActive)
         LiveTranscriptionAudioInputDropdown(
           audioDevices: stateService.workspaceDefinition.audioDevices,
@@ -52,6 +53,7 @@ struct LiveTranscriptionVisionInspector: View {
           TextField(
             "Characters", value: maximumTextLength, format: .number
           )
+          .groupsWorkspaceEdits()
           .multilineTextAlignment(.trailing)
           .frame(width: 90)
         }

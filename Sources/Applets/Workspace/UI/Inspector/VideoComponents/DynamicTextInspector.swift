@@ -24,15 +24,20 @@ struct DynamicTextInspector: View {
         if let component {
           Section("Dynamic Text") {
             TextField("Name", text: binding(\.displayName, fallback: component.displayName ?? ""))
+              .groupsWorkspaceEdits()
             LabeledContent("Width") {
               TextField(
                 "Width", value: binding(\.width, fallback: component.width ?? .init()),
-                format: RationalFormatStyle())
+                format: RationalFormatStyle()
+              )
+              .groupsWorkspaceEdits()
             }
             LabeledContent("Height") {
               TextField(
                 "Height", value: binding(\.height, fallback: component.height ?? .init()),
-                format: RationalFormatStyle())
+                format: RationalFormatStyle()
+              )
+              .groupsWorkspaceEdits()
             }
             if let rtfd = component.rtfdDocument,
               let document = try? LDTXRichTextDocument(rtfd: rtfd)

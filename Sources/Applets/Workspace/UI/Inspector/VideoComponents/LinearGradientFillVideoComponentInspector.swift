@@ -89,23 +89,24 @@ struct LinearGradientFillVideoComponentInspector: View {
             text: componentBinding(
               \.displayName, initial: component == nil ? "(invalid)" : "", undoManager: undoManager)
           )
+          .groupsWorkspaceEdits()
           LabeledContent("Start X") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.startX, initial: startX, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("Start Y") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.startY, initial: startY, undoManager: undoManager)
                 .sliderValue(denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("End X") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.endX, initial: endX, undoManager: undoManager).sliderValue(
                 denominator: 1_000_000), in: 0...1)
           }
           LabeledContent("End Y") {
-            Slider(
+            WorkspaceEditSlider(
               value: componentBinding(\.endY, initial: endY, undoManager: undoManager).sliderValue(
                 denominator: 1_000_000), in: 0...1)
           }

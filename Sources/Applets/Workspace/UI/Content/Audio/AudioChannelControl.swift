@@ -14,7 +14,7 @@ struct AudioChannelControl: View {
 
   var body: some View {
     HStack(spacing: 8) {
-      Slider(value: $value, in: -80...20)
+      WorkspaceEditSlider(value: $value, in: -80...20)
         .accessibilityLabel(title)
         .controlSize(.small)
         .padding(.horizontal, 10)

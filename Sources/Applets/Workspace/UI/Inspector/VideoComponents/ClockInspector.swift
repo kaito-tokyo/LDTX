@@ -33,6 +33,7 @@ struct ClockInspector: View {
           "Name",
           text: componentBinding(\.displayName, initial: component.displayName).defaulting(to: "")
         )
+        .groupsWorkspaceEdits()
         .disabled(isRecording)
         numericField(
           "Font Size", value: rationalBinding(\.fontSize, initial: component.fontSize))
@@ -51,6 +52,7 @@ struct ClockInspector: View {
         if component.utcOffsetMinutes != nil {
           LabeledContent("UTC Offset (minutes)") {
             TextField("Minutes", value: utcOffsetBinding, format: .number)
+              .groupsWorkspaceEdits()
               .multilineTextAlignment(.trailing)
               .frame(width: 90)
           }
@@ -239,6 +241,7 @@ struct ClockInspector: View {
   {
     LabeledContent(title) {
       TextField(title, value: value, format: RationalFormatStyle())
+        .groupsWorkspaceEdits()
         .labelsHidden()
         .multilineTextAlignment(.trailing).frame(width: 90).disabled(isRecording)
     }
@@ -272,6 +275,9 @@ private struct ClockOutlineWidthField: View {
   @State private var draft = ""
   @State private var hasInvalidDraft = false
   @FocusState private var isFocused: Bool
+  @Environment(\.workspaceEditGroup) private var editGroup
+  @Environment(\.undoManager) private var undoManager
+  @State private var editOwner = UUID()
 
   var body: some View {
     LabeledContent("Width (pixels)") {
@@ -295,6 +301,11 @@ private struct ClockOutlineWidthField: View {
       .multilineTextAlignment(.trailing)
       .frame(width: 90)
       .focused($isFocused)
+      // Typing a width is one Undo step.
+      .onChange(of: isFocused) { _, focused in
+        editGroup?.continuousEditChanged(focused, owner: editOwner, undoManager: undoManager)
+      }
+      .onDisappear { editGroup?.endContinuousEdit(editOwner, undoManager: undoManager) }
     }
     .onChange(of: value, initial: true) { _, next in
       guard !isFocused || !hasInvalidDraft else { return }

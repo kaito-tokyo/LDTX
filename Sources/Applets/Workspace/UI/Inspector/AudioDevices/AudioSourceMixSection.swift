@@ -18,7 +18,7 @@ struct AudioSourceMixSection: View {
     Section("Audio Mix") {
       LabeledContent("Gain") {
         HStack(spacing: 8) {
-          Slider(value: gainBinding, in: -80...20)
+          WorkspaceEditSlider(value: gainBinding, in: -80...20)
             .labelsHidden()
             .accessibilityLabel("Gain")
             .accessibilityIdentifier("audioSourceGainSlider")

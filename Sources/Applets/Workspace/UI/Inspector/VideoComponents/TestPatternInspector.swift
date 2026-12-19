@@ -26,6 +26,7 @@ struct TestPatternInspector: View {
     Section("Test Pattern") {
       if component != nil {
         TextField("Name", text: nameBinding)
+          .groupsWorkspaceEdits()
           .disabled(stateService.isOutputActive)
       } else {
         Text("This item is no longer present in the Workspace.")

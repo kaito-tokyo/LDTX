@@ -55,7 +55,9 @@ struct SolidColorFillVideoComponentInspector: View {
 
           TextField(
             "Name",
-            text: componentBinding(\.displayName, initial: "(invalid)", undoManager: undoManager))
+            text: componentBinding(\.displayName, initial: "(invalid)", undoManager: undoManager)
+          )
+          .groupsWorkspaceEdits()
 
           ColorPicker(
             "Color",

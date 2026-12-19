@@ -166,6 +166,7 @@ struct WorkspaceLauncherEditor: View {
       GridRow {
         Text("Name").gridColumnAlignment(.trailing)
         TextField("Name", text: field(entry.id, \.name), prompt: Text("YouTube Studio"))
+          .groupsWorkspaceEdits()
           .labelsHidden()
         Button("Remove Link", systemImage: "minus.circle") {
           edit { $0.removeAll { $0.id == entry.id } }
@@ -177,6 +178,7 @@ struct WorkspaceLauncherEditor: View {
       GridRow {
         Text("URL")
         TextField("URL", text: field(entry.id, \.url), prompt: Text("https://studio.youtube.com/"))
+          .groupsWorkspaceEdits()
           .labelsHidden()
           .textContentType(.URL)
       }

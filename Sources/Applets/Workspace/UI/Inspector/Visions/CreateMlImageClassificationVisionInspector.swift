@@ -30,6 +30,7 @@ struct LdtxSceneDetectorVisionInspector: View {
     Form {
       Section("Vision - Create ML Image Classifier") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
+          .groupsWorkspaceEdits()
         VisionInputVideoComponentDropdown(
           videoComponents: videoComponents, selection: $vision.videoComponentInternalIDIfPresent,
           title: "Input video", requiresPositiveSize: true)
