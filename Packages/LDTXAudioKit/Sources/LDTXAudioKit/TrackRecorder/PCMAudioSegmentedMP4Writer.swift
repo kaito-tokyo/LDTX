@@ -22,8 +22,8 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
   private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.PCMAudioSegmentedMP4Writer")
   private let onSegment: SegmentHandler
   private let onFailure: @Sendable (any Error) -> Void
-  private var pending: [CMSampleBuffer] = []
-  private var pendingAAC: [CMSampleBuffer] = []
+  private var pending = PendingMediaQueue<CMSampleBuffer>()
+  private var pendingAAC = PendingMediaQueue<CMSampleBuffer>()
   private var didFinishEncoder = false
   private var nextSegmentNumber: Int
   private var didStartSession = false
@@ -263,7 +263,7 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
     guard assetWriter.status == .writing else { return }
     while true {
       if !pendingAAC.isEmpty {
-        let sample = pendingAAC[0]
+        let sample = pendingAAC.first!
         do {
           let readySample = CMReadySampleBuffer(unsafeBuffer: sample)
           guard try audioReceiver.appendImmediately(readySample) else {
@@ -304,17 +304,17 @@ public final class PCMAudioSegmentedMP4Writer: NSObject, AVAssetWriterDelegate,
       liveSilenceTarget = nil
       if cursorIsSynthesized {
         do {
-          guard let trimmed = try trimmingSynthesizedOverlap(pending[0]) else {
+          guard let trimmed = try trimmingSynthesizedOverlap(pending.first!) else {
             pending.removeFirst()
             continue
           }
-          pending[0] = trimmed
+          pending.replaceFirst(with: trimmed)
         } catch {
           fail(error)
           return
         }
       }
-      let next = pending[0]
+      let next = pending.first!
       if let cursor = nextPresentationTime,
         let format = next.formatDescription,
         let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee

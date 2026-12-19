@@ -60,7 +60,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
   private let onFailure: @Sendable (any Error) -> Void
   private let queue = DispatchQueue(
     label: "tokyo.kaito.ldtx.MuxedPassthroughSegmentedMP4Writer")
-  private var pending: [PendingSample] = []
+  private var pending = PendingMediaQueue<PendingSample>()
   private var nextSegmentNumber: Int
   private var segmentStartTime: CMTime?
   private var latestVideoTime: CMTime?
