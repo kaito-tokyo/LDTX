@@ -23,6 +23,7 @@ enum MetalClockOverlayRendererError: Error, LocalizedError {
   case renderEncoderCreationFailed
   case renderFailed
   case invalidTextureSize
+  case dynamicTextDocumentMissing
 
   var errorDescription: String? {
     switch self {
@@ -38,6 +39,8 @@ enum MetalClockOverlayRendererError: Error, LocalizedError {
       "The Clock Metal shader functions are unavailable."
     case .textureCreationFailed:
       "The Clock renderer could not allocate an overlay texture."
+    case .dynamicTextDocumentMissing:
+      "The Dynamic Text has no document to draw."
     case .glyphBufferCreationFailed:
       "The Clock renderer could not allocate its glyph instance buffer."
     case .commandBufferCreationFailed:
@@ -212,6 +215,11 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
       throw MetalClockOverlayRendererError.invalidTextureSize
     }
     let component = request.component
+    // A document that cannot be decoded fails with its own error, not as a texture failure.
+    guard let data = component.resolvedRTFD else {
+      throw MetalClockOverlayRendererError.dynamicTextDocumentMissing
+    }
+    let original = try LDTXRichTextDocument(rtfd: data).attributedString()
     var rgba = [UInt8](repeating: 0, count: width * height * 4)
     let rendered = rgba.withUnsafeMutableBytes { bytes -> Bool in
       guard
@@ -219,10 +227,6 @@ final class MetalClockOverlayRenderer: ClockOverlayRendering, @unchecked Sendabl
           data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
           bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-      else { return false }
-      guard let data = component.resolvedRTFD,
-        let document = try? LDTXRichTextDocument(rtfd: data),
-        let original = try? document.attributedString()
       else { return false }
       let string = NSMutableAttributedString(attributedString: original)
       original.enumerateAttributes(in: NSRange(location: 0, length: original.length)) {

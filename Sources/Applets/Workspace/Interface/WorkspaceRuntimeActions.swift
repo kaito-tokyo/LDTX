@@ -62,6 +62,8 @@ public enum WorkspaceWebWidgetStatus: Equatable, Sendable {
   /// Loading failed, or the page stopped answering, `failures` times in a row; the page is
   /// loaded again after a backoff.
   case retrying(failures: Int)
+  /// The page could not be started; Reload tries again.
+  case failedToStart(message: String)
 }
 
 extension WorkspaceRuntimeActions {

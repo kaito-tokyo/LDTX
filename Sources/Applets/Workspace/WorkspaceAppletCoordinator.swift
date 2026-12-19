@@ -1128,6 +1128,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     case .loading: .loading
     case .running: .running
     case .retrying(let failures): .retrying(failures: failures)
+    case .failedToStart(let message): .failedToStart(message: message)
     case nil: nil
     }
   }

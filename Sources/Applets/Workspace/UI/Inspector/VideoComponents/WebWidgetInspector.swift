@@ -192,6 +192,7 @@ struct WebWidgetInspector: View {
     case .retrying(let failures):
       failures == 1
         ? "Failed to load. Retrying…" : "Failed to load \(failures) times. Retrying…"
+    case .failedToStart(let message): "Could not start the page: \(message)"
     case nil: "Not running. Save the Workspace to start the page."
     }
   }

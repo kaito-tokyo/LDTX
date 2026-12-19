@@ -90,6 +90,9 @@ public enum WebWidgetRuntimeStatus: Equatable, Sendable {
   /// The page failed to load or stopped answering; it is reloaded after a backoff.
   /// `failures` counts consecutive failures.
   case retrying(failures: Int)
+  /// The runtime could not be created, so the page never started. It is tried again on the next
+  /// synchronization or reload.
+  case failedToStart(message: String)
 }
 
 /// Runs one Web Widget page for the whole Workspace and publishes its frames to every canvas that
@@ -278,6 +281,8 @@ final class WebWidgetOverlayRuntime {
 public final class WebWidgetSessionPool {
   public nonisolated let board: WebWidgetPublicationBoard
   private var runtimes: [String: WebWidgetOverlayRuntime] = [:]
+  /// Saved components whose runtime could not be created, with the reason.
+  private var startFailures: [String: (component: WebWidgetComponent, message: String)] = [:]
   @ObservationIgnored private let makeRuntime:
     @MainActor (String, WebWidgetComponent, WebWidgetPublicationBoard) throws
       -> WebWidgetOverlayRuntime
@@ -320,17 +325,30 @@ public final class WebWidgetSessionPool {
 
   /// The status of the runtime for step `name`, or nil if no saved component has that name.
   /// Reading it in a view tracks both the runtime set and the runtime's status.
-  public func status(named name: String) -> WebWidgetRuntimeStatus? { runtimes[name]?.status }
+  public func status(named name: String) -> WebWidgetRuntimeStatus? {
+    if let failure = startFailures[name] { return .failedToStart(message: failure.message) }
+    return runtimes[name]?.status
+  }
 
-  /// Loads the page of the runtime for step `name` again. The Workspace is not changed.
-  public func reload(named name: String) { runtimes[name]?.reload() }
+  /// Loads the page of the runtime for step `name` again, or tries again to start a runtime that
+  /// could not be created. The Workspace is not changed.
+  public func reload(named name: String) {
+    if let failure = startFailures[name] {
+      start(name, failure.component)
+    } else {
+      runtimes[name]?.reload()
+    }
+  }
 
-  /// Whether any saved Web Widget has a runtime. Reading it in a view tracks the runtime set.
-  public var hasRuntimes: Bool { !runtimes.isEmpty }
+  /// Whether any saved Web Widget has a runtime or failed to start one. Reading it in a view
+  /// tracks the runtime set.
+  public var hasRuntimes: Bool { !runtimes.isEmpty || !startFailures.isEmpty }
 
-  /// Loads the page of every runtime again. The Workspace is not changed.
+  /// Loads the page of every runtime again, and tries again to start those that failed. The
+  /// Workspace is not changed.
   public func reloadAll() {
     for runtime in runtimes.values { runtime.reload() }
+    for (name, failure) in startFailures { start(name, failure.component) }
   }
 
   /// Matches the runtimes to the saved Web Widget components, keyed by step name. Turning audio
@@ -341,20 +359,29 @@ public final class WebWidgetSessionPool {
       runtime.retire()
       runtimes.removeValue(forKey: name)
     }
+    for name in startFailures.keys where components[name] == nil {
+      startFailures.removeValue(forKey: name)
+    }
     for (name, component) in components {
       if let runtime = runtimes[name] {
         runtime.update(component)
         continue
       }
-      do {
-        let runtime = try makeRuntime(name, component, board)
-        runtimes[name] = runtime
-        runtime.start()
-      } catch {
-        webWidgetLogger.error(
-          "Web widget runtime creation failed: \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
-        )
-      }
+      start(name, component)
+    }
+  }
+
+  private func start(_ name: String, _ component: WebWidgetComponent) {
+    do {
+      let runtime = try makeRuntime(name, component, board)
+      startFailures.removeValue(forKey: name)
+      runtimes[name] = runtime
+      runtime.start()
+    } catch {
+      webWidgetLogger.error(
+        "Web widget runtime creation failed: \((error as NSError).domain, privacy: .public) code=\((error as NSError).code, privacy: .public)"
+      )
+      startFailures[name] = (component, error.localizedDescription)
     }
   }
 

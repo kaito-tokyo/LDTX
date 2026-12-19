@@ -237,6 +237,9 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(
         WebWidgetInspector.statusDescription(.retrying(failures: 1)), "Failed to load. Retrying…")
       expectEqual(
+        WebWidgetInspector.statusDescription(.failedToStart(message: "No GPU.")),
+        "Could not start the page: No GPU.")
+      expectEqual(
         WebWidgetInspector.statusDescription(nil),
         "Not running. Save the Workspace to start the page.")
     }
