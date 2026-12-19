@@ -84,6 +84,13 @@ public final class WorkspaceAppletData {
 
   public static let shared = WorkspaceAppletData()
 
+  /// The physical device assigned to each resource, for every Workspace at once.
+  ///
+  /// The map is keyed by internal ID alone on purpose. Internal IDs of different Workspaces
+  /// practically never meet, because ``WorkspaceInternalIDGenerator`` gives each one a millisecond
+  /// no other ID of the app uses, and a copied package sharing its original's assignments is
+  /// intended: it means the same devices on the same Mac. Entries are kept after a resource
+  /// is deleted so that undoing the deletion restores its assignment.
   public private(set) var physicalDeviceIDsByResourceInternalID:
     [Int64: WorkspacePhysicalDeviceID] = [:]
   private static let assignmentsKey = "tokyo.kaito.ldtx.input-device-assignments.v1"
