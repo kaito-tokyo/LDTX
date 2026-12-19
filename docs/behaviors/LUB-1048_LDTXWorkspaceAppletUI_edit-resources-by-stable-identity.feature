@@ -338,3 +338,10 @@ Feature: edit resources by stable identity
     When its Delete button is used
     Then a Vision shown by a Dynamic Text stays and the button explains why
     And any other Vision is deleted and the inspector is cleared
+
+  @LUB-1048.33 @UIComponent
+  Scenario: Edit every video component through one shared path
+    Given a video component shown in its Inspector
+    When one of its fields is edited
+    Then the edit is one Undo step, an unchanged component records no step, and a missing one is reported
+    And nothing changes during output or after the Workspace closes

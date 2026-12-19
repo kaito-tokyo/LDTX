@@ -152,21 +152,13 @@ struct ClockInspector: View {
     undoManager: UndoManager?,
     _ mutation: (inout [Ldtx_Workspace_V4_ClockTextOutline]) -> Void
   ) {
-    updateVideoComponent(undoManager: undoManager) { wrapper in
-      guard case .clock(var value) = wrapper.videoComponent else { return }
+    edit(undoManager: undoManager) { value in
       mutation(&value.outlines)
-      wrapper.videoComponent = .clock(value)
     }
   }
 
   private var component: Ldtx_Workspace_V4_ClockComponent? {
-    stateService.workspaceDefinition.videoComponents.compactMap {
-      wrapper -> Ldtx_Workspace_V4_ClockComponent? in
-      guard case .clock(let component) = wrapper.videoComponent,
-        component.internalID == internalID
-      else { return nil }
-      return component
-    }.first
+    stateService.videoComponent(internalID)
   }
 
   private var isRecording: Bool { stateService.isOutputActive }
@@ -174,16 +166,8 @@ struct ClockInspector: View {
   private func componentBinding<Value>(
     _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_ClockComponent, Value>, initial: Value
   ) -> Binding<Value> {
-    Binding(
-      get: { component?[keyPath: keyPath] ?? initial },
-      set: { next in
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
-          value[keyPath: keyPath] = next
-          wrapper.videoComponent = .clock(value)
-        }
-      }
-    )
+    stateService.videoComponentBinding(
+      internalID, keyPath, fallback: initial, undoManager: undoManager)
   }
 
   private func rationalBinding(
@@ -194,31 +178,18 @@ struct ClockInspector: View {
   }
 
   private func colorBinding(
-    _ colorKeyPath: WritableKeyPath<
-      Ldtx_Workspace_V4_ClockComponent, Ldtx_Workspace_V4_Color?
-    >
+    _ colorKeyPath: WritableKeyPath<Ldtx_Workspace_V4_ClockComponent, Ldtx_Workspace_V4_Color?>
   ) -> Binding<Color> {
-    Binding(
-      get: { component?[keyPath: colorKeyPath]?.extendedSRGBSwiftUIColor ?? .clear },
-      set: { next in
-        guard let color = Ldtx_Workspace_V4_Color(extendedSRGBSwiftUIColor: next) else { return }
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
-          value[keyPath: colorKeyPath] = color
-          wrapper.videoComponent = .clock(value)
-        }
-      }
-    )
+    stateService.videoComponentColorBinding(
+      internalID, colorKeyPath, fallback: .clear, undoManager: undoManager)
   }
 
   private var hasUtcOffsetBinding: Binding<Bool> {
     Binding(
       get: { component?.utcOffsetMinutes != nil },
       set: { enabled in
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
+        edit(undoManager: undoManager) { value in
           if enabled { value.utcOffsetMinutes = 0 } else { value.utcOffsetMinutes = nil }
-          wrapper.videoComponent = .clock(value)
         }
       }
     )
@@ -228,10 +199,8 @@ struct ClockInspector: View {
     Binding(
       get: { component?.utcOffsetMinutes ?? 0 },
       set: { next in
-        updateVideoComponent { wrapper in
-          guard case .clock(var value) = wrapper.videoComponent else { return }
+        edit(undoManager: undoManager) { value in
           value.utcOffsetMinutes = next
-          wrapper.videoComponent = .clock(value)
         }
       }
     )
@@ -247,25 +216,11 @@ struct ClockInspector: View {
         .multilineTextAlignment(.trailing).frame(width: 90).disabled(isRecording)
     }
   }
-  private func updateVideoComponent(
-    _ mutation: (inout Ldtx_Workspace_V4_VideoComponentWrapper) -> Void
+  /// Applies `mutation` to this Clock as one Undo step.
+  private func edit(
+    undoManager: UndoManager?, _ mutation: (inout Ldtx_Workspace_V4_ClockComponent) -> Void
   ) {
-    updateVideoComponent(undoManager: undoManager, mutation)
-  }
-
-  private func updateVideoComponent(
-    undoManager: UndoManager?,
-    _ mutation: (inout Ldtx_Workspace_V4_VideoComponentWrapper) -> Void
-  ) {
-    guard !stateService.isOutputActive, !stateService.isClosed else { return }
-    var definition = stateService.workspaceDefinition
-    guard
-      let index = definition.videoComponents.firstIndex(where: { $0.internalID == internalID })
-    else { return stateService.reportMissingEditTarget(internalID) }
-    mutation(&definition.videoComponents[index])
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition = definition
-    }
+    stateService.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 
 }

@@ -240,7 +240,7 @@ struct WorkspaceOutputInspector: View {
       ForEach(Array(summary.tracks.enumerated()), id: \.offset) { _, track in
         LabeledContent(track.isPortrait ? "Portrait" : "Landscape") {
           Text(
-            "\(track.width)×\(track.height) \(track.frameRate) fps \(Self.megabits(track.bitRate))"
+            "\(track.width)×\(track.height) \(track.frameRate) fps \(WorkspaceBitRateText.megabits(track.bitRate))"
           )
           .monospacedDigit()
         }
@@ -252,7 +252,7 @@ struct WorkspaceOutputInspector: View {
       }
       LabeledContent("Total Bit Rate") {
         Text(
-          "\(Self.megabits(summary.aggregateBitRate)) (maximum \(summary.maximumAggregateBitrateKbps.map { Self.megabits($0 * 1000) } ?? "Auto"))"
+          "\(WorkspaceBitRateText.megabits(summary.aggregateBitRate)) (maximum \(summary.maximumAggregateBitrateKbps.map { WorkspaceBitRateText.megabits($0 * 1000) } ?? "Auto"))"
         )
       }
       LabeledContent("VOD Audio") {
@@ -262,11 +262,6 @@ struct WorkspaceOutputInspector: View {
     }
     .font(.caption)
     .accessibilityElement(children: .combine)
-  }
-
-  private static func megabits(_ bitsPerSecond: Int) -> String {
-    (Double(bitsPerSecond) / 1_000_000).formatted(.number.precision(.fractionLength(0...1)))
-      + " Mbps"
   }
 
   /// A menu of preset limits with Auto (`nil`) first. A saved value outside the presets is

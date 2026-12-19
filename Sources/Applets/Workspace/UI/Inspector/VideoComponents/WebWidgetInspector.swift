@@ -201,20 +201,14 @@ struct WebWidgetInspector: View {
     }
   }
 
-  var component: Ldtx_Workspace_V4_WebWidgetComponent? {
-    stateService.workspaceDefinition.videoComponents.first { $0.internalID == internalID }.flatMap {
-      guard case .webWidget(let widget) = $0.videoComponent else { return nil }
-      return widget
-    }
-  }
+  var component: Ldtx_Workspace_V4_WebWidgetComponent? { stateService.videoComponent(internalID) }
 
   func binding<T: Equatable>(
     _ key: WritableKeyPath<Ldtx_Workspace_V4_WebWidgetComponent, T?>, default fallback: T,
     undoManager: UndoManager?
   ) -> Binding<T> {
-    Binding(
-      get: { component?[keyPath: key] ?? fallback },
-      set: { next in edit(undoManager: undoManager) { $0[keyPath: key] = next } })
+    stateService.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
+      .defaulting(to: fallback)
   }
 
   /// Whether the frame rate is stored. Turning it off removes it, which means 30 frames per
@@ -293,21 +287,10 @@ struct WebWidgetInspector: View {
     }
   }
 
-  /// Applies `mutation` to the component as one Document edit with Undo. Nothing is recorded
-  /// when the component is unchanged, missing, or output is active.
+  /// Applies `mutation` to the component as one Document edit with Undo.
   func edit(
     undoManager: UndoManager?, _ mutation: (inout Ldtx_Workspace_V4_WebWidgetComponent) -> Void
   ) {
-    guard !stateService.isOutputActive, !stateService.isClosed, var value = component,
-      let index = stateService.workspaceDefinition.videoComponents.firstIndex(where: {
-        $0.internalID == internalID
-      })
-    else { return }
-    let previous = value
-    mutation(&value)
-    guard value != previous else { return }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
-      workspace.definition.videoComponents[index].videoComponent = .webWidget(value)
-    }
+    stateService.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 }

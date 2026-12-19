@@ -52,11 +52,7 @@ struct ImageInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_ImageComponent? {
-    stateService.workspaceDefinition.videoComponents.compactMap { wrapper in
-      guard case .image(let value) = wrapper.videoComponent, value.internalID == internalID
-      else { return nil }
-      return value
-    }.first
+    stateService.videoComponent(internalID)
   }
 
   private var imageURLBinding: Binding<URL?> {
@@ -66,20 +62,9 @@ struct ImageInspector: View {
   }
 
   private var nameBinding: Binding<String> {
-    Binding(
-      get: { component?.displayName ?? "" },
-      set: { name in
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
-          guard
-            let index = workspace.definition.videoComponents.firstIndex(where: {
-              $0.internalID == internalID
-            }),
-            case .image(var value) = workspace.definition.videoComponents[index].videoComponent
-          else { return }
-          value.displayName = name
-          workspace.definition.videoComponents[index].videoComponent = .image(value)
-        }
-      }
-    )
+    stateService.videoComponentBinding(
+      internalID, \Ldtx_Workspace_V4_ImageComponent.displayName, fallback: nil,
+      undoManager: undoManager
+    ).defaulting(to: "")
   }
 }

@@ -113,22 +113,22 @@ public struct WorkspaceInspectorContainer: View {
       SolidColorFillVideoComponentInspector(
         stateService: stateService,
         appletData: appletData,
-        videoComponentID: internalID)
+        internalID: internalID)
     case .linearGradientFillVideoComponent(let internalID):
       LinearGradientFillVideoComponentInspector(
         stateService: stateService,
         appletData: appletData,
-        videoComponentID: internalID)
+        internalID: internalID)
     case .radialGradientFillVideoComponent(let internalID):
       RadialGradientFillVideoComponentInspector(
         stateService: stateService,
         appletData: appletData,
-        videoComponentID: internalID)
+        internalID: internalID)
     case .conicGradientFillVideoComponent(let internalID):
       ConicGradientFillVideoComponentInspector(
         stateService: stateService,
         appletData: appletData,
-        videoComponentID: internalID)
+        internalID: internalID)
     case .dynamicTextVideoComponent(let internalID):
       DynamicTextInspector(
         stateService: stateService, appletData: appletData, internalID: internalID)

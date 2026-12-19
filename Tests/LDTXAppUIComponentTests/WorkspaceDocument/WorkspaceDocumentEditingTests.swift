@@ -14,6 +14,48 @@ extension AppUIComponentTestSuite.Shard2 {
   @Suite("Workspace synchronous document editing", .serialized)
   @MainActor
   struct WorkspaceDocumentEditingUnitTestSuite {
+    @Test("LUB-1048.33: Inspectors edit video components through one shared path")
+    func videoComponentEditsShareOnePath() throws {
+      let document = WorkspaceDocument()
+      document.editWorkspace(undoManager: nil) {
+        $0.definition.videoComponents = [
+          WorkspaceResourceFactory.makeSolidColor(id: 11, name: "Fill")
+        ]
+      }
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      func edit(_ id: Int64, _ name: String) {
+        undo.beginUndoGrouping()
+        document.editVideoComponent(
+          id, as: Ldtx_Workspace_V4_FillSolidColorComponent.self, undoManager: undo
+        ) { $0.displayName = name }
+        undo.endUndoGrouping()
+      }
+
+      edit(11, "Renamed")
+      expectEqual(
+        document.videoComponent(11, as: Ldtx_Workspace_V4_FillSolidColorComponent.self)?
+          .displayName, "Renamed")
+      expectTrue(undo.canUndo)
+      undo.undo()
+      expectTrue(!undo.canUndo)
+
+      // An unchanged component records no step: with no group open, registering one would
+      // fail loudly. A missing component is reported.
+      document.editVideoComponent(
+        11, as: Ldtx_Workspace_V4_FillSolidColorComponent.self, undoManager: undo
+      ) { $0.displayName = "Fill" }
+      expectTrue(!undo.canUndo)
+      edit(99, "Missing")
+      expectEqual(document.operationErrors.count, 1)
+
+      document.isOutputActive = true
+      edit(11, "During output")
+      expectEqual(
+        document.videoComponent(11, as: Ldtx_Workspace_V4_FillSolidColorComponent.self)?
+          .displayName, "Fill")
+    }
+
     @Test("LUB-1047: Apply is immediate and snapshot preserves later edits")
     func applyIsImmediateAndSnapshotPreservesLaterEdits() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

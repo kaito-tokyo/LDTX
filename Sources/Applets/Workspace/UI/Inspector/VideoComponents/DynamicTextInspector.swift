@@ -90,29 +90,14 @@ struct DynamicTextInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_DynamicTextComponent? {
-    stateService.workspaceDefinition.videoComponents.first { $0.internalID == internalID }.flatMap {
-      guard case .dynamicText(let text) = $0.videoComponent else { return nil }
-      return text
-    }
+    stateService.videoComponent(internalID)
   }
 
   private func binding<T>(
     _ key: WritableKeyPath<Ldtx_Workspace_V4_DynamicTextComponent, T?>, fallback: T
   ) -> Binding<T> {
-    Binding(
-      get: { component?[keyPath: key] ?? fallback },
-      set: { next in
-        guard !stateService.isOutputActive,
-          let index = stateService.workspaceDefinition.videoComponents.firstIndex(where: {
-            $0.internalID == internalID
-          }),
-          var value = component
-        else { return }
-        value[keyPath: key] = next
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
-          workspace.definition.videoComponents[index].videoComponent = .dynamicText(value)
-        }
-      })
+    stateService.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
+      .defaulting(to: fallback)
   }
 
   private func documentBinding(fallback: LDTXRichTextDocument) -> Binding<
@@ -123,15 +108,9 @@ struct DynamicTextInspector: View {
         component?.rtfdDocument.flatMap { try? LDTXRichTextDocument(rtfd: $0) } ?? fallback
       },
       set: { next in
-        guard !stateService.isOutputActive, var value = component,
-          let index = stateService.workspaceDefinition.videoComponents.firstIndex(where: {
-            $0.internalID == internalID
-          })
-        else { return }
-        value.rtfdDocument = next.rtfd
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
-          workspace.definition.videoComponents[index].videoComponent = .dynamicText(value)
-        }
+        stateService.editVideoComponent(
+          internalID, as: Ldtx_Workspace_V4_DynamicTextComponent.self, undoManager: undoManager
+        ) { $0.rtfdDocument = next.rtfd }
       })
   }
 }
