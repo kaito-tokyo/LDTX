@@ -106,21 +106,15 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
         })
       expectEqual(outcome, "success")
       expectEqual(result, "Current: 80.0%")
-      expectEqual(runtime.visionResults[22], result)
       try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "Current")
       try expectEqual(runtime.readVariable(.init(visionID: 22, item: .confidence)), "0.8")
-      expectTrue(runtime.visionFailureMessages[22] == nil)
     } catch {
       expectTrue(outcome != "success")
       if outcome == "cancelled" {
         expectTrue(error is CancellationError)
-        expectEqual(runtime.visionResults[22], "Previous result")
-        expectTrue(runtime.visionFailureMessages[22] == nil)
         try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "Previous")
       } else {
         expectTrue(!(error is CancellationError))
-        expectTrue(runtime.visionResults[22] == nil)
-        expectTrue(runtime.visionFailureMessages[22] != nil)
         try expectEqual(runtime.readVariable(.init(visionID: 22, item: .label)), "")
         try expectEqual(runtime.readVariable(.init(visionID: 22, item: .confidence)), "0")
       }

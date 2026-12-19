@@ -29,8 +29,6 @@ public final class WorkspaceWindowRuntime {
   public private(set) var landscapeRuntime: ProgramRuntime?
   public private(set) var portraitRuntime: ProgramRuntime?
   public private(set) var recordingState: WorkspaceRecordingState = .idle
-  public private(set) var visionFailureMessages: [Int64: String] = [:]
-  public private(set) var visionResults: [Int64: String] = [:]
   public private(set) var variableStore: [LDTXVariableKey: String]
   private var variableStoreGeneration = UUID()
   /// One Web Widget runtime per Web Widget component, shared by both canvases.
@@ -396,16 +394,11 @@ public final class WorkspaceWindowRuntime {
         }.first
       },
       frameForVision: { vision in try await self.frameForVision(vision) },
-      reportResult: { internalID, result in
-        guard self.variableStoreGeneration == generation else { return }
-        self.visionResults[internalID] = result
-        self.visionFailureMessages.removeValue(forKey: internalID)
-      },
-      reportFailure: { internalID, error in
+      // The Workspace document shows results and failures; the runtime keeps only variables.
+      reportResult: { _, _ in },
+      reportFailure: { internalID, _ in
         guard self.variableStoreGeneration == generation else { return }
         self.variableStore.reset(visionID: internalID)
-        self.visionResults.removeValue(forKey: internalID)
-        self.visionFailureMessages[internalID] = error.localizedDescription
       },
       archiveResult: { [weak self] internalID, image, output in
         self?.visionArchiveHandler?(internalID, image, output)
@@ -431,9 +424,6 @@ public final class WorkspaceWindowRuntime {
     }
     context.recordingPackageURL = { [weak self] in self?.visionArchivePackageURL }
     context.videoComponents = definition.videoComponents
-    context.reportPreparationRecovered = { [weak self] id in
-      self?.visionFailureMessages.removeValue(forKey: id)
-    }
     context.modelURL = { [weak self] id in self?.workspace.visionModels[id] }
     context.frameForSceneDetector = { [weak self] vision in
       guard let self else { throw WorkspaceVisionFeatureError.frameUnavailable }

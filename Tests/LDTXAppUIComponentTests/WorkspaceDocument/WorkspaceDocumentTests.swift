@@ -214,8 +214,6 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(!state.isInferring)
       expectEqual(state.visionResults[163843], (publishNew ? "New result" : nil))
       expectEqual(state.visionFailureMessages[163843], (publishNew ? "New diagnostic" : nil))
-      expectEqual(runtime.visionResults[163843], (publishNew ? "New result" : nil))
-      expectTrue(runtime.visionFailureMessages[163843] == nil)
       try expectEqual(runtime.readVariable(key), (publishNew ? "New label" : ""))
       try expectEqual(
         runtime.readVariable(.init(visionID: 163843, item: .confidence)), (publishNew ? "0.9" : "0")
