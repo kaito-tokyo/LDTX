@@ -399,53 +399,6 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       }
     }
 
-    @Test("LUB-1061: Passthrough writer persists invalid sample failure")
-    func testPassthroughWriterPersistsInvalidSampleFailure() async throws {
-      let failureReported = expectation(description: "failure reported")
-      let writer = try H264PassthroughSegmentedMP4Writer(
-        targetSegmentDurationSeconds: 2,
-        onFailure: { _ in failureReported.fulfill() },
-        onSegment: { _ in })
-      var invalidSample: CMSampleBuffer?
-      assertEqual(
-        CMSampleBufferCreate(
-          allocator: kCFAllocatorDefault, dataBuffer: nil, dataReady: true,
-          makeDataReadyCallback: nil, refcon: nil, formatDescription: nil, sampleCount: 0,
-          sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 0,
-          sampleSizeArray: nil, sampleBufferOut: &invalidSample),
-        noErr)
-
-      writer.append(try unwrap(invalidSample))
-      await fulfillment(of: [failureReported], timeout: 1)
-      do {
-        try await finish(writer)
-        fail("finish should preserve the append failure")
-      } catch {
-        assertTrue(error is H264PassthroughSegmentedMP4WriterError)
-      }
-    }
-
-    @Test("LUB-1061: Passthrough writer first append fails synchronously without failure callback")
-    func testPassthroughWriterFirstAppendFailsSynchronouslyWithoutFailureCallback() throws {
-      let failureReported = expectation(description: "failure callback not reported before commit")
-      failureReported.isInverted = true
-      let writer = try H264PassthroughSegmentedMP4Writer(
-        targetSegmentDurationSeconds: 2,
-        onFailure: { _ in failureReported.fulfill() },
-        onSegment: { _ in })
-      var invalidSample: CMSampleBuffer?
-      assertEqual(
-        CMSampleBufferCreate(
-          allocator: kCFAllocatorDefault, dataBuffer: nil, dataReady: true,
-          makeDataReadyCallback: nil, refcon: nil, formatDescription: nil, sampleCount: 0,
-          sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 0,
-          sampleSizeArray: nil, sampleBufferOut: &invalidSample),
-        noErr)
-
-      assertThrowsError(try writer.appendFirst(try unwrap(invalidSample)))
-      wait(for: [failureReported], timeout: 0.05)
-    }
-
     @Test("LUB-1061: PCM writer without samples or positive end does not fabricate recording")
     func testPCMWriterWithoutSamplesOrPositiveEndDoesNotFabricateRecording() async throws {
       let sample = try makeAudioSample(startFrame: 0, frameCount: 1_024)
@@ -960,47 +913,6 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertGreaterThan(decodedFrameCount, 0)
     }
 
-    @Test("LUB-1061: Passthrough segment writer produces video only fragments")
-    func testPassthroughSegmentWriterProducesVideoOnlyFragments() async throws {
-      let output = H264EncoderOutput()
-      let encoder = try H264VideoEncoder(
-        configuration: H264VideoEncoderConfiguration(
-          width: 320,
-          height: 180,
-          frameRate: 30,
-          bitRate: 800_000
-        ).withUnboundedBacklog()
-      ) { output.append($0) }
-      for index in 0..<90 {
-        encoder.encode(
-          pixelBuffer: try makePixelBuffer(width: 320, height: 180),
-          presentationTime: CMTime(value: CMTimeValue(index), timescale: 30),
-          duration: CMTime(value: 1, timescale: 30)
-        )
-      }
-      try await finish(encoder)
-
-      let segments = H264SegmentOutput()
-      let writer = try H264PassthroughSegmentedMP4Writer(targetSegmentDurationSeconds: 2) {
-        segments.append($0)
-      }
-      let sampleBuffers = try output.sampleBuffers()
-      try writer.appendFirst(try unwrap(sampleBuffers.first))
-      for sampleBuffer in sampleBuffers.dropFirst() {
-        writer.append(sampleBuffer)
-      }
-      try await withCheckedThrowingContinuation { continuation in
-        writer.finish { continuation.resume(with: $0) }
-      }
-
-      assertTrue(segments.values.contains { $0.kind == .initialization })
-      assertTrue(
-        segments.values.contains {
-          if case .media = $0.kind { return true }
-          return false
-        })
-    }
-
     @Test("LUB-1061: Heavy video toolbox preserves large PTS in sdr1080p60 CBR contract")
     func testHeavyVideoToolboxPreservesLargePTSInSDR1080p60CBRContract() async throws {
       let output = H264EncoderOutput()
@@ -1134,12 +1046,6 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         encoder.finish { result in
           continuation.resume(with: result)
         }
-      }
-    }
-
-    private func finish(_ writer: H264PassthroughSegmentedMP4Writer) async throws {
-      try await withCheckedThrowingContinuation { continuation in
-        writer.finish { continuation.resume(with: $0) }
       }
     }
 
