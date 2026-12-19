@@ -183,7 +183,9 @@ public struct WorkspaceInspectorContainer: View {
           readModelInformation: { url in
             guard let actions = runtimeActions() else { throw CancellationError() }
             return try await actions.readVisionModelInformation(at: url)
-          }
+          },
+          deleteButton: WorkspaceResourceDeleteButton(
+            stateService: stateService, kind: .vision, id: internalID)
         )
         .environment(\.outputActive, stateService.isOutputActive)
       } else {

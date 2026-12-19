@@ -39,7 +39,8 @@ struct WebWidgetInspector: View {
             .foregroundStyle(.secondary)
         }
       }
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      WorkspaceResourceDeleteButton(
+        stateService: stateService, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }

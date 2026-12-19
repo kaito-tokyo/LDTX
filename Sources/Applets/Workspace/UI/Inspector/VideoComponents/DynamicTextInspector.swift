@@ -81,7 +81,8 @@ struct DynamicTextInspector: View {
         } else {
           Text("This item is no longer present in the Workspace.")
         }
-        VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+        WorkspaceResourceDeleteButton(
+          stateService: stateService, kind: .videoComponent, id: internalID)
       }
       .disabled(stateService.isOutputActive)
     }

@@ -231,7 +231,7 @@ extension AppUIComponentTestSuite.Shard2 {
 
       let original = document.workspace
       undo.beginUndoGrouping()
-      VideoComponentDeletion.delete(7, from: document, undoManager: undo)
+      WorkspaceResourceDeletion.delete(7, kind: .videoComponent, from: document, undoManager: undo)
       undo.endUndoGrouping()
       let deleted = document.workspace
       expectTrue(deleted.definition.videoComponents.isEmpty)

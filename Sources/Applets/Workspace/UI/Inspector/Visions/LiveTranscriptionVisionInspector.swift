@@ -65,6 +65,9 @@ struct LiveTranscriptionVisionInspector: View {
           "The text variable shows the most recent characters. Words appear as soon as they are heard and are corrected when each sentence is finalized. Speech Transcriber corrects text less often; Dictation Transcriber shows each word sooner."
         )
       }
+      if let visionID {
+        WorkspaceResourceDeleteButton(stateService: stateService, kind: .vision, id: visionID)
+      }
     }
     .formStyle(.grouped)
     .task(id: vision.resolvedModel) {

@@ -659,58 +659,34 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     expectEqual(runtime.definition, before)
   }
 
-  @Test("LUB-1052: Referenced components require explicit reference removal")
-  func referencedComponentsRequireExplicitReferenceRemoval() throws {
+  @Test(
+    "LUB-1048.31: Deleting a component removes its layers and master role but not Vision inputs")
+  func deletingAComponentRemovesItsReferences() throws {
     let runtime = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
     let source = try runtime.addVFXSource(displayName: "Camera")
     let program = try runtime.addProgram(displayName: "Main")
     try runtime.setVideoLayerOrder([source], forProgramInternalID: program, target: .landscape)
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
-      try runtime.removeVideoComponent(internalID: source)
-    }
-    try runtime.setVideoLayerOrder([], forProgramInternalID: program, target: .landscape)
-    let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
-      try runtime.removeVideoComponent(internalID: source)
-    }
-    try runtime.removeVision(internalID: vision)
-    let classifierID = source + 1
-    try runtime.editDefinition {
-      let index = $0.videoComponents.firstIndex { $0.internalID == source }!
-      guard case .vfxSource(var component) = $0.videoComponents[index].videoComponent else {
-        Issue.record("Missing VFX source")
-        return
-      }
-      component.deviceWidth = 1920
-      component.deviceHeight = 1080
-      $0.videoComponents[index].videoComponent = .vfxSource(component)
-      $0.visions.append(
-        .with {
-          $0.vision = .ldtxSceneDetectorVision(
-            .with {
-              $0.internalID = classifierID
-              $0.displayName = "Classifier"
-              $0.videoComponentInternalID = source
-            })
-        })
-    }
-    let before = runtime.definition
-    #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
-      try runtime.removeVideoComponent(internalID: source)
-    }
-    expectEqual(runtime.definition, before)
-    try runtime.removeVision(internalID: classifierID)
     try runtime.editDefinition {
       var canvas = $0.canvasConfiguration ?? .init()
       canvas.ptsMasterVfxSourceInternalID = source
       $0.canvasConfiguration = canvas
     }
+    let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
+    let before = runtime.definition
     #expect(throws: WorkspaceRuntimeError.resourceInUse(source)) {
       try runtime.removeVideoComponent(internalID: source)
     }
-    try runtime.editDefinition { $0.canvasConfiguration?.ptsMasterVfxSourceInternalID = nil }
+    expectEqual(runtime.definition, before)
+
+    try runtime.removeVision(internalID: vision)
     try runtime.removeVideoComponent(internalID: source)
     expectTrue(runtime.definition.videoComponents.isEmpty)
+    expectEqual(runtime.definition.canvasConfiguration?.ptsMasterVfxSourceInternalID, nil)
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[program]?.videoLayerInternalIds, [])
+    #expect(throws: WorkspaceRuntimeError.missingResource(source)) {
+      try runtime.removeVideoComponent(internalID: source)
+    }
   }
 
   private final class WorkspaceBox {

@@ -250,7 +250,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let selector = WorkspaceInspectorSelector.webWidgetVideoComponent(688131)
       expectEqual(WorkspaceInspectorContainer.identity(of: selector), .selector(selector))
       expectEqual(selector.asRepresentation().selector, selector)
-      VideoComponentDeletion.delete(688131, from: document)
+      WorkspaceResourceDeletion.delete(688131, kind: .videoComponent, from: document)
       expectTrue(document.workspaceDefinition.videoComponents.isEmpty)
     }
   }

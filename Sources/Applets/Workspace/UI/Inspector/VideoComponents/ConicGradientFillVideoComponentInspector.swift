@@ -110,7 +110,8 @@ struct ConicGradientFillVideoComponentInspector: View {
               \.endExtendedSrgbColor, initial: endColor, undoManager: undoManager),
             supportsOpacity: true)
         }
-        VideoComponentDeleteButton(stateService: stateService, componentID: videoComponentID)
+        WorkspaceResourceDeleteButton(
+          stateService: stateService, kind: .videoComponent, id: videoComponentID)
       }
       .disabled(stateService.isOutputActive || component == nil)
     }

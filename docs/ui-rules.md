@@ -122,7 +122,23 @@ Implementation, tests, and reviews should follow these rules alongside the
 - Deletion removes the device's gain, mute, mix membership and its legacy
   per-Program mute state, as one edit in the existing Workspace Undo history. App-local physical device
   assignments are retained so Undo restores the device with its assignment.
+- A device used as a Live Transcription input must be reassigned first, as for
+  Video Components.
 
+## Visions are deleted from their Inspectors
+
+- Each Vision Inspector ends with the same right-aligned, borderless red Delete
+  button.
+- Disable deletion during output and after Workspace closure. A Vision whose
+  values a Dynamic Text shows stays until those values are removed from the
+  Dynamic Text; show that reason beside the disabled action.
+
+## One deletion rule
+
+- Every delete, from an Inspector or from the runtime editing API, goes through
+  `WorkspaceV4Bundle.removeResource(_:kind:)`. It refuses only what a Vision or a
+  Dynamic Text still needs, and removes every other reference with the resource
+  in the same edit.
 
 ## Audio sources join mixes in their Inspectors
 

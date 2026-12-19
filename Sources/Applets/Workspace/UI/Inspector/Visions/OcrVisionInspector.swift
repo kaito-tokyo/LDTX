@@ -76,6 +76,9 @@ struct OcrVisionInspector: View {
           }?.renderingSize ?? (1920, 1080), roi: $vision.regionOfInterest.defaulting(to: .init()))
       }
       .disabled(stateService.isOutputActive)
+      if let visionID {
+        WorkspaceResourceDeleteButton(stateService: stateService, kind: .vision, id: visionID)
+      }
     }
     .formStyle(.grouped)
   }

@@ -21,6 +21,8 @@ struct LdtxSceneDetectorVisionInspector: View {
   var readModelInformation: (URL) async throws -> WorkspaceVisionModelInformation = { _ in
     throw CocoaError(.featureUnsupported)
   }
+  /// The Delete button, which needs the document; nil in previews.
+  var deleteButton: WorkspaceResourceDeleteButton? = nil
   @State private var modelInformation: WorkspaceVisionModelInformation?
   @State private var modelInformationFailure: String?
 
@@ -81,6 +83,7 @@ struct LdtxSceneDetectorVisionInspector: View {
             .textSelection(.enabled)
         }
       }
+      deleteButton
     }
     .formStyle(.grouped)
     .task(

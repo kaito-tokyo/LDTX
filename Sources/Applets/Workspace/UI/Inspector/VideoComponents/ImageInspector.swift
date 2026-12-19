@@ -25,7 +25,8 @@ struct ImageInspector: View {
       VideoComponentProgramLayers(
         stateService: stateService, appletData: appletData, componentID: internalID)
       formContent
-      VideoComponentDeleteButton(stateService: stateService, componentID: internalID)
+      WorkspaceResourceDeleteButton(
+        stateService: stateService, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
