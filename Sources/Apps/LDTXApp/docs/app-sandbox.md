@@ -30,7 +30,7 @@ remains enabled independently of the sandbox.
 | --- | --- |
 | `com.apple.security.app-sandbox` | Enables the sandbox. |
 | `com.apple.security.network.client` | RTMPS publishing, the YouTube Live API, OAuth token requests, and DASH upload. |
-| `com.apple.security.network.server` | The OAuth loopback redirect listener in `AppAuthAuthorizationPresenter`. |
+| `com.apple.security.network.server` | The OAuth loopback redirect listener in `LoopbackOAuthAuthorizationPresenter`. |
 | `com.apple.security.device.usb` | Stream Deck access through `IOHIDManager`. |
 | `com.apple.security.device.camera`, `com.apple.security.device.audio-input` | Capture input devices. |
 | `com.apple.security.files.user-selected.read-write` | Opening and saving Workspace and recording documents, importing models and OAuth clients, and choosing output folders. |

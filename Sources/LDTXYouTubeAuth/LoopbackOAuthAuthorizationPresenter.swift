@@ -34,18 +34,9 @@ final class LoopbackOAuthAuthorizationPresenter {
       completionHandler(.failure(LoopbackOAuthAuthorizationError.authorizationAlreadyInProgress))
       return
     }
-    let presentationWindow =
-      NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
-      ?? NSApplication.shared.windows.first
-    guard presentationWindow != nil else {
-      completionHandler(.failure(LoopbackOAuthAuthorizationError.missingPresentationWindow))
-      return
-    }
-
     do {
       let state = try Self.randomURLSafeString(byteCount: 32)
       let verifier = try Self.randomURLSafeString(byteCount: 32)
-      let challenge = Self.base64URL(SHA256.hash(data: Data(verifier.utf8)))
       let parameters = NWParameters.tcp
       parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
       parameters.acceptLocalOnly = true
@@ -104,7 +95,6 @@ final class LoopbackOAuthAuthorizationPresenter {
         return
       }
       do {
-        _ = try LoopbackOAuthRedirect.validate(listenerURL: redirectURI)
         let challenge = Self.base64URL(SHA256.hash(data: Data(codeVerifier.utf8)))
         let authorizationURL = try requestBuilder(redirectURI, authorizationState, challenge)
         guard NSWorkspace.shared.open(authorizationURL) else {
@@ -279,7 +269,6 @@ struct OAuthCallbackHeaders {
 }
 
 enum LoopbackOAuthAuthorizationError: Error, LocalizedError {
-  case missingPresentationWindow
   case authorizationAlreadyInProgress
   case loopbackListenerStartFailed
   case browserCouldNotBeOpened
@@ -292,8 +281,6 @@ enum LoopbackOAuthAuthorizationError: Error, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .missingPresentationWindow:
-      "A window is required to present the OAuth authentication session."
     case .authorizationAlreadyInProgress:
       "A YouTube authorization session is already in progress."
     case .loopbackListenerStartFailed:
@@ -313,17 +300,5 @@ enum LoopbackOAuthAuthorizationError: Error, LocalizedError {
     case .invalidLoopbackRedirect:
       "The OAuth callback URL must use the IPv4 loopback interface."
     }
-  }
-}
-
-enum LoopbackOAuthRedirect {
-  static func validate(listenerURL: URL) throws -> URL {
-    guard listenerURL.scheme == "http", listenerURL.host == "127.0.0.1",
-      listenerURL.port != nil, listenerURL.path == "/oauth2callback",
-      listenerURL.user == nil, listenerURL.password == nil, listenerURL.fragment == nil
-    else {
-      throw LoopbackOAuthAuthorizationError.invalidLoopbackRedirect
-    }
-    return listenerURL
   }
 }
