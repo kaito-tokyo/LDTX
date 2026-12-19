@@ -14,7 +14,6 @@ public struct VisionProgrammerView: View {
   @State private var datasetURL: URL?
   @State private var iterations = 25
   @State private var isBusy = false
-  @State private var selectedVision: VisionKind? = .sceneDetector
 
   @State private var isShowingTrainingSheet = false
   @State private var trainingProgress: Progress?
@@ -33,25 +32,12 @@ public struct VisionProgrammerView: View {
   }
 
   public var body: some View {
-    NavigationSplitView {
-      List(selection: $selectedVision) {
-        Text("Scene Detector")
-          .tag(VisionKind.sceneDetector)
+    sceneDetectorContent
+      .alert("Error", isPresented: $isShowingError, presenting: error) { _ in
+        Button("OK") { error = nil }
+      } message: { error in
+        Text(error.localizedDescription)
       }
-      .navigationTitle("Vision Types")
-      .navigationSplitViewColumnWidth(min: 160, ideal: 180)
-    } detail: {
-      switch selectedVision {
-      case .sceneDetector: sceneDetectorContent
-      case nil:
-        ContentUnavailableView("Choose a Vision type", systemImage: "eye")
-      }
-    }
-    .alert("Error", isPresented: $isShowingError, presenting: error) { _ in
-      Button("OK") { error = nil }
-    } message: { error in
-      Text(error.localizedDescription)
-    }
   }
 
   var sceneDetectorContent: some View {
@@ -203,10 +189,6 @@ public struct VisionProgrammerView: View {
       .padding()
       .frame(minWidth: 320)
     }
-  }
-
-  enum VisionKind: Hashable {
-    case sceneDetector
   }
 
   private struct ModelFile: FileDocument {
