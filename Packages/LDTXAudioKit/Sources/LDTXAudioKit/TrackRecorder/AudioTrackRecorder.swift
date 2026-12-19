@@ -109,7 +109,7 @@ public final class AudioTrackRecorder: @unchecked Sendable {
         writer.error?.localizedDescription ?? "unknown writer error")
     }
     let result = queue.sync { makeResult() }
-    engine.stop()
+    try engine.stop()
     return result
   }
 
