@@ -7,8 +7,9 @@ SPDX-License-Identifier: Apache-2.0
 # Rendering Pipeline Data Formats
 
 This document defines the media formats at the boundaries between Program
-rendering, live output, recording, and DASH delivery. The initial output
-profile is `sdr-1080p60`.
+rendering, live output, recording, and DASH delivery. Size, frame rate, and
+bit rate come from each Canvas's Program configuration; the values below are
+fixed by the encoders.
 
 ## Video
 
@@ -23,16 +24,23 @@ profile is `sdr-1080p60`.
   full-range stream.
 - **Preview:** the Program preview kernel expands video-range frames to full
   range before converting to RGB.
-- **Encoded stream:** H.264 High@L4.2, 1920×1080 at 60 fps, constant bit rate
-  of 6,000,000 bit/s, Rec.709 primaries/transfer/matrix, 8-bit 4:2:0,
-  **video range**, closed GOP of 120 frames (2 seconds), no B-frames, and no
-  open GOP. The actual SPS/PPS and codec string are the source of truth and
-  must be verified before publishing initialization or media segments; a
-  sample whose format description declares full-range video is rejected.
+- **Encoded stream:** H.264 at level 4.2, High profile unless a Twitch
+  Enhanced Broadcasting rendition asks for Main, at the configured size, frame
+  rate, and constant bit rate, Rec.709 primaries/transfer/matrix, 8-bit 4:2:0,
+  **video range**, a closed GOP whose key-frame interval is the target segment
+  duration (2 seconds by default), and no B-frames. The actual SPS/PPS and
+  codec string are the source of truth and must be verified before publishing
+  initialization or media segments; a sample whose format description
+  declares full-range video is rejected.
+- **Encoders per output:** each Canvas has one encoder, and its encoded
+  stream is fan-out input for recording, YouTube, and Standard Twitch. It runs
+  only when one of them reads it. Twitch gets a dedicated encoder of its Canvas
+  when the Canvas's bit rate is above Twitch's limit, and Twitch Enhanced
+  Broadcasting encodes each of its renditions separately. Outputs never share
+  an encoder with another Canvas.
 - **Container and delivery:** fragmented MP4 initialization/media segments,
-  DASH segments of 2 seconds, and the recording manifest all use the verified
-  stream codec and color description. A single encoded video sample stream is
-  fan-out input for both recording and YouTube/DASH output.
+  DASH segments, and the recording manifest all use the verified stream codec
+  and color description.
 
 ## Audio
 
@@ -41,7 +49,8 @@ profile is `sdr-1080p60`.
 - **Encoder input:** timestamped normalized PCM sample buffers. Audio PTS must
   be continuous; discontinuities are output-session errors rather than silently
   retimed samples.
-- **Encoded stream:** AAC-LC, 48,000 Hz, stereo, 128,000 bit/s.
-- **Container and delivery:** the same encoded AAC sample stream is muxed with
-  the H.264 stream for fragmented MP4/DASH and recorded output. Audio/video
-  timing follows the output session's shared timeline.
+- **Encoded stream:** AAC-LC, 48,000 Hz, stereo, 128,000 bit/s unless an
+  output sets its own bit rate (Twitch Enhanced Broadcasting does).
+- **Encoders per output:** the recording and each RTMPS output encode AAC
+  from the Program mix themselves; no encoded audio stream is shared between
+  outputs. Audio/video timing follows the output session's shared timeline.
