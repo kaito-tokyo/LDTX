@@ -439,6 +439,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       stateService.outputFailureMessage = message
     }
     synchronizeVision()
+    // App-local data is shared by every window; the first window opened reports what failed.
+    for failure in appletData.takeLoadFailures() { reportError(failure) }
   }
 
   isolated deinit {

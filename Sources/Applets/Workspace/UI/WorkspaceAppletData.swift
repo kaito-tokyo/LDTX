@@ -5,7 +5,25 @@
 import Foundation
 import LDTXCorelibs
 import LDTXWorkspaceAppletModel
+import OSLog
 import Observation
+
+/// App-local data that could not be read. The stored bytes were kept under `backupKey`, so
+/// the next write to `key` does not lose them.
+public struct WorkspaceAppletDataUnreadableError: LocalizedError, Equatable {
+  public let key: String
+  public let backupKey: String
+
+  public var errorDescription: String? {
+    String(
+      localized:
+        "Some app settings for Workspaces could not be read and were reset. The unreadable data was kept as \(backupKey)."
+    )
+  }
+}
+
+private let appletDataLogger = Logger(
+  subsystem: "tokyo.kaito.ldtx", category: "WorkspaceAppletData")
 
 /// Persists app-local state for Workspace packages.
 @MainActor
@@ -40,16 +58,53 @@ public final class WorkspaceAppletData {
   }
 
   private func persist<Value: Encodable>(_ values: [UUID: Value], key: String) {
-    guard let data = try? PropertyListEncoder().encode(values) else { return }
-    userDefaults.set(data, forKey: Self.outputDataKey(key))
+    write(key: Self.outputDataKey(key)) { try PropertyListEncoder().encode(values) }
+  }
+
+  /// Stores the encoded value, or logs why it cannot be encoded and keeps the stored data.
+  private func write(key: String, _ encode: () throws -> Data) {
+    do {
+      userDefaults.set(try encode(), forKey: key)
+    } catch {
+      appletDataLogger.fault(
+        "app-local data not written key=\(key, privacy: .public) error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
+      )
+    }
+  }
+
+  /// Data that failed to load since the last ``takeLoadFailures()``.
+  public private(set) var loadFailures: [WorkspaceAppletDataUnreadableError] = []
+
+  /// Returns the load failures not yet reported, so that each is reported once.
+  public func takeLoadFailures() -> [WorkspaceAppletDataUnreadableError] {
+    defer { loadFailures = [] }
+    return loadFailures
+  }
+
+  /// Decodes the data stored at `key`. Data that does not decode is copied to a backup key,
+  /// unless an earlier failure already kept a copy there, and reported in ``loadFailures``.
+  private func readStored<Value>(_ key: String, _ decode: (Data) throws -> Value) -> Value? {
+    guard let data = userDefaults.data(forKey: key) else { return nil }
+    do {
+      return try decode(data)
+    } catch {
+      let backupKey = key + ".unreadable"
+      if userDefaults.object(forKey: backupKey) == nil {
+        userDefaults.set(data, forKey: backupKey)
+      }
+      appletDataLogger.error(
+        "app-local data unreadable key=\(key, privacy: .public) backup=\(backupKey, privacy: .public) error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
+      )
+      loadFailures.append(.init(key: key, backupKey: backupKey))
+      return nil
+    }
   }
 
   private func loadOutputData() {
     func load<Value: Decodable>(_ key: String) -> [UUID: Value] {
-      guard let data = userDefaults.data(forKey: Self.outputDataKey(key)),
-        let values = try? PropertyListDecoder().decode([UUID: Value].self, from: data)
-      else { return [:] }
-      return values
+      readStored(Self.outputDataKey(key)) {
+        try PropertyListDecoder().decode([UUID: Value].self, from: $0)
+      } ?? [:]
     }
     recordingFolderPaths = load("recording-folder-paths")
     recordingFolderBookmarks = load("recording-folder-bookmarks")
@@ -104,15 +159,17 @@ public final class WorkspaceAppletData {
     updated[internalID] = identifier
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
-    guard let data = try? encoder.encode(updated) else { return }
-    userDefaults.set(data, forKey: Self.assignmentsKey)
+    write(key: Self.assignmentsKey) { try encoder.encode(updated) }
     physicalDeviceIDsByResourceInternalID = updated
   }
 
   private func loadAssignments() {
-    guard let data = userDefaults.data(forKey: Self.assignmentsKey),
-      let assignments = try? PropertyListDecoder().decode(
-        [Int64: WorkspacePhysicalDeviceID].self, from: data)
+    guard
+      let assignments = readStored(
+        Self.assignmentsKey,
+        {
+          try PropertyListDecoder().decode([Int64: WorkspacePhysicalDeviceID].self, from: $0)
+        })
     else { return }
     // Reading a Workspace rewrites IDs saved before sub numbers to sub number 1; an entry
     // already in that form wins over one that only maps to it.
@@ -144,7 +201,7 @@ public final class WorkspaceAppletData {
   private let userDefaults: UserDefaults
   private let streamKeyKeychainItem: DataProtectionKeychainItem
   private let twitchStreamKeyKeychainItem: DataProtectionKeychainItem
-  private(set) var statesByWorkspacePath: [String: WorkspaceLocalState]
+  private(set) var statesByWorkspacePath: [String: WorkspaceLocalState] = [:]
   public private(set) var youtubeStreamKeyConfigurations: [YouTubeRTMPSStreamKeyConfiguration] = []
   public private(set) var twitchStreamKeyConfigurations: [TwitchStreamKeyConfiguration] = []
 
@@ -175,12 +232,8 @@ public final class WorkspaceAppletData {
       ?? DataProtectionKeychainItem(
         service: Self.twitchStreamKeyKeychainService, account: Self.streamKeyKeychainAccount,
         operations: streamKeyKeychainItem.operations)
-    if let data = userDefaults.data(forKey: Self.persistenceKey),
-      let store = try? Self.decodeLocalStateStore(from: data)
-    {
+    if let store = readStored(Self.persistenceKey, Self.decodeLocalStateStore(from:)) {
       statesByWorkspacePath = store.mapValues { $0.withEntityInternalIDs() }
-    } else {
-      statesByWorkspacePath = [:]
     }
     loadOutputData()
     loadAssignments()
@@ -214,11 +267,9 @@ public final class WorkspaceAppletData {
   public func setState(_ state: WorkspaceLocalState, for workspaceURL: URL) {
     var updatedStates = statesByWorkspacePath
     updatedStates[workspaceURL.standardizedFileURL.path] = state
-    guard
-      let data = try? Self.encodeLocalStateStore(
-        updatedStates.filter { !transientPaths.contains($0.key) })
-    else { return }
-    userDefaults.set(data, forKey: Self.persistenceKey)
+    write(key: Self.persistenceKey) {
+      try Self.encodeLocalStateStore(updatedStates.filter { !transientPaths.contains($0.key) })
+    }
     statesByWorkspacePath = updatedStates
   }
 
