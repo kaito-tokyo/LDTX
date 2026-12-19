@@ -64,5 +64,3 @@ exact chroma values at odd rectangle edges differ slightly from the source.
   `waitUntilCompleted()`. Moving to completion handlers would not lower CPU or
   GPU work and would extend buffer lifetimes past `render`. Revisit it if render
   ticks start to run late, for example on an older GPU or with more Programs.
-
-`Tools/CompositorBench` compares compositor variants on a synthetic workload.
