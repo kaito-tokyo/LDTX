@@ -18,17 +18,13 @@ public enum ProgramOutputEncodingConfiguration {
 }
 
 public struct ProgramOutputMediaChannelLimits: Sendable, Equatable {
-  public var maximumPendingEventCount: Int
   public var maximumPendingDuration: Duration
   public var drainTimeout: Duration
 
   public init(
-    maximumPendingEventCount: Int = 10_000,
-    maximumPendingDuration: Duration = .seconds(30),
+    maximumPendingDuration: Duration = ProgramOutputLatency.budget,
     drainTimeout: Duration = .seconds(30)
   ) {
-    precondition(maximumPendingEventCount > 0)
-    self.maximumPendingEventCount = maximumPendingEventCount
     self.maximumPendingDuration = maximumPendingDuration
     self.drainTimeout = drainTimeout
   }
@@ -136,12 +132,11 @@ public final class ProgramOutputMediaHub: @unchecked Sendable {
       let now = now()
       let outcome = lock.withLock { () -> EnqueueOutcome in
         guard state.isOpen else { return .closed }
-        let exceededCount = state.pendingEventCount >= limits.maximumPendingEventCount
         let exceededDuration =
           state.oldestPendingEnqueueInstant.map {
             now - $0 >= limits.maximumPendingDuration
           } ?? false
-        if exceededCount || exceededDuration {
+        if exceededDuration {
           state.isOpen = false
           guard !state.didReportOverflow else { return .closed }
           state.didReportOverflow = true

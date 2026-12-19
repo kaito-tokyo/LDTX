@@ -132,6 +132,9 @@ public enum RTMPPublisherEvent: Sendable, Equatable {
   case audioSequenceHeaderSent
   case firstAudioSampleSent
   case reconnecting(attempt: Int)
+  /// A key frame resumed the stream after a reconnect; the samples produced while the
+  /// connection was down, and until that key frame, were discarded.
+  case resumed(droppedSampleCount: Int)
   case stopped
 }
 

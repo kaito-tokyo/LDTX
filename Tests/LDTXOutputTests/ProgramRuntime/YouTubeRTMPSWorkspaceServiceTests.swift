@@ -31,6 +31,8 @@ extension OutputTestSuite {
       service.appendLandscapeVideo(video)
       service.appendLandscapeAudioMix(audio)
       try await publishing
+      service.appendLandscapeVideo(video)
+      service.appendLandscapeAudioMix(try makePCMSample(frameCount: 2_048, startFrame: 50_048))
       let result = await service.finish()
 
       if case .failure(let error) = result { Issue.record("unexpected failure: \(error)") }
@@ -68,8 +70,8 @@ extension OutputTestSuite {
       expectEqual(snapshot.audioFormats[.landscape]?.bitRate, 128_000)
     }
 
-    @Test("LUB-1016: Starts after both canvas formats and delivers buffered media in order")
-    func startsAfterBothCanvasFormatsAndDeliversBufferedMediaInOrder() async throws {
+    @Test("LUB-1016: Starts after both canvas formats and discards media until it publishes")
+    func startsAfterBothCanvasFormatsAndDiscardsMediaUntilItPublishes() async throws {
       let publisher = FakeDualRTMPSPublisher()
       let service = YouTubeRTMPSWorkspaceService(
         destinations: try destinations(),
@@ -84,6 +86,13 @@ extension OutputTestSuite {
       service.appendPortraitVideo(video)
       service.appendPortraitAudioMix(audio)
       try await publishing
+      let beforePublishing = await publisher.snapshot()
+      expectEqual(beforePublishing.videoCanvases, [])
+      let laterAudio = try makePCMSample(frameCount: 2_048, startFrame: 50_048)
+      service.appendLandscapeVideo(video)
+      service.appendLandscapeAudioMix(laterAudio)
+      service.appendPortraitVideo(video)
+      service.appendPortraitAudioMix(laterAudio)
       let result = await service.finish()
 
       if case .failure(let error) = result { Issue.record("unexpected failure: \(error)") }
@@ -113,35 +122,6 @@ extension OutputTestSuite {
       } catch {
         expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .stopped)
       }
-    }
-
-    @Test("LUB-1016: Fails and stops when pending media limit is exceeded")
-    func failsAndStopsWhenPendingMediaLimitIsExceeded() async throws {
-      let publisher = FakeDualRTMPSPublisher()
-      let failure = DispatchSemaphore(value: 0)
-      let service = YouTubeRTMPSWorkspaceService(
-        destinations: try destinations(),
-        publisher: publisher,
-        pendingMediaLimit: 1,
-        failureHandler: { error in
-          expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .pendingMediaLimitExceeded)
-          failure.signal()
-        })
-      let video = try await makeVideoSample()
-
-      service.appendLandscapeVideo(video)
-      service.appendPortraitVideo(video)
-      await expectTrue(waits(for: failure, timeout: 2))
-      let result = await service.finish()
-
-      guard case .failure(let error) = result else {
-        Issue.record("expected failure")
-        return
-      }
-      expectEqual(error as? YouTubeRTMPSWorkspaceServiceError, .pendingMediaLimitExceeded)
-      let snapshot = await publisher.snapshot()
-      expectEqual(snapshot.startCount, 0)
-      expectTrue(snapshot.stopCount >= 1)
     }
 
     private func destinations() throws -> YouTubeDualRTMPSDestinations {
@@ -181,7 +161,9 @@ extension OutputTestSuite {
       return try require(pixelBuffer)
     }
 
-    private func makePCMSample(frameCount: Int) throws -> CMSampleBuffer {
+    private func makePCMSample(frameCount: Int, startFrame: Int64 = 48_000) throws
+      -> CMSampleBuffer
+    {
       let data = Data(repeating: 0, count: frameCount * 2 * MemoryLayout<Float32>.size)
       var blockBuffer: CMBlockBuffer?
       let blockStatus = CMBlockBufferCreateWithMemoryBlock(
@@ -227,7 +209,7 @@ extension OutputTestSuite {
       expectEqual(formatStatus, noErr)
       var timing = CMSampleTimingInfo(
         duration: CMTime(value: 1, timescale: 48_000),
-        presentationTimeStamp: CMTime(value: 48_000, timescale: 48_000),
+        presentationTimeStamp: CMTime(value: startFrame, timescale: 48_000),
         decodeTimeStamp: .invalid)
       var sample: CMSampleBuffer?
       let sampleStatus = CMSampleBufferCreateReady(

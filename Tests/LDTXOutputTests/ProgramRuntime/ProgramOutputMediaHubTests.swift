@@ -58,12 +58,10 @@ extension OutputTestSuite {
       let firstCompleted = DispatchSemaphore(value: 0)
       let overflowReported = DispatchSemaphore(value: 0)
       let otherReceived = DispatchSemaphore(value: 0)
-      let hub = ProgramOutputMediaHub()
+      let clock = LockedMediaHubInstant()
+      let hub = ProgramOutputMediaHub(now: { clock.now })
       let limited = hub.subscribe(
-        limits: ProgramOutputMediaChannelLimits(
-          maximumPendingEventCount: 1,
-          maximumPendingDuration: .seconds(30),
-          drainTimeout: .seconds(1)),
+        limits: ProgramOutputMediaChannelLimits(drainTimeout: .seconds(1)),
         mainVideo: { _ in
           firstStarted.signal()
           releaseFirst.wait()
@@ -77,13 +75,16 @@ extension OutputTestSuite {
           }
           overflowReported.signal()
         })
+      // The shared clock jumps past the budget; only the stalled subscriber may overflow.
       let other = hub.subscribe(
+        limits: ProgramOutputMediaChannelLimits(maximumPendingDuration: .seconds(3_600)),
         mainVideo: { _ in otherReceived.signal() },
         mainAudioMix: { _ in })
       let sample = try makeEmptyMediaHubSampleBuffer()
 
       hub.publishMainVideo(sample)
       await expectTrue(waits(for: firstStarted, timeout: 1))
+      clock.advance(by: ProgramOutputLatency.budget)
       hub.publishMainVideo(sample)
       await expectTrue(waits(for: overflowReported, timeout: 1))
       releaseFirst.signal()
@@ -102,7 +103,6 @@ extension OutputTestSuite {
       let hub = ProgramOutputMediaHub()
       let subscription = hub.subscribe(
         limits: ProgramOutputMediaChannelLimits(
-          maximumPendingEventCount: 10,
           maximumPendingDuration: .seconds(30),
           drainTimeout: .milliseconds(20)),
         mainVideo: { _ in
@@ -170,7 +170,6 @@ extension OutputTestSuite {
       let hub = ProgramOutputMediaHub(now: { clock.now })
       let subscription = hub.subscribe(
         limits: ProgramOutputMediaChannelLimits(
-          maximumPendingEventCount: 10,
           maximumPendingDuration: .milliseconds(200),
           drainTimeout: .seconds(1)),
         mainVideo: { _ in

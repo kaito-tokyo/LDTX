@@ -50,7 +50,6 @@ public struct TwitchMultitrackVODAudioTrack: Sendable, Equatable {
 }
 
 public enum TwitchMultitrackRTMPSServiceError: Error, LocalizedError, Equatable {
-  case pendingMediaLimitExceeded
   case stopped
   /// Twitch closed the connection right after publishing, which it does when the tracks do
   /// not match the configuration it issued.
@@ -58,8 +57,6 @@ public enum TwitchMultitrackRTMPSServiceError: Error, LocalizedError, Equatable 
 
   public var errorDescription: String? {
     switch self {
-    case .pendingMediaLimitExceeded:
-      "Enhanced Broadcasting output reached its pending media limit."
     case .stopped:
       "The Enhanced Broadcasting output has already stopped."
     case .closedAfterPublishing:
@@ -72,10 +69,9 @@ public enum TwitchMultitrackRTMPSServiceError: Error, LocalizedError, Equatable 
 /// track and an optional VOD AAC track over one Enhanced RTMP connection.
 ///
 /// Tracks come from separate encoders, so media is interleaved by decode time before it is
-/// sent. Every key frame gets Twitch's Broadcast Performance Metrics SEI.
-// @unchecked Sendable: `tail`, `acceptsMedia` and `queuedMediaCount` are read and written only
-// inside `lock`; other stored properties are immutable, and media is processed in `Core`.
-public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
+/// sent. Every key frame gets Twitch's Broadcast Performance Metrics SEI. Media is discarded
+/// until the connection publishes.
+public final class TwitchMultitrackRTMPSService: Sendable {
   public typealias FailureHandler = @Sendable (any Error) -> Void
 
   // @unchecked Sendable: the sample buffer is only read, and handed once to `Core`.
@@ -83,19 +79,14 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     let value: CMSampleBuffer
   }
 
-  private let lock = NSLock()
   private let core: Core
-  private let pendingMediaLimit: Int
-  private var tail: Task<Void, Never>?
-  private var acceptsMedia = true
-  private var queuedMediaCount = 0
+  private let chain: ProgramOutputMediaChain<Core>
 
   public convenience init(
     destination: YouTubeRTMPSDestination,
     videoTracks: [TwitchMultitrackVideoTrack],
     audioBitRate: Int,
     vodAudioTrack: TwitchMultitrackVODAudioTrack? = nil,
-    pendingMediaLimit: Int = 7_200,
     eventHandler: @escaping @Sendable (YouTubeRTMPSPublisherEvent) -> Void = { _ in },
     failureHandler: @escaping FailureHandler
   ) {
@@ -103,7 +94,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
       vodAudioTrack: vodAudioTrack,
       publisher: YouTubeRTMPSPublisher(options: .standard, eventHandler: eventHandler),
-      pendingMediaLimit: pendingMediaLimit, failureHandler: failureHandler)
+      failureHandler: failureHandler)
   }
 
   init(
@@ -112,18 +103,18 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     audioBitRate: Int,
     vodAudioTrack: TwitchMultitrackVODAudioTrack? = nil,
     publisher: any TwitchMultitrackPublishing,
-    pendingMediaLimit: Int = 7_200,
     now: @escaping @Sendable () -> Date = { Date() },
+    clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
     failureHandler: @escaping FailureHandler
   ) {
-    precondition(pendingMediaLimit > 0)
     precondition(videoTracks.first?.trackID == 0)
-    self.pendingMediaLimit = pendingMediaLimit
-    core = Core(
+    let core = Core(
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
-      vodAudioTrack: vodAudioTrack, publisher: publisher, pendingMediaLimit: pendingMediaLimit,
-      now: now,
+      vodAudioTrack: vodAudioTrack, publisher: publisher, now: now,
       failureHandler: failureHandler)
+    self.core = core
+    chain = ProgramOutputMediaChain(
+      target: core, now: clock, failure: { await $0.reportFailure($1) })
   }
 
   public func appendVideo(_ sampleBuffer: CMSampleBuffer, trackID: UInt8) {
@@ -144,31 +135,11 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
   }
 
   public func failMediaDelivery(_ error: any Error) {
-    lock.withLock {
-      guard acceptsMedia else { return }
-      acceptsMedia = false
-      let preceding = tail
-      let core = core
-      tail = Task {
-        await preceding?.value
-        await core.reportFailure(error)
-      }
-    }
+    chain.fail(error)
   }
 
   public func finish() async -> Result<Void, any Error> {
-    let task: Task<Void, Never> = lock.withLock {
-      acceptsMedia = false
-      let preceding = tail
-      let core = core
-      let task = Task {
-        await preceding?.value
-        await core.finish()
-      }
-      tail = task
-      return task
-    }
-    await task.value
+    await chain.finish { await $0.finish() }
     return await core.result
   }
 
@@ -177,27 +148,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
   }
 
   private func enqueueMedia(_ operation: @escaping @Sendable (Core) async -> Void) {
-    lock.withLock {
-      guard acceptsMedia else { return }
-      guard queuedMediaCount < pendingMediaLimit else {
-        acceptsMedia = false
-        let preceding = tail
-        let core = core
-        tail = Task {
-          await preceding?.value
-          await core.reportFailure(TwitchMultitrackRTMPSServiceError.pendingMediaLimitExceeded)
-        }
-        return
-      }
-      queuedMediaCount += 1
-      let preceding = tail
-      let core = core
-      tail = Task {
-        await preceding?.value
-        await operation(core)
-        self.lock.withLock { self.queuedMediaCount -= 1 }
-      }
-    }
+    chain.enqueue(operation)
   }
 
   actor Core {
@@ -216,7 +167,6 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     private let audioBitRate: Int
     private let vodAudioTrack: TwitchMultitrackVODAudioTrack?
     private let publisher: any TwitchMultitrackPublishing
-    private let pendingMediaLimit: Int
     private let now: @Sendable () -> Date
     private let failureHandler: FailureHandler
     private var videoFormats: [UInt8: YouTubeRTMPSVideoFormat] = [:]
@@ -225,6 +175,7 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
     private var metrics = TwitchBroadcastPerformanceMetricsTracker()
     private var inputCounts: [UInt8: UInt32] = [:]
     private var outputCounts: [UInt8: UInt32] = [:]
+    private var startTask: Task<Void, Never>?
     private var isPublishing = false
     private var isFinished = false
     private var failure: (any Error)?
@@ -236,7 +187,6 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       audioBitRate: Int,
       vodAudioTrack: TwitchMultitrackVODAudioTrack?,
       publisher: any TwitchMultitrackPublishing,
-      pendingMediaLimit: Int,
       now: @escaping @Sendable () -> Date,
       failureHandler: @escaping FailureHandler
     ) {
@@ -245,7 +195,6 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       self.audioBitRate = audioBitRate
       self.vodAudioTrack = vodAudioTrack
       self.publisher = publisher
-      self.pendingMediaLimit = pendingMediaLimit
       self.now = now
       self.failureHandler = failureHandler
       interleaver = TwitchMultitrackInterleaver(
@@ -309,7 +258,9 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
           await reportFailure(error)
         }
       }
+      // Finishing also abandons a connect still in progress, which then ends without a failure.
       await publisher.finish()
+      await startTask?.value
     }
 
     /// The track's encoder, created at its first sample; `nil` for VOD audio without a VOD
@@ -347,20 +298,20 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       return AudioEncoding(trackID: trackID, encoder: encoder, format: audioFormat)
     }
 
+    /// Media before the connection publishes is discarded: queuing it would put the stream
+    /// behind real time by the time the connection took.
     private func enqueue(_ media: TwitchMultitrackInterleaver.Media) async throws {
-      interleaver.append(media)
-      if !isPublishing {
-        guard interleaver.count <= pendingMediaLimit else {
-          throw TwitchMultitrackRTMPSServiceError.pendingMediaLimitExceeded
-        }
-        try await startIfReady()
-        guard isPublishing else { return }
+      guard isPublishing else {
+        startIfReady()
+        return
       }
+      interleaver.append(media)
       for ready in interleaver.drainReady() { try await deliver(ready) }
     }
 
-    private func startIfReady() async throws {
-      guard !isPublishing, let audioFormat = liveAudio?.format,
+    /// Connects once every track has its format, apart from the media.
+    private func startIfReady() {
+      guard !isPublishing, startTask == nil, let audioFormat = liveAudio?.format,
         let primary = videoTracks.first, var primaryFormat = videoFormats[primary.trackID]
       else { return }
       // Every announced track sends its sequence header first, so the VOD track waits for its
@@ -379,15 +330,20 @@ public final class TwitchMultitrackRTMPSService: @unchecked Sendable {
       }
       primaryFormat.frameRate = Double(primary.frameRate)
       primaryFormat.bitRate = primary.bitRate
-      do {
-        try await publisher.connect(
-          to: destination, videoFormat: primaryFormat, audioFormat: audioFormat,
-          additionalVideoFormats: additional, additionalAudioFormats: additionalAudio)
-      } catch {
-        throw Self.mapped(error)
+      let destination = destination
+      startTask = Task {
+        do {
+          try await publisher.connect(
+            to: destination, videoFormat: primaryFormat, audioFormat: audioFormat,
+            additionalVideoFormats: additional, additionalAudioFormats: additionalAudio)
+          guard canAcceptMedia else { return }
+          isPublishing = true
+          resumePublishingWaiters()
+        } catch {
+          guard !isFinished else { return }
+          await reportFailure(Self.mapped(error))
+        }
       }
-      isPublishing = true
-      resumePublishingWaiters()
     }
 
     private func deliver(_ media: TwitchMultitrackInterleaver.Media) async throws {

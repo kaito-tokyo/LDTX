@@ -87,6 +87,7 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Output | `MP4TimingBoxUnitTestSuite` | `Tests/LDTXOutputTests/MP4/MP4TimingBoxTests.swift` |
 | Output | `DualCanvasRecordingPackageIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/DualCanvasRecordingPackageTests.swift` |
 | Medium | `ProgramAudioMonitorMixerIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramAudioMonitorMixerTests.swift` |
+| Output | `ProgramOutputMediaChainTests` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramOutputMediaChainTests.swift` |
 | Output | `ProgramOutputMediaHubIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramOutputMediaHubTests.swift` |
 | Output | `ProgramOutputVideoTimelineUnitTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramOutputVideoTimelineTests.swift` |
 | Output | `ProgramVideoPTSSelectorHostClockIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ProgramVideoPTSSelectorHostClockTests.swift` |

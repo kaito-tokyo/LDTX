@@ -50,7 +50,7 @@ These rules come from LDTX's output design, not a specification.
 
 | ID | Behavior | Tests |
 |---|---|---|
-| LDTX-1 | After a disconnect, media is dropped, not buffered, until the connection is re-established and track 0 has a key frame. | `LDTX-1: Reconnects at next key frame without buffering media` |
+| LDTX-1 | After a disconnect, the publisher reconnects in the background. Appends return at once and media is dropped, not buffered, until the connection is re-established and track 0 has a key frame; the `resumed` event reports how many samples were dropped. | `LDTX-1: Reconnects in the background and discards media until a key frame` |
 | LDTX-2 | A media value the format module refuses ends the call with that error, without reconnecting. | `LDTX-2: Media encoding failure does not reconnect` |
 | LDTX-3 | Connecting, the handshake and the commands share one deadline; the transport is closed when it passes. Sending one media message has its own deadline. | `LDTX-3: Connection establishment has a deadline` |
 | LDTX-4 | `finish()` cancels a reconnect that is waiting. | `LDTX-4: Finish cancels a sleeping reconnect` |

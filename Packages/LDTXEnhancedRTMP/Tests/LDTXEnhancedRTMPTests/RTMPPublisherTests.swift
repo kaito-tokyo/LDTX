@@ -5,6 +5,7 @@
 import Foundation
 import LDTXEnhancedRTMP
 import LDTXEnhancedRTMPFormat
+import Synchronization
 import Testing
 
 enum RTMPPublisherTestSuite {}
@@ -69,22 +70,35 @@ extension RTMPPublisherTestSuite {
       await publisher.finish()
     }
 
-    @Test("LDTX-1: Reconnects at next key frame without buffering media")
-    func reconnectsAtNextKeyFrameWithoutBufferingMedia() async throws {
+    @Test("LDTX-1: Reconnects in the background and discards media until a key frame")
+    func reconnectsInTheBackgroundAndDiscardsMediaUntilAKeyFrame() async throws {
       let transport = MockRTMPTransport()
-      let publisher = RTMPPublisher(transport: transport, options: .init(reconnectDelays: [.zero]))
+      let events = PublisherEventLog()
+      let publisher = RTMPPublisher(
+        transport: transport, options: .init(reconnectDelays: [.milliseconds(50)]),
+        eventHandler: { events.append($0) })
       try await publisher.connect(
         to: destination("secret"), videoFormat: videoFormat, audioFormat: audioFormat)
       try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 0))
       await transport.failNextWriteAndPrepareReconnect()
       try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 1))
-      await expectEqual(publisher.state, .reconnecting(attempt: 0))
+      #expect(await publisher.state != .publishing)
+      // A key frame during the outage returns at once instead of waiting for the reconnect.
+      let clock = ContinuousClock()
+      let start = clock.now
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 2))
       try await publisher.appendAudio(
-        RTMPAudioSample(rawAACData: Data([1]), presentationTime: .init(milliseconds: 1)))
-      try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 2))
-      await expectEqual(publisher.state, .reconnecting(attempt: 0))
-      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 3))
+        RTMPAudioSample(rawAACData: Data([1]), presentationTime: .init(milliseconds: 2)))
+      #expect(start.duration(to: clock.now) < .milliseconds(50))
+
+      for _ in 0..<200 where await publisher.state != .publishing {
+        try await Task.sleep(for: .milliseconds(5))
+      }
       await expectEqual(publisher.state, .publishing)
+      try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 3))
+      #expect(!events.values.contains { if case .resumed = $0 { true } else { false } })
+      try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 4))
+      #expect(events.values.contains(.resumed(droppedSampleCount: 3)))
       await publisher.finish()
     }
 
@@ -129,12 +143,8 @@ extension RTMPPublisherTestSuite {
       await transport.failNextWriteAndPrepareReconnect()
       try await publisher.appendVideo(videoSample(keyFrame: false, timestamp: 1))
 
-      let reconnect = Task {
-        try await publisher.appendVideo(videoSample(keyFrame: true, timestamp: 2))
-      }
       try await Task.sleep(for: .milliseconds(10))
       await publisher.finish()
-      await #expect(throws: RTMPPublisherError.self) { try await reconnect.value }
       await expectEqual(publisher.state, .stopped)
       await expectEqual(transport.connectCount, 1)
     }
@@ -490,4 +500,10 @@ private actor MockRTMPTransport: RTMPTransport {
       chunkStreamID: 3, messageTypeID: 20, messageStreamID: 0, timestamp: 0,
       payload: payload)
   }
+}
+
+private final class PublisherEventLog: Sendable {
+  private let storage = Mutex<[RTMPPublisherEvent]>([])
+  var values: [RTMPPublisherEvent] { storage.withLock { $0 } }
+  func append(_ event: RTMPPublisherEvent) { storage.withLock { $0.append(event) } }
 }

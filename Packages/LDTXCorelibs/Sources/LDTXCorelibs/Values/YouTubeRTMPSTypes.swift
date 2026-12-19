@@ -115,6 +115,9 @@ public enum YouTubeRTMPSPublisherEvent: Sendable, Equatable {
   case audioSequenceHeaderSent
   case firstAudioSampleSent
   case reconnecting(attempt: Int)
+  /// A key frame resumed the stream after a reconnect; the samples produced meanwhile were
+  /// discarded.
+  case resumed(droppedSampleCount: Int)
   case stopped
 
   public var logDescription: String {
@@ -130,6 +133,7 @@ public enum YouTubeRTMPSPublisherEvent: Sendable, Equatable {
     case .audioSequenceHeaderSent: "audio sequence header sent"
     case .firstAudioSampleSent: "first audio sample sent"
     case .reconnecting(let attempt): "reconnecting attempt \(attempt)"
+    case .resumed(let count): "resumed after dropping \(count) samples"
     case .stopped: "stopped"
     }
   }

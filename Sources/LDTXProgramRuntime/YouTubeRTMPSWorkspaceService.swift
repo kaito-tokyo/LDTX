@@ -21,13 +21,10 @@ protocol YouTubeRTMPSPublishing: Sendable {
 extension YouTubeDualRTMPSPublisher: YouTubeRTMPSPublishing {}
 
 public enum YouTubeRTMPSWorkspaceServiceError: Error, LocalizedError, Equatable {
-  case pendingMediaLimitExceeded
   case stopped
 
   public var errorDescription: String? {
     switch self {
-    case .pendingMediaLimitExceeded:
-      "RTMPS output reached its pending media limit."
     case .stopped:
       "The RTMPS output service has already stopped."
     }
@@ -50,29 +47,21 @@ public struct YouTubeRTMPSVideoEncodingMetadata: Sendable, Equatable {
 
 /// Converts and serially delivers the configured Workspace Canvas outputs to
 /// YouTube RTMPS. The service starts only after receiving H.264 and PCM
-/// formats for every configured Canvas.
-// @unchecked Sendable: The mutable state (`tail`, `acceptsMedia`, `queuedMediaCount`) is read and
-// written only inside `lock`, and all other stored properties are immutable; media processing
-// happens in the `Core` actor.
-public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
+/// formats for every configured Canvas, and discards media until it publishes.
+public final class YouTubeRTMPSWorkspaceService: Sendable {
   public typealias FailureHandler = @Sendable (any Error) -> Void
 
   // @unchecked Sendable: The `CMSampleBuffer` is only read, and is handed once to the `Core` actor
-  // through a queued task chained on `tail`.
+  // through the media chain.
   private struct SendableSampleBuffer: @unchecked Sendable {
     let value: CMSampleBuffer
   }
 
-  private let lock = NSLock()
   private let core: Core
-  private let pendingMediaLimit: Int
-  private var tail: Task<Void, Never>?
-  private var acceptsMedia = true
-  private var queuedMediaCount = 0
+  private let chain: ProgramOutputMediaChain<Core>
 
   public convenience init(
     destinations: YouTubeDualRTMPSDestinations,
-    pendingMediaLimit: Int = 3_600,
     eventHandler:
       @escaping @Sendable (
         YouTubeRTMPSCanvas, YouTubeRTMPSPublisherEvent
@@ -82,41 +71,38 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
     self.init(
       destinations: YouTubeRTMPSDestinations(destinations),
       publisher: YouTubeDualRTMPSPublisher(eventHandler: eventHandler),
-      pendingMediaLimit: pendingMediaLimit,
       failureHandler: failureHandler)
   }
 
   init(
     destinations: YouTubeRTMPSDestinations,
     publisher: any YouTubeRTMPSPublishing,
-    pendingMediaLimit: Int = 3_600,
     videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata] = [:],
+    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
     failureHandler: @escaping FailureHandler
   ) {
-    precondition(pendingMediaLimit > 0)
-    self.pendingMediaLimit = pendingMediaLimit
-    core = Core(
+    let core = Core(
       destinations: destinations,
       publisher: publisher,
-      pendingMediaLimit: pendingMediaLimit,
       videoEncodingMetadata: videoEncodingMetadata,
       failureHandler: failureHandler)
+    self.core = core
+    chain = ProgramOutputMediaChain(
+      target: core, now: now, failure: { await $0.reportFailure($1) })
   }
 
   convenience init(
     destinations: YouTubeDualRTMPSDestinations,
     publisher: any YouTubeRTMPSPublishing,
-    pendingMediaLimit: Int = 3_600,
     failureHandler: @escaping FailureHandler
   ) {
     self.init(
       destinations: YouTubeRTMPSDestinations(destinations), publisher: publisher,
-      pendingMediaLimit: pendingMediaLimit, failureHandler: failureHandler)
+      failureHandler: failureHandler)
   }
 
   public convenience init(
     destinations: YouTubeRTMPSDestinations,
-    pendingMediaLimit: Int = 3_600,
     videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata] = [:],
     eventHandler:
       @escaping @Sendable (
@@ -127,7 +113,6 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
     self.init(
       destinations: destinations,
       publisher: YouTubeDualRTMPSPublisher(eventHandler: eventHandler),
-      pendingMediaLimit: pendingMediaLimit,
       videoEncodingMetadata: videoEncodingMetadata,
       failureHandler: failureHandler)
   }
@@ -153,31 +138,11 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
   }
 
   public func failMediaDelivery(_ error: any Error) {
-    lock.withLock {
-      guard acceptsMedia else { return }
-      acceptsMedia = false
-      let preceding = tail
-      let core = core
-      tail = Task {
-        await preceding?.value
-        await core.reportFailure(error)
-      }
-    }
+    chain.fail(error)
   }
 
   public func finish() async -> Result<Void, any Error> {
-    let task: Task<Void, Never> = lock.withLock {
-      acceptsMedia = false
-      let preceding = tail
-      let core = core
-      let task = Task {
-        await preceding?.value
-        await core.finish()
-      }
-      tail = task
-      return task
-    }
-    await task.value
+    await chain.finish { await $0.finish() }
     return await core.result
   }
 
@@ -188,31 +153,11 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
   private func enqueueMedia(
     _ operation: @escaping @Sendable (Core) async -> Void
   ) {
-    lock.withLock {
-      guard acceptsMedia else { return }
-      guard queuedMediaCount < pendingMediaLimit else {
-        acceptsMedia = false
-        let preceding = tail
-        let core = core
-        tail = Task {
-          await preceding?.value
-          await core.reportFailure(YouTubeRTMPSWorkspaceServiceError.pendingMediaLimitExceeded)
-        }
-        return
-      }
-      queuedMediaCount += 1
-      let preceding = tail
-      let core = core
-      tail = Task {
-        await preceding?.value
-        await operation(core)
-        self.lock.withLock { self.queuedMediaCount -= 1 }
-      }
-    }
+    chain.enqueue(operation)
   }
 
   private actor Core {
-    private enum PendingMedia: Sendable {
+    private enum Media: Sendable {
       case video(YouTubeRTMPSVideoSample, YouTubeRTMPSCanvas)
       case audio(YouTubeRTMPSAudioSample, YouTubeRTMPSCanvas)
     }
@@ -225,12 +170,11 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
 
     private let destinations: YouTubeRTMPSDestinations
     private let publisher: any YouTubeRTMPSPublishing
-    private let pendingMediaLimit: Int
     private let videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata]
     private let failureHandler: FailureHandler
     private var landscape = CanvasState()
     private var portrait = CanvasState()
-    private var pendingMedia: [PendingMedia] = []
+    private var startTask: Task<Void, Never>?
     private var isPublishing = false
     private var isFinished = false
     private var failure: (any Error)?
@@ -239,13 +183,11 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
     init(
       destinations: YouTubeRTMPSDestinations,
       publisher: any YouTubeRTMPSPublishing,
-      pendingMediaLimit: Int,
       videoEncodingMetadata: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoEncodingMetadata],
       failureHandler: @escaping FailureHandler
     ) {
       self.destinations = destinations
       self.publisher = publisher
-      self.pendingMediaLimit = pendingMediaLimit
       self.videoEncodingMetadata = videoEncodingMetadata
       self.failureHandler = failureHandler
     }
@@ -263,10 +205,10 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
             try YouTubeOutputMediaSampleConverter.rtmpsVideoFormat(from: sampleBuffer),
             for: canvas)
         }
-        try await deliverOrBuffer(
+        try await deliverIfPublishing(
           .video(
             try YouTubeOutputMediaSampleConverter.rtmpsVideoSample(from: sampleBuffer), canvas))
-        try await startIfReady()
+        startIfReady()
       } catch {
         await reportFailure(error)
       }
@@ -278,10 +220,10 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
         let encoder = try audioEncoder(for: canvas, sampleBuffer: sampleBuffer)
         for sample in try encoder.encode(sampleBuffer) {
           for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-            try await deliverOrBuffer(.audio(packet, canvas))
+            try await deliverIfPublishing(.audio(packet, canvas))
           }
         }
-        try await startIfReady()
+        startIfReady()
       } catch {
         await reportFailure(error)
       }
@@ -293,19 +235,18 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       if !isPublishing, failure == nil {
         resumePublishingWaiters(throwing: YouTubeRTMPSWorkspaceServiceError.stopped)
       }
-      guard failure == nil else {
-        await publisher.stop()
-        return
-      }
-      do {
-        for canvas in destinations.canvases {
-          try await finishAudio(canvas: canvas)
+      if failure == nil, isPublishing {
+        do {
+          for canvas in destinations.canvases {
+            try await finishAudio(canvas: canvas)
+          }
+        } catch {
+          await reportFailure(error)
         }
-        try await startIfReady()
-      } catch {
-        await reportFailure(error)
       }
+      // Stopping also abandons a start still in progress, which then ends without a failure.
       await publisher.stop()
+      await startTask?.value
     }
 
     private var canAcceptMedia: Bool { !isFinished && failure == nil }
@@ -333,13 +274,16 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       guard let encoder = state(for: canvas).audioEncoder else { return }
       for sample in try encoder.finish() {
         for packet in try YouTubeOutputMediaSampleConverter.rtmpsAudioSamples(from: sample) {
-          try await deliverOrBuffer(.audio(packet, canvas))
+          try await deliverIfPublishing(.audio(packet, canvas))
         }
       }
     }
 
-    private func startIfReady() async throws {
-      guard !isPublishing else { return }
+    /// Starts publishing once every Canvas has its formats. The start runs apart from the
+    /// media, which is discarded until it completes: queuing it would put the stream behind real
+    /// time by the time the connection took.
+    private func startIfReady() {
+      guard !isPublishing, startTask == nil else { return }
       var videoFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSVideoFormat] = [:]
       var audioFormats: [YouTubeRTMPSCanvas: YouTubeRTMPSAudioFormat] = [:]
       for canvas in destinations.canvases {
@@ -354,29 +298,29 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
         videoFormats[canvas] = videoFormat
         audioFormats[canvas] = audioFormat
       }
-      try await publisher.start(
-        destinations: destinations,
-        videoFormats: videoFormats,
-        audioFormats: audioFormats)
-      isPublishing = true
-      resumePublishingWaiters()
-      let buffered = pendingMedia
-      pendingMedia.removeAll(keepingCapacity: false)
-      for media in buffered { try await deliver(media) }
+      let destinations = destinations
+      startTask = Task {
+        do {
+          try await publisher.start(
+            destinations: destinations,
+            videoFormats: videoFormats,
+            audioFormats: audioFormats)
+          guard canAcceptMedia else { return }
+          isPublishing = true
+          resumePublishingWaiters()
+        } catch {
+          guard !isFinished else { return }
+          await reportFailure(error)
+        }
+      }
     }
 
-    private func deliverOrBuffer(_ media: PendingMedia) async throws {
-      if isPublishing {
-        try await deliver(media)
-        return
-      }
-      guard pendingMedia.count < pendingMediaLimit else {
-        throw YouTubeRTMPSWorkspaceServiceError.pendingMediaLimitExceeded
-      }
-      pendingMedia.append(media)
+    private func deliverIfPublishing(_ media: Media) async throws {
+      guard isPublishing else { return }
+      try await deliver(media)
     }
 
-    private func deliver(_ media: PendingMedia) async throws {
+    private func deliver(_ media: Media) async throws {
       switch media {
       case .video(let sample, let canvas):
         try await publisher.appendVideo(sample, canvas: canvas)
@@ -389,7 +333,6 @@ public final class YouTubeRTMPSWorkspaceService: @unchecked Sendable {
       guard failure == nil else { return }
       failure = error
       resumePublishingWaiters(throwing: error)
-      pendingMedia.removeAll(keepingCapacity: false)
       await publisher.stop()
       failureHandler(error)
     }

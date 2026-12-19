@@ -214,6 +214,7 @@ extension YouTubeRTMPSPublisherEvent {
     case .audioSequenceHeaderSent: self = .audioSequenceHeaderSent
     case .firstAudioSampleSent: self = .firstAudioSampleSent
     case .reconnecting(let attempt): self = .reconnecting(attempt: attempt)
+    case .resumed(let count): self = .resumed(droppedSampleCount: count)
     case .stopped: self = .stopped
     }
   }

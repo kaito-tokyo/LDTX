@@ -109,6 +109,16 @@ the output, and a later disconnect reconnects up to 25 times with exponential
 backoff, then resumes at a keyframe after resending both codec sequence
 headers.
 
+Connecting and reconnecting run apart from the media, which is discarded, not
+queued, until the connection publishes and track 0 has a key frame; the
+`resumed` event logs how many samples a reconnect discarded. Timestamps keep
+their origin across a reconnect, so they jump forward by the outage. Queuing
+the media would replay the outage late and leave the stream behind real time.
+While publishing, every queue between the Program and the ingest fails the
+output once its oldest media has waited `ProgramOutputLatency.budget`, two
+seconds. This follows OBS Studio, which also drops media while disconnected and
+resumes at a key frame.
+
 Normative references:
 
 - [YouTube Dual stream](https://support.google.com/youtube/answer/2474026)
