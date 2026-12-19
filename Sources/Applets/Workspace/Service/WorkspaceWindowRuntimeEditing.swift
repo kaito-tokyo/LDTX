@@ -335,6 +335,10 @@ extension WorkspaceWindowRuntime {
           throw WorkspaceRuntimeError.missingResource(id)
         }
       case .vision:
+        let referenced = try workspace.definition.richTextVariableKeys().contains {
+          $0.visionID == id
+        }
+        guard !referenced else { throw WorkspaceRuntimeError.resourceInUse(id) }
         let before = workspace.definition.visions.count
         workspace.definition.visions.removeAll {
           $0.internalID == id

@@ -242,8 +242,8 @@ extension WorkspaceDocument: ReadableDocument {
       -> sending Snapshot
     {
       var workspace = try WorkspaceBundleReaderV4(at: source).read()
-      try workspace.definition.validateRichTextDocuments()
       try workspace.definition.normalizeRichTextVariableIDs()
+      try workspace.definition.validateRichTextDocuments()
       workspace.visionModels = try WorkspaceModelFiles.stage(
         workspace.visionModels, in: modelCacheURL)
       workspace.images = try WorkspaceImageFiles.stage(workspace.images, in: modelCacheURL)

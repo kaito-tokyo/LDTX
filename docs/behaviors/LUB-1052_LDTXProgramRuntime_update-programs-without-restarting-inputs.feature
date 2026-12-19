@@ -34,3 +34,9 @@ Feature: update programs without restarting inputs
     Given a selected Program whose projection onto a Canvas fails
     When the runtimes are updated repeatedly
     Then the Canvas keeps its previous Program and the failure is reported once as a Workspace operation error
+
+  @LUB-1052.6 @Unit
+  Scenario: Keep a Vision that Dynamic Text refers to
+    Given a Dynamic Text that refers to a Vision
+    When the Vision is removed
+    Then the removal fails as resource in use and the Workspace is unchanged

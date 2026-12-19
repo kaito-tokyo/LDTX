@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import AppKit
 import CoreImage
 import Foundation
 import LDTXCorelibs
@@ -12,7 +13,7 @@ import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletService
 import LDTXWorkspaceAppletStore
-import LDTXWorkspaceAppletUI
+@testable import LDTXWorkspaceAppletUI
 import LDTXYouTubeRTMPS
 import Testing
 
@@ -632,6 +633,30 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
     await failureTask?.value
     expectEqual(recording.state, .failed("Encoder shutdown failed"))
     expectEqual(transitions, [pausing ? .pausing : .stopping, .failed("Encoder shutdown failed")])
+  }
+
+  @Test("LUB-1052: A Vision that Dynamic Text refers to cannot be removed")
+  func visionReferencedByDynamicTextCannotBeRemoved() throws {
+    let runtime = try makeRuntime(capture: WorkspaceCaptureSessionCoordinator())
+    let source = try runtime.addVFXSource(displayName: "Camera")
+    let vision = try runtime.addOcrVision(displayName: "OCR", videoComponentInternalID: source)
+    let content = NSAttributedString(
+      attachment: try LDTXVariableReference(id: String(vision), sel: "text").attachment())
+    let rtfd = try LDTXRichTextDocument(content).rtfd
+    var text = try WorkspaceResourceFactory.makeDynamicText(id: source + 100, name: "Text")
+    guard case .dynamicText(var component) = text.videoComponent else {
+      Issue.record("Missing dynamic text")
+      return
+    }
+    component.rtfdDocument = rtfd
+    text.videoComponent = .dynamicText(component)
+    try runtime.editDefinition { $0.videoComponents.append(text) }
+    let before = runtime.definition
+
+    #expect(throws: WorkspaceRuntimeError.resourceInUse(vision)) {
+      try runtime.removeVision(internalID: vision)
+    }
+    expectEqual(runtime.definition, before)
   }
 
   @Test("LUB-1052: Referenced components require explicit reference removal")

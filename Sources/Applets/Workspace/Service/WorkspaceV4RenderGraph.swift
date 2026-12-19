@@ -8,6 +8,7 @@ import LDTXProgramRuntime
 import LDTXRichText
 import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletStore
+import OSLog
 
 /// A renderer-only projection of one V4 Program. This is derived at the
 /// rendering boundary and does not mutate persisted state.
@@ -257,12 +258,19 @@ public struct WorkspaceV4RenderGraph: Sendable {
             destinationHeight: (text.height?.float ?? 0)
           )
           overlay.resolvedRTFD = text.rtfdDocument
-          if let rtfd = text.rtfdDocument, let document = try? LDTXRichTextDocument(rtfd: rtfd),
-            let expanded = try? document.expanded(resolve: { reference in
-              variableStore?[LDTXVariableKey(id: reference.id, sel: reference.sel)] ?? ""
-            }), let resolved = try? LDTXRichTextDocument(expanded)
-          {
-            overlay.resolvedRTFD = resolved.rtfd
+          // The adopted Workspace passed validateRichTextDocuments, so expansion fails only on a
+          // bug; the Dynamic Text then shows its unexpanded RTFD and the failure is logged.
+          if let rtfd = text.rtfdDocument {
+            do {
+              let expanded = try LDTXRichTextDocument(rtfd: rtfd).expanded { reference in
+                variableStore?[LDTXVariableKey(id: reference.id, sel: reference.sel)] ?? ""
+              }
+              overlay.resolvedRTFD = try LDTXRichTextDocument(expanded).rtfd
+            } catch {
+              renderGraphLogger.fault(
+                "Dynamic Text expansion failed internalID=\(id, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
+              )
+            }
           }
           return (id, .clock(overlay))
         case .testPattern(let pattern): return (id, .testPattern)
@@ -540,3 +548,5 @@ public enum WorkspaceV4RenderGraphError: Error, Equatable {
   case missingVideoLayer(Int64)
   case unsupportedOutputProfile(String)
 }
+
+private let renderGraphLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "RenderGraph")
