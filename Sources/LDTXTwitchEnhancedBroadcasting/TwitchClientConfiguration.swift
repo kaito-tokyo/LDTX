@@ -309,3 +309,12 @@ public struct TwitchClientConfigurationClient: Sendable {
     return String(message.prefix(maximumMessageLength)) + "…"
   }
 }
+
+/// The request holds the stream key, so it never prints its contents.
+extension TwitchClientConfigurationRequest: CustomStringConvertible, CustomDebugStringConvertible,
+  CustomReflectable
+{
+  public var description: String { "TwitchClientConfigurationRequest(<redacted>)" }
+  public var debugDescription: String { description }
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

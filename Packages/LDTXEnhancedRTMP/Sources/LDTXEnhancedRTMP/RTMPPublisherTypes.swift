@@ -159,3 +159,8 @@ public enum RTMPPublisherError: Error, Equatable, Sendable {
   case queueLimitExceeded
   case notPublishing
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension RTMPDestination: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

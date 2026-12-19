@@ -219,3 +219,12 @@ public struct YouTubeLiveAPIClient: Sendable {
     }
   }
 }
+
+/// The client holds an access token, so it never prints its contents.
+extension YouTubeLiveAPIClient: CustomStringConvertible, CustomDebugStringConvertible,
+  CustomReflectable
+{
+  public var description: String { "YouTubeLiveAPIClient(<redacted>)" }
+  public var debugDescription: String { description }
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

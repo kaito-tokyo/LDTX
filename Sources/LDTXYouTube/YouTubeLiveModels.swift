@@ -273,3 +273,13 @@ public struct YouTubeLiveStreamPickerPage: Decodable, Equatable, Sendable {
 public struct YouTubeChannelListResponse: Decodable, Equatable, Sendable {
   public var items: [YouTubeChannel]
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension YouTubeLiveStream: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+/// Reflection shows no stored values, matching the redacted description.
+extension YouTubeLiveStream.IngestionInfo: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

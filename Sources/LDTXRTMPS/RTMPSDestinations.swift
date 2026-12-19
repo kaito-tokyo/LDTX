@@ -51,3 +51,8 @@ public struct RTMPSDestinations: Sendable, Equatable, CustomStringConvertible,
   public var description: String { "RTMPSDestinations(<redacted>)" }
   public var debugDescription: String { description }
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension RTMPSDestinations: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

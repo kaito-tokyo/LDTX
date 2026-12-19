@@ -56,3 +56,8 @@ public struct YouTubeRTMPSStreamKeyConfiguration: Codable, Identifiable, Equatab
   public var description: String { "YouTubeRTMPSStreamKeyConfiguration(<redacted>)" }
   public var debugDescription: String { description }
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension YouTubeRTMPSStreamKeyConfiguration: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

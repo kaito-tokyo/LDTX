@@ -46,3 +46,8 @@ public struct TwitchStreamKeyConfiguration: Codable, Identifiable, Equatable, Se
   public var description: String { "TwitchStreamKeyConfiguration(<redacted>)" }
   public var debugDescription: String { description }
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension TwitchStreamKeyConfiguration: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

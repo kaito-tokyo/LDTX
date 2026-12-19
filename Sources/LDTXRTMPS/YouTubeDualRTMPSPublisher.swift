@@ -188,3 +188,8 @@ public actor YouTubeDualRTMPSPublisher {
     state = .idle
   }
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension YouTubeDualRTMPSDestinations: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

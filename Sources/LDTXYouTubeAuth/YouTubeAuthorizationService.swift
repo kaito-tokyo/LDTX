@@ -388,3 +388,27 @@ public enum YouTubeAuthorizationServiceError: Error, LocalizedError, Equatable {
     }
   }
 }
+
+/// The result holds an access token, so it never prints its contents.
+extension YouTubeAuthorizationService.AuthorizationResult: CustomStringConvertible,
+  CustomDebugStringConvertible,
+  CustomReflectable
+{
+  public var description: String { "YouTubeAuthorizationService.AuthorizationResult(<redacted>)" }
+  public var debugDescription: String { description }
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+/// The result may hold an access token, so it prints only whether authorization was restored.
+extension YouTubeAuthorizationService.AuthorizationRestoreResult: CustomStringConvertible,
+  CustomDebugStringConvertible, CustomReflectable
+{
+  public var description: String {
+    switch self {
+    case .notAuthorized: "AuthorizationRestoreResult.notAuthorized"
+    case .authorized: "AuthorizationRestoreResult.authorized(<redacted>)"
+    }
+  }
+  public var debugDescription: String { description }
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

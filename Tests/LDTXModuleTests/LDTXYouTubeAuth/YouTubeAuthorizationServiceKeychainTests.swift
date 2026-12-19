@@ -87,6 +87,27 @@ struct YouTubeAuthorizationServiceIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1018: Authorization values never print their secrets")
+  func authorizationValuesNeverPrintSecrets() {
+    let configuration = GoogleOAuthClientConfiguration(
+      clientID: "client", clientSecret: "client-secret",
+      authURI: URL(string: "https://accounts.example/auth")!,
+      tokenURI: URL(string: "https://oauth.example/token")!, redirectURIs: [])
+    let values: [Any] = [
+      configuration,
+      YouTubeAuthorizationService.AuthorizationResult(accessToken: "access-secret"),
+      YouTubeAuthorizationService.AuthorizationRestoreResult.authorized(
+        accessToken: "access-secret"),
+    ]
+    for value in values {
+      var dumped = ""
+      dump(value, to: &dumped)
+      for text in [String(describing: value), String(reflecting: value), dumped] {
+        expectTrue(!text.contains("secret"), "\(text)")
+      }
+    }
+  }
+
   @MainActor
   private func validAccessToken(_ service: YouTubeAuthorizationService) async throws -> String {
     try await withCheckedThrowingContinuation { continuation in

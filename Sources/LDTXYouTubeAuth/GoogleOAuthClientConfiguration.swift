@@ -80,3 +80,12 @@ private struct GoogleOAuthClientPayload: Decodable {
     case redirectURIs = "redirect_uris"
   }
 }
+
+/// The configuration may hold a client secret, so it never prints its contents.
+extension GoogleOAuthClientConfiguration: CustomStringConvertible, CustomDebugStringConvertible,
+  CustomReflectable
+{
+  public var description: String { "GoogleOAuthClientConfiguration(<redacted>)" }
+  public var debugDescription: String { description }
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}

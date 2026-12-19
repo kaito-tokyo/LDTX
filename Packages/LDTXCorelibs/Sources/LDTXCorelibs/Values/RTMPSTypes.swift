@@ -187,3 +187,8 @@ public enum RTMPSError: Error, LocalizedError, Equatable,
     if case .protocolFailure(let phase) = self { phase } else { nil }
   }
 }
+
+/// Reflection shows no stored values, matching the redacted description.
+extension RTMPSDestination: CustomReflectable {
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}
