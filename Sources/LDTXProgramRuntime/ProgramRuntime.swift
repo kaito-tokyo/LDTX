@@ -599,7 +599,7 @@ func compositeApplyingVideoLayerVisibility(
 
 /// Mutable rendering state confined to the owning runtime's render queue.
 // @unchecked Sendable: All mutable state is confined to one serial render queue: the owner
-// (`ProgramRuntime`, `ProgramPreviewController` or `VideoComponentFrameRenderer`) calls
+// (`ProgramRuntime` or `VideoComponentFrameRenderer`) calls
 // `beginSession`, `render` and `endSession` only on its own queue; `programPreferencesState` is a
 // synchronized state object.
 final class ActiveProgramRenderer: @unchecked Sendable {

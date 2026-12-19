@@ -1120,28 +1120,6 @@ struct ClockOverlayRuntimeIntegrationTestSuite {
     assertNotNil(producer.textures.snapshot()["clock"])
   }
 
-  @Test("LUB-1054: Standalone preview deinit does not stop external overlay production")
-  func standalonePreviewDeinitDoesNotStopExternalOverlayProduction() {
-    weak var releasedController: ProgramPreviewController?
-    let producer = ProgramOverlayProducer()
-
-    autoreleasepool {
-      let controller = ProgramPreviewController(
-        captureSessionCoordinator: WorkspaceCaptureSessionCoordinator()
-      )
-      releasedController = controller
-      controller.configure(
-        configuration: prepared(
-          clockRuntimeConfiguration(component: ClockComponent()), using: producer)
-      )
-      controller.start()
-    }
-
-    waitUntil(timeout: 2) { releasedController == nil }
-    waitUntil(timeout: 3) { producer.textures.snapshot()["clock"] != nil }
-    assertNotNil(producer.textures.snapshot()["clock"])
-  }
-
   @Test("LUB-1054: Bundled noto sans family and license are available")
   func bundledNotoSansFamilyAndLicenseAreAvailable() throws {
     let upright = NotoSansFontResources.uprightVariableFontURL
