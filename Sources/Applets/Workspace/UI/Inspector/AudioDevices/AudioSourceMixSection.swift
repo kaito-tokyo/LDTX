@@ -11,7 +11,7 @@ import SwiftUI
 /// live mix state and stays editable.
 struct AudioSourceMixSection: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let internalID: Int64
 
   var body: some View {
@@ -37,7 +37,7 @@ struct AudioSourceMixSection: View {
         Toggle("Twitch VOD Track", isOn: membershipBinding(.vod))
           .accessibilityIdentifier("audioSourceVODMixToggle")
       }
-      .disabled(stateService.isOutputActive || stateService.isClosed)
+      .disabled(document.isOutputActive || document.isClosed)
       Text(
         "Mute this source in the Audio Mix to silence it in every mix it joins. The Twitch VOD Track is sent only when Twitch Enhanced Broadcasting includes it."
       )
@@ -47,11 +47,11 @@ struct AudioSourceMixSection: View {
 
   private var gainBinding: Binding<Double> {
     Binding(
-      get: { stateService.workspacePreferences.audioChannelGainsDecibels[internalID]?.double ?? 0 },
+      get: { document.workspacePreferences.audioChannelGainsDecibels[internalID]?.double ?? 0 },
       set: { decibels in
         // The slider yields finite values, which always encode.
         guard let gain = try? Rational32DecibelEncoding.encode(decibels) else { return }
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.preferences.audioChannelGainsDecibels[internalID] = gain
         }
       })
@@ -59,10 +59,10 @@ struct AudioSourceMixSection: View {
 
   func membershipBinding(_ mix: WorkspaceAudioMix) -> Binding<Bool> {
     Binding(
-      get: { stateService.workspacePreferences.audioChannel(internalID, joins: mix) },
+      get: { document.workspacePreferences.audioChannel(internalID, joins: mix) },
       set: { joins in
-        guard !stateService.isOutputActive else { return }
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        guard !document.isOutputActive else { return }
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.preferences.setAudioChannel(internalID, joins: joins, mix: mix)
         }
       })

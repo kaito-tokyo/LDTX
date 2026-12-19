@@ -8,7 +8,7 @@ import SwiftUI
 
 struct MasterVolumeEditor: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let peakMeter: any ProgramAudioPeakMeterPresenting
   let reportError: (Error) -> Void
@@ -16,7 +16,7 @@ struct MasterVolumeEditor: View {
 
   private var programID: Int64? {
     appletData.selectedProgram(
-      in: stateService.workspaceDefinition, for: stateService.localStateURL)?.internalID
+      in: document.workspaceDefinition, for: document.localStateURL)?.internalID
   }
 
   var body: some View {
@@ -29,12 +29,12 @@ struct MasterVolumeEditor: View {
         Slider(
           value: Binding(
             get: {
-              stateService.localStateURL.flatMap { appletData.state(for: $0).monitorVolume } ?? 0
+              document.localStateURL.flatMap { appletData.state(for: $0).monitorVolume } ?? 0
             },
             set: { _ = setMonitorVolume($0) }), in: -80...20
         )
         .accessibilityLabel("Monitor Volume")
-        .disabled(stateService.localStateURL == nil)
+        .disabled(document.localStateURL == nil)
       }
       Divider()
     }
@@ -45,7 +45,7 @@ struct MasterVolumeEditor: View {
     let value = Binding<Ldtx_Workspace_V4_Rational32>(
       get: {
         id.flatMap {
-          guard let preference = stateService.workspacePreferences[keyPath: target.preferences][$0],
+          guard let preference = document.workspacePreferences[keyPath: target.preferences][$0],
             preference.audioMasterVolumeDecibels != nil
           else { return nil }
           return preference.audioMasterVolumeDecibels
@@ -53,9 +53,9 @@ struct MasterVolumeEditor: View {
       },
       set: { value in
         guard let id,
-          stateService.workspaceDefinition.programs.contains(where: { $0.internalID == id })
+          document.workspaceDefinition.programs.contains(where: { $0.internalID == id })
         else { return }
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.preferences[keyPath: target.preferences][id, default: .init()]
             .audioMasterVolumeDecibels = value
         }
@@ -85,7 +85,7 @@ struct MasterVolumeEditor: View {
 
   @discardableResult
   func setMonitorVolume(_ value: Double) -> Bool {
-    guard let url = stateService.localStateURL else { return false }
+    guard let url = document.localStateURL else { return false }
     do {
       let volume = try Rational32DecibelEncoding.encode(value).double
       appletData.updateState(for: url) { $0.monitorVolume = volume }

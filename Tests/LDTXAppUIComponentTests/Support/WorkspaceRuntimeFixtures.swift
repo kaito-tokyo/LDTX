@@ -44,13 +44,13 @@ extension WorkspaceAppletCoordinator {
   }
 
   convenience init(
-    stateService: WorkspaceDocument, persistenceCoordinator: WorkspaceV4PersistenceCoordinator,
-    appletData: WorkspaceAppletData, document: any WorkspaceDocumentContext
+    document: WorkspaceDocument, persistenceCoordinator: WorkspaceV4PersistenceCoordinator,
+    appletData: WorkspaceAppletData, documentContext: any WorkspaceDocumentContext
   ) {
     let resources = WorkspaceRuntimeFixture()
     self.init(
-      stateService: stateService, persistenceCoordinator: persistenceCoordinator,
-      appletData: appletData, document: document,
+      document: document, persistenceCoordinator: persistenceCoordinator,
+      appletData: appletData, documentContext: documentContext,
       landscapeRuntime: resources.landscape, portraitRuntime: resources.portrait,
       metalView: resources.metalView, captureSessionCoordinator: resources.capture,
       onShutdown: {})

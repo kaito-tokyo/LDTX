@@ -33,7 +33,7 @@ extension AppUIComponentTestSuite.Shard2 {
         }
         root = AnyView(
           SolidColorFillVideoComponentInspector(
-            stateService: store, appletData: storeAppletData, internalID: 11))
+            document: store, appletData: storeAppletData, internalID: 11))
       case .linearGradient:
         component = WorkspaceResourceFactory.makeLinearGradient(id: 11, name: "Source")
         store.editWorkspace(undoManager: nil) { workspace in
@@ -41,7 +41,7 @@ extension AppUIComponentTestSuite.Shard2 {
         }
         root = AnyView(
           LinearGradientFillVideoComponentInspector(
-            stateService: store, appletData: storeAppletData, internalID: 11))
+            document: store, appletData: storeAppletData, internalID: 11))
       case .radialGradient:
         component = WorkspaceResourceFactory.makeRadialGradient(id: 11, name: "Source")
         store.editWorkspace(undoManager: nil) { workspace in
@@ -49,7 +49,7 @@ extension AppUIComponentTestSuite.Shard2 {
         }
         root = AnyView(
           RadialGradientFillVideoComponentInspector(
-            stateService: store, appletData: storeAppletData, internalID: 11))
+            document: store, appletData: storeAppletData, internalID: 11))
       case .conicGradient:
         component = WorkspaceResourceFactory.makeConicGradient(id: 11, name: "Source")
         store.editWorkspace(undoManager: nil) { workspace in
@@ -57,7 +57,7 @@ extension AppUIComponentTestSuite.Shard2 {
         }
         root = AnyView(
           ConicGradientFillVideoComponentInspector(
-            stateService: store, appletData: storeAppletData, internalID: 11))
+            document: store, appletData: storeAppletData, internalID: 11))
       }
       store.editWorkspace(undoManager: nil) { workspace in
         workspace.definition.videoComponents.append(
@@ -106,14 +106,14 @@ extension AppUIComponentTestSuite.Shard2 {
       switch kind {
       case .solid:
         let view = SolidColorFillVideoComponentInspector(
-          stateService: document, appletData: data, internalID: 11)
+          document: document, appletData: data, internalID: 11)
         return Controls(
           name: view.componentBinding(\.displayName, initial: "", undoManager: undo),
           colors: [view.colorBinding(\.extendedSrgbColor, initial: .clear, undoManager: undo)],
           geometry: [])
       case .linearGradient:
         let view = LinearGradientFillVideoComponentInspector(
-          stateService: document, appletData: data, internalID: 11)
+          document: document, appletData: data, internalID: 11)
         return Controls(
           name: view.componentBinding(\.displayName, initial: "", undoManager: undo),
           colors: [
@@ -128,7 +128,7 @@ extension AppUIComponentTestSuite.Shard2 {
           ])
       case .radialGradient:
         let view = RadialGradientFillVideoComponentInspector(
-          stateService: document, appletData: data, internalID: 11)
+          document: document, appletData: data, internalID: 11)
         return Controls(
           name: view.componentBinding(\.displayName, initial: "", undoManager: undo),
           colors: [
@@ -143,7 +143,7 @@ extension AppUIComponentTestSuite.Shard2 {
           ])
       case .conicGradient:
         let view = ConicGradientFillVideoComponentInspector(
-          stateService: document, appletData: data, internalID: 11)
+          document: document, appletData: data, internalID: 11)
         return Controls(
           name: view.componentBinding(\.displayName, initial: "", undoManager: undo),
           colors: [

@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var streamDeck = WorkspaceStreamDeck { [weak self] in
     guard NSApp.modalWindow == nil,
       let coordinator = self?.streamDeckWorkspace,
-      !coordinator.stateService.isClosed,
+      !coordinator.document.isClosed,
       let window = coordinator.window,
       window.attachedSheet == nil
     else { return nil }
@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func activateStreamDeckWorkspace(_ coordinator: WorkspaceAppletCoordinator) {
-    guard !coordinator.stateService.isClosed else { return }
+    guard !coordinator.document.isClosed else { return }
     // Losing focus leaves ownership intact; only another Workspace takes over.
     streamDeckWorkspace = coordinator
   }
@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private func updateRecordingDockBadge() {
     NSApplication.shared.dockTile.badgeLabel =
-      workspaceCoordinators.values.contains { $0.stateService.isOutputActive } ? "REC" : nil
+      workspaceCoordinators.values.contains { $0.document.isOutputActive } ? "REC" : nil
   }
 }
 

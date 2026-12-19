@@ -7,7 +7,7 @@ import SwiftUI
 
 struct ClockInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
@@ -16,12 +16,12 @@ struct ClockInspector: View {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
       Group {
         VideoComponentProgramLayers(
-          stateService: stateService, appletData: appletData, componentID: internalID)
+          document: document, appletData: appletData, componentID: internalID)
         formContent
         WorkspaceResourceDeleteButton(
-          stateService: stateService, kind: .videoComponent, id: internalID)
+          document: document, kind: .videoComponent, id: internalID)
       }
-      .disabled(isRecording || stateService.isClosed)
+      .disabled(isRecording || document.isClosed)
     }
     .formStyle(.grouped)
   }
@@ -158,15 +158,15 @@ struct ClockInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_ClockComponent? {
-    stateService.videoComponent(internalID)
+    document.videoComponent(internalID)
   }
 
-  private var isRecording: Bool { stateService.isOutputActive }
+  private var isRecording: Bool { document.isOutputActive }
 
   private func componentBinding<Value>(
     _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_ClockComponent, Value>, initial: Value
   ) -> Binding<Value> {
-    stateService.videoComponentBinding(
+    document.videoComponentBinding(
       internalID, keyPath, fallback: initial, undoManager: undoManager)
   }
 
@@ -180,7 +180,7 @@ struct ClockInspector: View {
   private func colorBinding(
     _ colorKeyPath: WritableKeyPath<Ldtx_Workspace_V4_ClockComponent, Ldtx_Workspace_V4_Color?>
   ) -> Binding<Color> {
-    stateService.videoComponentColorBinding(
+    document.videoComponentColorBinding(
       internalID, colorKeyPath, fallback: .clear, undoManager: undoManager)
   }
 
@@ -220,7 +220,7 @@ struct ClockInspector: View {
   private func edit(
     undoManager: UndoManager?, _ mutation: (inout Ldtx_Workspace_V4_ClockComponent) -> Void
   ) {
-    stateService.editVideoComponent(internalID, undoManager: undoManager, mutation)
+    document.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 
 }

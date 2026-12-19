@@ -6,21 +6,21 @@ import LDTXWorkspaceAppletInterface
 import SwiftUI
 
 public struct WorkspaceToolbar: ToolbarContent {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
 
   public init(
-    stateService: WorkspaceDocument,
+    document: WorkspaceDocument,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
   ) {
-    self.stateService = stateService
+    self.document = document
     self.runtimeActions = runtimeActions
   }
 
   public var body: some ToolbarContent {
     ToolbarItem(id: "workspace.toggleSidebar", placement: .navigation) {
       Button("Toggle Sidebar", systemImage: "sidebar.left") {
-        stateService.isSidebarVisible.toggle()
+        document.isSidebarVisible.toggle()
       }
       .accessibilityIdentifier("workspace.toggleSidebar")
     }
@@ -46,10 +46,10 @@ public struct WorkspaceToolbar: ToolbarContent {
       .disabled(!(runtimeActions()?.hasWebWidgets ?? false))
       .accessibilityIdentifier("workspace.reloadWebWidgets")
     }
-    WorkspaceLauncherToolbarItems(stateService: stateService, runtimeActions: runtimeActions)
+    WorkspaceLauncherToolbarItems(document: document, runtimeActions: runtimeActions)
     ToolbarItem(id: "workspace.toggleInspector", placement: .primaryAction) {
       Button("Toggle Inspector", systemImage: "sidebar.right") {
-        stateService.isInspectorVisible.toggle()
+        document.isInspectorVisible.toggle()
       }
       .accessibilityIdentifier("workspace.toggleInspector")
     }

@@ -72,7 +72,7 @@
       pairedPreview.metalView.isPaused = true
       pairedPreview.metalView.enableSetNeedsDisplay = true
       pane = WorkspaceContentPane(
-        stateService: service, appletData: WorkspaceAppletData(),
+        document: service, appletData: WorkspaceAppletData(),
         peakMeter: ProgramAudioPeakMeter(),
         reportError: { _ in }, pairedPreview: pairedPreview)
       super.init(nibName: nil, bundle: nil)

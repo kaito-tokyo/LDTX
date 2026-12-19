@@ -32,7 +32,7 @@ final class VideoLayersTestFixture {
       workspace.preferences.landscapeProgramPreferences[100, default: .init()]
         .videoLayerInternalIds = ids
     }
-    editor = VideoLayersEditorState(stateService: state, appletData: data, target: .landscape)
+    editor = VideoLayersEditorState(document: state, appletData: data, target: .landscape)
   }
   func update(ids: [Int64]) {
     state.editWorkspace(undoManager: nil) { workspace in

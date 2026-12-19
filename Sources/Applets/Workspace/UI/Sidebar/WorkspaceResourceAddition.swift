@@ -126,9 +126,9 @@ enum WorkspaceResourceAddition {
 
   static func validationMessage(
     sheet: WorkspaceAddSheet, draft: WorkspaceAddDraft, devices: [WorkspaceAddDeviceOption],
-    stateService: WorkspaceDocument, audioDiscoveryError: String? = nil
+    document: WorkspaceDocument, audioDiscoveryError: String? = nil
   ) -> String? {
-    if stateService.isOutputActive { return "Stop output before adding a resource." }
+    if document.isOutputActive { return "Stop output before adding a resource." }
     if sheet == .device, case .coreAudioDevice? = draft.physicalDeviceID,
       let audioDiscoveryError
     {
@@ -155,13 +155,13 @@ enum WorkspaceResourceAddition {
     }
     if sheet == .vision, draft.visionKind.usesAudioInput {
       guard let deviceID = draft.audioDeviceID,
-        stateService.workspaceDefinition.audioDevices.contains(where: { $0.internalID == deviceID })
+        document.workspaceDefinition.audioDevices.contains(where: { $0.internalID == deviceID })
       else {
         return "Select an audio input."
       }
     } else if sheet == .vision {
       guard let componentID = draft.videoComponentID,
-        stateService.workspaceDefinition.videoComponents.contains(where: {
+        document.workspaceDefinition.videoComponents.contains(where: {
           $0.internalID == componentID && $0.canBeVisionInput
             && (draft.visionKind != .createMlImageClassifier
               || $0.renderingSize.map { $0.width > 0 && $0.height > 0 } == true)
@@ -172,7 +172,7 @@ enum WorkspaceResourceAddition {
     }
     let name = proposedName(sheet: sheet, draft: draft, devices: devices)
     if name.isEmpty { return "Enter a name." }
-    if existingNames(stateService.workspaceDefinition).contains(name) {
+    if existingNames(document.workspaceDefinition).contains(name) {
       return "This name is already in use."
     }
     return nil
@@ -180,18 +180,18 @@ enum WorkspaceResourceAddition {
 
   static func add(
     sheet: WorkspaceAddSheet, draft: WorkspaceAddDraft, devices: [WorkspaceAddDeviceOption],
-    stateService: WorkspaceDocument, undoManager: UndoManager? = nil,
+    document: WorkspaceDocument, undoManager: UndoManager? = nil,
     audioDiscoveryError: String? = nil
   ) throws -> Int64 {
     if let message = validationMessage(
-      sheet: sheet, draft: draft, devices: devices, stateService: stateService,
+      sheet: sheet, draft: draft, devices: devices, document: document,
       audioDiscoveryError: audioDiscoveryError)
     {
       throw AdditionError(message: message)
     }
-    let id = WorkspaceInternalIDGenerator.shared.next(in: stateService.workspace)
+    let id = WorkspaceInternalIDGenerator.shared.next(in: document.workspace)
     let name = proposedName(sheet: sheet, draft: draft, devices: devices)
-    var definition = stateService.workspaceDefinition
+    var definition = document.workspaceDefinition
     let inspectorSelector: (Int64) -> WorkspaceInspectorSelector
     switch sheet {
     case .device:
@@ -225,10 +225,10 @@ enum WorkspaceResourceAddition {
       definition.visions.append(vision)
       inspectorSelector = draft.visionKind.inspectorSelector
     }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition = definition
     }
-    stateService.inspectorSelector = inspectorSelector(id)
+    document.inspectorSelector = inspectorSelector(id)
     return id
   }
 

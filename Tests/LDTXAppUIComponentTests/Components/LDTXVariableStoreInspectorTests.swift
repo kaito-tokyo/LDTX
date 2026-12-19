@@ -30,7 +30,7 @@ extension AppUIComponentTestSuite.Shard1 {
         inspectorSelector: .variableStore)
       let hosting = NSHostingView(
         rootView: WorkspaceInspectorContainer(
-          deviceRegistry: DeviceRegistryService(), stateService: state,
+          deviceRegistry: DeviceRegistryService(), document: state,
           appletData: WorkspaceAppletData(), variableStore: { runtime.store }))
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 400, height: 600),

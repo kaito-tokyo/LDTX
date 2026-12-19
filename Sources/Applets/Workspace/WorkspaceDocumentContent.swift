@@ -38,43 +38,42 @@ public struct WorkspaceDocumentContent: View {
   }
 
   private func workspace(_ runtime: WorkspaceAppletCoordinator) -> some View {
-    let stateService = document
     let actions: () -> (any WorkspaceRuntimeActions)? = { [weak runtime] in
-      guard !stateService.isClosed else { return nil }
+      guard !document.isClosed else { return nil }
       return runtime
     }
     let persistedWorkspace = { [weak runtime] in runtime?.windowRuntime.workspace }
     return WorkspaceLayout(
-      stateService: stateService,
+      document: document,
       sidebar: WorkspaceSidebar(
-        stateService: stateService, deviceRegistry: runtime.deviceRegistry,
-        appletData: runtime.appletData, document: document, runtimeActions: actions),
+        document: document, deviceRegistry: runtime.deviceRegistry,
+        appletData: runtime.appletData, documentContext: document, runtimeActions: actions),
       content: WorkspaceContentPane(
-        stateService: stateService, appletData: runtime.appletData, peakMeter: runtime.peakMeter,
+        document: document, appletData: runtime.appletData, peakMeter: runtime.peakMeter,
         reportError: { [weak runtime] in runtime?.reportError($0) },
         pairedPreview: runtime.pairedPreview, layerMeasurer: runtime.layerMeasurer,
         runtimeActions: actions
       )
       .workspaceProgramSwitcherBar(
-        stateService: stateService, appletData: runtime.appletData, runtimeActions: actions),
+        document: document, appletData: runtime.appletData, runtimeActions: actions),
       inspector: WorkspaceInspectorContainer(
-        deviceRegistry: runtime.deviceRegistry, stateService: stateService,
-        appletData: runtime.appletData, document: document,
+        deviceRegistry: runtime.deviceRegistry, document: document,
+        appletData: runtime.appletData, documentContext: document,
         variableStore: { [weak runtime] in runtime?.windowRuntime.variableStore },
         runtimeWorkspace: persistedWorkspace, runtimeActions: actions,
         runInference: { [weak runtime] in runtime?.runInference() })
     )
     .environment(\.workspaceReportError, { [weak runtime] in runtime?.reportError($0) })
     // Slider drags and typing in fields become one Undo step each.
-    .environment(\.workspaceEditGroup, stateService)
+    .environment(\.workspaceEditGroup, document)
     .toolbar {
-      WorkspaceToolbar(stateService: stateService, runtimeActions: actions)
+      WorkspaceToolbar(document: document, runtimeActions: actions)
     }
     // The launcher links take the title's place in the toolbar as the user-defined title. The
     // document name stays the window title, shown in the Window menu and Mission Control.
     .toolbar(removing: .title)
-    .workspaceErrorAlert(stateService: stateService)
-    .workspaceLauncherEditor(stateService: stateService)
-    .workspaceOutputStartSheet(stateService: stateService)
+    .workspaceErrorAlert(document: document)
+    .workspaceLauncherEditor(document: document)
+    .workspaceOutputStartSheet(document: document)
   }
 }

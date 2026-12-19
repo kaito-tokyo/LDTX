@@ -8,7 +8,7 @@ import SwiftUI
 
 struct AudioMixEditor: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let peakMeter: any ProgramAudioPeakMeterPresenting
   var runtimeActions: () -> (any WorkspaceRuntimeActions)? = { nil }
@@ -40,7 +40,7 @@ struct AudioMixEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Audio Mix").fontWeight(.semibold)
-      ForEach(Self.sources(stateService.workspaceDefinition)) { source in
+      ForEach(Self.sources(document.workspaceDefinition)) { source in
         let id = source.id
         let name = source.name
         VStack(alignment: .leading, spacing: 4) {
@@ -57,7 +57,7 @@ struct AudioMixEditor: View {
             Toggle(isOn: monitored) {
               connectionIcon("headphones", isConnected: monitored.wrappedValue)
             }
-            .disabled(stateService.localStateURL == nil || stateService.isOutputActive)
+            .disabled(document.localStateURL == nil || document.isOutputActive)
             .help("Monitor")
             .accessibilityLabel("Monitor " + name)
           }
@@ -75,11 +75,11 @@ struct AudioMixEditor: View {
   /// during output.
   func muteBinding(_ id: Int64) -> Binding<Bool> {
     Binding(
-      get: { stateService.workspacePreferences.audioChannelMuted[id] == true },
+      get: { document.workspacePreferences.audioChannelMuted[id] == true },
       set: { muted in
-        guard Self.sources(stateService.workspaceDefinition).contains(where: { $0.id == id })
+        guard Self.sources(document.workspaceDefinition).contains(where: { $0.id == id })
         else { return }
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.preferences.audioChannelMuted[id] = muted ? true : nil
         }
       })
@@ -88,12 +88,12 @@ struct AudioMixEditor: View {
   private func monitorBinding(_ id: Int64) -> Binding<Bool> {
     Binding(
       get: {
-        stateService.localStateURL.map {
+        document.localStateURL.map {
           appletData.state(for: $0).monitorAudioInputDeviceInternalIDs.contains(id)
         } ?? false
       },
       set: { enabled in
-        guard let url = stateService.localStateURL else { return }
+        guard let url = document.localStateURL else { return }
         appletData.updateState(for: url) {
           if enabled {
             $0.monitorAudioInputDeviceInternalIDs.insert(id)

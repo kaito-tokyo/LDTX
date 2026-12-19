@@ -135,14 +135,14 @@ extension AppUIComponentTestSuite.Shard2 {
     func streamDeckCapturesBelongToTheirWorkspaceAcrossFocusChanges() async {
       let first = WorkspaceAppletCoordinator(document: WorkspaceDocument())
       let second = WorkspaceAppletCoordinator(document: WorkspaceDocument())
-      let firstID = first.stateService.runtimeID
-      let secondID = second.stateService.runtimeID
+      let firstID = first.document.runtimeID
+      let secondID = second.document.runtimeID
       var target = first
       var resumes: [UUID: CheckedContinuation<Void, Never>] = [:]
       let deck = WorkspaceStreamDeck(
         target: { target }, generationValidator: { $0 == 1 },
         performAction: { coordinator, _ in
-          await withCheckedContinuation { resumes[coordinator.stateService.runtimeID] = $0 }
+          await withCheckedContinuation { resumes[coordinator.document.runtimeID] = $0 }
         })
       deck.refresh()
       let firstFrame = deck.published
@@ -470,8 +470,8 @@ extension AppUIComponentTestSuite.Shard2 {
       ]
       for state in states {
         document.recordingState = state
-        let saved = WorkspaceOutputControls(stateService: document, hasSavedURL: true)
-        let unsaved = WorkspaceOutputControls(stateService: document, hasSavedURL: false)
+        let saved = WorkspaceOutputControls(document: document, hasSavedURL: true)
+        let unsaved = WorkspaceOutputControls(document: document, hasSavedURL: false)
         expectEqual(saved.showsPause, (state == .recording))
         expectEqual(saved.stopEnabled, state.canStop)
         expectEqual(saved.startPauseEnabled, (state.canStart || state == .recording))
@@ -485,7 +485,7 @@ extension AppUIComponentTestSuite.Shard2 {
         expectTrue(saved.state(for: .showRecordingInFinder, hasRecording: true).isEnabled)
         expectTrue(!saved.state(for: .showRecordingInFinder, hasRecording: false).isEnabled)
         let closing = WorkspaceOutputControls(
-          stateService: document, hasSavedURL: true, isClosing: true)
+          document: document, hasSavedURL: true, isClosing: true)
         expectTrue(!document.isClosed)
         expectTrue(!closing.stopEnabled && !closing.startPauseEnabled && !closing.screenshotEnabled)
         for action in WorkspaceAction.allCases {
@@ -493,7 +493,7 @@ extension AppUIComponentTestSuite.Shard2 {
         }
       }
       document.isClosed = true
-      let closed = WorkspaceOutputControls(stateService: document, hasSavedURL: true)
+      let closed = WorkspaceOutputControls(document: document, hasSavedURL: true)
       expectTrue(!closed.stopEnabled && !closed.startPauseEnabled && !closed.screenshotEnabled)
       for action in WorkspaceAction.allCases {
         expectTrue(!closed.state(for: action, hasRecording: true).isEnabled)

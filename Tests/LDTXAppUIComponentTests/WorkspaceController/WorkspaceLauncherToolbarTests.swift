@@ -14,7 +14,7 @@ extension AppUIComponentTestSuite.Shard2 {
     @Test("The window toolbar shows the launcher links in one item")
     func toolbarGroupsLauncherLinks() async {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
-      let window = makeWorkspaceTestWindow(stateService: state)
+      let window = makeWorkspaceTestWindow(document: state)
       defer { window.close() }
       window.orderFront(nil)
       await settleWorkspaceToolbar(window)

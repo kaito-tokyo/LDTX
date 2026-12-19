@@ -456,29 +456,29 @@ private struct RecordingFolderPicker: View {
   }
 
   #Preview("Output Settings") {
-    @Previewable @State var stateService = WorkspaceOutputInspectorPreviewFixtures.makeStore()
+    @Previewable @State var document = WorkspaceOutputInspectorPreviewFixtures.makeStore()
     @Previewable @State var appletData = WorkspaceOutputInspectorPreviewFixtures.makeAppletData()
 
-    @Bindable var boundStore = stateService
+    @Bindable var boundStore = document
     WorkspaceOutputInspector(
       outputSettings: boundStore.editingBinding(\.outputSettings, undoManager: nil),
       externalID: UUID(),
-      isOutputActive: stateService.isOutputActive, appletData: appletData,
+      isOutputActive: document.isOutputActive, appletData: appletData,
       reportError: { _ in }
     )
     .frame(width: 480, height: 640)
   }
 
   #Preview("Output Active") {
-    @Previewable @State var stateService = WorkspaceOutputInspectorPreviewFixtures.makeStore(
+    @Previewable @State var document = WorkspaceOutputInspectorPreviewFixtures.makeStore(
       isOutputActive: true)
     @Previewable @State var appletData = WorkspaceOutputInspectorPreviewFixtures.makeAppletData()
 
-    @Bindable var boundStore = stateService
+    @Bindable var boundStore = document
     WorkspaceOutputInspector(
       outputSettings: boundStore.editingBinding(\.outputSettings, undoManager: nil),
       externalID: UUID(),
-      isOutputActive: stateService.isOutputActive, appletData: appletData,
+      isOutputActive: document.isOutputActive, appletData: appletData,
       reportError: { _ in }
     )
     .frame(width: 480, height: 640)

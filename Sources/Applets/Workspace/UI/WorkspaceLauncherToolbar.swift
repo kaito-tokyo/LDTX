@@ -14,18 +14,18 @@ import UniformTypeIdentifiers
 /// as one title apart from the Workspace controls. In a narrow window the item moves into the
 /// toolbar's overflow menu before the output controls do.
 struct WorkspaceLauncherToolbarItems: ToolbarContent {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
 
   var body: some ToolbarContent {
-    let entries = stateService.workspace.launcher.entries
+    let entries = document.workspace.launcher.entries
     if entries.isEmpty {
       ToolbarItem(id: "workspace.launcher.add", placement: .principal) {
         Button("Add Launcher Links…", systemImage: "plus") {
-          stateService.isEditingLauncher = true
+          document.isEditingLauncher = true
         }
         .help("Add Launcher Links")
-        .disabled(stateService.isClosed)
+        .disabled(document.isClosed)
         .accessibilityIdentifier("workspace.launcher.add")
       }
       .visibilityPriority(.low)
@@ -36,12 +36,12 @@ struct WorkspaceLauncherToolbarItems: ToolbarContent {
         HStack(spacing: 2) {
           ForEach(entries) { entry in
             WorkspaceLauncherEntryButton(
-              entry: entry, stateService: stateService, runtimeActions: runtimeActions)
+              entry: entry, document: document, runtimeActions: runtimeActions)
           }
-          Button("Edit Launcher…", systemImage: "pencil") { stateService.isEditingLauncher = true }
+          Button("Edit Launcher…", systemImage: "pencil") { document.isEditingLauncher = true }
             .labelStyle(.iconOnly)
             .help("Edit Launcher Links")
-            .disabled(stateService.isClosed)
+            .disabled(document.isClosed)
             .accessibilityIdentifier("workspace.launcher.edit")
         }
         .accessibilityElement(children: .contain)
@@ -58,7 +58,7 @@ struct WorkspaceLauncherToolbarItems: ToolbarContent {
 /// carries the meaning, so the color is never the only signal.
 private struct WorkspaceLauncherEntryButton: View {
   let entry: WorkspaceLauncherEntry
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
 
   var body: some View {
@@ -77,9 +77,9 @@ private struct WorkspaceLauncherEntryButton: View {
       }
     }
     .help(entry.helpText)
-    .disabled(stateService.isClosed || !entry.isOpenable)
+    .disabled(document.isClosed || !entry.isOpenable)
     .contextMenu {
-      Button("Edit Launcher…") { stateService.isEditingLauncher = true }
+      Button("Edit Launcher…") { document.isEditingLauncher = true }
     }
     .accessibilityIdentifier("workspace.launcher.entry")
   }
@@ -87,25 +87,25 @@ private struct WorkspaceLauncherEntryButton: View {
 
 extension View {
   /// Presents the launcher editor of a Workspace window when its toolbar asks for it.
-  public func workspaceLauncherEditor(stateService: WorkspaceDocument) -> some View {
-    modifier(WorkspaceLauncherEditorPresenter(stateService: stateService))
+  public func workspaceLauncherEditor(document: WorkspaceDocument) -> some View {
+    modifier(WorkspaceLauncherEditorPresenter(document: document))
   }
 }
 
 private struct WorkspaceLauncherEditorPresenter: ViewModifier {
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   @Environment(\.undoManager) private var undoManager
 
   func body(content: Content) -> some View {
-    content.sheet(isPresented: $stateService.isEditingLauncher) {
-      WorkspaceLauncherEditor(stateService: stateService, undoManager: undoManager)
+    content.sheet(isPresented: $document.isEditingLauncher) {
+      WorkspaceLauncherEditor(document: document, undoManager: undoManager)
     }
   }
 }
 
 /// Edits the launcher entries. Every change commits to the Document as one Undo step.
 struct WorkspaceLauncherEditor: View {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let undoManager: UndoManager?
   @Environment(\.dismiss) private var dismiss
   // fileImporter sets isPresented to false before calling its completion, so the row being
@@ -114,7 +114,7 @@ struct WorkspaceLauncherEditor: View {
   @State private var applicationTargetID: WorkspaceLauncherEntry.ID?
 
   var body: some View {
-    let entries = stateService.workspace.launcher.entries
+    let entries = document.workspace.launcher.entries
     VStack(alignment: .leading, spacing: 12) {
       Text("Launcher")
         .font(.headline)
@@ -241,7 +241,7 @@ struct WorkspaceLauncherEditor: View {
   }
 
   private func entry(_ id: WorkspaceLauncherEntry.ID) -> WorkspaceLauncherEntry? {
-    stateService.workspace.launcher.entries.first { $0.id == id }
+    document.workspace.launcher.entries.first { $0.id == id }
   }
 
   /// Changes the entry `id` names, wherever it is now; nothing happens once it is removed.
@@ -255,7 +255,7 @@ struct WorkspaceLauncherEditor: View {
   }
 
   private func edit(_ change: (inout [WorkspaceLauncherEntry]) -> Void) {
-    stateService.editWorkspace(undoManager: undoManager) { change(&$0.launcher.entries) }
+    document.editWorkspace(undoManager: undoManager) { change(&$0.launcher.entries) }
   }
 
   /// The installed application's name, or the bundle identifier when it is not installed.

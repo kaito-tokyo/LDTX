@@ -8,12 +8,12 @@ import SwiftUI
 
 struct LinearGradientFillVideoComponentInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
   private var component: Ldtx_Workspace_V4_FillLinearGradientComponent? {
-    stateService.videoComponent(internalID)
+    document.videoComponent(internalID)
   }
 
   private var startX: Ldtx_Workspace_V4_Rational32 {
@@ -57,7 +57,7 @@ struct LinearGradientFillVideoComponentInspector: View {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
       Group {
         VideoComponentProgramLayers(
-          stateService: stateService, appletData: appletData, componentID: internalID)
+          document: document, appletData: appletData, componentID: internalID)
         Section("Linear Gradient Fill") {
           HStack(alignment: .center, spacing: 4) {
             Rectangle()
@@ -107,9 +107,9 @@ struct LinearGradientFillVideoComponentInspector: View {
             supportsOpacity: true)
         }
         WorkspaceResourceDeleteButton(
-          stateService: stateService, kind: .videoComponent, id: internalID)
+          document: document, kind: .videoComponent, id: internalID)
       }
-      .disabled(stateService.isOutputActive || component == nil)
+      .disabled(document.isOutputActive || component == nil)
     }
     .formStyle(.grouped)
   }
@@ -118,7 +118,7 @@ struct LinearGradientFillVideoComponentInspector: View {
     _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_FillLinearGradientComponent, Value?>,
     initial: Value, undoManager: UndoManager?
   ) -> Binding<Value> {
-    stateService.videoComponentBinding(internalID, keyPath, fallback: nil, undoManager: undoManager)
+    document.videoComponentBinding(internalID, keyPath, fallback: nil, undoManager: undoManager)
       .defaulting(to: initial)
   }
 
@@ -128,7 +128,7 @@ struct LinearGradientFillVideoComponentInspector: View {
     >, initial: Color,
     undoManager: UndoManager?
   ) -> Binding<Color> {
-    stateService.videoComponentColorBinding(
+    document.videoComponentColorBinding(
       internalID, keyPath, fallback: initial, undoManager: undoManager)
   }
 
@@ -146,10 +146,10 @@ struct LinearGradientFillVideoComponentInspector: View {
 
 #if DEBUG
   #Preview("Default") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
       inspectorSelector: .linearGradientFillVideoComponent(5))
     LinearGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), internalID: 5
+      document: document, appletData: WorkspaceAppletData(), internalID: 5
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)
@@ -157,11 +157,11 @@ struct LinearGradientFillVideoComponentInspector: View {
   }
 
   #Preview("Output Active") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
       inspectorSelector: .linearGradientFillVideoComponent(5),
       isOutputActive: true)
     LinearGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), internalID: 5
+      document: document, appletData: WorkspaceAppletData(), internalID: 5
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)
@@ -169,10 +169,10 @@ struct LinearGradientFillVideoComponentInspector: View {
   }
 
   #Preview("Invalid") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
       inspectorSelector: .linearGradientFillVideoComponent(5))
     LinearGradientFillVideoComponentInspector(
-      stateService: stateService, appletData: WorkspaceAppletData(), internalID: 404
+      document: document, appletData: WorkspaceAppletData(), internalID: 404
     )
     .padding(16)
     .frame(width: 480, height: 640, alignment: .topLeading)

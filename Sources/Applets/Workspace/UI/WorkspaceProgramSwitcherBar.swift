@@ -13,30 +13,30 @@ import SwiftUI
 /// apply the same output restrictions and name validation.
 @MainActor
 struct WorkspaceProgramActions {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   var runtimeActions: () -> (any WorkspaceRuntimeActions)? = { nil }
 
-  private var workspaceURL: URL? { stateService.localStateURL }
+  private var workspaceURL: URL? { document.localStateURL }
 
   var canSelectProgram: Bool {
     workspaceURL != nil && runtimeActions() != nil
-      && stateService.recordingState.canSelectProgram
+      && document.recordingState.canSelectProgram
   }
 
-  var canEditPrograms: Bool { !stateService.isOutputActive && !stateService.isClosed }
+  var canEditPrograms: Bool { !document.isOutputActive && !document.isClosed }
 
   /// The Program shown as selected: the saved selection when it is still defined, otherwise the
   /// first Program. Reading it never rewrites the saved selection.
   var selectedProgramID: Int64? {
-    appletData.selectedProgram(in: stateService.workspaceDefinition, for: workspaceURL)?
+    appletData.selectedProgram(in: document.workspaceDefinition, for: workspaceURL)?
       .internalID
   }
 
   /// The Workspace's Programs in order, each with its internal ID checked once, for the Program
   /// lists to key their rows by.
   var identifiedPrograms: [IdentifiedProgram] {
-    IdentifiedProgram.list(stateService.workspaceDefinition.programs)
+    IdentifiedProgram.list(document.workspaceDefinition.programs)
   }
 
   func selectProgram(internalID: Int64) throws {
@@ -47,11 +47,11 @@ struct WorkspaceProgramActions {
   }
 
   func renameProgram(internalID: Int64, name: String, undoManager: UndoManager? = nil) throws {
-    guard !stateService.isOutputActive else {
+    guard !document.isOutputActive else {
       throw WorkspaceSelectionError(message: "Programs cannot be edited during output.")
     }
     guard
-      let index = stateService.workspaceDefinition.programs.firstIndex(where: {
+      let index = document.workspaceDefinition.programs.firstIndex(where: {
         $0.internalID == internalID
       })
     else {
@@ -61,14 +61,14 @@ struct WorkspaceProgramActions {
     guard !candidate.isEmpty, isNameAvailable(candidate, renaming: internalID) else {
       throw WorkspaceSelectionError(message: "Enter a unique, nonempty Program name.")
     }
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition.programs[index].displayName = candidate
     }
     runtimeActions()?.updateProgramRuntimes()
   }
 
   func isNameAvailable(_ name: String, renaming internalID: Int64) -> Bool {
-    var definition = stateService.workspaceDefinition
+    var definition = document.workspaceDefinition
     definition.programs.removeAll { $0.internalID == internalID }
     return !WorkspaceResourceAddition.existingNames(definition).contains(name)
   }
@@ -78,13 +78,13 @@ struct WorkspaceProgramActions {
     guard canEditPrograms else {
       throw WorkspaceSelectionError(message: "Programs cannot be edited during output.")
     }
-    let id = WorkspaceInternalIDGenerator.shared.next(in: stateService.workspace)
+    let id = WorkspaceInternalIDGenerator.shared.next(in: document.workspace)
     var program = Ldtx_Workspace_V4_ProgramDefinition()
     program.internalID = id
     program.displayName = uniqueProgramDisplayName("Program")
-    var definition = stateService.workspaceDefinition
+    var definition = document.workspaceDefinition
     definition.programs.append(program)
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition = definition
     }
     if let workspaceURL {
@@ -106,7 +106,7 @@ struct WorkspaceProgramActions {
   }
 
   func uniqueProgramDisplayName(_ base: String) -> String {
-    let names = WorkspaceResourceAddition.existingNames(stateService.workspaceDefinition)
+    let names = WorkspaceResourceAddition.existingNames(document.workspaceDefinition)
     guard names.contains(base) else { return base }
     var suffix = 2
     while names.contains("\(base) \(suffix)") { suffix += 1 }
@@ -190,7 +190,7 @@ struct WorkspaceProgramSwitcherBar: View {
   @State private var deleteTarget: ProgramDialogs.Target?
 
   var body: some View {
-    let programs = actions.stateService.workspaceDefinition.programs
+    let programs = actions.document.workspaceDefinition.programs
     Group {
       if programs.isEmpty {
         HStack(spacing: 6) {
@@ -227,7 +227,7 @@ struct WorkspaceProgramSwitcherBar: View {
     .padding(.horizontal, 8)
     .padding(.vertical, 4)
     .frame(minHeight: 28)
-    .disabled(actions.stateService.isClosed)
+    .disabled(actions.document.isClosed)
     .sheet(isPresented: $isEditing) {
       WorkspaceProgramsEditor(actions: actions)
     }
@@ -396,7 +396,7 @@ struct WorkspaceProgramsEditor: View {
   @State private var deleteTarget: ProgramDialogs.Target?
 
   var body: some View {
-    let programs = actions.stateService.workspaceDefinition.programs
+    let programs = actions.document.workspaceDefinition.programs
     let canEdit = actions.canEditPrograms
     VStack(alignment: .leading, spacing: 0) {
       Text("Programs").font(.headline).padding([.horizontal, .top], 20)
@@ -420,7 +420,7 @@ struct WorkspaceProgramsEditor: View {
           do { try actions.addProgram(undoManager: undoManager) } catch { reportError(error) }
         }
         .disabled(!canEdit)
-        if actions.stateService.isOutputActive {
+        if actions.document.isOutputActive {
           Text("Programs cannot be edited during output.").foregroundStyle(.secondary)
         }
       }
@@ -441,13 +441,13 @@ struct WorkspaceProgramsEditor: View {
 extension View {
   /// Puts the Program Switcher Bar above this view, at the top of a Workspace's Content pane.
   public func workspaceProgramSwitcherBar(
-    stateService: WorkspaceDocument, appletData: WorkspaceAppletData,
+    document: WorkspaceDocument, appletData: WorkspaceAppletData,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
   ) -> some View {
     VStack(spacing: 0) {
       WorkspaceProgramSwitcherBar(
         actions: WorkspaceProgramActions(
-          stateService: stateService, appletData: appletData, runtimeActions: runtimeActions))
+          document: document, appletData: appletData, runtimeActions: runtimeActions))
       Divider()
       self
     }

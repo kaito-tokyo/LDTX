@@ -36,8 +36,8 @@ extension AppUIComponentTestSuite.Shard1 {
       state.inspectorSelector = audio10
       let hosting = NSHostingView(
         rootView: WorkspaceInspectorContainer(
-          deviceRegistry: DeviceRegistryService(), stateService: state,
-          appletData: WorkspaceAppletData(), document: InferenceDocumentContext()))
+          deviceRegistry: DeviceRegistryService(), document: state,
+          appletData: WorkspaceAppletData(), documentContext: InferenceDocumentContext()))
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 300, height: 600),
         styleMask: .titled, backing: .buffered, defer: false)

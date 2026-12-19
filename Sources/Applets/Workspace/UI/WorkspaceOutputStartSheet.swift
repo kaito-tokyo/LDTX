@@ -15,22 +15,22 @@ enum WorkspaceBitRateText {
 /// Shows what an Enhanced Broadcasting start will send and record, with Twitch's warning if
 /// it gave one, and asks the user to start or cancel.
 private struct WorkspaceOutputStartSheet: ViewModifier {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
 
   func body(content: Content) -> some View {
     content
       .sheet(
         isPresented: Binding(
-          get: { stateService.pendingOutputStart != nil },
+          get: { document.pendingOutputStart != nil },
           set: { presented in
-            if !presented { stateService.resolveOutputStart(proceed: false) }
+            if !presented { document.resolveOutputStart(proceed: false) }
           })
       ) {
-        if let plan = stateService.pendingOutputStart {
+        if let plan = document.pendingOutputStart {
           WorkspaceOutputStartPlanView(
             plan: plan,
-            start: { stateService.resolveOutputStart(proceed: true) },
-            cancel: { stateService.resolveOutputStart(proceed: false) })
+            start: { document.resolveOutputStart(proceed: true) },
+            cancel: { document.resolveOutputStart(proceed: false) })
         }
       }
   }
@@ -117,7 +117,7 @@ struct WorkspaceOutputStartPlanView: View {
 }
 
 extension View {
-  public func workspaceOutputStartSheet(stateService: WorkspaceDocument) -> some View {
-    modifier(WorkspaceOutputStartSheet(stateService: stateService))
+  public func workspaceOutputStartSheet(document: WorkspaceDocument) -> some View {
+    modifier(WorkspaceOutputStartSheet(document: document))
   }
 }

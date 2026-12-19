@@ -8,8 +8,8 @@ import SwiftUI
 
 struct AudioInputDeviceInspector: View {
   @Environment(\.undoManager) private var undoManager
-  weak var document: (any WorkspaceDocumentContext)? = nil
-  let stateService: WorkspaceDocument
+  weak var documentContext: (any WorkspaceDocumentContext)? = nil
+  let document: WorkspaceDocument
   let internalID: Int64
   let deviceRegistry: any WorkspaceDeviceRegistry
   @Bindable var appletData: WorkspaceAppletData
@@ -29,19 +29,19 @@ struct AudioInputDeviceInspector: View {
       Section("Audio Input Device") {
         TextField("Name", text: nameBinding)
           .groupsWorkspaceEdits()
-          .disabled(stateService.isOutputActive)
-        if document != nil {
+          .disabled(document.isOutputActive)
+        if documentContext != nil {
           WorkspacePhysicalDeviceField(
             title: "Physical Device", internalID: internalID, isAudio: true,
-            stateService: stateService, appletData: appletData, deviceRegistry: deviceRegistry,
+            document: document, appletData: appletData, deviceRegistry: deviceRegistry,
             runtimeActions: runtimeActions
           )
           // The field keeps a picker draft per device, unlike the rest of this Form.
           .id(internalID)
         }
       }
-      AudioSourceMixSection(stateService: stateService, internalID: internalID)
-      WorkspaceResourceDeleteButton(stateService: stateService, kind: .audioDevice, id: internalID)
+      AudioSourceMixSection(document: document, internalID: internalID)
+      WorkspaceResourceDeleteButton(document: document, kind: .audioDevice, id: internalID)
     } else {
       missingItem
     }
@@ -49,7 +49,7 @@ struct AudioInputDeviceInspector: View {
   }
 
   private var device: Ldtx_Workspace_V4_AudioInputDevice? {
-    stateService.workspaceDefinition.audioDevices.first { $0.internalID == internalID }
+    document.workspaceDefinition.audioDevices.first { $0.internalID == internalID }
   }
 
   private var nameBinding: Binding<String> {
@@ -70,12 +70,12 @@ struct AudioInputDeviceInspector: View {
     }
   }
   private func updateInputDevice(_ mutation: (inout Ldtx_Workspace_V4_AudioInputDevice) -> Void) {
-    var definition = stateService.workspaceDefinition
+    var definition = document.workspaceDefinition
     guard
       let index = definition.audioDevices.firstIndex(where: { $0.internalID == internalID })
-    else { return stateService.reportMissingEditTarget(internalID) }
+    else { return document.reportMissingEditTarget(internalID) }
     mutation(&definition.audioDevices[index])
-    stateService.editWorkspace(undoManager: undoManager) { workspace in
+    document.editWorkspace(undoManager: undoManager) { workspace in
       workspace.definition = definition
     }
   }

@@ -160,7 +160,7 @@ extension AppUIComponentTestSuite.Shard1 {
       document.addWindowController(NSWindowController(window: window))
       let gate = WorkspaceDocumentCloseCoordinator()
       gate.attach(to: window)
-      let actions = WorkspaceDocumentActions(stateService: source, window: window)
+      let actions = WorkspaceDocumentActions(document: source, window: window)
       let closed = AsyncStream<Void>.makeStream()
       let observer = NotificationCenter.default.addObserver(
         forName: NSWindow.willCloseNotification, object: window, queue: .main

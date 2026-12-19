@@ -24,7 +24,7 @@ extension AppUIComponentTestSuite.Shard1 {
       weak var released: WorkspaceDocument?
       autoreleasepool {
         let window = makeWorkspaceTestWindow()
-        released = window.stateService
+        released = window.document
         window.close()
         window.contentViewController = nil
       }
@@ -126,18 +126,18 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(preview !== second.contentPane.pairedPreview)
       pane.layout.selectedEditor = .portrait
       expectEqual(second.contentPane.layout.selectedEditor, .audio)
-      expectEqual(first.stateService.selectedAudioMix, .landscape)
+      expectEqual(first.document.selectedAudioMix, .landscape)
       let regions = ProgramPairPreviewRegions(
         drawable: metal.convertToBacking(metal.bounds).size,
         landscapeSize: CGSize(width: 16, height: 9), portraitSize: CGSize(width: 9, height: 16))
       preview.selectCanvas(
         at: metal.convertFromBacking(
           CGPoint(x: regions.portrait.midX, y: regions.portrait.midY)))
-      expectEqual(first.stateService.selectedAudioMix, .portrait)
+      expectEqual(first.document.selectedAudioMix, .portrait)
       preview.selectCanvas(
         at: metal.convertFromBacking(
           CGPoint(x: regions.landscape.midX, y: regions.landscape.midY)))
-      expectEqual(first.stateService.selectedAudioMix, .landscape)
+      expectEqual(first.document.selectedAudioMix, .landscape)
       for editor: WorkspaceContentLayout.Editor in [.audio, .landscape, .portrait] {
         pane.layout.selectedEditor = editor
         await settleWorkspaceToolbar(first)
@@ -194,7 +194,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       UserDefaults.standard.set(360.0, forKey: savedKey)
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
-      let window = makeWorkspaceTestWindow(stateService: state, externalID: transientID)
+      let window = makeWorkspaceTestWindow(document: state, externalID: transientID)
       defer { window.close() }
       window.orderFront(nil)
       await settleWorkspaceToolbar(window)
@@ -273,23 +273,23 @@ extension AppUIComponentTestSuite.Shard1 {
     }
     @Test("LUB-1049: Output status preserves failure information")
     func storesOutputStatusForWorkspaceUI() {
-      let stateService = WorkspaceDocument(definition: .init(), preferences: .init())
+      let document = WorkspaceDocument(definition: .init(), preferences: .init())
 
-      stateService.isOutputActive = true
-      stateService.isLocalRecording = true
-      stateService.outputFailureMessage = nil
+      document.isOutputActive = true
+      document.isLocalRecording = true
+      document.outputFailureMessage = nil
 
-      expectTrue(stateService.isOutputActive)
-      expectTrue(stateService.isLocalRecording)
-      expectTrue(stateService.outputFailureMessage == nil)
+      expectTrue(document.isOutputActive)
+      expectTrue(document.isLocalRecording)
+      expectTrue(document.outputFailureMessage == nil)
 
-      stateService.isOutputActive = false
-      stateService.isLocalRecording = false
-      stateService.outputFailureMessage = "Output failed."
+      document.isOutputActive = false
+      document.isLocalRecording = false
+      document.outputFailureMessage = "Output failed."
 
-      expectTrue(!stateService.isOutputActive)
-      expectTrue(!stateService.isLocalRecording)
-      expectEqual(stateService.outputFailureMessage, "Output failed.")
+      expectTrue(!document.isOutputActive)
+      expectTrue(!document.isLocalRecording)
+      expectEqual(document.outputFailureMessage, "Output failed.")
     }
   }
 }

@@ -99,10 +99,10 @@ extension WorkspaceDocument {
     }
     testHost.controllers.append(controller)
     let window = WorkspaceTestWindow(
-      stateService: self, appletData: controller.appletData,
+      document: self, appletData: controller.appletData,
       deviceRegistry: controller.deviceRegistry, peakMeter: controller.peakMeter,
       pairedPreview: controller.pairedPreview, runtimeActions: { [weak controller] in controller },
-      document: self)
+      documentContext: self)
     testCoordinator.attachWindow(window)
     controller.window = window
     testHost.windows.append(window)

@@ -89,8 +89,8 @@ extension AppUIComponentTestSuite.Shard1 {
         replaceWorkspace: { state.replaceEditingWorkspace($0, undoManager: nil) })
       try persistence.adoptRuntimeWorkspace(saved)
       let controller = WorkspaceAppletCoordinator(
-        stateService: state, persistenceCoordinator: persistence,
-        appletData: WorkspaceAppletData(), document: context)
+        document: state, persistenceCoordinator: persistence,
+        appletData: WorkspaceAppletData(), documentContext: context)
       await controller.refreshPersistedWorkspace(at: root) { true }
       let runtime = controller.windowRuntime
       let key = LDTXVariableKey(visionID: id, item: .text)
@@ -182,7 +182,7 @@ extension AppUIComponentTestSuite.Shard1 {
       }
       let task = Task {
         await dispatcher.inferSelectedVision(
-          stateService: state, document: context, runtimeWorkspace: { runtime.workspace })
+          document: state, documentContext: context, runtimeWorkspace: { runtime.workspace })
       }
       var iterator = started.stream.makeAsyncIterator()
       _ = await iterator.next()
@@ -258,8 +258,8 @@ extension AppUIComponentTestSuite.Shard1 {
         replaceWorkspace: { state.replaceEditingWorkspace($0, undoManager: nil) }, url: url)
       try persistence.adoptRuntimeWorkspace(try WorkspaceBundleReaderV4(at: url).read())
       let controller = WorkspaceAppletCoordinator(
-        stateService: state, persistenceCoordinator: persistence,
-        appletData: WorkspaceAppletData(), document: context)
+        document: state, persistenceCoordinator: persistence,
+        appletData: WorkspaceAppletData(), documentContext: context)
       defer { document.close() }
       try await controller.validateOutputWorkspace()
       let baseline = try WorkspaceBundleReaderV4(at: url).read()
@@ -831,7 +831,7 @@ extension AppUIComponentTestSuite.Shard1 {
         progress: progress.subprogress(assigningCount: 1))
       expectWorkspaceContent(try WorkspaceBundleReaderV4(at: url).read(), equals: snapshot)
       let coordinator = WorkspaceDocumentConnection(document: document)
-      expectTrue(coordinator.runtimeCoordinator.stateService === state)
+      expectTrue(coordinator.runtimeCoordinator.document === state)
       coordinator.disconnect()
       setDisplayName("Disconnected", in: state)
       let disconnected = try await document.snapshot(
@@ -860,7 +860,7 @@ extension AppUIComponentTestSuite.Shard1 {
 
       expectTrue(!undo.canUndo)
       expectDisplayName(
-        coordinator.runtimeCoordinator.stateService.workspaceDefinition.displayName,
+        coordinator.runtimeCoordinator.document.workspaceDefinition.displayName,
         equals: "Loaded")
       expectEqual(
         coordinator.runtimeCoordinator.persistenceCoordinator.runtimeWorkspace,

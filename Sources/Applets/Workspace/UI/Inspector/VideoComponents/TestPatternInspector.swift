@@ -7,17 +7,17 @@ import SwiftUI
 
 struct TestPatternInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
   var body: some View {
     Form {
       VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
+        document: document, appletData: appletData, componentID: internalID)
       formContent
       WorkspaceResourceDeleteButton(
-        stateService: stateService, kind: .videoComponent, id: internalID)
+        document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
@@ -28,7 +28,7 @@ struct TestPatternInspector: View {
       if component != nil {
         TextField("Name", text: nameBinding)
           .groupsWorkspaceEdits()
-          .disabled(stateService.isOutputActive)
+          .disabled(document.isOutputActive)
       } else {
         Text("This item is no longer present in the Workspace.")
           .foregroundStyle(.secondary)
@@ -38,11 +38,11 @@ struct TestPatternInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_TestPatternComponent? {
-    stateService.videoComponent(internalID)
+    document.videoComponent(internalID)
   }
 
   private var nameBinding: Binding<String> {
-    stateService.videoComponentBinding(
+    document.videoComponentBinding(
       internalID, \Ldtx_Workspace_V4_TestPatternComponent.displayName, fallback: nil,
       undoManager: undoManager
     ).defaulting(to: "")

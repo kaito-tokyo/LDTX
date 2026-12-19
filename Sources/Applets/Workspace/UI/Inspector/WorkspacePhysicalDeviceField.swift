@@ -10,7 +10,7 @@ struct WorkspacePhysicalDeviceField: View {
   let title: String
   let internalID: Int64
   let isAudio: Bool
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let deviceRegistry: any WorkspaceDeviceRegistry
   var isEditable = true
@@ -49,7 +49,7 @@ struct WorkspacePhysicalDeviceField: View {
           }
         }
       }
-      .disabled(!isEditable || stateService.isOutputActive)
+      .disabled(!isEditable || document.isOutputActive)
       .onAppear { if !deviceRegistry.hasRefreshed { deviceRegistry.refresh() } }
       if isAudio, let message = deviceRegistry.errorMessage {
         Text(message).font(.caption).foregroundStyle(.red)
@@ -62,7 +62,7 @@ struct WorkspacePhysicalDeviceField: View {
             Text("Unassigned").tag(WorkspacePhysicalDeviceID?.none)
             ForEach(options) { Text($0.name).tag(Optional($0.id)) }
           }
-          .disabled(!isEditable || stateService.isOutputActive)
+          .disabled(!isEditable || document.isOutputActive)
         }
         HStack {
           Spacer()
@@ -80,7 +80,7 @@ struct WorkspacePhysicalDeviceField: View {
                   .error(causedBy: error as NSError))
             }
           }
-          .disabled(!isEditable || stateService.isOutputActive)
+          .disabled(!isEditable || document.isOutputActive)
           .keyboardShortcut(.defaultAction)
         }
       }
@@ -93,13 +93,13 @@ struct WorkspacePhysicalDeviceField: View {
   }
 
   func applySelection(_ proposed: WorkspacePhysicalDeviceID?) throws {
-    guard isEditable, !stateService.isOutputActive else {
+    guard isEditable, !document.isOutputActive else {
       throw WorkspaceSelectionError(message: "Stop output before changing an assignment.")
     }
     let exists =
       isAudio
-      ? stateService.workspaceDefinition.audioDevices.contains { $0.internalID == internalID }
-      : stateService.workspaceDefinition.videoComponents.contains {
+      ? document.workspaceDefinition.audioDevices.contains { $0.internalID == internalID }
+      : document.workspaceDefinition.videoComponents.contains {
         guard case .vfxSource(let source) = $0.videoComponent else { return false }
         return source.internalID == internalID
       }

@@ -7,7 +7,7 @@ import Speech
 import SwiftUI
 
 struct LiveTranscriptionVisionInspector: View {
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   @Binding var vision: Ldtx_Workspace_V4_LiveTranscriptionVision
 
   @State private var supportedLocales: [String] = []
@@ -17,9 +17,9 @@ struct LiveTranscriptionVisionInspector: View {
   var body: some View {
     Form {
       Section("Transcript") {
-        if let id = visionID, let failure = stateService.visionFailureMessages[id] {
+        if let id = visionID, let failure = document.visionFailureMessages[id] {
           Text(failure).foregroundStyle(.red)
-        } else if let id = visionID, let result = stateService.visionResults[id] {
+        } else if let id = visionID, let result = document.visionResults[id] {
           Text(result.isEmpty ? "Listening." : result).textSelection(.enabled)
         } else {
           Text("Waiting for the transcription model.").foregroundStyle(.secondary)
@@ -28,12 +28,12 @@ struct LiveTranscriptionVisionInspector: View {
       Section("Live Transcription Vision") {
         TextField("Name", text: $vision.displayName.defaulting(to: ""))
           .groupsWorkspaceEdits()
-          .disabled(stateService.isOutputActive)
+          .disabled(document.isOutputActive)
         LiveTranscriptionAudioInputDropdown(
-          audioDevices: stateService.workspaceDefinition.audioDevices,
+          audioDevices: document.workspaceDefinition.audioDevices,
           selection: $vision.audioInputDeviceInternalIDIfPresent
         )
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
       }
       Section {
         Picker("Model", selection: modelSelection) {
@@ -42,13 +42,13 @@ struct LiveTranscriptionVisionInspector: View {
           Text("Dictation Transcriber").tag(
             Ldtx_Workspace_V4_LiveTranscriptionVision.Model.dictationTranscriber)
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
         Picker("Language", selection: $vision.locale.defaulting(to: "")) {
           ForEach(localeChoices, id: \.self) { identifier in
             Text(Self.localizedName(identifier)).tag(identifier)
           }
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
         LabeledContent("Maximum Characters") {
           TextField(
             "Characters", value: maximumTextLength, format: .number
@@ -57,7 +57,7 @@ struct LiveTranscriptionVisionInspector: View {
           .multilineTextAlignment(.trailing)
           .frame(width: 90)
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
       } header: {
         Text("Transcription")
       } footer: {
@@ -66,7 +66,7 @@ struct LiveTranscriptionVisionInspector: View {
         )
       }
       if let visionID {
-        WorkspaceResourceDeleteButton(stateService: stateService, kind: .vision, id: visionID)
+        WorkspaceResourceDeleteButton(document: document, kind: .vision, id: visionID)
       }
     }
     .formStyle(.grouped)

@@ -12,20 +12,20 @@ import SwiftUI
 public struct WorkspaceInspectorContainer: View {
   @Environment(\.undoManager) private var undoManager
   @Environment(\.workspaceReportError) private var reportError
-  private var workspaceURL: URL? { stateService.localStateURL }
+  private var workspaceURL: URL? { document.localStateURL }
   let deviceRegistry: any WorkspaceDeviceRegistry
   @Bindable var appletData: WorkspaceAppletData
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   private let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   private let variableStore: () -> [LDTXVariableKey: String]?
   private let runtimeWorkspace: () -> WorkspaceV4Bundle?
   private let runInference: () -> Void
-  private weak var document: (any WorkspaceDocumentContext)?
+  private weak var documentContext: (any WorkspaceDocumentContext)?
 
   public init(
     deviceRegistry: any WorkspaceDeviceRegistry,
-    stateService: WorkspaceDocument, appletData: WorkspaceAppletData,
-    document: (any WorkspaceDocumentContext)? = nil,
+    document: WorkspaceDocument, appletData: WorkspaceAppletData,
+    documentContext: (any WorkspaceDocumentContext)? = nil,
     variableStore: @escaping () -> [LDTXVariableKey: String]? = { nil },
     runtimeWorkspace: @escaping () -> WorkspaceV4Bundle? = { nil },
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)? = { nil },
@@ -33,16 +33,16 @@ public struct WorkspaceInspectorContainer: View {
   ) {
     self.variableStore = variableStore
     self.runInference = runInference
-    self.document = document
+    self.documentContext = documentContext
     self.runtimeWorkspace = runtimeWorkspace
     self.runtimeActions = runtimeActions
     self.deviceRegistry = deviceRegistry
     self._appletData = Bindable(wrappedValue: appletData)
-    self._stateService = Bindable(wrappedValue: stateService)
+    self._document = Bindable(wrappedValue: document)
   }
 
   public var body: some View {
-    if let selector = stateService.inspectorSelector {
+    if let selector = document.inspectorSelector {
       inspector(for: selector)
         .id(Self.identity(of: selector))
     } else {
@@ -88,95 +88,95 @@ public struct WorkspaceInspectorContainer: View {
     case .variableStore:
       LDTXVariableStoreInspector(store: variableStore)
     case .workspaceCanvas:
-      WorkspaceCanvasInspector(stateService: stateService)
+      WorkspaceCanvasInspector(document: document)
     case .workspaceOutput:
-      if let externalID = stateService.externalID.flatMap(UUID.init(uuidString:)) {
+      if let externalID = document.externalID.flatMap(UUID.init(uuidString:)) {
         WorkspaceOutputInspector(
-          outputSettings: stateService.editingBinding(\.outputSettings, undoManager: undoManager),
+          outputSettings: document.editingBinding(\.outputSettings, undoManager: undoManager),
           externalID: externalID,
-          isOutputActive: stateService.isOutputActive, appletData: appletData,
+          isOutputActive: document.isOutputActive, appletData: appletData,
           reportError: reportError,
-          twitchBroadcast: stateService.twitchEnhancedBroadcasting)
+          twitchBroadcast: document.twitchEnhancedBroadcasting)
       } else {
         missingExternalIDInspector
       }
     case .audioInputDevice(let internalID):
       AudioInputDeviceInspector(
-        document: document, stateService: stateService, internalID: internalID,
+        documentContext: documentContext, document: document, internalID: internalID,
         deviceRegistry: deviceRegistry,
         appletData: appletData, runtimeActions: runtimeActions)
     case .vfxVideoComponent(let internalID):
       VfxVideoComponentInspector(
-        stateService: stateService, internalID: internalID,
+        document: document, internalID: internalID,
         deviceRegistry: deviceRegistry, appletData: appletData, runtimeActions: runtimeActions)
     case .solidColorFillVideoComponent(let internalID):
       SolidColorFillVideoComponentInspector(
-        stateService: stateService,
+        document: document,
         appletData: appletData,
         internalID: internalID)
     case .linearGradientFillVideoComponent(let internalID):
       LinearGradientFillVideoComponentInspector(
-        stateService: stateService,
+        document: document,
         appletData: appletData,
         internalID: internalID)
     case .radialGradientFillVideoComponent(let internalID):
       RadialGradientFillVideoComponentInspector(
-        stateService: stateService,
+        document: document,
         appletData: appletData,
         internalID: internalID)
     case .conicGradientFillVideoComponent(let internalID):
       ConicGradientFillVideoComponentInspector(
-        stateService: stateService,
+        document: document,
         appletData: appletData,
         internalID: internalID)
     case .dynamicTextVideoComponent(let internalID):
       DynamicTextInspector(
-        stateService: stateService, appletData: appletData, internalID: internalID)
+        document: document, appletData: appletData, internalID: internalID)
     case .clockVideoComponent(let internalID):
       ClockInspector(
-        stateService: stateService, appletData: appletData, internalID: internalID)
+        document: document, appletData: appletData, internalID: internalID)
     case .webWidgetVideoComponent(let internalID):
       WebWidgetInspector(
-        stateService: stateService, appletData: appletData, internalID: internalID,
+        document: document, appletData: appletData, internalID: internalID,
         runtimeActions: runtimeActions)
     case .testPatternVideoComponent(let internalID):
       TestPatternInspector(
-        stateService: stateService, appletData: appletData, internalID: internalID)
+        document: document, appletData: appletData, internalID: internalID)
     case .imageVideoComponent(let internalID):
       ImageInspector(
-        stateService: stateService, appletData: appletData, internalID: internalID)
+        document: document, appletData: appletData, internalID: internalID)
     case .ocrVision(let internalID):
-      if let vision = $stateService.ocrVision(internalID: internalID, undoManager: undoManager) {
+      if let vision = $document.ocrVision(internalID: internalID, undoManager: undoManager) {
         OcrVisionInspector(
-          stateService: stateService, vision: vision,
+          document: document, vision: vision,
           canRun: { runtimeActions()?.canRunOCR(visionInternalID: internalID) ?? false },
           run: { runtimeActions()?.runOCR(visionInternalID: internalID) })
       } else {
         emptyInspector
       }
     case .ldtxSceneDetectorVision(let internalID):
-      if let vision = $stateService.ldtxSceneDetectorVision(
+      if let vision = $document.ldtxSceneDetectorVision(
         internalID: internalID, undoManager: undoManager)
       {
         LdtxSceneDetectorVisionInspector(
-          videoComponents: stateService.workspaceDefinition.videoComponents,
+          videoComponents: document.workspaceDefinition.videoComponents,
           inputSize: vision.wrappedValue.videoComponentInternalIDIfPresent.flatMap { inputID in
-            stateService.workspaceDefinition.videoComponents.first { $0.internalID == inputID }?
+            document.workspaceDefinition.videoComponents.first { $0.internalID == inputID }?
               .renderingSize
           },
           vision: vision,
           modelURL: Binding(
-            get: { vision.wrappedValue.modelInternalID.flatMap { stateService.visionModels[$0] } },
-            set: { stateService.setVisionModelURL($0, for: internalID, undoManager: undoManager) }),
+            get: { vision.wrappedValue.modelInternalID.flatMap { document.visionModels[$0] } },
+            set: { document.setVisionModelURL($0, for: internalID, undoManager: undoManager) }),
           persistedModelURL: vision.wrappedValue.modelInternalID.flatMap {
             runtimeWorkspace()?.visionModels[$0]
           },
-          inferenceResult: stateService.visionResults[internalID],
-          inferenceFailure: stateService.visionFailureMessages[internalID],
-          modelPreparationGeneration: stateService.modelPreparationGeneration,
+          inferenceResult: document.visionResults[internalID],
+          inferenceFailure: document.visionFailureMessages[internalID],
+          modelPreparationGeneration: document.modelPreparationGeneration,
           canRunInference: {
-            stateService.canRunInference(
-              document: document, workspace: runtimeWorkspace(),
+            document.canRunInference(
+              documentContext: documentContext, workspace: runtimeWorkspace(),
               hasRuntimeActions: runtimeActions() != nil)
           },
           runInference: runInference,
@@ -185,17 +185,17 @@ public struct WorkspaceInspectorContainer: View {
             return try await actions.readVisionModelInformation(at: url)
           },
           deleteButton: WorkspaceResourceDeleteButton(
-            stateService: stateService, kind: .vision, id: internalID)
+            document: document, kind: .vision, id: internalID)
         )
-        .environment(\.outputActive, stateService.isOutputActive)
+        .environment(\.outputActive, document.isOutputActive)
       } else {
         emptyInspector
       }
     case .liveTranscriptionVision(let internalID):
-      if let vision = $stateService.liveTranscriptionVision(
+      if let vision = $document.liveTranscriptionVision(
         internalID: internalID, undoManager: undoManager)
       {
-        LiveTranscriptionVisionInspector(stateService: stateService, vision: vision)
+        LiveTranscriptionVisionInspector(document: document, vision: vision)
       } else {
         emptyInspector
       }
@@ -217,12 +217,12 @@ public struct WorkspaceInspectorContainer: View {
 
 #if DEBUG
   #Preview("Workspace Inspector — Sidebar") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState(
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState(
       inspectorSelector: .solidColorFillVideoComponent(4))
 
     HStack(spacing: 0) {
       WorkspaceSidebar(
-        stateService: stateService, deviceRegistry: PreviewDeviceRegistry(),
+        document: document, deviceRegistry: PreviewDeviceRegistry(),
         appletData: WorkspaceAppletData()
       )
       .frame(width: 230)
@@ -230,7 +230,7 @@ public struct WorkspaceInspectorContainer: View {
       Divider()
 
       WorkspaceInspectorContainer(
-        deviceRegistry: PreviewDeviceRegistry(), stateService: stateService,
+        deviceRegistry: PreviewDeviceRegistry(), document: document,
         appletData: WorkspaceAppletData()
       )
       .padding(16)

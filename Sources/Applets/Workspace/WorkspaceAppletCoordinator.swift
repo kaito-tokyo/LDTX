@@ -29,7 +29,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   let deviceRegistry = DeviceRegistryService()
   var peakMeter: ProgramAudioPeakMeter { audioCoordinator.peakMeter }
   private var inferenceTask: Task<Void, Never>?
-  public let stateService: WorkspaceDocument
+  public let document: WorkspaceDocument
   public let persistenceCoordinator: WorkspaceV4PersistenceCoordinator
   public let appletData: WorkspaceAppletData
   private let transientURL = URL(string: "ldtx-untitled://workspace/\(UUID())")!
@@ -76,7 +76,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       notifications, causedBy: cause)
     {
       guard let self else { return }
-      if stateService.isClosed {
+      if document.isClosed {
         shutdownFailureMessage = [
           shutdownFailureMessage, error.localizedDescription,
           error.localizedFailureReason, error.localizedRecoverySuggestion,
@@ -95,14 +95,14 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
   func reportError(_ error: Error) {
     Self.actionLogger.error(
-      "workspace operation error closed=\(self.stateService.isClosed, privacy: .public) error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
+      "workspace operation error closed=\(self.document.isClosed, privacy: .public) error=\(PublicErrorDiagnostic(error).description, privacy: .public)"
     )
-    guard !stateService.isClosed else { return }
-    stateService.operationErrors.append(error as NSError)
+    guard !document.isClosed else { return }
+    document.operationErrors.append(error as NSError)
   }
 
   private func closeErrorPresentation() {
-    stateService.operationErrors.removeAll()
+    document.operationErrors.removeAll()
     if let audioStatusObserver {
       NotificationCenter.default.removeObserver(audioStatusObserver)
       self.audioStatusObserver = nil
@@ -110,9 +110,9 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public func canRunOCR(visionInternalID: Int64) -> Bool {
-    closeRequestTask == nil && !stateService.isClosed
+    closeRequestTask == nil && !document.isClosed
       && windowRuntime.persistenceCoordinator.hasPersistedWorkspace
-      && stateService.workspaceDefinition.visions.contains {
+      && document.workspaceDefinition.visions.contains {
         guard case .ocrVision(let vision)? = $0.vision else { return false }
         return vision.internalID == visionInternalID
       }
@@ -121,24 +121,24 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
   public func runOCR(visionInternalID: Int64) {
     guard canRunOCR(visionInternalID: visionInternalID) else { return }
-    visionFeature.runOCR(visionInternalID: visionInternalID) { [weak stateService] in
-      stateService?.workspaceDefinition.visions.contains { $0.internalID == visionInternalID }
+    visionFeature.runOCR(visionInternalID: visionInternalID) { [weak document] in
+      document?.workspaceDefinition.visions.contains { $0.internalID == visionInternalID }
         ?? false
     }
   }
 
   public func runInference() {
-    guard closeRequestTask == nil, !stateService.isClosed, inferenceTask == nil else { return }
+    guard closeRequestTask == nil, !document.isClosed, inferenceTask == nil else { return }
     inferenceTask = Task { [self] in
       defer { inferenceTask = nil }
       await inferSelectedVision(
-        stateService: stateService, document: workspaceDocument,
+        document: document, documentContext: workspaceDocument,
         runtimeWorkspace: { [weak self] in self?.windowRuntime.workspace })
     }
   }
 
   func updateMonitorFailure(_ status: Int32?) {
-    guard !stateService.isClosed else { return }
+    guard !document.isClosed else { return }
     defer { monitorFailureStatus = status }
     guard let status, status != monitorFailureStatus else { return }
     reportError(
@@ -153,13 +153,13 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   func updateCaptureFailures(_ failures: Set<String>, reportErrors: Bool = true) {
-    guard !stateService.isClosed else { return }
+    guard !document.isClosed else { return }
     let newlyFailed = failures.subtracting(captureFailureIDs)
     captureFailureIDs = failures
     refreshUnavailableCameraIDs()
     guard reportErrors, !newlyFailed.isEmpty else { return }
     let descriptions = newlyFailed.sorted().map { uid in
-      let names = stateService.workspaceDefinition.videoComponents.compactMap {
+      let names = document.workspaceDefinition.videoComponents.compactMap {
         component -> String? in
         guard case .vfxSource(let source) = component.videoComponent,
           let id = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
@@ -183,11 +183,11 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   /// Publishes cameras that could not start at the last assignment together
   /// with cameras that failed while running and are reconnecting.
   func refreshUnavailableCameraIDs() {
-    guard !stateService.isClosed else { return }
+    guard !document.isClosed else { return }
     let ids = captureFailureIDs.union(
       windowRuntime.captureSessionCoordinator.reconnectingCameraIDs())
-    if stateService.unavailableCameraIDs != ids {
-      stateService.unavailableCameraIDs = ids
+    if document.unavailableCameraIDs != ids {
+      document.unavailableCameraIDs = ids
     }
   }
 
@@ -227,17 +227,16 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     onShutdown: @escaping @MainActor () -> Void = {}
   ) {
-    let stateService = document
-    stateService.localStateURL = document.fileURL
+    document.localStateURL = document.fileURL
     let persistence = WorkspaceV4PersistenceCoordinator(
-      workspaceSnapshot: { stateService.workspace },
-      replaceWorkspace: { stateService.replaceEditingWorkspace($0, undoManager: nil) },
+      workspaceSnapshot: { document.workspace },
+      replaceWorkspace: { document.replaceEditingWorkspace($0, undoManager: nil) },
       url: document.fileURL,
       runtimeSnapshot: {
         var workspace = WorkspaceV4Bundle(
           definition: .init(), preferences: .init())
-        workspace.preferences = stateService.workspacePreferences
-        workspace.outputSettings = stateService.workspaceOutputSettings
+        workspace.preferences = document.workspacePreferences
+        workspace.outputSettings = document.workspaceOutputSettings
         return workspace
       })
     var adoptionError: Error?
@@ -245,18 +244,18 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       do { try persistence.adoptRuntimeWorkspace(workspace) } catch { adoptionError = error }
     }
     self.init(
-      stateService: stateService, persistenceCoordinator: persistence,
-      appletData: appletData, document: document,
+      document: document, persistenceCoordinator: persistence,
+      appletData: appletData, documentContext: document,
       landscapeRuntime: landscapeRuntime, portraitRuntime: portraitRuntime, metalView: metalView,
       captureSessionCoordinator: captureSessionCoordinator,
       onShutdown: onShutdown)
     if let adoptionError { reportError(commandFailure(.reconstructRuntime, adoptionError)) }
     windowRuntime.projectionFailureHandler = { [weak self] error in self?.reportError(error) }
     if let url = document.fileURL { adoptDocumentURL(url) }
-    let changes = Observations { [weak document, weak stateService] in
+    let changes = Observations { [weak document] in
       (
         document?.workspaceSnapshot, document?.fileURL,
-        document?.lastContentModificationDate, stateService?.isOutputActive
+        document?.lastContentModificationDate, document?.isOutputActive
       )
     }
     documentObservationTask = Task { @MainActor [weak self] in
@@ -268,17 +267,17 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public init(
-    stateService: WorkspaceDocument,
+    document: WorkspaceDocument,
     persistenceCoordinator: WorkspaceV4PersistenceCoordinator,
     appletData: WorkspaceAppletData,
-    document: any WorkspaceDocumentContext,
+    documentContext: any WorkspaceDocumentContext,
     landscapeRuntime: ProgramRuntime, portraitRuntime: ProgramRuntime, metalView: MTKView,
     captureSessionCoordinator: WorkspaceCaptureSessionCoordinator,
     onShutdown: @escaping @MainActor () -> Void
   ) {
     self.onShutdown = onShutdown
-    self.workspaceDocument = document
-    self.stateService = stateService
+    self.workspaceDocument = documentContext
+    self.document = document
     self.persistenceCoordinator = persistenceCoordinator
     self.appletData = appletData
 
@@ -288,11 +287,11 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       physicalDeviceIDs: { appletData.physicalDeviceIDsByResourceInternalID },
       localState: {
         appletData.state(
-          for: stateService.localStateURL,
-          externalID: stateService.externalID.flatMap(UUID.init(uuidString:)))
+          for: document.localStateURL,
+          externalID: document.externalID.flatMap(UUID.init(uuidString:)))
       },
       selectProgram: { internalID in
-        guard let url = stateService.localStateURL else { return }
+        guard let url = document.localStateURL else { return }
         appletData.updateState(for: url) { $0.selectedProgramInternalID = internalID }
       })
 
@@ -301,8 +300,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       physicalDeviceIDs: { appletData.physicalDeviceIDsByResourceInternalID },
       localState: {
         appletData.state(
-          for: stateService.localStateURL,
-          externalID: stateService.externalID.flatMap(UUID.init(uuidString:)))
+          for: document.localStateURL,
+          externalID: document.externalID.flatMap(UUID.init(uuidString:)))
       },
       streamKeyConfigurations: { try appletData.loadYouTubeStreamKeyConfigurations() },
       twitchStreamKeyConfigurations: { try appletData.loadTwitchStreamKeyConfigurations() })
@@ -333,15 +332,15 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     metalView.device = previewRenderer.device
     let pairedPreview = ProgramCanvasPairedPreview(
       metalView: metalView, delegate: previewRenderer,
-      onSelectLandscape: { [weak stateService] in stateService?.selectedAudioMix = .landscape },
-      onSelectPortrait: { [weak stateService] in stateService?.selectedAudioMix = .portrait })
+      onSelectLandscape: { [weak document] in document?.selectedAudioMix = .landscape },
+      onSelectPortrait: { [weak document] in document?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
-    recordingSession.twitchEnhancedBroadcastingDidChange = { [weak stateService] summary in
-      stateService?.twitchEnhancedBroadcasting = summary
+    recordingSession.twitchEnhancedBroadcastingDidChange = { [weak document] summary in
+      document?.twitchEnhancedBroadcasting = summary
     }
-    recordingSession.confirmOutputStart = { [weak stateService] plan in
-      await stateService?.confirmOutputStart(plan) ?? false
+    recordingSession.confirmOutputStart = { [weak document] plan in
+      await document?.confirmOutputStart(plan) ?? false
     }
     self.recordingSession = recordingSession
     self.audioCoordinator = audioCoordinator
@@ -354,14 +353,14 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       self?.attachWindow(window)
       guard let self else { return nil }
       return WorkspaceDocumentActions(
-        stateService: self.stateService, window: window,
+        document: self.document, window: window,
         onSaveSucceeded: { [weak self] in
           Task { await self?.refreshPersistedWorkspace(userInitiated: true) }
         })
     }
     appletData.registerTransientState(at: transientURL)
-    if stateService.localStateURL == nil { stateService.localStateURL = transientURL }
-    let outputChanges = Observations { stateService.isOutputActive }
+    if document.localStateURL == nil { document.localStateURL = transientURL }
+    let outputChanges = Observations { document.isOutputActive }
     outputObservationTask = Task { @MainActor [weak self] in
       for await isOutputActive in outputChanges {
         guard let self, !Task.isCancelled else { return }
@@ -404,7 +403,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       }
     }
 
-    let preferencesChanges = Observations { stateService.workspacePreferences }
+    let preferencesChanges = Observations { document.workspacePreferences }
     self.preferencesObservationTask = Task { @MainActor [weak self] in
       var isInitialValue = true
       for await _ in preferencesChanges {
@@ -423,20 +422,20 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
     recordingSession.stateDidChange = { [weak self] (state: WorkspaceRecordingState) in
       guard let self else { return }
-      self.stateService.recordingState = state
-      self.stateService.isOutputActive = state.isOutputActive
-      self.stateService.isLocalRecording = self.recordingSession.isLocalRecording
+      self.document.recordingState = state
+      self.document.isOutputActive = state.isOutputActive
+      self.document.isLocalRecording = self.recordingSession.isLocalRecording
       self.visionFeature.outputStateDidChange()
-      self.stateService.outputFailureMessage = {
+      self.document.outputFailureMessage = {
         guard case .failed(let message) = state else { return nil }
         return message
       }()
     }
-    stateService.recordingState = recordingSession.state
-    stateService.isOutputActive = recordingSession.isRecording
-    stateService.isLocalRecording = recordingSession.isLocalRecording
+    document.recordingState = recordingSession.state
+    document.isOutputActive = recordingSession.isRecording
+    document.isLocalRecording = recordingSession.isLocalRecording
     if case .failed(let message) = recordingSession.state {
-      stateService.outputFailureMessage = message
+      document.outputFailureMessage = message
     }
     synchronizeVision()
     // App-local data is shared by every window; the first window opened reports what failed.
@@ -469,15 +468,15 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     at url: URL, userInitiated: Bool = false,
     isCurrent: @escaping @MainActor () -> Bool
   ) async {
-    guard closeRequestTask == nil, !stateService.isOutputActive,
+    guard closeRequestTask == nil, !document.isOutputActive,
       !transactionalCommands.contains(.startOutputSession)
     else { return }
     do {
       let workspace = try await Self.readPersistedWorkspace(
-        at: url, modelCacheURL: stateService.modelCacheURL)
+        at: url, modelCacheURL: document.modelCacheURL)
       // Output may have been requested while the package was being read. Leave
       // adoption to the refresh that follows output stopping.
-      guard closeRequestTask == nil, !stateService.isOutputActive,
+      guard closeRequestTask == nil, !document.isOutputActive,
         !transactionalCommands.contains(.startOutputSession), isCurrent()
       else { return }
       let modificationDate = workspaceDocument?.lastContentModificationDate
@@ -500,7 +499,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
           // admitted or queued. That is not a failure: skip adoption without
           // stalling the queue. Stopping output triggers another refresh, and
           // closure or a new URL makes this read obsolete.
-          guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive,
+          guard closeRequestTask == nil, !document.isClosed, !document.isOutputActive,
             isCurrent()
           else { return }
           guard
@@ -572,18 +571,18 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   func adoptDocumentURL(_ url: URL) {
-    if let previous = stateService.localStateURL, previous != url {
+    if let previous = document.localStateURL, previous != url {
       appletData.copyState(from: previous, to: url)
     }
-    stateService.localStateURL = url
-    if let id = stateService.externalID.flatMap(UUID.init(uuidString:)) {
+    document.localStateURL = url
+    if let id = document.externalID.flatMap(UUID.init(uuidString:)) {
       appletData.migrateOutputData(from: url, externalID: id)
     }
     persistenceCoordinator.setDocumentURL(url)
   }
 
   public func removeProgram(internalID: Int64, undoManager: UndoManager? = nil) throws {
-    guard !stateService.isClosed, closeRequestTask == nil, !stateService.isOutputActive else {
+    guard !document.isClosed, closeRequestTask == nil, !document.isOutputActive else {
       throw NSError(
         domain: "WorkspaceProgramDeletion", code: 1,
         userInfo: [
@@ -592,7 +591,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     }
     try windowRuntime.removeProgram(internalID: internalID, applyRuntimeChanges: false) {
       workspace in
-      self.stateService.replaceEditingWorkspace(workspace, undoManager: undoManager)
+      self.document.replaceEditingWorkspace(workspace, undoManager: undoManager)
     }
   }
 
@@ -616,10 +615,10 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public var programSelectionState: WorkspaceCommandState<Int64?> {
-    let selected = stateService.localStateURL.flatMap {
+    let selected = document.localStateURL.flatMap {
       appletData.state(for: $0).selectedProgramInternalID
     }
-    let programs = stateService.workspaceDefinition.programs
+    let programs = document.workspaceDefinition.programs
     return .init(
       value: (programs.first { $0.internalID == selected } ?? programs.first)?.internalID,
       retryNumber: transactionalCommands.retryNumber)
@@ -627,12 +626,12 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
   private func validatedProgramSelectionURL(internalID: Int64, admitted: Bool = false) throws -> URL
   {
-    guard let document = workspaceDocument else {
+    guard let documentContext = workspaceDocument else {
       throw NSError(
         domain: "WorkspaceProgramSelection", code: 2,
         userInfo: [NSLocalizedDescriptionKey: "The Workspace document is unavailable."])
     }
-    guard admitted || closeRequestTask == nil, !stateService.isClosed,
+    guard admitted || closeRequestTask == nil, !document.isClosed,
       recordingSession.state.canSelectProgram
     else {
       throw NSError(
@@ -642,8 +641,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         ])
     }
     guard
-      stateService.workspaceDefinition.programs.contains(where: { $0.internalID == internalID }),
-      let url = document.fileURL ?? stateService.localStateURL
+      document.workspaceDefinition.programs.contains(where: { $0.internalID == internalID }),
+      let url = documentContext.fileURL ?? document.localStateURL
     else {
       throw NSError(
         domain: "WorkspaceProgramSelection", code: 2,
@@ -705,11 +704,11 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       },
       operation: { [self] in
         began = true
-        stateService.recordingState = .starting
-        stateService.isOutputActive = true
+        document.recordingState = .starting
+        document.isOutputActive = true
         defer {
-          stateService.recordingState = recordingSession.state
-          stateService.isOutputActive = recordingSession.state.isOutputActive
+          document.recordingState = recordingSession.state
+          document.isOutputActive = recordingSession.state.isOutputActive
         }
         windowRuntime.updateRuntimes()
         await visionFeature.prepareForOutput()
@@ -723,7 +722,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   private func validateOutputStartAdmission() throws {
-    guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive,
+    guard closeRequestTask == nil, !document.isClosed, !document.isOutputActive,
       recordingSession.state.canStart, !transactionalCommands.contains(.startOutputSession)
     else {
       throw NSError(
@@ -745,7 +744,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     }
     guard
       let programID = appletData.selectedProgram(
-        in: windowRuntime.definition, for: stateService.localStateURL)?.internalID
+        in: windowRuntime.definition, for: document.localStateURL)?.internalID
     else {
       throw NSError(
         domain: "WorkspaceOutput", code: 3,
@@ -755,15 +754,15 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   func validateOutputWorkspace() async throws {
-    guard let document = workspaceDocument, let url = document.fileURL,
-      document.workspaceSnapshot != nil, persistenceCoordinator.hasPersistedWorkspace
+    guard let documentContext = workspaceDocument, let url = documentContext.fileURL,
+      documentContext.workspaceSnapshot != nil, persistenceCoordinator.hasPersistedWorkspace
     else {
       throw NSError(
         domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "Save the Workspace before starting output."])
     }
     let disk = try await Self.readPersistedWorkspace(
-      at: url, modelCacheURL: stateService.modelCacheURL)
+      at: url, modelCacheURL: document.modelCacheURL)
     let runtime = windowRuntime.workspace
     func matches(_ workspace: WorkspaceV4Bundle) -> Bool {
       workspace.definition == disk.definition && workspace.preferences == disk.preferences
@@ -774,7 +773,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
         && Set(workspace.visionModels.keys) == Set(disk.visionModels.keys)
         && Set(workspace.images.keys) == Set(disk.images.keys)
     }
-    guard document.fileURL == url, let snapshot = document.workspaceSnapshot,
+    guard documentContext.fileURL == url, let snapshot = documentContext.workspaceSnapshot,
       matches(snapshot), matches(runtime)
     else {
       throw NSError(
@@ -787,7 +786,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   func validateCloseAdmission() throws {
-    guard !stateService.isOutputActive, !recordingSession.state.isOutputActive,
+    guard !document.isOutputActive, !recordingSession.state.isOutputActive,
       !transactionalCommands.contains(.startOutputSession)
     else {
       throw commandFailure(
@@ -806,7 +805,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   func closeWorkspace(
     afterCleanup: @escaping @MainActor () throws -> Void
   ) async -> WorkspaceCommandOutcome {
-    if stateService.isClosed { return .succeeded }
+    if document.isClosed { return .succeeded }
     if let closeRequestTask { return await closeRequestTask.value }
     // Cancel an in-flight boundary before normal close admission rejects output-active state.
     recordingSession.cancelPendingCut()
@@ -838,8 +837,8 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
           }
         })
       if case .succeeded = result {
-        stateService.isClosed = true
-        stateService.resolveOutputStart(proceed: false)
+        document.isClosed = true
+        document.resolveOutputStart(proceed: false)
         documentConnection?.disconnect()
         closeErrorPresentation()
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
@@ -941,7 +940,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   public func stopOutput() async {
-    stateService.resolveOutputStart(proceed: false)
+    document.resolveOutputStart(proceed: false)
     recordingSession.cancelPendingCut()
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
     _ = await transactionalCommands.submit(
@@ -951,7 +950,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   private func validateOutputStop() throws {
-    guard closeRequestTask == nil, !stateService.isClosed else {
+    guard closeRequestTask == nil, !document.isClosed else {
       throw NSError(
         domain: "WorkspaceOutput", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "The Workspace is closing."])
@@ -965,7 +964,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   public var isClosing: Bool { closeRequestTask != nil }
 
   public var canCutRecording: Bool {
-    !isClosing && !stateService.isClosed && recordingSession.canCutRecording
+    !isClosing && !document.isClosed && recordingSession.canCutRecording
       && !transactionalCommands.contains(.cutRecording)
       && !transactionalCommands.contains(.stopOutputSession)
   }
@@ -993,7 +992,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
   public func actionState(_ action: WorkspaceAction) -> WorkspaceActionState {
     let controls = WorkspaceOutputControls(
-      stateService: stateService, hasSavedURL: workspaceDocument?.fileURL != nil,
+      document: document, hasSavedURL: workspaceDocument?.fileURL != nil,
       isClosing: closeRequestTask != nil)
     return controls.state(for: action, hasRecording: latestRecordingBundleURL != nil)
   }
@@ -1004,7 +1003,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     switch action {
     case .stopOutput: await stopOutput()
     case .startPauseOutput:
-      await toggleOutput(stateService: stateService, document: workspaceDocument)
+      await toggleOutput(document: document, documentContext: workspaceDocument)
     case .captureScreenshots:
       do { return try await captureScreenshots() } catch {
         // A closing capture is retained for application-level presentation.
@@ -1029,7 +1028,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   func captureScreenshots(
     using capture: @MainActor () async throws -> [WorkspaceScreenshot]
   ) async throws -> [WorkspaceScreenshot] {
-    guard !isClosing, !stateService.isClosed else {
+    guard !isClosing, !document.isClosed else {
       throw NSError(
         domain: "WorkspaceScreenshot", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "The Workspace is closing."])
@@ -1178,43 +1177,43 @@ extension WorkspaceAppletCoordinator {
   }
 
   private func synchronizeVision() {
-    guard closeRequestTask == nil, !stateService.isClosed else { return }
+    guard closeRequestTask == nil, !document.isClosed else { return }
     let ids = Set(
       windowRuntime.definition.visions.compactMap {
         $0.internalID
       })
-    stateService.visionResults = stateService.visionResults.filter { ids.contains($0.key) }
-    stateService.visionFailureMessages = stateService.visionFailureMessages.filter {
+    document.visionResults = document.visionResults.filter { ids.contains($0.key) }
+    document.visionFailureMessages = document.visionFailureMessages.filter {
       ids.contains($0.key)
     }
     var context = windowRuntime.visionFeatureContext
     let isCurrent = context.isCurrent
     context.isCurrent = { [weak self] in
       guard let self else { return false }
-      return closeRequestTask == nil && !stateService.isClosed && isCurrent()
+      return closeRequestTask == nil && !document.isClosed && isCurrent()
     }
     // The UI's starting status includes preparation. Vision must still prepare
     // models before the actual output service enters its starting state.
     context.isOutputActive = { [weak self] in self?.recordingSession.state.isOutputActive ?? false }
-    context.reportModelPrepared = { [weak stateService] _ in
-      stateService?.modelPreparationGeneration &+= 1
+    context.reportModelPrepared = { [weak document] _ in
+      document?.modelPreparationGeneration &+= 1
     }
     let reportPreparationRecovered = context.reportPreparationRecovered
-    context.reportPreparationRecovered = { [weak stateService] id in
+    context.reportPreparationRecovered = { [weak document] id in
       reportPreparationRecovered(id)
-      stateService?.visionFailureMessages.removeValue(forKey: id)
+      document?.visionFailureMessages.removeValue(forKey: id)
     }
     let reportResult = context.reportResult
     let reportFailure = context.reportFailure
-    context.reportResult = { [weak stateService] id, output in
+    context.reportResult = { [weak document] id, output in
       reportResult(id, output)
-      stateService?.visionResults[id] = output
-      stateService?.visionFailureMessages.removeValue(forKey: id)
+      document?.visionResults[id] = output
+      document?.visionFailureMessages.removeValue(forKey: id)
     }
-    context.reportFailure = { [weak stateService] id, error in
+    context.reportFailure = { [weak document] id, error in
       reportFailure(id, error)
-      stateService?.visionResults.removeValue(forKey: id)
-      stateService?.visionFailureMessages[id] = error.localizedDescription
+      document?.visionResults.removeValue(forKey: id)
+      document?.visionFailureMessages[id] = error.localizedDescription
     }
     let visions =
       windowRuntime.persistenceCoordinator.hasPersistedWorkspace
@@ -1232,7 +1231,7 @@ extension WorkspaceAppletCoordinator {
   }
 
   private func synchronizeDeviceAssignments() {
-    guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive else {
+    guard closeRequestTask == nil, !document.isClosed, !document.isOutputActive else {
       return
     }
     // Observation can update an accepting queue, but never resumes a stalled
@@ -1250,7 +1249,7 @@ extension WorkspaceAppletCoordinator {
   }
 
   private func validateDeviceAssignment() throws {
-    guard closeRequestTask == nil, !stateService.isClosed, !stateService.isOutputActive else {
+    guard closeRequestTask == nil, !document.isClosed, !document.isOutputActive else {
       throw NSError(
         domain: "WorkspaceDeviceAssignment", code: 1,
         userInfo: [NSLocalizedDescriptionKey: "Pause output before changing device assignments."])
@@ -1278,7 +1277,7 @@ extension WorkspaceAppletCoordinator {
     // Output or closure can win the race while this request is admitted or
     // queued. That is not a failure: skip without stalling the queue. Leaving
     // output synchronizes assignments again, and closure makes the work obsolete.
-    guard !stateService.isClosed, !stateService.isOutputActive else { return }
+    guard !document.isClosed, !document.isOutputActive else { return }
     // Live Transcription follows the new assignments, and a session whose
     // audio capture failed retries with the capture this operation restarts.
     defer { synchronizeVision() }
@@ -1329,7 +1328,7 @@ extension WorkspaceAppletCoordinator {
   private func updatePeakMeterGains() {
     let audioChannels = WorkspaceV4RenderGraph.audioChannels(windowRuntime.definition)
     let programInternalID = appletData.selectedProgram(
-      in: windowRuntime.definition, for: stateService.localStateURL)?.internalID
+      in: windowRuntime.definition, for: document.localStateURL)?.internalID
     let projection = programInternalID.flatMap {
       try? windowRuntime.runtimeProjection(programInternalID: $0, target: .landscape)
     }
@@ -1362,17 +1361,17 @@ extension WorkspaceAppletCoordinator {
   }
 
   public func updateAudioMonitorValues() {
-    guard !stateService.isClosed else { return }
-    let local = stateService.localStateURL.map { appletData.state(for: $0) } ?? .init()
+    guard !document.isClosed else { return }
+    let local = document.localStateURL.map { appletData.state(for: $0) } ?? .init()
     let channels = WorkspaceV4RenderGraph.audioChannels(windowRuntime.definition)
     let preferences = WorkspaceV4RenderGraph.monitorPreferences(
-      definition: windowRuntime.definition, preferences: stateService.workspacePreferences,
+      definition: windowRuntime.definition, preferences: document.workspacePreferences,
       volumeDecibels: local.monitorVolume ?? 0)
     audioCoordinator.monitor.updateValues(audioChannels: channels, preferences: preferences)
   }
 
   private func makeAudioMonitorTask(reportErrors: Bool) -> Task<Result<Void, NSError>, Never> {
-    let localState = stateService.localStateURL.map { appletData.state(for: $0) } ?? .init()
+    let localState = document.localStateURL.map { appletData.state(for: $0) } ?? .init()
     let audioChannels = WorkspaceV4RenderGraph.audioChannels(windowRuntime.definition)
     let audioDeviceIDs = WorkspaceRuntimeKey.coreAudioDeviceUIDs(
       of: windowRuntime.definition, physicalDeviceID: appletData.physicalDeviceID(for:))
@@ -1385,7 +1384,7 @@ extension WorkspaceAppletCoordinator {
         .map { WorkspaceRuntimeKey.key(for: $0) })
     updatePeakMeterGains()
     let preferences = WorkspaceV4RenderGraph.monitorPreferences(
-      definition: windowRuntime.definition, preferences: stateService.workspacePreferences,
+      definition: windowRuntime.definition, preferences: document.workspacePreferences,
       volumeDecibels: localState.monitorVolume ?? 0)
     return audioCoordinator.restart(
       audioChannels: audioChannels,

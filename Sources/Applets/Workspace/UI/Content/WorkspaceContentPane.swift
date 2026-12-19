@@ -7,7 +7,7 @@ import Observation
 import SwiftUI
 
 public struct WorkspaceContentPane: View {
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let peakMeter: any ProgramAudioPeakMeterPresenting
   let reportError: (Error) -> Void
@@ -18,13 +18,13 @@ public struct WorkspaceContentPane: View {
   @State private var portraitEditor: VideoLayersEditorState
 
   public init(
-    stateService: WorkspaceDocument, appletData: WorkspaceAppletData,
+    document: WorkspaceDocument, appletData: WorkspaceAppletData,
     peakMeter: any ProgramAudioPeakMeterPresenting, reportError: @escaping (Error) -> Void,
     pairedPreview: ProgramCanvasPairedPreview,
     layerMeasurer: (any VideoLayerMeasuring)? = nil,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)? = { nil }
   ) {
-    self.stateService = stateService
+    self.document = document
     self.appletData = appletData
     self.peakMeter = peakMeter
     self.reportError = reportError
@@ -32,11 +32,11 @@ public struct WorkspaceContentPane: View {
     self.runtimeActions = runtimeActions
     _landscapeEditor = State(
       initialValue: VideoLayersEditorState(
-        stateService: stateService, appletData: appletData, target: .landscape,
+        document: document, appletData: appletData, target: .landscape,
         layerMeasurer: layerMeasurer))
     _portraitEditor = State(
       initialValue: VideoLayersEditorState(
-        stateService: stateService, appletData: appletData, target: .portrait,
+        document: document, appletData: appletData, target: .portrait,
         layerMeasurer: layerMeasurer))
   }
 
@@ -65,25 +65,25 @@ public struct WorkspaceContentPane: View {
       minWidth: WorkspaceDocument.minimumContentWidth,
       minHeight: WorkspaceContentLayout.minimumPreviewHeight + 1
     )
-    .onChange(of: stateService.externalID, initial: true) { _, id in
+    .onChange(of: document.externalID, initial: true) { _, id in
       layout.restore(externalID: id)
     }
   }
 
   private var issues: [WorkspaceIssue] {
     WorkspaceIssues.make(
-      definition: stateService.workspaceDefinition,
+      definition: document.workspaceDefinition,
       physicalDeviceID: appletData.physicalDeviceID(for:),
-      unavailableCameraIDs: stateService.unavailableCameraIDs,
-      visionFailureMessages: stateService.visionFailureMessages,
-      outputFailureMessage: stateService.outputFailureMessage)
+      unavailableCameraIDs: document.unavailableCameraIDs,
+      visionFailureMessages: document.visionFailureMessages,
+      outputFailureMessage: document.outputFailureMessage)
   }
 
   private var editors: some View {
     @Bindable var layout = layout
     let issues = issues
     return VStack(spacing: 0) {
-      WorkspaceIssueList(issues: issues) { stateService.inspectorSelector = $0 }
+      WorkspaceIssueList(issues: issues) { document.inspectorSelector = $0 }
         .modifier(WorkspaceIssueAnnouncer(issues: issues))
       Picker("Content editor", selection: $layout.selectedEditor) {
         Text("Audio").tag(WorkspaceContentLayout.Editor.audio)
@@ -98,10 +98,10 @@ public struct WorkspaceContentPane: View {
         case .audio:
           Section {
             MasterVolumeEditor(
-              stateService: stateService, appletData: appletData, peakMeter: peakMeter,
+              document: document, appletData: appletData, peakMeter: peakMeter,
               reportError: reportError, runtimeActions: runtimeActions)
             AudioMixEditor(
-              stateService: stateService, appletData: appletData, peakMeter: peakMeter,
+              document: document, appletData: appletData, peakMeter: peakMeter,
               runtimeActions: runtimeActions)
           }
         case .landscape:

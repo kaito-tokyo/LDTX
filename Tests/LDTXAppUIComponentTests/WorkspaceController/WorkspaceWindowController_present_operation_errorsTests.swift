@@ -135,20 +135,20 @@ extension AppUIComponentTestSuite.Shard1 {
         await Task.yield()
       }
       expectEqual(first.transactionalCommands.pendingCommandCount, 2)
-      expectTrue(!first.stateService.isClosed)
+      expectTrue(!first.document.isClosed)
       guard case .succeeded = await second.closeWorkspace() else {
         Issue.record("Workspaces must not share a shutdown barrier")
         release?.resume()
         return
       }
-      expectTrue(!first.stateService.isClosed)
+      expectTrue(!first.document.isClosed)
       release?.resume()
       _ = await running.value
       guard case .succeeded = await close.value else {
         Issue.record("Close failed")
         return
       }
-      expectTrue(first.stateService.isClosed)
+      expectTrue(first.document.isClosed)
     }
 
     @Test("LUB-1051: Discarded close does not close or automatically return")
@@ -179,14 +179,14 @@ extension AppUIComponentTestSuite.Shard1 {
         Issue.record("Close must be discarded")
         return
       }
-      expectTrue(!coordinator.stateService.isClosed)
+      expectTrue(!coordinator.document.isClosed)
       expectEqual(coordinator.transactionalCommands.retryNumber, 1)
-      expectEqual(coordinator.stateService.operationErrors.count, 1)
+      expectEqual(coordinator.document.operationErrors.count, 1)
       guard case .succeeded = await coordinator.closeWorkspace() else {
         Issue.record("Explicit new close failed")
         return
       }
-      expectTrue(coordinator.stateService.isClosed)
+      expectTrue(coordinator.document.isClosed)
       expectEqual(coordinator.transactionalCommands.retryNumber, 1)
     }
 
@@ -504,7 +504,7 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test("LUB-1051: Alert acknowledges queued errors in order")
     func alertAcknowledgesQueuedErrorsInOrder() async throws {
       let state = WorkspaceDocument()
-      let window = makeWorkspaceTestWindow(stateService: state)
+      let window = makeWorkspaceTestWindow(document: state)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       state.operationErrors = [1, 2].map {
@@ -549,7 +549,7 @@ extension AppUIComponentTestSuite.Shard1 {
         ])
       coordinator.reportError(error)
       coordinator.reportError(NSError(domain: "test", code: 2))
-      let state = coordinator.stateService
+      let state = coordinator.document
       expectEqual(state.operationErrors.first?.code, 1)
       expectEqual(state.operationErrors.first?.localizedFailureReason, "A retained failure reason.")
       expectEqual(state.operationErrors.first?.localizedRecoverySuggestion, "Retry the edit.")
@@ -571,14 +571,14 @@ extension AppUIComponentTestSuite.Shard1 {
       let first = WorkspaceAppletCoordinator(document: firstDocument)
       let second = WorkspaceAppletCoordinator(document: secondDocument)
       first.updateMonitorFailure(-50)
-      expectTrue(first.stateService.operationErrors.first != nil)
-      expectTrue(second.stateService.operationErrors.first == nil)
-      first.stateService.operationErrors.removeFirst()
+      expectTrue(first.document.operationErrors.first != nil)
+      expectTrue(second.document.operationErrors.first == nil)
+      first.document.operationErrors.removeFirst()
       first.updateMonitorFailure(-50)
-      expectTrue(first.stateService.operationErrors.first == nil)
+      expectTrue(first.document.operationErrors.first == nil)
       first.updateMonitorFailure(nil)
       first.updateMonitorFailure(-50)
-      expectTrue(first.stateService.operationErrors.first != nil)
+      expectTrue(first.document.operationErrors.first != nil)
       await first.shutdown()
       await second.shutdown()
     }

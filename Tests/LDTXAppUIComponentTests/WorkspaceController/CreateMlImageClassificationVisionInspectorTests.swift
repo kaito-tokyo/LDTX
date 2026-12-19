@@ -41,7 +41,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.videoComponentID = 32771
       #expect(throws: (any Error).self) {
         try WorkspaceResourceAddition.add(
-          sheet: .vision, draft: draft, devices: [], stateService: store)
+          sheet: .vision, draft: draft, devices: [], document: store)
       }
       expectTrue(store.workspaceDefinition.visions.isEmpty)
       store.editWorkspace(undoManager: nil) { workspace in
@@ -63,16 +63,16 @@ extension AppUIComponentTestSuite.Shard1 {
         workspace.definition.videoComponents[0].videoComponent = .vfxSource(source)
       }
       _ = try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: store)
+        sheet: .vision, draft: draft, devices: [], document: store)
       expectEqual(store.workspaceDefinition.visions.count, 1)
     }
 
     @Test("LUB-1048: Revert validation follows output state")
     func revertValidationFollowsOutputState() {
       let store = WorkspaceDocument(definition: .init(), preferences: .init())
-      let window = makeWorkspaceTestWindow(stateService: store, dispatcher: ToolbarDispatcher())
+      let window = makeWorkspaceTestWindow(document: store, dispatcher: ToolbarDispatcher())
       defer { window.close() }
-      let responder = WorkspaceDocumentActions(stateService: store)
+      let responder = WorkspaceDocumentActions(document: store)
       for selector in [
         #selector(WorkspaceDocumentActions.revertDocumentToSaved(_:)),
         #selector(WorkspaceDocumentActions.browseDocumentVersions(_:)),
@@ -116,7 +116,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let dispatcher = ToolbarDispatcher()
       let context = InferenceDocumentContext()
       let window = makeWorkspaceTestWindow(
-        stateService: store, dispatcher: dispatcher, documentContext: context)
+        document: store, dispatcher: dispatcher, documentContext: context)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       let items = try require(window.toolbar).items
@@ -124,7 +124,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(!items.contains { $0.itemIdentifier.rawValue == "workspace.runInference" })
       func canRun() -> Bool {
         store.canRunInference(
-          document: context, workspace: context.workspaceSnapshot, hasRuntimeActions: true)
+          documentContext: context, workspace: context.workspaceSnapshot, hasRuntimeActions: true)
       }
       expectTrue(!canRun())
       store.setVisionModelURL(
@@ -138,7 +138,7 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(canRun())
       expectTrue(
         !store.canRunInference(
-          document: context, workspace: context.workspaceSnapshot, hasRuntimeActions: false))
+          documentContext: context, workspace: context.workspaceSnapshot, hasRuntimeActions: false))
       window.runInference()
       await settleWorkspaceToolbar(window)
       expectEqual(store.visionResults[65539], "Test classification")
@@ -180,7 +180,7 @@ extension AppUIComponentTestSuite.Shard1 {
         try await withCheckedThrowingContinuation { completion = $0 }
       }
       let window = makeWorkspaceTestWindow(
-        stateService: store, dispatcher: dispatcher, documentContext: context)
+        document: store, dispatcher: dispatcher, documentContext: context)
       defer { window.close() }
       window.runInference()
       await settleWorkspaceToolbar(window)
@@ -327,7 +327,7 @@ extension AppUIComponentTestSuite.Shard1 {
       draft.visionKind = .createMlImageClassifier
       draft.videoComponentID = 32771
       let id = try WorkspaceResourceAddition.add(
-        sheet: .vision, draft: draft, devices: [], stateService: store)
+        sheet: .vision, draft: draft, devices: [], document: store)
       expectEqual(store.inspectorSelector, .ldtxSceneDetectorVision(id))
       let boundStore = Bindable(wrappedValue: store)
       let binding = try require(boundStore.ldtxSceneDetectorVision(internalID: id))

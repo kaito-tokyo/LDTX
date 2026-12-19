@@ -82,14 +82,14 @@ public final class WorkspaceStreamDeck {
   func refresh() {
     var frame = StreamDeckFrame()
     if let coordinator = target(), !coordinator.isClosing {
-      frame.target = coordinator.stateService.runtimeID
+      frame.target = coordinator.document.runtimeID
       frame.enabled =
         (busy
           ? actions.map { _ in false }
           : actions.map {
             coordinator.actionState($0).isEnabled
               && ($0 != .captureScreenshots
-                || !capturingWorkspaceIDs.contains(coordinator.stateService.runtimeID))
+                || !capturingWorkspaceIDs.contains(coordinator.document.runtimeID))
           })
         // Reloading is immediate and touches no output, so it stays available while an output
         // action is running.
@@ -106,7 +106,7 @@ public final class WorkspaceStreamDeck {
       frame == published,
       frame.enabled.indices.contains(key),
       frame.enabled[key], let coordinator = target(),
-      coordinator.stateService.runtimeID == frame.target
+      coordinator.document.runtimeID == frame.target
     else { return }
     if key == Self.reloadWebWidgetsKey {
       reloadWebWidgets(coordinator)
@@ -115,7 +115,7 @@ public final class WorkspaceStreamDeck {
     guard !busy else { return }
     // A slow save blocks duplicate captures, while Stop/Pause stay dispatchable.
     let action = actions[key]
-    let workspaceID = coordinator.stateService.runtimeID
+    let workspaceID = coordinator.document.runtimeID
     if action == .captureScreenshots {
       capturingWorkspaceIDs.insert(workspaceID)
     } else {

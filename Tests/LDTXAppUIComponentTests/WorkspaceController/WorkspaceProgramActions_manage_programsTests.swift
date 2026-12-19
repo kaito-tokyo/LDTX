@@ -47,7 +47,7 @@ extension AppUIComponentTestSuite.Shard2 {
         ]
       }
       let inspector = WorkspaceProgramActions(
-        stateService: service, appletData: WorkspaceAppletData())
+        document: service, appletData: WorkspaceAppletData())
       for name in ["", "Audio", "Video", "Vision"] {
         #expect(throws: (any Error).self) {
           try inspector.renameProgram(internalID: 32771, name: name)
@@ -98,9 +98,9 @@ extension AppUIComponentTestSuite.Shard2 {
       document.captureTestBaseline()
       expectTrue(!document.hasTestModelChanges)
       let controller = WorkspaceAppletCoordinator(
-        stateService: service,
+        document: service,
         persistenceCoordinator: document.persistenceCoordinator,
-        appletData: document.appletData, document: document)
+        appletData: document.appletData, documentContext: document)
       document.addWindowController(controller)
       service.isOutputActive = true
       #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 3_309_571) }

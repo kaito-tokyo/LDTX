@@ -13,7 +13,7 @@ import SwiftUI
 /// the Document.
 struct WebWidgetInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
   var runtimeActions: () -> (any WorkspaceRuntimeActions)? = { nil }
@@ -21,16 +21,16 @@ struct WebWidgetInspector: View {
   var body: some View {
     Form {
       VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
+        document: document, appletData: appletData, componentID: internalID)
       if let component {
         appearance(component)
-          .disabled(stateService.isOutputActive || stateService.isClosed)
+          .disabled(document.isOutputActive || document.isClosed)
         localServices(component)
-          .disabled(stateService.isOutputActive || stateService.isClosed)
+          .disabled(document.isOutputActive || document.isClosed)
         audio
-          .disabled(stateService.isOutputActive || stateService.isClosed)
+          .disabled(document.isOutputActive || document.isClosed)
         if component.capturesAudio == true {
-          AudioSourceMixSection(stateService: stateService, internalID: internalID)
+          AudioSourceMixSection(document: document, internalID: internalID)
         }
         page
       } else {
@@ -40,7 +40,7 @@ struct WebWidgetInspector: View {
         }
       }
       WorkspaceResourceDeleteButton(
-        stateService: stateService, kind: .videoComponent, id: internalID)
+        document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
@@ -171,7 +171,7 @@ struct WebWidgetInspector: View {
       HStack {
         Spacer()
         Button("Reload", action: reload)
-          .disabled(status == nil || stateService.isClosed)
+          .disabled(status == nil || document.isClosed)
           .accessibilityIdentifier("reloadWebWidget")
       }
       Text("The page follows the saved Workspace. Save to apply changes to it.")
@@ -181,7 +181,7 @@ struct WebWidgetInspector: View {
 
   /// Loads the saved page again. Acts on the runtime only; the Document is not changed.
   func reload() {
-    guard !stateService.isClosed else { return }
+    guard !document.isClosed else { return }
     runtimeActions()?.reloadWebWidget(internalID: internalID)
   }
 
@@ -201,13 +201,13 @@ struct WebWidgetInspector: View {
     }
   }
 
-  var component: Ldtx_Workspace_V4_WebWidgetComponent? { stateService.videoComponent(internalID) }
+  var component: Ldtx_Workspace_V4_WebWidgetComponent? { document.videoComponent(internalID) }
 
   func binding<T: Equatable>(
     _ key: WritableKeyPath<Ldtx_Workspace_V4_WebWidgetComponent, T?>, default fallback: T,
     undoManager: UndoManager?
   ) -> Binding<T> {
-    stateService.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
+    document.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
       .defaulting(to: fallback)
   }
 
@@ -291,6 +291,6 @@ struct WebWidgetInspector: View {
   func edit(
     undoManager: UndoManager?, _ mutation: (inout Ldtx_Workspace_V4_WebWidgetComponent) -> Void
   ) {
-    stateService.editVideoComponent(internalID, undoManager: undoManager, mutation)
+    document.editVideoComponent(internalID, undoManager: undoManager, mutation)
   }
 }

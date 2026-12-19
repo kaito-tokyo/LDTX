@@ -68,7 +68,7 @@ extension AppUIComponentTestSuite.Shard1 {
     {
       let fixture = VideoLayersTestFixture()
       let portrait = VideoLayersEditorState(
-        stateService: fixture.state, appletData: fixture.data, target: .portrait)
+        document: fixture.state, appletData: fixture.data, target: .portrait)
       expectTrue(portrait.layerIDs.isEmpty)
       fixture.state.editWorkspace(undoManager: nil) { workspace in
         workspace.preferences.portraitProgramPreferences[100, default: .init()]

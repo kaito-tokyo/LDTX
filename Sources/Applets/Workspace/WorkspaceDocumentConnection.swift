@@ -22,7 +22,7 @@ final class WorkspaceDocumentConnection {
       self?.attachWindow(window)
       guard let self else { return nil }
       return WorkspaceDocumentActions(
-        stateService: self.runtimeCoordinator.stateService, window: window,
+        document: self.runtimeCoordinator.document, window: window,
         onSaveSucceeded: { [weak self] in
           Task { await self?.runtimeCoordinator.refreshPersistedWorkspace(userInitiated: true) }
         })
@@ -72,15 +72,15 @@ final class WorkspaceDocumentConnection {
 final class WorkspaceDocumentActions: NSResponder, NSUserInterfaceValidations,
   WorkspaceSaveActionTarget
 {
-  private weak var stateService: WorkspaceDocument?
+  private weak var document: WorkspaceDocument?
   private weak var window: NSWindow?
   private let onSaveSucceeded: @MainActor () -> Void
 
   init(
-    stateService: WorkspaceDocument, window: NSWindow? = nil,
+    document: WorkspaceDocument, window: NSWindow? = nil,
     onSaveSucceeded: @escaping @MainActor () -> Void = {}
   ) {
-    self.stateService = stateService
+    self.document = document
     self.window = window
     self.onSaveSucceeded = onSaveSucceeded
     super.init()
@@ -88,7 +88,7 @@ final class WorkspaceDocumentActions: NSResponder, NSUserInterfaceValidations,
   required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
   private var canRevert: Bool {
-    stateService.map { !$0.isClosed && !$0.isOutputActive } ?? false
+    document.map { !$0.isClosed && !$0.isOutputActive } ?? false
   }
 
   var documentForWorkspaceSave: NSDocument? {

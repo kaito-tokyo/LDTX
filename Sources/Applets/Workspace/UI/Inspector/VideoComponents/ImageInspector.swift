@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// shows the image after the Workspace is saved.
 struct ImageInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
@@ -23,10 +23,10 @@ struct ImageInspector: View {
   var body: some View {
     Form {
       VideoComponentProgramLayers(
-        stateService: stateService, appletData: appletData, componentID: internalID)
+        document: document, appletData: appletData, componentID: internalID)
       formContent
       WorkspaceResourceDeleteButton(
-        stateService: stateService, kind: .videoComponent, id: internalID)
+        document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }
@@ -43,7 +43,7 @@ struct ImageInspector: View {
               accessibilityLabel: "Image", allowedContentTypes: Self.allowedContentTypes)
           }
         }
-        .disabled(stateService.isOutputActive)
+        .disabled(document.isOutputActive)
       } else {
         Text("This item is no longer present in the Workspace.")
           .foregroundStyle(.secondary)
@@ -52,17 +52,17 @@ struct ImageInspector: View {
   }
 
   private var component: Ldtx_Workspace_V4_ImageComponent? {
-    stateService.videoComponent(internalID)
+    document.videoComponent(internalID)
   }
 
   private var imageURLBinding: Binding<URL?> {
     Binding(
-      get: { component.flatMap { WorkspaceImageFiles.imageURL(for: $0, in: stateService.images) } },
-      set: { stateService.setImageURL($0, for: internalID, undoManager: undoManager) })
+      get: { component.flatMap { WorkspaceImageFiles.imageURL(for: $0, in: document.images) } },
+      set: { document.setImageURL($0, for: internalID, undoManager: undoManager) })
   }
 
   private var nameBinding: Binding<String> {
-    stateService.videoComponentBinding(
+    document.videoComponentBinding(
       internalID, \Ldtx_Workspace_V4_ImageComponent.displayName, fallback: nil,
       undoManager: undoManager
     ).defaulting(to: "")

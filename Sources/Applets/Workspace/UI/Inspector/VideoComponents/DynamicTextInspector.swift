@@ -9,7 +9,7 @@ import SwiftUI
 
 struct DynamicTextInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
   let appletData: WorkspaceAppletData
   let internalID: Int64
 
@@ -20,7 +20,7 @@ struct DynamicTextInspector: View {
       // Disable the controls rather than the Form, which would also stop the Form from scrolling.
       Group {
         VideoComponentProgramLayers(
-          stateService: stateService, appletData: appletData, componentID: internalID)
+          document: document, appletData: appletData, componentID: internalID)
         if let component {
           Section("Dynamic Text") {
             TextField("Name", text: binding(\.displayName, fallback: component.displayName ?? ""))
@@ -40,24 +40,24 @@ struct DynamicTextInspector: View {
               .groupsWorkspaceEdits()
             }
             if let rtfd = component.rtfdDocument,
-              let document = try? LDTXRichTextDocument(rtfd: rtfd)
+              let richText = try? LDTXRichTextDocument(rtfd: rtfd)
             {
-              let keys = [LDTXVariableKey: String](definition: stateService.workspaceDefinition)
+              let keys = [LDTXVariableKey: String](definition: document.workspaceDefinition)
                 .keys
                 .sorted {
                   $0.path < $1.path
                 }.map { LDTXVariableReference(id: $0.id, sel: $0.sel) }
               LDTXVariableMacroEditor(
-                document: document,
+                document: richText,
                 keys: keys,
                 name: { key in
-                  let name = stateService.workspaceDefinition.visions.first {
+                  let name = document.workspaceDefinition.visions.first {
                     $0.internalID.map(String.init) == key.id
                   }?.displayName
                   return "\(name ?? key.id) — \(key.sel)"
                 },
                 onDocumentChange: {
-                  documentBinding(fallback: document).wrappedValue = $0
+                  documentBinding(fallback: richText).wrappedValue = $0
                   editorError = nil
                 },
                 onError: { editorError = $0.localizedDescription }
@@ -82,21 +82,21 @@ struct DynamicTextInspector: View {
           Text("This item is no longer present in the Workspace.")
         }
         WorkspaceResourceDeleteButton(
-          stateService: stateService, kind: .videoComponent, id: internalID)
+          document: document, kind: .videoComponent, id: internalID)
       }
-      .disabled(stateService.isOutputActive)
+      .disabled(document.isOutputActive)
     }
     .formStyle(.grouped)
   }
 
   private var component: Ldtx_Workspace_V4_DynamicTextComponent? {
-    stateService.videoComponent(internalID)
+    document.videoComponent(internalID)
   }
 
   private func binding<T>(
     _ key: WritableKeyPath<Ldtx_Workspace_V4_DynamicTextComponent, T?>, fallback: T
   ) -> Binding<T> {
-    stateService.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
+    document.videoComponentBinding(internalID, key, fallback: nil, undoManager: undoManager)
       .defaulting(to: fallback)
   }
 
@@ -108,7 +108,7 @@ struct DynamicTextInspector: View {
         component?.rtfdDocument.flatMap { try? LDTXRichTextDocument(rtfd: $0) } ?? fallback
       },
       set: { next in
-        stateService.editVideoComponent(
+        document.editVideoComponent(
           internalID, as: Ldtx_Workspace_V4_DynamicTextComponent.self, undoManager: undoManager
         ) { $0.rtfdDocument = next.rtfd }
       })

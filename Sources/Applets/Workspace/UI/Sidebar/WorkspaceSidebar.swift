@@ -7,26 +7,26 @@ import SwiftUI
 
 public struct WorkspaceSidebar: View {
   @Environment(\.undoManager) private var undoManager
-  @Bindable var stateService: WorkspaceDocument
+  @Bindable var document: WorkspaceDocument
   private let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   private let deviceRegistry: any WorkspaceDeviceRegistry
   private let appletData: WorkspaceAppletData
-  private weak var document: (any WorkspaceDocumentContext)?
+  private weak var documentContext: (any WorkspaceDocumentContext)?
   @State private var addSheet: WorkspaceAddSheet?
   @State private var draft = WorkspaceAddDraft()
   @State private var additionFailure: String?
 
   public init(
-    stateService: WorkspaceDocument, deviceRegistry: any WorkspaceDeviceRegistry,
+    document: WorkspaceDocument, deviceRegistry: any WorkspaceDeviceRegistry,
     appletData: WorkspaceAppletData,
-    document: (any WorkspaceDocumentContext)? = nil,
+    documentContext: (any WorkspaceDocumentContext)? = nil,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)? = { nil }
   ) {
-    self.document = document
+    self.documentContext = documentContext
     self.runtimeActions = runtimeActions
     self.deviceRegistry = deviceRegistry
     self.appletData = appletData
-    self._stateService = Bindable(wrappedValue: stateService)
+    self._document = Bindable(wrappedValue: document)
   }
 
   /// The rows of one sidebar section, keyed by checked internal IDs. A resource without an
@@ -44,19 +44,19 @@ public struct WorkspaceSidebar: View {
   // Document weakly keeps them from retaining it.
   private var inspectorSelection: Binding<WorkspaceInspectorSelector?> {
     Binding(
-      get: { [weak stateService] in stateService?.inspectorSelector },
-      set: { [weak stateService] in stateService?.inspectorSelector = $0 })
+      get: { [weak document] in document?.inspectorSelector },
+      set: { [weak document] in document?.inspectorSelector = $0 })
   }
 
   public var body: some View {
     let inputDevices = Self.rows(
-      stateService.workspaceDefinition.audioDevices, kind: "Audio Input Device",
+      document.workspaceDefinition.audioDevices, kind: "Audio Input Device",
       internalID: \.internalID)
     let videoComponents = Self.rows(
-      stateService.workspaceDefinition.videoComponents, kind: "Video Component",
+      document.workspaceDefinition.videoComponents, kind: "Video Component",
       internalID: \.internalID)
     let visions = Self.rows(
-      stateService.workspaceDefinition.visions, kind: "Vision", internalID: \.internalID)
+      document.workspaceDefinition.visions, kind: "Vision", internalID: \.internalID)
 
     VStack {
       List(selection: inspectorSelection) {
@@ -185,13 +185,13 @@ public struct WorkspaceSidebar: View {
     .sheet(item: $addSheet) { sheet in
       WorkspaceAddResourceSheet(
         sheet: sheet, draft: $draft, devices: deviceOptions,
-        videoComponents: stateService.workspaceDefinition.videoComponents,
-        audioDevices: stateService.workspaceDefinition.audioDevices,
-        validationMessage: document == nil
+        videoComponents: document.workspaceDefinition.videoComponents,
+        audioDevices: document.workspaceDefinition.audioDevices,
+        validationMessage: documentContext == nil
           ? "The Workspace document is unavailable."
           : additionFailure
             ?? WorkspaceResourceAddition.validationMessage(
-              sheet: sheet, draft: draft, devices: deviceOptions, stateService: stateService,
+              sheet: sheet, draft: draft, devices: deviceOptions, document: document,
               audioDiscoveryError: deviceRegistry.errorMessage),
         submit: { submitResource(sheet) }, cancel: { addSheet = nil },
         refresh: {
@@ -211,7 +211,7 @@ public struct WorkspaceSidebar: View {
       }
   }
 
-  var canAddResource: Bool { document != nil && !stateService.isOutputActive }
+  var canAddResource: Bool { documentContext != nil && !document.isOutputActive }
 
   private func beginAdding(_ sheet: WorkspaceAddSheet) {
     guard canAddResource else { return }
@@ -233,7 +233,7 @@ public struct WorkspaceSidebar: View {
   }
 
   func addResource(_ sheet: WorkspaceAddSheet, draft: WorkspaceAddDraft) throws {
-    guard document != nil else {
+    guard documentContext != nil else {
       throw WorkspaceSelectionError(message: "The Workspace document is unavailable.")
     }
     let selectsCamera = sheet == .videoComponent && draft.componentKind == .vfxSource
@@ -242,7 +242,7 @@ public struct WorkspaceSidebar: View {
       if sheet == .device, let error = deviceRegistry.error { throw error }
     }
     let id = try WorkspaceResourceAddition.add(
-      sheet: sheet, draft: draft, devices: deviceOptions, stateService: stateService,
+      sheet: sheet, draft: draft, devices: deviceOptions, document: document,
       undoManager: undoManager,
       audioDiscoveryError: deviceRegistry.errorMessage)
     if sheet == .device || selectsCamera {
@@ -256,9 +256,9 @@ public struct WorkspaceSidebar: View {
 
 #if DEBUG
   #Preview("Workspace Sidebar") {
-    @Previewable @State var stateService = WorkspaceSidebarPreviewFixtures.makeUIState()
+    @Previewable @State var document = WorkspaceSidebarPreviewFixtures.makeUIState()
     WorkspaceSidebar(
-      stateService: stateService, deviceRegistry: PreviewDeviceRegistry(),
+      document: document, deviceRegistry: PreviewDeviceRegistry(),
       appletData: WorkspaceAppletData()
     )
     .frame(width: 260, height: 640)

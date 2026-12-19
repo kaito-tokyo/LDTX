@@ -7,7 +7,7 @@ import SwiftUI
 
 struct WorkspaceCanvasInspector: View {
   @Environment(\.undoManager) private var undoManager
-  let stateService: WorkspaceDocument
+  let document: WorkspaceDocument
 
   var body: some View {
     Form {
@@ -28,7 +28,7 @@ struct WorkspaceCanvasInspector: View {
         }
       }
       .pickerStyle(.menu)
-      .disabled(stateService.isOutputActive)
+      .disabled(document.isOutputActive)
       LabeledContent("Landscape Profile", value: canvas.landscapeProfileID ?? "")
       LabeledContent("Portrait Profile", value: canvas.portraitProfileID ?? "")
       LabeledContent("Landscape Bit Rate") {
@@ -56,17 +56,17 @@ struct WorkspaceCanvasInspector: View {
       }
       .pickerStyle(.menu)
     }
-    .disabled(stateService.isOutputActive)
+    .disabled(document.isOutputActive)
 
   }
 
   private var canvas: Ldtx_Workspace_V4_CanvasConfiguration {
-    stateService.workspaceDefinition.canvasConfiguration ?? .init()
+    document.workspaceDefinition.canvasConfiguration ?? .init()
   }
 
   /// The VFX Sources that can be the PTS master, each with its checked internal ID.
   private var videoDevices: [IdentifiedResource<Ldtx_Workspace_V4_VfxSourceComponent>] {
-    Self.ptsMasterCandidates(stateService.workspaceDefinition.videoComponents)
+    Self.ptsMasterCandidates(document.workspaceDefinition.videoComponents)
   }
 
   static func ptsMasterCandidates(
@@ -89,7 +89,7 @@ struct WorkspaceCanvasInspector: View {
   static let supportedFrameRates = [30, 60]
 
   private var frameRate: Int {
-    let value = stateService.workspaceDefinition.canvasConfiguration?.frameRate ?? 0
+    let value = document.workspaceDefinition.canvasConfiguration?.frameRate ?? 0
     return value == 0 ? 60 : Int(value)
   }
 
@@ -97,11 +97,11 @@ struct WorkspaceCanvasInspector: View {
     Binding(
       get: { frameRate },
       set: { value in
-        var definition = stateService.workspaceDefinition
+        var definition = document.workspaceDefinition
         var configuration = definition.canvasConfiguration ?? .init()
         configuration.frameRate = UInt32(value)
         definition.canvasConfiguration = configuration
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.definition = definition
         }
       }
@@ -123,11 +123,11 @@ struct WorkspaceCanvasInspector: View {
       get: { Int(canvas[keyPath: keyPath] ?? 0) },
       set: { value in
         let rate = UInt32(min(max(value, 100_000), 100_000_000))
-        var definition = stateService.workspaceDefinition
+        var definition = document.workspaceDefinition
         var configuration = definition.canvasConfiguration ?? .init()
         configuration[keyPath: keyPath] = rate
         definition.canvasConfiguration = configuration
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.definition = definition
         }
       }
@@ -140,7 +140,7 @@ struct WorkspaceCanvasInspector: View {
         canvas.ptsMasterVfxSourceInternalID
       },
       set: { internalID in
-        var definition = stateService.workspaceDefinition
+        var definition = document.workspaceDefinition
         var configuration = definition.canvasConfiguration ?? .init()
         if let internalID {
           configuration.ptsMasterVfxSourceInternalID = internalID
@@ -148,7 +148,7 @@ struct WorkspaceCanvasInspector: View {
           configuration.ptsMasterVfxSourceInternalID = nil
         }
         definition.canvasConfiguration = configuration
-        stateService.editWorkspace(undoManager: undoManager) { workspace in
+        document.editWorkspace(undoManager: undoManager) { workspace in
           workspace.definition = definition
         }
       }

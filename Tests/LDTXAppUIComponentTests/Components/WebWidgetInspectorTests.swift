@@ -43,7 +43,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func appearanceEditsUndoAndSave() async throws {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
+        document: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       undo.groupsByEvent = false
       func edit(_ action: () -> Void) {
@@ -107,7 +107,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func loopbackAccessEdits() async {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
+        document: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       undo.groupsByEvent = false
       func edit(_ action: () -> Void) {
@@ -148,7 +148,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func capturesAudioEdits() async {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
+        document: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       undo.groupsByEvent = false
       let captures = inspector.capturesAudioBinding(undoManager: undo)
@@ -170,7 +170,7 @@ extension AppUIComponentTestSuite.Shard2 {
     func noEditsDuringOutput() async {
       let document = makeDocument()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131)
+        document: document, appletData: WorkspaceAppletData(), internalID: 688131)
       let undo = UndoManager()
       document.isOutputActive = true
       inspector.binding(\.url, default: "", undoManager: undo).wrappedValue =
@@ -188,7 +188,7 @@ extension AppUIComponentTestSuite.Shard2 {
       let document = makeDocument()
       let dispatcher = ToolbarDispatcher()
       let inspector = WebWidgetInspector(
-        stateService: document, appletData: WorkspaceAppletData(), internalID: 688131,
+        document: document, appletData: WorkspaceAppletData(), internalID: 688131,
         runtimeActions: { dispatcher })
       expectTrue(inspector.status == nil)
 
