@@ -27,3 +27,9 @@ Feature: restore current authorization state
       | uiTesting | preview |
       | true      | false   |
       | false     | true    |
+
+  @LUB-1069.4 @Integration
+  Scenario: Keep a later authorization in progress after Cancel
+    Given an authorization that the user cancelled and a second authorization started after it
+    When the cancelled authorization finishes
+    Then the second authorization is still shown as in progress until it finishes itself

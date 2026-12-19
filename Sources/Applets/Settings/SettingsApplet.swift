@@ -141,6 +141,11 @@ final class SettingsAccountModel: @MainActor SettingsAccountProviding {
   var isImportingOAuthClient = false { willSet { objectWillChange.send() } }
   private(set) var isAuthorizing = false { willSet { objectWillChange.send() } }
   private var authorizationRestoreGeneration = 0
+  /// The authorization that owns `isAuthorizing`. Only it may clear the flag, so an attempt
+  /// abandoned by Cancel cannot clear it during a later attempt.
+  private var currentAuthorizationAttempt: UUID?
+  private var authorizationTask: Task<Void, Never>?
+  private var restoreTask: Task<Void, Never>?
 
   init(authorizationService: any SettingsAuthorizationProviding) {
     self.authorizationService = authorizationService
@@ -151,9 +156,12 @@ final class SettingsAccountModel: @MainActor SettingsAccountProviding {
   func restoreAuthorization() {
     authorizationRestoreGeneration &+= 1
     let generation = authorizationRestoreGeneration
-    Task {
+    restoreTask?.cancel()
+    restoreTask = Task {
       do {
-        configuration = try authorizationService.restorePersistedOAuthClient()
+        let restored = try authorizationService.restorePersistedOAuthClient()
+        guard authorizationRestoreGeneration == generation else { return }
+        configuration = restored
       } catch {
         logAccountFailure("OAuth client restore", error)
         guard authorizationRestoreGeneration == generation else { return }
@@ -161,7 +169,6 @@ final class SettingsAccountModel: @MainActor SettingsAccountProviding {
         authorizationStatus = "Authorization restore failed: \(error.localizedDescription)"
         return
       }
-      guard authorizationRestoreGeneration == generation else { return }
       guard let configuration else {
         oauthStatus = "No OAuth client"
         authorizationStatus = "Not authorized"
@@ -199,9 +206,16 @@ final class SettingsAccountModel: @MainActor SettingsAccountProviding {
     guard let configuration, !isAuthorizing else { return }
     authorizationRestoreGeneration &+= 1
     let generation = authorizationRestoreGeneration
+    let attempt = UUID()
+    currentAuthorizationAttempt = attempt
     isAuthorizing = true
-    Task {
-      defer { isAuthorizing = false }
+    authorizationTask = Task {
+      defer {
+        if currentAuthorizationAttempt == attempt {
+          currentAuthorizationAttempt = nil
+          isAuthorizing = false
+        }
+      }
       do {
         let accessToken = try await authorizationService.authorize(configuration: configuration)
         let status = await channelAuthorizationStatus(
@@ -240,6 +254,11 @@ final class SettingsAccountModel: @MainActor SettingsAccountProviding {
   func cancelAuthorization() {
     authorizationRestoreGeneration &+= 1
     authorizationService.cancelAuthorization()
+    authorizationTask?.cancel()
+    authorizationTask = nil
+    restoreTask?.cancel()
+    restoreTask = nil
+    currentAuthorizationAttempt = nil
     isAuthorizing = false
   }
 
