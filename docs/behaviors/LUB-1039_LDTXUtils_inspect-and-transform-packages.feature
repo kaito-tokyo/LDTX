@@ -19,7 +19,7 @@ Feature: LDTXUtils inspect and transform packages
 
 
   @LUB-1039.3 @Unit
-  Scenario: Share one entry point between the CLI and the app helper
-    Given the standalone ldtx CLI and the app-bundled helper with its own commands
-    When either prints help or fails
-    Then the usage names that executable and every command it accepts, and an error ends the process the same way
+  Scenario: Print usage and reject unknown commands
+    Given the ldtx CLI
+    When it prints help or receives an unknown command
+    Then the usage names the executable and every command it accepts, and an unknown command fails

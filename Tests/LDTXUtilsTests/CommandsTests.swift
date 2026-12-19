@@ -43,15 +43,11 @@ struct CommandsSystemTestSuite {
     expectEqual(command.path, "record.ldtxrecord")
   }
 
-  @Test("LUB-1039.3: Every executable shares usage, extra commands and errors")
-  func executablesShareEntryPoint() async throws {
-    let app = LdtxCLI.AdditionalCommand(name: "app") {}
+  @Test("LUB-1039.3: Usage names the executable and its commands, and unknown commands fail")
+  func usageNamesExecutableAndCommands() async throws {
     expectEqual(
-      LdtxCLI.usage(executable: "LDTXHelper", additionalCommands: [app]),
-      "Usage: LDTXHelper <workspace create|dump|validate|record inspect|verify|remux|app> …")
-    await #expect(throws: CLIValidationError("app takes no arguments.")) {
-      try await LdtxCLI.run(arguments: ["app", "extra"], additionalCommands: [app])
-    }
+      LdtxCLI.usage(executable: "ldtx"),
+      "Usage: ldtx <workspace create|dump|validate|record inspect|verify|remux> …")
     await #expect(throws: CLIValidationError("Unknown command: app")) {
       try await LdtxCLI.run(arguments: ["app"])
     }

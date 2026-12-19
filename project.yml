@@ -72,8 +72,6 @@ include:
     relativePaths: false
   - path: project/extensions.yml
     relativePaths: false
-  - path: project/services.yml
-    relativePaths: false
   - path: project/cli.yml
     relativePaths: false
   - path: project/tests-modules.yml

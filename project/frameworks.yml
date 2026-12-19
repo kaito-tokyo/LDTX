@@ -31,18 +31,6 @@ targets:
         PRODUCT_MODULE_NAME: LDTXVisionTraining
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
-  LDTXAppHelper:
-    type: framework
-    platform: macOS
-    sources:
-      - Sources/LDTXAppHelper
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: tokyo.kaito.ldtx.LDTXAppHelper
-        PRODUCT_MODULE_NAME: LDTXAppHelper
-        GENERATE_INFOPLIST_FILE: YES
-        DEFINES_MODULE: YES
-        SKIP_INSTALL: YES
   LDTXUtils:
     type: framework
     platform: macOS

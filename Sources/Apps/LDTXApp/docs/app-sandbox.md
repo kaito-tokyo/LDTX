@@ -60,9 +60,6 @@ resolved to the user's real folder before being displayed or revealed in Finder.
 
 ## Other executables
 
-- `LDTXHelper`, the MCP server in `Contents/Library/Helpers`, is started by MCP
-  clients rather than by the app, so it does not inherit the app's sandbox. It
-  is currently a stub with no IPC to the app.
 - The Vision Programmer app has its own target and is not covered by this policy.
 
 ## Migration

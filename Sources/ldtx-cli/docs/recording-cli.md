@@ -12,7 +12,3 @@ Run the standalone CLI from the Xcode build directory:
 .derivedData/Build/Products/Release/ldtx record --help
 .derivedData/Build/Products/Release/ldtx workspace --help
 ```
-
-The app-bundled `LDTXHelper` has the additional `app` and `mcp` surfaces. Its
-MCP server is reserved for App Automation; file operations remain in the
-standalone CLI.

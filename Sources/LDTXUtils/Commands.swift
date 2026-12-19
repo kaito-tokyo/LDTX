@@ -97,22 +97,11 @@ public protocol LdtxCLICommand {
 }
 
 public enum LdtxCLI {
-  /// A command that only one executable offers. It takes no arguments.
-  public struct AdditionalCommand: Sendable {
-    public let name: String
-    public let run: @Sendable () async throws -> Void
-
-    public init(name: String, run: @escaping @Sendable () async throws -> Void) {
-      self.name = name
-      self.run = run
-    }
-  }
-
-  /// The `main` of every ldtx executable. An error is written to standard error, and the
+  /// The `main` of the ldtx executable. An error is written to standard error, and the
   /// process exits with a failing status.
-  public static func main(additionalCommands: [AdditionalCommand] = []) async {
+  public static func main() async {
     do {
-      try await run(additionalCommands: additionalCommands)
+      try await run()
     } catch {
       FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
       exit(EXIT_FAILURE)
@@ -134,29 +123,19 @@ public enum LdtxCLI {
   }
 
   public static func run(
-    arguments: [String] = Array(CommandLine.arguments.dropFirst()),
-    additionalCommands: [AdditionalCommand] = []
+    arguments: [String] = Array(CommandLine.arguments.dropFirst())
   ) async throws {
     if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") {
       let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "ldtx")
         .lastPathComponent
-      print(usage(executable: executable, additionalCommands: additionalCommands))
-      return
-    }
-    if let additional = additionalCommands.first(where: { $0.name == arguments[0] }) {
-      guard arguments.count == 1 else {
-        throw CLIValidationError("\(additional.name) takes no arguments.")
-      }
-      try await additional.run()
+      print(usage(executable: executable))
       return
     }
     try await parseAsRoot(arguments).run()
   }
 
-  static func usage(executable: String, additionalCommands: [AdditionalCommand]) -> String {
-    let commands =
-      ["workspace create|dump|validate", "record inspect|verify|remux"]
-      + additionalCommands.map(\.name)
+  static func usage(executable: String) -> String {
+    let commands = ["workspace create|dump|validate", "record inspect|verify|remux"]
     return "Usage: \(executable) <\(commands.joined(separator: "|"))> …"
   }
 
