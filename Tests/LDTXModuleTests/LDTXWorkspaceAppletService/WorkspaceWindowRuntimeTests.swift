@@ -445,6 +445,35 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
       ["v4-\(videoComponentID)": "camera-id"])
   }
 
+  @Test("LUB-1052: reports a failed Canvas projection once instead of dropping it")
+  func reportsFailedCanvasProjectionOnce() throws {
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let box = WorkspaceBox(cleanWorkspace(displayName: "Unite"))
+    let url = URL(fileURLWithPath: "/tmp/WorkspaceWindowRuntimeTests-\(UUID()).ldtxworkspace")
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { box.workspace },
+      replaceWorkspace: { try box.replace($0) }, url: url)
+    let windowRuntime = WorkspaceWindowRuntime(
+      persistence: coordinator, captureSessionCoordinator: capture)
+    _ = try windowRuntime.addProgram(displayName: "Main")
+    windowRuntime.installRuntimes(
+      landscape: ProgramRuntime(
+        captureSessionCoordinator: capture, scheduler: ManualProgramRuntimeScheduler()),
+      portrait: ProgramRuntime(
+        captureSessionCoordinator: capture, scheduler: ManualProgramRuntimeScheduler()))
+    var workspace = coordinator.workspace
+    workspace.definition.canvasConfiguration?.landscapeProfileID = "unsupported-profile"
+    try coordinator.adoptRuntimeWorkspace(workspace)
+
+    windowRuntime.updateRuntimes()
+    windowRuntime.updateRuntimes()
+    var reported: [String] = []
+    windowRuntime.projectionFailureHandler = { reported.append($0.localizedDescription) }
+    windowRuntime.updateRuntimes()
+
+    expectEqual(reported.count, 1)
+  }
+
   @Test("LUB-1052: uses local state at the document-provided URL")
   func usesLocalStateAtDocumentProvidedURL() throws {
     let rootURL = try temporaryDirectory()

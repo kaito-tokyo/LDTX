@@ -251,6 +251,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       captureSessionCoordinator: captureSessionCoordinator,
       onShutdown: onShutdown)
     if let adoptionError { reportError(commandFailure(.reconstructRuntime, adoptionError)) }
+    windowRuntime.projectionFailureHandler = { [weak self] error in self?.reportError(error) }
     if let url = document.fileURL { adoptDocumentURL(url) }
     let changes = Observations { [weak document, weak stateService] in
       (

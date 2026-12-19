@@ -44,6 +44,20 @@ public final class WorkspaceWindowRuntime {
   var visionArchiveTimedHandler: ((Int64, CIImage, String, UInt64?, URL) -> Void)?
   var visionArchiveTimelineProvider: (() -> UInt64?)?
   var visionArchivePackageURL: URL?
+  /// The latest projection failure of each Canvas, keyed by its preferences target. A Canvas
+  /// whose projection fails keeps its previous Program; the failure is reported once per
+  /// distinct message, and again only after a projection succeeds.
+  @ObservationIgnored private var projectionFailures: [String: String] = [:]
+  @ObservationIgnored private var unreportedProjectionFailures: [any Error] = []
+  /// Receives projection failures. Failures before it is set are delivered when it is set.
+  @ObservationIgnored public var projectionFailureHandler: ((any Error) -> Void)? {
+    didSet {
+      guard let projectionFailureHandler else { return }
+      let failures = unreportedProjectionFailures
+      unreportedProjectionFailures = []
+      failures.forEach(projectionFailureHandler)
+    }
+  }
 
   public init(
     persistence: WorkspaceV4PersistenceCoordinator,
@@ -151,8 +165,33 @@ public final class WorkspaceWindowRuntime {
 
   private func refreshOverlayContent() {
     guard !isShutDown, let programID = selectedProgramInternalID else { return }
-    _ = try? runtimeProjection(programInternalID: programID, target: .landscape)
-    _ = try? runtimeProjection(programInternalID: programID, target: .portrait)
+    for target in [WorkspaceCanvasTarget.landscape, .portrait] {
+      _ = projection(programInternalID: programID, target: target)
+    }
+  }
+
+  /// The projection of a Program onto one Canvas, or nil after reporting why it failed.
+  private func projection(programInternalID: Int64, target: WorkspaceCanvasTarget)
+    -> WorkspaceV4RuntimeProjection?
+  {
+    let key = Self.imageOwner(target)
+    do {
+      let projection = try runtimeProjection(programInternalID: programInternalID, target: target)
+      projectionFailures[key] = nil
+      return projection
+    } catch is CancellationError {
+      return nil
+    } catch {
+      let message = error.localizedDescription
+      guard projectionFailures[key] != message else { return nil }
+      projectionFailures[key] = message
+      if let projectionFailureHandler {
+        projectionFailureHandler(error)
+      } else {
+        unreportedProjectionFailures.append(error)
+      }
+      return nil
+    }
   }
 
   public func setRecordingState(_ state: WorkspaceRecordingState) {
@@ -253,8 +292,7 @@ public final class WorkspaceWindowRuntime {
       return
     }
     guard
-      let projection = try? runtimeProjection(
-        programInternalID: selectedProgramInternalID, target: target)
+      let projection = projection(programInternalID: selectedProgramInternalID, target: target)
     else { return }
     images.retain(projection.configuration.composite.imageURLs, owner: Self.imageOwner(target))
     runtime?.updateProgram(projection.configuration)
