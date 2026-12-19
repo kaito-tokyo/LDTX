@@ -39,7 +39,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   private static let reconnectDelays: [DispatchTimeInterval] = [
     .milliseconds(0), .milliseconds(250), .seconds(1), .seconds(2), .seconds(5), .seconds(10),
   ]
-  private var tickHandlersByObserver: [UUID: @Sendable (UInt64) -> Void] = [:]
   private var capturesByCameraID: [String: WorkspaceCaptureSessionCapture] = [:]
   private var audioCapturesByDeviceID: [String: WorkspaceAudioCapture] = [:]
   // A retired capture remains addressable only while callbacks copied before
@@ -54,7 +53,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   private var pendingStartCount = 0
   private var pendingStopCount = 0
   private var stopCompletionHandlers: [@Sendable () -> Void] = []
-  private var tick: UInt64 = 0
   private let stateLock = NSRecursiveLock()
   private let captureServiceFactory: @Sendable () -> any CameraCaptureStreaming
   private let audioCaptureServiceFactory: @Sendable () -> any ProgramAudioCaptureStreaming
@@ -301,25 +299,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
 
   /// Synchronizes capture hardware from concrete physical-device assignments.
   public func synchronizePhysicalInputCaptures(
-    videoCameraIDs: Set<String>,
-    audioDeviceIDs: Set<String>,
-    availableCameraIDs: Set<String>,
-    canvasWidth: Int,
-    canvasHeight: Int,
-    frameRate: Int,
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    synchronizePhysicalInputCapturesReportingResult(
-      videoCameraIDs: videoCameraIDs, audioDeviceIDs: audioDeviceIDs,
-      availableCameraIDs: availableCameraIDs, canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight, frameRate: frameRate
-    ) { result in
-      completionHandler(
-        result.operationError == nil ? result.unavailableOrFailedCameraIDs : videoCameraIDs)
-    }
-  }
-
-  public func synchronizePhysicalInputCapturesReportingResult(
     videoCameraIDs: Set<String>, audioDeviceIDs: Set<String>, availableCameraIDs: Set<String>,
     canvasWidth: Int, canvasHeight: Int, frameRate: Int,
     completionHandler: @escaping @Sendable (SynchronizationResult) -> Void
@@ -393,76 +372,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
     }
   }
 
-  public func restartAllCaptureSessions(
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    guard stateLock.withLock({ !isStopping }) else {
-      completionHandler([])
-      return
-    }
-    let captures = stateLock.withLock {
-      let captures = Array(capturesByCameraID.values)
-      for capture in captures {
-        capture.reconnectWorkItem?.cancel()
-        capture.reconnectWorkItem = nil
-      }
-      return captures
-    }
-    restartCaptures(
-      captures,
-      failedCameraIDs: [],
-      completionHandler: completionHandler
-    )
-  }
-
-  private func restartCaptures(
-    _ captures: [WorkspaceCaptureSessionCapture],
-    failedCameraIDs: Set<String>,
-    completionHandler: @escaping @Sendable (Set<String>) -> Void
-  ) {
-    guard let capture = captures.first else {
-      completionHandler(failedCameraIDs)
-      return
-    }
-    let remainingCaptures = Array(captures.dropFirst())
-    let request = stateLock.withLock { () -> WorkspaceCaptureSessionRequest? in
-      guard !isStopping, capturesByCameraID[capture.request.cameraID] === capture else {
-        return nil
-      }
-      pendingStopCount += 1
-      return capture.request
-    }
-    guard let request else {
-      completionHandler(failedCameraIDs.union(captures.map { $0.request.cameraID }))
-      return
-    }
-    capture.captureService.stop { [weak self] in
-      guard let self else {
-        completionHandler(failedCameraIDs.union([request.cameraID]))
-        return
-      }
-      defer { self.completePendingStop() }
-      self.stateLock.withLock {
-        self.resetState(for: capture)
-      }
-      self.startCapture(request: request, capture: capture) { result in
-        var nextFailures = failedCameraIDs
-        if case .failure = result {
-          nextFailures.insert(request.cameraID)
-        }
-        self.restartCaptures(
-          remainingCaptures,
-          failedCameraIDs: nextFailures,
-          completionHandler: completionHandler
-        )
-      }
-    }
-  }
-
-  public func latestPixelBuffer(forCameraID cameraID: String) -> CVPixelBuffer? {
-    latestFrame(forCameraID: cameraID)?.pixelBuffer
-  }
-
   public func latestVisionFrame(forCameraID cameraID: String) -> WorkspaceVisionFrame? {
     guard let frame = latestFrame(forCameraID: cameraID) else { return nil }
     return WorkspaceVisionFrame(
@@ -516,21 +425,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   }
 
   @discardableResult
-  func addTickHandler(_ handler: @escaping @Sendable (UInt64) -> Void) -> UUID {
-    stateLock.withLock {
-      let observerID = UUID()
-      tickHandlersByObserver[observerID] = handler
-      handler(tick)
-      return observerID
-    }
-  }
-
-  func removeTickHandler(_ observerID: UUID) {
-    _ = stateLock.withLock {
-      tickHandlersByObserver.removeValue(forKey: observerID)
-    }
-  }
-
   public func stopAndReset(completionHandler: @escaping @Sendable () -> Void = {}) {
     // Register the entire close barrier atomically: a previously retired camera
     // may finish stopping while this snapshot is being assembled.
@@ -977,10 +871,6 @@ public final class WorkspaceCaptureSessionCoordinator: @unchecked Sendable {
   ) {
     capture.latestFrame = frame
     capture.latestFrameSequence = frame.sequenceNumber
-    tick &+= 1
-    for handler in tickHandlersByObserver.values {
-      handler(tick)
-    }
   }
 
 }

@@ -335,7 +335,7 @@ public final class WorkspaceWindowRuntime {
       audioDeviceIDs.insert(id)
     }
     let frameRate = workspace.definition.canvasConfiguration?.frameRate ?? 0
-    captureSessionCoordinator.synchronizePhysicalInputCapturesReportingResult(
+    captureSessionCoordinator.synchronizePhysicalInputCaptures(
       videoCameraIDs: videoCameraIDs,
       audioDeviceIDs: audioDeviceIDs,
       availableCameraIDs: availableCameraIDs,
