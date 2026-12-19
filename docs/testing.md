@@ -118,19 +118,7 @@ construct their own windows and hosted SwiftUI views.
 
 ## Real OCR recognition
 
-The real-recognition suites `WorkspaceClockOCRIntegrationTestSuite` and
-`ManualOCRRecognitionIntegrationTestSuite` remain enabled for local testing and
-Xcode Cloud. GitHub Actions skips only these two suites because its hosted arm64
-runner cannot execute Vision OCR; deterministic OCR configuration and service
-integration tests continue to run there. Keep the real-recognition suites tagged
-`.hard` to describe their framework requirements.
-
-Run the manual OCR recognition test locally:
-
-```sh
-xcodebuild -project LDTX.xcodeproj -scheme LDTXModuleTests \
-  -destination platform=macOS -derivedDataPath .derivedData \
-  -only-testing:LDTXModuleTests/ManualOCRRecognitionIntegrationTestSuite test
-```
+See [Vision testing](../Sources/LDTXVision/docs/testing.md) for the suites that
+run real Vision OCR and where they are skipped.
 
 See [public-log privacy regression](../Tests/docs/public-log-privacy.md) for the unified-log privacy probe.
