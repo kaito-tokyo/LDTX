@@ -14,6 +14,26 @@ struct ManualOCRIntegrationTestSuite {
     case success, failure, deleted, deletedFromEditor, closed, stopped, changedPackage, paused
   }
 
+  @Test("LUB-1045: A stopped Vision feature does not restart on synchronization")
+  func stoppedFeatureDoesNotRestart() async {
+    let vision = Ldtx_Workspace_V4_OcrVision.with { $0.internalID = 11 }
+    let feature = WorkspaceV4VisionFeature(
+      scheduler: WorkspaceVisionScheduler(now: { 0 }, random: { _ in 0 }, automaticTimer: false),
+      recognizeText: { _, _ in "unexpected" })
+    let context = WorkspaceV4VisionFeatureContext(
+      vision: { $0 == 11 ? vision : nil },
+      frameForVision: { _ in .init(image: CIImage(color: .white)) },
+      reportResult: { _, _ in }, reportFailure: { _, _ in })
+    let visions: [Ldtx_Workspace_V4_VisionWrapper] = [.with { $0.vision = .ocrVision(vision) }]
+    feature.synchronize(visions: visions, context: context)
+    expectTrue(feature.canRunOCR(visionInternalID: 11))
+
+    await feature.stop()
+    feature.synchronize(visions: visions, context: context)
+
+    expectTrue(!feature.canRunOCR(visionInternalID: 11))
+  }
+
   @Test("LUB-1045: Unavailable frame can be retried") func unavailableFrameCanBeRetried() async {
     let vision = Ldtx_Workspace_V4_OcrVision.with { $0.internalID = 11 }
     var unavailable = true

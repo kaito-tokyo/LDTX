@@ -61,6 +61,9 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
   public func synchronize(
     visions: [Ldtx_Workspace_V4_VisionWrapper], context: WorkspaceV4VisionFeatureContext
   ) {
+    // Stop is permanent, as it is for Live Transcription: a synchronization that arrives after
+    // the close drain must not restart scheduling or model preparation.
+    guard !stopped else { return }
     let keys = Set(
       visions.compactMap { wrapper -> ModelKey? in
         guard case .ldtxSceneDetectorVision(let vision)? = wrapper.vision,
@@ -69,12 +72,11 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
         return ModelKey(id: modelID, url: url)
       })
     let changed =
-      stopped || self.visions != visions || self.context == nil || keys != modelKeys
+      self.visions != visions || self.context == nil || keys != modelKeys
       || self.context?.videoComponents != context.videoComponents
     modelKeys = keys
     self.context = context
     self.visions = visions
-    stopped = false
     if changed {
       preparationGeneration = UUID()
       modelFailures.removeAll()
@@ -129,6 +131,7 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
     prepareModels()
   }
 
+  /// Stops scheduling and preparation for good; later synchronizations are ignored.
   public func stop() async {
     stopped = true
     preparationGeneration = UUID()

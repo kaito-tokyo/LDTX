@@ -1175,6 +1175,7 @@ extension WorkspaceAppletCoordinator {
   }
 
   private func synchronizeVision() {
+    guard closeRequestTask == nil, !stateService.isClosed else { return }
     let ids = Set(
       windowRuntime.definition.visions.compactMap {
         $0.internalID

@@ -23,3 +23,9 @@ Feature: LDTXWorkspaceAppletService run current manual ocr
     Given a manual OCR request accepted during recording A
     When recording A stops and recording B starts before recognition completes
     Then the result is not archived into recording B
+
+  @LUB-1045.4 @Integration
+  Scenario: Keep Vision stopped after the close drain
+    Given a Vision feature that the Workspace close has stopped
+    When a later Workspace change synchronizes Vision
+    Then no scheduling or model preparation restarts and no Vision can run
