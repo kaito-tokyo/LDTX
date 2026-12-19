@@ -184,14 +184,13 @@ public final class ActiveDualProgramOutputSession {
   }
 
   /// Reconfigures the audio of each running Canvas. A rejection returns false and has no
-  /// callback; otherwise `completionHandler` runs once every Canvas finishes, with the first
-  /// failure.
+  /// callback; otherwise `completionHandler` runs once every Canvas has applied it.
   @discardableResult
   public func reconfigureAudio(
     landscapePreferences: ProgramPreferences, portraitPreferences: ProgramPreferences,
     vodPreferences: ProgramPreferences? = nil,
     audioDeviceIDsByInputKey: [String: String],
-    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void = { _ in }
+    completionHandler: @escaping @MainActor @Sendable () -> Void = {}
   ) -> Bool {
     self.portraitPreferences = portraitPreferences
     self.portraitAudioDeviceIDsByInputKey = audioDeviceIDsByInputKey
@@ -259,24 +258,22 @@ private final class DualTransitionState {
   }
 }
 
-/// Reports one result after every Canvas reconfiguration it tracks has finished.
+/// Calls its handler once every Canvas reconfiguration it tracks has finished.
 @MainActor
 private final class AudioReconfigurationJoin {
-  private let completionHandler: @MainActor @Sendable (Result<Void, any Error>) -> Void
+  private let completionHandler: @MainActor @Sendable () -> Void
   private var pending = 0
-  private var failure: (any Error)?
   private var isSealed = false
   private var isAccepted = true
 
-  init(completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void) {
+  init(completionHandler: @escaping @MainActor @Sendable () -> Void) {
     self.completionHandler = completionHandler
   }
 
-  func track() -> @MainActor @Sendable (Result<Void, any Error>) -> Void {
+  func track() -> @MainActor @Sendable () -> Void {
     pending += 1
-    return { [self] result in
+    return { [self] in
       pending -= 1
-      if case .failure(let error) = result, failure == nil { failure = error }
       finishIfDone()
     }
   }
@@ -290,6 +287,6 @@ private final class AudioReconfigurationJoin {
   private func finishIfDone() {
     guard isSealed, isAccepted, pending == 0 else { return }
     isAccepted = false
-    completionHandler(failure.map { .failure($0) } ?? .success(()))
+    completionHandler()
   }
 }

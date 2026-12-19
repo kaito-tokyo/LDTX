@@ -152,7 +152,6 @@ public final class ActiveProgramOutputSession {
   private let runtimeFrameGate = ProgramOutputRuntimeFrameGate()
   private let programRuntimeTransitionStateHandler: @MainActor @Sendable (Bool) -> Void
   private var isProgramRuntimeTransitioning = false
-  private var programRuntimeTransitionWaiters: [CheckedContinuation<Void, Never>] = []
 
   public init(
     id: UUID = UUID(),
@@ -341,22 +340,11 @@ public final class ActiveProgramOutputSession {
       failureHandler: { [weak self] error in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
       },
-      completionHandler: { [weak self] result in
+      completionHandler: { [weak self] in
         dispatchToProgramOutputMainActor {
-          guard let self else { return }
-          switch result {
-          case .success:
-            self.startVODAudioMixer(
-              audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-              completionHandler: { [weak self] result in
-                switch result {
-                case .success:
-                  self?.activate(
-                    outputConfiguration: outputConfiguration, eventHandler: eventHandler)
-                case .failure(let error): self?.failStart(error)
-                }
-              })
-          case .failure(let error): self.failStart(error)
+          self?.startVODAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) {
+            [weak self] in
+            self?.activate(outputConfiguration: outputConfiguration, eventHandler: eventHandler)
           }
         }
       })
@@ -365,10 +353,10 @@ public final class ActiveProgramOutputSession {
   /// Starts the VOD mixer with the current channels, or completes at once without one.
   private func startVODAudioMixer(
     audioDeviceIDsByInputKey: [String: String],
-    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
+    completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     guard let vodAudioMixer else {
-      completionHandler(.success(()))
+      completionHandler()
       return
     }
     vodAudioMixer.start(
@@ -378,9 +366,7 @@ public final class ActiveProgramOutputSession {
       failureHandler: { [weak self] error in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
       },
-      completionHandler: { result in
-        dispatchToProgramOutputMainActor { completionHandler(result) }
-      })
+      completionHandler: { dispatchToProgramOutputMainActor(completionHandler) })
   }
 
   private func activate(
@@ -557,7 +543,7 @@ public final class ActiveProgramOutputSession {
     programPreferences: ProgramPreferences,
     vodPreferences: ProgramPreferences? = nil,
     audioDeviceIDsByInputKey: [String: String],
-    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void = { _ in }
+    completionHandler: @escaping @MainActor @Sendable () -> Void = {}
   ) -> Bool {
     guard lifecycleState == .running,
       let configuration = currentProgramRuntime.programState.read({ $0 })
@@ -565,11 +551,7 @@ public final class ActiveProgramOutputSession {
     audioChannels = configuration.audioChannels
     latestProgramPreferences = programPreferences
     if let vodPreferences { latestVODPreferences = vodPreferences }
-    startVODAudioMixer(
-      audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-      completionHandler: { [weak self] result in
-        if case .failure(let error) = result { self?.handleOutputFailure(error) }
-      })
+    startVODAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) {}
     audioMixer.start(
       audioChannels: audioChannels,
       inputAudioDeviceMappings: audioDeviceIDsByInputKey,
@@ -577,12 +559,7 @@ public final class ActiveProgramOutputSession {
       failureHandler: { [weak self] error in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(error) }
       },
-      completionHandler: { [weak self] result in
-        dispatchToProgramOutputMainActor {
-          if case .failure(let error) = result { self?.handleOutputFailure(error) }
-          completionHandler(result)
-        }
-      })
+      completionHandler: { dispatchToProgramOutputMainActor(completionHandler) })
     return true
   }
 
@@ -632,20 +609,6 @@ public final class ActiveProgramOutputSession {
     guard isProgramRuntimeTransitioning else { return }
     isProgramRuntimeTransitioning = false
     programRuntimeTransitionStateHandler(false)
-    let waiters = programRuntimeTransitionWaiters
-    programRuntimeTransitionWaiters.removeAll()
-    for waiter in waiters { waiter.resume() }
-  }
-
-  private func waitForProgramRuntimeTransition() async {
-    guard isProgramRuntimeTransitioning else { return }
-    await withCheckedContinuation { continuation in
-      if isProgramRuntimeTransitioning {
-        programRuntimeTransitionWaiters.append(continuation)
-      } else {
-        continuation.resume()
-      }
-    }
   }
 
   private func handleOutputFailure(_ error: Error) {

@@ -19,15 +19,6 @@ extension OutputTestSuite {
   struct ActiveProgramOutputSessionIntegrationTestSuite {
     @Test("LUB-1055: Audio reconfiguration waits for mixer completion")
     func audioReconfigurationWaitsForMixerCompletion() async throws {
-      try await checkAudioReconfiguration(failure: false)
-    }
-
-    @Test("LUB-1055: Audio reconfiguration propagates mixer failure")
-    func audioReconfigurationPropagatesMixerFailure() async throws {
-      try await checkAudioReconfiguration(failure: true)
-    }
-
-    private func checkAudioReconfiguration(failure: Bool) async throws {
       let runtime = makeProgramRuntime()
       runtime.updateProgram(Self.outputConfiguration(audioChannels: []))
       let mixer = ProgramMainAudioMixerSpy()
@@ -43,28 +34,19 @@ extension OutputTestSuite {
       await fulfillment(of: [started], timeout: 2)
       var completed = false
       let reconfiguration = Task {
-        try await withCheckedThrowingContinuation {
-          (continuation: CheckedContinuation<Void, any Error>) in
+        await withCheckedContinuation { continuation in
           let accepted = session.reconfigureAudio(
             programPreferences: .init(), audioDeviceIDsByInputKey: [:],
-            completionHandler: { continuation.resume(with: $0) })
-          if !accepted { continuation.resume(throwing: CancellationError()) }
+            completionHandler: { continuation.resume() })
+          if !accepted { continuation.resume() }
         }
         completed = true
       }
       await expectTrue(waitUntil { mixer.isStartPending })
       expectTrue(!completed)
-      mixer.completeStart(
-        with: failure ? .failure(NSError(domain: "test-mixer", code: 93)) : .success(()))
-      do {
-        try await reconfiguration.value
-        expectTrue(!failure)
-        expectTrue(completed)
-      } catch {
-        expectTrue(failure)
-        expectEqual((error as NSError).code, 93)
-        expectTrue(!completed)
-      }
+      mixer.completeStart()
+      await reconfiguration.value
+      expectTrue(completed)
       await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
     }
 
@@ -1316,7 +1298,7 @@ private final class SampleBufferSpy: @unchecked Sendable {
 
 private final class ProgramMainAudioMixerSpy: ProgramMainAudioMixing, @unchecked Sendable {
   private let lock = NSLock()
-  private var startCompletion: (@Sendable (Result<Void, any Error>) -> Void)?
+  private var startCompletion: (@Sendable () -> Void)?
   private var storedGainUpdates: [ProgramPreferences] = []
   private var mainAudioMixHandlers: [UUID: @Sendable (CMSampleBuffer) -> Void] = [:]
 
@@ -1328,18 +1310,18 @@ private final class ProgramMainAudioMixerSpy: ProgramMainAudioMixing, @unchecked
     inputAudioDeviceMappings _: [String: String],
     programPreferences _: ProgramPreferences,
     failureHandler _: @escaping @Sendable (CaptureSessionRuntimeFailure) -> Void,
-    completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
+    completionHandler: @escaping @Sendable () -> Void
   ) {
     lock.withLock { startCompletion = completionHandler }
   }
 
-  func completeStart(with result: Result<Void, any Error> = .success(())) {
+  func completeStart() {
     let completion = lock.withLock {
       let completion = startCompletion
       startCompletion = nil
       return completion
     }
-    completion?(result)
+    completion?()
   }
 
   func addMainAudioMixHandler(

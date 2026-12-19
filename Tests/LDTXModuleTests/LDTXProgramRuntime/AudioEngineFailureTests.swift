@@ -45,7 +45,7 @@ struct AudioEngineFailureUnitTestSuite {
       audioChannels: [], inputAudioDeviceMappings: ["v4-3": "mic"],
       programPreferences: ProgramPreferences(),
       failureHandler: { failure in reported.withLock { $0.append(failure) } },
-      completionHandler: { _ in })
+      completionHandler: {})
 
     Self.postFailures(["mic": -10], of: coordinator.audioEngine)
     mixer.stop {}

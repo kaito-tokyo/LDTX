@@ -1109,7 +1109,7 @@ public final class WorkspaceV4RecordingSession {
         let accepted = activeSession.reconfigureAudio(
           landscapePreferences: landscapePreferences, portraitPreferences: portraitPreferences,
           vodPreferences: vodPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-          completionHandler: { continuation.resume(with: $0) })
+          completionHandler: { continuation.resume() })
         if !accepted {
           continuation.resume(
             throwing: ActiveProgramOutputSessionError.missingProgramConfiguration)
