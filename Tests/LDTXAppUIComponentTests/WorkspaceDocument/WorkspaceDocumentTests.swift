@@ -31,15 +31,18 @@ extension AppUIComponentTestSuite.Shard1 {
       rename("A")
       let owner = UUID()
 
-      state.beginContinuousEdit(owner, undoManager: undo)
-      for name in ["AB", "ABC", "ABCD"] { rename(name) }
-      undo.beginUndoGrouping()
-      state.endContinuousEdit(owner, undoManager: undo)
-      undo.endUndoGrouping()
+      state.beginContinuousEdit(owner)
+      rename("AB")
+      for name in ["ABC", "ABCD"] {
+        state.editWorkspace(undoManager: undo) { $0.definition.displayName = name }
+      }
 
       expectEqual(state.workspaceDefinition.displayName, "ABCD")
       undo.undo()
       expectEqual(state.workspaceDefinition.displayName, "A")
+      // Ending the old field's editing session must preserve Redo.
+      state.endContinuousEdit(owner)
+      expectTrue(undo.canRedo)
       undo.redo()
       expectEqual(state.workspaceDefinition.displayName, "ABCD")
 
@@ -48,9 +51,59 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(state.workspaceDefinition.displayName, "A")
       expectTrue(undo.canRedo)
       // No grouping is open here, so registering a step would also fail loudly.
-      state.beginContinuousEdit(owner, undoManager: undo)
-      state.endContinuousEdit(owner, undoManager: undo)
+      state.beginContinuousEdit(owner)
+      state.endContinuousEdit(owner)
       expectTrue(undo.canRedo)
+    }
+
+    @Test("LUB-1047: Restoring the original value discards the continuous Undo step")
+    func continuousEditReturningToOriginalValueAddsNoUndoStep() {
+      let state = WorkspaceDocument()
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      let originalName = state.workspaceDefinition.displayName
+      undo.beginUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "Microphone" }
+      undo.endUndoGrouping()
+
+      let owner = UUID()
+      state.beginContinuousEdit(owner)
+      undo.beginUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "Microphone X" }
+      undo.endUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "Microphone" }
+      state.endContinuousEdit(owner)
+
+      undo.undo()
+      expectEqual(state.workspaceDefinition.displayName, originalName)
+      expectTrue(undo.canRedo)
+      undo.redo()
+      expectEqual(state.workspaceDefinition.displayName, "Microphone")
+    }
+
+    @Test("LUB-1047: Reverting a continuous edit preserves existing Redo")
+    func continuousEditReturningToOriginalValuePreservesRedo() {
+      let state = WorkspaceDocument()
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      state.editWorkspace(undoManager: nil) { $0.definition.displayName = "A" }
+      undo.beginUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "B" }
+      undo.endUndoGrouping()
+      undo.undo()
+      expectTrue(undo.canRedo)
+
+      let owner = UUID()
+      state.beginContinuousEdit(owner)
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "AX" }
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "A" }
+      state.endContinuousEdit(owner)
+
+      expectEqual(state.workspaceDefinition.displayName, "A")
+      expectTrue(!undo.canUndo)
+      expectTrue(undo.canRedo)
+      undo.redo()
+      expectEqual(state.workspaceDefinition.displayName, "B")
     }
 
     @Test(

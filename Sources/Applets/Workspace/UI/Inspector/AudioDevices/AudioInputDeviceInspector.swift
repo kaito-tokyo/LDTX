@@ -53,9 +53,12 @@ struct AudioInputDeviceInspector: View {
   }
 
   private var nameBinding: Binding<String> {
-    Binding(
+    let historyRevision = document.historyRevision
+    return Binding(
       get: { device?.displayName ?? "" },
       set: { name in
+        // The field editor can send its old text when it resigns after Undo or Redo.
+        guard document.historyRevision == historyRevision else { return }
         updateInputDevice { wrapper in
           wrapper.displayName = name
         }
