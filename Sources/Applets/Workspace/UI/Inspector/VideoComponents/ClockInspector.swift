@@ -232,7 +232,6 @@ private struct ClockOutlineWidthField: View {
   @State private var hasInvalidDraft = false
   @FocusState private var isFocused: Bool
   @Environment(\.workspaceEditGroup) private var editGroup
-  @Environment(\.undoManager) private var undoManager
   @State private var editOwner = UUID()
 
   var body: some View {
@@ -259,9 +258,9 @@ private struct ClockOutlineWidthField: View {
       .focused($isFocused)
       // Typing a width is one Undo step.
       .onChange(of: isFocused) { _, focused in
-        editGroup?.continuousEditChanged(focused, owner: editOwner, undoManager: undoManager)
+        editGroup?.continuousEditChanged(focused, owner: editOwner)
       }
-      .onDisappear { editGroup?.endContinuousEdit(editOwner, undoManager: undoManager) }
+      .onDisappear { editGroup?.endContinuousEdit(editOwner) }
     }
     .onChange(of: value, initial: true) { _, next in
       guard !isFocused || !hasInvalidDraft else { return }

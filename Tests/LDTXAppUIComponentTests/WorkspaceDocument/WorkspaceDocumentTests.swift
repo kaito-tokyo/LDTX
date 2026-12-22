@@ -31,15 +31,18 @@ extension AppUIComponentTestSuite.Shard1 {
       rename("A")
       let owner = UUID()
 
-      state.beginContinuousEdit(owner, undoManager: undo)
-      for name in ["AB", "ABC", "ABCD"] { rename(name) }
-      undo.beginUndoGrouping()
-      state.endContinuousEdit(owner, undoManager: undo)
-      undo.endUndoGrouping()
+      state.beginContinuousEdit(owner)
+      rename("AB")
+      for name in ["ABC", "ABCD"] {
+        state.editWorkspace(undoManager: undo) { $0.definition.displayName = name }
+      }
 
       expectEqual(state.workspaceDefinition.displayName, "ABCD")
       undo.undo()
       expectEqual(state.workspaceDefinition.displayName, "A")
+      // Ending the old field's editing session must preserve Redo.
+      state.endContinuousEdit(owner)
+      expectTrue(undo.canRedo)
       undo.redo()
       expectEqual(state.workspaceDefinition.displayName, "ABCD")
 
@@ -48,8 +51,8 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(state.workspaceDefinition.displayName, "A")
       expectTrue(undo.canRedo)
       // No grouping is open here, so registering a step would also fail loudly.
-      state.beginContinuousEdit(owner, undoManager: undo)
-      state.endContinuousEdit(owner, undoManager: undo)
+      state.beginContinuousEdit(owner)
+      state.endContinuousEdit(owner)
       expectTrue(undo.canRedo)
     }
 

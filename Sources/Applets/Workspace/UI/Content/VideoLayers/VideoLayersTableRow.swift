@@ -131,13 +131,13 @@ struct VideoLayersPlacementEditor: View {
     .onChange(of: focusedField) { old, new in
       state.isEditing = new != nil
       // Typing in one field is one Undo step; moving to another field starts the next.
-      if let old { editGroup?.endContinuousEdit(editOwner(old), undoManager: undoManager) }
-      if let new { editGroup?.beginContinuousEdit(editOwner(new), undoManager: undoManager) }
+      if let old { editGroup?.endContinuousEdit(editOwner(old)) }
+      if let new { editGroup?.beginContinuousEdit(editOwner(new)) }
     }
     .onDisappear {
       state.isEditing = false
       if let focusedField {
-        editGroup?.endContinuousEdit(editOwner(focusedField), undoManager: undoManager)
+        editGroup?.endContinuousEdit(editOwner(focusedField))
       }
     }
   }
