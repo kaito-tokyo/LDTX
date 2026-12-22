@@ -15,6 +15,7 @@ public struct WorkspaceLocalState: Codable, Equatable, Sendable {
   public var recordingFolderPath: String?
   /// Security-scoped bookmark for `recordingFolderPath`; see ``SecurityScopedFolder``.
   public var recordingFolderBookmark: Data?
+  public var savesVisionInputImages: Bool?
   public var monitorVolume: Double?
   public var selectedProgramInternalID: Int64?
   /// The audio sources heard in the Monitor: Audio Input Devices and Web Widgets that capture

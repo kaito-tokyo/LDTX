@@ -6,6 +6,7 @@ import Foundation
 import LDTXCapture
 import LDTXCorelibs
 import LDTXProgramRuntime
+import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
 import Testing
 
@@ -144,6 +145,36 @@ extension OutputTestSuite {
       release.signal()
       await stopping.value
       expectEqual(first.state, .idle)
+    }
+
+    @Test("Stop drains Vision results with or without input images", arguments: [false, true])
+    func stopDrainsVisionResults(savesImages: Bool) async throws {
+      var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+      let persistence = WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { workspace }, replaceWorkspace: { workspace = $0 })
+      let runtime = WorkspaceWindowRuntime(
+        persistence: persistence, captureSessionCoordinator: WorkspaceCaptureSessionCoordinator())
+      defer { runtime.shutdown() }
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: url) }
+      let session = WorkspaceV4RecordingSession(
+        windowRuntime: runtime,
+        localState: {
+          var state = WorkspaceLocalState()
+          if savesImages { state.savesVisionInputImages = true }
+          return state
+        })
+      session.state = .recording
+      let image = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
+        .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
+      session.enqueueVisionArchive(
+        internalID: 1, image: image, output: "Result", timelineMilliseconds: 0,
+        packageDirectory: url)
+      await session.stop()
+      expectEqual(session.state, .idle)
+      let files = try FileManager.default.contentsOfDirectory(
+        at: url.appendingPathComponent("Visions"), includingPropertiesForKeys: nil)
+      expectEqual(files.map(\.pathExtension).sorted(), savesImages ? ["jpg", "json"] : ["json"])
     }
 
     @Test("LUB-1070: Archive write failure is reported when stopping")

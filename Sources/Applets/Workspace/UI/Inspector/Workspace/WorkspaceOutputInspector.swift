@@ -136,6 +136,14 @@ struct WorkspaceOutputInspector: View {
           }
         }
       }
+      Toggle(
+        isOn: Binding(
+          get: { appletData.savesVisionInputImages[externalID] ?? false },
+          set: { appletData.savesVisionInputImages[externalID] = $0 })
+      ) {
+        Text("Save Vision Input Images")
+        Text("Saves the images analyzed by Vision and increases the size of recordings.")
+      }
       Text("Custom Fields").font(.headline)
       ForEach(recording.wrappedValue.customFields.keys.sorted(), id: \.self) { key in
         HStack {

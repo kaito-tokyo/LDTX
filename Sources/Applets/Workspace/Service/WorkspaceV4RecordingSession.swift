@@ -678,10 +678,11 @@ public final class WorkspaceV4RecordingSession {
     internalID: Int64, image: CIImage, output: String, timelineMilliseconds: UInt64?,
     packageDirectory: URL
   ) {
+    let inputImage = localStateProvider().savesVisionInputImages == true ? image : nil
     visionArchiveQueue.async { [visionArchiveFailure] in
       do {
         try Self.archiveVisionResult(
-          internalID: internalID, image: image, output: output,
+          internalID: internalID, image: inputImage, output: output,
           timelineMilliseconds: timelineMilliseconds, packageDirectory: packageDirectory)
       } catch {
         visionArchiveFailure.error.withLock { if $0 == nil { $0 = error } }
@@ -690,7 +691,7 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private nonisolated static func archiveVisionResult(
-    internalID: Int64, image: CIImage, output: String, timelineMilliseconds: UInt64?,
+    internalID: Int64, image: CIImage?, output: String, timelineMilliseconds: UInt64?,
     packageDirectory: URL
   ) throws {
     try VisionResultArchiver().archive(
