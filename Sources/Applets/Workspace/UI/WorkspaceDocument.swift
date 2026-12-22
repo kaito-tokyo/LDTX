@@ -120,11 +120,18 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     }
     if let action = continuousEdit?.action {
       if next == action.previous {
-        action.undoManager?.removeAllActions(withTarget: action)
+        if action.isRegistered {
+          action.undoManager?.removeAllActions(withTarget: action)
+        }
         continuousEdit?.action = nil
       }
     } else if let undoManager {
-      let action = registerUndo(restoring: workspace, undoManager: undoManager)
+      let action = WorkspaceUndoAction(previous: workspace, undoManager: undoManager)
+      // Registering a new Undo clears Redo. Wait for a continuous edit to finish
+      // when there is already a Redo step to preserve if the edit returns to its start.
+      if continuousEdit == nil || !undoManager.canRedo {
+        registerUndo(action)
+      }
       continuousEdit?.action = action
     }
     workspace = next
@@ -134,6 +141,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   private final class WorkspaceUndoAction {
     let previous: WorkspaceV4Bundle
     weak var undoManager: UndoManager?
+    var isRegistered = false
 
     init(previous: WorkspaceV4Bundle, undoManager: UndoManager) {
       self.previous = previous
@@ -141,21 +149,22 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     }
   }
 
-  private func registerUndo(restoring previous: WorkspaceV4Bundle, undoManager: UndoManager)
-    -> WorkspaceUndoAction
-  {
-    let action = WorkspaceUndoAction(previous: previous, undoManager: undoManager)
+  private func registerUndo(_ action: WorkspaceUndoAction) {
+    guard let undoManager = action.undoManager else { return }
+    action.isRegistered = true
     // The closure keeps the action alive for as long as UndoManager holds the registration.
     undoManager.registerUndo(withTarget: action) { [weak self] _ in
       MainActor.assumeIsolated {
         guard let self else { return }
+        if let pending = self.continuousEdit?.action, !pending.isRegistered {
+          self.workspace = pending.previous
+        }
         self.continuousEdit = nil
         self.historyRevision &+= 1
         self.replaceEditingWorkspace(action.previous, undoManager: action.undoManager)
       }
     }
     undoManager.setActionName(String(localized: "Edit Workspace"))
-    return action
   }
 
   /// Changes when history is replayed so focused controls discard their field editors.
@@ -165,16 +174,25 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
 
   /// Starts one Undo step for a continuous operation, such as a slider drag or typing in a
   /// field, owned by `owner`. Edits until ``endContinuousEdit(_:)`` form that step.
-  /// The first change registers the step so it is available before the control loses focus.
+  /// The first change registers the step immediately when there is no Redo to preserve.
   public func beginContinuousEdit(_ owner: AnyHashable) {
     if let continuousEdit, continuousEdit.owner == owner { return }
+    finishContinuousEdit()
     continuousEdit = (owner, nil)
   }
 
   /// Ends `owner`'s continuous edit.
   public func endContinuousEdit(_ owner: AnyHashable) {
     guard continuousEdit?.owner == owner else { return }
+    finishContinuousEdit()
+  }
+
+  private func finishContinuousEdit() {
+    let action = continuousEdit?.action
     continuousEdit = nil
+    if let action, !action.isRegistered {
+      registerUndo(action)
+    }
   }
 
   /// Begins or ends `owner`'s continuous edit; suits `Slider(onEditingChanged:)`.
@@ -388,6 +406,11 @@ private struct WorkspaceContinuousEditModifier: ViewModifier {
       .focused($isFocused)
       .onChange(of: isFocused) { _, focused in
         document?.continuousEditChanged(focused, owner: owner)
+      }
+      .onSubmit {
+        guard isFocused else { return }
+        document?.endContinuousEdit(owner)
+        document?.beginContinuousEdit(owner)
       }
       .onDisappear {
         document?.endContinuousEdit(owner)
