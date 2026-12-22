@@ -170,7 +170,8 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// Changes when history is replayed so focused controls discard their field editors.
   private(set) var historyRevision: UInt64 = 0
 
-  @ObservationIgnored private var continuousEdit: (owner: AnyHashable, action: WorkspaceUndoAction?)?
+  @ObservationIgnored
+  private var continuousEdit: (owner: AnyHashable, action: WorkspaceUndoAction?)?
 
   /// Starts one Undo step for a continuous operation, such as a slider drag or typing in a
   /// field, owned by `owner`. Edits until ``endContinuousEdit(_:)`` form that step.
