@@ -118,35 +118,57 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
       WorkspaceInternalID.reportRejectedChange(issues)
       return
     }
-    if continuousEdit?.registeredUndo != true, let undoManager {
-      registerUndo(restoring: workspace, undoManager: undoManager)
-      continuousEdit?.registeredUndo = true
+    if let action = continuousEdit?.action {
+      if next == action.previous {
+        action.undoManager?.removeAllActions(withTarget: action)
+        continuousEdit?.action = nil
+      }
+    } else if let undoManager {
+      let action = registerUndo(restoring: workspace, undoManager: undoManager)
+      continuousEdit?.action = action
     }
     workspace = next
   }
 
-  private func registerUndo(restoring previous: WorkspaceV4Bundle, undoManager: UndoManager?) {
-    undoManager?.registerUndo(withTarget: self) { [weak undoManager] document in
+  /// A distinct target lets a continuous edit remove only its own history entry.
+  private final class WorkspaceUndoAction {
+    let previous: WorkspaceV4Bundle
+    weak var undoManager: UndoManager?
+
+    init(previous: WorkspaceV4Bundle, undoManager: UndoManager) {
+      self.previous = previous
+      self.undoManager = undoManager
+    }
+  }
+
+  private func registerUndo(restoring previous: WorkspaceV4Bundle, undoManager: UndoManager)
+    -> WorkspaceUndoAction
+  {
+    let action = WorkspaceUndoAction(previous: previous, undoManager: undoManager)
+    // The closure keeps the action alive for as long as UndoManager holds the registration.
+    undoManager.registerUndo(withTarget: action) { [weak self] _ in
       MainActor.assumeIsolated {
-        document.continuousEdit = nil
-        document.historyRevision &+= 1
-        document.replaceEditingWorkspace(previous, undoManager: undoManager)
+        guard let self else { return }
+        self.continuousEdit = nil
+        self.historyRevision &+= 1
+        self.replaceEditingWorkspace(action.previous, undoManager: action.undoManager)
       }
     }
-    undoManager?.setActionName(String(localized: "Edit Workspace"))
+    undoManager.setActionName(String(localized: "Edit Workspace"))
+    return action
   }
 
   /// Changes when history is replayed so focused controls discard their field editors.
   private(set) var historyRevision: UInt64 = 0
 
-  @ObservationIgnored private var continuousEdit: (owner: AnyHashable, registeredUndo: Bool)?
+  @ObservationIgnored private var continuousEdit: (owner: AnyHashable, action: WorkspaceUndoAction?)?
 
   /// Starts one Undo step for a continuous operation, such as a slider drag or typing in a
   /// field, owned by `owner`. Edits until ``endContinuousEdit(_:)`` form that step.
   /// The first change registers the step so it is available before the control loses focus.
   public func beginContinuousEdit(_ owner: AnyHashable) {
     if let continuousEdit, continuousEdit.owner == owner { return }
-    continuousEdit = (owner, false)
+    continuousEdit = (owner, nil)
   }
 
   /// Ends `owner`'s continuous edit.

@@ -56,6 +56,31 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(undo.canRedo)
     }
 
+    @Test("LUB-1047: Restoring the original value discards the continuous Undo step")
+    func continuousEditReturningToOriginalValueAddsNoUndoStep() {
+      let state = WorkspaceDocument()
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      let originalName = state.workspaceDefinition.displayName
+      undo.beginUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "Microphone" }
+      undo.endUndoGrouping()
+
+      let owner = UUID()
+      state.beginContinuousEdit(owner)
+      undo.beginUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "Microphone X" }
+      undo.endUndoGrouping()
+      state.editWorkspace(undoManager: undo) { $0.definition.displayName = "Microphone" }
+      state.endContinuousEdit(owner)
+
+      undo.undo()
+      expectEqual(state.workspaceDefinition.displayName, originalName)
+      expectTrue(undo.canRedo)
+      undo.redo()
+      expectEqual(state.workspaceDefinition.displayName, "Microphone")
+    }
+
     @Test(
       "LUB-1071: Saving unchanged content recreates runtime variables; failed reads preserve them")
     func persistedAdoptionRecreatesVariables() async throws {
