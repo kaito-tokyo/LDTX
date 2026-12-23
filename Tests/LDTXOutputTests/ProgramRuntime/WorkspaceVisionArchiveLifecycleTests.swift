@@ -1639,7 +1639,9 @@ extension OutputTestSuite {
         queue.async {
           let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
           observed.written.withLock {
-            $0 = files.count == 2 && !FileManager.default.fileExists(atPath: finalized.path)
+            $0 =
+              files.count == 1 && files.allSatisfy { $0.hasSuffix(".json") }
+              && !FileManager.default.fileExists(atPath: finalized.path)
           }
         }
         return observed
@@ -1659,7 +1661,7 @@ extension OutputTestSuite {
       func archiveMetadata() throws -> [String: String] {
         let files = try FileManager.default.contentsOfDirectory(
           at: package.appendingPathComponent("Visions"), includingPropertiesForKeys: nil)
-        expectEqual(files.count, 2)
+        expectEqual(files.count, 1)
         let metadata = try require(files.first { $0.pathExtension == "json" })
         return try require(
           JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: String])

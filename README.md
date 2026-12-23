@@ -64,6 +64,10 @@ error presentation. Global screenshots remain available in every output state.
 
 ## Manual OCR
 
+Recordings save Vision results as JSON. Enable **Save Vision Input Images** in
+the Workspace's Recording settings to also save the analyzed frames as JPEGs.
+This option is off by default and increases the size of recordings when enabled.
+
 Select an OCR Vision and choose **Run** in its **Recognition Result** section.
 Run uses the last successfully saved configuration and remains available during
 local recording while configuration editing is locked. Repeated requests for the

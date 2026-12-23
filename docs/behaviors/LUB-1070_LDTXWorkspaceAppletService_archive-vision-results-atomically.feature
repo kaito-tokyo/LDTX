@@ -6,10 +6,18 @@
 Feature: archive vision results atomically
 
   @LUB-1070.1 @Integration
-  Scenario: Commit matching image and metadata together
+  Scenario Outline: Archive a Vision result according to the image saving setting
     Given a Vision result destined for a recording package
-    When the archive write succeeds or fails partway through
-    Then success creates a readable pair and failure removes partial new files while preserving existing collisions
+    And Save Vision Input Images is <setting>
+    When the archive write is attempted
+    Then a successful write creates <files>
+    And a failed write rolls back files created by that attempt, including partial files
+    And any existing files at colliding paths are preserved
+
+    Examples:
+      | setting | files                                  |
+      | off     | only readable JSON metadata            |
+      | on      | a readable matching JPEG and JSON pair |
 
   @LUB-1070.2 @Integration
   Scenario: Preserve the original archive error

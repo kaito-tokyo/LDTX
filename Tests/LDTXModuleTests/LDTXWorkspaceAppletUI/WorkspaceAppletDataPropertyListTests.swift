@@ -130,6 +130,20 @@ struct WorkspaceAppletDataPropertyListUnitTestSuite {
     expectEqual(reopened.recordingFolderPaths[otherID], "/tmp/other-recordings")
   }
 
+  @Test("Vision image saving is opt-in and persisted per Workspace")
+  func persistsVisionImageSaving() throws {
+    let suiteName = "VisionImageSavingTest.\(UUID())"
+    let defaults = try require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let externalID = UUID()
+    let appletData = WorkspaceAppletData(userDefaults: defaults)
+    expectTrue(appletData.state(for: nil, externalID: externalID).savesVisionInputImages != true)
+    appletData.savesVisionInputImages[externalID] = true
+    let restored = WorkspaceAppletData(userDefaults: defaults)
+    expectEqual(restored.state(for: nil, externalID: externalID).savesVisionInputImages, true)
+    expectTrue(restored.state(for: nil, externalID: UUID()).savesVisionInputImages != true)
+  }
+
   @Test("Selected recording folder persists a bookmark that a path change discards")
   func selectedRecordingFolderPersistsBookmark() throws {
     let suiteName = "RecordingFolderBookmarkTest.\(UUID())"

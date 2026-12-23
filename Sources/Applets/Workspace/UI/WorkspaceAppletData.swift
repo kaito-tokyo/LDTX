@@ -29,6 +29,10 @@ private let appletDataLogger = Logger(
 @MainActor
 @Observable
 public final class WorkspaceAppletData {
+  public var savesVisionInputImages: [UUID: Bool] = [:] {
+    didSet { persist(savesVisionInputImages, key: "save-vision-input-images") }
+  }
+
   public var recordingFolderPaths: [UUID: String] = [:] {
     didSet {
       persist(recordingFolderPaths, key: "recording-folder-paths")
@@ -106,6 +110,7 @@ public final class WorkspaceAppletData {
         try PropertyListDecoder().decode([UUID: Value].self, from: $0)
       } ?? [:]
     }
+    savesVisionInputImages = load("save-vision-input-images")
     recordingFolderPaths = load("recording-folder-paths")
     recordingFolderBookmarks = load("recording-folder-bookmarks")
     landscapeYouTubeLiveStreamIDs = load("landscape-youtube-live-stream-ids")
@@ -245,6 +250,7 @@ public final class WorkspaceAppletData {
     var state = workspaceURL.map { self.state(for: $0) } ?? .init()
     if let externalID {
       state.recordingFolderPath = recordingFolderPaths[externalID]
+      state.savesVisionInputImages = savesVisionInputImages[externalID]
       state.recordingFolderBookmark = recordingFolderBookmarks[externalID]
       state.landscapeYouTubeLiveStreamID = landscapeYouTubeLiveStreamIDs[externalID]
       state.portraitYouTubeLiveStreamID = portraitYouTubeLiveStreamIDs[externalID]

@@ -80,8 +80,8 @@ extension OutputTestSuite {
         ])
     }
 
-    @Test("LUB-1070: Partial metadata write is removed") func partialMetadataWriteIsRemoved() throws
-    {
+    @Test("LUB-1070: Partial metadata write is removed", arguments: [false, true])
+    func partialMetadataWriteIsRemoved(savesImage: Bool) throws {
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
       let cause = NSError(domain: NSPOSIXErrorDomain, code: 28)
@@ -92,7 +92,9 @@ extension OutputTestSuite {
           throw cause
         })
       do {
-        try archive(archiver, at: root)
+        try archiver.archive(
+          internalID: 41, image: savesImage ? image : nil, output: "private OCR text",
+          timelineMilliseconds: 99, packageDirectory: root)
         Issue.record("Expected partial metadata write failure")
       } catch {
         expectTrue(((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
@@ -126,16 +128,26 @@ extension OutputTestSuite {
       }
     }
 
-    @Test("LUB-1070: Success writes readable pair and no staging files")
-    func successWritesReadablePairAndNoStagingFiles() throws {
+    @Test("LUB-1070: Success writes JSON and optionally JPEG", arguments: [false, true])
+    func successWritesRequestedFiles(savesImage: Bool) throws {
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
-      try archive(VisionResultArchiver(currentDate: { date }), at: root)
+      let archiver = VisionResultArchiver(
+        currentDate: { date },
+        beforeOperation: { operation in
+          if !savesImage {
+            expectTrue(![.imageGeneration, .imageWrite, .imagePublication].contains(operation))
+          }
+        })
+      try archiver.archive(
+        internalID: 41, image: savesImage ? image : nil, output: "private OCR text",
+        timelineMilliseconds: 99, packageDirectory: root)
       let directory = root.appendingPathComponent("Visions")
       let files = try FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil)
-      expectEqual(Set(files.map(\.pathExtension)), ["jpg", "json"])
-      expectEqual(files.count, 2)
+      expectEqual(
+        Set(files.map(\.lastPathComponent)),
+        savesImage ? ["vision-41-123000.jpg", "vision-41-123000.json"] : ["vision-41-123000.json"])
       let metadata =
         try JSONSerialization.jsonObject(
           with: Data(contentsOf: directory.appendingPathComponent("vision-41-123000.json")))
@@ -145,8 +157,10 @@ extension OutputTestSuite {
         [
           "visionID": "41", "output": "private OCR text", "recordingTimelineMilliseconds": "99",
         ])
-      try expectTrue(
-        !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
+      if savesImage {
+        try expectTrue(
+          !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
+      }
     }
 
     @Test("Archivers share one Core Image context across images")
