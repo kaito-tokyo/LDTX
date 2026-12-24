@@ -5,19 +5,37 @@ import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
 import SwiftUI
 
-public struct WorkspaceToolbar: ToolbarContent {
-  let document: WorkspaceDocument
-  let runtimeActions: () -> (any WorkspaceRuntimeActions)?
-
-  public init(
+extension View {
+  public func workspaceToolbar(
     document: WorkspaceDocument,
     runtimeActions: @escaping () -> (any WorkspaceRuntimeActions)?
-  ) {
-    self.document = document
-    self.runtimeActions = runtimeActions
+  ) -> some View {
+    modifier(WorkspaceToolbarPresenter(document: document, runtimeActions: runtimeActions))
   }
+}
 
-  public var body: some ToolbarContent {
+private struct WorkspaceToolbarPresenter: ViewModifier {
+  let document: WorkspaceDocument
+  let runtimeActions: () -> (any WorkspaceRuntimeActions)?
+  @State private var windowWidth: CGFloat = 0
+
+  func body(content: Content) -> some View {
+    content
+      .onGeometryChange(for: CGFloat.self, of: \.size.width) { windowWidth = $0 }
+      .toolbar {
+        WorkspaceToolbar(
+          document: document, runtimeActions: runtimeActions, windowWidth: windowWidth)
+      }
+      .toolbar(removing: .title)
+  }
+}
+
+private struct WorkspaceToolbar: ToolbarContent {
+  let document: WorkspaceDocument
+  let runtimeActions: () -> (any WorkspaceRuntimeActions)?
+  let windowWidth: CGFloat
+
+  var body: some ToolbarContent {
     ToolbarItem(id: "workspace.toggleSidebar", placement: .navigation) {
       Button("Toggle Sidebar", systemImage: "sidebar.left") {
         document.isSidebarVisible.toggle()
@@ -29,7 +47,7 @@ public struct WorkspaceToolbar: ToolbarContent {
         WorkspaceActionButton(
           action: action, runtimeActions: runtimeActions)
       }
-      // Output controls must stay reachable in a narrow window, ahead of the other controls.
+      // Output controls must stay reachable in a narrow window, ahead of the launcher links.
       .visibilityPriority(action.isOutputControl ? .high : .automatic)
     }
     ToolbarItem(id: "workspace.cutRecording", placement: .navigation) {
@@ -39,6 +57,7 @@ public struct WorkspaceToolbar: ToolbarContent {
       .disabled(!(runtimeActions()?.canCutRecording ?? false))
       .accessibilityIdentifier("workspace.cutRecording")
     }
+    .visibilityPriority(.high)
     ToolbarItem(id: "workspace.reloadWebWidgets", placement: .navigation) {
       Button("Reload Web Widgets", systemImage: "arrow.clockwise") {
         runtimeActions()?.reloadAllWebWidgets()
@@ -46,6 +65,8 @@ public struct WorkspaceToolbar: ToolbarContent {
       .disabled(!(runtimeActions()?.hasWebWidgets ?? false))
       .accessibilityIdentifier("workspace.reloadWebWidgets")
     }
+    WorkspaceLauncherToolbarItems(
+      document: document, runtimeActions: runtimeActions, windowWidth: windowWidth)
     ToolbarItem(id: "workspace.toggleInspector", placement: .primaryAction) {
       Button("Toggle Inspector", systemImage: "sidebar.right") {
         document.isInspectorVisible.toggle()

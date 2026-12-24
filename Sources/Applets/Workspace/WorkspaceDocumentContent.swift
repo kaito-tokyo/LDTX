@@ -66,10 +66,9 @@ public struct WorkspaceDocumentContent: View {
     .environment(\.workspaceReportError, { [weak runtime] in runtime?.reportError($0) })
     // Slider drags and typing in fields become one Undo step each.
     .environment(\.workspaceEditGroup, document)
-    .toolbar {
-      WorkspaceToolbar(document: document, runtimeActions: actions)
-    }
+    .workspaceToolbar(document: document, runtimeActions: actions)
     .workspaceErrorAlert(document: document)
+    .workspaceLauncherEditor(document: document)
     .workspaceOutputStartSheet(document: document)
   }
 }
