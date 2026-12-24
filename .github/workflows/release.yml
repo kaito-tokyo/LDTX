@@ -191,6 +191,7 @@ jobs:
             -derivedDataPath .derivedData-release \
             -archivePath "$archive_path" \
             -xcconfig ci_scripts/release-signing.xcconfig \
+            "CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER" \
             CODE_SIGN_STYLE=Manual \
             "CODE_SIGN_IDENTITY=$MACOS_SIGNING_APPLICATION_IDENTITY" \
             "LDTX_RELEASE_APP_PROFILE=$PROFILE_UUID" \
@@ -415,6 +416,7 @@ jobs:
           7z e "$DMG_PATH" "${APP_NAME:?}/${APP_BUNDLE_NAME:?}/Contents/Info.plist"
           python3 -c 'import plistlib, json; print(json.dumps(plistlib.load(open("Info.plist", "rb"))))' >Info.plist.json
           jq -e --arg version "${GITHUB_REF_NAME#v}" '.CFBundleShortVersionString == $version' Info.plist.json
+          jq -e --arg build "$GITHUB_RUN_NUMBER" '.CFBundleVersion == $build' Info.plist.json
 
       - name: Create draft GitHub release
         shell: bash --noprofile --norc -euo pipefail -O nullglob {0}
