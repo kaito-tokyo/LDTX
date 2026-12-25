@@ -213,6 +213,19 @@ Implementation, tests, and reviews should follow these rules alongside the
   column views after the window closes, and a strong capture there keeps the
   Document alive.
 
+## The Workspace toolbar shows the launcher
+
+- The launcher sits on the navigation side of the toolbar with the output
+  controls. The document name appears in the Window menu and Mission Control.
+- When space allows, the toolbar shows a button for every launcher entry
+  followed by Edit Launcher…. At smaller widths, the Launcher menu contains
+  all the same actions. An empty launcher offers Add Launcher Links….
+- Entries show their title and an `arrow.up.forward.app` icon. The user's
+  choice from the launcher's fixed palette tints the icon.
+- Start/Pause Output, Stop Output and Cut Recording have high toolbar visibility priority, so
+  when the window narrows the launcher item moves into the overflow menu, as
+  one item, before the output controls do.
+
 ## Programs are switched from the Program Switcher Bar
 
 - The Program Switcher Bar is a fixed row at the top of the Content pane,

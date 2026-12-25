@@ -81,7 +81,8 @@ public struct WorkspaceBundleWriterV4 {
   /// The destination is treated as a new location: it is never read, and
   /// `Info.plist`, every model in `workspace.visionModels`, every image in `workspace.images`,
   /// all three
-  /// documents are written to it. Model and image sources must stay readable for the
+  /// documents, and `launcher.json` when the launcher has entries are written to it; an empty
+  /// launcher removes any `launcher.json` already there. Model and image sources must stay readable for the
   /// duration of the write and must not be inside the package being replaced.
   /// Validation and serialization finish before the destination changes.
   public func write(_ workspace: WorkspaceV4Bundle, to destination: URL) throws {
@@ -95,6 +96,9 @@ public struct WorkspaceBundleWriterV4 {
     let outputSettingsData = try Self.encode(
       outputSettings: workspace.outputSettings,
       externalID: Self.envelopeIdentifier(workspace.outputSettingsExternalID))
+    let launcherData =
+      workspace.launcher.entries.isEmpty
+      ? nil : try workspace.launcher.encodedData()
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
     try WorkspaceBundleInfoV4().encodedData().write(
       to: destination.appendingPathComponent("Info.plist"), options: .atomic)
@@ -112,6 +116,13 @@ public struct WorkspaceBundleWriterV4 {
       to: destination.appendingPathComponent("preferences.pb"), options: .atomic)
     try outputSettingsData.write(
       to: destination.appendingPathComponent("output_settings.pb"), options: .atomic)
+    let launcherURL = destination.appendingPathComponent(WorkspaceLauncher.fileName)
+    if let launcherData {
+      try launcherData.write(to: launcherURL, options: .atomic)
+    } else if FileManager.default.fileExists(atPath: launcherURL.path) {
+      // An empty launcher has no file; a stale one would bring deleted links back on read.
+      try FileManager.default.removeItem(at: launcherURL)
+    }
   }
 
   /// The image IDs that Image Video Components refer to.

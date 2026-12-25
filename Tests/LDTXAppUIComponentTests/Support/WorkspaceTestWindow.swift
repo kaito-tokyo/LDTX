@@ -51,10 +51,9 @@ final class WorkspaceTestWindow: NSWindow {
         runtimeWorkspace: { [weak documentContext] in documentContext?.workspaceSnapshot },
         runtimeActions: runtimeActions, runInference: { [weak self] in self?.runInference() })
     )
-    .toolbar {
-      WorkspaceToolbar(document: document, runtimeActions: runtimeActions)
-    }
+    .workspaceToolbar(document: document, runtimeActions: runtimeActions)
     .workspaceErrorAlert(document: document)
+    .workspaceLauncherEditor(document: document)
     let host = NSHostingController(rootView: root)
     host.sizingOptions = []
     host.sceneBridgingOptions = [.toolbars]
