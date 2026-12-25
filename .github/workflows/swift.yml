@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 60
 
     container:
-      image: public.ecr.aws/docker/library/swift:6.4.0-trixie
+      image: mirror.gcr.io/library/swift:6.4.0-trixie
 
     permissions:
       contents: read
