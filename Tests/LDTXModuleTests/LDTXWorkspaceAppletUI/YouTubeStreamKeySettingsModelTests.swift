@@ -134,8 +134,10 @@ struct YouTubeStreamKeySettingsModelIntegrationTestSuite {
     expectEqual(
       message(.init(name: "A", streamURL: Self.url, streamKey: " ")), "Enter a stream key.")
     expectEqual(
-      message(.init(name: "A", streamURL: "rtmp://a.rtmp.youtube.com/live2", streamKey: "k"))?
+      message(.init(name: "A", streamURL: "rtmps://a.rtmp.youtube.com:1935/live2", streamKey: "k"))?
         .hasPrefix("The stream URL"), true)
+    expectTrue(
+      message(.init(name: "A", streamURL: "rtmp://ingest.internal/live2", streamKey: "k")) == nil)
     expectEqual(
       message(
         .init(name: "A", streamURL: Self.url, backupServerURL: "https://x/live2", streamKey: "k"))?

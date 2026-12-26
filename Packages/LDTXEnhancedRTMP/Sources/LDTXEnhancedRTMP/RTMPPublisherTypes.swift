@@ -4,9 +4,9 @@
 
 import Foundation
 
-/// Where a publisher sends: an `rtmps` ingestion URL whose single path component is the RTMP
-/// application, and the stream name (key) to publish. Callers validate the URL; the
-/// publisher only reads its host, port and path. Descriptions redact the stream name.
+/// Where a publisher sends: an `rtmps` or `rtmp` ingestion URL whose single path component is
+/// the RTMP application, and the stream name (key) to publish. Callers validate the URL; the
+/// publisher only reads its scheme, host, port and path. Descriptions redact the stream name.
 public struct RTMPDestination: Sendable, Equatable, CustomStringConvertible,
   CustomDebugStringConvertible
 {
@@ -16,6 +16,14 @@ public struct RTMPDestination: Sendable, Equatable, CustomStringConvertible,
   public init(ingestionURL: URL, streamName: String) {
     self.ingestionURL = ingestionURL
     self.streamName = streamName
+  }
+
+  /// Only an `rtmp` URL is sent as plain TCP.
+  var usesTLS: Bool { ingestionURL.scheme?.lowercased() != "rtmp" }
+
+  /// The URL's port, or the scheme's default: 443 for `rtmps` and 1935 for `rtmp`.
+  var port: UInt16 {
+    ingestionURL.port.flatMap(UInt16.init(exactly:)) ?? (usesTLS ? 443 : 1935)
   }
 
   public var description: String { "RTMPDestination(<redacted>)" }

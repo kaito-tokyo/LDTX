@@ -122,7 +122,7 @@ public actor RTMPPublisher {
   private let establishmentTimeout: Duration
   private let mediaSendTimeout: Duration
 
-  /// A publisher that speaks RTMP over `transport`, which provides the secure connection.
+  /// A publisher that speaks RTMP over `transport`, which provides the connection.
   public init(
     transport: any RTMPTransport,
     options: RTMPPublisherOptions = .init(),
@@ -431,7 +431,8 @@ public actor RTMPPublisher {
     guard let host = destination.ingestionURL.host else {
       throw RTMPPublisherError.invalidDestination
     }
-    try await transport.connect(host: host, port: UInt16(destination.ingestionURL.port ?? 443))
+    try await transport.connect(
+      host: host, port: destination.port, usesTLS: destination.usesTLS)
     eventHandler(.transportConnected)
     try validateEstablishment(generation)
     try await handshake(generation: generation)

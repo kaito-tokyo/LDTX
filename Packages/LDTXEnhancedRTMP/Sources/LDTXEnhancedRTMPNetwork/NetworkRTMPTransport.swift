@@ -8,18 +8,21 @@
   import Network
   import Synchronization
 
-  /// TLS over TCP with SNI, from Network.framework. Failures are thrown as Network.framework's
-  /// `NWError`, so the publisher can report their cause before it maps them to
-  /// ``RTMPPublisherError/connectionFailed``.
+  /// TLS over TCP with SNI, or plain TCP, from Network.framework. Failures are thrown as
+  /// Network.framework's `NWError`, so the publisher can report their cause before it maps them
+  /// to ``RTMPPublisherError/connectionFailed``.
   public actor NetworkRTMPTransport: RTMPTransport {
     private var connection: NWConnection?
 
     public init() {}
 
-    public func connect(host: String, port: UInt16) async throws {
-      let tls = NWProtocolTLS.Options()
-      sec_protocol_options_set_tls_server_name(
-        tls.securityProtocolOptions, host)
+    public func connect(host: String, port: UInt16, usesTLS: Bool) async throws {
+      var tls: NWProtocolTLS.Options?
+      if usesTLS {
+        let options = NWProtocolTLS.Options()
+        sec_protocol_options_set_tls_server_name(options.securityProtocolOptions, host)
+        tls = options
+      }
       let parameters = NWParameters(tls: tls, tcp: NWProtocolTCP.Options())
       let connection = NWConnection(
         host: NWEndpoint.Host(host),

@@ -24,6 +24,14 @@ extension OutputTestSuite {
       expectEqual(String(reflecting: restored), "YouTubeRTMPSStreamKeyConfiguration(<redacted>)")
     }
 
+    @Test("Accepts plain RTMP servers") func acceptsPlainRTMPServers() throws {
+      let configuration = YouTubeRTMPSStreamKeyConfiguration(
+        name: "Example", streamURL: "rtmp://ingest.internal:19350/live2",
+        backupServerURL: "rtmp://backup.internal/live2", streamKey: "test-key")
+      try expectEqual(configuration.destination().usesTLS, false)
+      try expectEqual(configuration.backupDestination()?.usesTLS, false)
+    }
+
     @Test("LUB-1016: Accepts primary without backup") func acceptsPrimaryWithoutBackup() throws {
       let configuration = YouTubeRTMPSStreamKeyConfiguration(
         name: "Example", streamURL: "rtmps://primary.example/live2", streamKey: "test-key")
@@ -33,7 +41,7 @@ extension OutputTestSuite {
     @Test(
       "LUB-1016: Rejects invalid backup even when primary is valid",
       arguments: [
-        "rtmp://backup.example/live2", "https://backup.example/live2",
+        "rtmp://backup.example/live2/extra", "https://backup.example/live2",
         "rtmps://backup.example:1935/live2", "rtmps://backup.example/",
         "rtmps://user:password@backup.example/live2", "rtmps://backup.example/live2?key=secret",
       ])

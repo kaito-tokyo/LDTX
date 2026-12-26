@@ -28,10 +28,10 @@ full bit rate. When the Canvas's bit rate is at or below the limit, Twitch
 shares the Canvas's main H.264 output and no additional encoder runs.
 
 The Stream Keys tab in Settings has a YouTube and a Twitch list. Each Twitch
-configuration contains a name, an RTMPS server URL and a stream key. The server
+configuration contains a name, a server URL and a stream key. The server
 URL defaults to `rtmps://ingest.global-contribute.live-video.net/app`, Twitch's
-globally routed ingest endpoint; users may enter another RTMPS server URL on
-port 443 with one path component. LDTX does not fetch Twitch's ingest server
+globally routed ingest endpoint; users may enter another `rtmps` server URL on
+port 443, or an `rtmp` server URL on any port, with one path component. LDTX does not fetch Twitch's ingest server
 list. Save requires unique names and keys, and saves the complete collection to
 the Keychain.
 

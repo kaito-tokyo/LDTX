@@ -33,9 +33,9 @@ extension OutputTestSuite {
     }
 
     @Test(
-      "Rejects servers outside the RTMPS subset",
+      "Rejects servers outside the RTMP subset",
       arguments: [
-        "rtmp://live.twitch.tv/app", "https://ingest.global-contribute.live-video.net/app",
+        "rtmp://live.twitch.tv/app/extra", "https://ingest.global-contribute.live-video.net/app",
         "rtmps://ingest.global-contribute.live-video.net:1935/app",
         "rtmps://ingest.global-contribute.live-video.net/",
         "rtmps://user:password@ingest.global-contribute.live-video.net/app",

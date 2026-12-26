@@ -13,9 +13,9 @@ media messages. What each packet contains belongs to the
 specifications are the ones listed there. Section numbers are those of the Adobe RTMP 1.0
 specification.
 
-`LDTXEnhancedRTMPNetwork` provides `NetworkRTMPTransport`, TLS over TCP with SNI from
-Network.framework. It has no rows here: RTMPS is RTMP inside TLS and no specification adds
-statements for it.
+`LDTXEnhancedRTMPNetwork` provides `NetworkRTMPTransport`, TLS over TCP with SNI, or plain
+TCP, from Network.framework. It has no rows here: RTMPS is RTMP inside TLS and no
+specification adds statements for it.
 
 ## Status values
 
@@ -58,6 +58,7 @@ These rules come from LDTX's output design, not a specification.
 | LDTX-6 | `RTMPPublisherOptions.exponentialBackoffDelays` doubles from one second to at most a minute, each delay shortened by up to a fifth. | `LDTX-6: Back off exponentially with jitter` |
 | LDTX-7 | A `NetStream.Publish.*` status other than `Start` while publishing stops the publisher with `protocolFailure` carrying that status code instead of reconnecting, and every later append throws it. Only a dropped connection reconnects, and a reconnect that cannot start is kept as the cause too. | `LDTX-7: Stop with the server's status when publishing is rejected` |
 | LDTX-7 | Events, errors and descriptions never contain the stream name or the ingestion URL. | `SES-1: Performs handshake and publish without exposing destination` |
+| LDTX-8 | The URL scheme alone selects the connection: `rtmps` uses TLS with default port 443, `rtmp` plain TCP with default port 1935. A failed TLS connection is never retried as plain TCP. | `LDTX-8: The URL scheme selects TLS and the default port` |
 
 ## Interoperability record
 

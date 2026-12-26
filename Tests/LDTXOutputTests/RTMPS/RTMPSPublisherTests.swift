@@ -101,7 +101,7 @@ private final class EventLog: Sendable {
 
 private struct RefusingRTMPTransport: RTMPTransport {
   struct Refused: Error {}
-  func connect(host _: String, port _: UInt16) async throws { throw Refused() }
+  func connect(host _: String, port _: UInt16, usesTLS _: Bool) async throws { throw Refused() }
   func send(_: Data) async throws { throw Refused() }
   func receive(minimum _: Int, maximum _: Int) async throws -> Data { throw Refused() }
   func close() async {}

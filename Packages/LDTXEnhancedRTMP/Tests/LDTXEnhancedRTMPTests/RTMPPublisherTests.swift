@@ -31,6 +31,23 @@ extension RTMPPublisherTestSuite {
       await publisher.finish()
     }
 
+    @Test(
+      "LDTX-8: The URL scheme selects TLS and the default port",
+      arguments: [
+        ("rtmps://ingest.example/live2", "tls ingest.example:443"),
+        ("rtmp://ingest.example/live2", "tcp ingest.example:1935"),
+        ("RTMP://127.0.0.1:19350/live2", "tcp 127.0.0.1:19350"),
+      ])
+    func schemeSelectsTLSAndDefaultPort(url: String, expected: String) async throws {
+      let transport = MockRTMPTransport()
+      let publisher = RTMPPublisher(transport: transport)
+      try await publisher.connect(
+        to: RTMPDestination(ingestionURL: #require(URL(string: url)), streamName: "secret"),
+        videoFormat: videoFormat, audioFormat: audioFormat)
+      #expect(await transport.endpoint == expected)
+      await publisher.finish()
+    }
+
     @Test("SES-8: Sends codec headers before media") func sendsCodecHeadersBeforeMedia()
       async throws
     {
@@ -416,7 +433,7 @@ extension RTMPPublisherTestSuite {
 private actor StalledRTMPTransport: RTMPTransport {
   private var receiveContinuation: CheckedContinuation<Data, any Error>?
 
-  func connect(host _: String, port _: UInt16) async throws {}
+  func connect(host _: String, port _: UInt16, usesTLS _: Bool) async throws {}
   func send(_: Data) async throws {}
   func receive(minimum _: Int, maximum _: Int) async throws -> Data {
     try await withCheckedThrowingContinuation { receiveContinuation = $0 }
@@ -430,6 +447,7 @@ private actor StalledRTMPTransport: RTMPTransport {
 private actor MockRTMPTransport: RTMPTransport {
   private(set) var writes: [Data] = []
   private(set) var connectCount = 0
+  private(set) var endpoint: String?
   private var responses: [Data]
   private var reconnectResponses: [Data] = []
   private var failsNextWrite = false
@@ -448,8 +466,9 @@ private actor MockRTMPTransport: RTMPTransport {
     ]
   }
 
-  func connect(host _: String, port _: UInt16) async throws {
+  func connect(host: String, port: UInt16, usesTLS: Bool) async throws {
     connectCount += 1
+    endpoint = "\(usesTLS ? "tls" : "tcp") \(host):\(port)"
     if !reconnectResponses.isEmpty {
       responses = reconnectResponses
       reconnectResponses = []

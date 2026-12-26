@@ -67,3 +67,15 @@ Feature: LDTXRTMPS encode and publish media
     Given a YouTube or Twitch stream
     When its publisher is made
     Then it stops for a disconnect within ten seconds of publishing, reconnects up to 25 times with backoff after a later one, and unpublishes on finish
+
+  @LUB-1016.10 @Unit
+  Scenario Outline: Select the connection from the URL scheme
+    Given a stream URL <url>
+    When its publisher connects
+    Then it uses <connection>
+
+    Examples:
+      | url                              | connection              |
+      | rtmps://ingest.example/live2     | TLS on port 443         |
+      | rtmp://ingest.example/live2      | plain TCP on port 1935  |
+      | rtmp://127.0.0.1:19350/live2     | plain TCP on port 19350 |

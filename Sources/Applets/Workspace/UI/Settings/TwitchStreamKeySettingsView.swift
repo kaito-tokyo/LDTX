@@ -179,6 +179,10 @@ struct TwitchStreamKeyEditor: View {
               "Copy the primary stream key from the Twitch Creator Dashboard. The default server routes to a nearby Twitch ingest server; enter another RTMPS server URL only when Twitch recommends one."
             )
             .foregroundStyle(.secondary)
+            if (try? configuration.destination())?.usesTLS == false {
+              Text("An rtmp:// server receives the stream and the stream key unencrypted.")
+                .foregroundStyle(.secondary)
+            }
             if let problem {
               Text(problem).foregroundStyle(.secondary)
             }

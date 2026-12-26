@@ -77,8 +77,8 @@ struct TwitchStreamKeySettingsModelIntegrationTestSuite {
       (TwitchStreamKeyConfiguration(name: "A", streamKey: " "), "Enter a stream key."),
       (
         TwitchStreamKeyConfiguration(
-          name: "A", serverURL: "rtmp://live.twitch.tv/app", streamKey: "k"),
-        "The server URL must be an rtmps:// URL on port 443 with one path component."
+          name: "A", serverURL: "https://live.twitch.tv/app", streamKey: "k"),
+        "The server URL must be an rtmp:// URL, or an rtmps:// URL on port 443, with one path component."
       ),
       (
         TwitchStreamKeyConfiguration(name: "Taken", streamKey: "k"),

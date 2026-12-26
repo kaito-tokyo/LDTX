@@ -55,6 +55,8 @@
 	<string>Copyright © 2026</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LDTX uses camera input as a video source for streaming and local recording.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>LDTX streams to an ingest server on your local network when you enter its address.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>LDTX uses audio input for the selected Program audio track when streaming and local recording.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

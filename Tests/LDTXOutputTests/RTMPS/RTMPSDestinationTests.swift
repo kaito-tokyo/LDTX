@@ -9,16 +9,29 @@ import Testing
 extension OutputTestSuite {
   @Suite
   struct RTMPSDestinationUnitTestSuite {
-    @Test("LUB-1016: Destination requires secure shape") func destinationRequiresSecureShape()
+    @Test("LUB-1016: Destination accepts RTMPS and plain RTMP")
+    func destinationAcceptsRTMPSAndPlainRTMP()
       throws
     {
       _ = try RTMPSDestination(
         ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2")),
         streamName: "secret")
-      #expect(throws: RTMPSError.invalidDestination) {
-        try RTMPSDestination(
-          ingestionURL: require(URL(string: "rtmp://example.com/live")),
-          streamName: "secret")
+      for (address, usesTLS) in [
+        ("rtmps://a.rtmps.youtube.com:443/live2", true), ("rtmp://ingest.internal/live2", false),
+        ("rtmp://192.168.1.20:19350/live2", false),
+      ] {
+        let destination = try RTMPSDestination(
+          ingestionURL: require(URL(string: address)), streamName: "secret")
+        expectEqual(destination.usesTLS, usesTLS)
+      }
+      for address in [
+        "https://example.com/live", "rtmps://example.com:1935/live", "rtmp:///live",
+        "rtmp://example.com:0/live", "rtmp://example.com:70000/live", "rtmp://example.com",
+      ] {
+        #expect(throws: RTMPSError.invalidDestination) {
+          try RTMPSDestination(
+            ingestionURL: require(URL(string: address)), streamName: "secret")
+        }
       }
       #expect(throws: RTMPSError.invalidDestination) {
         try RTMPSDestination(

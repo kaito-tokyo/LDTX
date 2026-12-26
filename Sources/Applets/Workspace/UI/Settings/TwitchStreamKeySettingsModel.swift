@@ -72,7 +72,9 @@ public final class TwitchStreamKeySettingsModel {
     if configuration.streamKey.isEmpty { return String(localized: "Enter a stream key.") }
     if (try? configuration.destination()) == nil {
       return String(
-        localized: "The server URL must be an rtmps:// URL on port 443 with one path component.")
+        localized:
+          "The server URL must be an rtmp:// URL, or an rtmps:// URL on port 443, with one path component."
+      )
     }
     if others.contains(where: { normalized($0).name == configuration.name }) {
       return String(localized: "Another stream key already uses this name.")

@@ -142,7 +142,8 @@ public struct YouTubeLiveStream: Codable, Equatable, Sendable, Identifiable,
 
     public var rtmpsDestination: RTMPSDestination? {
       guard let rtmpsURL, let streamName else { return nil }
-      return try? RTMPSDestination(ingestionURL: rtmpsURL, streamName: streamName)
+      let destination = try? RTMPSDestination(ingestionURL: rtmpsURL, streamName: streamName)
+      return destination?.usesTLS == true ? destination : nil
     }
   }
 
@@ -257,7 +258,7 @@ public struct YouTubeLiveStreamPickerItem: Decodable, Equatable, Sendable, Ident
       let address = try container.decodeIfPresent(String.self, forKey: .rtmpsIngestionAddress)
       if let streamName, let address, let url = URL(string: address) {
         hasCompleteDestination =
-          (try? RTMPSDestination(ingestionURL: url, streamName: streamName)) != nil
+          (try? RTMPSDestination(ingestionURL: url, streamName: streamName))?.usesTLS == true
       } else {
         hasCompleteDestination = false
       }
