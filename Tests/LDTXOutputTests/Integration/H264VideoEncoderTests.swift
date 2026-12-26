@@ -1041,6 +1041,58 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertLessThanOrEqual(69 - (try unwrap(keyFrameIndices.last)), 60)
     }
 
+    /// Presentation times that vary by up to 1.5 ms, as the Program clock's do.
+    private func jitteredPresentationTime(_ index: Int) -> CMTime {
+      let earlyMicroseconds = CMTimeValue(index * 7 % 16) * 100
+      return CMTime(
+        value: CMTimeValue(index) * 1_000_000 / 60 - earlyMicroseconds + 10_000_000,
+        timescale: 1_000_000)
+    }
+
+    @Test(
+      "LUB-1061: Encoder keeps a constant key frame interval when frame times vary",
+      arguments: [false, true])
+    func testEncoderKeepsConstantKeyFrameIntervalWhenFrameTimesVary(
+      forcesKeyFrames: Bool
+    ) async throws {
+      let indices = try await keyFrameIndices(
+        frames: Array(0..<600), forcedKeyFrameInterval: forcesKeyFrames ? 120 : nil)
+      assertEqual(indices, [0, 120, 240, 360, 480])
+    }
+
+    @Test("LUB-1061: Encoder limits the key frame interval in time when frames are missing")
+    func testEncoderLimitsKeyFrameIntervalInTimeWhenFramesAreMissing() async throws {
+      let frames = Array(0..<10) + Array(70..<200)
+      let keyFrames = try await keyFrameIndices(frames: frames, forcedKeyFrameInterval: nil)
+        .map { frames[$0] }
+      assertEqual(keyFrames.count, 2)
+      assertEqual(keyFrames.first, 0)
+      assertLessThanOrEqual(try unwrap(keyFrames.last), 151)
+    }
+
+    /// Encodes the frames with those indices of a 60 fps clip and returns the positions of the
+    /// key frames in the output.
+    private func keyFrameIndices(
+      frames: [Int], forcedKeyFrameInterval: Int?
+    ) async throws -> [Int] {
+      let output = H264EncoderOutput()
+      let encoder = try H264VideoEncoder(
+        configuration: H264VideoEncoderConfiguration(
+          width: 320, height: 180, frameRate: 60, bitRate: 800_000
+        ).withUnboundedBacklog()
+      ) { output.append($0) }
+      let source = try makePixelBuffer(width: 320, height: 180)
+      for index in frames {
+        encoder.encode(
+          pixelBuffer: source, presentationTime: jitteredPresentationTime(index),
+          forceKeyFrame: forcedKeyFrameInterval.map { index.isMultiple(of: $0) } ?? false)
+      }
+      try await finish(encoder)
+      let samples = try output.sampleBuffers()
+      assertEqual(samples.count, frames.count)
+      return samples.indices.filter { isKeyFrame(samples[$0]) }
+    }
+
     private func finish(_ encoder: H264VideoEncoder) async throws {
       try await withCheckedThrowingContinuation { continuation in
         encoder.finish { result in

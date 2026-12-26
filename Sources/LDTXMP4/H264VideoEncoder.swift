@@ -114,6 +114,7 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   public var height: Int
   public var frameRate: Int
   public var bitRate: Int
+  /// The key frame interval, counted in frames of `frameRate`.
   public var keyFrameIntervalSeconds: Int
   public var requiresHardwareAcceleration: Bool
   public var profile: H264VideoEncoderProfile
@@ -154,6 +155,14 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     configuration.boundsBacklog = false
     return configuration
   }
+
+  var keyFrameIntervalFrames: Int { frameRate * keyFrameIntervalSeconds }
+
+  /// The longest time between key frames when frames are missing. VideoToolbox applies the frame
+  /// count and this limit together. Presentation times vary by a millisecond or so, so a limit of
+  /// exactly the interval would sometimes end a GOP one frame early, or put a second key frame
+  /// right before a forced one. The margin keeps the frame count in charge.
+  var keyFrameIntervalLimitSeconds: Double { Double(keyFrameIntervalSeconds) + 0.5 }
 
   var scalesSource: Bool { sourceWidth != width || sourceHeight != height }
 
@@ -293,12 +302,12 @@ public final class H264VideoEncoder: @unchecked Sendable {
       try Self.setProperty(
         session,
         key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
-        value: configuration.frameRate * configuration.keyFrameIntervalSeconds
+        value: configuration.keyFrameIntervalFrames
       )
       try Self.setProperty(
         session,
         key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
-        value: configuration.keyFrameIntervalSeconds
+        value: configuration.keyFrameIntervalLimitSeconds
       )
       try Self.setProperty(
         session,
@@ -351,11 +360,11 @@ public final class H264VideoEncoder: @unchecked Sendable {
       try Self.requirePropertyValue(
         session,
         key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
-        expected: configuration.frameRate * configuration.keyFrameIntervalSeconds)
+        expected: configuration.keyFrameIntervalFrames)
       try Self.requirePropertyValue(
         session,
         key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
-        expected: configuration.keyFrameIntervalSeconds)
+        expected: configuration.keyFrameIntervalLimitSeconds)
       try Self.requirePropertyValue(
         session, key: kVTCompressionPropertyKey_ProfileLevel,
         expected: configuration.profile.profileLevel)

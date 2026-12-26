@@ -28,10 +28,11 @@ fixed by the encoders.
   Enhanced Broadcasting rendition asks for Main, at the configured size, frame
   rate, and constant bit rate, Rec.709 primaries/transfer/matrix, 8-bit 4:2:0,
   **video range**, a closed GOP whose key-frame interval is the target segment
-  duration (2 seconds by default), and no B-frames. The actual SPS/PPS and
-  codec string are the source of truth and must be verified before publishing
-  initialization or media segments; a sample whose format description
-  declares full-range video is rejected.
+  duration (2 seconds by default) counted in frames, and no B-frames. When
+  frames are missing, a GOP ends at most half a second after that duration.
+  The actual SPS/PPS and codec string are the source of truth and must be
+  verified before publishing initialization or media segments; a sample whose
+  format description declares full-range video is rejected.
 - **Encoders per output:** each Canvas has one encoder, and its encoded
   stream is fan-out input for recording, YouTube, and Standard Twitch. It runs
   only when one of them reads it. Twitch gets a dedicated encoder of its Canvas
