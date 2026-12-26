@@ -35,7 +35,8 @@ extension OutputTestSuite {
             ingestionURL: require(URL(string: "rtmps://a.rtmps.youtube.com/live2")),
             streamName: "secret"),
           videoFormat: RTMPSVideoFormat(
-            sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]), pictureParameterSet: Data([0x68])),
+            sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A, 0xAC]),
+            pictureParameterSet: Data([0x68])),
           audioFormat: RTMPSAudioFormat(audioSpecificConfig: Data([0x11, 0x90])))
       }
       expectEqual(await publisher.state, .stopped)

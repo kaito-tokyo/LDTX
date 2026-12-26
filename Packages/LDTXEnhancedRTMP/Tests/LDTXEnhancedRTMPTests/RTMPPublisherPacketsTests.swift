@@ -14,7 +14,7 @@ extension RTMPPublisherTestSuite {
     func metadataDescribesTheMediaWithoutDestinationData() {
       let packet = RTMPPublisherPackets.metadata(
         videoFormat: RTMPVideoFormat(
-          sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]),
+          sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A, 0xAC]),
           pictureParameterSet: Data([0x68, 0xEE]),
           width: 1_920,
           height: 1_080,

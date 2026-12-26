@@ -130,6 +130,16 @@ public enum FLVPacketEncoder {
     record.append(1)
     record.appendUInt16(UInt16(pps.count))
     record.append(pps)
+    if AVCSampleFormat.profilesInConfigurationRecord.contains(sps[1]) {
+      guard let format = AVCSampleFormat(sequenceParameterSet: sps) else {
+        throw .invalidAVCConfiguration
+      }
+      // Reserved bits are 1. The last byte is the number of SPS extensions.
+      record.append(contentsOf: [
+        0xFC | format.chromaFormat, 0xF8 | format.bitDepthLumaMinus8,
+        0xF8 | format.bitDepthChromaMinus8, 0,
+      ])
+    }
     return record
   }
 
