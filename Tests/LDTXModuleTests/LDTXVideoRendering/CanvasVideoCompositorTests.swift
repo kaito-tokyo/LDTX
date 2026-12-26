@@ -72,6 +72,64 @@ struct CanvasVideoCompositorIntegrationTestSuite {
   }
 
   @Test(
+    "LUB-1021: A frame discarded by a GPU reset is drawn again",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil), arguments: [1, 2])
+  func interruptedFrameIsDrawnAgain(interruptions: Int) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let fixture = try Fixture(device: device)
+    let compositor = try CanvasVideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: Self.width, height: Self.height, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+
+    for (name, components) in fixture.compositions {
+      let expected = try Planes(compositor.renderCommands(components))
+      let output = try compositor.renderCommands([])
+      var submissions = 0
+      try compositor.renderCommands(components, into: output) { _ in
+        submissions += 1
+        return submissions <= interruptions
+          ? CommandBufferFailure(underlyingError: MTLCommandBufferError(.internal)) : nil
+      }
+      let planes = try Planes(output)
+      expectEqual(submissions, interruptions + 1, "\(name)")
+      expectEqual(planes.luma, expected.luma, "\(name)")
+      expectEqual(planes.chroma, expected.chroma, "\(name)")
+    }
+  }
+
+  @Test(
+    "LUB-1021: A command buffer that keeps failing or caused its error fails the render",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil),
+    arguments: [
+      (MTLCommandBufferError.Code.internal, 3), (.timeout, 1), (.pageFault, 1), (.outOfMemory, 1),
+    ])
+  func persistentOrOwnFailureFailsTheRender(
+    code: MTLCommandBufferError.Code, expectedSubmissions: Int
+  ) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: 8, height: 8, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let output = try compositor.renderCommands([])
+    var submissions = 0
+
+    do {
+      try compositor.renderCommands([], into: output) { _ in
+        submissions += 1
+        return CommandBufferFailure(underlyingError: MTLCommandBufferError(code))
+      }
+      Issue.record("The render succeeded.")
+    } catch VideoCompositorError.renderFailed {
+    }
+
+    expectEqual(submissions, expectedSubmissions)
+    // The compositor stays usable: a later frame renders normally.
+    _ = try compositor.renderCommands([])
+  }
+
+  @Test(
     "LUB-1021: Retained texture rejects destination outside output bounds",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func retainedTextureRejectsDestinationOutsideOutputBounds() throws {

@@ -24,7 +24,10 @@ SPDX-License-Identifier: Apache-2.0
   and the output's mailbox keeps every frame, in order, for up to
   `maximumOutputLagSeconds` (0.5 s) so that a momentary stall costs no frames.
   Falling further behind, or a render failure, stops the output with a
-  `ProgramFrameDeliveryFailure` instead of skipping frames.
+  `ProgramFrameDeliveryFailure` instead of skipping frames. A frame that a GPU
+  reset discarded is drawn again for the same tick, and is a render failure only
+  when that fails too; see
+  [Interrupted renders](../../LDTXVideoRendering/docs/canvas-compositor.md#preview-and-completion).
 - An output rendition that must share IDR positions across Canvases (for
   example a multitrack stream) is clock-aligned: it starts at a key frame tick,
   forces an IDR frame on every key frame tick, encodes every n-th tick when its

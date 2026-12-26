@@ -191,8 +191,17 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     return outputPixelBuffer
   }
 
+  /// Renders into `outputPixelBuffer`, drawing the frame again when a GPU reset discarded it.
   public func renderCommands(
     _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer
+  ) throws {
+    try renderCommands(components, into: outputPixelBuffer, failureOf: Self.failure)
+  }
+
+  /// `failureOf` returns why a completed command buffer failed, or `nil`; tests inject failures.
+  func renderCommands(
+    _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer,
+    failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
   ) throws {
     // Keep input CV buffers and texture wrappers alive through GPU completion,
     // including the encoding-error path, which submits no work.
@@ -219,56 +228,80 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     }
 
     try lock.withLock {
-      guard let commandBuffer = commandQueue.makeCommandBuffer() else {
-        throw VideoCompositorError.commandBufferCreationFailed
-      }
-      let pass = MTLRenderPassDescriptor()
-      pass.colorAttachments[0].texture = canvas
-      pass.colorAttachments[0].loadAction = .clear
-      pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-      pass.colorAttachments[0].storeAction = .store
-      guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
-        throw VideoCompositorError.commandEncoderCreationFailed
-      }
       do {
-        for component in components {
-          try encode(component, into: renderEncoder)
+        let attempts = try InterruptedCommandBufferRetry.run {
+          try submit(components, into: output, outputFormat: outputFormat, failureOf: failureOf)
         }
-        renderEncoder.endEncoding()
-      } catch {
-        renderEncoder.endEncoding()
-        throw error
-      }
-
-      guard let packEncoder = commandBuffer.makeComputeCommandEncoder() else {
-        throw VideoCompositorError.commandEncoderCreationFailed
-      }
-      var videoRange: UInt32 =
-        outputFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 1 : 0
-      packEncoder.setComputePipelineState(packPipeline)
-      packEncoder.setTexture(canvas, index: 0)
-      packEncoder.setTexture(output.luma, index: 1)
-      packEncoder.setTexture(output.chroma, index: 2)
-      packEncoder.setBytes(&videoRange, length: MemoryLayout<UInt32>.stride, index: 0)
-      let width = packPipeline.threadExecutionWidth
-      packEncoder.dispatchThreads(
-        MTLSize(width: output.chroma.width, height: output.chroma.height, depth: 1),
-        threadsPerThreadgroup: MTLSize(
-          width: width,
-          height: max(1, packPipeline.maxTotalThreadsPerThreadgroup / width),
-          depth: 1))
-      packEncoder.endEncoding()
-
-      commandBuffer.commit()
-      commandBuffer.waitUntilCompleted()
-      if commandBuffer.status == .error {
-        let nsError = commandBuffer.error as NSError?
-        Self.logger.error(
-          "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
-        )
+        if attempts > 1 {
+          Self.logger.notice(
+            "Command buffer recovered attempts=\(attempts, privacy: .public) width=\(self.configuration.width, privacy: .public) height=\(self.configuration.height, privacy: .public)"
+          )
+        }
+      } catch is CommandBufferFailure {
         throw VideoCompositorError.renderFailed
       }
     }
+  }
+
+  /// Draws the frame in a new command buffer and waits for it. Call with `lock` held.
+  private func submit(
+    _ components: [MetalVideoComponentCommand], into output: NV12PlaneTextures,
+    outputFormat: OSType, failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
+  ) throws {
+    guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+      throw VideoCompositorError.commandBufferCreationFailed
+    }
+    let pass = MTLRenderPassDescriptor()
+    pass.colorAttachments[0].texture = canvas
+    pass.colorAttachments[0].loadAction = .clear
+    pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+    pass.colorAttachments[0].storeAction = .store
+    guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+      throw VideoCompositorError.commandEncoderCreationFailed
+    }
+    do {
+      for component in components {
+        try encode(component, into: renderEncoder)
+      }
+      renderEncoder.endEncoding()
+    } catch {
+      renderEncoder.endEncoding()
+      throw error
+    }
+
+    guard let packEncoder = commandBuffer.makeComputeCommandEncoder() else {
+      throw VideoCompositorError.commandEncoderCreationFailed
+    }
+    var videoRange: UInt32 =
+      outputFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ? 1 : 0
+    packEncoder.setComputePipelineState(packPipeline)
+    packEncoder.setTexture(canvas, index: 0)
+    packEncoder.setTexture(output.luma, index: 1)
+    packEncoder.setTexture(output.chroma, index: 2)
+    packEncoder.setBytes(&videoRange, length: MemoryLayout<UInt32>.stride, index: 0)
+    let width = packPipeline.threadExecutionWidth
+    packEncoder.dispatchThreads(
+      MTLSize(width: output.chroma.width, height: output.chroma.height, depth: 1),
+      threadsPerThreadgroup: MTLSize(
+        width: width,
+        height: max(1, packPipeline.maxTotalThreadsPerThreadgroup / width),
+        depth: 1))
+    packEncoder.endEncoding()
+
+    commandBuffer.commit()
+    commandBuffer.waitUntilCompleted()
+    if let failure = failureOf(commandBuffer) {
+      let nsError = failure.underlyingError as NSError?
+      Self.logger.error(
+        "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
+      )
+      throw failure
+    }
+  }
+
+  private static func failure(of commandBuffer: MTLCommandBuffer) -> CommandBufferFailure? {
+    guard commandBuffer.status == .error else { return nil }
+    return CommandBufferFailure(underlyingError: commandBuffer.error)
   }
 
   // MARK: Encoding

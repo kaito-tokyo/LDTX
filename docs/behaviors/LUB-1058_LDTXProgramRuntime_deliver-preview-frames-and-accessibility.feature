@@ -40,6 +40,6 @@ Feature: deliver preview frames and accessibility
     Given an output subscribed to a Program runtime with the every-frame delivery policy
     When the output or the renderer falls behind for no more than half a second
     Then every frame is still delivered in order
-    When the output or the renderer falls more than half a second behind, or a render fails
+    When the output or the renderer falls more than half a second behind, or a render fails beyond the retries for a GPU reset
     Then the subscription ends and reports the cause once, so the output stops with that error instead of skipping frames
     And a preview subscription keeps receiving the latest frame

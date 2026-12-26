@@ -64,3 +64,9 @@ exact chroma values at odd rectangle edges differ slightly from the source.
   `waitUntilCompleted()`. Moving to completion handlers would not lower CPU or
   GPU work and would extend buffer lifetimes past `render`. Revisit it if render
   ticks start to run late, for example on an older GPU or with more Programs.
+- **Interrupted renders:** when any process hangs the GPU, the system resets it
+  and discards the command buffers of every other process. A render whose
+  command buffer fails with `MTLCommandBufferError.internal`, the code Metal
+  reports for such a victim, is submitted again into the same output buffer, up
+  to three attempts in total. Any other error, or a third failure, fails the
+  render.

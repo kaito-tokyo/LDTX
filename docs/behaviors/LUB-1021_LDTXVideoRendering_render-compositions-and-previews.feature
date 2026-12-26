@@ -35,3 +35,10 @@ Feature: LDTXVideoRendering render compositions and previews
     Given a framework whose shaders Xcode compiled into its default Metal library
     When a renderer loads them
     Then it uses that library, and a bundle without one fails at once with its name and cause
+
+  @LUB-1021.6 @Integration
+  Scenario: Draw a frame again after a GPU reset discarded it
+    Given a render whose command buffer fails with Metal's internal error
+    When the same frame is submitted again and succeeds within three attempts
+    Then the render returns that frame with the pixels of an uninterrupted render
+    But a third failure in a row, or any other command buffer error, fails the render
