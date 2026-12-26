@@ -17,7 +17,8 @@ association.
 `LDTXRTMPS` implements only the client-side subset needed to publish
 H.264 and AAC to YouTube:
 
-- RTMP 1.0 over authenticated TLS with SNI, using an `rtmps` URL on port 443.
+- RTMP 1.0 over authenticated TLS with SNI, using an `rtmps` URL on port 443, or over plain
+  TCP, using an `rtmp` URL on any port (1935 by default).
 - The simple handshake and the `connect`, `createStream`, and `publish` commands.
 - RTMP chunk framing, acknowledgements, window-size control, and ping responses.
 - FLV AVC and AAC sequence headers and media packets.
@@ -36,24 +37,30 @@ with `swift test`:
   control, timestamps, multitrack ordering and reconnects. Its
   [conformance matrix](../../../Packages/LDTXEnhancedRTMP/Sources/LDTXEnhancedRTMP/docs/conformance.md)
   also records live interoperability checks.
-- `LDTXEnhancedRTMPNetwork` provides the TLS transport over Network.framework.
+- `LDTXEnhancedRTMPNetwork` provides the TLS and plain TCP transport over Network.framework.
 
 The first two depend only on Foundation. `LDTXRTMPS` wraps the session as
 `RTMPSPublisher`, mapping LDTX's media values, states, events and errors, and logs
 the session's diagnostics.
 
-It does not support clear-text RTMP, receiving, playback, server operation,
+It does not support receiving, playback, server operation,
 proxying, non-AVC video, or non-AAC audio. Other services are supported only
 where they accept this subset; [Twitch RTMPS output](../../LDTXTwitchEnhancedBroadcasting/docs/twitch-rtmps.md) uses the
 same publisher. The module consumes a typed destination but does not depend on
 OAuth or the YouTube Live API.
 
 The Stream Keys tab in Settings manages named configurations. Each
-configuration contains an RTMPS Stream URL, an optional Backup Server URL, and a
+configuration contains a Stream URL, an optional Backup Server URL, and a
 shared Stream Key. Users enter these fields in a sheet for one configuration.
 Save validates both URLs, requires unique names and keys, and saves the complete
 collection to the macOS Keychain; Cancel leaves the saved collection unchanged.
 Keys are masked in the editor.
+
+Plain RTMP is for ingest servers that take only that, such as a YouTube-compatible server on
+an internal network: the server decides, so LDTX does not restrict the host. The stream and
+its key are then unencrypted, which the editor states while such a URL is entered. An
+`rtmps` destination never falls back to plain RTMP, and an imported YouTube LiveStream
+always uses its RTMPS address.
 
 Import from YouTube lists the LiveStreams of the account authorized in the
 Account tab, using the YouTube Live API's `liveStreams.list` with `mine=true`.

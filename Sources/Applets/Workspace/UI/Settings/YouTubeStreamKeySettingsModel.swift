@@ -125,12 +125,15 @@ public final class YouTubeStreamKeySettingsModel {
     primaryOnly.backupServerURL = ""
     if (try? primaryOnly.destination()) == nil {
       return String(
-        localized: "The stream URL must be an rtmps:// URL on port 443 with one path component.")
+        localized:
+          "The stream URL must be an rtmp:// URL, or an rtmps:// URL on port 443, with one path component."
+      )
     }
     if (try? configuration.destination()) == nil {
       return String(
         localized:
-          "The backup server URL must be an rtmps:// URL on port 443 with one path component.")
+          "The backup server URL must be an rtmp:// URL, or an rtmps:// URL on port 443, with one path component."
+      )
     }
     if others.contains(where: { normalized($0).name == configuration.name }) {
       return String(localized: "Another stream key already uses this name.")

@@ -197,6 +197,10 @@ struct YouTubeStreamKeyEditor: View {
               "Copy the stream URL, backup server URL and stream key from YouTube Studio. The backup server URL is stored but not used for publishing yet."
             )
             .foregroundStyle(.secondary)
+            if (try? configuration.destination())?.usesTLS == false {
+              Text("An rtmp:// server receives the stream and the stream key unencrypted.")
+                .foregroundStyle(.secondary)
+            }
             if let problem {
               Text(problem).foregroundStyle(.secondary)
             }

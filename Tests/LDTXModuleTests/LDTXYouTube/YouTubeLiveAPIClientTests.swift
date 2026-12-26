@@ -133,6 +133,13 @@ struct YouTubeLiveAPIClientUnitTestSuite {
     assertNotNil(stream?.cdn?.ingestionInfo?.rtmpsDestination)
   }
 
+  @Test("A LiveStream has no destination unless its RTMPS address uses TLS")
+  func liveStreamDestinationRequiresTLS() {
+    let plain = YouTubeLiveStream.IngestionInfo(
+      streamName: "secret-key", rtmpsIngestionAddress: "rtmp://a.rtmp.youtube.com/live2")
+    assertTrue(plain.rtmpsDestination == nil)
+  }
+
   @Test("LUB-1017: Live stream picker pages use maximum page size and discard secrets")
   func liveStreamPickerPagesUseMaximumPageSizeAndDiscardSecrets() async throws {
     let session = MockHTTPSession { request in

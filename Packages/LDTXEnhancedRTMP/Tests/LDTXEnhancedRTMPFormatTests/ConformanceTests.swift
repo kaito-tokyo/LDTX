@@ -110,10 +110,11 @@ import Testing
     let legacy = try FLVPacketEncoder.avcSequenceHeader(Self.configuration)
     let multitrack = try FLVPacketEncoder.multitrackAVCSequenceStart(Self.configuration, trackID: 2)
     // ISO/IEC 14496-15: version 1, profile, compatibility, level, 0xFF (4-byte lengths),
-    // 0xE1 (one SPS), UI16 length, SPS, one PPS, UI16 length, PPS.
+    // 0xE1 (one SPS), UI16 length, SPS, one PPS, UI16 length, PPS, then for High profile 4:2:0,
+    // 8-bit luma, 8-bit chroma and no SPS extension, with the reserved bits set.
     let record: [UInt8] =
       [1, 0x64, 0x00, 0x1F, 0xFF, 0xE1, 0, 5, 0x67, 0x64, 0x00, 0x1F, 0xAC]
-      + [1, 0, 4, 0x68, 0xEE, 0x3C, 0x80]
+      + [1, 0, 4, 0x68, 0xEE, 0x3C, 0x80] + [0xFD, 0xF8, 0xF8, 0]
     #expect(Array(legacy.payload) == [0x17, 0, 0, 0, 0] + record)
     #expect(Array(multitrack.payload) == [0x96, 0x00] + Array("avc1".utf8) + [2] + record)
     #expect(
@@ -122,6 +123,68 @@ import Testing
     #expect(
       try FLVPacketDecoder.decode(multitrack)
         == .avcSequenceStart(trackID: 2, configuration: Self.configuration))
+  }
+
+  struct SampleFormatCase: Sendable, CustomTestStringConvertible {
+    var testDescription: String
+    var sps: [UInt8]
+    var fields: [UInt8]
+
+    static let all = [
+      // As VideoToolbox writes it for a 1080x1920 High profile stream.
+      SampleFormatCase(
+        testDescription: "VideoToolbox High",
+        sps: [0x67, 0x64, 0x00, 0x2A, 0xAC, 0x56, 0x80, 0x44, 0x03, 0xC7, 0x97, 0x40],
+        fields: [0xFD, 0xF8, 0xF8, 0]),
+      // ue(0), ue(2), ue(2), ue(2): 1 011 011 011.
+      SampleFormatCase(
+        testDescription: "High 4:2:2, 10-bit", sps: [0x67, 122, 0x00, 0x2A, 0xB6, 0xC0],
+        fields: [0xFE, 0xFA, 0xFA, 0]),
+      SampleFormatCase(
+        testDescription: "Main has no such fields", sps: [0x67, 0x4D, 0x00, 0x2A, 0xAC],
+        fields: []),
+    ]
+  }
+
+  @Test(
+    "FMT-9: Records of High profiles end with the sample format", arguments: SampleFormatCase.all)
+  func highProfileRecordsCarryTheSampleFormat(_ testCase: SampleFormatCase) throws {
+    let pps: [UInt8] = [0x68, 0xEE, 0x3C, 0xB0]
+    let configuration = AVCDecoderConfiguration(
+      sequenceParameterSet: Data(testCase.sps), pictureParameterSet: Data(pps),
+      nalUnitHeaderLength: 4)
+    let packet = try FLVPacketEncoder.avcSequenceHeader(configuration)
+    // 5 tag bytes, 6 record bytes, UI16 length and SPS, then the PPS count.
+    let afterSPS = packet.payload.dropFirst(5 + 6 + 2 + testCase.sps.count)
+    #expect(Array(afterSPS) == [1, 0, 4] + pps + testCase.fields)
+    #expect(
+      try FLVPacketDecoder.decode(packet)
+        == .avcSequenceStart(trackID: nil, configuration: configuration))
+  }
+
+  @Test(
+    "FMT-9: A High profile SPS without a readable sample format is rejected",
+    arguments: [
+      [0x67, 0x64, 0x00, 0x2A], [0x67, 0x64, 0x00, 0x2A, 0x00], [0x67, 0x64, 0x00, 0x2A, 0x84],
+      // chroma_format_idc 4: 1 00101.
+      [0x67, 0x64, 0x00, 0x2A, 0x97],
+    ] as [[UInt8]])
+  func unreadableHighProfileSPSIsRejected(_ sps: [UInt8]) {
+    #expect(throws: RTMPFormatError.invalidAVCConfiguration) {
+      try FLVPacketEncoder.avcSequenceHeader(
+        AVCDecoderConfiguration(
+          sequenceParameterSet: Data(sps), pictureParameterSet: Data([0x68]),
+          nalUnitHeaderLength: 4))
+    }
+  }
+
+  @Test("FMT-9: The decoder accepts a High profile record without the sample format")
+  func decoderAcceptsRecordsWithoutTheSampleFormat() throws {
+    let packet = try FLVPacketEncoder.avcSequenceHeader(Self.configuration)
+    let older = FLVPacket(typeID: 9, timestamp: 0, payload: packet.payload.dropLast(4))
+    #expect(
+      try FLVPacketDecoder.decode(older)
+        == .avcSequenceStart(trackID: nil, configuration: Self.configuration))
   }
 
   @Test("FMT-12, FMT-15: Track 0 is legacy and every other track names itself")

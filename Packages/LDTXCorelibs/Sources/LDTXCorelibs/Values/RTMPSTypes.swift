@@ -8,6 +8,8 @@
   import Foundation
 #endif
 
+/// An ingest server and stream key: an `rtmps` URL on port 443, or an `rtmp` URL on any port for
+/// a server that takes unencrypted RTMP, such as one on an internal network.
 public struct RTMPSDestination: Sendable, Equatable, CustomStringConvertible,
   CustomDebugStringConvertible
 {
@@ -15,15 +17,24 @@ public struct RTMPSDestination: Sendable, Equatable, CustomStringConvertible,
   public let streamName: String
 
   public init(ingestionURL: URL, streamName: String) throws {
-    guard ingestionURL.scheme?.lowercased() == "rtmps",
-      ingestionURL.host != nil,
-      ingestionURL.port == nil || ingestionURL.port == 443,
+    let port = ingestionURL.port
+    let acceptsPort =
+      switch ingestionURL.scheme?.lowercased() {
+      case "rtmps": port == nil || port == 443
+      case "rtmp": port == nil || (1...65_535).contains(port!)
+      default: false
+      }
+    guard acceptsPort,
+      ingestionURL.host?.isEmpty == false,
       ingestionURL.path.split(separator: "/").count == 1,
       !streamName.isEmpty
     else { throw RTMPSError.invalidDestination }
     self.ingestionURL = ingestionURL
     self.streamName = streamName
   }
+
+  /// Whether the stream and its key travel inside TLS.
+  public var usesTLS: Bool { ingestionURL.scheme?.lowercased() == "rtmps" }
 
   public var description: String { "RTMPSDestination(<redacted>)" }
   public var debugDescription: String { description }
@@ -124,7 +135,7 @@ public enum RTMPSPublisherEvent: Sendable, Equatable {
     switch self {
     case .formatDetected(let description): "format detected: \(description)"
     case .connecting: "connecting"
-    case .transportConnected: "secure transport connected"
+    case .transportConnected: "transport connected"
     case .handshakeCompleted: "handshake completed"
     case .commandCompleted(let command): "\(command) completed"
     case .metadataSent: "metadata sent"

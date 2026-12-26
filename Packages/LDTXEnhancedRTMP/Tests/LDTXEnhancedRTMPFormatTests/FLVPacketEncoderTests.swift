@@ -8,7 +8,7 @@ import Testing
 
 @Suite struct FLVPacketEncoderTests {
   static let configuration = AVCDecoderConfiguration(
-    sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]), pictureParameterSet: Data([0x68]),
+    sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A, 0xAC]), pictureParameterSet: Data([0x68]),
     nalUnitHeaderLength: 4)
 
   static func frame(
@@ -82,17 +82,17 @@ import Testing
   func avcSequenceHeaderContainsParameterSets() throws {
     let packet = try FLVPacketEncoder.avcSequenceHeader(
       AVCDecoderConfiguration(
-        sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]),
+        sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A, 0xAC]),
         pictureParameterSet: Data([0x68, 0xEE, 0x3C, 0x80]), nalUnitHeaderLength: 4))
     #expect(packet.typeID == 9)
     #expect(packet.timestamp == 0)
     #expect(packet.payload.prefix(5) == Data([0x17, 0, 0, 0, 0]))
-    #expect(packet.payload.suffix(4) == Data([0x68, 0xEE, 0x3C, 0x80]))
+    #expect(packet.payload.suffix(8) == Data([0x68, 0xEE, 0x3C, 0x80, 0xFD, 0xF8, 0xF8, 0]))
   }
 
   @Test("LUB-1016: Avc sequence header accepts sliced parameter sets")
   func avcSequenceHeaderAcceptsSlicedParameterSets() throws {
-    let storage = Data([0xFF, 0x67, 0x64, 0, 0x2A])
+    let storage = Data([0xFF, 0x67, 0x64, 0, 0x2A, 0xAC])
     let packet = try FLVPacketEncoder.avcSequenceHeader(
       AVCDecoderConfiguration(
         sequenceParameterSet: storage[1...], pictureParameterSet: Data([0x68, 0xEE]),
@@ -105,7 +105,8 @@ import Testing
     #expect(throws: RTMPFormatError.invalidAVCConfiguration) {
       try FLVPacketEncoder.avcSequenceHeader(
         AVCDecoderConfiguration(
-          sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A]), pictureParameterSet: Data([0x68]),
+          sequenceParameterSet: Data([0x67, 0x64, 0, 0x2A, 0xAC]),
+          pictureParameterSet: Data([0x68]),
           nalUnitHeaderLength: 2))
     }
   }
