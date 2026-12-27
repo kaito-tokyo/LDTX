@@ -434,6 +434,7 @@ targets:
           - WorkspaceStreamDeck.swift
           - StreamDeckHID.swift
           - StreamDeckReports.swift
+          - StreamDeckWorker.swift
           - WorkspaceAppletDelegate.swift
     dependencies:
       - target: LDTXWorkspaceAppletInterface

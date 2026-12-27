@@ -49,6 +49,9 @@ On a clean disconnect/shutdown the device logo is restored on the worker thread.
 The logo is also restored when there is no eligible target or its Workspace
 begins closing, while the application keeps the device connection. Selecting
 another eligible Workspace redraws the complete key layout.
-Shutdown waits for the worker to restore the logo, close the device, and tear
-down discovery before returning. Removal notifications are registered with the
+Shutdown waits up to 0.5 seconds for the worker to restore the logo, close the
+device, and tear down discovery. A device that does not answer blocks each
+report for about 5 seconds, so after that limit Quit continues and the logo may
+stay unrestored. When restoring the logo fails, the connection is kept and the
+logo is not tried again until the device connects again. Removal notifications are registered with the
 HID manager so unplugged devices are removed from its enumeration set.
