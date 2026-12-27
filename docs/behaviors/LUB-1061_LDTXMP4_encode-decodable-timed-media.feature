@@ -57,3 +57,9 @@ Feature: encode decodable timed media
     Given an H264 configuration whose encoded size exceeds its source size
     When it is validated
     Then it is rejected
+
+  @LUB-1061.9 @Integration
+  Scenario: Leave filler data out of MP4 samples
+    Given H264 samples to which the encoder added filler data for its constant bit rate
+    When the passthrough writer muxes them
+    Then the file holds the same NAL units except the filler data, with the same timing and key frames
