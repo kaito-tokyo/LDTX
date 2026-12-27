@@ -33,6 +33,17 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   public let persistenceCoordinator: WorkspaceV4PersistenceCoordinator
   public let appletData: WorkspaceAppletData
   private let transientURL = URL(string: "ldtx-untitled://workspace/\(UUID())")!
+  /// Names the output start that is saving the document, until it is done or cancelled.
+  var outputStartPreparation: UUID?
+  /// Saves the document as the Save command does, and returns whether it was saved.
+  lazy var saveDocumentForOutput: @MainActor () async throws -> Bool = { [weak self] in
+    guard let document = self?.window?.windowController?.document as? NSDocument else {
+      throw NSError(
+        domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 3,
+        userInfo: [NSLocalizedDescriptionKey: "Save the Workspace before starting output."])
+    }
+    return await WorkspaceDocumentCloseCoordinator.save(document)
+  }
   lazy var closeCoordinator = WorkspaceDocumentCloseCoordinator(
     validateClose: { [weak self] in try self?.validateCloseAdmission() },
     closeWorkspace: { [weak self] in
@@ -527,13 +538,16 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   /// Reads the saved package and copies its models and images out of it, like Document reads.
+  /// It asks for no changes first: otherwise AppKit would save the document's edits as a side
+  /// effect of reading, behind the caller that compares the document with the package.
   @concurrent static func readPersistedWorkspace(at url: URL, modelCacheURL: URL)
     async throws -> WorkspaceV4Bundle
   {
     let coordinator = NSFileCoordinator()
     var coordinationError: NSError?
     var result: Result<WorkspaceV4Bundle, Error>?
-    coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { source in
+    coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinationError)
+    { source in
       result = Result { try WorkspaceBundleReaderV4(at: source).read() }
     }
     if let coordinationError { throw coordinationError }

@@ -97,6 +97,15 @@ Implementation, tests, and reviews should follow these rules alongside the
   error dialog or an output failure message. Stopping output or closing the Workspace while it is
   shown cancels it.
 
+## Starting output saves the Workspace
+
+- Output starts from the saved Workspace. Start, including resuming from a pause,
+  first saves any unsaved changes without asking, because the system autosaves
+  them anyway. A Workspace that has never been saved is rejected instead, because
+  it has no location yet.
+- When that save fails, AppKit shows the reason and output does not start. The
+  issue list keeps a message; the Workspace shows no second dialog.
+
 ## A failed output action shows a dialog
 
 - When Start, Pause, Stop or Cut fails, the Workspace shows one error dialog with

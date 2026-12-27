@@ -168,6 +168,13 @@ than the runtime projection with live preferences. Confirming unchanged persiste
 content does not publish another Document mutation, so later edits cannot cause
 an adoption loop.
 
+SwiftUI's documents autosave in place even though `NSDocumentController.autosavingDelay`
+is 0, its default, so unsaved changes reach the package at a time LDTX does not choose.
+Output start therefore saves unsaved changes itself, as the Save command does, and adopts the saved package before
+it compares the document, the runtime and the package. LDTX reads the package with
+`NSFileCoordinator.ReadingOptions.withoutChanges`; a plain coordinated read would make
+NSDocument save pending edits as a side effect.
+
 UI receives the document explicitly as a weak WorkspaceDocumentContext whose
 fileURL is supplied by URLDocumentConfiguration. No document environment box is
 used. Applet-local state uses the transient URL until the framework assigns a
