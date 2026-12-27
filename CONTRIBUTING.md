@@ -10,7 +10,7 @@ SPDX-License-Identifier: Apache-2.0
 
 The [Documentation section of README.md](README.md#documentation) describes
 where design, build and test documentation lives. Release preparation is
-described in the [`prepare-release` skill](.agents/skills/prepare-release/SKILL.md).
+described in the [release guide](project/docs/release.md).
 
 ## Developer Certificate of Origin (DCO) and Commit Signing
 

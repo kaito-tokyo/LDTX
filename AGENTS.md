@@ -23,8 +23,9 @@ This is an absolute rule. Agents MUST NOT change either version, regardless of s
 
 ## RULE: GitHub Pull Requests and Issues
 
-- Agents MUST NOT merge pull requests, publish releases, or approve or reject pending deployment reviews. Agents MUST NOT push tags without explicit human permission, because a tag may start a release workflow.
+- Agents may merge a patch version PR targeting `main` from a same-repository `releases/v<version>` branch if it changes only the patch component of `MARKETING_VERSION` in `project.yml`, CI has succeeded for the current PR head, and GitHub permits a normal merge. Agents MUST NOT merge other LDTX pull requests, publish releases, or approve or reject pending deployment reviews. Agents MUST NOT push tags without explicit human permission, because a tag may start a release workflow.
 - A pull request body is a brief description paragraph without a heading, written in complete sentences and describing only the changes in the pull request, then an `## Overview` section in any format, then the contents of `.github/pull_request_template.md` verbatim. Append the template yourself when the tool does not (for example `gh pr create --body`), and leave every checkbox unchecked.
+- A patch version PR from `releases/v<version>` that changes only `MARKETING_VERSION` in `project.yml` omits the Pull Request Checklist. The description and `## Overview` still apply.
 - An issue is written in English, and its title begins with exactly one of `[BUG]`, `[FEATURE]`, `[TASK]`, or `[CRASH REPORT]`.
 - Do not add labels, reviewers, or assignees unless the user asks.
 
