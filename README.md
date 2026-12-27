@@ -193,7 +193,8 @@ implementation, tests, and reviews across the project. Rules in a module's
 project-wide documents, `docs/` holds only the repository-wide test policy
 (`docs/testing.md`) and test classification (`docs/test-classification.md`),
 the C++ style guides, the behavior contracts in `docs/behaviors/`, and the inputs of the
-documentation site build (`_BUILD.mjs`, `_lib/`, `protos/`). Other documentation
+documentation site build (`_BUILD.mjs`, `_lib/`, `guides/`, `protos/`).
+`docs/guides/` holds the user guides that the app links to. Other documentation
 lives beside what it describes:
 
 - Module documentation, including test requirements specific to one module,

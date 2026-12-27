@@ -14,7 +14,6 @@ public enum ProgramOutputProfileID: String, Codable, CaseIterable, Sendable {
 }
 
 public struct ProgramOutputConfiguration: Codable, Equatable, Sendable {
-  public static let sdr1080p60VideoBitRate = 6_000_000
   /// The Canvas preset that selects the output encoding contract.
   public var profileID: ProgramOutputProfileID?
   public var canvasWidth: Int
@@ -30,8 +29,8 @@ public struct ProgramOutputConfiguration: Codable, Equatable, Sendable {
     canvasWidth: Int = 1_920,
     canvasHeight: Int = 1_080,
     frameRate: Int = 60,
-    videoBitRate: Int = 6_000_000,
-    portraitVideoBitRate: Int = 6_000_000,
+    videoBitRate: Int = ProgramOutputProfile.sdr1080p60.videoBitRate,
+    portraitVideoBitRate: Int = ProgramOutputProfile.sdrPortrait1080p60.videoBitRate,
     videoPTSMasterInputDeviceID: String? = nil
   ) {
     self.profileID = profileID
@@ -62,9 +61,12 @@ public struct ProgramOutputConfiguration: Codable, Equatable, Sendable {
     canvasWidth = try container.decodeIfPresent(Int.self, forKey: .canvasWidth) ?? 1_920
     canvasHeight = try container.decodeIfPresent(Int.self, forKey: .canvasHeight) ?? 1_080
     frameRate = try container.decodeIfPresent(Int.self, forKey: .frameRate) ?? 60
-    videoBitRate = try container.decodeIfPresent(Int.self, forKey: .videoBitRate) ?? 6_000_000
+    videoBitRate =
+      try container.decodeIfPresent(Int.self, forKey: .videoBitRate)
+      ?? ProgramOutputProfile.sdr1080p60.videoBitRate
     portraitVideoBitRate =
-      try container.decodeIfPresent(Int.self, forKey: .portraitVideoBitRate) ?? 6_000_000
+      try container.decodeIfPresent(Int.self, forKey: .portraitVideoBitRate)
+      ?? ProgramOutputProfile.sdrPortrait1080p60.videoBitRate
     videoPTSMasterInputDeviceID = try container.decodeIfPresent(
       String.self, forKey: .videoPTSMasterInputDeviceID
     )
@@ -80,7 +82,7 @@ public struct ProgramOutputConfiguration: Codable, Equatable, Sendable {
     profileID: .sdr1080p60,
     canvasWidth: 1_920,
     canvasHeight: 1_080,
-    frameRate: 60, videoBitRate: sdr1080p60VideoBitRate
+    frameRate: 60, videoBitRate: ProgramOutputProfile.sdr1080p60.videoBitRate
   )
 }
 

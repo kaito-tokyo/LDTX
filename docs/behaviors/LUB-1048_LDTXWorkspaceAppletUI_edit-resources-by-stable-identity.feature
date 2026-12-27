@@ -345,3 +345,10 @@ Feature: edit resources by stable identity
     When one of its fields is edited
     Then the edit is one Undo step, an unchanged component records no step, and a missing one is reported
     And nothing changes during output or after the Workspace closes
+
+  @LUB-1048.34 @UIComponent
+  Scenario: Return canvas bit rates to the default
+    Given a Workspace with a saved bit rate for either canvas
+    When Reset is used in the Canvas Inspector
+    Then neither canvas has a saved bit rate and other canvas settings are unchanged
+    And one Undo restores the saved bit rates

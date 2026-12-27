@@ -116,7 +116,7 @@ switch (command) {
     rmSync(distributionDirectory, { force: true, recursive: true });
     mkdirSync(distributionDirectory, { recursive: true });
 
-    for (const directory of ["protos"]) {
+    for (const directory of ["guides", "protos"]) {
       cpSync(
         path.join(docsDirectory, directory),
         path.join(distributionDirectory, directory),

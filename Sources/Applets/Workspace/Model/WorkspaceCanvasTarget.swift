@@ -31,6 +31,12 @@ public struct WorkspaceCanvasTarget {
       defaultProfile: .sdrPortrait1080p60, expectedProfileID: "sdr-portrait-1080p60",
       audioMix: .portrait)
   }
+
+  /// The configured video bit rate, or the default profile's when none is configured.
+  public func resolvedVideoBitRate(in configuration: Ldtx_Workspace_V4_CanvasConfiguration) -> Int {
+    let bitRate = configuration[keyPath: videoBitRate] ?? 0
+    return bitRate == 0 ? defaultProfile.videoBitRate : Int(bitRate)
+  }
 }
 
 /// A read-only projection of the current persisted values for one canvas.
@@ -65,9 +71,7 @@ public struct WorkspaceProgramCanvasSnapshot: Sendable {
     self.programInternalID = programInternalID
     self.preferences = preferences[keyPath: target.preferences][programInternalID] ?? .init()
     layerIDs = self.preferences[keyPath: target.layerIDs]
-    let bitRate = config[keyPath: target.videoBitRate] ?? 0
-    outputProfile =
-      bitRate == 0 ? target.defaultProfile : target.defaultProfile.withVideoBitRate(Int(bitRate))
+    outputProfile = target.defaultProfile.withVideoBitRate(target.resolvedVideoBitRate(in: config))
     let configuredRate = config.frameRate ?? 0
     frameRate = configuredRate == 0 ? outputProfile.frameRate : Int(configuredRate)
   }

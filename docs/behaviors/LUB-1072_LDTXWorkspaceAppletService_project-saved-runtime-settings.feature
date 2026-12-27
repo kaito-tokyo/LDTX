@@ -51,3 +51,14 @@ Feature: Project saved settings into runtime values
     Given a saved Web Widget whose runtime cannot be created
     When the Workspace synchronizes its Web Widgets
     Then the Inspector shows that the page could not start and why, and Reload tries to start it again
+
+  @LUB-1072.8 @Unit
+  Scenario Outline: Use the default bit rate for a canvas without one
+    Given Landscape and Portrait canvases whose saved bit rate is <saved>
+    When runtime canvas snapshots are built
+    Then each canvas uses 17 Mbps
+
+    Examples:
+      | saved  |
+      | absent |
+      | 0      |

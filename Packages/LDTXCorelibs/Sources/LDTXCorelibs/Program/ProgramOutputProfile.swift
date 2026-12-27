@@ -30,12 +30,16 @@ public struct ProgramOutputProfile: Equatable, Sendable {
     self.targetSegmentDurationSeconds = targetSegmentDurationSeconds
   }
 
+  /// The video bit rate of a 1080p60 Canvas that has no configured one. This is the rate YouTube
+  /// recommends for H.264 live ingestion at 1080p60; its minimum is 6 Mbps.
+  public static let default1080p60VideoBitRate = 17_000_000
+
   public static let sdr1080p60 = Self(
     id: "sdr-1080p60",
     width: 1_920,
     height: 1_080,
     frameRate: 60,
-    videoBitRate: 6_000_000,
+    videoBitRate: default1080p60VideoBitRate,
     audioSampleRate: 48_000,
     audioChannelCount: 2,
     audioBitRate: 128_000,
@@ -47,7 +51,7 @@ public struct ProgramOutputProfile: Equatable, Sendable {
     width: 1_080,
     height: 1_920,
     frameRate: 60,
-    videoBitRate: 6_000_000,
+    videoBitRate: default1080p60VideoBitRate,
     audioSampleRate: 48_000,
     audioChannelCount: 2,
     audioBitRate: 128_000,

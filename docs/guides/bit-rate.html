@@ -1,0 +1,70 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choosing a bit rate · LDTX</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 44rem; margin: 3rem auto; padding: 0 1.5rem; line-height: 1.6; }
+h1, h2 { line-height: 1.25; }
+h2 { margin-top: 2.5rem; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #73839a; padding: .3rem .6rem; text-align: left; }
+td.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table { overflow-x: auto; }
+</style>
+</head>
+<body>
+<main>
+<h1>Choosing a bit rate</h1>
+<p>LDTX uses 17 Mbps for each Canvas unless you set another bit rate. Keep that default when your upload speed allows it, and lower it when it does not.</p>
+
+<h2>1. Find the upload speed you need</h2>
+<p>Add up the video bit rate of every Canvas you stream and 128 kbps of audio for each. For steady streaming, we suggest an upload speed of at least twice that total. The factor of two is LDTX's own rule of thumb, not a YouTube requirement.</p>
+<div class="table">
+<table>
+<thead><tr><th>Frame rate</th><th>Canvases streamed</th><th>Bit rate for each</th><th>Total</th><th>Suggested upload speed</th></tr></thead>
+<tbody>
+<tr><td>60 fps</td><td>One</td><td class="number">17 Mbps</td><td class="number">17.1 Mbps</td><td class="number">35 Mbps</td></tr>
+<tr><td>60 fps</td><td>Landscape and Portrait</td><td class="number">17 Mbps</td><td class="number">34.3 Mbps</td><td class="number">70 Mbps</td></tr>
+<tr><td>30 fps</td><td>One</td><td class="number">14 Mbps</td><td class="number">14.1 Mbps</td><td class="number">30 Mbps</td></tr>
+<tr><td>30 fps</td><td>Landscape and Portrait</td><td class="number">14 Mbps</td><td class="number">28.3 Mbps</td><td class="number">60 Mbps</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>2. Measure your upload speed</h2>
+<p>Run this command in Terminal on the Mac you stream from. It measures the upload only.</p>
+<pre><code>networkQuality -d</code></pre>
+<p>The test takes about 15 seconds and uses data: the faster the connection, the more it sends, up to several gigabytes on a multi-gigabit line. It measures the connection to Apple's servers, not to YouTube or Twitch, so treat the result as an estimate. Run it at the time of day you usually stream.</p>
+
+<h2>3. Set the bit rate</h2>
+<p>If your upload speed is at least the suggested speed, use the recommended bit rate. If it is not, halve your upload speed, divide it by the number of Canvases you stream, and round down. For example, 40 Mbps with two Canvases gives 10 Mbps for each.</p>
+<p>If the result is below YouTube's minimum, stream one Canvas instead of two, or use 30 fps.</p>
+<div class="table">
+<table>
+<caption>YouTube's H.264 bit rates for 1080p</caption>
+<thead><tr><th>Frame rate</th><th>Minimum</th><th>Recommended</th></tr></thead>
+<tbody>
+<tr><td>60 fps</td><td class="number">6 Mbps</td><td class="number">17 Mbps</td></tr>
+<tr><td>30 fps</td><td class="number">5 Mbps</td><td class="number">14 Mbps</td></tr>
+</tbody>
+</table>
+</div>
+<p>These values come from <a href="https://support.google.com/youtube/answer/2853702?hl=en">YouTube's encoder settings</a>, checked on <time datetime="2026-12-27">December 27, 2026</time>. YouTube may change them. It does not list separate values for vertical video, so LDTX applies the same ones to the Portrait Canvas, which has the same number of pixels.</p>
+<p>In LDTX, select Canvas in the Workspace and enter the value in bits per second: 10 Mbps is 10,000,000. <b>Reset</b> returns both Canvases to the default.</p>
+
+<h2>Twitch and recordings</h2>
+<ul>
+<li>Twitch does not get sharper when you raise the Canvas bit rate. LDTX sends at most 5 Mbps of video in the Standard mode, and in Enhanced Broadcasting and Dual Format Twitch decides the bit rates.</li>
+<li>Recordings use the Canvas bit rate too. At 17 Mbps, one hour takes up to about 7.7 GB for each recorded Canvas.</li>
+</ul>
+</main>
+</body>
+</html>

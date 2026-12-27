@@ -209,6 +209,23 @@ struct WorkspaceV4RenderGraphUnitTestSuite {
     expectTrue(landscape.frameRate == 30 && portrait.frameRate == 30)
   }
 
+  @Test("LUB-1072: canvases without a bit rate use the default", arguments: [nil, 0] as [UInt32?])
+  func canvasesWithoutBitRateUseDefault(bitRate: UInt32?) throws {
+    var program = Ldtx_Workspace_V4_ProgramDefinition()
+    program.internalID = 7
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [program]
+    definition.canvasConfiguration = .with {
+      $0.landscapeVideoBitRate = bitRate
+      $0.portraitVideoBitRate = bitRate
+    }
+    for target in [WorkspaceCanvasTarget.landscape, .portrait] {
+      let canvas = try WorkspaceProgramCanvasSnapshot(
+        definition: definition, preferences: .init(), programInternalID: 7, target: target)
+      expectEqual(canvas.outputProfile.videoBitRate, 17_000_000)
+    }
+  }
+
   @Test("LUB-1072: projects V4 layer IDs and transforms directly for rendering")
   func projectsV4RenderGraph() throws {
     var video = Ldtx_Workspace_V4_VfxSourceComponent()
