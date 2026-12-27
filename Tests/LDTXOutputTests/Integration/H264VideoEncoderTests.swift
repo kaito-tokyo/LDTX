@@ -834,6 +834,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
 
       let videoSamples = try encoded.sampleBuffers()
       let firstVideo = try unwrap(videoSamples.first)
+      let encodedNALUnits = try videoSamples.map(nalUnits)
+      // The still source leaves the encoder below its bit rate, so it adds filler data.
+      assertTrue(encodedNALUnits.contains { $0.contains(where: isFillerData) })
       assertTrue(isKeyFrame(videoSamples[6]))
       assertTrue(isKeyFrame(videoSamples[36]))
       assertTrue(isKeyFrame(videoSamples[96]))
@@ -879,6 +882,24 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       let audioTracks = try await asset.loadTracks(withMediaType: .audio)
       assertEqual(videoTracks.count, 1)
       assertEqual(audioTracks.count, 1)
+
+      let compressedVideoReader = try AVAssetReader(asset: asset)
+      let compressedVideoOutput = AVAssetReaderTrackOutput(
+        track: try unwrap(videoTracks.first), outputSettings: nil)
+      compressedVideoReader.add(compressedVideoOutput)
+      assertTrue(compressedVideoReader.startReading())
+      var writtenSamples: [CMSampleBuffer] = []
+      while let sample = compressedVideoOutput.copyNextSampleBuffer() {
+        if CMSampleBufferGetNumSamples(sample) > 0 { writtenSamples.append(sample) }
+      }
+      assertEqual(compressedVideoReader.status, .completed)
+      assertEqual(
+        try writtenSamples.map(nalUnits),
+        encodedNALUnits.map { $0.filter { !isFillerData($0) } })
+      assertEqual(
+        writtenSamples.map(\.presentationTimeStamp.seconds),
+        videoSamples.map(\.presentationTimeStamp.seconds))
+      assertEqual(writtenSamples.map(isKeyFrame), videoSamples.map(isKeyFrame))
 
       let audioReader = try AVAssetReader(asset: asset)
       let compressedAudioOutput = AVAssetReaderTrackOutput(
@@ -1256,6 +1277,20 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       _ = try reader.bits(3)
       return try reader.bits(1) == 1
     }
+
+    private func nalUnits(_ sampleBuffer: CMSampleBuffer) throws -> [Data] {
+      var data = try unwrap(sampleBuffer.dataBuffer).dataBytes()
+      var units: [Data] = []
+      while data.count > 4 {
+        let length = data.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+        units.append(Data(data.dropFirst(4).prefix(length)))
+        data = Data(data.dropFirst(4 + length))
+      }
+      assertTrue(data.isEmpty)
+      return units
+    }
+
+    private func isFillerData(_ unit: Data) -> Bool { unit.first.map { $0 & 0x1F } == 12 }
 
     private func isKeyFrame(_ sampleBuffer: CMSampleBuffer) -> Bool {
       guard

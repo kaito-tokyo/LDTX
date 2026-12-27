@@ -34,7 +34,8 @@ public enum MuxedPassthroughSegmentedMP4WriterError: Error, LocalizedError {
   }
 }
 
-/// Muxes pre-encoded H.264 and AAC into fragmented MP4 without rewriting boxes.
+/// Muxes pre-encoded H.264 and AAC into fragmented MP4 without rewriting boxes. Filler data NAL
+/// units are left out, because an MP4 file must not hold them.
 // @unchecked Sendable: Every mutable member (`pending`, `nextSegmentNumber`, `segmentStartTime`,
 // `latestVideoTime`, `latestAudioTime`, `hasAppendedSample`, `isFinishing`, `storedFailure`,
 // `finishHandler`, `finishCallers`) and the `AVAssetWriter` are used only on the serial `queue`:
@@ -312,7 +313,7 @@ public final class MuxedPassthroughSegmentedMP4Writer: NSObject, AVAssetWriterDe
     let isSync = attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true
     return PendingSample(
       track: .video,
-      buffer: buffer,
+      buffer: H264FillerData.removed(from: buffer),
       isSyncVideo: isSync,
       sortTime: buffer.decodeTimeStamp.isValid
         ? buffer.decodeTimeStamp : buffer.presentationTimeStamp)

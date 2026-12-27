@@ -41,7 +41,10 @@ fixed by the encoders.
   an encoder with another Canvas.
 - **Container and delivery:** fragmented MP4 initialization/media segments,
   DASH segments, and the recording manifest all use the verified stream codec
-  and color description.
+  and color description. The filler data the encoder adds to hold its
+  constant bit rate is left out of fragmented MP4, where ISO/IEC 14496-15 does
+  not allow it, so a recording of a still picture is smaller than its bit rate
+  suggests. YouTube and Twitch still receive it.
 
 ## Audio
 
