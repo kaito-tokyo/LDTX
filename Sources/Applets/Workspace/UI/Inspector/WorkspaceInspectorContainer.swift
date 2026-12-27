@@ -93,6 +93,9 @@ public struct WorkspaceInspectorContainer: View {
       if let externalID = document.externalID.flatMap(UUID.init(uuidString:)) {
         WorkspaceOutputInspector(
           outputSettings: document.editingBinding(\.outputSettings, undoManager: undoManager),
+          canvasConfiguration: document.editingBinding(
+            \.definition.canvasConfiguration, undoManager: undoManager
+          ).defaulting(to: .init()),
           externalID: externalID,
           isOutputActive: document.isOutputActive, appletData: appletData,
           reportError: reportError,

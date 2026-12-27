@@ -55,14 +55,18 @@ Implementation, tests, and reviews should follow these rules alongside the
   Unsupported item until the user picks 30 or 60 fps; opening the inspector does
   not rewrite the saved rate.
 
-## Canvas bit rates can return to the default
+## Canvas bit rates are output presets
 
-- A Canvas without a saved bit rate uses the default, and the Canvas inspector
-  shows that default rather than 0.
-- The Default Bit Rates row has one Reset button for both Canvases. It clears
-  the saved bit rates as one Undo step instead of saving a copy of the default,
-  and is disabled when neither Canvas has a saved bit rate.
-- The help button beside Reset opens the bit rate guide on the documentation
+- The Output inspector, not the Canvas inspector, offers the video bit rate of
+  each Canvas, because it sets how the Canvas is encoded and not how it is
+  composed. The bit rates stay saved in the Canvas configuration.
+- Each bit rate is a menu of presets, not a free number. Default comes first and
+  names the bit rate it stands for. Choosing it clears the saved bit rate instead
+  of saving a copy of the default.
+- A Workspace saved with a value outside the presets keeps it and shows it as a
+  disabled Custom item until the user picks another; opening the inspector does
+  not rewrite the saved bit rate.
+- The Bit Rate Guide button opens the bit rate guide on the documentation
   site (`docs/guides/bit-rate.html`). How to choose a bit rate is explained there,
   not in the app, and LDTX does not measure the upload speed itself.
 
