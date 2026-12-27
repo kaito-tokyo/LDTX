@@ -32,16 +32,21 @@ struct WorkspaceCanvasInspector: View {
       LabeledContent("Landscape Profile", value: canvas.landscapeProfileID ?? "")
       LabeledContent("Portrait Profile", value: canvas.portraitProfileID ?? "")
       LabeledContent("Landscape Bit Rate") {
-        TextField("Bits per second", value: landscapeBitRateBinding, format: .number)
-          .groupsWorkspaceEdits()
-          .multilineTextAlignment(.trailing)
-          .frame(width: 110)
+        bitRateField(landscapeBitRateBinding)
       }
       LabeledContent("Portrait Bit Rate") {
-        TextField("Bits per second", value: portraitBitRateBinding, format: .number)
-          .groupsWorkspaceEdits()
-          .multilineTextAlignment(.trailing)
-          .frame(width: 110)
+        bitRateField(portraitBitRateBinding)
+      }
+      LabeledContent("Default Bit Rates") {
+        HStack {
+          Button("Reset") { resetBitRates(undoManager: undoManager) }
+            .disabled(!hasConfiguredBitRate)
+            .help("Return both Canvases to the default bit rate")
+            .accessibilityLabel("Reset Bit Rates")
+          HelpLink(destination: Self.bitRateGuideURL)
+            .help("How to choose a bit rate")
+            .accessibilityLabel("Bit Rate Guide")
+        }
       }
       Picker("PTS Master VFX Source", selection: ptsMasterBinding) {
         Text("Automatic").tag(Int64?.none)
@@ -108,19 +113,50 @@ struct WorkspaceCanvasInspector: View {
     )
   }
 
+  private func bitRateField(_ value: Binding<Int>) -> some View {
+    HStack(spacing: 4) {
+      TextField("Bits per second", value: value, format: .number)
+        .labelsHidden()
+        .groupsWorkspaceEdits()
+        .multilineTextAlignment(.trailing)
+        .frame(width: 90)
+      Text("bps").accessibilityHidden(true)
+    }
+  }
+
+  /// The published `docs/guides/bit-rate.html`. Released versions open it, so it must not move.
+  static let bitRateGuideURL = URL(
+    string: "https://kaito-tokyo.github.io/LDTX/guides/bit-rate.html")!
+
+  /// Whether either Canvas has a bit rate of its own instead of the default.
+  var hasConfiguredBitRate: Bool {
+    canvas.landscapeVideoBitRate ?? 0 != 0 || canvas.portraitVideoBitRate ?? 0 != 0
+  }
+
+  /// Returns both Canvases to the default bit rate, as one Undo step. The bit rates are left
+  /// unset, so the Workspace follows the default rather than keeping a copy of it.
+  func resetBitRates(undoManager: UndoManager?) {
+    guard hasConfiguredBitRate else { return }
+    document.editWorkspace(undoManager: undoManager) { workspace in
+      workspace.definition.canvasConfiguration?.landscapeVideoBitRate = nil
+      workspace.definition.canvasConfiguration?.portraitVideoBitRate = nil
+    }
+  }
+
   private var landscapeBitRateBinding: Binding<Int> {
-    bitRateBinding(\.landscapeVideoBitRate)
+    bitRateBinding(\.landscapeVideoBitRate, target: .landscape)
   }
 
   private var portraitBitRateBinding: Binding<Int> {
-    bitRateBinding(\.portraitVideoBitRate)
+    bitRateBinding(\.portraitVideoBitRate, target: .portrait)
   }
 
   private func bitRateBinding(
-    _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?>
+    _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?>,
+    target: WorkspaceCanvasTarget
   ) -> Binding<Int> {
     Binding(
-      get: { Int(canvas[keyPath: keyPath] ?? 0) },
+      get: { target.resolvedVideoBitRate(in: canvas) },
       set: { value in
         let rate = UInt32(min(max(value, 100_000), 100_000_000))
         var definition = document.workspaceDefinition
