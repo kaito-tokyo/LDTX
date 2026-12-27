@@ -34,7 +34,8 @@ extension AppUIComponentTestSuite.Shard2 {
       var assignment: String? = "restored"
       let assigned = Binding<String?>(get: { assignment }, set: { assignment = $0 })
       let inspector = WorkspaceOutputInspector(
-        outputSettings: .constant(.init()), externalID: UUID(),
+        outputSettings: .constant(.init()), canvasConfiguration: .constant(.init()),
+        externalID: UUID(),
         isOutputActive: false, appletData: data, reportError: { _ in })
       _ = inspector.body
       expectEqual(assignment, "restored")
@@ -72,7 +73,8 @@ extension AppUIComponentTestSuite.Shard2 {
       settings.youtubeSettings = .with { $0.ingestMode = .dualRtmps }
       let hosting = NSHostingView(
         rootView: WorkspaceOutputInspector(
-          outputSettings: .constant(settings), externalID: externalID, isOutputActive: false,
+          outputSettings: .constant(settings), canvasConfiguration: .constant(.init()),
+          externalID: externalID, isOutputActive: false,
           appletData: data, reportError: { errors.append($0.localizedDescription) }
         )
         .frame(width: 480, height: 800))
@@ -141,7 +143,8 @@ extension AppUIComponentTestSuite.Shard2 {
       var assignment: String? = "restored"
       let assigned = Binding<String?>(get: { assignment }, set: { assignment = $0 })
       let inspector = WorkspaceOutputInspector(
-        outputSettings: .constant(.init()), externalID: UUID(),
+        outputSettings: .constant(.init()), canvasConfiguration: .constant(.init()),
+        externalID: UUID(),
         isOutputActive: true, appletData: WorkspaceAppletData(), reportError: { _ in })
       #expect(throws: WorkspaceSelectionError.self) {
         try inspector.selectStreamKey(nil, assignment: assigned)

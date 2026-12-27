@@ -347,8 +347,10 @@ Feature: edit resources by stable identity
     And nothing changes during output or after the Workspace closes
 
   @LUB-1048.34 @UIComponent
-  Scenario: Return canvas bit rates to the default
-    Given a Workspace with a saved bit rate for either canvas
-    When Reset is used in the Canvas Inspector
-    Then neither canvas has a saved bit rate and other canvas settings are unchanged
-    And one Undo restores the saved bit rates
+  Scenario: Choose a canvas bit rate from presets
+    Given a Workspace whose canvases have a saved bit rate, preset or not
+    When the Output Inspector shows them
+    Then the saved bit rates are unchanged
+    When a preset or Default is chosen for one canvas
+    Then that canvas saves the preset, or no bit rate for Default, and other canvas settings are unchanged
+    And one Undo restores the saved bit rate

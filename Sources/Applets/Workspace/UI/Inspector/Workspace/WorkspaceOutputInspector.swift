@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 
 struct WorkspaceOutputInspector: View {
   @Binding var outputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
+  /// Holds the video bit rate of each Canvas, which this Inspector edits as an output setting.
+  @Binding var canvasConfiguration: Ldtx_Workspace_V4_CanvasConfiguration
   let externalID: UUID
   let isOutputActive: Bool
   @Bindable var appletData: WorkspaceAppletData
@@ -72,6 +74,30 @@ struct WorkspaceOutputInspector: View {
       set: { mode.wrappedValue = $0 })
   }
 
+  /// Canvas video bit rates offered for editing, in bits per second. They include YouTube's
+  /// H.264 1080p minimum and recommended rates for 30 and 60 fps, and Standard Twitch's limit.
+  static let videoBitRateChoices: [UInt32] = [
+    25_000_000, 17_000_000, 14_000_000, 12_000_000, 10_000_000, 8_000_000, 6_000_000, 5_000_000,
+  ]
+
+  /// The published `docs/guides/bit-rate.html`. Released versions open it, so it must not move.
+  static let bitRateGuideURL = URL(
+    string: "https://kaito-tokyo.github.io/LDTX/guides/bit-rate.html")!
+
+  /// A Canvas's saved bit rate, or `nil` when it follows the default. Zero also means the
+  /// default. Choosing the default leaves the bit rate unset rather than saving a copy of it.
+  func videoBitRateSelection(
+    _ keyPath: WritableKeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?>
+  ) -> Binding<UInt32?> {
+    let configuration = $canvasConfiguration
+    return Binding(
+      get: {
+        let saved = configuration.wrappedValue[keyPath: keyPath] ?? 0
+        return saved == 0 ? nil : saved
+      },
+      set: { configuration.wrappedValue[keyPath: keyPath] = $0 })
+  }
+
   /// Video track limits offered for Enhanced Broadcasting; `nil` lets Twitch decide.
   static let twitchMaximumVideoTrackChoices: [UInt32] = [2, 3, 4, 5, 6]
   /// Total video bit rate limits offered for Enhanced Broadcasting, in kilobits per second.
@@ -111,6 +137,7 @@ struct WorkspaceOutputInspector: View {
         }
       }
     }
+    videoEncodingSection
     if outputSettings.recordingChoice != .off {
       recordingSection
     }
@@ -122,6 +149,31 @@ struct WorkspaceOutputInspector: View {
       youtubeSection
       twitchSection
     }
+  }
+
+  @ViewBuilder private var videoEncodingSection: some View {
+    Section("Video Encoding") {
+      videoBitRatePicker(
+        "Landscape Bit Rate", keyPath: \.landscapeVideoBitRate, target: .landscape)
+      videoBitRatePicker(
+        "Portrait Bit Rate", keyPath: \.portraitVideoBitRate, target: .portrait)
+      LabeledContent("Bit Rate Guide") {
+        HelpLink(destination: Self.bitRateGuideURL)
+          .help("How to choose a bit rate")
+          .accessibilityLabel("Bit Rate Guide")
+      }
+    }
+  }
+
+  private func videoBitRatePicker(
+    _ title: String,
+    keyPath: WritableKeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?>,
+    target: WorkspaceCanvasTarget
+  ) -> some View {
+    presetPicker(
+      title, value: videoBitRateSelection(keyPath), choices: Self.videoBitRateChoices,
+      unsetTitle: "Default (\(WorkspaceBitRateText.megabits(target.defaultProfile.videoBitRate)))",
+      label: { WorkspaceBitRateText.megabits(Int($0)) })
   }
 
   @ViewBuilder private var recordingSection: some View {
@@ -208,12 +260,12 @@ struct WorkspaceOutputInspector: View {
         Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
       }
       .disabled(twitchMode.usesEnhancedBroadcasting)
-      limitPicker(
+      presetPicker(
         "Maximum Video Tracks", value: twitchSettings.maximumVideoTracks,
         choices: Self.twitchMaximumVideoTrackChoices, label: { "\($0)" }
       )
       .disabled(!twitchMode.usesEnhancedBroadcasting)
-      limitPicker(
+      presetPicker(
         "Maximum Total Bit Rate", value: twitchSettings.maximumAggregateBitrateKbps,
         choices: Self.twitchMaximumAggregateBitrateChoices,
         label: { "\($0 / 1000) Mbps" }
@@ -272,14 +324,14 @@ struct WorkspaceOutputInspector: View {
     .accessibilityElement(children: .combine)
   }
 
-  /// A menu of preset limits with Auto (`nil`) first. A saved value outside the presets is
+  /// A menu of presets with the unset value (`nil`) first. A saved value outside the presets is
   /// shown as a disabled item, like an unavailable stream key, until the user picks another.
-  private func limitPicker(
-    _ title: String, value: Binding<UInt32?>, choices: [UInt32],
+  private func presetPicker(
+    _ title: String, value: Binding<UInt32?>, choices: [UInt32], unsetTitle: String = "Auto",
     label: @escaping (UInt32) -> String
   ) -> some View {
     Picker(title, selection: value) {
-      Text("Auto").tag(UInt32?.none)
+      Text(unsetTitle).tag(UInt32?.none)
       ForEach(choices, id: \.self) { choice in
         Text(label(choice)).tag(Optional(choice))
       }
@@ -470,6 +522,9 @@ private struct RecordingFolderPicker: View {
     @Bindable var boundStore = document
     WorkspaceOutputInspector(
       outputSettings: boundStore.editingBinding(\.outputSettings, undoManager: nil),
+      canvasConfiguration: boundStore.editingBinding(
+        \.definition.canvasConfiguration, undoManager: nil
+      ).defaulting(to: .init()),
       externalID: UUID(),
       isOutputActive: document.isOutputActive, appletData: appletData,
       reportError: { _ in }
@@ -485,6 +540,9 @@ private struct RecordingFolderPicker: View {
     @Bindable var boundStore = document
     WorkspaceOutputInspector(
       outputSettings: boundStore.editingBinding(\.outputSettings, undoManager: nil),
+      canvasConfiguration: boundStore.editingBinding(
+        \.definition.canvasConfiguration, undoManager: nil
+      ).defaulting(to: .init()),
       externalID: UUID(),
       isOutputActive: document.isOutputActive, appletData: appletData,
       reportError: { _ in }
