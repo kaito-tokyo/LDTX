@@ -48,6 +48,27 @@ extension AppUIComponentTestSuite.Shard2 {
         document.operationErrors.removeAll()
       }
 
+      /// Makes the save that an output start performs write the package, as AppKit does.
+      private(set) var saveCount = 0
+      func saveForOutput(succeeds: Bool = true) {
+        coordinator.saveDocumentForOutput = { [unowned self] in
+          saveCount += 1
+          guard succeeds else { return false }
+          try await saveWorkspaceDocument(document, to: fileURL!)
+          return true
+        }
+      }
+
+      func editOutputSettings() {
+        document.editWorkspace(undoManager: nil) {
+          $0.outputSettings.recordingSettings?.recordsPortrait = true
+        }
+      }
+
+      func savedWorkspace() throws -> WorkspaceV4Bundle {
+        try WorkspaceBundleReaderV4(at: fileURL!).read()
+      }
+
       func close() async {
         await coordinator.shutdown()
         await document.shutdown()
@@ -133,6 +154,100 @@ extension AppUIComponentTestSuite.Shard2 {
       try await coordinator.startOutput { restarted = true }
       expectTrue(restarted)
       expectTrue(document.operationErrors.isEmpty)
+      await workspace.close()
+    }
+
+    /// Stands in for the NSDocument, which saves its changes whenever a coordinated read of its
+    /// package asks it to.
+    private final class SaveRequestCounter: NSObject, NSFilePresenter, @unchecked Sendable {
+      let presentedItemURL: URL?
+      let presentedItemOperationQueue = OperationQueue()
+      private let lock = NSLock()
+      private var requests = 0
+      var count: Int { lock.withLock { requests } }
+
+      init(url: URL) {
+        presentedItemURL = url
+        super.init()
+        NSFileCoordinator.addFilePresenter(self)
+      }
+
+      func savePresentedItemChanges(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
+        lock.withLock { requests += 1 }
+        completionHandler(nil)
+      }
+    }
+
+    @Test(
+      "LUB-1051: An output start saves unsaved changes first", .timeLimit(.minutes(1)))
+    func unsavedChangesAreSavedFirst() async throws {
+      let workspace = try await SavedWorkspace()
+      workspace.saveForOutput()
+      let document = workspace.document
+      let presenter = SaveRequestCounter(url: workspace.fileURL!)
+      defer { NSFileCoordinator.removeFilePresenter(presenter) }
+      workspace.editOutputSettings()
+      var startedWith: WorkspaceV4Bundle?
+      try await workspace.coordinator.startOutput { startedWith = try workspace.savedWorkspace() }
+      expectEqual(startedWith?.outputSettings, document.workspaceOutputSettings)
+      expectEqual(startedWith?.outputSettings.recordingSettings?.recordsPortrait, true)
+      expectEqual(workspace.saveCount, 1)
+      // Reading the package never makes AppKit save as a side effect.
+      expectEqual(presenter.count, 0)
+      expectTrue(document.operationErrors.isEmpty)
+
+      // Nothing is unsaved now, so the next start does not save.
+      var restarted = false
+      try await workspace.coordinator.startOutput { restarted = true }
+      expectTrue(restarted)
+      expectEqual(workspace.saveCount, 1)
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1051: Ending a start while it saves prevents the start", .timeLimit(.minutes(1)),
+      arguments: [false, true])
+    func endingDuringTheSavePreventsTheStart(byClosing: Bool) async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      let document = workspace.document
+      coordinator.saveDocumentForOutput = {
+        expectEqual(document.recordingState, .starting)
+        // A second start while the first one saves does nothing.
+        await #expect(throws: CocoaError(.userCancelled)) { try await coordinator.startOutput {} }
+        expectEqual(document.recordingState, .starting)
+        if byClosing {
+          _ = await coordinator.closeWorkspace()
+        } else {
+          await coordinator.stopOutput()
+        }
+        return true
+      }
+      workspace.editOutputSettings()
+      var started = false
+      await #expect(throws: CocoaError(.userCancelled)) {
+        try await coordinator.startOutput { started = true }
+      }
+      expectTrue(!started)
+      expectEqual(document.recordingState, .idle)
+      expectTrue(document.operationErrors.isEmpty)
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1051: A failed save before output leaves its reason to AppKit", .timeLimit(.minutes(1)))
+    func failedSaveDoesNotStart() async throws {
+      let workspace = try await SavedWorkspace()
+      workspace.saveForOutput(succeeds: false)
+      let document = workspace.document
+      workspace.editOutputSettings()
+      await workspace.coordinator.perform(.startPauseOutput)
+      expectEqual(workspace.saveCount, 1)
+      expectEqual(document.recordingState, .idle)
+      // AppKit presents the reason itself, so a second dialog would repeat it.
+      expectTrue(document.operationErrors.isEmpty)
+      expectEqual(
+        document.outputFailureMessage, "The Workspace was not saved, so output did not start.")
       await workspace.close()
     }
   }

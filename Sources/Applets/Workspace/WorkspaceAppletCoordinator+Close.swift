@@ -49,6 +49,7 @@ extension WorkspaceAppletCoordinator {
       reportError(error)
       return .rejected(error as NSError)
     }
+    cancelOutputStartPreparation()
     let task = Task { @MainActor [self] in
       if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
       let result = await transactionalCommands.submit(

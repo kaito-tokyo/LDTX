@@ -32,6 +32,7 @@ extension WorkspaceAppletCoordinator {
   }
 
   public func stopOutput() async {
+    cancelOutputStartPreparation()
     document.resolveOutputStart(proceed: false)
     recordingSession.cancelPendingCut()
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }

@@ -64,9 +64,25 @@ final class WorkspaceDocumentCloseCoordinator: NSObject, NSWindowDelegate {
     }
   }
 
+  /// Saves as the Save command does. AppKit presents the reason when saving fails.
+  static func save(_ document: NSDocument) async -> Bool {
+    await withCheckedContinuation { continuation in
+      save(document, saveAs: false) { continuation.resume(returning: $0) }
+    }
+  }
+
   static func save(
     _ document: NSDocument, saveAs: Bool = false,
     onSuccess: @escaping @MainActor () -> Void = {}
+  ) {
+    save(document, saveAs: saveAs) { didSave in
+      if didSave { onSuccess() }
+    }
+  }
+
+  private static func save(
+    _ document: NSDocument, saveAs: Bool,
+    completion onCompletion: @escaping @MainActor (Bool) -> Void
   ) {
     saveGeneration += 1
     pendingSaves += 1
@@ -81,7 +97,7 @@ final class WorkspaceDocumentCloseCoordinator: NSObject, NSWindowDelegate {
           saveWaiters.removeAll()
           for waiter in waiters { waiter.resume() }
         }
-        if didSave { onSuccess() }
+        onCompletion(didSave)
       }
       // The delegate/context must outlive a save panel and the background write.
       // NSDocument guarantees the didSave callback, which releases this retain.

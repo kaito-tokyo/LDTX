@@ -82,3 +82,26 @@ Feature: serialize commands and shutdown
       | action       |
       | cancels it   |
       | stops output |
+
+  @LUB-1051.12 @UIComponent
+  Scenario: Save unsaved changes before starting output
+    Given a saved Workspace with unsaved changes
+    When the user starts output
+    Then the changes are saved without asking, and output starts from the saved Workspace
+
+  @LUB-1051.13 @UIComponent
+  Scenario Outline: End an output start while it saves
+    Given an output start that is saving the Workspace
+    When the user <action>
+    Then output does not start and no error is presented
+
+    Examples:
+      | action               |
+      | stops output         |
+      | closes the Workspace |
+
+  @LUB-1051.14 @UIComponent
+  Scenario: Fail to save before starting output
+    Given a saved Workspace with unsaved changes
+    When the user starts output and saving fails
+    Then output does not start and the issue list says that the Workspace was not saved

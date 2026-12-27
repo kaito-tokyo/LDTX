@@ -25,19 +25,32 @@ extension WorkspaceAppletCoordinator {
     try await startOutput { [self] in try await recordingSession.startWithResult().get() }
   }
 
-  /// Every failure is reported once: a rejection before the command is submitted here, and
-  /// everything after that by the command queue. A start that the user cancelled is thrown
-  /// without being reported.
+  /// Every failure is reported once: a rejection before the command is submitted here, a failed
+  /// save by AppKit, and everything after that by the command queue. A start that the user
+  /// cancelled is thrown without being reported.
+  ///
+  /// Output starts from the saved Workspace, so unsaved changes are saved first.
   func startOutput(using start: @escaping @MainActor () async throws -> Void) async throws {
+    guard outputStartPreparation == nil else { throw CocoaError(.userCancelled) }
+    var began = false
+    var savesFirst = false
+    // Saving shows the start as begun. Once the operation has begun, it updates the state itself.
+    defer { if savesFirst, !began { document.recordingState = recordingSession.state } }
     do {
       try validateOutputStartAdmission()
+      _ = try savedWorkspaceURL()
+      savesFirst = hasUnsavedChanges
+      if savesFirst { try await saveChangesForOutput() }
       try await validateOutputWorkspace()
+    } catch let error as CocoaError where error.code == .userCancelled {
+      throw error
+    } catch let error as WorkspaceNotSavedForOutputError {
+      throw error
     } catch {
       reportError(commandFailure(.startOutputSession, error))
       throw error
     }
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
-    var began = false
     var cancellation: (any Error)?
     let result = await transactionalCommands.submit(
       .startOutputSession,
@@ -108,7 +121,8 @@ extension WorkspaceAppletCoordinator {
     _ = try validatedProgramSelectionURL(internalID: programID)
   }
 
-  func validateOutputWorkspace() async throws {
+  /// The location of a Workspace that has been saved and adopted at least once.
+  private func savedWorkspaceURL() throws -> URL {
     guard let documentContext = workspaceDocument, let url = documentContext.fileURL,
       documentContext.workspaceSnapshot != nil, persistenceCoordinator.hasPersistedWorkspace
     else {
@@ -116,6 +130,51 @@ extension WorkspaceAppletCoordinator {
         "workspaceNotSaved", domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 1,
         "Save the Workspace before starting output.")
     }
+    return url
+  }
+
+  /// Whether the document differs from the Workspace last read from disk. A new model or image
+  /// always gets a new ID in the definition.
+  private var hasUnsavedChanges: Bool {
+    guard let saved = workspaceDocument?.workspaceSnapshot else { return false }
+    let current = document.workspace
+    return current.definition != saved.definition || current.preferences != saved.preferences
+      || current.outputSettings != saved.outputSettings || current.launcher != saved.launcher
+      || current.definitionExternalID != saved.definitionExternalID
+      || current.preferencesExternalID != saved.preferencesExternalID
+      || current.outputSettingsExternalID != saved.outputSettingsExternalID
+  }
+
+  /// Saves the unsaved changes, and returns once the runtime has adopted the saved Workspace.
+  /// Throws `CocoaError.userCancelled` when output is stopped or the Workspace is closed in the
+  /// meantime.
+  private func saveChangesForOutput() async throws {
+    let preparation = UUID()
+    outputStartPreparation = preparation
+    defer { if outputStartPreparation == preparation { outputStartPreparation = nil } }
+    func checkCancellation() throws {
+      guard outputStartPreparation == preparation else { throw CocoaError(.userCancelled) }
+    }
+    // Shows that the start was accepted, and lets Stop cancel it.
+    document.recordingState = .starting
+    let didSave = try await saveDocumentForOutput()
+    try checkCancellation()
+    guard didSave else {
+      Self.actionLogger.notice("output start stopped because the Workspace was not saved")
+      throw WorkspaceNotSavedForOutputError()
+    }
+    await refreshPersistedWorkspace(userInitiated: true)
+    try checkCancellation()
+  }
+
+  /// Ends a start that is saving. The save itself still finishes.
+  func cancelOutputStartPreparation() {
+    outputStartPreparation = nil
+  }
+
+  func validateOutputWorkspace() async throws {
+    let url = try savedWorkspaceURL()
+    guard let documentContext = workspaceDocument else { throw CocoaError(.userCancelled) }
     let disk = try await Self.readPersistedWorkspace(
       at: url, modelCacheURL: document.modelCacheURL)
     let runtime = windowRuntime.workspace
@@ -146,4 +205,10 @@ extension WorkspaceAppletCoordinator {
       )
     }
   }
+}
+
+/// AppKit has already told the user why saving failed or let them cancel it, so this only stays in
+/// the issue list.
+private struct WorkspaceNotSavedForOutputError: LocalizedError {
+  var errorDescription: String? { "The Workspace was not saved, so output did not start." }
 }
