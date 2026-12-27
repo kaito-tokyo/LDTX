@@ -60,3 +60,25 @@ Feature: serialize commands and shutdown
     Given an inspector open on a resource that another window or an undo has removed
     When the inspector applies an edit
     Then the Workspace is unchanged and an operation error says that the resource no longer exists
+
+  @LUB-1051.10 @UIComponent
+  Scenario Outline: Report a failed output start once
+    Given a saved Workspace whose output start fails <stage>
+    When the user starts output
+    Then one operation error says that output could not be started and why
+
+    Examples:
+      | stage                        |
+      | before the command is queued |
+      | while the command runs       |
+
+  @LUB-1051.11 @UIComponent
+  Scenario Outline: End a cancelled output start quietly
+    Given an output start waiting for the user's confirmation
+    When the user <action>
+    Then no error is presented, no output failure is kept, and output can be started again
+
+    Examples:
+      | action       |
+      | cancels it   |
+      | stops output |

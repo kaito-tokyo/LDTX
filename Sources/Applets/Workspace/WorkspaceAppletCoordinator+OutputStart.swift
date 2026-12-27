@@ -22,10 +22,23 @@ import SwiftUI
 
 extension WorkspaceAppletCoordinator {
   public func startOutput() async throws {
-    try validateOutputStartAdmission()
-    try await validateOutputWorkspace()
+    try await startOutput { [self] in try await recordingSession.startWithResult().get() }
+  }
+
+  /// Every failure is reported once: a rejection before the command is submitted here, and
+  /// everything after that by the command queue. A start that the user cancelled is thrown
+  /// without being reported.
+  func startOutput(using start: @escaping @MainActor () async throws -> Void) async throws {
+    do {
+      try validateOutputStartAdmission()
+      try await validateOutputWorkspace()
+    } catch {
+      reportError(commandFailure(.startOutputSession, error))
+      throw error
+    }
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
     var began = false
+    var cancellation: (any Error)?
     let result = await transactionalCommands.submit(
       .startOutputSession,
       validate: { [self] in try validateOutputStartAdmission() },
@@ -43,21 +56,35 @@ extension WorkspaceAppletCoordinator {
         windowRuntime.updateRuntimes()
         await visionFeature.prepareForOutput()
         try await validateOutputWorkspace()
-        try await recordingSession.startWithResult().get()
+        do { try await start() } catch let error as CocoaError where error.code == .userCancelled {
+          // The user's choice is not a failure of the command: failing it would present an
+          // error and discard the commands behind it, such as the Stop that cancelled.
+          cancellation = error
+        }
       })
     switch result {
-    case .succeeded: return
+    case .succeeded:
+      if let cancellation { throw cancellation }
     case .failed(let error), .rejected(let error): throw error
     }
+  }
+
+  /// The log names the check that failed, because the public error diagnostic redacts these
+  /// domains and leaves only their codes.
+  private func rejectedOutputStart(_ reason: String, domain: String, code: Int, _ message: String)
+    -> NSError
+  {
+    Self.actionLogger.notice("output start rejected reason=\(reason, privacy: .public)")
+    return NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: message])
   }
 
   private func validateOutputStartAdmission() throws {
     guard closeRequestTask == nil, !document.isClosed, !document.isOutputActive,
       recordingSession.state.canStart, !transactionalCommands.contains(.startOutputSession)
     else {
-      throw NSError(
-        domain: "WorkspaceOutput", code: 1,
-        userInfo: [NSLocalizedDescriptionKey: "Output is already active or transitioning."])
+      throw rejectedOutputStart(
+        "outputNotIdle", domain: "WorkspaceOutput", code: 1,
+        "Output is already active or transitioning.")
     }
     let output = windowRuntime.workspace.outputSettings
     guard
@@ -66,19 +93,17 @@ extension WorkspaceAppletCoordinator {
           || output.recordingSettings?.recordsPortrait == true))
         || output.youtubeEnabled == true || output.twitchEnabled == true
     else {
-      throw NSError(
-        domain: "WorkspaceOutput", code: 2,
-        userInfo: [
-          NSLocalizedDescriptionKey: "Enable recording or streaming before starting output."
-        ])
+      throw rejectedOutputStart(
+        "outputDisabled", domain: "WorkspaceOutput", code: 2,
+        "Enable recording or streaming before starting output.")
     }
     guard
       let programID = appletData.selectedProgram(
         in: windowRuntime.definition, for: document.localStateURL)?.internalID
     else {
-      throw NSError(
-        domain: "WorkspaceOutput", code: 3,
-        userInfo: [NSLocalizedDescriptionKey: "Select a Program before starting output."])
+      throw rejectedOutputStart(
+        "programNotSelected", domain: "WorkspaceOutput", code: 3,
+        "Select a Program before starting output.")
     }
     _ = try validatedProgramSelectionURL(internalID: programID)
   }
@@ -87,31 +112,38 @@ extension WorkspaceAppletCoordinator {
     guard let documentContext = workspaceDocument, let url = documentContext.fileURL,
       documentContext.workspaceSnapshot != nil, persistenceCoordinator.hasPersistedWorkspace
     else {
-      throw NSError(
-        domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 1,
-        userInfo: [NSLocalizedDescriptionKey: "Save the Workspace before starting output."])
+      throw rejectedOutputStart(
+        "workspaceNotSaved", domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 1,
+        "Save the Workspace before starting output.")
     }
     let disk = try await Self.readPersistedWorkspace(
       at: url, modelCacheURL: document.modelCacheURL)
     let runtime = windowRuntime.workspace
-    func matches(_ workspace: WorkspaceV4Bundle) -> Bool {
-      workspace.definition == disk.definition && workspace.preferences == disk.preferences
-        && workspace.outputSettings == disk.outputSettings
-        && workspace.definitionExternalID == disk.definitionExternalID
-        && workspace.preferencesExternalID == disk.preferencesExternalID
-        && workspace.outputSettingsExternalID == disk.outputSettingsExternalID
-        && Set(workspace.visionModels.keys) == Set(disk.visionModels.keys)
-        && Set(workspace.images.keys) == Set(disk.images.keys)
+    /// The parts of a Workspace that differ from the saved one, by fixed names safe to log.
+    func mismatches(_ workspace: WorkspaceV4Bundle) -> [String] {
+      [
+        ("definition", workspace.definition == disk.definition),
+        ("preferences", workspace.preferences == disk.preferences),
+        ("outputSettings", workspace.outputSettings == disk.outputSettings),
+        ("definitionID", workspace.definitionExternalID == disk.definitionExternalID),
+        ("preferencesID", workspace.preferencesExternalID == disk.preferencesExternalID),
+        ("outputSettingsID", workspace.outputSettingsExternalID == disk.outputSettingsExternalID),
+        ("visionModels", Set(workspace.visionModels.keys) == Set(disk.visionModels.keys)),
+        ("images", Set(workspace.images.keys) == Set(disk.images.keys)),
+      ].compactMap { $0.1 ? nil : $0.0 }
     }
-    guard documentContext.fileURL == url, let snapshot = documentContext.workspaceSnapshot,
-      matches(snapshot), matches(runtime)
-    else {
-      throw NSError(
-        domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 2,
-        userInfo: [
-          NSLocalizedDescriptionKey:
-            "The document, runtime, and saved Workspace must match before starting output. Wait for saving to finish or save the Workspace again."
-        ])
+    let isSameFile = documentContext.fileURL == url
+    let documentMismatches =
+      documentContext.workspaceSnapshot.map(mismatches) ?? ["snapshotUnavailable"]
+    let runtimeMismatches = mismatches(runtime)
+    guard isSameFile, documentMismatches.isEmpty, runtimeMismatches.isEmpty else {
+      Self.actionLogger.notice(
+        "output start workspace mismatch sameFile=\(isSameFile, privacy: .public) document=\(documentMismatches.joined(separator: ","), privacy: .public) runtime=\(runtimeMismatches.joined(separator: ","), privacy: .public)"
+      )
+      throw rejectedOutputStart(
+        "workspaceMismatch", domain: "tokyo.kaito.ldtx.WorkspaceOutput", code: 2,
+        "The document, runtime, and saved Workspace must match before starting output. Wait for saving to finish or save the Workspace again."
+      )
     }
   }
 }
