@@ -125,10 +125,10 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
   var failScreenshot = false
   var screenshotFiles: [WorkspaceScreenshot] = []
   var actions: [String] = []
-  var failStart = false
+  var startError: (any Error)?
   func startOutput() async throws {
     actions.append("start")
-    if failStart { throw CocoaError(.fileReadNoSuchFile) }
+    if let startError { throw startError }
   }
   func pauseOutput() async { actions.append("pause") }
   func openLauncherEntry(_ entry: WorkspaceLauncherEntry) { actions.append("open:\(entry.name)") }

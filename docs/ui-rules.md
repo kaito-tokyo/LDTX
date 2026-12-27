@@ -94,8 +94,16 @@ Implementation, tests, and reviews should follow these rules alongside the
   warning from Twitch, such as rating the Mac below its recommendation, is shown
   at the top of the same sheet, with the text of its link opening the page.
 - The sheet has Start and Cancel. Cancelling ends startup quietly, without an
-  output failure message. Stopping output or closing the Workspace while it is
+  error dialog or an output failure message. Stopping output or closing the Workspace while it is
   shown cancels it.
+
+## A failed output action shows a dialog
+
+- When Start, Pause, Stop or Cut fails, the Workspace shows one error dialog with
+  the reason, whether the action came from the toolbar or a Stream Deck. This
+  includes a start rejected before output begins, such as one with no Program
+  selected. A failed start also stays in the issue list after the dialog closes.
+- Output that fails on its own while running appears in the issue list only.
 
 ## Inspectors stay scrollable during output
 

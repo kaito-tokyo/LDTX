@@ -23,6 +23,10 @@ and publishes one aggregated error before completing failed/rejected results.
 Stop has no notification-priority exception. Its error warns output may still be
 running; Close guidance mentions optional Force Quit and possible data loss.
 Input validation precedes QueueItem creation and does not cause Stall.
+StartOutputSession also validates before it is submitted; the Coordinator reports
+that rejection itself, and the queue reports every later failure, so each failure
+is presented once. A start that the user cancels completes its command without an
+error, so it neither stalls the queue nor discards a Stop queued behind it.
 
 Discarded items never return. Explicit user reapplication joins the retired
 queue and opens an empty queue. It preserves retryNumber and performs no replay.

@@ -640,11 +640,13 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(other.actions.isEmpty)
     }
 
-    @Test("LUB-1066: Toolbar start failure remains observable")
-    func toolbarStartFailureIsObservable() async throws {
+    @Test(
+      "LUB-1066: Toolbar start failure remains observable unless the user cancelled",
+      arguments: [false, true])
+    func toolbarStartFailureIsObservable(cancelled: Bool) async throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())
       let dispatcher = ToolbarDispatcher()
-      dispatcher.failStart = true
+      dispatcher.startError = CocoaError(cancelled ? .userCancelled : .fileReadNoSuchFile)
       let window = makeWorkspaceTestWindow(document: state, dispatcher: dispatcher)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
@@ -652,7 +654,8 @@ extension AppUIComponentTestSuite.Shard2 {
         window.toolbar?.items.first { $0.itemIdentifier.rawValue == "workspace.startPauseOutput" })
       try performWorkspaceToolbarAction(item)
       await drainWorkspaceTestTasks()
-      expectTrue(state.outputFailureMessage != nil)
+      expectEqual(dispatcher.actions, ["start"])
+      expectEqual(state.outputFailureMessage == nil, cancelled)
     }
 
     struct ScreenshotState: Sendable, Codable {
