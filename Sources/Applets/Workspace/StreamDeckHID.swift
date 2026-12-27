@@ -13,8 +13,8 @@ import os
 /// IOKit objects, callback buffer, image encoding and transfers are confined to
 /// one worker thread. Only the bounded latest-frame mailbox crosses threads.
 // @unchecked Sendable: Every property except `mailbox` is touched only by the single worker thread
-// started in `start()` (see the doc comment); `mailbox` is a `Mutex`, and `stop()` waits on
-// `completion` until the worker has exited.
+// started in `start()` (see the doc comment); `mailbox` is a `Mutex`. `stop()` may return before the
+// worker has exited, and the worker keeps this object alive until then.
 final class StreamDeckHID: @unchecked Sendable {
   private struct Mailbox {
     var generation: UInt64 = 0
@@ -22,7 +22,9 @@ final class StreamDeckHID: @unchecked Sendable {
     var frame = StreamDeckFrame()
   }
   private let mailbox = Mutex(Mailbox())
-  private let completion = DispatchGroup()
+  /// How long `stop()` holds up the main thread, and with it Quit, for a device that does not answer.
+  private static let stopLimit: DispatchTimeInterval = .milliseconds(500)
+  private let thread = StreamDeckThread()
   private let onPress: @Sendable (Int, StreamDeckFrame, UInt64) -> Void
   private let logger = Logger(subsystem: "tokyo.kaito.ldtx", category: "StreamDeck")
   private var device: IOHIDDevice?
@@ -31,6 +33,7 @@ final class StreamDeckHID: @unchecked Sendable {
   private var displayedGeneration: UInt64 = 0
   private var displayed: StreamDeckFrame?
   private var images: [String: Data] = [:]
+  private var logo = StreamDeckLogoRestoration()
 
   init(onPress: @escaping @Sendable (Int, StreamDeckFrame, UInt64) -> Void) {
     self.onPress = onPress
@@ -51,15 +54,14 @@ final class StreamDeckHID: @unchecked Sendable {
   }
   func stop() {
     mailbox.withLock { $0.stopped = true }
-    // The worker never waits on MainActor, so termination can drain it here.
-    completion.wait()
+    // The worker never waits on MainActor, so termination can drain it here. A report to a device
+    // that does not answer blocks the worker for seconds, so the wait is bounded.
+    if !thread.wait(atMost: Self.stopLimit) {
+      logger.error("Stream Deck did not answer in time; stopping without waiting for it")
+    }
   }
   func start() {
-    completion.enter()
-    Thread.detachNewThread { [self] in
-      defer { completion.leave() }
-      run()
-    }
+    thread.start { [self] in run() }
   }
 
   private func run() {
@@ -101,12 +103,11 @@ final class StreamDeckHID: @unchecked Sendable {
         let (frame, generation) = mailbox.withLock { ($0.frame, $0.generation) }
         if let device, displayed != frame || displayedGeneration != generation {
           if frame.target == nil {
-            if restoreLogo(on: device) {
-              displayed = frame
-              displayedGeneration = generation
-            } else {
-              disconnect()
-            }
+            // Without the logo the connection still works, and the keys stay disabled.
+            // Discovery notices a device that is gone.
+            restoreLogo(on: device)
+            displayed = frame
+            displayedGeneration = generation
             return
           }
           // The logo can occupy all keys, so redraw the whole layout after reset.
@@ -165,6 +166,7 @@ final class StreamDeckHID: @unchecked Sendable {
       return
     }
     device = candidate
+    logo = StreamDeckLogoRestoration()
     // Set maximum backlight brightness on every successful attachment.
     var brightness: [UInt8] = [0x03, 0x08, 100] + Array(repeating: 0, count: 29)
     let brightnessResult = IOHIDDeviceSetReport(
@@ -199,7 +201,7 @@ final class StreamDeckHID: @unchecked Sendable {
     IOHIDDeviceUnscheduleFromRunLoop(
       device, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
     // Restore the device logo only while we still own the exclusive connection.
-    _ = restoreLogo(on: device)
+    restoreLogo(on: device)
     IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeSeizeDevice))
     mailbox.withLock { $0.generation &+= 1 }
     self.device = nil
@@ -207,10 +209,16 @@ final class StreamDeckHID: @unchecked Sendable {
     displayed = nil
   }
 
-  private func restoreLogo(on device: IOHIDDevice) -> Bool {
-    var reset: [UInt8] = [0x03, 0x02] + Array(repeating: 0, count: 30)
-    return IOHIDDeviceSetReport(device, kIOHIDReportTypeFeature, 0x03, &reset, reset.count)
-      == kIOReturnSuccess
+  private func restoreLogo(on device: IOHIDDevice) {
+    logo.attempt {
+      var reset: [UInt8] = [0x03, 0x02] + Array(repeating: 0, count: 30)
+      let result = IOHIDDeviceSetReport(
+        device, kIOHIDReportTypeFeature, 0x03, &reset, reset.count)
+      if result != kIOReturnSuccess {
+        logger.error("Stream Deck logo could not be restored: \(result)")
+      }
+      return result == kIOReturnSuccess
+    }
   }
 
   private func received(_ bytes: UnsafeMutablePointer<UInt8>, count: Int) {

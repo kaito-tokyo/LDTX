@@ -22,3 +22,15 @@ Feature: interpret stream deck reports
     Given an image spanning one or more HID report payloads
     When image reports are generated
     Then chunk indices, final flags, lengths, and padding preserve the original image bytes
+
+  @LUB-1063.4 @Unit
+  Scenario: Stop without waiting for a device that does not answer
+    Given a Stream Deck worker blocked by a device that does not answer
+    When the wait for the worker reaches its limit
+    Then the caller continues while the worker is still blocked
+
+  @LUB-1063.5 @Unit
+  Scenario: Leave the logo alone after a failed attempt
+    Given a connected device whose logo could not be restored
+    When the logo is due to be restored again on the same connection
+    Then no other attempt is made
