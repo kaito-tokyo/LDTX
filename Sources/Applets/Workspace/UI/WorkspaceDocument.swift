@@ -264,6 +264,17 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     }
   }
 
+  public static func newWorkspaceDefinition() -> Ldtx_Workspace_V4_WorkspaceDefinitionV4 {
+    .with {
+      $0.programs = [
+        .with {
+          $0.internalID = WorkspaceInternalIDGenerator.shared.next()
+          $0.displayName = "Default"
+        }
+      ]
+    }
+  }
+
   public init(
     definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4 = .init(),
     preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4 = .init(),

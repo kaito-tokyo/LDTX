@@ -77,10 +77,16 @@ Feature: validate resource additions
     Given a Workspace containing two Programs and their preferences
     When deletion of one Program is confirmed
     Then that Program and its canvas preferences are removed while the other remains
-    And output or a missing Program prevents deletion without editing the document
+    And output, a missing Program, or deletion of the last Program leaves the document unchanged
 
   @LUB-1050.8 @UIComponent
   Scenario: Require a live document for Sidebar additions
     Given a Sidebar without a live Workspace document
     When adding an audio device, Video Component, or Vision is requested
     Then addition fails without changing the definition, selection, or device assignments
+
+  @LUB-1050.9 @UIComponent
+  Scenario: Start a new Workspace with a selected Default Program
+    When a new Workspace is created
+    Then it contains one Program named Default
+    And Default is selected and its Delete action is disabled

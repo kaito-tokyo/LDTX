@@ -272,6 +272,9 @@ public final class WorkspaceWindowRuntime {
     else {
       throw WorkspaceRuntimeError.missingProgram(internalID)
     }
+    guard !workspace.definition.programs.isEmpty else {
+      throw WorkspaceRuntimeError.lastProgram
+    }
     workspace.preferences.landscapeProgramPreferences.removeValue(forKey: internalID)
     workspace.preferences.portraitProgramPreferences.removeValue(forKey: internalID)
     if let replace { try replace(workspace) } else { try replaceWorkspace(workspace) }
@@ -604,6 +607,7 @@ public enum WorkspaceRuntimeError: Error, LocalizedError, Equatable, Sendable {
   case invalidAudioChannelGain
   case invalidAudioMasterVolume
   case missingProgram(Int64)
+  case lastProgram
   case missingResource(Int64)
   case resourceInUse(Int64, WorkspaceRemovableResource)
   /// A resource without an internal ID, which is a bug. ``WorkspaceInternalID`` reports it.
@@ -611,6 +615,7 @@ public enum WorkspaceRuntimeError: Error, LocalizedError, Equatable, Sendable {
 
   public var errorDescription: String? {
     switch self {
+    case .lastProgram: "A Workspace must keep at least one Program."
     case .missingInternalID: "A Workspace resource has no internal ID."
     case .resourceInUse(_, .videoComponent):
       "A Vision reads this Video Component. Delete the Vision or choose another input first."
