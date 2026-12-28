@@ -885,7 +885,7 @@ extension AppUIComponentTestSuite.Shard2 {
       try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
       defer { try? FileManager.default.removeItem(at: root) }
       let url = root.appendingPathComponent("Show.ldtxworkspace")
-      let document = WorkspaceDocument()
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
       let other = WorkspaceDocument()
       defer {
         document.close()

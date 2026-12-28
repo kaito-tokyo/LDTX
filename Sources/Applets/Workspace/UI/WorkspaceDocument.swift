@@ -264,6 +264,17 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     }
   }
 
+  public static func newWorkspaceDefinition() -> Ldtx_Workspace_V4_WorkspaceDefinitionV4 {
+    .with {
+      $0.programs = [
+        .with {
+          $0.internalID = WorkspaceInternalIDGenerator.shared.next()
+          $0.displayName = "Default"
+        }
+      ]
+    }
+  }
+
   public init(
     definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4 = .init(),
     preferences: Ldtx_Workspace_V4_WorkspacePreferencesV4 = .init(),
@@ -316,6 +327,11 @@ extension WorkspaceDocument: ReadableDocument {
       -> sending Snapshot
     {
       var workspace = try WorkspaceBundleReaderV4(at: source).read()
+      guard !workspace.definition.programs.isEmpty else {
+        throw WorkspaceV4ValidationError(diagnostics: [
+          .init(path: "definition.programs", error: .emptyPrograms)
+        ])
+      }
       try workspace.definition.normalizeRichTextVariableIDs()
       try workspace.definition.validateRichTextDocuments()
       workspace.visionModels = try WorkspaceModelFiles.stage(

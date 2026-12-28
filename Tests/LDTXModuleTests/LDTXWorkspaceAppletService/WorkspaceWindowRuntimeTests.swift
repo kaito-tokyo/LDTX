@@ -269,6 +269,17 @@ struct WorkspaceWindowRuntimeIntegrationTestSuite {
           $0.error == .missingAudioInputDevice(999)
         } == true
       })
+    let preferencesBeforeDeletion = runtime.preferences
+    #expect(throws: WorkspaceRuntimeError.lastProgram) {
+      try runtime.removeProgram(internalID: id)
+    }
+    expectEqual(
+      runtime.preferences.landscapeProgramPreferences[id],
+      preferencesBeforeDeletion.landscapeProgramPreferences[id])
+    expectEqual(
+      runtime.preferences.portraitProgramPreferences[id],
+      preferencesBeforeDeletion.portraitProgramPreferences[id])
+    _ = try runtime.addProgram(displayName: "Second")
     try runtime.removeProgram(internalID: id)
     expectTrue(runtime.preferences.landscapeProgramPreferences[id] == nil)
     expectTrue(runtime.preferences.portraitProgramPreferences[id] == nil)

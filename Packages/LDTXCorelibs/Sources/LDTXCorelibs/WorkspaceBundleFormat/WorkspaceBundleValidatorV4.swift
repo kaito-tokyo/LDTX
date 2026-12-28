@@ -690,6 +690,7 @@ public struct WorkspaceV4ValidationError: LocalizedError, Sendable {
 }
 
 public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
+  case emptyPrograms
   case missingConcreteDefinition
   case invalidInternalID
   case duplicateInternalID
@@ -741,6 +742,7 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
 extension WorkspaceV4IntegrityError: LocalizedError {
   public var errorDescription: String? {
     switch self {
+    case .emptyPrograms: "A Workspace must contain at least one Program."
     case .missingConcreteDefinition: "A resource has no concrete definition."
     case .invalidInternalID: "Resource IDs must be positive."
     case .duplicateInternalID: "Resource IDs must be unique across the Workspace."

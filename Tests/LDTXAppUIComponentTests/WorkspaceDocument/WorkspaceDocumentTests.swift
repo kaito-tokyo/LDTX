@@ -431,7 +431,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
       let url = root.appendingPathComponent("Workspace.ldtxworkspace")
-      let document = WorkspaceDocument()
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
       setDisplayName("Main", in: document)
       try await saveWorkspaceDocument(document, to: url)
       let reopened = try await loadWorkspaceDocument(at: url)
@@ -582,7 +582,7 @@ extension AppUIComponentTestSuite.Shard1 {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
       let url = root.appendingPathComponent("Workspace.ldtxworkspace")
-      let document = WorkspaceDocument()
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
       try await saveWorkspaceDocument(document, to: url)
       let progress = ProgressManager(totalCount: 1)
       let previous = try await WorkspaceDocument.Reader().read(
@@ -706,6 +706,24 @@ extension AppUIComponentTestSuite.Shard1 {
       await #expect(throws: (any Error).self) {
         try await WorkspaceDocument.Reader().read(
           from: url, progress: progress.subprogress(assigningCount: 1))
+      }
+    }
+
+    @Test("LUB-1047: Opening a Workspace requires at least one Program")
+    func openingRejectsWorkspaceWithoutPrograms() async throws {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: url) }
+      let workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+      try WorkspaceBundleWriterV4().write(workspace, to: url)
+      let repairInput = try WorkspaceBundleReaderV4(at: url).read()
+      expectTrue(repairInput.definition.programs.isEmpty)
+
+      let progress = ProgressManager(totalCount: 1)
+      await #expect {
+        try await WorkspaceDocument.Reader().read(
+          from: url, progress: progress.subprogress(assigningCount: 1))
+      } throws: {
+        ($0 as? WorkspaceV4ValidationError)?.diagnostics.map(\.error) == [.emptyPrograms]
       }
     }
 
@@ -898,7 +916,7 @@ extension AppUIComponentTestSuite.Shard1 {
     func readBeforeUIRepresentation() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let original = WorkspaceDocument()
+      let original = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
       setDisplayName("Loaded", in: original)
       try await saveWorkspaceDocument(original, to: root)
       let progress = ProgressManager(totalCount: 1)

@@ -23,7 +23,7 @@ extension AppUIComponentTestSuite.Shard1 {
 
     @Test("LUB-1048: Repeated edits history and persistence")
     func repeatedEditsHistoryAndPersistence() async throws {
-      let document = WorkspaceDocument(definition: .init(), preferences: .init())
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
       document.editWorkspace(undoManager: nil) {
         $0.definition.videoComponents = [
           WorkspaceResourceFactory.makeClock(id: 360451, name: "Clock")

@@ -25,6 +25,7 @@ struct WorkspaceProgramActions {
   }
 
   var canEditPrograms: Bool { !document.isOutputActive && !document.isClosed }
+  var canDeleteProgram: Bool { canEditPrograms && document.workspaceDefinition.programs.count > 1 }
 
   /// The Program shown as selected: the saved selection when it is still defined, otherwise the
   /// first Program. Reading it never rewrites the saved selection.
@@ -266,7 +267,7 @@ struct WorkspaceProgramSwitcherBar: View {
       Button("Rename…") { renameTarget = .init(id: program.id, name: name) }
         .disabled(!actions.canEditPrograms)
       Button("Delete…") { deleteTarget = .init(id: program.id, name: name) }
-        .disabled(!actions.canEditPrograms)
+        .disabled(!actions.canDeleteProgram)
       Divider()
       Button("Edit Programs…") { isEditing = true }
     }
@@ -413,6 +414,7 @@ struct WorkspaceProgramsEditor: View {
             Button("Delete…", role: .destructive) {
               deleteTarget = .init(id: entry.id, name: name)
             }
+            .disabled(!actions.canDeleteProgram)
           }
           .disabled(!canEdit)
         }

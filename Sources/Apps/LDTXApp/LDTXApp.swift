@@ -42,7 +42,9 @@ struct LDTXApp: App {
     DocumentGroup { (document: WorkspaceDocument) in
       WorkspaceDocumentContent(document: document)
     } makeDocument: { [appDelegate] configuration, _ in
-      WorkspaceDocument(configuration: configuration) { [weak appDelegate] id in
+      WorkspaceDocument(
+        definition: WorkspaceDocument.newWorkspaceDefinition(), configuration: configuration
+      ) { [weak appDelegate] id in
         appDelegate?.closeWorkspace(runtimeID: id)
       }
     }

@@ -14,6 +14,19 @@ extension AppUIComponentTestSuite.Shard2 {
   struct WorkspaceProgramActionsIntegrationTestSuite {
     init() { _ = UIComponentTestEnvironment.documentController }
 
+    @Test("LUB-1050: A new Workspace starts with one Default Program")
+    func newWorkspaceStartsWithDefaultProgram() throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let program = try #require(document.workspaceDefinition.programs.first)
+      let internalID = try #require(program.internalID)
+      let actions = WorkspaceProgramActions(document: document, appletData: .shared)
+
+      expectEqual(document.workspaceDefinition.programs.count, 1)
+      expectEqual(program.displayName, "Default")
+      expectEqual(actions.selectedProgramID, internalID)
+      expectTrue(!actions.canDeleteProgram)
+    }
+
     @Test("LUB-1050: Rename validates all resource names and preserves rejected edits")
     func renameValidatesResourceNames() throws {
       let service = WorkspaceDocument(definition: .init(), preferences: .init())
@@ -125,6 +138,8 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(document.hasTestModelChanges)
       document.captureTestBaseline()
       #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 3_309_571) }
+      #expect(throws: (any Error).self) { try controller.removeProgram(internalID: 3_276_803) }
+      expectEqual(service.workspaceDefinition.programs.map(\.internalID), [3_276_803])
       expectTrue(!document.hasTestModelChanges)
       try await saveWorkspaceDocument(document, to: url, operation: .saveOperation)
       let reopened = try await loadWorkspaceDocument(at: url)
