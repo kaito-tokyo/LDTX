@@ -212,3 +212,42 @@ kernel void canvasPackNV12Kernel(
     float2 c = clamp(chromaSum / count, float2(-0.5f), float2(0.5f));
     outputChroma.write(float4(c * chromaScale + 128.0f / 255.0f, 0.0f, 1.0f), gid);
 }
+
+struct CanvasDirectChromaUniforms {
+    CanvasCameraUniforms camera;
+    uint2 firstBlock;
+    uint layerIndex;
+    uint layerCount;
+    uint outputVideoRange;
+};
+
+// Replace the packed chroma only where this opaque camera owns the entire block.
+// Preserve the per-pixel blend wherever a later layer could cover even one pixel.
+kernel void canvasDirectCameraChromaKernel(
+    texture2d<float> chroma [[texture(0)]],
+    texture2d<float, access::write> output [[texture(1)]],
+    constant CanvasDirectChromaUniforms& uniforms [[buffer(0)]],
+    constant uint4* rects [[buffer(1)]],
+    uint2 tid [[thread_position_in_grid]]
+) {
+    uint2 gid = tid + uniforms.firstBlock;
+    uint2 base = gid * 2u;
+    for (uint i = uniforms.layerIndex + 1u; i < uniforms.layerCount; ++i) {
+        uint4 rect = rects[i];
+        if (all(rect.xy < rect.zw) && all(base < rect.zw) && all(base + 2u > rect.xy)) {
+            return;
+        }
+    }
+
+    uint4 rect = rects[uniforms.layerIndex];
+    float2 center = float2(base - rect.xy) + 1.0f;
+    float2 uv = uniforms.camera.sourceOrigin
+        + center / float2(rect.zw - rect.xy) * uniforms.camera.sourceScale;
+    float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
+    if (uniforms.camera.videoRange != 0u) {
+        c *= 255.0f / 224.0f;
+    }
+    float scale = uniforms.outputVideoRange != 0u ? 224.0f / 255.0f : 1.0f;
+    c = clamp(c, float2(-0.5f), float2(0.5f)) * scale + 128.0f / 255.0f;
+    output.write(float4(c, 0.0f, 1.0f), gid);
+}

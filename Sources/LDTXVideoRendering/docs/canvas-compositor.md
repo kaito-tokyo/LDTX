@@ -49,9 +49,15 @@ Program buffers are `420v`. `H264VideoEncoder` passes them to VideoToolbox
 unchanged and rejects full-range input; see
 [Rendering Pipeline Data Formats](rendering-pipeline.md).
 
-Chroma is averaged in the pack pass, which matches top-left 2×2 siting for
-overlays. Camera chroma is upsampled into the canvas and averaged again, so
-exact chroma values at odd rectangle edges differ slightly from the source.
+For a complete 2×2 block covered by an unmasked camera and untouched by later
+layers, a subsequent dispatch replaces the packed chroma with one bilinear
+sample at the block center mapped through the camera's crop. It uses the same
+range conversion as the pack pass. Partial blocks, masked cameras and blocks
+intersecting any later layer use the per-pixel blended chroma average. The
+direct sampler uses a centered chroma grid when the input is tagged Center or
+has no chroma-location attachment, following the normalized texture convention.
+An explicit non-centered location on either field keeps the blended pack
+result. Luma always comes from the original canvas.
 
 ## Preview and completion
 
