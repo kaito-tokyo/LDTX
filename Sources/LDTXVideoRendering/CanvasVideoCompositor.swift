@@ -36,6 +36,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   private let retainedTexturePipeline: MTLRenderPipelineState
   private let retainedTextureAlphaPipeline: MTLRenderPipelineState
   private let packPipeline: MTLComputePipelineState
+  private let directCameraChromaPipeline: MTLComputePipelineState
   private let outputCanvasResourceManager: OutputCanvasResourceManager
   private let outputPixelBufferRequest: OutputCanvasResourceManager.PixelBufferRequest
   private let lock = NSLock()
@@ -74,6 +75,14 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   private struct RetainedUniforms {
     var sourceOrigin: SIMD2<Float>
     var sourceScale: SIMD2<Float>
+  }
+
+  private struct DirectChromaUniforms {
+    var camera: CameraUniforms
+    var firstBlock: SIMD2<UInt32>
+    var layerIndex: UInt32
+    var layerCount: UInt32
+    var outputVideoRange: UInt32
   }
 
   /// - Parameter outputPixelFormat: `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange` (the
@@ -177,6 +186,11 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
         throw VideoCompositorError.shaderCompilationFailed("canvasPackNV12Kernel was not found.")
       }
       packPipeline = try device.makeComputePipelineState(function: pack)
+      guard let directChroma = library.makeFunction(name: "canvasDirectCameraChromaKernel") else {
+        throw VideoCompositorError.shaderCompilationFailed(
+          "canvasDirectCameraChromaKernel was not found.")
+      }
+      directCameraChromaPipeline = try device.makeComputePipelineState(function: directChroma)
     } catch let error as VideoCompositorError {
       throw error
     } catch {
@@ -287,6 +301,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
         height: max(1, packPipeline.maxTotalThreadsPerThreadgroup / width),
         depth: 1))
     packEncoder.endEncoding()
+    try encodeDirectCameraChroma(
+      components, output: output, videoRange: videoRange, commandBuffer: commandBuffer)
 
     commandBuffer.commit()
     commandBuffer.waitUntilCompleted()
@@ -305,6 +321,84 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   }
 
   // MARK: Encoding
+
+  private func encodeDirectCameraChroma(
+    _ components: [MetalVideoComponentCommand], output: NV12PlaneTextures, videoRange: UInt32,
+    commandBuffer: MTLCommandBuffer
+  ) throws {
+    let candidates = components.enumerated().compactMap {
+      index, command -> (Int, MTLTexture, CameraUniforms)? in
+      guard
+        case .cameraInput(let camera) = command,
+        case .nv12Textures(let buffer, _, let chroma, nil, _, _) = camera.source,
+        Self.usesCenteredChroma(buffer)
+      else { return nil }
+      return (
+        index, chroma,
+        Self.cameraUniforms(camera, pixelFormat: CVPixelBufferGetPixelFormatType(buffer))
+      )
+    }
+    guard !candidates.isEmpty else { return }
+
+    let rects = components.map { command in
+      switch command {
+      case .solidColor(let layer): layer.destinationRect
+      case .linearGradient(let layer): layer.destinationRect
+      case .radialGradient(let layer): layer.destinationRect
+      case .conicGradient(let layer): layer.destinationRect
+      case .cameraInput(let layer): layer.destinationRect
+      case .retainedTexture(let layer): layer.destinationRect
+      case .testPattern(let layer): layer.destinationRect
+      }
+    }
+    let boundsBuffer = rects.withUnsafeBytes { bytes in
+      device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count)
+    }
+    guard let boundsBuffer else { throw VideoCompositorError.textureCreationFailed }
+    guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
+      throw VideoCompositorError.commandEncoderCreationFailed
+    }
+    encoder.setComputePipelineState(directCameraChromaPipeline)
+    encoder.setTexture(output.chroma, index: 1)
+    encoder.setBuffer(boundsBuffer, offset: 0, index: 1)
+    let threadWidth = directCameraChromaPipeline.threadExecutionWidth
+    let group = MTLSize(
+      width: threadWidth,
+      height: min(8, directCameraChromaPipeline.maxTotalThreadsPerThreadgroup / threadWidth),
+      depth: 1)
+    for (index, chroma, cameraUniforms) in candidates {
+      let rect = rects[index]
+      let x0 = (Int(rect.x) + 1) / 2
+      let y0 = (Int(rect.y) + 1) / 2
+      let x1 = min(Int(rect.z), configuration.width) / 2
+      let y1 = min(Int(rect.w), configuration.height) / 2
+      guard x1 > x0, y1 > y0 else { continue }
+      var uniforms = DirectChromaUniforms(
+        camera: cameraUniforms, firstBlock: SIMD2(UInt32(x0), UInt32(y0)),
+        layerIndex: UInt32(index), layerCount: UInt32(components.count),
+        outputVideoRange: videoRange)
+      encoder.setTexture(chroma, index: 0)
+      encoder.setBytes(&uniforms, length: MemoryLayout<DirectChromaUniforms>.stride, index: 0)
+      encoder.dispatchThreads(
+        MTLSize(width: x1 - x0, height: y1 - y0, depth: 1), threadsPerThreadgroup: group)
+    }
+    encoder.endEncoding()
+  }
+
+  // Untagged inputs follow the existing normalized texture coordinate convention.
+  // Keep the blended pack result when explicit metadata describes a different grid.
+  private static func usesCenteredChroma(_ buffer: CVPixelBuffer) -> Bool {
+    for key in [
+      kCVImageBufferChromaLocationTopFieldKey, kCVImageBufferChromaLocationBottomFieldKey,
+    ] {
+      if let value = CVBufferCopyAttachment(buffer, key, nil),
+        !CFEqual(value, kCVImageBufferChromaLocation_Center)
+      {
+        return false
+      }
+    }
+    return true
+  }
 
   private func encode(
     _ component: MetalVideoComponentCommand, into encoder: MTLRenderCommandEncoder
@@ -360,21 +454,9 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
         component.source
     else { return }
     let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
-    let detectedVideoRange: Bool
-    switch pixelFormat {
-    case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-      detectedVideoRange = true
-    case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-      detectedVideoRange = false
-    default:
+    guard Self.isSupportedOutputFormat(pixelFormat) else {
       throw VideoCompositorError.unsupportedPixelBufferFormat(pixelFormat)
     }
-    let videoRange: Bool =
-      switch component.colorRangeOverride {
-      case .unspecified: detectedVideoRange
-      case .videoRange: true
-      case .fullRange: false
-      }
     // The source's plane views are sampled directly, so a frame drawn by several Programs is
     // viewed as textures once rather than once per compositor.
     guard lumaTexture.pixelFormat == .r8Unorm, chromaTexture.pixelFormat == .rg8Unorm else {
@@ -392,10 +474,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     guard let pipeline = cameraPipelines[alphaKind] else {
       throw VideoCompositorError.invalidConfiguration
     }
-    var uniforms = CameraUniforms(
-      sourceOrigin: SIMD2<Float>(component.sourceRect.x, component.sourceRect.y),
-      sourceScale: SIMD2<Float>(component.sourceRect.z, component.sourceRect.w),
-      videoRange: videoRange ? 1 : 0)
+    var uniforms = Self.cameraUniforms(component, pixelFormat: pixelFormat)
     draw(component.destinationRect, pipeline: pipeline, encoder: encoder) {
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<CameraUniforms>.stride, index: 0)
       encoder.setFragmentTexture(lumaTexture, index: 0)
@@ -406,6 +485,21 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       case .foregroundShare: encoder.setFragmentTexture(alphaTexture, index: 3)
       }
     }
+  }
+
+  private static func cameraUniforms(
+    _ component: CameraInputComponent, pixelFormat: OSType
+  ) -> CameraUniforms {
+    let videoRange =
+      switch component.colorRangeOverride {
+      case .unspecified: pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+      case .videoRange: true
+      case .fullRange: false
+      }
+    return CameraUniforms(
+      sourceOrigin: SIMD2<Float>(component.sourceRect.x, component.sourceRect.y),
+      sourceScale: SIMD2<Float>(component.sourceRect.z, component.sourceRect.w),
+      videoRange: videoRange ? 1 : 0)
   }
 
   private func encodeRetainedTexture(

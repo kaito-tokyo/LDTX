@@ -18,6 +18,147 @@ struct CanvasVideoCompositorIntegrationTestSuite {
   private static let height = 64
 
   @Test(
+    "LUB-1021: Camera chroma retains a sharp edge at 100% and 85%",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil),
+    arguments: [false, true])
+  func cameraChromaSamplesOutputBlockCenter(shrunk: Bool) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: 80, height: 40, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try makeChromaEdge(width: 80, height: 40)
+    let rect: SIMD4<UInt32> = shrunk ? [4, 2, 72, 36] : [0, 0, 80, 40]
+    let direct = try edgeCommand(input, rect: rect, device: device)
+    let fallback = try edgeCommand(input, rect: rect, device: device, withOpaqueMask: true)
+    let output = try compositor.renderCommands([direct])
+    let baseline = try compositor.renderCommands([fallback])
+
+    expectEqual(try Planes(output).luma, try Planes(baseline).luma)
+    let boundary = shrunk ? 19 : 20
+    expectEqual(chroma(in: output, x: boundary - 1, y: 8), SIMD2<UInt8>(64, 192))
+    expectEqual(chroma(in: output, x: boundary, y: 8), SIMD2<UInt8>(192, 64))
+    expectTrue(chroma(in: baseline, x: boundary - 1, y: 8).x > 64)
+    expectTrue(chroma(in: baseline, x: boundary, y: 8).x < 192)
+    if !shrunk {
+      expectEqual(try Planes(output).chroma, try Planes(input).chroma)
+    }
+  }
+
+  @Test(
+    "LUB-1021: Partial camera blocks and layers above the camera keep per-pixel blending",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil),
+    arguments: [Float(1), Float(0.5)])
+  func overlaidBlocksKeepPerPixelBlending(opacity: Float) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: 80, height: 40, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try makeChromaEdge(width: 80, height: 40)
+    let rect: SIMD4<UInt32> = [0, 1, 80, 39]
+    let camera = try edgeCommand(input, rect: rect, device: device)
+    let fallback = try edgeCommand(input, rect: rect, device: device, withOpaqueMask: true)
+    let overlay = MetalVideoComponentCommand.solidColor(
+      SolidColorComponent(color: [0, 0, 1, 1], destinationRect: [39, 4, 50, 21], opacity: opacity))
+    let background = MetalVideoComponentCommand.solidColor(
+      SolidColorComponent(color: [0, 1, 0, 1], destinationRect: [0, 0, 80, 40], opacity: 0.5))
+    let output = try compositor.renderCommands([background, camera, overlay])
+    let baseline = try compositor.renderCommands([background, fallback, overlay])
+
+    expectEqual(try Planes(output).luma, try Planes(baseline).luma)
+    for y in 0..<20 {
+      for x in 0..<40 where y == 0 || y == 19 || ((2...10).contains(y) && (19..<25).contains(x)) {
+        #expect(chroma(in: output, x: x, y: y) == chroma(in: baseline, x: x, y: y))
+      }
+    }
+    expectEqual(chroma(in: output, x: 19, y: 12), SIMD2<UInt8>(64, 192))
+    expectTrue(chroma(in: output, x: 19, y: 12) != chroma(in: baseline, x: 19, y: 12))
+  }
+
+  @Test(
+    "LUB-1021: Cropped portrait camera respects odd placement and explicit chroma location",
+    .enabled(if: MTLCreateSystemDefaultDevice() != nil))
+  func croppedPortraitCameraRespectsChromaLocation() throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: VideoCompositorConfiguration(
+        width: 40, height: 80, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try makeChromaEdge(width: 80, height: 40)
+    let rect: SIMD4<UInt32> = [1, 3, 37, 77]
+    let crop: SIMD4<Float> = [0.25 + 0.5 / 36, 0, 0.5, 1]
+    let camera = try edgeCommand(input, rect: rect, device: device, crop: crop)
+    let fallback = try edgeCommand(
+      input, rect: rect, device: device, crop: crop, withOpaqueMask: true)
+    let baseline = try compositor.renderCommands([fallback])
+    let untagged = try compositor.renderCommands([camera])
+    expectEqual(chroma(in: untagged, x: 8, y: 20), SIMD2<UInt8>(64, 192))
+    expectEqual(chroma(in: untagged, x: 10, y: 20), SIMD2<UInt8>(192, 64))
+    expectTrue(chroma(in: untagged, x: 8, y: 20) != chroma(in: baseline, x: 8, y: 20))
+    for x in 0..<20 {
+      for y in [1, 38] {
+        expectEqual(chroma(in: untagged, x: x, y: y), chroma(in: baseline, x: x, y: y))
+      }
+    }
+
+    CVBufferSetAttachment(
+      input, kCVImageBufferChromaLocationTopFieldKey, kCVImageBufferChromaLocation_Center,
+      .shouldPropagate)
+    let centered = try compositor.renderCommands([camera])
+    expectEqual(try Planes(centered).chroma, try Planes(untagged).chroma)
+
+    CVBufferSetAttachment(
+      input, kCVImageBufferChromaLocationBottomFieldKey, kCVImageBufferChromaLocation_Left,
+      .shouldPropagate)
+    let nonCentered = try compositor.renderCommands([camera])
+    expectEqual(try Planes(nonCentered).chroma, try Planes(baseline).chroma)
+    expectEqual(try Planes(nonCentered).luma, try Planes(untagged).luma)
+  }
+
+  private func makeChromaEdge(width: Int, height: Int) throws -> CVPixelBuffer {
+    let buffer = try makeNV12InputPixelBuffer(width: width, height: height)
+    fillLuma(of: buffer, with: 128)
+    CVPixelBufferLockBaseAddress(buffer, [])
+    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+    let uv = try require(CVPixelBufferGetBaseAddressOfPlane(buffer, 1))
+      .assumingMemoryBound(to: UInt8.self)
+    let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+    for row in 0..<(height / 2) {
+      for x in 0..<(width / 2) {
+        let left = x < width / 4
+        uv[row * stride + x * 2] = left ? 64 : 192
+        uv[row * stride + x * 2 + 1] = left ? 192 : 64
+      }
+    }
+    return buffer
+  }
+
+  private func edgeCommand(
+    _ buffer: CVPixelBuffer, rect: SIMD4<UInt32>, device: MTLDevice,
+    crop: SIMD4<Float> = [0, 0, 1, 1], withOpaqueMask: Bool = false
+  ) throws -> MetalVideoComponentCommand {
+    let planes = try NV12PlaneTextures(pixelBuffer: buffer, device: device, normalized: true)
+    var mask: MTLTexture?
+    if withOpaqueMask {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .r8Unorm, width: 2, height: 2, mipmapped: false)
+      let texture = try require(device.makeTexture(descriptor: descriptor))
+      let opaque = [UInt8](repeating: 255, count: 4)
+      texture.replace(
+        region: MTLRegionMake2D(0, 0, 2, 2), mipmapLevel: 0, withBytes: opaque, bytesPerRow: 2)
+      mask = texture
+    }
+    return .cameraInput(
+      CameraInputComponent(
+        source: .nv12Textures(
+          pixelBuffer: buffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
+          alphaTexture: mask, alphaMaskKind: withOpaqueMask ? .foregroundShare : nil,
+          contentKind: .captured),
+        destinationRect: rect, sourceRect: crop))
+  }
+
+  @Test(
     "LUB-1021: Canvas compositor writes video range into video-range buffers",
     .enabled(if: MTLCreateSystemDefaultDevice() != nil))
   func canvasCompositorWritesVideoRange() throws {
