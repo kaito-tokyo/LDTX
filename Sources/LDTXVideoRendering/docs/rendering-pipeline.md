@@ -24,9 +24,10 @@ fixed by the encoders.
   full-range stream.
 - **Preview:** the Program preview kernel expands video-range frames to full
   range before converting to RGB.
-- **Encoded stream:** H.264 at level 4.2, High profile unless a Twitch
-  Enhanced Broadcasting rendition asks for Main, at the configured size, frame
-  rate, and constant bit rate, Rec.709 primaries/transfer/matrix, 8-bit 4:2:0,
+- **Encoded stream:** H.264 Main profile at level 4.2. Twitch Enhanced
+  Broadcasting renditions use their negotiated profile at level 4.2. Each
+  stream uses its configured size, frame rate, and constant bit rate,
+  Rec.709 primaries/transfer/matrix, 8-bit 4:2:0,
   **video range**, a closed GOP whose key-frame interval is the target segment
   duration (2 seconds by default) counted in frames, and no B-frames. When
   frames are missing, a GOP ends at most half a second after that duration.

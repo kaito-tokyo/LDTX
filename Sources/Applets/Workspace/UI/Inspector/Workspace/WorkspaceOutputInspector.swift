@@ -77,7 +77,8 @@ struct WorkspaceOutputInspector: View {
   /// Canvas video bit rates offered for editing, in bits per second. They include YouTube's
   /// H.264 1080p minimum and recommended rates for 30 and 60 fps, and Standard Twitch's limit.
   static let videoBitRateChoices: [UInt32] = [
-    25_000_000, 17_000_000, 14_000_000, 12_000_000, 10_000_000, 8_000_000, 6_000_000, 5_000_000,
+    25_000_000, 17_000_000, 14_000_000, 12_000_000, 10_000_000, 8_000_000, 6_800_000, 6_000_000,
+    5_000_000,
   ]
 
   /// The published `docs/guides/bit-rate.html`. Released versions open it, so it must not move.

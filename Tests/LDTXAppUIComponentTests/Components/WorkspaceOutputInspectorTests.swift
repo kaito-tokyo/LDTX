@@ -13,8 +13,8 @@ extension AppUIComponentTestSuite.Shard1 {
     @Test(
       "LUB-1048: Choosing a bit rate preset or Default edits one canvas as one Undo step",
       arguments: [
-        (\.landscapeVideoBitRate, 10_000_000), (\.landscapeVideoBitRate, nil),
-        (\.portraitVideoBitRate, 10_000_000), (\.portraitVideoBitRate, nil),
+        (\.landscapeVideoBitRate, 6_800_000), (\.landscapeVideoBitRate, nil),
+        (\.portraitVideoBitRate, 6_800_000), (\.portraitVideoBitRate, nil),
       ] as [(WritableKeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?> & Sendable, UInt32?)])
     func bitRateChoiceEditsOneCanvas(
       keyPath: WritableKeyPath<Ldtx_Workspace_V4_CanvasConfiguration, UInt32?> & Sendable,
@@ -34,6 +34,9 @@ extension AppUIComponentTestSuite.Shard1 {
       let original = document.workspace
       let selection = inspector.videoBitRateSelection(keyPath)
 
+      if let choice {
+        expectTrue(WorkspaceOutputInspector.videoBitRateChoices.contains(choice))
+      }
       _ = inspector.body
       expectEqual(selection.wrappedValue, saved[keyPath: keyPath])
       expectEqual(document.workspace, original)

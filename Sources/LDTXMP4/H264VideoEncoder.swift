@@ -97,6 +97,13 @@ public enum H264VideoEncoderProfile: Equatable, Sendable {
     }
   }
 
+  var maximumBitRate: Int {
+    switch self {
+    case .main: 50_000_000
+    case .high: 62_500_000
+    }
+  }
+
   var displayName: String {
     switch self {
     case .high: "High@L4.2"
@@ -108,7 +115,6 @@ public enum H264VideoEncoderProfile: Equatable, Sendable {
 public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   static let maximumMacroblocksPerFrame = 8_704
   static let maximumMacroblocksPerSecond = 522_240
-  static let maximumBitRate = 62_500_000
 
   public var width: Int
   public var height: Int
@@ -134,7 +140,7 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
     bitRate: Int,
     keyFrameIntervalSeconds: Int = 2,
     requiresHardwareAcceleration: Bool = true,
-    profile: H264VideoEncoderProfile = .high,
+    profile: H264VideoEncoderProfile = .main,
     sourceWidth: Int? = nil,
     sourceHeight: Int? = nil
   ) {
@@ -169,7 +175,7 @@ public struct H264VideoEncoderConfiguration: Equatable, Sendable {
   func validate() throws {
     guard width > 0, height > 0,
       width.isMultiple(of: 2), height.isMultiple(of: 2),
-      frameRate > 0, bitRate > 0, bitRate <= Self.maximumBitRate,
+      frameRate > 0, bitRate > 0, bitRate <= profile.maximumBitRate,
       keyFrameIntervalSeconds > 0,
       sourceWidth >= width, sourceHeight >= height,
       sourceWidth.isMultiple(of: 2), sourceHeight.isMultiple(of: 2)
