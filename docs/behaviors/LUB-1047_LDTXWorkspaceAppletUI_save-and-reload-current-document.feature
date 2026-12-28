@@ -71,3 +71,10 @@ Feature: save and reload current document
     Given a slider drag, or typing in a field from focus to focus loss
     When the operation changes the Workspace many times
     Then Undo reverts the whole operation in one step, and an operation that changes nothing adds no step
+
+  @LUB-1047.10 @UIComponent
+  Scenario: Reject a Workspace with no Programs when opening it in the app
+    Given a saved Workspace package with no Programs
+    When the app opens the Workspace
+    Then document loading fails with a validation error identifying the missing Program
+    And the package remains readable through the shared bundle reader

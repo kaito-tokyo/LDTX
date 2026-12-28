@@ -327,6 +327,11 @@ extension WorkspaceDocument: ReadableDocument {
       -> sending Snapshot
     {
       var workspace = try WorkspaceBundleReaderV4(at: source).read()
+      guard !workspace.definition.programs.isEmpty else {
+        throw WorkspaceV4ValidationError(diagnostics: [
+          .init(path: "definition.programs", error: .emptyPrograms)
+        ])
+      }
       try workspace.definition.normalizeRichTextVariableIDs()
       try workspace.definition.validateRichTextDocuments()
       workspace.visionModels = try WorkspaceModelFiles.stage(

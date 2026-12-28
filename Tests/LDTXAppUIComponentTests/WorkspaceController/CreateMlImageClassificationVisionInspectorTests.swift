@@ -296,7 +296,7 @@ extension AppUIComponentTestSuite.Shard1 {
     func addAndSaveClassifier() async throws {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: root) }
-      let document = WorkspaceDocument()
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
       defer { document.close() }
       let store = document
       store.editWorkspace(undoManager: nil) { workspace in
