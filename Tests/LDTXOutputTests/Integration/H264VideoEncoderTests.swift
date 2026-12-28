@@ -122,6 +122,22 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       assertFalse(H264VideoEncoder.isHigh42CodecString("avc1.invalid"))
     }
 
+    @Test("LUB-1061: Bit rate validation follows the H.264 profile")
+    func testBitRateValidationFollowsProfile() throws {
+      var configuration = H264VideoEncoderConfiguration(
+        width: 1_920, height: 1_080, frameRate: 60, bitRate: 50_000_000)
+      try configuration.validate()
+      configuration.bitRate += 1
+      #expect {
+        try configuration.validate()
+      } throws: {
+        guard case .invalidConfiguration = $0 as? H264VideoEncoderError else { return false }
+        return true
+      }
+      configuration.profile = .high
+      try configuration.validate()
+    }
+
     @Test(
       "LUB-1061: Encoder encodes a scaled rendition in the chosen profile",
       arguments: [
@@ -974,7 +990,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
       for pair in zip(keyFrameIndices, keyFrameIndices.dropFirst()) {
         assertLessThanOrEqual(pair.1 - pair.0, 120)
       }
-      assertEqual(try H264VideoEncoder.codecString(from: sampleBuffers[0]), "avc1.64002a")
+      assertTrue(
+        H264VideoEncoder.isCodecString(
+          try H264VideoEncoder.codecString(from: sampleBuffers[0]), matching: .main))
       let encodedBytes = sampleBuffers.reduce(0) {
         $0 + ($1.dataBuffer.map(CMBlockBufferGetDataLength) ?? 0)
       }
@@ -1024,7 +1042,9 @@ extension OutputTestSuite.AVAssetWriterLifecycleIntegrationTestSuite {
         try assertContainsValidAVCCAccessUnit(sampleBuffer)
       }
       try assertContainsH264ParameterSets(sampleBuffers[0])
-      assertEqual(try H264VideoEncoder.codecString(from: sampleBuffers[0]), "avc1.64002a")
+      assertTrue(
+        H264VideoEncoder.isCodecString(
+          try H264VideoEncoder.codecString(from: sampleBuffers[0]), matching: .main))
     }
 
     @Test("LUB-1061: Encoder keeps key frame interval within two seconds")
