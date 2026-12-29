@@ -2,11 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#if os(Linux)
-  import FoundationEssentials
-#else
-  import Foundation
-#endif
+import Foundation
 
 public struct WorkspaceBundleWriterV4 {
   public let bundleURL: URL?
