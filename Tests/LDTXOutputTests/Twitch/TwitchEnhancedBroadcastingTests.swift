@@ -149,6 +149,15 @@ extension OutputTestSuite {
       #expect(!plan.description.contains("live_123_abc"))
     }
 
+    @Test("Preserve user stream key query fields when building the Twitch publish name")
+    func preservePublishQuery() throws {
+      let plan = try TwitchEnhancedBroadcastingPlan(
+        response: Self.response(), canvases: [Self.landscape, Self.portrait],
+        keyFrameIntervalSeconds: 2, streamKeyQuery: "bandwidthtest=true&example=a%20b")
+      #expect(
+        plan.streamName == "live_123_abc?clientConfigId=config-1&bandwidthtest=true&example=a%20b")
+    }
+
     struct RefusalCase: Sendable, CustomTestStringConvertible {
       var difference: String
       var edit: @Sendable (inout [String: Any]) -> Void

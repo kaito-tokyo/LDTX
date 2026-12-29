@@ -65,6 +65,7 @@ public struct WorkspaceV4TwitchEnhancedBroadcasting: Sendable {
       client.fetch(request) { continuation.resume(with: $0) }
     }
     return try TwitchEnhancedBroadcastingPlan(
-      response: response, canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds)
+      response: response, canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds,
+      streamKeyQuery: TwitchStreamKeyConfiguration.query(in: streamKey))
   }
 }

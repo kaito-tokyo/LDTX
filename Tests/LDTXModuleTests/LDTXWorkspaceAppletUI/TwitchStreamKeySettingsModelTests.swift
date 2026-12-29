@@ -50,6 +50,27 @@ struct TwitchStreamKeySettingsModelIntegrationTestSuite {
     }
   }
 
+  @Test("Bandwidth test and normal keys are separate saved configurations")
+  func savesSeparateBandwidthTestKey() throws {
+    try withAppletData { appletData, keychain, defaults in
+      let model = TwitchStreamKeySettingsModel(appletData: appletData)
+      let normal = try model.save(.init(id: "main", name: "Main", streamKey: "example-key"))
+      var test = TwitchStreamKeyConfiguration(id: "test", name: "Test", streamKey: normal.streamKey)
+      test.isBandwidthTest = true
+      try model.save(test)
+
+      let reloaded = WorkspaceAppletData(
+        userDefaults: defaults, streamKeyKeychainOperations: keychain.operations)
+      let stored = try reloaded.loadTwitchStreamKeyConfigurations()
+      expectEqual(stored.map(\.streamKey), ["example-key", "example-key?bandwidthtest=true"])
+      expectEqual(stored.map(\.isBandwidthTest), [false, true])
+
+      test.isBandwidthTest = false
+      expectEqual(test.streamKey, normal.streamKey)
+      #expect(throws: StreamKeySettingsError.self) { try model.save(test) }
+    }
+  }
+
   @Test("Deleting a configuration keeps Workspace assignments")
   func deletingKeepsAssignments() throws {
     try withAppletData { appletData, _, _ in
