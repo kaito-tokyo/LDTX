@@ -7,6 +7,35 @@ import LDTXWorkspaceAppletModel
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Keep the native menu and expose the same choices without requiring a menu traversal.
+private struct OutputChoicePicker<Choice: Hashable>: View {
+  let title: String
+  let identifier: String
+  let selection: Binding<Choice>
+  let choices: [Choice]
+  let label: (Choice) -> String
+  @Environment(\.isEnabled) private var isEnabled
+
+  var body: some View {
+    Picker(title, selection: selection) {
+      ForEach(choices, id: \.self) { choice in
+        Text(label(choice)).tag(choice)
+      }
+    }
+    .accessibilityIdentifier(identifier)
+    .accessibilityActions {
+      if isEnabled {
+        ForEach(choices, id: \.self) { choice in
+          Button("Set \(title) to \(label(choice))") {
+            guard isEnabled, selection.wrappedValue != choice else { return }
+            selection.wrappedValue = choice
+          }
+        }
+      }
+    }
+  }
+}
+
 struct WorkspaceOutputInspector: View {
   @Binding var outputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
   /// Holds the video bit rate of each Canvas, which this Inspector edits as an output setting.
@@ -28,10 +57,15 @@ struct WorkspaceOutputInspector: View {
   }
 
   /// One menu over the YouTube and Twitch switches. The saved switches change only on a choice.
-  private var streamingChoice: Binding<WorkspaceStreamingChoice> {
+  var streamingChoice: Binding<WorkspaceStreamingChoice> {
     Binding(
       get: { outputSettings.streamingChoice },
       set: { outputSettings.setStreamingChoice($0) })
+  }
+
+  var youtubeIngestSelection: Binding<Ldtx_Workspace_V4_YouTubeIngestMode> {
+    $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
+      to: .landscapeRtmps)
   }
 
   /// Shows every non-Portrait Canvas, including unspecified and unknown values, as the
@@ -125,11 +159,9 @@ struct WorkspaceOutputInspector: View {
       }
     }
     Section("Streaming") {
-      Picker("Streaming", selection: streamingChoice) {
-        ForEach(WorkspaceStreamingChoice.allCases, id: \.self) { choice in
-          Text(choice.title).tag(choice)
-        }
-      }
+      OutputChoicePicker(
+        title: "Streaming", identifier: "output.streaming", selection: streamingChoice,
+        choices: WorkspaceStreamingChoice.allCases, label: \.title)
       switch outputSettings.streamingChoice {
       case .off: EmptyView()
       case .youtube:
@@ -186,14 +218,17 @@ struct WorkspaceOutputInspector: View {
   }
 
   @ViewBuilder private var youtubeControls: some View {
-    Picker(
-      "YouTube Ingest",
-      selection: $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
-        to: .landscapeRtmps)
-    ) {
-      Text("Landscape RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.landscapeRtmps)
-      Text("Portrait RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.portraitRtmps)
-      Text("Dual RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.dualRtmps)
+    OutputChoicePicker(
+      title: "YouTube Ingest", identifier: "output.ingest",
+      selection: youtubeIngestSelection,
+      choices: [.landscapeRtmps, .portraitRtmps, .dualRtmps]
+    ) { mode in
+      switch mode {
+      case .landscapeRtmps: "Landscape RTMPS"
+      case .portraitRtmps: "Portrait RTMPS"
+      case .dualRtmps: "Dual RTMPS"
+      default: "Unknown"
+      }
     }
     streamKeyPicker(
       "Landscape Stream Key", assignment: $appletData.landscapeYouTubeLiveStreamIDs[externalID]

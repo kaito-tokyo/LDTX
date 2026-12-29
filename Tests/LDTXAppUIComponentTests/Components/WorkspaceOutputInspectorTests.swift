@@ -63,6 +63,35 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(inspector.videoBitRateSelection(\.landscapeVideoBitRate).wrappedValue == nil)
     }
 
+    @Test("LUB-1079: Output picker bindings preserve ingest across service changes and Undo")
+    func pickerBindings() {
+      let document = WorkspaceDocument(definition: .init(), preferences: .init())
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      let inspector = makeInspector(document: document, undoManager: undo)
+      let initial = document.workspace
+      let streaming = inspector.streamingChoice
+      let ingest = inspector.youtubeIngestSelection
+      expectEqual(ingest.wrappedValue, .landscapeRtmps)
+      expectEqual(document.workspace, initial)
+      undo.beginUndoGrouping()
+      streaming.wrappedValue = .youtube
+      ingest.wrappedValue = .dualRtmps
+      undo.endUndoGrouping()
+      let youtube = document.workspace
+      for choice in [WorkspaceStreamingChoice.twitch, .off, .youtubeAndTwitch] {
+        undo.beginUndoGrouping()
+        streaming.wrappedValue = choice
+        undo.endUndoGrouping()
+        expectEqual(document.workspace.outputSettings.streamingChoice, choice)
+        expectEqual(document.workspace.outputSettings.youtubeSettings?.ingestMode, .dualRtmps)
+        undo.undo()
+        expectEqual(document.workspace, youtube)
+      }
+      undo.undo()
+      expectEqual(document.workspace, initial)
+    }
+
     private func makeInspector(
       document: WorkspaceDocument, undoManager: UndoManager?
     ) -> WorkspaceOutputInspector {

@@ -32,3 +32,13 @@ Feature: Choose supported output combinations
     Then only Landscape records
     When the user disables Landscape
     Then recording is off and the saved selection and custom fields are preserved
+
+  @LUB-1079.5 @Integration
+  Scenario: Choose streaming and ingest modes through accessibility actions
+    Given the Output inspector is editable
+    Then Streaming exposes a named action for each of its four choices
+    When YouTube is selected alone or with Twitch
+    Then YouTube Ingest exposes named actions for Landscape, Portrait and Dual RTMPS
+    And selecting an action has the same effect as choosing the menu item
+    When output is active
+    Then both controls remain readable and expose no custom selection actions
