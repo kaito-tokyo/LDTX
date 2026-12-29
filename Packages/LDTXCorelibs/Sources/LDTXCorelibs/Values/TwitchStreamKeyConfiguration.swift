@@ -23,6 +23,34 @@ public struct TwitchStreamKeyConfiguration: Codable, Identifiable, Equatable, Se
   public var serverURL: String
   public var streamKey: String
 
+  /// Query fields remain part of the stored key, including the bandwidth-test flag.
+  private static let bandwidthTestQueryItem = "bandwidthtest=true"
+
+  public var isBandwidthTest: Bool {
+    get {
+      streamKeyQuery?.split(separator: "&").contains(Substring(Self.bandwidthTestQueryItem))
+        == true
+    }
+    set {
+      guard newValue != isBandwidthTest else { return }
+      let parts = streamKey.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+      var items = (streamKeyQuery ?? "").split(separator: "&", omittingEmptySubsequences: false)
+        .filter { !$0.isEmpty && $0.split(separator: "=", maxSplits: 1).first != "bandwidthtest" }
+      if newValue { items.append(Substring(Self.bandwidthTestQueryItem)) }
+      let query = items.isEmpty ? "" : "?" + items.joined(separator: "&")
+      streamKey = String(parts.first ?? "") + query
+    }
+  }
+
+  private var streamKeyQuery: String? {
+    Self.query(in: streamKey)
+  }
+
+  public static func query(in streamKey: String) -> String? {
+    streamKey.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+      .dropFirst().first.map(String.init)
+  }
+
   public init(
     id: String = UUID().uuidString, name: String = "",
     serverURL: String = TwitchStreamKeyConfiguration.defaultServerURL, streamKey: String = ""

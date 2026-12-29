@@ -88,6 +88,11 @@ public struct TwitchStreamKeySettingsView: View {
     HStack {
       VStack(alignment: .leading) {
         Text(configuration.name)
+        if configuration.isBandwidthTest {
+          Text("Bandwidth Test")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
         Text(configuration.serverURL)
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -171,12 +176,19 @@ struct TwitchStreamKeyEditor: View {
             }
           }
           SecureField("Stream Key", text: $configuration.streamKey)
+          Toggle("Bandwidth Test", isOn: $configuration.isBandwidthTest)
+            .toggleStyle(.checkbox)
+            .disabled(configuration.streamKey.isEmpty)
         } header: {
           Text(isNew ? "Add Stream Key" : "Edit Stream Key")
         } footer: {
           VStack(alignment: .leading, spacing: 4) {
             Text(
               "Copy the primary stream key from the Twitch Creator Dashboard. The default server routes to a nearby Twitch ingest server; enter another RTMPS server URL only when Twitch recommends one."
+            )
+            .foregroundStyle(.secondary)
+            Text(
+              "Save a separate stream key for bandwidth tests, then select it in the Workspace’s Output inspector."
             )
             .foregroundStyle(.secondary)
             if (try? configuration.destination())?.usesTLS == false {

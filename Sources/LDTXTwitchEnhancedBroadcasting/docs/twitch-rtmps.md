@@ -35,6 +35,11 @@ port 443, or an `rtmp` server URL on any port, with one path component. LDTX doe
 list. Save requires unique names and keys, and saves the complete collection to
 the Keychain.
 
+For a bandwidth test, add a separate named key and select **Bandwidth Test**
+in its editor. LDTX stores the test query as part of that key and labels the
+entry without displaying the key. Choose the test entry in the Workspace
+Output inspector when you want to use it.
+
 Twitch configurations are stored in their own generic-password item, service
 `tokyo.kaito.ldtx.twitch-stream-keys`, under the same data-protection Keychain
 policy as YouTube configurations. The credential rules in
@@ -81,7 +86,8 @@ A track outside that refuses the configuration rather than being approximated,
 because each track is encoded from its Canvas on the Workspace clock (see the
 clock-aligned renditions in [Workspace clock](../../LDTXProgramRuntime/docs/workspace-clock.md)). The
 stream is published under the configuration's authentication value with
-`?clientConfigId=<config_id>`.
+`?clientConfigId=<config_id>` and the registered key's query fields. The
+configuration request uses the complete registered key, including its query.
 
 Twitch rates the Mac in the answer. An error ends startup with Twitch's message.
 A warning, such as a GPU below Twitch's recommendation, asks the user whether to

@@ -80,7 +80,7 @@ public struct TwitchEnhancedBroadcastingPlan: Equatable, Sendable,
   public var statusLink: TwitchEnhancedBroadcastingStatusLink?
   /// The RTMPS ingest URL with the stream key placeholder removed.
   public var ingestURL: URL
-  /// The stream name to publish: the authentication value with `?clientConfigId=`.
+  /// The stream name to publish: the authentication value with the configuration ID and key query.
   public var streamName: String
   public var videoTracks: [TwitchEnhancedBroadcastingVideoTrack]
   /// The AAC bit rate in bits per second.
@@ -172,10 +172,13 @@ extension TwitchEnhancedBroadcastingPlan {
   public init(
     response: TwitchClientConfigurationResponse,
     canvases: [TwitchClientConfigurationCanvas],
-    keyFrameIntervalSeconds: Int
+    keyFrameIntervalSeconds: Int,
+    streamKeyQuery: String? = nil
   ) throws(TwitchEnhancedBroadcastingPlanError) {
     let status = try Self.status(response.status)
-    guard let configID = response.meta?.configID, !configID.isEmpty else {
+    guard let configID = response.meta?.configID, !configID.isEmpty,
+      !configID.contains("&"), !configID.contains("#")
+    else {
       throw .missingConfigID
     }
     guard
@@ -213,7 +216,9 @@ extension TwitchEnhancedBroadcastingPlan {
     }
     self.init(
       configID: configID, status: status, ingestURL: ingestURL,
-      streamName: "\(authentication)?clientConfigId=\(configID)", videoTracks: tracks,
+      streamName: "\(authentication)?clientConfigId=\(configID)"
+        + (streamKeyQuery.flatMap { $0.isEmpty ? nil : "&" + $0 } ?? ""),
+      videoTracks: tracks,
       audioBitRate: audioKbps * 1000, audioChannels: 2,
       statusLink: Self.statusLink(response.status?.htmlEnUS ?? ""), vodAudioTrack: vodAudioTrack)
   }
