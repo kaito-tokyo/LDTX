@@ -32,7 +32,6 @@ public struct LDTXRecordPlayerView: View {
   @State private var markerNote = ""
   @State private var markerError: String?
   @State private var selectedMarkerID: String?
-  @FocusState private var focusedMarkerField: MarkerField?
 
   public var body: some View {
     playerContent
@@ -125,22 +124,40 @@ public struct LDTXRecordPlayerView: View {
   private var markerBar: some View {
     HStack(spacing: 8) {
       TextField("HH:MM:SS.mmm", text: pendingTimecodeBinding)
+        .accessibilityLabel("Marker Timecode")
+        .accessibilityHint("Enter hours, minutes, seconds and milliseconds.")
         .font(.system(.body, design: .monospaced))
         .multilineTextAlignment(.center)
         .foregroundStyle(pendingMarkerTime == nil ? Color.primary : Color.green)
         .frame(width: 116)
-        .focused($focusedMarkerField, equals: .timecode)
         .onSubmit(commitPendingTimecode)
+      if pendingTimecodeText.isEmpty {
+        Button("Use Current Time", systemImage: "clock") {
+          if let player = model.player { setPendingMarkerTime(player.currentTime()) }
+        }
+        .labelStyle(.iconOnly)
+        .help("Use Current Time")
+      } else {
+        Button("Clear Marker Time", systemImage: "xmark.circle", action: clearPendingMarkerTime)
+          .labelStyle(.iconOnly)
+          .help("Clear Marker Time")
+      }
 
       TextField("Add a marker note…", text: $markerNote)
-        .focused($focusedMarkerField, equals: .note)
+        .accessibilityLabel("Marker Note")
         .onSubmit(submitMarker)
         .onChange(of: markerNote) { _, _ in markerError = nil }
+
+      Button("Add Marker", systemImage: "plus", action: submitMarker)
+        .labelStyle(.iconOnly)
+        .help("Add Marker")
+        .disabled(markerNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
       if let markerError {
         Image(systemName: "exclamationmark.circle.fill")
           .foregroundStyle(.red)
           .help(markerError)
+          .accessibilityLabel(markerError)
       }
     }
     .textFieldStyle(.roundedBorder)
@@ -149,10 +166,6 @@ public struct LDTXRecordPlayerView: View {
     .background(.regularMaterial)
     .overlay(alignment: .top) { Divider() }
     .disabled(!model.isLoaded || !canModifyMarkers)
-    .onChange(of: focusedMarkerField) { oldValue, newValue in
-      guard oldValue == .timecode, newValue != .timecode else { return }
-      pendingTimecodeText = pendingMarkerTime.flatMap(Self.displayTimecode) ?? ""
-    }
     .onKeyPress(.escape) {
       clearPendingMarkerTime()
       return .handled
@@ -179,6 +192,11 @@ public struct LDTXRecordPlayerView: View {
       return
     }
 
+    // Leaving the field to activate Add Marker must not silently discard a typed time.
+    if pendingMarkerTime == nil && !pendingTimecodeText.isEmpty {
+      commitPendingTimecode()
+      guard pendingMarkerTime != nil else { return }
+    }
     guard let document else { return }
     do {
       try document.createMarker(
@@ -249,11 +267,6 @@ public struct LDTXRecordPlayerView: View {
     return CMTime(value: totalMilliseconds, timescale: 1_000)
   }
 
-  private enum MarkerField: Hashable {
-    case timecode
-    case note
-  }
-
   private var markerList: some View {
     VStack(alignment: .leading, spacing: 0) {
       Group {
@@ -283,6 +296,7 @@ public struct LDTXRecordPlayerView: View {
             }
             .buttonStyle(.plain)
             .help("Go to \(marker.timecode)")
+            .accessibilityLabel("Go to Marker at \(marker.timecode), \(marker.note)")
             .tag(marker.fileName)
             .contextMenu {
               Button(role: .destructive) {
@@ -294,7 +308,17 @@ public struct LDTXRecordPlayerView: View {
             }
           }
           .listStyle(.inset)
+          .accessibilityLabel("Markers")
           .onDeleteCommand(perform: deleteSelectedMarker)
+          Divider()
+          Button(
+            "Delete Marker…", systemImage: "trash", role: .destructive, action: deleteSelectedMarker
+          )
+          .accessibilityLabel(
+            selectedMarker.map { "Delete Marker at \($0.timecode)…" } ?? "Delete Marker…"
+          )
+          .disabled(!canModifyMarkers || selectedMarker == nil)
+          .padding(8)
         }
       }
     }
@@ -307,17 +331,20 @@ public struct LDTXRecordPlayerView: View {
     ) { marker in
       Button("Delete", role: .destructive) { deleteMarker(marker) }
       Button("Cancel", role: .cancel) {}
-    } message: { _ in
-      Text("You can undo this deletion. The marker file is removed when the document is saved.")
+    } message: { marker in
+      Text(
+        "Delete the marker at \(marker.timecode)? You can undo this deletion. The marker file is removed when the document is saved."
+      )
     }
   }
 
+  private var selectedMarker: RecordingMarker? {
+    guard let selectedMarkerID else { return nil }
+    return markers.first { $0.fileName == selectedMarkerID }
+  }
+
   private func deleteSelectedMarker() {
-    guard
-      canModifyMarkers,
-      let selectedMarkerID,
-      let marker = markers.first(where: { $0.fileName == selectedMarkerID })
-    else { return }
+    guard canModifyMarkers, let marker = selectedMarker else { return }
     pendingMarkerDeletion = marker
   }
 

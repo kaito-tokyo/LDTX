@@ -390,6 +390,49 @@ TEST_CASE("LUB-1007: Normalize source audio into 48000 Hz PCM") {
     CHECK(std::abs(double(total) - 10240 * 48000 / rate) < 128);
   }
 }
+TEST_CASE("LUB-1007: A delayed meter read retains the last overload's audio time independently of the maximum") {
+  auto e = LDTXAudioCreate(false);
+  auto input = LDTXAudioAddInput(e, "A", 3, 48000, 1);
+  auto bus = LDTXAudioCreateBus(e);
+  LDTXAudioRoute route{input, 1, true};
+  LDTXAudioConfigureBus(e, bus, &route, 1, 1);
+  constexpr uint64_t start = 1000000000, block = 1000000000ull * 1024 / 48000;
+  LDTXAudioAdvance(e, start);
+  CHECK(LDTXAudioConsumePeakReading(e, input, true).latestTime == 0);
+  LDTXAudioBufferList buffer(1, 1024);
+  auto submit = [&](int n, float level) {
+    auto t = timestamp(start + n * block, n * 1024);
+    std::fill_n(static_cast<float *>(buffer.get()->mBuffers[0].mData), 1024, level);
+    CHECK(LDTXAudioSubmitPCM(e, input, buffer.get(), &t));
+  };
+  submit(0, 1.5f);
+  submit(1, 1.25f);
+  submit(2, 0);
+  LDTXAudioAdvance(e, start + 250000000);
+  for (bool raw : {true, false}) {
+    auto id = raw ? input : bus;
+    auto reading = LDTXAudioConsumePeakReading(e, id, raw);
+    CHECK(reading.level == 1.5f);
+    CHECK(reading.peakTime == start);
+    // The input timestamp makes a round trip through integer Mach ticks.
+    CHECK(std::abs(int64_t(reading.lastOverload) - int64_t(start + block)) < 100);
+    CHECK(reading.latestLevel == 0);
+    CHECK(std::abs(int64_t(reading.latestTime) - int64_t(start + 2 * block)) < 100);
+    auto next = LDTXAudioConsumePeakReading(e, id, raw);
+    CHECK(next.peakTime == 0);
+    CHECK(next.lastOverload == reading.lastOverload);
+    CHECK(next.latestTime == reading.latestTime);
+  }
+  // A reconnected source may reuse its ID but has not delivered any new samples.
+  LDTXAudioRemoveInput(e, input);
+  LDTXAudioRemoveBus(e, bus);
+  CHECK(LDTXAudioAddInput(e, "A", 3, 48000, 1) == input);
+  LDTXAudioAdvance(e, start + 300000000);
+  CHECK(LDTXAudioConsumePeakReading(e, input, true).latestTime == 0);
+  CHECK(LDTXAudioConsumePeakReading(e, input, true).lastOverload == 0);
+  CHECK(LDTXAudioConsumePeakReading(e, bus, false).latestTime == 0);
+  LDTXAudioDestroy(e);
+}
 TEST_CASE("LUB-1007: Mix logical routes with independent gains and publish timed samples") {
   auto e = LDTXAudioCreate(false);
   CHECK(e);

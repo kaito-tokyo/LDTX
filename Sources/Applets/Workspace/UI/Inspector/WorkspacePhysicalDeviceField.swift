@@ -19,6 +19,23 @@ struct WorkspacePhysicalDeviceField: View {
   @State private var isShowingPicker = false
   @State private var draft: WorkspacePhysicalDeviceID?
 
+  private var deviceLabel: String {
+    let name =
+      isAudio
+      ? document.workspaceDefinition.audioDevices.first { $0.internalID == internalID }?.displayName
+      : document.workspaceDefinition.videoComponents.first { $0.internalID == internalID }?
+        .displayName
+    guard let name, !name.isEmpty else { return title }
+    return "\(title) for \(name)"
+  }
+
+  private var assignment: String {
+    guard let selected = appletData.physicalDeviceID(for: internalID) else {
+      return String(localized: "Unassigned")
+    }
+    return options.first { $0.id == selected }?.name ?? String(localized: "Unavailable")
+  }
+
   private var options: [WorkspaceSelectionOption<WorkspacePhysicalDeviceID>] {
     if isAudio {
       return deviceRegistry.audioInputDevices.map {
@@ -34,19 +51,15 @@ struct WorkspacePhysicalDeviceField: View {
     VStack(alignment: .leading) {
       LabeledContent(title) {
         HStack {
-          if let selected = appletData.physicalDeviceID(for: internalID) {
-            Text(
-              options.first { $0.id == selected }?.name
-                ?? String(localized: "Unavailable"))
-          } else {
-            Text("Unassigned")
-          }
+          Text(assignment)
           Button("Choose…") {
             deviceRegistry.refresh()
             let current = appletData.physicalDeviceID(for: internalID)
             draft = options.contains { $0.id == current } ? current : nil
             isShowingPicker = true
           }
+          .accessibilityLabel("Choose \(deviceLabel)…")
+          .accessibilityValue(assignment)
         }
       }
       .disabled(!isEditable || document.isOutputActive)
@@ -58,10 +71,11 @@ struct WorkspacePhysicalDeviceField: View {
     .sheet(isPresented: $isShowingPicker) {
       VStack {
         Form {
-          Picker(title, selection: $draft) {
-            Text("Unassigned").tag(WorkspacePhysicalDeviceID?.none)
-            ForEach(options) { Text($0.name).tag(Optional($0.id)) }
-          }
+          WorkspaceChoicePicker(
+            title, id: "workspace.physicalDevice", selection: $draft,
+            options: [(nil, "Unassigned")] + options.map { (Optional($0.id), $0.name) },
+            accessibilityTitle: deviceLabel
+          )
           .disabled(!isEditable || document.isOutputActive)
         }
         HStack {
@@ -81,6 +95,7 @@ struct WorkspacePhysicalDeviceField: View {
             }
           }
           .disabled(!isEditable || document.isOutputActive)
+          .accessibilityLabel("Use Selected \(deviceLabel)")
           .keyboardShortcut(.defaultAction)
         }
       }

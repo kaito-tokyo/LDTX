@@ -18,9 +18,24 @@ extension WorkspaceDeviceRegistry {
   public func refresh() { refresh(reportErrors: true) }
 }
 
+/// The audio block's host time and the most recent overload use the same clock as the display link.
+public struct WorkspaceAudioPeak: Sendable, Equatable {
+  public static let lifetime: TimeInterval = 2
+  public let level: Float
+  public let measuredAt: TimeInterval
+  public let lastOverload: TimeInterval?
+
+  public init(level: Float, measuredAt: TimeInterval, lastOverload: TimeInterval? = nil) {
+    self.level = level
+    self.measuredAt = measuredAt
+    self.lastOverload = lastOverload
+  }
+}
+
 public protocol ProgramAudioPeakMeterPresenting: AnyObject, Sendable {
-  func peak(for master: WorkspaceAudioMaster) -> Float
-  func peak(for channelKey: String) -> Float
+  /// A measured silent block has level zero. An unmeasurable source has no reading.
+  func peak(for master: WorkspaceAudioMaster) -> WorkspaceAudioPeak?
+  func peak(for channelKey: String) -> WorkspaceAudioPeak?
 }
 
 public protocol PreviewAccessibilityImageReading: AnyObject, Sendable {

@@ -8,18 +8,19 @@ import SwiftUI
 
 struct AudioChannelControl: View {
   @Binding var value: Double
-  let peakProvider: () -> Float
+  let peakProvider: () -> WorkspaceAudioPeak?
   var showsValue = true
   var title = "Gain"
+  var meterID = "audioPeakMeter"
 
   var body: some View {
     HStack(spacing: 8) {
       WorkspaceEditSlider(value: $value, in: -80...20)
-        .accessibilityLabel(title)
+        .accessibilityLabel(title + " Volume in dB")
         .controlSize(.small)
         .padding(.horizontal, 10)
         .background {
-          AudioPeakMeter(peakProvider: peakProvider)
+          AudioPeakMeter(title: title + " Peak", identifier: meterID, peakProvider: peakProvider)
         }
       if showsValue {
         Text(value, format: .number.precision(.fractionLength(1)))
@@ -37,13 +38,17 @@ struct AudioChannelControl: View {
 /// Each update changes only layer geometry, so the meter never invalidates SwiftUI state or
 /// the window's layout. Updates run on the view's display link while it is in a window.
 struct AudioPeakMeter: NSViewRepresentable {
-  let peakProvider: () -> Float
+  let title: String
+  let identifier: String
+  let peakProvider: () -> WorkspaceAudioPeak?
 
   func makeNSView(context: Context) -> AudioPeakMeterView {
-    AudioPeakMeterView(peakProvider: peakProvider)
+    AudioPeakMeterView(title: title, identifier: identifier, peakProvider: peakProvider)
   }
 
   func updateNSView(_ view: AudioPeakMeterView, context: Context) {
+    view.setAccessibilityLabel(title)
+    view.setAccessibilityIdentifier(identifier)
     view.peakProvider = peakProvider
   }
 }
@@ -59,14 +64,31 @@ final class AudioPeakMeterView: NSView {
     (0.85, 1, CGColor(srgbRed: 0.95, green: 0.28, blue: 0.24, alpha: 1)),
   ]
 
-  var peakProvider: () -> Float
+  var peakProvider: () -> WorkspaceAudioPeak?
   private(set) var envelope = AudioPeakEnvelope()
   private var lastTimestamp: CFTimeInterval?
   private var displayLink: CADisplayLink?
   private let segmentLayers: [CALayer]
 
-  init(peakProvider: @escaping () -> Float) {
+  // The engine consumes peaks on read. Accessibility must never poll it or alter the envelope.
+  private var lastPeak: WorkspaceAudioPeak?
+  private let currentTime: () -> CFTimeInterval
+
+  /// An occluded window can stop receiving display ticks. Do not speak a stale level.
+  private var currentPeak: WorkspaceAudioPeak? {
+    guard let lastPeak, currentTime() - lastPeak.measuredAt < WorkspaceAudioPeak.lifetime,
+      lastPeak.level.isFinite, lastPeak.level >= 0
+    else { return nil }
+    return lastPeak
+  }
+
+  init(
+    title: String = "Audio Peak", identifier: String = "audioPeakMeter",
+    currentTime: @escaping () -> CFTimeInterval = CACurrentMediaTime,
+    peakProvider: @escaping () -> WorkspaceAudioPeak?
+  ) {
     self.peakProvider = peakProvider
+    self.currentTime = currentTime
     segmentLayers = Self.segments.map { segment in
       let layer = CALayer()
       layer.backgroundColor = segment.color
@@ -78,8 +100,59 @@ final class AudioPeakMeterView: NSView {
     }
     super.init(frame: .zero)
     wantsLayer = true
-    setAccessibilityElement(false)
-    setAccessibilityIdentifier("audioPeakMeter")
+    setAccessibilityElement(true)
+    setAccessibilityRole(.levelIndicator)
+    setAccessibilityLabel(title)
+    setAccessibilityMinValue(-60)
+    setAccessibilityMaxValue(0)
+    setAccessibilityIdentifier(identifier)
+  }
+
+  override func accessibilityValue() -> Any? {
+    guard let peak = currentPeak?.level else { return nil }
+    // Report the same sample as the spoken description, not the meter's slow visual decay.
+    return NSNumber(value: peak > 0 ? min(0, max(-60, 20 * log10(peak))) : -60)
+  }
+
+  override func accessibilityValueDescription() -> String? {
+    guard let sample = currentPeak else { return "Level unavailable" }
+    let peak = sample.level
+    let reading: String
+    if peak == 0 {
+      reading = "No signal detected"
+    } else if peak < 0.001 {
+      reading = "Below -60 dBFS"
+    } else {
+      let level = (20 * log10(peak)).formatted(.number.precision(.fractionLength(1)))
+      reading = peak == 1 ? "Full scale, 0 dBFS" : "\(level) dBFS"
+    }
+    if let lastOverload = sample.lastOverload,
+      currentTime() - lastOverload < WorkspaceAudioPeak.lifetime
+    {
+      return reading + ", clipping risk in the last two seconds"
+    }
+    return reading
+  }
+
+  // A meter can receive focus independently of the slider drawn over it.
+  // Reading it never simulates a click or changes the gain.
+  override var acceptsFirstResponder: Bool { true }
+
+  override func accessibilityPerformPress() -> Bool {
+    guard let window else { return false }
+    if window.firstResponder !== self { return window.makeFirstResponder(self) }
+    // On a repeated request, refresh the reading without moving focus.
+    NSAccessibility.post(element: self, notification: .valueChanged)
+    return true
+  }
+
+  override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+    let title = accessibilityLabel() ?? "Audio Peak"
+    return [
+      NSAccessibilityCustomAction(name: "Read \(title)") { [weak self] in
+        self?.accessibilityPerformPress() ?? false
+      }
+    ]
   }
 
   @available(*, unavailable)
@@ -105,6 +178,7 @@ final class AudioPeakMeterView: NSView {
     displayLink?.invalidate()
     displayLink = nil
     lastTimestamp = nil
+    lastPeak = nil
     guard window != nil else { return }
     let link = displayLink(target: self, selector: #selector(step(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(
@@ -124,8 +198,10 @@ final class AudioPeakMeterView: NSView {
   }
 
   /// Folds `peak` into the envelope and redraws. Elapsed time is measured from the previous step.
-  func advance(peak: Float, timestamp: CFTimeInterval) {
-    envelope.update(peak: peak, elapsed: max(0, timestamp - (lastTimestamp ?? timestamp)))
+  func advance(peak: WorkspaceAudioPeak?, timestamp: CFTimeInterval) {
+    lastPeak = peak
+    envelope.update(
+      peak: peak?.level ?? 0, elapsed: max(0, timestamp - (lastTimestamp ?? timestamp)))
     lastTimestamp = timestamp
     applyLevel()
   }

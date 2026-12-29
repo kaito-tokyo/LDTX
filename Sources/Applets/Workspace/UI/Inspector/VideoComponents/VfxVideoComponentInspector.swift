@@ -38,11 +38,11 @@ struct VfxVideoComponentInspector: View {
           runtimeActions: runtimeActions)
         Toggle("Background Removal", isOn: backgroundRemovalBinding)
           .disabled(document.isOutputActive)
-        Picker("Model", selection: backgroundRemovalModelBinding) {
-          Text("MediaPipe Landscape").tag(
-            Ldtx_Workspace_V4_BackgroundRemovalVfxEffect.Model.mediapipeLandscape)
-          Text("Unspecified").tag(Ldtx_Workspace_V4_BackgroundRemovalVfxEffect.Model.unspecified)
-        }
+        WorkspaceChoicePicker(
+          "Model", id: "workspace.backgroundRemoval.model",
+          selection: backgroundRemovalModelBinding,
+          options: [(.mediapipeLandscape, "MediaPipe Landscape"), (.unspecified, "Unspecified")]
+        )
         .disabled(document.isOutputActive || !hasBackgroundRemoval)
         Text("Effects: \(component.effects.count)")
           .foregroundStyle(.secondary)

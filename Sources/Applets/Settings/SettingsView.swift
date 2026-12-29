@@ -39,8 +39,11 @@ public struct SettingsView<AccountContent: View, StreamKeysContent: View>: View 
             LabeledContent("Folder", value: outputPreferences.defaultOutputFolderPath ?? "~/Movies")
             HStack {
               Button("Choose Folder…", action: chooseDefaultOutputFolder)
+                .accessibilityLabel("Choose Default Output Folder…")
+                .accessibilityValue(outputPreferences.defaultOutputFolderPath ?? "~/Movies")
               if outputPreferences.defaultOutputFolderPath != nil {
                 Button("Use ~/Movies", action: resetDefaultOutputFolder)
+                  .accessibilityLabel("Use Movies for Default Output")
               }
             }
           }
@@ -48,12 +51,15 @@ public struct SettingsView<AccountContent: View, StreamKeysContent: View>: View 
             LabeledContent("Folder", value: outputPreferences.screenshotsFolderPath ?? "~/Movies")
             HStack {
               Button("Choose Folder…", action: chooseScreenshotsFolder)
+                .accessibilityLabel("Choose Screenshots Folder…")
+                .accessibilityValue(outputPreferences.screenshotsFolderPath ?? "~/Movies")
               if outputPreferences.screenshotsFolderPath != nil {
                 Button("Use ~/Movies") {
                   var preferences = outputPreferences
                   preferences.setScreenshotsFolder(nil)
                   saveOutputPreferences(preferences)
                 }
+                .accessibilityLabel("Use Movies for Screenshots")
               }
             }
           }

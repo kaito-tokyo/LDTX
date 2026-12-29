@@ -68,8 +68,11 @@ struct ClockInspector: View {
             Text("Outline \(index + 1)").font(.headline)
             ColorPicker(
               "Color", selection: outlineColorBinding(at: index, undoManager: undoManager),
-              supportsOpacity: true)
+              supportsOpacity: true
+            )
+            .accessibilityLabel("Outline \(index + 1) Color")
             ClockOutlineWidthField(
+              number: index + 1,
               value: outlineBinding(
                 at: index, \.thickness, initial: component.outlines[index].thickness,
                 undoManager: undoManager
@@ -79,6 +82,7 @@ struct ClockInspector: View {
               Button("Remove Outline", role: .destructive) {
                 removeOutline(at: index, undoManager: undoManager)
               }
+              .accessibilityLabel("Remove Outline \(index + 1)")
             }
           }
         }
@@ -227,6 +231,7 @@ struct ClockInspector: View {
 
 /// The renderer caps outlines at 64 pixels. Preserve older saved values until edited.
 private struct ClockOutlineWidthField: View {
+  let number: Int
   @Binding var value: Ldtx_Workspace_V4_Rational32
   @State private var draft = ""
   @State private var hasInvalidDraft = false
@@ -253,6 +258,7 @@ private struct ClockOutlineWidthField: View {
           })
       )
       .labelsHidden()
+      .accessibilityLabel("Outline \(number) Width in Pixels")
       .multilineTextAlignment(.trailing)
       .frame(width: 90)
       .focused($isFocused)

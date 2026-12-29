@@ -62,10 +62,14 @@ struct AudioMixEditor: View {
             .accessibilityLabel("Monitor " + name)
           }
           .toggleStyle(.button)
-          AudioPeakMeter(peakProvider: { peakMeter.peak(for: WorkspaceRuntimeKey.key(for: id)) })
-            .frame(height: 6)
-            .accessibilityHidden(true)
+          AudioPeakMeter(
+            title: name + " Input Peak", identifier: "audioPeakMeter.input.\(id)",
+            peakProvider: { peakMeter.peak(for: WorkspaceRuntimeKey.key(for: id)) }
+          )
+          .frame(height: 6)
         }
+        // Group each input's controls without merging the meter into its label.
+        .accessibilityElement(children: .contain)
       }
       Divider()
     }

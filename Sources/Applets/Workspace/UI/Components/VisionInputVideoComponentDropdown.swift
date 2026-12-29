@@ -11,7 +11,9 @@ struct VisionInputVideoComponentDropdown: View {
   var title: LocalizedStringResource = "Video Component"
   var requiresPositiveSize = false
 
-  private var options: [WorkspaceSelectionOption<Int64>] {
+  static func choices(
+    _ videoComponents: [Ldtx_Workspace_V4_VideoComponentWrapper], requiresPositiveSize: Bool
+  ) -> [WorkspaceSelectionOption<Int64>] {
     videoComponents.compactMap {
       guard $0.canBeVisionInput,
         let id = WorkspaceInternalID.checked($0.internalID, of: "Video Component"), id > 0,
@@ -23,15 +25,14 @@ struct VisionInputVideoComponentDropdown: View {
   }
 
   var body: some View {
-    Picker(title, selection: $selection) {
-      Text("Choose…").tag(Int64?.none).disabled(true)
-      ForEach(options) { option in
-        Text(option.name).tag(Optional(option.id))
-      }
-      if let selection, !options.contains(where: { $0.id == selection }) {
-        Text("Unavailable").tag(Optional(selection))
-      }
-    }
+    let options = Self.choices(videoComponents, requiresPositiveSize: requiresPositiveSize)
+    WorkspaceChoicePicker(
+      String(localized: title), id: "workspace.vision.videoComponent", selection: $selection,
+      options: options.map { (Optional($0.id), $0.name) },
+      placeholder: (nil, options.isEmpty ? "No VFX Source" : "Choose…"),
+      unavailable: { _ in "Unavailable" }
+    )
     .pickerStyle(.menu)
+    .accessibilityHint(options.isEmpty ? "Add a VFX Source under Video Components first." : "")
   }
 }

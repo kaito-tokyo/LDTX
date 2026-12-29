@@ -139,7 +139,7 @@ extension AppUIComponentTestSuite.Shard2 {
     {
       let fixture = VideoLayersTestFixture(ids: [1])
       let root = VideoLayersEditor(editor: fixture.editor)
-      let window = hostWorkspaceView(List { root })
+      let window = hostWorkspaceView(root)
       defer { window.close() }
       await settleWorkspaceToolbar(window)
       expectTrue(

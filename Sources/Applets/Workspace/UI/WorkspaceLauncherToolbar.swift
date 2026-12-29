@@ -165,8 +165,8 @@ struct WorkspaceLauncherEditor: View {
       } else {
         ScrollView {
           VStack(spacing: 12) {
-            ForEach(entries) { entry in
-              entryRow(entry)
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+              entryRow(entry, number: index + 1)
               if entry.id != entries.last?.id { Divider() }
             }
           }
@@ -196,19 +196,23 @@ struct WorkspaceLauncherEditor: View {
     }
   }
 
-  private func entryRow(_ entry: WorkspaceLauncherEntry) -> some View {
-    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+  private func entryRow(_ entry: WorkspaceLauncherEntry, number: Int) -> some View {
+    // Each link has a distinct spoken name even when the user leaves its name empty.
+    let link = entry.name.isEmpty ? "Link \(number)" : "Link \(number), \(entry.name)"
+    return Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
       GridRow {
         Text("Name").gridColumnAlignment(.trailing)
         TextField("Name", text: field(entry.id, \.name), prompt: Text("YouTube Studio"))
           .groupsWorkspaceEdits()
           .labelsHidden()
+          .accessibilityLabel("Link \(number) Name")
         Button("Remove Link", systemImage: "minus.circle") {
           edit { $0.removeAll { $0.id == entry.id } }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
         .help("Remove this link")
+        .accessibilityLabel("Remove \(link)")
       }
       GridRow {
         Text("URL")
@@ -216,6 +220,7 @@ struct WorkspaceLauncherEditor: View {
           .groupsWorkspaceEdits()
           .labelsHidden()
           .textContentType(.URL)
+          .accessibilityLabel("URL for \(link)")
       }
       if !entry.url.isEmpty, entry.openableURL == nil {
         GridRow {
@@ -235,9 +240,11 @@ struct WorkspaceLauncherEditor: View {
             applicationTargetID = entry.id
             isChoosingApplication = true
           }
+          .accessibilityLabel("Choose Application for \(link)…")
           Button("Use Default") {
             edit(entry.id) { $0.applicationBundleIdentifier = nil }
           }
+          .accessibilityLabel("Use Default Application for \(link)")
           .disabled(entry.applicationBundleIdentifier == nil)
         }
       }
@@ -255,6 +262,14 @@ struct WorkspaceLauncherEditor: View {
             .tag(WorkspaceLauncherColor?.some(color))
           }
         }
+        .accessibilityLabel("Color for \(link)")
+        .accessibilityIdentifier("workspace.launcher.color.\(entry.id)")
+        .modifier(
+          WorkspaceChoiceActions(
+            title: "Color for \(link)", selection: colorField(entry.id),
+            options: [(nil, "None")]
+              + WorkspaceLauncherColor.allCases.map { (Optional($0), $0.title) })
+        )
         .labelsHidden()
         .fixedSize()
       }

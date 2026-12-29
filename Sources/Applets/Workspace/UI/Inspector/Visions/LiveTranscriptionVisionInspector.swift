@@ -36,18 +36,19 @@ struct LiveTranscriptionVisionInspector: View {
         .disabled(document.isOutputActive)
       }
       Section {
-        Picker("Model", selection: modelSelection) {
-          Text("Speech Transcriber").tag(
-            Ldtx_Workspace_V4_LiveTranscriptionVision.Model.speechTranscriber)
-          Text("Dictation Transcriber").tag(
-            Ldtx_Workspace_V4_LiveTranscriptionVision.Model.dictationTranscriber)
-        }
+        WorkspaceChoicePicker(
+          "Model", id: "workspace.liveTranscription.model", selection: modelSelection,
+          options: [
+            (.speechTranscriber, "Speech Transcriber"),
+            (.dictationTranscriber, "Dictation Transcriber"),
+          ]
+        )
         .disabled(document.isOutputActive)
-        Picker("Language", selection: $vision.locale.defaulting(to: "")) {
-          ForEach(localeChoices, id: \.self) { identifier in
-            Text(Self.localizedName(identifier)).tag(identifier)
-          }
-        }
+        WorkspaceChoicePicker(
+          "Language", id: "workspace.liveTranscription.language",
+          selection: $vision.locale.defaulting(to: ""),
+          options: localeChoices.map { ($0, Self.localizedName($0)) }
+        )
         .disabled(document.isOutputActive)
         LabeledContent("Maximum Characters") {
           TextField(
@@ -117,13 +118,14 @@ struct LiveTranscriptionAudioInputDropdown: View {
   @Binding var selection: Int64?
 
   var body: some View {
-    Picker("Audio Input", selection: $selection) {
-      Text("None").tag(Int64?.none)
-      ForEach(Self.choices(audioDevices)) { device in
-        Text(device.definition.displayName ?? "(invalid)").tag(Optional(device.id))
-      }
-    }
-    .accessibilityIdentifier("workspace.liveTranscription.audioInput")
+    WorkspaceChoicePicker(
+      "Audio Input", id: "workspace.liveTranscription.audioInput", selection: $selection,
+      options: [(nil, "None")]
+        + Self.choices(audioDevices).map {
+          (Optional($0.id), $0.definition.displayName ?? "(invalid)")
+        }
+    )
+    .accessibilityHint(audioDevices.isEmpty ? "Add an Audio Device first." : "")
   }
 
   /// The Audio Input Devices offered, each with its checked internal ID.

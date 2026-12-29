@@ -22,6 +22,7 @@ struct WorkspaceResourceDeleteButton: View {
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.red)
+        .accessibilityLabel(deleteLabel)
         .accessibilityIdentifier(accessibilityIdentifier)
       }
       if WorkspaceResourceDeletion.isInUse(id, kind: kind, in: document) {
@@ -31,6 +32,21 @@ struct WorkspaceResourceDeleteButton: View {
       }
     }
     .disabled(!WorkspaceResourceDeletion.canDelete(id, kind: kind, in: document))
+  }
+
+  private var deleteLabel: String {
+    let definition = document.workspaceDefinition
+    switch kind {
+    case .videoComponent:
+      let name = definition.videoComponents.first { $0.internalID == id }?.displayName
+      return "Delete Video Component \(name ?? "")"
+    case .audioDevice:
+      let name = definition.audioDevices.first { $0.internalID == id }?.displayName
+      return "Delete Audio Device \(name ?? "")"
+    case .vision:
+      let name = definition.visions.first { $0.internalID == id }?.displayName
+      return "Delete Vision \(name ?? "")"
+    }
   }
 
   private var inUseMessage: LocalizedStringKey {

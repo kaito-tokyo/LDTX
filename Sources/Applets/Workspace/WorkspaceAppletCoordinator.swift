@@ -347,6 +347,9 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       onSelectPortrait: { [weak document] in document?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
+    recordingSession.streamStatusDidChange = { [weak document] status in
+      document?.streamStatus = status
+    }
     recordingSession.twitchEnhancedBroadcastingDidChange = { [weak document] summary in
       document?.twitchEnhancedBroadcasting = summary
     }

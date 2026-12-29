@@ -360,7 +360,21 @@ public final class WorkspaceAudioEngine: @unchecked Sendable {
     AudioEngineSubscription(
       engine: self, source: source, raw: raw, waitsForVideo: waitsForVideo, handler: handler)
   }
-  func peak(source: UInt64, raw: Bool) -> Float { LDTXAudioConsumePeak(native, source, raw) }
+  func peak(source: UInt64, raw: Bool, now: TimeInterval) -> WorkspaceAudioPeak? {
+    let reading = LDTXAudioConsumePeakReading(native, source, raw)
+    // The unread maximum can predate a long gap between display ticks. Fall back to
+    // the latest block so a quiet channel is not reported as still over full scale.
+    let peakTime = TimeInterval(reading.peakTime) / 1e9
+    let latestTime = TimeInterval(reading.latestTime) / 1e9
+    guard reading.latestTime != 0, now - latestTime < WorkspaceAudioPeak.lifetime else {
+      return nil
+    }
+    let useMaximum = reading.peakTime != 0 && now - peakTime < WorkspaceAudioPeak.lifetime
+    return WorkspaceAudioPeak(
+      level: useMaximum ? reading.level : reading.latestLevel,
+      measuredAt: useMaximum ? peakTime : latestTime,
+      lastOverload: reading.lastOverload == 0 ? nil : TimeInterval(reading.lastOverload) / 1e9)
+  }
   public func stop(completion: @escaping @Sendable () -> Void) {
     // The worker fences callbacks and tears down HAL before completion.
     let box = Completion(completion)

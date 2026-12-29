@@ -12,6 +12,53 @@ import Testing
 extension OutputTestSuite {
   @MainActor
   @Suite struct WorkspaceRecordingSettingsIntegrationTestSuite {
+    @Test("LUB-1086: Keep reconnect status isolated by connection and output attempt")
+    func streamStatusLifecycle() async {
+      var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+      let persistence = WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { workspace }, replaceWorkspace: { workspace = $0 })
+      let runtime = WorkspaceWindowRuntime(
+        persistence: persistence, captureSessionCoordinator: WorkspaceCaptureSessionCoordinator())
+      defer { runtime.shutdown() }
+      let session = WorkspaceV4RecordingSession(windowRuntime: runtime)
+      let first = session.outputAttemptID
+      var status: [WorkspaceStreamStatus.Destination: WorkspaceStreamStatus] = [:]
+      session.streamStatusDidChange = { status = $0 }
+      session.state = .starting
+      session.reportStreamEvent(.connecting, for: .twitch, attemptID: first)
+      session.reportStreamEvent(.firstVideoKeyFrameSent, for: .youtubeLandscape, attemptID: first)
+      session.reportStreamEvent(
+        .formatDetected("not for presentation"), for: .youtubePortrait, attemptID: first)
+      session.state = .recording
+      session.reportStreamEvent(.reconnecting(attempt: 1), for: .twitch, attemptID: first)
+      session.reportStreamEvent(.reconnecting(attempt: 2), for: .twitch, attemptID: first)
+      session.reportStreamEvent(.resumed(droppedSampleCount: 3), for: .twitch, attemptID: first)
+      session.reportStreamEvent(.reconnecting(attempt: 1), for: .twitch, attemptID: first)
+      session.reportStreamEvent(.resumed(droppedSampleCount: 4), for: .twitch, attemptID: first)
+      await withCheckedContinuation { continuation in
+        DispatchQueue.main.async { continuation.resume() }
+      }
+      expectEqual(status[.twitch]?.phase, .sending)
+      expectEqual(status[.twitch]?.reconnectAttempts, 3)
+      expectEqual(status[.twitch]?.droppedSamples, 7)
+      expectEqual(status[.youtubeLandscape]?.droppedSamples, 0)
+      expectTrue(status[.youtubePortrait] == nil)
+      session.state = .stopping
+      session.clearSessionReferences()
+      expectTrue(status.isEmpty)
+      session.outputAttemptID = UUID()
+      session.state = .starting
+      session.reportStreamEvent(.stopped, for: .twitch, attemptID: first)
+      session.reportStreamEvent(
+        .connecting, for: .youtubePortrait, attemptID: session.outputAttemptID)
+      await withCheckedContinuation { continuation in
+        DispatchQueue.main.async { continuation.resume() }
+      }
+      expectEqual(status, [.youtubePortrait: WorkspaceStreamStatus()])
+      session.clearSessionReferences()
+      session.state = .idle
+    }
+
     @Test(
       "LUB-1070: Program reconfiguration joins existing native failure drain",
       .timeLimit(.minutes(1)))

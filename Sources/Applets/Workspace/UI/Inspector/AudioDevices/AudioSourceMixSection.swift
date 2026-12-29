@@ -15,12 +15,16 @@ struct AudioSourceMixSection: View {
   let internalID: Int64
 
   var body: some View {
+    let source =
+      document.workspaceDefinition.audioDevices.first { $0.internalID == internalID }?.displayName
+      ?? document.workspaceDefinition.videoComponents.first { $0.internalID == internalID }?
+      .displayName ?? "Audio Source"
     Section("Audio Mix") {
       LabeledContent("Gain") {
         HStack(spacing: 8) {
           WorkspaceEditSlider(value: gainBinding, in: -80...20)
             .labelsHidden()
-            .accessibilityLabel("Gain")
+            .accessibilityLabel("\(source) Gain in dB")
             .accessibilityIdentifier("audioSourceGainSlider")
           Text(gainBinding.wrappedValue, format: .number.precision(.fractionLength(1)))
             .monospacedDigit()
@@ -31,10 +35,13 @@ struct AudioSourceMixSection: View {
       }
       Group {
         Toggle("Landscape Mix", isOn: membershipBinding(.landscape))
+          .accessibilityLabel("Include \(source) in Landscape Mix")
           .accessibilityIdentifier("audioSourceLandscapeMixToggle")
         Toggle("Portrait Mix", isOn: membershipBinding(.portrait))
+          .accessibilityLabel("Include \(source) in Portrait Mix")
           .accessibilityIdentifier("audioSourcePortraitMixToggle")
         Toggle("Twitch VOD Track", isOn: membershipBinding(.vod))
+          .accessibilityLabel("Include \(source) in Twitch VOD Track")
           .accessibilityIdentifier("audioSourceVODMixToggle")
       }
       .disabled(document.isOutputActive || document.isClosed)

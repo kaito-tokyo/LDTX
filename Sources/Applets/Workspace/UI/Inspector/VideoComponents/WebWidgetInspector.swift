@@ -121,12 +121,10 @@ struct WebWidgetInspector: View {
   @ViewBuilder
   private func localServices(_ component: Ldtx_Workspace_V4_WebWidgetComponent) -> some View {
     Section("Local Services") {
-      Picker("Access", selection: loopbackAccessBinding(undoManager: undoManager)) {
-        Text("All Ports").tag(LoopbackAccess.allPorts)
-        Text("Listed Ports").tag(LoopbackAccess.listedPorts)
-        Text("Denied").tag(LoopbackAccess.denied)
-      }
-      .accessibilityIdentifier("webWidgetLoopbackAccessPicker")
+      WorkspaceChoicePicker(
+        "Access", id: "webWidgetLoopbackAccessPicker",
+        selection: loopbackAccessBinding(undoManager: undoManager),
+        options: [(.allPorts, "All Ports"), (.listedPorts, "Listed Ports"), (.denied, "Denied")])
       if LoopbackAccess(component.loopbackFetchAccess) == .listedPorts {
         LabeledContent("Ports") {
           TextField(
@@ -171,6 +169,7 @@ struct WebWidgetInspector: View {
       HStack {
         Spacer()
         Button("Reload", action: reload)
+          .accessibilityLabel("Reload Web Widget \(component?.displayName ?? "")")
           .disabled(status == nil || document.isClosed)
           .accessibilityIdentifier("reloadWebWidget")
       }

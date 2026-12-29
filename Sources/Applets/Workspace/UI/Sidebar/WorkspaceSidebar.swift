@@ -64,6 +64,7 @@ public struct WorkspaceSidebar: View {
           Label("Canvas", systemImage: "rectangle.on.rectangle")
             .tag(WorkspaceInspectorSelector.workspaceCanvas)
           Label("Output", systemImage: "dot.radiowaves.left.and.right")
+            .accessibilityValue(document.outputStatusDescription)
             .tag(WorkspaceInspectorSelector.workspaceOutput)
           Label("Variables", systemImage: "list.bullet.rectangle")
             .tag(WorkspaceInspectorSelector.variableStore)

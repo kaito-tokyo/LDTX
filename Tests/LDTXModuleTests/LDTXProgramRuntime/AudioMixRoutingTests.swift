@@ -13,6 +13,50 @@ import Testing
 
 @Suite(.tags(.medium))
 struct AudioMixRoutingUnitTestSuite {
+  @Test("LUB-1055: Unbound meters and unassigned inputs are distinct from measured silence")
+  func unavailableAndSilentPeaks() throws {
+    let meter = ProgramAudioPeakMeter()
+    expectTrue(meter.peak(for: .landscape) == nil)
+    expectTrue(meter.peak(for: "Mic") == nil)
+    let engine = WorkspaceAudioEngine(hardwareEnabled: false)
+    let mic = ProgramAudioChannel(id: "Mic")
+    let silent = ProgramAudioChannel(id: "Silent", component: .silentAudio)
+    meter.bind(engine: engine, channels: [mic, silent], mappings: [:])
+    let start = DispatchTime.now().uptimeNanoseconds - 300_000_000
+    LDTXAudioAdvance(engine.native, start)
+    LDTXAudioAdvance(engine.native, start + 250_000_000)
+    expectTrue(meter.peak(for: "Mic") == nil)
+    expectTrue(meter.peak(for: "Unknown") == nil)
+    expectEqual(try require(meter.peak(for: "Silent")).level, 0)
+    expectEqual(try require(meter.peak(for: .landscape)).level, 0)
+    expectEqual(meter.peak(for: .landscape), meter.peak(for: .portrait))
+    meter.reset()
+    expectTrue(meter.peak(for: .landscape) == nil)
+    expectTrue(meter.peak(for: "Silent") == nil)
+  }
+
+  @Test("LUB-1055: A quieter Web Widget slot can have the most recent overload")
+  func widgetOverloadAcrossSlots() throws {
+    let meter = ProgramAudioPeakMeter()
+    let engine = WorkspaceAudioEngine(hardwareEnabled: false)
+    let widget = ProgramAudioChannel(id: "Widget", component: .webWidget(.init(widgetName: "W")))
+    meter.bind(engine: engine, channels: [widget], mappings: [:])
+    let inputs = engine.webWidgetInputs(widget: "W")
+    let start = DispatchTime.now().uptimeNanoseconds - 500_000_000
+    LDTXAudioAdvance(engine.native, start)
+    for (slot, level) in [Float(1.5), 1.25].enumerated() {
+      expectTrue(
+        engine.push(
+          interleaved: Array(repeating: level, count: 2048), to: inputs[slot], firstFrame: 0,
+          hostTimeNanoseconds: start + UInt64(slot) * 250_000_000))
+    }
+    LDTXAudioAdvance(engine.native, start + 300_000_000)
+    let reading = try require(meter.peak(for: "Widget"))
+    expectEqual(reading.level, 1.5)
+    let overload = try require(reading.lastOverload)
+    expectTrue(abs(overload - reading.measuredAt - 0.25) < 0.000_001)
+  }
+
   @Test("LUB-1055: Independent master volumes and monitor routing")
   func independentMasterVolumesAndMonitorRouting() {
     let channel = ProgramAudioChannel(

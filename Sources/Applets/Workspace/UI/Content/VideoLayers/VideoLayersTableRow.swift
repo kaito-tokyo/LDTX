@@ -81,6 +81,8 @@ import SwiftUI
 struct VideoLayersTableRowContent: View {
   @Environment(\.undoManager) private var undoManager
   @Bindable var state: VideoLayersTableRowState
+  let editor: VideoLayersEditorState
+  let id: Int64
 
   var body: some View {
     HStack {
@@ -90,7 +92,24 @@ struct VideoLayersTableRowContent: View {
         "Hide",
         isOn: Binding(get: { state.isHidden }, set: { state.onSetHidden($0, undoManager) })
       )
+      .accessibilityLabel("Hide \(state.name)")
       .toggleStyle(.checkbox)
+      // List merges the layer name into its row, but keeps the checkbox as an independent
+      // control. Its alternate actions never change visibility.
+      .accessibilityActions {
+        if editor.selectedLayerID != id {
+          Button("Select Layer \(state.name)") {
+            guard editor.rows[id] === state else { return }
+            editor.selectedLayerID = id
+          }
+        }
+        ForEach(editor.availableMoves(for: id), id: \.self) { move in
+          Button(move.title(for: state.name)) {
+            guard editor.selectedLayerID == id, editor.rows[id] === state else { return }
+            editor.moveSelectedLayer(move, undoManager: undoManager)
+          }
+        }
+      }
       .fixedSize()
     }
     .frame(minHeight: 24)
@@ -168,6 +187,7 @@ struct VideoLayersPlacementEditor: View {
         })
     )
     .labelsHidden()
+    .accessibilityLabel("\(state.name) \(field.label)")
     .focused($focusedField, equals: index)
     .frame(minWidth: 60)
   }

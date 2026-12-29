@@ -25,6 +25,7 @@ struct ItemNameDialog: View {
     VStack(alignment: .leading, spacing: 16) {
       Text(title).font(.headline)
       TextField(fieldTitle, text: $name)
+        .accessibilityLabel("\(title) \(fieldTitle)")
         .focused($isNameFieldFocused)
         .onSubmit { if canSubmit { submit(candidate) } }
       if !candidate.isEmpty, !isNameAvailable(candidate) {

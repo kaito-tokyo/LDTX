@@ -28,10 +28,12 @@ struct ModelPathPicker: View {
           Text(String(localized: placeholderString))
         }
       }
-      .accessibilityLabel(String(localized: accessibilityLabel))
+      .accessibilityLabel("Choose \(String(localized: accessibilityLabel))…")
+      .accessibilityValue(fileURL?.lastPathComponent ?? String(localized: "None"))
       if fileURL != nil {
         Button("Clear", systemImage: "xmark.circle") { fileURL = nil }
           .labelStyle(.iconOnly)
+          .accessibilityLabel("Clear \(String(localized: accessibilityLabel))")
       }
     }
     .fileImporter(

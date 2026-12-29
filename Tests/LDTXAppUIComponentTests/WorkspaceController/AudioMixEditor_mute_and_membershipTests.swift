@@ -13,6 +13,29 @@ extension AppUIComponentTestSuite.Shard2 {
   @Suite("SwiftUI audio mix mute and membership", .serialized) @MainActor
   struct AudioMixEditorIntegrationTestSuite {
     init() { _ = UIComponentTestEnvironment.documentController }
+
+    @Test("LUB-1068: An unassigned Audio Input Device reports an unavailable level")
+    func unassignedInputPeak() async throws {
+      let document = WorkspaceDocument()
+      document.editWorkspace(undoManager: nil) {
+        $0.definition.audioDevices = [WorkspaceResourceFactory.makeAudioInput(id: 10, name: "Mic")]
+      }
+      let window = makeWorkspaceTestWindow(document: document)
+      defer { window.close() }
+      window.orderFront(nil)
+      await settleWorkspaceToolbar(window)
+      let root = try require(window.contentView)
+      let indicators = workspaceAXElements(in: root, role: .levelIndicator)
+        .compactMap { $0 as? AudioPeakMeterView }
+      let input = try require(
+        indicators.first { $0.accessibilityIdentifier() == "audioPeakMeter.input.10" })
+      expectEqual(input.accessibilityLabel(), "Mic Input Peak")
+      expectEqual(input.accessibilityValueDescription(), "Level unavailable")
+      expectTrue(input.accessibilityValue() == nil)
+      expectTrue(input.accessibilityPerformPress())
+      expectTrue(window.firstResponder === input)
+    }
+
     @Test("Mute is one Workspace-wide toggle per source and needs no Program selection")
     func muteIsWorkspaceWide() throws {
       let state = WorkspaceDocument(definition: .init(), preferences: .init())

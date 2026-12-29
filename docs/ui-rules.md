@@ -10,6 +10,38 @@ This document is the source of truth for UI-specific behavior in LDTX.
 Implementation, tests, and reviews should follow these rules alongside the
 [design principles](design-principles.md).
 
+## VoiceOver identifies the target and reads live values on request
+
+- Give repeated controls the name of their Program, source, layer, marker,
+  canvas or setting. Use the stream key's display name only. Keep credentials
+  and internal assignment IDs out of accessibility labels, actions and speech.
+- Keep native menus. Each enabled choice also has a named accessibility action
+  using the same binding as the menu. Distinguish repeated names by position
+  in the list. Placeholders and missing assignments have no selection action.
+  A locked menu still exposes its value and has no custom selection actions.
+- A Program button exposes the available Rename and Delete actions. They
+  open the same dialogs and obey the same restrictions as the context menu.
+- Every task has a path through ordinary controls using navigation and activation
+  alone. Key combinations and custom actions are optional conveniences. Never
+  require them to read a value, confirm a destructive action or operate output.
+- Keep Output menu commands visible with stable names so users can assign
+  [App Shortcuts](https://support.apple.com/guide/mac-help/mchlp2271/mac).
+  Follow [Apple’s menu bar guidance](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar).
+  Disable unavailable commands. Route them to the focused Workspace and apply
+  the same state checks as the toolbar. A Start command must never pause or
+  resume, even if the state changes before it runs.
+- Show Output Status opens the Output inspector and moves assistive focus to
+  its read-only status. Keep the status available while settings are locked.
+- The Start/Pause/Resume Output button exposes the output state as its value.
+  Moving to it reads that Workspace’s recording state and the sending status of
+  each connection without changing output. A reconnect reports the attempt
+  number. After resumption, report the total attempts and any discarded media
+  samples for that connection. These figures describe the sender only.
+- Each audio meter exposes the last measured peak. Its Read action announces
+  the channel and level, silence or unavailability, including a warning for a
+  peak above full scale in the last two seconds. Queries reuse the sample from
+  the meter. Do not poll the audio engine again or speak each meter update.
+
 ## Dynamic selection in the Workspace main window starts unselected
 
 - In the Workspace main window, selection controls populated from dynamic
@@ -199,9 +231,10 @@ Implementation, tests, and reviews should follow these rules alongside the
   Front, Bring Forward, Send Backward, and Send to Back. Disable a button when
   nothing is selected or the move would not change the order. Each move is one
   Undo step.
-- Do not offer drag and drop, keyboard shortcuts, or context menus for
-  reordering. The labeled buttons are the single path, and assistive
-  technologies operate them directly.
+- Assistive technologies can select a layer by name and invoke the available
+  moves on the selected layer. Use the same command and Undo history as the
+  buttons. Do not offer drag and drop, keyboard shortcuts, or context menus
+  for reordering.
 
 ## The Content pane keeps a measured minimum width
 

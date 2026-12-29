@@ -67,6 +67,8 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   public var isOutputActive = false
   public var recordingState: WorkspaceRecordingState = .idle
   public var isLocalRecording = false
+  public var requestsOutputStatus = false
+  public var streamStatus: [WorkspaceStreamStatus.Destination: WorkspaceStreamStatus] = [:]
   public var outputFailureMessage: String?
   /// Assigned cameras that the last capture synchronization found
   /// disconnected or could not start; runtime status, not undoable.

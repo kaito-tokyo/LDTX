@@ -57,6 +57,7 @@ public struct YouTubeStreamKeySettingsView: View {
             errorMessage = nil
             editingDraft = YouTubeStreamKeyEditorDraft(configuration: .init(), isNew: true)
           }
+          .accessibilityLabel("Add YouTube Stream Key…")
           .disabled(model.loadErrorMessage != nil)
           if importer != nil {
             Button("Import from YouTube…", systemImage: "square.and.arrow.down") {
@@ -121,11 +122,13 @@ public struct YouTubeStreamKeySettingsView: View {
       }
       Spacer()
       Button("Edit…") { edit(configuration) }
+        .accessibilityLabel("Edit YouTube Stream Key \(configuration.name)…")
       Button("Delete", systemImage: "trash", role: .destructive) {
         pendingDeletion = configuration
       }
       .labelStyle(.iconOnly)
       .help("Delete")
+      .accessibilityLabel("Delete YouTube Stream Key \(configuration.name)…")
     }
     .contextMenu {
       Button("Edit…") { edit(configuration) }

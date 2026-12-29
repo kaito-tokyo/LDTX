@@ -7,35 +7,6 @@ import LDTXWorkspaceAppletModel
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Keep the native menu and expose the same choices without requiring a menu traversal.
-private struct OutputChoicePicker<Choice: Hashable>: View {
-  let title: String
-  let identifier: String
-  let selection: Binding<Choice>
-  let choices: [Choice]
-  let label: (Choice) -> String
-  @Environment(\.isEnabled) private var isEnabled
-
-  var body: some View {
-    Picker(title, selection: selection) {
-      ForEach(choices, id: \.self) { choice in
-        Text(label(choice)).tag(choice)
-      }
-    }
-    .accessibilityIdentifier(identifier)
-    .accessibilityActions {
-      if isEnabled {
-        ForEach(choices, id: \.self) { choice in
-          Button("Set \(title) to \(label(choice))") {
-            guard isEnabled, selection.wrappedValue != choice else { return }
-            selection.wrappedValue = choice
-          }
-        }
-      }
-    }
-  }
-}
-
 struct WorkspaceOutputInspector: View {
   @Binding var outputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
   /// Holds the video bit rate of each Canvas, which this Inspector edits as an output setting.
@@ -150,7 +121,9 @@ struct WorkspaceOutputInspector: View {
   @ViewBuilder private var sections: some View {
     Section("Recording") {
       Toggle("Landscape", isOn: $outputSettings.recordsLandscape)
+        .accessibilityLabel("Record Landscape")
       Toggle("Portrait", isOn: $outputSettings.recordsPortrait)
+        .accessibilityLabel("Record Portrait")
       if outputSettings.recordsLandscape || outputSettings.recordsPortrait {
         if outputSettings.streamingChoice == .off {
           bitRateControls
@@ -159,9 +132,9 @@ struct WorkspaceOutputInspector: View {
       }
     }
     Section("Streaming") {
-      OutputChoicePicker(
-        title: "Streaming", identifier: "output.streaming", selection: streamingChoice,
-        choices: WorkspaceStreamingChoice.allCases, label: \.title)
+      WorkspaceChoicePicker(
+        "Streaming", id: "output.streaming", selection: streamingChoice,
+        options: WorkspaceStreamingChoice.allCases.map { ($0, $0.title) })
       switch outputSettings.streamingChoice {
       case .off: EmptyView()
       case .youtube:
@@ -209,6 +182,7 @@ struct WorkspaceOutputInspector: View {
         Button("Reset") {
           appletData.setRecordingFolder(nil, for: externalID)
         }
+        .accessibilityLabel("Reset Recording Folder")
       }
     }
     Button("Custom Fields…") {
@@ -218,18 +192,12 @@ struct WorkspaceOutputInspector: View {
   }
 
   @ViewBuilder private var youtubeControls: some View {
-    OutputChoicePicker(
-      title: "YouTube Ingest", identifier: "output.ingest",
-      selection: youtubeIngestSelection,
-      choices: [.landscapeRtmps, .portraitRtmps, .dualRtmps]
-    ) { mode in
-      switch mode {
-      case .landscapeRtmps: "Landscape RTMPS"
-      case .portraitRtmps: "Portrait RTMPS"
-      case .dualRtmps: "Dual RTMPS"
-      default: "Unknown"
-      }
-    }
+    WorkspaceChoicePicker(
+      "YouTube Ingest", id: "output.ingest", selection: youtubeIngestSelection,
+      options: [
+        (.landscapeRtmps, "Landscape RTMPS"), (.portraitRtmps, "Portrait RTMPS"),
+        (.dualRtmps, "Dual RTMPS"),
+      ])
     streamKeyPicker(
       "Landscape Stream Key", assignment: $appletData.landscapeYouTubeLiveStreamIDs[externalID]
     )
@@ -245,19 +213,20 @@ struct WorkspaceOutputInspector: View {
         .font(.caption).foregroundStyle(.secondary)
     }
     Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
+      .accessibilityLabel("Edit YouTube Stream Keys in Settings…")
   }
 
   @ViewBuilder private var twitchControls: some View {
-    Picker("Twitch Mode", selection: twitchModeSelection) {
-      Text("Standard").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.standard)
-      Text("Enhanced Broadcasting").tag(
-        Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting)
-      Text("Dual Format").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.dualFormat)
-    }
-    Picker("Twitch Canvas", selection: twitchCanvasSelection) {
-      Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
-      Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
-    }
+    WorkspaceChoicePicker(
+      "Twitch Mode", id: "output.twitchMode", selection: twitchModeSelection,
+      options: [
+        (.standard, "Standard"), (.enhancedBroadcasting, "Enhanced Broadcasting"),
+        (.dualFormat, "Dual Format"),
+      ])
+    WorkspaceChoicePicker(
+      "Twitch Canvas", id: "output.twitchCanvas", selection: twitchCanvasSelection,
+      options: [(.landscape, "Landscape"), (.portrait, "Portrait")]
+    )
     .disabled(twitchMode.usesEnhancedBroadcasting)
     presetPicker(
       "Maximum Video Tracks", value: twitchSettings.maximumVideoTracks,
@@ -330,15 +299,10 @@ struct WorkspaceOutputInspector: View {
     _ title: String, value: Binding<UInt32?>, choices: [UInt32], unsetTitle: String = "Auto",
     label: @escaping (UInt32) -> String
   ) -> some View {
-    Picker(title, selection: value) {
-      Text(unsetTitle).tag(UInt32?.none)
-      ForEach(choices, id: \.self) { choice in
-        Text(label(choice)).tag(Optional(choice))
-      }
-      if let saved = value.wrappedValue, !choices.contains(saved) {
-        Text("\(label(saved)) (Custom)").tag(Optional(saved)).disabled(true)
-      }
-    }
+    WorkspaceChoicePicker(
+      title, id: "output.preset.\(title)", selection: value,
+      options: [(nil, unsetTitle)] + choices.map { (Optional($0), label($0)) },
+      unavailable: { $0.map { "\(label($0)) (Custom)" } ?? unsetTitle })
   }
 
   private var customFieldsSheet: some View {
@@ -386,6 +350,7 @@ struct WorkspaceOutputInspector: View {
       HStack {
         TextField("Key", text: $newCustomFieldKey)
           .labelsHidden()
+          .accessibilityLabel("New Custom Field Name")
           .onSubmit(addCustomField)
         Button("Add Field", action: addCustomField)
           .disabled(newCustomFieldKey.isEmpty || fields[newCustomFieldKey] != nil)
@@ -416,24 +381,15 @@ struct WorkspaceOutputInspector: View {
     _ title: String, assignment: Binding<String?>, candidates: [(id: String, name: String)],
     select: @escaping (String?, Binding<String?>) throws -> Void
   ) -> some View {
-    Picker(
-      title,
+    WorkspaceChoicePicker(
+      title, id: "output.key.\(title)",
       selection: Binding(
         get: { assignment.wrappedValue },
         set: { selected in
           do { try select(selected, assignment) } catch { reportError(error) }
-        })
-    ) {
-      Text("None").tag(String?.none)
-      ForEach(candidates, id: \.id) { candidate in
-        Text(candidate.name).tag(Optional(candidate.id))
-      }
-      if let assigned = assignment.wrappedValue,
-        !candidates.contains(where: { $0.id == assigned })
-      {
-        Text("Unavailable").tag(Optional(assigned)).disabled(true)
-      }
-    }
+        }), options: [(nil, "None")] + candidates.map { (Optional($0.id), $0.name) },
+      unavailable: { _ in "Unavailable" }
+    )
     .pickerStyle(.menu)
   }
 
@@ -506,9 +462,11 @@ private struct RecordingFolderPicker: View {
           .lineLimit(1).truncationMode(.middle)
       }
       .accessibilityLabel("Recording Folder")
+      .accessibilityValue(path ?? String(localized: "Default"))
       if path != nil {
         Button("Use Default", systemImage: "xmark.circle") { select(nil) }
           .labelStyle(.iconOnly)
+          .accessibilityLabel("Use Default Recording Folder")
       }
     }
     .fileImporter(isPresented: $isImporting, allowedContentTypes: [.folder]) { result in

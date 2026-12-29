@@ -29,8 +29,13 @@ struct VideoComponentProgramLayers: View {
         let programID = WorkspaceInternalID.checked(program.internalID, of: "Program")
       {
         LabeledContent("Program", value: program.displayName ?? "")
+        let name =
+          document.workspaceDefinition.videoComponents.first { $0.internalID == componentID }?
+          .displayName ?? ""
         Toggle("Landscape", isOn: membership(for: programID, target: .landscape))
+          .accessibilityLabel("Include \(name) in Landscape")
         Toggle("Portrait", isOn: membership(for: programID, target: .portrait))
+          .accessibilityLabel("Include \(name) in Portrait")
       } else {
         Text("No program selected").foregroundStyle(.secondary)
         Toggle("Landscape", isOn: .constant(false)).disabled(true)

@@ -154,18 +154,25 @@ enum WorkspaceResourceAddition {
       return "Enter an absolute https or http URL."
     }
     if sheet == .vision, draft.visionKind.usesAudioInput {
+      let devices = LiveTranscriptionAudioInputDropdown.choices(
+        document.workspaceDefinition.audioDevices)
+      guard !devices.isEmpty else {
+        return "Add an Audio Device before creating a Live Transcription Vision."
+      }
       guard let deviceID = draft.audioDeviceID,
-        document.workspaceDefinition.audioDevices.contains(where: { $0.internalID == deviceID })
+        devices.contains(where: { $0.id == deviceID })
       else {
         return "Select an audio input."
       }
     } else if sheet == .vision {
+      let choices = VisionInputVideoComponentDropdown.choices(
+        document.workspaceDefinition.videoComponents,
+        requiresPositiveSize: draft.visionKind == .createMlImageClassifier)
+      guard !choices.isEmpty else {
+        return "Add a VFX Source with a valid image size under Video Components first."
+      }
       guard let componentID = draft.videoComponentID,
-        document.workspaceDefinition.videoComponents.contains(where: {
-          $0.internalID == componentID && $0.canBeVisionInput
-            && (draft.visionKind != .createMlImageClassifier
-              || $0.renderingSize.map { $0.width > 0 && $0.height > 0 } == true)
-        })
+        choices.contains(where: { $0.id == componentID })
       else {
         return "Select a video component."
       }

@@ -7,7 +7,7 @@ import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
-import LDTXWorkspaceAppletUI
+@testable import LDTXWorkspaceAppletUI
 import Testing
 
 extension AppUIComponentTestSuite.Shard2 {
@@ -98,6 +98,7 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(error.localizedDescription, "Output could not be started.")
       expectEqual(error.localizedFailureReason, reason)
       expectEqual(document.outputFailureMessage, reason)
+      expectEqual(document.outputStatusDescription, "Output idle. Start failed. Check Issues.")
       expectTrue(!coordinator.transactionalCommands.isStalled)
       await workspace.close()
     }
