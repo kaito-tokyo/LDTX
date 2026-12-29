@@ -121,7 +121,10 @@ extension WorkspaceV4RecordingSession {
     return RTMPSWorkspaceService(
       destinations: destinations,
       videoEncodingMetadata: canvasEncodings,
-      eventHandler: { canvas, event in
+      eventHandler: { [weak self] canvas, event in
+        self?.reportStreamEvent(
+          event, for: canvas == .landscape ? .youtubeLandscape : .youtubePortrait,
+          attemptID: attemptID)
         // Event descriptions contain fixed phases, counts and media dimensions only.
         rtmpsEventLogger.notice(
           "RTMPS event attempt=\(attemptID, privacy: .public) canvas=\(canvas.rawValue, privacy: .public) event=\(event.logDescription, privacy: .public)"
@@ -161,7 +164,8 @@ extension WorkspaceV4RecordingSession {
           frameRate: $0.frameRate,
           bitRate: min($0.bitRate, WorkspaceV4TwitchVideoEncoding.maximumVideoBitRate))
       },
-      eventHandler: { canvas, event in
+      eventHandler: { [weak self] canvas, event in
+        self?.reportStreamEvent(event, for: .twitch, attemptID: attemptID)
         // Event descriptions contain fixed phases, counts and media dimensions only.
         twitchEventLogger.notice(
           "RTMPS event attempt=\(attemptID, privacy: .public) canvas=\(canvas.rawValue, privacy: .public) event=\(event.logDescription, privacy: .public)"

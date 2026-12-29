@@ -10,13 +10,15 @@ struct TriggerEditor: View {
   @Environment(\.outputActive) var outputActive
 
   var body: some View {
-    Picker("Update Interval", selection: $triggers) {
-      Text("Manual").tag([Ldtx_Workspace_V4_VisionTriggerWrapper]())
-      Text("Every 1 Second").tag([intervalTrigger(seconds: 1)])
-      Text("Every 5 Seconds").tag([intervalTrigger(seconds: 5)])
-      Text("Every 10 Seconds").tag([intervalTrigger(seconds: 10)])
-      Text("Every 30 Seconds").tag([intervalTrigger(seconds: 30)])
-    }
+    WorkspaceChoicePicker(
+      "Update Interval", id: "workspace.vision.interval", selection: $triggers,
+      options: [
+        ([], "Manual"), ([intervalTrigger(seconds: 1)], "Every 1 Second"),
+        ([intervalTrigger(seconds: 5)], "Every 5 Seconds"),
+        ([intervalTrigger(seconds: 10)], "Every 10 Seconds"),
+        ([intervalTrigger(seconds: 30)], "Every 30 Seconds"),
+      ]
+    )
     .disabled(outputActive)
   }
 

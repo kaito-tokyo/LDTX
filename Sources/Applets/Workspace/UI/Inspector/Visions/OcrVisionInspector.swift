@@ -20,6 +20,7 @@ struct OcrVisionInspector: View {
       Section("Recognition Result") {
         Button("Run", systemImage: "text.viewfinder", action: run)
           .disabled(document.isClosed || !canRun())
+          .accessibilityLabel("Run OCR \(vision.displayName ?? "")")
           .accessibilityIdentifier("workspace.runOCR")
         if let id = visionID, let failure = document.visionFailureMessages[id] {
           Text(failure).foregroundStyle(.red)

@@ -14,6 +14,31 @@ import Observation
 import SwiftUI
 import Testing
 
+// SwiftUI may draw a control without a corresponding NSView. Inspect the actual
+// elements and use only object-valued accessibility getters.
+@MainActor
+func workspaceAXObject(_ object: NSObject, _ name: String) -> Any? {
+  let selector = NSSelectorFromString(name)
+  guard object.responds(to: selector) else { return nil }
+  return object.perform(selector)?.takeUnretainedValue()
+}
+
+@MainActor
+func workspaceAXElements(in root: NSObject, role: NSAccessibility.Role) -> [NSObject] {
+  var visited = Set<ObjectIdentifier>()
+  var elements: [NSObject] = []
+  func visit(_ object: NSObject) {
+    guard visited.insert(ObjectIdentifier(object)).inserted else { return }
+    if (workspaceAXObject(object, "accessibilityRole") as? String) == role.rawValue {
+      elements.append(object)
+    }
+    let children = (workspaceAXObject(object, "accessibilityChildren") as? [NSObject]) ?? []
+    children.forEach(visit)
+  }
+  visit(root)
+  return elements
+}
+
 @MainActor
 func drainWorkspaceTestTasks() async {
   // The action creates a main-actor task; yield until it has run.

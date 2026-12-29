@@ -90,10 +90,11 @@ public struct WorkspaceContentPane: View {
       .pickerStyle(.segmented)
       .labelsHidden()
       .padding(8)
-      List(selection: layerSelection) {
-        switch layout.selectedEditor {
-        case .audio:
-          Section {
+      switch layout.selectedEditor {
+      case .audio:
+        // A List folds input levels into the row label and hides their individual Read actions.
+        ScrollView {
+          VStack(alignment: .leading, spacing: 8) {
             MasterVolumeEditor(
               document: document, appletData: appletData, peakMeter: peakMeter,
               reportError: reportError, runtimeActions: runtimeActions)
@@ -101,28 +102,16 @@ public struct WorkspaceContentPane: View {
               document: document, appletData: appletData, peakMeter: peakMeter,
               runtimeActions: runtimeActions)
           }
-        case .landscape:
-          VideoLayersEditor(editor: landscapeEditor)
-        case .portrait:
-          VideoLayersEditor(editor: portraitEditor)
+          .padding(.horizontal, 16)
+          .padding(.vertical, 12)
         }
+        .background(.background)
+      case .landscape:
+        VideoLayersEditor(editor: landscapeEditor)
+      case .portrait:
+        VideoLayersEditor(editor: portraitEditor)
       }
-      .listStyle(.inset)
     }
-  }
-
-  private var layerSelection: Binding<Int64?> {
-    let editor: VideoLayersEditorState? =
-      switch layout.selectedEditor {
-      case .audio: nil
-      case .landscape: landscapeEditor
-      case .portrait: portraitEditor
-      }
-    // NavigationSplitView keeps List selection bindings after the window closes; capturing the
-    // editor weakly keeps them from retaining the Document.
-    return Binding(
-      get: { [weak editor] in editor?.selectedLayerID },
-      set: { [weak editor] in editor?.selectedLayerID = $0 })
   }
 }
 

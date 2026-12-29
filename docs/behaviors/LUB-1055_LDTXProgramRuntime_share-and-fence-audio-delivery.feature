@@ -34,3 +34,22 @@ Feature: share and fence audio delivery
     Given a recording audio capture or an output audio mix that uses an audio device
     When the audio engine reports a Core Audio error for that device or for the engine itself
     Then the capture or output receives that failure once, so it stops instead of continuing with silence
+
+  @LUB-1055.6 @Unit
+  Scenario: Distinguish unmeasured sources from silent ones
+    Given a mix with an unassigned input and a source producing silence
+    When a meter reads each source
+    Then the unassigned input and unbound meters have no reading and the silent source has level zero
+
+  @LUB-1055.7 @Unit
+  Scenario: Combine Web Widget slot peaks
+    Given a quieter slot that overloaded after the loudest slot
+    When the channel meter combines their readings
+    Then the loudest level and the most recent overload are both retained
+
+  @LUB-1055.8 @Integration
+  Scenario: Recover after a delayed meter read
+    Given a peak older than two seconds and a fresh silent block
+    When the meter resumes reading audio
+    Then it returns the silent block and the original overload time
+    And the reading becomes unavailable when all audio is stale

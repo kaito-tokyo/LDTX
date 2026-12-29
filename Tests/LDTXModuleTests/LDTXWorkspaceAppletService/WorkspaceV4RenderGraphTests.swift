@@ -14,6 +14,24 @@ import Testing
 @MainActor
 @Suite("Version 4 Workspace render graph", .tags(.easy))
 struct WorkspaceV4RenderGraphUnitTestSuite {
+  @Test("LUB-1072: An unavailable layer explains how to recover without speaking internal IDs")
+  func missingLayerDescription() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [.with { $0.internalID = 1 }]
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [12345]
+    let canvas = try WorkspaceProgramCanvasSnapshot(
+      definition: definition, preferences: preferences, programInternalID: 1, target: .landscape)
+    do {
+      _ = try WorkspaceV4RenderGraph(definition: definition, canvas: canvas)
+      Issue.record("Expected an unavailable layer")
+    } catch {
+      expectEqual(error as? WorkspaceV4RenderGraphError, .missingVideoLayer(12345))
+      expectTrue(error.localizedDescription.contains("Save the Workspace"))
+      expectTrue(!error.localizedDescription.contains("12345"))
+    }
+  }
+
   @Test("LUB-1064: Audio channels report an Audio Input Device without an internal ID")
   func audioChannelsReportDeviceWithoutID() {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()

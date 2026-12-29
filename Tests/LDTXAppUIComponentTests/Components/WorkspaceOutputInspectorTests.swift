@@ -10,6 +10,32 @@ extension AppUIComponentTestSuite.Shard1 {
   @Suite("Output Inspector")
   @MainActor
   struct WorkspaceOutputInspectorUnitTestSuite {
+    @Test("LUB-1085: Picker actions distinguish duplicate names and never include assignment IDs")
+    func pickerActionNames() {
+      let options: [(String?, String)] = [(nil, "None"), ("id1", "Main"), ("id2", "Main")]
+      let picker = WorkspaceChoiceActions(
+        title: "Key", selection: .constant(nil), options: options)
+      expectEqual(picker.optionLabels["id1"], "Main (option 2)")
+      expectEqual(picker.optionLabels["id2"], "Main (option 3)")
+      expectTrue(picker.optionLabels[nil] == nil)
+      expectEqual(picker.actions.map(\.0), options.map(\.0))
+      expectEqual(
+        picker.actions.map(\.1),
+        [
+          "Set Key to None", "Set Key to Main (option 2)", "Set Key to Main (option 3)",
+        ])
+    }
+
+    @Test("LUB-1085: An option number in a device name cannot shadow another device")
+    func optionNumberInName() {
+      let picker = WorkspaceChoiceActions(
+        title: "Device", selection: .constant(1),
+        options: [(1, "Mic"), (2, "Mic"), (3, "Mic (option 1)")])
+      expectEqual(Set(picker.actions.map(\.1)).count, 3)
+      expectEqual(picker.optionLabels[1], "Mic (option 1)")
+      expectEqual(picker.optionLabels[3], "Mic (option 1) (option 3)")
+    }
+
     @Test(
       "LUB-1048: Choosing a bit rate preset or Default edits one canvas as one Undo step",
       arguments: [

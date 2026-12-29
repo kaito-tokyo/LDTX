@@ -90,3 +90,15 @@ Feature: validate resource additions
     When a new Workspace is created
     Then it contains one Program named Default
     And Default is selected and its Delete action is disabled
+
+  @LUB-1050.10 @UIComponent
+  Scenario Outline: Explain which resource to add before a Vision
+    Given a Workspace without a compatible input for <vision>
+    When the user opens the Add Vision sheet for <vision>
+    Then the validation message names the missing <input>
+    And the Add action remains disabled
+
+    Examples:
+      | vision              | input        |
+      | OCR                 | VFX Source   |
+      | Live Transcription  | Audio Device |

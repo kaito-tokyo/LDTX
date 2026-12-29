@@ -14,7 +14,7 @@ import SwiftUI
 @MainActor
 struct LDTXApp: App {
   @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
-  @FocusedValue(\.streamDeckWorkspace) private var focusedStreamDeckWorkspace
+  @FocusedValue(\.workspaceCoordinator) private var focusedWorkspace
 
   init() {
     if let bundleIdentifier = Bundle.main.bundleIdentifier,
@@ -49,9 +49,9 @@ struct LDTXApp: App {
       }
     }
     .environment(\.workspaceAppletDelegate, appDelegate)
-    .onChange(of: focusedStreamDeckWorkspace?.document.runtimeID, initial: true) {
-      if let focusedStreamDeckWorkspace {
-        appDelegate.activateStreamDeckWorkspace(focusedStreamDeckWorkspace)
+    .onChange(of: focusedWorkspace?.document.runtimeID, initial: true) {
+      if let focusedWorkspace {
+        appDelegate.activateStreamDeckWorkspace(focusedWorkspace)
       }
     }
     .defaultSize(width: 1062, height: 700)

@@ -545,10 +545,21 @@ public struct WorkspaceV4RuntimeProjection: Sendable {
   public var preferences: ProgramPreferences
 }
 
-public enum WorkspaceV4RenderGraphError: Error, Equatable {
+public enum WorkspaceV4RenderGraphError: LocalizedError, Equatable {
   case missingProgram(Int64)
   case missingVideoLayer(Int64)
   case unsupportedOutputProfile(String)
+
+  public var errorDescription: String? {
+    switch self {
+    case .missingProgram:
+      "The selected Program is unavailable. Select another Program."
+    case .missingVideoLayer:
+      "A video layer is unavailable. Save the Workspace and check the Program’s video layers."
+    case .unsupportedOutputProfile:
+      "This output profile is unsupported. Check the Canvas settings."
+    }
+  }
 }
 
 private let renderGraphLogger = Logger(subsystem: "tokyo.kaito.ldtx", category: "RenderGraph")

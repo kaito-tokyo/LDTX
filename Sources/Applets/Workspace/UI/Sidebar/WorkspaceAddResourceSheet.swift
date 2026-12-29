@@ -58,10 +58,9 @@ struct WorkspaceAddResourceSheet: View {
       }
       Form {
         if sheet == .videoComponent {
-          Picker("Kind", selection: $draft.componentKind) {
-            ForEach(WorkspaceAddComponentKind.allCases) { kind in Text(kind.rawValue).tag(kind) }
-          }
-          .accessibilityIdentifier("addVideoComponentKindPicker")
+          WorkspaceChoicePicker(
+            "Kind", id: "addVideoComponentKindPicker", selection: $draft.componentKind,
+            options: WorkspaceAddComponentKind.allCases.map { ($0, $0.rawValue) })
           if draft.componentKind == .webWidget {
             TextField("URL", text: $draft.url, prompt: Text("https://"))
               .autocorrectionDisabled()
@@ -69,10 +68,10 @@ struct WorkspaceAddResourceSheet: View {
           }
         }
         if sheet == .vision {
-          Picker("Kind", selection: $draft.visionKind) {
-            ForEach(WorkspaceAddVisionKind.allCases) { kind in Text(kind.rawValue).tag(kind) }
-          }
-          .accessibilityIdentifier("addVisionKindPicker")
+          WorkspaceChoicePicker(
+            "Kind", id: "addVisionKindPicker", selection: $draft.visionKind,
+            options: WorkspaceAddVisionKind.allCases.map { ($0, $0.rawValue) }
+          )
           .onChange(of: draft.visionKind) { oldKind, newKind in
             if draft.name == oldKind.rawValue { draft.name = newKind.rawValue }
           }
@@ -88,6 +87,8 @@ struct WorkspaceAddResourceSheet: View {
         }
         TextField("Name", text: $draft.name, prompt: Text(selectedDeviceName))
           .focused($nameFocused)
+          .accessibilityLabel("\(sheet.title) Name")
+          .accessibilityHint(validationMessage ?? "")
           .accessibilityIdentifier("addResourceNameField")
           .onSubmit { if validationMessage == nil { submit() } }
       }
@@ -107,6 +108,7 @@ struct WorkspaceAddResourceSheet: View {
         Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
         Button("Add", action: submit).keyboardShortcut(.defaultAction)
           .disabled(validationMessage != nil)
+          .accessibilityLabel(sheet.title)
           .accessibilityIdentifier("confirmAddResourceButton")
       }
     }
@@ -136,13 +138,8 @@ struct WorkspaceAddResourceSheet: View {
   }
 
   private var componentOptions: [WorkspaceSelectionOption<Int64>] {
-    videoComponents.compactMap {
-      guard $0.canBeVisionInput,
-        let id = WorkspaceInternalID.checked($0.internalID, of: "Video Component"), id > 0,
-        let name = $0.displayName
-      else { return nil }
-      return .init(id: id, name: name)
-    }
+    VisionInputVideoComponentDropdown.choices(
+      videoComponents, requiresPositiveSize: draft.visionKind == .createMlImageClassifier)
   }
 
   private var selectedDeviceName: String {

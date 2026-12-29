@@ -79,7 +79,6 @@ public:
   double sourceSampleEnd = 0, drift = 0;
   bool sourceSampleValid = false;
   std::atomic<uint64_t> errors{0};
-  float peak = 0;
   HALInput(std::string name, uint32_t k, double r, uint32_t c, bool hardware, uint64_t gen = 1)
       : uid(std::move(name)), kind(k), channels(c), rate(r), generation(gen) {
     if (kind == 0 && hardware) {

@@ -192,7 +192,8 @@ extension WorkspaceV4RecordingSession {
     let attemptID = outputAttemptID
     let service = try TwitchMultitrackRTMPSService(
       plan: plan,
-      eventHandler: { event in
+      eventHandler: { [weak self] event in
+        self?.reportStreamEvent(event, for: .twitch, attemptID: attemptID)
         // Event descriptions contain fixed phases, counts and media dimensions only.
         twitchEventLogger.notice(
           "RTMPS event attempt=\(attemptID, privacy: .public) canvas=multitrack event=\(event.logDescription, privacy: .public)"

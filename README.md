@@ -36,6 +36,33 @@ Width and height are relative to the Landscape Canvas; layer transforms control
 placement. Text wraps at its authored font sizes and clips to this extent,
 using a transparent background.
 
+## VoiceOver
+
+Choose **Output → Show Output Status** to inspect the active Workspace without
+starting or stopping output. You can also hear its state by moving to the
+Start, Pause, or Resume Output button. Connection states describe what LDTX
+is sending. Check the streaming service to confirm reception.
+
+The **Output** menu lists **Start Output**, **Pause Output**, **Resume Output**
+and **Stop Output** separately. Each command is available from the menu
+without a shortcut. To assign a key combination, choose LDTX in
+[macOS App Shortcuts](https://support.apple.com/guide/mac-help/mchlp2271/mac)
+and enter the exact menu title, for example `Output->Show Output Status`.
+
+- Open a Workspace pop-up button to choose a value. The **Set** actions in
+  VoiceOver’s Actions menu offer the same choices. Locked controls retain
+  their current values and omit change actions.
+- Open **Edit Programs** to rename or delete a Program. Save the Workspace
+  after creating a video component before adding it to a Program.
+- Select a video layer and use the four move buttons to change its position
+  in the stack. Its **Hide** checkbox changes visibility.
+- Activate a peak meter to hear its channel and current level without changing
+  the volume. Activate it again or use **Read** to repeat the measurement,
+  including any clipping risk detected in the last two seconds.
+- In Record Player, enter a time or choose **Use Current Time**, enter a note
+  and choose **Add Marker**. Select a marker to hear its time and note. Choose
+  **Delete Marker…** to review the deletion before confirming or cancelling.
+
 ## Screenshots
 
 The Workspace toolbar and Stream Deck share Stop Output, Start/Pause Output,

@@ -16,7 +16,7 @@ public final class ProgramAudioPeakMeter: ProgramAudioPeakMeterPresenting, @unch
   private var preferences = [ProgramPreferences(), ProgramPreferences()]
   private let owners = [UUID(), UUID()]
   private var buses: [UInt64] = []
-  private var peakCache: [String: (UInt64, Float)] = [:]
+  private var peakCache: [String: (UInt64, WorkspaceAudioPeak?)] = [:]
   private var inputIDs: [String: [UInt64]] = [:]
   public init() {}
   public func updateMasterGains(
@@ -55,7 +55,8 @@ public final class ProgramAudioPeakMeter: ProgramAudioPeakMeterPresenting, @unch
       let key = channels.audioChannelKey(for: channel)
       guard seenKeys.insert(key).inserted else { continue }
       if case .inputAudioDevice = channel.component {
-        guard let uid = mappings[channels.inputAudioDeviceMappingKey(for: channel)] else {
+        guard let uid = mappings[channels.inputAudioDeviceMappingKey(for: channel)], !uid.isEmpty
+        else {
           continue
         }
         inputEntries.append((key, [engine.input(uid: uid)]))
@@ -65,25 +66,32 @@ public final class ProgramAudioPeakMeter: ProgramAudioPeakMeterPresenting, @unch
     }
     inputIDs = Dictionary(uniqueKeysWithValues: inputEntries)
   }
-  public func peak(for master: Master) -> Float {
+  public func peak(for master: Master) -> WorkspaceAudioPeak? {
     lock.withLock {
-      guard let engine, buses.indices.contains(master.rawValue) else { return 0 }
+      guard let engine, buses.indices.contains(master.rawValue) else { return nil }
       // A shared bus has two UI readers; cache one observation per display tick.
       return cachedPeak(engine: engine, source: buses[master.rawValue], raw: false)
     }
   }
-  public func peak(for channelKey: String) -> Float {
+  public func peak(for channelKey: String) -> WorkspaceAudioPeak? {
     lock.withLock {
-      guard let engine, let inputs = inputIDs[channelKey] else { return 0 }
-      // A Web Widget channel has one input per stream slot; its level is the loudest.
-      return inputs.map { cachedPeak(engine: engine, source: $0, raw: true) }.max() ?? 0
+      guard let engine, let inputs = inputIDs[channelKey] else { return nil }
+      // A quieter Web Widget slot may have overloaded more recently than the loudest slot.
+      let readings = inputs.compactMap { cachedPeak(engine: engine, source: $0, raw: true) }
+      guard let loudest = readings.max(by: { $0.level < $1.level }) else { return nil }
+      return WorkspaceAudioPeak(
+        level: loudest.level, measuredAt: loudest.measuredAt,
+        lastOverload: readings.compactMap(\.lastOverload).max())
     }
   }
-  private func cachedPeak(engine: WorkspaceAudioEngine, source: UInt64, raw: Bool) -> Float {
-    let tick = DispatchTime.now().uptimeNanoseconds / 33_333_333
+  private func cachedPeak(engine: WorkspaceAudioEngine, source: UInt64, raw: Bool)
+    -> WorkspaceAudioPeak?
+  {
+    let now = DispatchTime.now().uptimeNanoseconds
+    let tick = now / 33_333_333
     let key = "\(raw):\(source)"
     if let (previous, value) = peakCache[key], previous == tick { return value }
-    let value = engine.peak(source: source, raw: raw)
+    let value = engine.peak(source: source, raw: raw, now: TimeInterval(now) / 1e9)
     peakCache[key] = (tick, value)
     return value
   }

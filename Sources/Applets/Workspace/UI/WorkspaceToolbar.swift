@@ -3,6 +3,7 @@
 
 import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
+import LDTXWorkspaceAppletModel
 import SwiftUI
 
 extension View {
@@ -45,7 +46,7 @@ private struct WorkspaceToolbar: ToolbarContent {
     ForEach(WorkspaceAction.allCases, id: \.self) { action in
       ToolbarItem(id: "workspace.\(action.rawValue)", placement: .navigation) {
         WorkspaceActionButton(
-          action: action, runtimeActions: runtimeActions)
+          action: action, document: document, runtimeActions: runtimeActions)
       }
       // Output controls must stay reachable in a narrow window, ahead of the launcher links.
       .visibilityPriority(action.isOutputControl ? .high : .automatic)
@@ -78,18 +79,77 @@ private struct WorkspaceToolbar: ToolbarContent {
 
 private struct WorkspaceActionButton: View {
   let action: WorkspaceAction
+  let document: WorkspaceDocument
   let runtimeActions: () -> (any WorkspaceRuntimeActions)?
 
   var body: some View {
     let state = runtimeActions()?.actionState(action) ?? .init(isEnabled: false)
-    Button(
-      action.title(showsPause: state.showsPause),
+    // The native toolbar also uses this title in its overflow menu and accessibility tree.
+    let title =
+      action == .startPauseOutput && document.recordingState == .paused
+      ? "Resume Output" : action.title(showsPause: state.showsPause)
+    let button = Button(
+      title,
       systemImage: action.systemImage(showsPause: state.showsPause)
     ) {
       Task { await runtimeActions()?.perform(action) }
     }
     .disabled(!state.isEnabled)
     .accessibilityIdentifier("workspace.\(action.rawValue)")
+    if action == .startPauseOutput {
+      // Focusing the control reads its state without invoking a command or changing output.
+      button.accessibilityValue(document.outputStatusDescription)
+    } else {
+      button
+    }
+  }
+}
+
+extension WorkspaceDocument {
+  /// The output session's state, independent of the editable settings and stream keys.
+  var outputStatusDescription: String {
+    var parts: [String] = []
+    switch recordingState {
+    case .idle:
+      // Admission can fail before the session changes state.
+      return outputFailureMessage == nil
+        ? "Output idle" : "Output idle. Start failed. Check Issues."
+    case .starting: parts.append("Starting output")
+    case .recording: parts.append(isLocalRecording ? "Recording locally" : "Output active")
+    case .pausing: return "Pausing output"
+    case .paused:
+      return outputFailureMessage == nil
+        ? "Output paused" : "Output paused. Resume failed. Check Issues."
+    case .stopping: return "Stopping output"
+    case .failed: return "Output failed. Check Issues."
+    }
+    for destination in WorkspaceStreamStatus.Destination.allCases {
+      guard let status = streamStatus[destination] else { continue }
+      let name =
+        switch destination {
+        case .youtubeLandscape: "YouTube Landscape"
+        case .youtubePortrait: "YouTube Portrait"
+        case .twitch: "Twitch"
+        }
+      let phase =
+        switch status.phase {
+        case .connecting: "connecting"
+        case .sending: "sending"
+        case .reconnecting(let attempt): "reconnecting, attempt \(attempt)"
+        case .stopped: "stopped"
+        }
+      parts.append("\(name) \(phase)")
+      if status.reconnectAttempts > 0, status.phase == .sending {
+        parts.append(
+          "\(status.reconnectAttempts) reconnect \(status.reconnectAttempts == 1 ? "attempt" : "attempts")"
+        )
+      }
+      if status.droppedSamples > 0 {
+        let samples = status.droppedSamples == 1 ? "media sample" : "media samples"
+        parts.append("\(status.droppedSamples) \(samples) dropped during reconnects")
+      }
+    }
+    return parts.joined(separator: ". ")
   }
 }
 

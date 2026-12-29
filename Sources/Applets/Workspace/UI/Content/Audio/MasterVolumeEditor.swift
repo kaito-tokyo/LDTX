@@ -33,7 +33,7 @@ struct MasterVolumeEditor: View {
             },
             set: { _ = setMonitorVolume($0) }), in: -80...20
         )
-        .accessibilityLabel("Monitor Volume")
+        .accessibilityLabel("Monitor Volume in dB")
         .disabled(document.localStateURL == nil)
       }
       Divider()
@@ -75,9 +75,11 @@ struct MasterVolumeEditor: View {
             for: target.preferences == WorkspaceCanvasTarget.landscape.preferences
               ? .landscape : .portrait)
         },
-        showsValue: false, title: name + " Volume"
+        showsValue: false, title: name + " Master", meterID: "audioPeakMeter.master.\(name)"
       )
-      AudioDecibelField(value: value).frame(width: 60).id(id)
+      AudioDecibelField(value: value)
+        .accessibilityLabel("\(name) Master Volume Entry in dB")
+        .frame(width: 60).id(id)
       Text("dB")
     }
     .disabled(id == nil)

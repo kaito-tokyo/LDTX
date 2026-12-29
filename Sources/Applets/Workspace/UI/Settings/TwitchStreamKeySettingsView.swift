@@ -51,6 +51,7 @@ public struct TwitchStreamKeySettingsView: View {
             errorMessage = nil
             editingDraft = TwitchStreamKeyEditorDraft(configuration: .init(), isNew: true)
           }
+          .accessibilityLabel("Add Twitch Stream Key…")
           .disabled(model.loadErrorMessage != nil)
           Spacer()
         }
@@ -101,11 +102,13 @@ public struct TwitchStreamKeySettingsView: View {
       }
       Spacer()
       Button("Edit…") { edit(configuration) }
+        .accessibilityLabel("Edit Twitch Stream Key \(configuration.name)…")
       Button("Delete", systemImage: "trash", role: .destructive) {
         pendingDeletion = configuration
       }
       .labelStyle(.iconOnly)
       .help("Delete")
+      .accessibilityLabel("Delete Twitch Stream Key \(configuration.name)…")
     }
     .contextMenu {
       Button("Edit…") { edit(configuration) }

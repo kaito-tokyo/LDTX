@@ -65,6 +65,33 @@ extension AppUIComponentTestSuite.Shard1 {
           sheet: .videoComponent, draft: draft, devices: [camera], document: store) == nil)
     }
 
+    @Test(
+      "LUB-1050: Explain which resource is missing when no Vision input is eligible",
+      arguments: WorkspaceAddVisionKind.allCases)
+    func missingVisionInput(kind: WorkspaceAddVisionKind) {
+      let document = WorkspaceDocument()
+      var draft = WorkspaceAddDraft()
+      draft.visionKind = kind
+      let message = WorkspaceResourceAddition.validationMessage(
+        sheet: .vision, draft: draft, devices: [], document: document)
+      expectTrue(message?.contains(kind.usesAudioInput ? "Audio Device" : "VFX Source") == true)
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.audioDevices = [
+          WorkspaceResourceFactory.makeAudioInput(id: 1, name: "Mic")
+        ]
+        workspace.definition.videoComponents = [
+          WorkspaceResourceFactory.makeVFXSource(id: 2, name: "Camera")
+        ]
+      }
+      let next = WorkspaceResourceAddition.validationMessage(
+        sheet: .vision, draft: draft, devices: [], document: document)
+      switch kind {
+      case .ocr: expectEqual(next, "Select a video component.")
+      case .createMlImageClassifier: expectEqual(next, message)
+      case .liveTranscription: expectEqual(next, "Select an audio input.")
+      }
+    }
+
     @Test("LUB-1050: Vision rejects generated inputs", arguments: WorkspaceAddVisionKind.allCases)
     func visionRejectsGeneratedInputs(kind: WorkspaceAddVisionKind) {
       let store = WorkspaceDocument()

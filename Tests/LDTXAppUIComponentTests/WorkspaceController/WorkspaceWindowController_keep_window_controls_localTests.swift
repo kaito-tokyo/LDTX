@@ -85,33 +85,13 @@ extension AppUIComponentTestSuite.Shard2 {
       defer { window.close() }
       window.contentView = hosting
       func settle() async {
+        await settleWorkspaceToolbar(window)
         hosting.layoutSubtreeIfNeeded()
-        try? await Task.sleep(for: .milliseconds(100))
-        hosting.layoutSubtreeIfNeeded()
-      }
-      // SwiftUI draws Form pickers itself, so read their values from the accessibility tree.
-      NSApp.accessibilitySetValue(
-        true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-      func accessibility(_ object: NSObject, _ name: String) -> Any? {
-        let selector = NSSelectorFromString(name)
-        guard object.responds(to: selector) else { return nil }
-        return object.perform(selector)?.takeUnretainedValue()
       }
       func popUpTitles(_ root: NSObject) -> [String] {
-        var visited = Set<ObjectIdentifier>()
-        var titles: [String] = []
-        func visit(_ object: NSObject) {
-          guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-          if (accessibility(object, "accessibilityRole") as? String) == "AXPopUpButton",
-            let title = accessibility(object, "accessibilityValue") as? String
-          {
-            titles.append(title)
-          }
-          let children = (accessibility(object, "accessibilityChildren") as? [NSObject]) ?? []
-          children.forEach(visit)
+        workspaceAXElements(in: root, role: .popUpButton).compactMap {
+          workspaceAXObject($0, "accessibilityValue") as? String
         }
-        visit(root)
-        return titles
       }
 
       // The Keychain is empty: both saved IDs render as Unavailable and stay saved.
@@ -136,6 +116,86 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(data.landscapeYouTubeLiveStreamIDs[externalID], "main")
       expectEqual(data.portraitYouTubeLiveStreamIDs[externalID], "deleted")
       expectTrue(errors.isEmpty)
+    }
+
+    @Test("LUB-1085: Output pickers keep their values and remove actions while locked")
+    func outputPickerActions() async throws {
+      let externalID = UUID()
+      let suite = "OutputPickerActions.\(externalID)"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let data = WorkspaceAppletData(
+        userDefaults: defaults,
+        streamKeyKeychainOperations: .init(
+          copyMatching: { _, _ in errSecItemNotFound }, add: { _, _ in errSecSuccess },
+          update: { _, _ in errSecItemNotFound }, delete: { _ in errSecItemNotFound }))
+      var settings = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4()
+      settings.youtubeEnabled = true
+      settings.youtubeSettings = .with { $0.ingestMode = .dualRtmps }
+      func inspector(locked: Bool) -> some View {
+        WorkspaceOutputInspector(
+          outputSettings: .constant(settings), canvasConfiguration: .constant(.init()),
+          externalID: externalID, isOutputActive: locked, appletData: data,
+          reportError: { _ in Issue.record("Unexpected inspector error") }
+        )
+        .frame(width: 480, height: 800)
+      }
+      let hosting = NSHostingView(rootView: inspector(locked: false))
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 480, height: 800),
+        styleMask: .titled, backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      window.contentView = hosting
+      for locked in [false, true] {
+        hosting.rootView = inspector(locked: locked)
+        await settleWorkspaceToolbar(window)
+        let buttons = workspaceAXElements(in: hosting, role: .popUpButton)
+        func actions(for value: String) throws -> [String] {
+          let button = try require(
+            buttons.first {
+              (workspaceAXObject($0, "accessibilityValue") as? String) == value
+            })
+          let actions =
+            workspaceAXObject(button, "accessibilityCustomActions")
+            as? [NSAccessibilityCustomAction]
+          return actions?.map(\.name) ?? []
+        }
+        let streaming = ["Off", "YouTube", "Twitch", "YouTube + Twitch"]
+        let ingest = ["Landscape RTMPS", "Portrait RTMPS", "Dual RTMPS"]
+        let streamingActions = try actions(for: "YouTube")
+        let ingestActions = try actions(for: "Dual RTMPS")
+        expectEqual(streamingActions, locked ? [] : streaming.map { "Set Streaming to \($0)" })
+        expectEqual(ingestActions, locked ? [] : ingest.map { "Set YouTube Ingest to \($0)" })
+      }
+    }
+
+    @Test("LUB-1085: The open Output inspector reads the current status after a rejected start")
+    func openInspectorStatusAfterRejectedStart() async throws {
+      let document = WorkspaceDocument()
+      document.inspectorSelector = .workspaceOutput
+      let window = makeWorkspaceTestWindow(document: document)
+      defer { window.close() }
+      window.orderFront(nil)
+      let root = try require(window.contentView)
+      func checkStatus(_ expected: String) async throws {
+        await settleWorkspaceToolbar(window)
+        let status = try require(
+          workspaceAXElements(in: root, role: .staticText).first {
+            workspaceAXObject($0, "accessibilityIdentifier") as? String == "output.status"
+          })
+        expectEqual(workspaceAXObject(status, "accessibilityValue") as? String, expected)
+        let range = NSRange(location: 0, length: expected.utf16.count)
+        let speech = (status as AnyObject).accessibilityAttributedString?(for: range)
+        expectEqual(speech?.string, expected)
+      }
+      try await checkStatus("Output idle")
+      document.outputFailureMessage = "diagnostic"
+      document.requestsOutputStatus = true
+      try await checkStatus("Output idle. Start failed. Check Issues.")
+      expectTrue(!document.requestsOutputStatus)
+      document.outputFailureMessage = nil
+      try await checkStatus("Output idle")
     }
 
     @Test("LUB-1066: Stream keys cannot change during output")
@@ -588,7 +648,7 @@ extension AppUIComponentTestSuite.Shard2 {
         OutputControls(
           state: .pausing, stopEnabled: false, toggleEnabled: false, title: "Start Output"),
         OutputControls(
-          state: .paused, stopEnabled: true, toggleEnabled: true, title: "Start Output"),
+          state: .paused, stopEnabled: true, toggleEnabled: true, title: "Resume Output"),
         OutputControls(
           state: .stopping, stopEnabled: false, toggleEnabled: false, title: "Start Output"),
         OutputControls(
@@ -659,6 +719,9 @@ extension AppUIComponentTestSuite.Shard2 {
       await drainWorkspaceTestTasks()
       expectEqual(dispatcher.actions, ["start"])
       expectEqual(state.outputFailureMessage == nil, cancelled)
+      expectEqual(
+        state.outputStatusDescription,
+        cancelled ? "Output idle" : "Output idle. Start failed. Check Issues.")
     }
 
     struct ScreenshotState: Sendable, Codable {
@@ -930,22 +993,25 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(vision.videoComponentInternalID, inputID)
     }
 
-    @Test("LUB-1049: Sidebar Preview uses its provided state")
-    func workspaceSidebarUsesPreviewState() {
-      let document = WorkspaceSidebarPreviewFixtures.makeUIState()
-      let sidebar = WorkspaceSidebar(
-        document: document,
-        deviceRegistry: DeviceRegistryService(),
-        appletData: WorkspaceAppletData())
+    #if DEBUG
+      @Test("LUB-1049: Sidebar Preview uses its provided state")
+      func workspaceSidebarUsesPreviewState() {
+        let document = WorkspaceSidebarPreviewFixtures.makeUIState()
+        let sidebar = WorkspaceSidebar(
+          document: document,
+          deviceRegistry: DeviceRegistryService(),
+          appletData: WorkspaceAppletData())
 
-      expectEqual(document.workspaceDefinition.displayName, "Workspace Sidebar Preview")
-      _ = sidebar.body
-    }
+        expectEqual(document.workspaceDefinition.displayName, "Workspace Sidebar Preview")
+        _ = sidebar.body
+      }
+    #endif
+
     @Test(
       "LUB-1050: Sidebar additions require a live Document",
       arguments: [WorkspaceAddSheet.device, .videoComponent, .vision])
     func workspaceSidebarRejectsAdditionWithoutLiveDocument(sheet: WorkspaceAddSheet) {
-      let document = WorkspaceSidebarPreviewFixtures.makeUIState()
+      let document = WorkspaceDocument()
       let definition = document.workspaceDefinition
       let selection = document.inspectorSelector
       let data = WorkspaceAppletData()

@@ -4,12 +4,49 @@
 import Foundation
 @testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletModel
-import LDTXWorkspaceAppletUI
+@testable import LDTXWorkspaceAppletUI
 import Testing
 
 extension AppUIComponentTestSuite.Shard2 {
   @Suite @MainActor
   struct WorkspaceActionIntegrationTestSuite {
+    @Test("LUB-1085: Named output commands cannot turn into a different operation")
+    func outputMenuCommands() async {
+      final class SavedWorkspace: WorkspaceDocumentContext {
+        let fileURL: URL? = URL(fileURLWithPath: "/tmp/OutputMenu.ldtxworkspace")
+      }
+      let document = WorkspaceDocument()
+      let workspace = WorkspaceAppletCoordinator(document: document)
+      let saved = SavedWorkspace()
+      let commands = WorkspaceOutputCommand.allCases
+      expectEqual(
+        commands.map(\.rawValue), ["Start Output", "Pause Output", "Resume Output", "Stop Output"])
+      expectTrue(commands.allSatisfy { !$0.isEnabled(in: nil) })
+      expectTrue(commands.allSatisfy { !$0.isEnabled(in: workspace) })
+      workspace.workspaceDocument = saved
+      let cases: [(WorkspaceRecordingState, [WorkspaceOutputCommand])] = [
+        (.idle, [.start]), (.starting, [.stop]), (.recording, [.pause, .stop]),
+        (.pausing, []), (.paused, [.resume, .stop]), (.stopping, []), (.failed("test"), [.start]),
+      ]
+      withExtendedLifetime(saved) {
+        for (state, enabled) in cases {
+          document.recordingState = state
+          expectEqual(commands.filter { $0.isEnabled(in: workspace) }, enabled)
+        }
+      }
+      document.recordingState = .idle
+      document.isInspectorVisible = false
+      document.inspectorSelector = .workspaceCanvas
+      workspace.showOutputStatus()
+      expectTrue(document.isInspectorVisible)
+      expectTrue(document.requestsOutputStatus)
+      expectEqual(document.inspectorSelector, .workspaceOutput)
+      expectEqual(document.recordingState, .idle)
+      await workspace.shutdown()
+      expectTrue(!workspace.canShowOutputStatus)
+      expectTrue(commands.allSatisfy { !$0.isEnabled(in: workspace) })
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func explicitCutRetryRecoversStalledCommandQueue() async {
       let coordinator = WorkspaceAppletCoordinator(document: WorkspaceDocument())
@@ -462,6 +499,57 @@ extension AppUIComponentTestSuite.Shard2 {
 
   @Suite @MainActor
   struct WorkspaceOutputControlsUnitTestSuite {
+    @Test("LUB-1085: Read sender state and local recording independently of output settings")
+    func outputStatus() {
+      let document = WorkspaceDocument()
+      expectEqual(document.outputStatusDescription, "Output idle")
+      document.recordingState = .starting
+      document.streamStatus[.twitch, default: .init()].receive(.connecting)
+      expectEqual(document.outputStatusDescription, "Starting output. Twitch connecting")
+      document.recordingState = .recording
+      document.streamStatus[.twitch]?.receive(.firstVideoKeyFrameSent)
+      expectEqual(document.outputStatusDescription, "Output active. Twitch sending")
+      document.isLocalRecording = true
+      document.streamStatus[.youtubePortrait, default: .init()].receive(.firstVideoKeyFrameSent)
+      document.streamStatus[.youtubeLandscape, default: .init()].receive(.firstVideoKeyFrameSent)
+      document.streamStatus[.youtubePortrait]?.receive(.reconnecting(attempt: 1))
+      expectEqual(
+        document.outputStatusDescription,
+        "Recording locally. YouTube Landscape sending. YouTube Portrait reconnecting, attempt 1. Twitch sending"
+      )
+      document.streamStatus[.youtubePortrait]?.receive(.resumed(droppedSampleCount: 12))
+      document.streamStatus[.youtubePortrait]?.receive(.firstVideoKeyFrameSent)
+      expectEqual(
+        document.outputStatusDescription,
+        "Recording locally. YouTube Landscape sending. YouTube Portrait sending. 1 reconnect attempt. 12 media samples dropped during reconnects. Twitch sending"
+      )
+      document.streamStatus[.twitch]?.receive(.stopped)
+      expectTrue(document.outputStatusDescription.hasSuffix("Twitch stopped"))
+      document.recordingState = .pausing
+      expectEqual(document.outputStatusDescription, "Pausing output")
+      document.recordingState = .paused
+      expectEqual(document.outputStatusDescription, "Output paused")
+      document.recordingState = .stopping
+      expectEqual(document.outputStatusDescription, "Stopping output")
+      document.recordingState = .idle
+      expectEqual(document.outputStatusDescription, "Output idle")
+      document.recordingState = .failed("Private diagnostics")
+      expectEqual(document.outputStatusDescription, "Output failed. Check Issues.")
+    }
+
+    @Test("LUB-1085: Report a rejected start or resume without reading private diagnostics")
+    func rejectedOutputStatus() {
+      let document = WorkspaceDocument()
+      document.outputFailureMessage = "Private diagnostics"
+      expectEqual(document.outputStatusDescription, "Output idle. Start failed. Check Issues.")
+      document.recordingState = .paused
+      expectEqual(document.outputStatusDescription, "Output paused. Resume failed. Check Issues.")
+      document.outputFailureMessage = nil
+      expectEqual(document.outputStatusDescription, "Output paused")
+      document.recordingState = .idle
+      expectEqual(document.outputStatusDescription, "Output idle")
+    }
+
     @Test("LUB-1046: Saved unsaved transition and closed admission")
     func savedUnsavedTransitionAndClosedAdmission() {
       let document = WorkspaceDocument()

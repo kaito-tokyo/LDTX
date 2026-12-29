@@ -36,7 +36,6 @@ struct Bus {
   std::vector<LDTXAudioRoute> routes;
   std::unique_ptr<LDTXAudioMixEngine> gains;
   LDTXAudioMixEngine master{1};
-  float peak = 0;
   uint64_t start = 0, deadline = 0, rendered = 0;
   // A removed bus keeps rendering while a mixed subscription still reads it,
   // so a subscriber whose switch arrives after the removal loses no block.
@@ -177,10 +176,10 @@ struct LDTXWorkspaceAudioEngine {
   std::map<LDTXAudioID, InputRecord> inputs;
   std::map<LDTXAudioID, Bus> buses;
   std::map<LDTXAudioID, std::shared_ptr<Subscription>> subscriptions;
-  // Meter peaks published by the worker after each tick. Meter reads take only
+  // Meter peaks published by the worker for each block. Meter reads take only
   // this lock, so a busy worker never blocks the UI thread that draws meters.
   std::mutex peakMutex;
-  std::map<std::pair<LDTXAudioID, bool>, float> peaks;
+  std::map<std::pair<LDTXAudioID, bool>, LDTXAudioPeakReading> peaks;
   std::unique_ptr<MonitorGraph> monitor;
   DeliveryQueue delivery;
   std::vector<std::pair<LDTXAudioCompletion, void *>> stopWaiters;
@@ -387,7 +386,7 @@ struct LDTXWorkspaceAudioEngine {
     monitor.reset();
     return true;
   }
-  bool stopInput(InputRecord &record) {
+  bool stopInput(LDTXAudioID id, InputRecord &record) {
     if (!record.input)
       return true;
     auto status = record.input->stop();
@@ -396,6 +395,8 @@ struct LDTXWorkspaceAudioEngine {
       return false;
     }
     record.input.reset();
+    // The next generation can reuse this ID before its first block arrives.
+    clearPeak(id, true);
     return true;
   }
   void openInput(InputRecord &r) {
@@ -454,7 +455,7 @@ struct LDTXWorkspaceAudioEngine {
         delivery.stopDiscardingPending();
         // Monitor readers retain the input, so both callback domains must be
         // synchronously quiescent before the input generation is replaced.
-        if (!stopMonitor() || !stopInput(r)) {
+        if (!stopMonitor() || !stopInput(id, r)) {
           changedInputs = true;
           continue;
         }
@@ -623,7 +624,7 @@ struct LDTXWorkspaceAudioEngine {
       if (!record.reconstructionPending)
         continue;
       stopMonitor();
-      stopInput(record);
+      stopInput(id, record);
       record.reconstructionPending = false;
       if (record.enabled)
         openInput(record);
@@ -671,14 +672,16 @@ struct LDTXWorkspaceAudioEngine {
             continue;
           }
           std::vector<float> raw(size_t(d.frames) * input.channels);
+          float peak = 0;
           for (uint32_t c = 0; c < input.channels; ++c)
             for (uint32_t f = 0; f < d.frames; ++f) {
               auto v = input.storage->plane(d, c)[f];
               raw[size_t(f) * input.channels + c] = v;
               if (std::isfinite(v))
-                input.peak = std::max(input.peak, std::abs(v));
+                peak = std::max(peak, std::abs(v));
             }
           input.storage->releaseOutput(d);
+          publishPeak(id, true, peak, ns);
           try {
             // Device host times jitter by a few frames and drift slowly from
             // the host clock. Placing each block at its own host time left
@@ -757,8 +760,13 @@ struct LDTXWorkspaceAudioEngine {
         }
       }
     drain();
-    for (auto it = buses.begin(); it != buses.end();)
-      it = it->second.removed && !isSubscribed(it->first) ? buses.erase(it) : std::next(it);
+    for (auto it = buses.begin(); it != buses.end();) {
+      if (it->second.removed && !isSubscribed(it->first)) {
+        clearPeak(it->first, false);
+        it = buses.erase(it);
+      } else
+        ++it;
+    }
     for (auto &[id, b] : buses) {
       if (!b.deadline) {
         b.start = mixAnchor;
@@ -781,9 +789,11 @@ struct LDTXWorkspaceAudioEngine {
             b.gains->mixInterleavedFloat32(int32_t(c), source.data(), mixed.data(), frames, 2, false);
         }
         b.master.applyGainInterleavedFloat32(0, mixed.data(), frames, 2);
+        float peak = 0;
         for (float v : mixed)
           if (std::isfinite(v))
-            b.peak = std::max(b.peak, std::abs(v));
+            peak = std::max(peak, std::abs(v));
+        publishPeak(id, false, peak, b.start + uint64_t(__uint128_t(b.rendered) * 1000000000 / 48000));
         auto pts = CMTimeMake(start, 48000);
         b.rendered += frames;
         b.deadline = b.start + 200000000 + uint64_t(__uint128_t(b.rendered) * 1000000000 / 48000);
@@ -791,22 +801,22 @@ struct LDTXWorkspaceAudioEngine {
       }
     }
     deliver();
-    publishPeaks();
   }
-  void publishPeaks() {
+  void publishPeak(LDTXAudioID id, bool raw, float level, uint64_t time) {
     std::lock_guard<std::mutex> lock(peakMutex);
-    auto merge = [this](LDTXAudioID id, bool raw, float &peak) {
-      if (peak <= 0)
-        return;
-      auto &published = peaks[{id, raw}];
-      published = std::max(published, peak);
-      peak = 0;
-    };
-    for (auto &[id, r] : inputs)
-      if (r.input)
-        merge(id, true, r.input->peak);
-    for (auto &[id, b] : buses)
-      merge(id, false, b.peak);
+    auto &reading = peaks[{id, raw}];
+    if (level >= reading.level) {
+      reading.level = level;
+      reading.peakTime = time;
+    }
+    reading.latestLevel = level;
+    reading.latestTime = time;
+    if (level > 1)
+      reading.lastOverload = time;
+  }
+  void clearPeak(LDTXAudioID id, bool raw) {
+    std::lock_guard<std::mutex> lock(peakMutex);
+    peaks.erase({id, raw});
   }
   bool shutdown() {
     stopping = true;
@@ -816,13 +826,17 @@ struct LDTXWorkspaceAudioEngine {
     if (!stopMonitor())
       return false;
     for (auto &[id, r] : inputs)
-      if (!stopInput(r))
+      if (!stopInput(id, r))
         return false;
     for (auto &[id, s] : subscriptions)
       s->active = false;
     subscriptions.clear();
     buses.clear();
     inputs.clear();
+    {
+      std::lock_guard<std::mutex> lock(peakMutex);
+      peaks.clear();
+    }
     // Stop completions run before the worker's batch ends.
     publishActiveInputs();
     monitorRoutes.clear();
@@ -935,7 +949,7 @@ void LDTXAudioRemoveInput(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
         e->delivery.restart();
         return;
       }
-      if (!e->stopMonitor() || !e->stopInput(it->second)) {
+      if (!e->stopMonitor() || !e->stopInput(id, it->second)) {
         e->rebuildWatches();
         e->delivery.restart();
         return;
@@ -985,8 +999,10 @@ void LDTXAudioRemoveBus(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
       return;
     if (e->isSubscribed(id))
       it->second.removed = true;
-    else
+    else {
+      e->clearPeak(id, false);
       e->buses.erase(it);
+    }
   });
 }
 void LDTXAudioUpdateMonitorValues(LDTXWorkspaceAudioEngine *e, const LDTXAudioRoute *routes, uint32_t count,
@@ -1074,14 +1090,18 @@ void LDTXAudioUnsubscribe(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
     e->cancelledSubscriptions.erase(id);
   });
 }
-float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, bool raw) {
-  // IDs are never reused, so an entry left by a removed input or bus is read
-  // at most once and then stays zero.
+LDTXAudioPeakReading LDTXAudioConsumePeakReading(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, bool raw) {
   std::lock_guard<std::mutex> lock(e->peakMutex);
   auto it = e->peaks.find({id, raw});
   if (it == e->peaks.end())
-    return 0;
-  return std::exchange(it->second, 0.0f);
+    return {};
+  auto reading = it->second;
+  it->second.level = 0;
+  it->second.peakTime = 0;
+  return reading;
+}
+float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *e, LDTXAudioID id, bool raw) {
+  return LDTXAudioConsumePeakReading(e, id, raw).level;
 }
 LDTXAudioStatistics LDTXAudioGetStatistics(LDTXWorkspaceAudioEngine *e, LDTXAudioID id) {
   return e->sync([=] {

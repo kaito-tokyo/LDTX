@@ -96,10 +96,24 @@ final class VideoLayersEditorState {
 
   enum LayerMove: CaseIterable {
     case toFront, forward, backward, toBack
+
+    func title(for layer: String) -> String {
+      switch self {
+      case .toFront: "Bring \(layer) to Front"
+      case .forward: "Bring \(layer) Forward"
+      case .backward: "Send \(layer) Backward"
+      case .toBack: "Send \(layer) to Back"
+      }
+    }
   }
 
   func canMoveSelectedLayer(_ move: LayerMove) -> Bool {
     destination(of: move) != nil
+  }
+
+  func availableMoves(for id: Int64) -> [LayerMove] {
+    guard selectedLayerID == id else { return [] }
+    return LayerMove.allCases.filter { canMoveSelectedLayer($0) }
   }
 
   func moveSelectedLayer(_ move: LayerMove, undoManager: UndoManager? = nil) {
@@ -306,37 +320,46 @@ final class VideoLayersEditorState {
 }
 
 struct VideoLayersEditor: View {
-  @Environment(\.undoManager) private var undoManager
   let editor: VideoLayersEditorState
 
   var body: some View {
-    Section {
-      ForEach(editor.displayedLayerIDs, id: \.self) { id in
-        if let row = editor.rows[id] {
-          VideoLayersTableRowContent(state: row).tag(id)
+    VStack(spacing: 0) {
+      VideoLayersHeader(editor: editor)
+      List(selection: layerSelection) {
+        ForEach(editor.displayedLayerIDs, id: \.self) { id in
+          if let row = editor.rows[id] {
+            VideoLayersTableRowContent(state: row, editor: editor, id: id).tag(id)
+          }
         }
+        if let message = editor.failure {
+          Text(message).foregroundStyle(.secondary)
+        } else if editor.programID == nil {
+          Text("No program selected").foregroundStyle(.secondary)
+        } else if editor.layerIDs.isEmpty {
+          Text("No video layers").foregroundStyle(.secondary)
+        }
+        placement
       }
-      if let message = editor.failure {
-        Text(message).foregroundStyle(.secondary)
-      } else if editor.programID == nil {
-        Text("No program selected").foregroundStyle(.secondary)
-      } else if editor.layerIDs.isEmpty {
-        Text("No video layers").foregroundStyle(.secondary)
-      }
-    } header: {
-      HStack {
-        Text("Video Layers")
-        Text("Front to back").foregroundStyle(.secondary)
-        Spacer()
-        moveButtons
-      }
+      .listStyle(.inset)
+      .id(editor.programID)
     }
-    .id(editor.programID)
+    // The document can load before the first layer row exists. Observe it
+    // outside the lazy list so an empty list can populate itself.
     .onChange(of: editor.programID, initial: true) { _, _ in
       editor.synchronizeRows()
     }
     .onChange(of: editor.preferences) { _, _ in editor.synchronizeRows() }
     .onChange(of: editor.document.workspaceDefinition) { _, _ in editor.synchronizeRows() }
+  }
+
+  private var layerSelection: Binding<Int64?> {
+    // NavigationSplitView can retain a List selection binding after closing.
+    Binding(
+      get: { [weak editor] in editor?.selectedLayerID },
+      set: { [weak editor] in editor?.selectedLayerID = $0 })
+  }
+
+  private var placement: some View {
     Section {
       if let id = editor.selectedLayerID, let row = editor.rows[id] {
         // A String identity keeps List from matching this row to the Int64 layer selection.
@@ -351,9 +374,30 @@ struct VideoLayersEditor: View {
       Text("Placement")
     }
   }
+}
+
+/// List merges the controls in a header or a row into static text. Keep the heading
+/// outside the list so each move has an independent button, name and enabled state.
+struct VideoLayersHeader: View {
+  @Environment(\.undoManager) private var undoManager
+  let editor: VideoLayersEditorState
+
+  var body: some View {
+    HStack(spacing: 4) {
+      HStack(spacing: 6) {
+        Text("Video Layers").accessibilityAddTraits(.isHeader)
+        Text("Front to back")
+      }
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(.secondary)
+      Spacer(minLength: 0)
+      moveButtons
+    }
+    .padding(.horizontal, 12)
+  }
 
   private var moveButtons: some View {
-    ControlGroup {
+    HStack(spacing: 2) {
       ForEach(VideoLayersEditorState.LayerMove.allCases, id: \.self) { move in
         Button {
           editor.moveSelectedLayer(move, undoManager: undoManager)
@@ -366,12 +410,18 @@ struct VideoLayersEditor: View {
           }
         }
         .labelStyle(.iconOnly)
+        .accessibilityLabel(move.title(for: selectedLayerName))
+        .accessibilityIdentifier("layers.\(move)")
         .disabled(!editor.canMoveSelectedLayer(move))
         .help(helpText(move))
       }
     }
     .controlSize(.small)
     .fixedSize()
+  }
+
+  private var selectedLayerName: String {
+    editor.selectedLayerID.flatMap { editor.rows[$0]?.name } ?? "Selected Layer"
   }
 
   private func helpText(_ move: VideoLayersEditorState.LayerMove) -> String {

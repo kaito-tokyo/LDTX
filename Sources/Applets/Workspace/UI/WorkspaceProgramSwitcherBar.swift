@@ -263,6 +263,14 @@ struct WorkspaceProgramSwitcherBar: View {
     }
     .disabled(!canSelect)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityActions {
+      if actions.canEditPrograms {
+        Button("Rename Program \(name)…") { renameTarget = .init(id: program.id, name: name) }
+      }
+      if actions.canDeleteProgram {
+        Button("Delete Program \(name)…") { deleteTarget = .init(id: program.id, name: name) }
+      }
+    }
     .contextMenu {
       Button("Rename…") { renameTarget = .init(id: program.id, name: name) }
         .disabled(!actions.canEditPrograms)
@@ -411,9 +419,11 @@ struct WorkspaceProgramsEditor: View {
             Text(name)
             Spacer()
             Button("Rename…") { renameTarget = .init(id: entry.id, name: name) }
+              .accessibilityLabel("Rename Program \(name)…")
             Button("Delete…", role: .destructive) {
               deleteTarget = .init(id: entry.id, name: name)
             }
+            .accessibilityLabel("Delete Program \(name)…")
             .disabled(!actions.canDeleteProgram)
           }
           .disabled(!canEdit)

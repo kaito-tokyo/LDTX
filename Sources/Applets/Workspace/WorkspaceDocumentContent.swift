@@ -20,7 +20,7 @@ public struct WorkspaceDocumentContent: View {
     }
     .frame(minWidth: WorkspaceDocument.minimumContentWidth, minHeight: 400)
     .focusedSceneValue(\.workspaceUndoDisabled, document.isOutputActive)
-    .focusedSceneValue(\.streamDeckWorkspace, connection?.runtimeCoordinator)
+    .focusedSceneValue(\.workspaceCoordinator, connection?.runtimeCoordinator)
     .task {
       guard !document.isClosed else { return }
       guard let appletDelegate else {

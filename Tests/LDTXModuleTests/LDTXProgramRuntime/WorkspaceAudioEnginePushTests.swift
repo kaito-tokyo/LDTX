@@ -24,6 +24,27 @@ private func pcm(_ sample: CMSampleBuffer) throws -> [Float] {
 
 @Suite(.tags(.medium))
 struct WorkspaceAudioEnginePushIntegrationTestSuite {
+  @Test("LUB-1055: An unconsumed overload expires even if the meter was closed")
+  func expiredPeak() throws {
+    let engine = WorkspaceAudioEngine(hardwareEnabled: false)
+    let input = engine.pushedInput(uid: "widget/peak", sampleRate: 48_000)
+    LDTXAudioAdvance(engine.native, 1_000_000_000)
+    expectTrue(engine.peak(source: input, raw: true, now: 1) == nil)
+    for (second, level) in [(1, Float(1.5)), (4, Float(0))] {
+      let time = UInt64(second) * 1_000_000_000
+      expectTrue(
+        engine.push(
+          interleaved: Array(repeating: level, count: 2048), to: input,
+          firstFrame: Int64(second - 1) * 48_000, hostTimeNanoseconds: time))
+      LDTXAudioAdvance(engine.native, time)
+    }
+    let reading = try require(engine.peak(source: input, raw: true, now: 4))
+    expectEqual(reading.level, 0)
+    expectEqual(reading.measuredAt, 4)
+    expectEqual(reading.lastOverload, 1)
+    expectTrue(engine.peak(source: input, raw: true, now: 6) == nil)
+  }
+
   @Test("Pushed PCM reaches raw and mixed subscribers at its host time")
   func pushedPCMReachesSubscribers() throws {
     let engine = WorkspaceAudioEngine(hardwareEnabled: false)

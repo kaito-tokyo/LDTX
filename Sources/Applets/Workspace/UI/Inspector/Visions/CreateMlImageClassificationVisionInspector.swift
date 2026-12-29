@@ -75,6 +75,7 @@ struct LdtxSceneDetectorVisionInspector: View {
       .disabled(outputActive)
       Section("Inference") {
         Button("Run", systemImage: "sparkles", action: runInference)
+          .accessibilityLabel("Run Classifier \(vision.displayName ?? "")")
           .disabled(!canRunInference())
           .accessibilityIdentifier("workspace.runInference")
         if let inferenceFailure { Text(inferenceFailure).foregroundStyle(.red) }

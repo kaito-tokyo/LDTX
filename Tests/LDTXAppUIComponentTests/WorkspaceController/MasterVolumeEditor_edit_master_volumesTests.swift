@@ -14,6 +14,34 @@ extension AppUIComponentTestSuite.Shard1 {
   struct MasterVolumeEditorIntegrationTestSuite {
     init() { _ = UIComponentTestEnvironment.documentController }
 
+    @Test("LUB-1068: Each hosted master meter names its own peak action")
+    func readMasterPeaks() async throws {
+      let state = WorkspaceDocument()
+      let window = hostWorkspaceView(
+        MasterVolumeEditor(
+          document: state, appletData: WorkspaceAppletData(),
+          peakMeter: StubAudioPeakMeter(), reportError: { _ in }))
+      defer { window.close() }
+      await settleWorkspaceToolbar(window)
+      let meters = workspaceDescendants(try require(window.contentView))
+        .compactMap { $0 as? AudioPeakMeterView }
+      expectEqual(meters.count, 2)
+      let before = state.workspacePreferences
+      for canvas in ["Landscape", "Portrait"] {
+        let meter = try require(
+          meters.first {
+            $0.accessibilityIdentifier() == "audioPeakMeter.master.\(canvas)"
+          })
+        expectEqual(meter.accessibilityLabel(), "\(canvas) Master Peak")
+        expectEqual(meter.accessibilityCustomActions()?.map(\.name), ["Read \(canvas) Master Peak"])
+        expectTrue(meter.accessibilityPerformPress())
+        expectTrue(window.firstResponder === meter)
+        expectTrue(meter.accessibilityPerformPress())
+        expectTrue(window.firstResponder === meter)
+      }
+      expectEqual(state.workspacePreferences, before)
+    }
+
     struct VolumeInput: Sendable, Codable {
       let input: String
       let expectedNumerator: Int32

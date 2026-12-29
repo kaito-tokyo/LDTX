@@ -84,3 +84,11 @@ Feature: edit and persist recording markers
     When markers are edited or a reader snapshot is applied to one document
     Then views of that document show its current markers
     And views of other recording documents remain unchanged
+
+  @LUB-1056.14 @UI
+  Scenario: Edit a marker with ordinary controls
+    Given a loaded recording that accepts markers
+    When the user enters a valid timecode, moves to the note field and activates Add Marker
+    Then the marker uses the entered time even if the user never pressed Return
+    And Delete Marker identifies the selected time before confirmation
+    And cancelling the deletion preserves the marker

@@ -16,6 +16,8 @@ public struct WorkspaceInspectorContainer: View {
   let deviceRegistry: any WorkspaceDeviceRegistry
   @Bindable var appletData: WorkspaceAppletData
   @Bindable var document: WorkspaceDocument
+  @FocusState private var outputStatusKeyFocused: Bool
+  @AccessibilityFocusState private var outputStatusFocused: Bool
   private let runtimeActions: () -> (any WorkspaceRuntimeActions)?
   private let variableStore: () -> [LDTXVariableKey: String]?
   private let runtimeWorkspace: () -> WorkspaceV4Bundle?
@@ -52,7 +54,7 @@ public struct WorkspaceInspectorContainer: View {
             .font(.headline)
           Text("Select an item in the Sidebar to view and edit its settings.")
           Text(
-            "Select Canvas to configure frame rate and bit rate, or Output to configure recording and streaming. Programs are switched and edited above the preview."
+            "Select Canvas to configure frame rate, or Output to configure recording, streaming and bit rates. Use the Program buttons to switch Programs and Edit Programs to manage them."
           )
         }
         .foregroundStyle(.secondary)
@@ -90,18 +92,52 @@ public struct WorkspaceInspectorContainer: View {
     case .workspaceCanvas:
       WorkspaceCanvasInspector(document: document)
     case .workspaceOutput:
-      if let externalID = document.externalID.flatMap(UUID.init(uuidString:)) {
-        WorkspaceOutputInspector(
-          outputSettings: document.editingBinding(\.outputSettings, undoManager: undoManager),
-          canvasConfiguration: document.editingBinding(
-            \.definition.canvasConfiguration, undoManager: undoManager
-          ).defaulting(to: .init()),
-          externalID: externalID,
-          isOutputActive: document.isOutputActive, appletData: appletData,
-          reportError: reportError,
-          twitchBroadcast: document.twitchEnhancedBroadcasting)
-      } else {
-        missingExternalIDInspector
+      VStack(spacing: 0) {
+        // Keep status readable while the configuration controls are locked.
+        let status = document.outputStatusDescription
+        Text(status)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(12)
+          .accessibilityLabel("Output Status")
+          .accessibilityValue(status)
+          .accessibilityIdentifier("output.status")
+          // VoiceOver can cache the previous static text even after AXValue changes.
+          // Refresh only that text, keeping the focus and request handlers outside it.
+          .id(status)
+          .focusable()
+          .focused($outputStatusKeyFocused)
+          .accessibilityFocused($outputStatusFocused)
+          .task(id: document.requestsOutputStatus) {
+            guard document.requestsOutputStatus else { return }
+            // Let the menu return focus to the Workspace and the new inspector
+            // join the accessibility tree before requesting focus.
+            await Task.yield()
+            guard !Task.isCancelled, document.requestsOutputStatus, !document.isClosed else {
+              return
+            }
+            document.requestsOutputStatus = false
+            if outputStatusKeyFocused || outputStatusFocused {
+              var reading = AttributedString(document.outputStatusDescription)
+              reading.accessibilitySpeechAnnouncementPriority = .high
+              AccessibilityNotification.Announcement(reading).post()
+            }
+            outputStatusKeyFocused = true
+            outputStatusFocused = true
+          }
+        Divider()
+        if let externalID = document.externalID.flatMap(UUID.init(uuidString:)) {
+          WorkspaceOutputInspector(
+            outputSettings: document.editingBinding(\.outputSettings, undoManager: undoManager),
+            canvasConfiguration: document.editingBinding(
+              \.definition.canvasConfiguration, undoManager: undoManager
+            ).defaulting(to: .init()),
+            externalID: externalID,
+            isOutputActive: document.isOutputActive, appletData: appletData,
+            reportError: reportError,
+            twitchBroadcast: document.twitchEnhancedBroadcasting)
+        } else {
+          missingExternalIDInspector
+        }
       }
     case .audioInputDevice(let internalID):
       AudioInputDeviceInspector(

@@ -79,6 +79,14 @@ void LDTXAudioSetVideoBoundary(LDTXWorkspaceAudioEngine *, LDTXAudioID subscript
 void LDTXAudioSwitchSubscriptionSource(LDTXWorkspaceAudioEngine *, LDTXAudioID subscription, LDTXAudioID source);
 // No notification for the subscription runs after this returns.
 void LDTXAudioUnsubscribe(LDTXWorkspaceAudioEngine *, LDTXAudioID);
+// Host times in nanoseconds, zero before the first corresponding measurement.
+// Consuming clears the maximum since the previous read, but keeps the latest
+// block and most recent overload so a hidden meter can resume without replaying old peaks.
+typedef struct {
+  float level, latestLevel;
+  uint64_t peakTime, latestTime, lastOverload;
+} LDTXAudioPeakReading;
+LDTXAudioPeakReading LDTXAudioConsumePeakReading(LDTXWorkspaceAudioEngine *, LDTXAudioID source, bool raw);
 float LDTXAudioConsumePeak(LDTXWorkspaceAudioEngine *, LDTXAudioID source, bool raw);
 // Diagnostics and tests only: waits for every earlier call to take effect.
 LDTXAudioStatistics LDTXAudioGetStatistics(LDTXWorkspaceAudioEngine *, LDTXAudioID input);

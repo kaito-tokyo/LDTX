@@ -19,29 +19,21 @@ struct WorkspaceCanvasInspector: View {
   @ViewBuilder
   private var formContent: some View {
     Section("Canvas") {
-      Picker("Frame Rate", selection: frameRateBinding) {
-        ForEach(Self.supportedFrameRates, id: \.self) { value in
-          Text("\(value) fps").tag(value)
-        }
-        if !Self.supportedFrameRates.contains(frameRate) {
-          Text("\(frameRate) fps (Unsupported)").tag(frameRate).disabled(true)
-        }
-      }
+      WorkspaceChoicePicker(
+        "Frame Rate", id: "workspace.canvas.frameRate", selection: frameRateBinding,
+        options: Self.supportedFrameRates.map { ($0, "\($0) fps") },
+        unavailable: { "\($0) fps (Unsupported)" }
+      )
       .pickerStyle(.menu)
       .disabled(document.isOutputActive)
       LabeledContent("Landscape Profile", value: canvas.landscapeProfileID ?? "")
       LabeledContent("Portrait Profile", value: canvas.portraitProfileID ?? "")
-      Picker("PTS Master VFX Source", selection: ptsMasterBinding) {
-        Text("Automatic").tag(Int64?.none)
-        ForEach(videoDevices) { device in
-          Text(device.definition.displayName ?? "").tag(Optional(device.id))
-        }
-        if let selected = ptsMasterBinding.wrappedValue,
-          !videoDevices.contains(where: { $0.id == selected })
-        {
-          Text("Unavailable").tag(Optional(selected))
-        }
-      }
+      WorkspaceChoicePicker(
+        "PTS Master VFX Source", id: "workspace.canvas.ptsMaster", selection: ptsMasterBinding,
+        options: [(nil, "Automatic")]
+          + videoDevices.map { (Optional($0.id), $0.definition.displayName ?? "") },
+        unavailable: { _ in "Unavailable" }
+      )
       .pickerStyle(.menu)
     }
     .disabled(document.isOutputActive)

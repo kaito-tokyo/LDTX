@@ -30,3 +30,11 @@ Feature: LDTXAudioEngine deliver and stop audio
     Then channels accumulate their configured gains and report their resulting peaks
     And timed reads preserve frame alignment while bounded storage drops expired samples
 
+  @LUB-1007.5 @Unit
+  Scenario: Preserve the times of peaks from inputs and mixed buses
+    Given two overloads of decreasing magnitude followed by a silent block
+    When the meter consumes the accumulated maximum
+    Then the maximum, latest block and last overload retain their respective audio times
+    And consuming the maximum preserves the latest block and the overload time
+    And a reconnected input starts without a reading or warning from its previous connection
+

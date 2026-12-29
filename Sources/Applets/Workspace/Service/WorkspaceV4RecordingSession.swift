@@ -111,6 +111,29 @@ public final class WorkspaceV4RecordingSession {
   @ObservationIgnored var packageScreenshotDrainWaiters: [URL: [CheckedContinuation<Void, Never>]] =
     [:]
   let sleepInhibitor = OutputSleepInhibitor()
+  @ObservationIgnored public var streamStatusDidChange:
+    (@MainActor ([WorkspaceStreamStatus.Destination: WorkspaceStreamStatus]) -> Void)?
+  @ObservationIgnored private var streamStatus:
+    [WorkspaceStreamStatus.Destination: WorkspaceStreamStatus] = [:]
+
+  /// Publisher callbacks are serial for each destination. Keep their order on the main queue
+  /// and ignore a previous output's late callbacks, including after a pause and resume.
+  nonisolated func reportStreamEvent(
+    _ event: RTMPSPublisherEvent, for destination: WorkspaceStreamStatus.Destination,
+    attemptID: UUID
+  ) {
+    switch event {
+    case .connecting, .firstVideoKeyFrameSent, .reconnecting, .resumed, .stopped: break
+    default: return
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, outputAttemptID == attemptID, state == .starting || state == .recording
+      else { return }
+      streamStatus[destination, default: .init()].receive(event)
+      streamStatusDidChange?(streamStatus)
+    }
+  }
+
   @ObservationIgnored public var stateDidChange: (@MainActor (State) -> Void)?
   public var state: State {
     get { windowRuntime.recordingState }
@@ -622,6 +645,10 @@ public final class WorkspaceV4RecordingSession {
   func clearSessionReferences() {
     windowRuntime.visionArchivePackageURL = nil
     sessionOutputSettings = nil
+    if !streamStatus.isEmpty {
+      streamStatus = [:]
+      streamStatusDidChange?(streamStatus)
+    }
     windowRuntime.visionArchiveHandler = nil
     windowRuntime.visionArchiveTimedHandler = nil
     windowRuntime.visionArchiveTimelineProvider = nil

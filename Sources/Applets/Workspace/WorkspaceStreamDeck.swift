@@ -3,18 +3,6 @@
 
 import AppKit
 import LDTXWorkspaceAppletUI
-import SwiftUI
-
-private struct StreamDeckWorkspaceKey: FocusedValueKey {
-  typealias Value = WorkspaceAppletCoordinator
-}
-
-extension FocusedValues {
-  public var streamDeckWorkspace: WorkspaceAppletCoordinator? {
-    get { self[StreamDeckWorkspaceKey.self] }
-    set { self[StreamDeckWorkspaceKey.self] = newValue }
-  }
-}
 
 /// One application-owned connection; no per-Workspace HID owners.
 @MainActor

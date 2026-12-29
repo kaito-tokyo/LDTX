@@ -181,6 +181,7 @@ public struct VisionProgrammerView: View {
       VStack(spacing: 16) {
         Text("Training").font(.headline)
         ProgressView(progress).progressViewStyle(.linear)
+          .accessibilityLabel("Training Progress")
         if !isBusy {
           Button("Done", action: done)
             .keyboardShortcut(.defaultAction)
@@ -223,6 +224,7 @@ private struct FolderPathPicker: NSViewRepresentable {
     let control = NSPathControl()
     control.pathStyle = .popUp
     control.isEditable = true
+    control.setAccessibilityLabel("Training Dataset Folder")
     control.placeholderString = placeholderString
     control.delegate = context.coordinator
     control.target = context.coordinator

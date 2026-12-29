@@ -62,3 +62,10 @@ Feature: Project saved settings into runtime values
       | saved  |
       | absent |
       | 0      |
+
+  @LUB-1072.9 @Unit
+  Scenario: Explain an unavailable layer in the saved definition
+    Given a canvas references a video layer missing from the definition
+    When the Program is projected
+    Then the error suggests saving the Workspace and checking the Program's layers
+    And the message omits the layer's internal ID
