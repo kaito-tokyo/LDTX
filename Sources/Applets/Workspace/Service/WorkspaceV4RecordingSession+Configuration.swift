@@ -142,6 +142,13 @@ extension WorkspaceV4RecordingSession {
       destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
         output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
         streamKeyID: localStateProvider().twitchStreamKeyID)
+      #if LDTX_TWITCH_KEY_QUERY_AUDIT
+        for destination in [destinations.landscape, destinations.portrait].compactMap({ $0 }) {
+          guard
+            TwitchStreamKeyConfiguration.query(in: destination.streamName) == "bandwidthtest=true"
+          else { throw RTMPSError.invalidDestination }
+        }
+      #endif
     } catch {
       throw WorkspaceStreamingOutputError.twitch(tagging: error)
     }

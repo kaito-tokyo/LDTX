@@ -19,6 +19,9 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try WorkspaceBundleWriterV4().write(workspace, to: package)
     try expectEqual(WorkspaceBundleReaderV4(at: package).read(), workspace)
     let url = package.appendingPathComponent(file)
+    if file == "output_settings.pb" {
+      try installLegacyOutput(workspace, at: package)
+    }
     let bytes = try Data(contentsOf: url)
     let stripped: Data
     switch file {
@@ -43,6 +46,87 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
       return error.domain == NSCocoaErrorDomain
         && error.code == CocoaError.fileReadCorruptFile.rawValue
     }
+  }
+
+  private func installLegacyOutput(_ workspace: WorkspaceV4Bundle, at package: URL) throws {
+    var envelope = Ldtx_Envelope_WorkspaceOutputSettingsEnvelope()
+    envelope.externalIDAsUUID = workspace.outputSettingsExternalID.flatMap(UUID.init(uuidString:))
+    envelope.workspaceOutputSettings = .workspaceOutputSettingsV4(workspace.outputSettings)
+    try envelope.serializedData().write(to: package.appendingPathComponent("output_settings.pb"))
+    try FileManager.default.removeItem(at: package.appendingPathComponent("output_settings.json"))
+  }
+
+  @Test("LUB-1002: Migrate output only on save", arguments: [false, true])
+  func migrateOutput(individual: Bool) throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var workspace = makeWorkspace()
+    workspace.outputSettings.recordingEnabled = false
+    workspace.outputSettings.youtubeEnabled = true
+    workspace.outputSettings.youtubeSettings = .with { $0.ingestMode = .dualRtmps }
+    workspace.outputSettings.twitchEnabled = true
+    workspace.outputSettings.twitchSettings = .with {
+      $0.mode = .dualFormat
+      $0.canvas = .portrait
+      $0.maximumVideoTracks = 5
+      $0.maximumAggregateBitrateKbps = 20_000
+    }
+    try WorkspaceBundleWriterV4().write(workspace, to: root)
+    try installLegacyOutput(workspace, at: root)
+    try writeFormatInfo(to: root, bundleVersion: "4.1")
+    let validator = WorkspaceBundleValidatorV4(at: root)
+    let legacy = root.appendingPathComponent("output_settings.pb")
+    let json = root.appendingPathComponent("output_settings.json")
+    let original = try Data(contentsOf: legacy)
+    let reader = WorkspaceBundleReaderV4(at: root)
+    let loaded = try reader.read()
+    try expectEqual(Data(contentsOf: legacy), original)
+    expectTrue(!FileManager.default.fileExists(atPath: json.path))
+    expectEqual(loaded, workspace)
+    try expectEqual(validator.validate(), "4.1")
+    if individual {
+      let writer = try require(WorkspaceBundleWriterV4(at: root))
+      let id = try require(loaded.outputSettingsExternalID.flatMap(UUID.init(uuidString:)))
+      _ = try writer.write(outputSettings: loaded.outputSettings, externalID: id)
+    } else {
+      try WorkspaceBundleWriterV4().write(loaded, to: root)
+    }
+    expectTrue(!FileManager.default.fileExists(atPath: legacy.path))
+    try expectEqual(validator.validate(), "4.2")
+    try expectEqual(reader.read(), workspace)
+    let text = try String(contentsOf: json, encoding: .utf8)
+    expectTrue(text.contains("dualRTMPS") && text.contains("dualFormat"))
+    try original.write(to: legacy)
+    let edited = text.replacingOccurrences(of: "dualFormat", with: "standard")
+    try Data(edited.utf8).write(to: json)
+    try expectEqual(reader.read().outputSettings.twitchSettings?.mode, .standard)
+    for invalid in [
+      "{", text.replacingOccurrences(of: "dualFormat", with: "typo"),
+      text.replacingOccurrences(of: "maximumVideoTracks", with: "wrongKey"),
+    ] {
+      try Data(invalid.utf8).write(to: json)
+      #expect(throws: Error.self) { try reader.read() }
+    }
+    try FileManager.default.removeItem(at: json)
+    try FileManager.default.createDirectory(at: json, withIntermediateDirectories: false)
+    try writeFormatInfo(to: root, bundleVersion: "4.1")
+    #expect(throws: Error.self) { try WorkspaceBundleWriterV4().write(loaded, to: root) }
+    try expectEqual(validator.validate(), "4.1")
+    try expectEqual(Data(contentsOf: legacy), original)
+  }
+
+  @Test("LUB-1002: Preserve unset fields, empty settings and unknown mode numbers")
+  func outputPresence() throws {
+    let root = try makeTemporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var workspace = makeWorkspace()
+    workspace.outputSettings = .with {
+      $0.recordingSettings = .with { $0.recordsLandscape = true }
+      $0.youtubeSettings = .init()
+      $0.twitchSettings = .with { $0.mode = .unrecognized(42) }
+    }
+    try WorkspaceBundleWriterV4().write(workspace, to: root)
+    try expectEqual(WorkspaceBundleReaderV4(at: root).read(), workspace)
   }
 
   private struct Metadata<BundleVersion: Codable>: Codable {
@@ -74,7 +158,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let infoData = try Data(contentsOf: packageURL.appendingPathComponent("Info.plist"))
     let infoXML = String(decoding: infoData, as: UTF8.self)
     expectTrue(infoXML.hasPrefix("<?xml"))
-    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.1")
+    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.2")
   }
 
   @Test("LUB-1002: generates a UUID version 7 identifier")
@@ -91,8 +175,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     expectEqual(identifier.uuidString.lowercased().split(separator: "-")[2].first, "7")
   }
 
-  @Test("LUB-1002: writes Protobuf documents and format metadata")
-  func writesProtobufOnlyPackage() throws {
+  @Test("LUB-1002: writes protobuf, JSON and format metadata")
+  func writesPackageDocuments() throws {
     let rootURL = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: rootURL) }
     let packageURL = rootURL.appendingPathComponent("Workspace.ldtxworkspace", isDirectory: true)
@@ -107,8 +191,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     let info = try PropertyListDecoder().decode(Metadata<String>.self, from: infoData)
     expectEqual(info.packageType, "BNDL")
     expectEqual(info.workspaceVersion, 4)
-    expectEqual(info.workspaceBundleVersion, "4.1")
-    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.1")
+    expectEqual(info.workspaceBundleVersion, "4.2")
+    try expectEqual(WorkspaceBundleValidatorV4(at: packageURL).validate(), "4.2")
     let selectedReader = makeWorkspaceBundleReader(at: packageURL)
     guard case .v4(let v4Reader) = selectedReader else {
       Issue.record("Expected the V4 reader")
@@ -199,7 +283,8 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     }
   }
 
-  @Test("LUB-1002: Reader ignores the bundle version value", arguments: ["4.0", "4.1", "99.0"])
+  @Test(
+    "LUB-1002: Reader ignores the bundle version value", arguments: ["4.0", "4.1", "4.2", "99.0"])
   func readerIgnoresBundleVersion(bundleVersion: String) throws {
     let rootURL = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: rootURL) }
@@ -287,7 +372,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     expectTrue(readerFactoryFailed(at: missingURL))
   }
 
-  @Test("LUB-1002: package writer persists the independent output settings envelope")
+  @Test("LUB-1002: package writer persists the independent output settings JSON")
   func outputSettingsRoundTrip() throws {
     let root = try makeTemporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -297,7 +382,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try expectEqual(WorkspaceBundleReaderV4(at: destination).read(), workspace)
     expectTrue(
       FileManager.default.fileExists(
-        atPath: destination.appendingPathComponent("output_settings.pb").path))
+        atPath: destination.appendingPathComponent("output_settings.json").path))
   }
 
   @Test(
@@ -488,7 +573,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
     try FileManager.default.removeItem(at: source)
     try expectEqual(
       Set(FileManager.default.contentsOfDirectory(atPath: destination.path)),
-      ["Info.plist", "VisionModels", "definition.pb", "output_settings.pb", "preferences.pb"])
+      ["Info.plist", "VisionModels", "definition.pb", "output_settings.json", "preferences.pb"])
     let saved = try WorkspaceBundleReaderV4(at: destination).read()
     expectEqual(saved.definition, loaded.definition)
     expectEqual(saved.preferences, loaded.preferences)
@@ -798,7 +883,7 @@ struct WorkspaceBundleFormatIntegrationTestSuite {
   private func writeFormatInfo(
     to bundleURL: URL,
     version: Int = 4,
-    bundleVersion: String = "4.1"
+    bundleVersion: String = "4.2"
   ) throws {
     let data = try encodeMetadata(
       Metadata(workspaceVersion: version, workspaceBundleVersion: bundleVersion))

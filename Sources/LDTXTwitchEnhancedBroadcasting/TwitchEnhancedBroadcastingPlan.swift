@@ -214,10 +214,12 @@ extension TwitchEnhancedBroadcastingPlan {
       return TwitchEnhancedBroadcastingVODAudioTrack(
         trackID: trackID, bitRate: try Self.aacKbps(vod) * 1000)
     }
+    // Match OBS's multitrack publish name. Keep the user's complete query byte-for-byte
+    // and append the configuration ID issued for this start.
+    let queryPrefix = streamKeyQuery.flatMap { $0.isEmpty ? nil : $0 + "&" } ?? ""
     self.init(
       configID: configID, status: status, ingestURL: ingestURL,
-      streamName: "\(authentication)?clientConfigId=\(configID)"
-        + (streamKeyQuery.flatMap { $0.isEmpty ? nil : "&" + $0 } ?? ""),
+      streamName: "\(authentication)?\(queryPrefix)clientConfigId=\(configID)",
       videoTracks: tracks,
       audioBitRate: audioKbps * 1000, audioChannels: 2,
       statusLink: Self.statusLink(response.status?.htmlEnUS ?? ""), vodAudioTrack: vodAudioTrack)

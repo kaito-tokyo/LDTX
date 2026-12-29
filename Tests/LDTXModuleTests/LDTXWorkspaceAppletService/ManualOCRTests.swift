@@ -84,7 +84,7 @@ struct ManualOCRIntegrationTestSuite {
       frameForVision: { _ in .init(image: CIImage(color: .white)) },
       reportResult: { _, text in results.append(text) },
       reportFailure: { _, error in failures.append(error as NSError) },
-      archiveResult: { _, _, _ in archives += 1 })
+      archiveResult: { _, _ in archives += 1 })
     context.recordingPackageURL = { URL(fileURLWithPath: "/tmp/backend-failure.ldtxrecord") }
     feature.synchronize(visions: [.with { $0.vision = .ocrVision(vision) }], context: context)
     feature.runOCR(visionInternalID: 11)
@@ -128,7 +128,7 @@ struct ManualOCRIntegrationTestSuite {
       frameForVision: { _ in .init(image: CIImage(color: .white)) },
       reportResult: { _, value in results.append(value) },
       reportFailure: { _, _ in failures += 1 },
-      archiveResult: { _, _, _ in archives += 1 })
+      archiveResult: { _, _ in archives += 1 })
     context.isCurrent = { current }
     context.recordingPackageURL = { package }
     feature.synchronize(visions: [wrapper], context: context)

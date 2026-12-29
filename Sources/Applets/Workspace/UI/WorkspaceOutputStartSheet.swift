@@ -66,7 +66,11 @@ struct WorkspaceOutputStartPlanView: View {
         Divider()
         ForEach(Array(plan.streams.enumerated()), id: \.offset) { _, stream in
           GridRow {
-            Text(stream.destination == .twitch ? "Twitch" : "Recording")
+            switch stream.destination {
+            case .twitch: Text("Twitch")
+            case .youtube: Text("YouTube")
+            case .recording: Text("Recording")
+            }
             Text(stream.isPortrait ? "Portrait" : "Landscape")
             Text(verbatim: "\(stream.width)×\(stream.height)")
             Text("\(stream.frameRate) fps")

@@ -6,6 +6,10 @@ import Foundation
 import LDTXCorelibs
 import LDTXTwitchEnhancedBroadcasting
 
+#if LDTX_TWITCH_KEY_QUERY_AUDIT
+  import OSLog
+#endif
+
 /// Builds a Workspace's GetClientConfiguration request and validates Twitch's answer.
 public struct WorkspaceV4TwitchEnhancedBroadcasting: Sendable {
   public var client: TwitchClientConfigurationClient
@@ -61,11 +65,30 @@ public struct WorkspaceV4TwitchEnhancedBroadcasting: Sendable {
   ) async throws -> TwitchEnhancedBroadcastingPlan {
     let request = request(
       settings: settings, streamKey: streamKey, canvases: canvases, vodTrackAudio: vodTrackAudio)
+    #if LDTX_TWITCH_KEY_QUERY_AUDIT
+      let logger = Logger(subsystem: "tokyo.kaito.ldtx", category: "TwitchKeyQueryAudit")
+      let requestQuery = (request.jsonObject["authentication"] as? String)
+        .flatMap(TwitchStreamKeyConfiguration.query(in:))
+      let hasRequestQuery = requestQuery?.isEmpty == false
+      logger.notice("configuration key query present=\(hasRequestQuery, privacy: .public)")
+      // An audit build must never start a public Twitch broadcast.
+      guard requestQuery == "bandwidthtest=true" else { throw RTMPSError.invalidDestination }
+    #endif
     let response = try await withCheckedThrowingContinuation { continuation in
       client.fetch(request) { continuation.resume(with: $0) }
     }
-    return try TwitchEnhancedBroadcastingPlan(
+    let plan = try TwitchEnhancedBroadcastingPlan(
       response: response, canvases: canvases, keyFrameIntervalSeconds: keyFrameIntervalSeconds,
       streamKeyQuery: TwitchStreamKeyConfiguration.query(in: streamKey))
+    #if LDTX_TWITCH_KEY_QUERY_AUDIT
+      let publishQuery = TwitchStreamKeyConfiguration.query(in: plan.streamName)
+      let expected = (requestQuery ?? "") + "&clientConfigId=\(plan.configID)"
+      let queriesMatch = publishQuery?.utf8.elementsEqual(expected.utf8) == true
+      logger.notice(
+        "plan key query matches configuration=\(queriesMatch, privacy: .public)"
+      )
+      guard queriesMatch else { throw RTMPSError.invalidDestination }
+    #endif
+    return plan
   }
 }

@@ -48,37 +48,6 @@ extension WorkspaceV4RecordingSession {
     return [landscapeSubscription, portraitSubscription].compactMap { $0 }
   }
 
-  func installYouTubeRTMPSSubscriptions(
-    _ service: RTMPSWorkspaceService,
-    landscapeHub: ProgramOutputMediaHub,
-    portraitHub: ProgramOutputMediaHub
-  ) {
-    guard let output = sessionOutputSettings else { return }
-    switch output.youtubeSettings?.ingestMode ?? .unspecified {
-    case .unspecified, .landscapeRtmps:
-      youtubeLandscapeSubscription = landscapeHub.subscribe(
-        mainVideo: service.appendLandscapeVideo,
-        mainAudioMix: service.appendLandscapeAudioMix,
-        failureHandler: service.failMediaDelivery)
-    case .portraitRtmps:
-      youtubePortraitSubscription = portraitHub.subscribe(
-        mainVideo: service.appendPortraitVideo,
-        mainAudioMix: service.appendPortraitAudioMix,
-        failureHandler: service.failMediaDelivery)
-    case .dualRtmps:
-      youtubeLandscapeSubscription = landscapeHub.subscribe(
-        mainVideo: service.appendLandscapeVideo,
-        mainAudioMix: service.appendLandscapeAudioMix,
-        failureHandler: service.failMediaDelivery)
-      youtubePortraitSubscription = portraitHub.subscribe(
-        mainVideo: service.appendPortraitVideo,
-        mainAudioMix: service.appendPortraitAudioMix,
-        failureHandler: service.failMediaDelivery)
-    default:
-      break
-    }
-  }
-
   func start(_ session: ActiveDualProgramOutputSession) async throws {
     try await withCheckedThrowingContinuation { continuation in
       session.start(
@@ -103,11 +72,8 @@ extension WorkspaceV4RecordingSession {
     if let recordingPortraitHub, let portraitSubscription {
       _ = await recordingPortraitHub.unsubscribeAndDrain(portraitSubscription)
     }
-    if let landscapeHub, let youtubeLandscapeSubscription {
-      _ = await landscapeHub.unsubscribeAndDrain(youtubeLandscapeSubscription)
-    }
-    if let portraitHub, let youtubePortraitSubscription {
-      _ = await portraitHub.unsubscribeAndDrain(youtubePortraitSubscription)
+    for (hub, subscription) in youtubeSubscriptions {
+      _ = await hub.unsubscribeAndDrain(subscription)
     }
     if let twitchHub, let twitchSubscription {
       _ = await twitchHub.unsubscribeAndDrain(twitchSubscription)
@@ -151,6 +117,44 @@ extension WorkspaceV4RecordingSession {
       }
       guard state == .starting else { return }
     }
+  }
+}
+
+extension WorkspaceV4YouTubeRoute {
+  /// Resolve the planned track before starting either publisher. A missing hub is a plan
+  /// error because a shared route does not create a fallback Landscape encoder.
+  func sharedHub(
+    in output: WorkspaceV4RecordingSession.TwitchMultitrackOutput?
+  ) throws -> ProgramOutputMediaHub? {
+    guard let sharedLandscape else { return nil }
+    guard let hub = output?.mediaHub(trackID: sharedLandscape.trackID) else {
+      throw WorkspaceV4YouTubeOutputError.incompatibleLandscapeTrack
+    }
+    return hub
+  }
+
+  /// Keep every subscription paired with the exact hub that issued it, even across a
+  /// reconnect or a recording cut. Neither service can change the other's sample buffers.
+  func subscribe(
+    _ service: RTMPSWorkspaceService,
+    landscapeHub: ProgramOutputMediaHub, portraitHub: ProgramOutputMediaHub
+  ) -> [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] {
+    var result: [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] = []
+    if landscape {
+      let subscription = landscapeHub.subscribe(
+        mainVideo: service.appendLandscapeVideo,
+        mainAudioMix: service.appendLandscapeAudioMix,
+        failureHandler: service.failMediaDelivery)
+      result.append((landscapeHub, subscription))
+    }
+    if portrait {
+      let subscription = portraitHub.subscribe(
+        mainVideo: service.appendPortraitVideo,
+        mainAudioMix: service.appendPortraitAudioMix,
+        failureHandler: service.failMediaDelivery)
+      result.append((portraitHub, subscription))
+    }
+    return result
   }
 }
 

@@ -145,3 +145,19 @@ Feature: LDTXCorelibs validate and persist workspaces
     Given a Workspace whose image or Vision model is no longer referred to
     When the Workspace is saved, also in place
     Then the package keeps only referred images and models, while the open document can still restore the earlier one with Undo
+
+  @LUB-1002.16 @Integration
+  Scenario: Migrate legacy output settings on save
+    Given a Workspace with Bundle Version "4.1" and only output_settings.pb for output
+    When the Workspace is opened
+    Then its files are unchanged
+    When the Workspace is saved
+    Then output_settings.json preserves the settings and their external ID
+    And Workspace Version remains integer 4 and Bundle Version becomes string "4.2"
+    And the legacy output file is removed only after JSON is written successfully
+
+  @LUB-1002.17 @Integration
+  Scenario: Prefer external JSON edits over stale output settings
+    Given both JSON and legacy output files
+    When the Workspace is opened
+    Then JSON supplies the output settings and invalid JSON fails the read

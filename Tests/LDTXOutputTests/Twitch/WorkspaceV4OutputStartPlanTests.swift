@@ -4,6 +4,8 @@
 import Foundation
 import LDTXCorelibs
 import LDTXMP4
+import LDTXProgramRuntime
+import LDTXRTMPS
 import LDTXTwitchEnhancedBroadcasting
 @testable import LDTXWorkspaceAppletService
 import Testing
@@ -110,6 +112,132 @@ extension OutputTestSuite {
       expectEqual(
         Self.make(Self.dualFormat(status: .warning(""))).warning,
         "Twitch reports that this Mac may not stream this configuration smoothly.")
+    }
+
+    private static func route(_ mode: Ldtx_Workspace_V4_YouTubeIngestMode)
+      -> WorkspaceV4YouTubeRoute
+    {
+      let output = Ldtx_Workspace_V4_WorkspaceOutputSettingsV4.with {
+        $0.youtubeEnabled = true
+        $0.youtubeSettings = .with { $0.ingestMode = mode }
+      }
+      return WorkspaceV4YouTubeRoute(output: output)
+    }
+
+    @Test("LUB-1082.4: Use the current full-size Landscape rendition and count its upload twice")
+    func shareCurrentLandscapeTrack() throws {
+      var plan = Self.dualFormat()
+      plan.videoTracks[0].bitRate = 7_100_000
+      plan.videoTracks.swapAt(0, 2)
+      plan.vodAudioTrack = .init(trackID: 1, bitRate: 160_000)
+      var canvas = Self.canvas(1920, 1080)
+      canvas.videoBitRate = 6_800_000
+      let route = try Self.route(.landscapeRtmps).sharing(plan, canvas: canvas)
+      #expect(route.sharedLandscape?.trackID == 0)
+      #expect(route.sharedLandscape?.bitRate == 7_100_000)
+      #expect(!route.encodesLandscape && !route.portrait)
+      let confirmation = WorkspaceV4OutputStartPlan.make(
+        twitchPlan: plan, dualFormat: true, recordsLandscape: true, recordsPortrait: true,
+        landscapeEncoding: canvas, portraitEncoding: Self.canvas(1080, 1920), youtube: route)
+      #expect(confirmation.title == "Start YouTube + Twitch Dual Format?")
+      let youtube = confirmation.streams.filter { $0.destination == .youtube }
+      #expect(youtube.count == 1)
+      #expect(youtube.first?.sharesTwitchTrack == true)
+      #expect(youtube.first?.bitRate == 7_100_000)
+      #expect(confirmation.encodeCount == 5)
+      #expect(confirmation.encoderPixelRate == 317_952_000)
+      #expect(confirmation.uploadBitRate == 16_600_000 + 320_000 + 7_100_000 + 128_000)
+      #expect(canvas.videoBitRate == 6_800_000)
+    }
+
+    @Test("LUB-1082.5: Refuse a start without a compatible Landscape track")
+    func refuseIncompatibleLandscape() throws {
+      let route = Self.route(.landscapeRtmps)
+      let canvas = Self.canvas(1920, 1080)
+      var plan = Self.dualFormat()
+      for invalid in [
+        Self.track(0, canvas: 1, 1920, 1080, 60, 8_000_000),
+        Self.track(0, canvas: 0, 1920, 1080, 60, 5_999_999),
+        Self.track(0, canvas: 0, 1920, 1080, 30, 8_000_000),
+        Self.track(0, canvas: 0, 1280, 720, 60, 8_000_000),
+      ] {
+        plan.videoTracks[0] = invalid
+        #expect(throws: WorkspaceV4YouTubeOutputError.incompatibleLandscapeTrack) {
+          try route.sharing(plan, canvas: canvas)
+        }
+      }
+      plan.videoTracks[0] = Self.track(0, canvas: 0, 1920, 1080, 60, 6_000_000)
+      #expect(try route.sharing(plan, canvas: canvas).sharedLandscape?.trackID == 0)
+      plan.videoTracks[0].keyFrameIntervalSeconds = 5
+      #expect(throws: WorkspaceV4YouTubeOutputError.incompatibleLandscapeTrack) {
+        try route.sharing(plan, canvas: canvas)
+      }
+      var thirty = canvas
+      thirty.frameRate = 30
+      plan.videoTracks[0] = Self.track(0, canvas: 0, 1920, 1080, 30, 5_000_000)
+      #expect(try route.sharing(plan, canvas: thirty).sharedLandscape?.frameRate == 30)
+      #expect(try Self.route(.portraitRtmps).sharing(plan, canvas: canvas).sharedLandscape == nil)
+    }
+
+    @Test("LUB-1082.6: Share both top tracks with YouTube and recording in Dual Format")
+    func shareBoth() throws {
+      let landscape = Self.canvas(1920, 1080)
+      let portrait = Self.canvas(1080, 1920)
+      let plan = Self.dualFormat()
+      let route = try Self.route(.dualRtmps).sharing(plan, canvas: landscape)
+        .sharingPortrait(plan, canvas: portrait)
+      #expect(!route.encodesLandscape && !route.encodesPortrait)
+      #expect(route.sharedPortrait?.trackID == 3)
+      #expect(route.metadata(for: [:])[.portrait]?.bitRate == 5_000_000)
+      let start = WorkspaceV4OutputStartPlan.make(
+        twitchPlan: plan, dualFormat: true, recordsLandscape: true, recordsPortrait: true,
+        landscapeEncoding: landscape, portraitEncoding: portrait, youtube: route)
+      #expect(start.encodeCount == 5)
+      #expect(start.encoderPixelRate == 317_952_000)
+      #expect(start.uploadBitRate == 29_916_000)
+      #expect(start.streams.suffix(4).allSatisfy { $0.sharesTwitchTrack })
+      let vertical = Self.route(.portraitRtmps)
+      #expect(vertical.encodesPortrait)
+      var other = plan
+      other.videoTracks.append(Self.track(6, canvas: 1, 1080, 1920, 60, 6_400_000))
+      #expect(try vertical.sharingPortrait(other, canvas: portrait).sharedPortrait?.trackID == 6)
+      for invalid in [
+        Self.track(3, canvas: 1, 720, 1280, 60, 5_000_000),
+        Self.track(3, canvas: 1, 1080, 1920, 30, 5_000_000),
+        Self.track(3, canvas: 1, 1080, 1920, 60, 4_999_999),
+      ] {
+        #expect(throws: WorkspaceV4YouTubeOutputError.incompatiblePortraitTrack) {
+          try vertical.sharingPortrait(Self.dualFormat(portraitTop: invalid), canvas: portrait)
+        }
+      }
+    }
+
+    @Test("Keep YouTube-only metadata and Portrait, and count a shared Canvas just once")
+    func keepYouTubeSettings() throws {
+      let portrait = Self.canvas(1080, 1920)
+      let landscape = Self.canvas(1920, 1080)
+      let route = Self.route(.dualRtmps)
+      let metadata: [RTMPSCanvas: RTMPSVideoEncodingMetadata] = [
+        .landscape: .init(frameRate: 60, bitRate: 6_800_000),
+        .portrait: .init(frameRate: 60, bitRate: portrait.videoBitRate),
+      ]
+      #expect(route.encodesLandscape && route.portrait)
+      #expect(route.metadata(for: metadata) == metadata)
+      let plan = Self.dualFormat(portraitTop: Self.track(3, canvas: 1, 720, 1280, 60, 4_500_000))
+      let shared = try route.sharing(plan, canvas: landscape)
+      #expect(shared.metadata(for: metadata)[.landscape]?.bitRate == 7_500_000)
+      #expect(shared.metadata(for: metadata)[.portrait] == metadata[.portrait])
+      #expect(!shared.encodesLandscape && shared.portrait)
+      let confirmation = WorkspaceV4OutputStartPlan.make(
+        twitchPlan: plan, dualFormat: true, recordsLandscape: true, recordsPortrait: true,
+        landscapeEncoding: landscape, portraitEncoding: portrait, youtube: shared)
+      #expect(confirmation.encodeCount == 6)
+      #expect(confirmation.youtubeAudioBitRate == 256_000)
+      #expect(confirmation.streams.filter { $0.destination == .youtube }.count == 2)
+      #expect(route.metadata(for: metadata)[.landscape]?.bitRate == 6_800_000)
+      let off = WorkspaceV4YouTubeRoute(output: .init())
+      #expect(try off.sharing(plan, canvas: landscape).sharedLandscape == nil)
+      #expect(!off.encodesLandscape && !off.portrait)
     }
   }
 }

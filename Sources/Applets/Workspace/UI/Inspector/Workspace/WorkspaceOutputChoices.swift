@@ -10,28 +10,7 @@ enum WorkspaceStreamingChoice: Hashable, CaseIterable {
   case off
   case youtube
   case twitch
-  /// Both services at once. The inspector lists it disabled until YouTube can share Twitch's
-  /// encodes; only a saved Workspace can hold it.
   case youtubeAndTwitch
-
-  /// Whether the inspector lets the user pick this choice.
-  var isSelectable: Bool { self != .youtubeAndTwitch }
-}
-
-/// Which Canvases the Output inspector records. The output settings keep the recording switch
-/// and each Canvas as independent values; the inspector offers only the combinations that record.
-enum WorkspaceRecordingChoice: Hashable, CaseIterable {
-  case off
-  case landscape
-  case portrait
-  case landscapeAndPortrait
-  /// Recording on with no Canvas, which records nothing. Only a saved Workspace can hold it.
-  case noCanvas
-
-  /// The choices the inspector offers.
-  static let offered: [WorkspaceRecordingChoice] = [
-    .off, .landscape, .portrait, .landscapeAndPortrait,
-  ]
 }
 
 extension Ldtx_Workspace_V4_WorkspaceOutputSettingsV4 {
@@ -63,35 +42,23 @@ extension Ldtx_Workspace_V4_WorkspaceOutputSettingsV4 {
     }
   }
 
-  /// The recording choice the saved values describe. Recording off hides the Canvas switches.
-  var recordingChoice: WorkspaceRecordingChoice {
-    guard recordingEnabled == true else { return .off }
-    switch (recordingSettings?.recordsLandscape == true, recordingSettings?.recordsPortrait == true)
-    {
-    case (false, false): return .noCanvas
-    case (true, false): return .landscape
-    case (false, true): return .portrait
-    case (true, true): return .landscapeAndPortrait
-    }
+  var recordsLandscape: Bool {
+    get { recordingEnabled == true && recordingSettings?.recordsLandscape == true }
+    set { setRecording(landscape: newValue, portrait: recordsPortrait) }
   }
 
-  /// Sets the recording switch and the Canvas switches for a choice. Turning recording off keeps
-  /// the Canvas switches, so turning it back on elsewhere restores them.
-  mutating func setRecordingChoice(_ choice: WorkspaceRecordingChoice) {
-    let canvases: (landscape: Bool, portrait: Bool)
-    switch choice {
-    case .off:
-      recordingEnabled = false
-      return
-    case .landscape: canvases = (true, false)
-    case .portrait: canvases = (false, true)
-    case .landscapeAndPortrait: canvases = (true, true)
-    case .noCanvas: canvases = (false, false)
-    }
-    recordingEnabled = true
+  var recordsPortrait: Bool {
+    get { recordingEnabled == true && recordingSettings?.recordsPortrait == true }
+    set { setRecording(landscape: recordsLandscape, portrait: newValue) }
+  }
+
+  private mutating func setRecording(landscape: Bool, portrait: Bool) {
+    recordingEnabled = landscape || portrait
+    // Preserve the last selection when off, but only re-enable explicitly selected Canvases.
+    guard landscape || portrait else { return }
     var settings = recordingSettings ?? .init()
-    settings.recordsLandscape = canvases.landscape
-    settings.recordsPortrait = canvases.portrait
+    settings.recordsLandscape = landscape
+    settings.recordsPortrait = portrait
     recordingSettings = settings
   }
 }
@@ -102,19 +69,7 @@ extension WorkspaceStreamingChoice {
     case .off: "Off"
     case .youtube: "YouTube"
     case .twitch: "Twitch"
-    case .youtubeAndTwitch: "YouTube + Twitch (Unsupported)"
-    }
-  }
-}
-
-extension WorkspaceRecordingChoice {
-  var title: String {
-    switch self {
-    case .off: "Off"
-    case .landscape: "Landscape"
-    case .portrait: "Portrait"
-    case .landscapeAndPortrait: "Landscape + Portrait"
-    case .noCanvas: "No Canvas (Unsupported)"
+    case .youtubeAndTwitch: "YouTube + Twitch"
     }
   }
 }

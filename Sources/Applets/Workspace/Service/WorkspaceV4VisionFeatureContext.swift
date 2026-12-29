@@ -16,8 +16,8 @@ public struct WorkspaceV4VisionFeatureContext {
   public var reportFailure: (Int64, Error) -> Void
   public var reportVariables: (Int64, [LDTXVariableItem: String]) -> Void = { _, _ in }
   public var isCurrent: () -> Bool = { true }
-  public var archiveResult: ((Int64, CIImage, String) -> Void)?
-  public var archiveTimedResult: ((Int64, CIImage, String, UInt64?, URL) -> Void)?
+  public var archiveResult: ((Int64, String) -> Void)?
+  public var archiveTimedResult: ((Int64, String, UInt64?, URL) -> Void)?
   public var recordingTimelineMilliseconds: (() -> UInt64?)?
   public var recordingPackageURL: () -> URL? = { nil }
   public var sceneDetector: (Int64) -> Ldtx_Workspace_V4_LdtxSceneDetectorVision? = { _ in nil }
@@ -35,7 +35,7 @@ public struct WorkspaceV4VisionFeatureContext {
       @escaping (Ldtx_Workspace_V4_OcrVision) async throws -> WorkspaceVisionAnalysisFrame,
     reportResult: @escaping (Int64, String) -> Void,
     reportFailure: @escaping (Int64, Error) -> Void,
-    archiveResult: ((Int64, CIImage, String) -> Void)? = nil,
+    archiveResult: ((Int64, String) -> Void)? = nil,
     recordingTimelineMilliseconds: (() -> UInt64?)? = nil
   ) {
     self.vision = vision

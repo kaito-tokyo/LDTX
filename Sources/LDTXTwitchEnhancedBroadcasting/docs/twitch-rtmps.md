@@ -86,8 +86,9 @@ A track outside that refuses the configuration rather than being approximated,
 because each track is encoded from its Canvas on the Workspace clock (see the
 clock-aligned renditions in [Workspace clock](../../LDTXProgramRuntime/docs/workspace-clock.md)). The
 stream is published under the configuration's authentication value with
-`?clientConfigId=<config_id>` and the registered key's query fields. The
-configuration request uses the complete registered key, including its query.
+the registered key's query fields in their original order and encoding, followed
+by `clientConfigId=<config_id>`, as in the [OBS multitrack output](https://github.com/obsproject/obs-studio/blob/master/frontend/utility/MultitrackVideoOutput.cpp).
+The configuration request uses the complete registered key, including its query.
 
 Twitch rates the Mac in the answer. An error ends startup with Twitch's message.
 A warning, such as a GPU below Twitch's recommendation, asks the user whether to
@@ -101,7 +102,7 @@ key frames of every track fall on the same clock ticks and carry the same
 presentation time. The tracks run as additional encodings of the Canvas output
 sessions, each with a media hub of its own; the hub of the first Landscape track
 also supplies the audio, the Landscape mix encoded as AAC at the configuration's
-bit rate. YouTube keeps the Canvases' own encodings. Recording a Canvas reuses
+bit rate. Recording a Canvas reuses
 the first track of that Canvas with the Canvas encoding's size and frame rate,
 writing its H.264 as is at the bit rate Twitch chose, and falls back to the
 Canvas encoding when no track matches. A Canvas encoding that nothing reads is
@@ -112,6 +113,30 @@ typical Dual Format configuration need about 320. An encoder that falls more
 than a second behind stops the output with an error (see
 [design principles](../../../docs/design-principles.md)), and every encoder logs its frames
 in flight and encode latency to the Unified Logger every five seconds.
+
+### Sending Landscape to YouTube as well
+
+For each start, LDTX checks the current Twitch plan before opening either
+connection. When YouTube requests Landscape, LDTX chooses the highest bit rate
+among full-size Landscape renditions matching the 1920×1080 Canvas frame rate.
+It requires a key frame interval of one to four seconds and the
+[YouTube H.264 minimum](https://support.google.com/youtube/answer/2853702)
+of 5 Mbps at 30 fps or 6 Mbps at 60 fps. If no track qualifies, the start
+fails before opening the publishers. The start sheet counts the shared encoder
+once, includes each upload and its audio, and shows the selected track's rate.
+
+YouTube subscribes to that rendition's media hub. Its publisher receives the
+original encoded samples and the Landscape audio mix, announces the rendition's
+rate and frame rate, and handles its own AAC, AVC framing and reconnects.
+Twitch adds track IDs, VOD audio and performance metrics only on its branch.
+In Dual Format, YouTube Portrait similarly reuses the highest-rate full-size
+1080×1920 Portrait track matching the Canvas at 30 or 60 fps, with a one to
+four second key frame interval and a 5 Mbps floor. This allows a 5 Mbps
+60 fps rendition below the published 1080p60 minimum. An incompatible track
+stops startup. Starting YouTube alone uses
+the saved Canvas rates again. No selection modifies the Workspace.
+
+### Publishing to Twitch
 
 `TwitchMultitrackRTMPSService` publishes the tracks over one RTMPS connection
 with Enhanced RTMP v2. Track 0 is sent as classic AVC, which every RTMP server
@@ -152,7 +177,8 @@ the first VOD sample, as it waits for every video track. The Output Inspector
 shows whether the VOD gets a separate track.
 
 Every key frame carries Twitch's Broadcast Performance Metrics: three
-user-data-unregistered SEI NAL units placed before the frame's slices. The
+user-data-unregistered SEI NAL units placed immediately before the first IDR
+slice, after any SEI that VideoToolbox supplied. The
 timestamps message gives the time the encoded frame reached the Twitch output
 and the time it was interleaved for sending, in RFC 3339 UTC. The session and
 rendition messages give counters since the previous key frame of the same track,

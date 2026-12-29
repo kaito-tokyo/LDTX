@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import CoreImage
 import Foundation
 @testable import LDTXWorkspaceAppletService
 import Testing
@@ -10,14 +9,10 @@ import Testing
 extension OutputTestSuite {
   @Suite struct VisionResultArchiverIntegrationTestSuite {
     private let date = Date(timeIntervalSince1970: 123)
-    private var image: CIImage {
-      CIImage(color: CIColor(red: 1, green: 0, blue: 0))
-        .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
-    }
 
     private func archive(_ archiver: VisionResultArchiver, at root: URL) throws {
       try archiver.archive(
-        internalID: 41, image: image, output: "private OCR text",
+        internalID: 41, output: "private OCR text",
         timelineMilliseconds: 99, packageDirectory: root)
     }
 
@@ -60,13 +55,13 @@ extension OutputTestSuite {
       }
     }
 
-    @Test("LUB-1070: Collision preserves existing output", arguments: ["jpg", "json"])
-    func collisionPreservesExistingOutput(ext: String) throws {
+    @Test("LUB-1070: Collision preserves existing output")
+    func collisionPreservesExistingOutput() throws {
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
       let directory = root.appendingPathComponent("Visions")
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-      let existing = directory.appendingPathComponent("vision-41-123000.\(ext)")
+      let existing = directory.appendingPathComponent("vision-41-123000.json")
       let sentinel = Data("existing output".utf8)
       try sentinel.write(to: existing)
       #expect(throws: (any Error).self) {
@@ -80,8 +75,8 @@ extension OutputTestSuite {
         ])
     }
 
-    @Test("LUB-1070: Partial metadata write is removed", arguments: [false, true])
-    func partialMetadataWriteIsRemoved(savesImage: Bool) throws {
+    @Test("LUB-1070: Partial metadata write is removed")
+    func partialMetadataWriteIsRemoved() throws {
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
       let cause = NSError(domain: NSPOSIXErrorDomain, code: 28)
@@ -93,7 +88,7 @@ extension OutputTestSuite {
         })
       do {
         try archiver.archive(
-          internalID: 41, image: savesImage ? image : nil, output: "private OCR text",
+          internalID: 41, output: "private OCR text",
           timelineMilliseconds: 99, packageDirectory: root)
         Issue.record("Expected partial metadata write failure")
       } catch {
@@ -123,31 +118,19 @@ extension OutputTestSuite {
         let error = error as NSError
         expectTrue((error.userInfo[NSUnderlyingErrorKey] as? NSError) === cause)
         let secondary = try require(error.userInfo["VisionArchiveCleanupErrors"] as? [NSError])
-        expectEqual(secondary.count, 2)
+        expectEqual(secondary.count, 1)
         expectTrue(secondary.allSatisfy { $0 === manager.failure })
       }
     }
 
-    @Test("LUB-1070: Success writes JSON and optionally JPEG", arguments: [false, true])
-    func successWritesRequestedFiles(savesImage: Bool) throws {
+    @Test("LUB-1070: Success writes only JSON")
+    func successWritesOnlyJSON() throws {
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
-      let archiver = VisionResultArchiver(
-        currentDate: { date },
-        beforeOperation: { operation in
-          if !savesImage {
-            expectTrue(![.imageGeneration, .imageWrite, .imagePublication].contains(operation))
-          }
-        })
-      try archiver.archive(
-        internalID: 41, image: savesImage ? image : nil, output: "private OCR text",
-        timelineMilliseconds: 99, packageDirectory: root)
+      try archive(VisionResultArchiver(currentDate: { date }), at: root)
       let directory = root.appendingPathComponent("Visions")
-      let files = try FileManager.default.contentsOfDirectory(
-        at: directory, includingPropertiesForKeys: nil)
-      expectEqual(
-        Set(files.map(\.lastPathComponent)),
-        savesImage ? ["vision-41-123000.jpg", "vision-41-123000.json"] : ["vision-41-123000.json"])
+      try expectEqual(
+        FileManager.default.contentsOfDirectory(atPath: directory.path), ["vision-41-123000.json"])
       let metadata =
         try JSONSerialization.jsonObject(
           with: Data(contentsOf: directory.appendingPathComponent("vision-41-123000.json")))
@@ -157,29 +140,19 @@ extension OutputTestSuite {
         [
           "visionID": "41", "output": "private OCR text", "recordingTimelineMilliseconds": "99",
         ])
-      if savesImage {
-        try expectTrue(
-          !Data(contentsOf: directory.appendingPathComponent("vision-41-123000.jpg")).isEmpty)
-      }
     }
 
-    @Test("Archivers share one Core Image context across images")
-    func archiversShareOneContext() throws {
-      let first = VisionResultArchiver()
-      let second = VisionResultArchiver()
-      expectTrue(first.context === VisionResultArchiver.sharedContext)
-      expectTrue(second.context === first.context)
-
+    @Test("LUB-1070: Existing JPEG is left untouched")
+    func preservesLegacyImage() throws {
       let root = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: root) }
-      for second in 1...3 {
-        let stamp = Date(timeIntervalSince1970: TimeInterval(second))
-        try archive(VisionResultArchiver(currentDate: { stamp }), at: root)
-      }
-      let images = try FileManager.default.contentsOfDirectory(
-        at: root.appendingPathComponent("Visions"), includingPropertiesForKeys: nil
-      ).filter { $0.pathExtension == "jpg" }
-      expectEqual(images.count, 3)
+      let directory = root.appendingPathComponent("Visions")
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+      let image = directory.appendingPathComponent("vision-41-123000.jpg")
+      let original = Data("existing image".utf8)
+      try original.write(to: image)
+      try archive(VisionResultArchiver(currentDate: { date }), at: root)
+      try expectEqual(Data(contentsOf: image), original)
     }
   }
 }

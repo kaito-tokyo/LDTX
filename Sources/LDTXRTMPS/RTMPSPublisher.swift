@@ -55,6 +55,13 @@ public struct RTMPSPublisherOptions: Sendable {
       earlyDisconnectWindow: standardEarlyDisconnectWindow)
   }
 
+  var publisherOptions: RTMPPublisherOptions {
+    RTMPPublisherOptions(
+      reconnectDelays: reconnectDelays, unpublishesOnFinish: unpublishesOnFinish,
+      earlyDisconnectWindow: earlyDisconnectWindow, establishmentTimeout: establishmentTimeout,
+      mediaSendTimeout: mediaSendTimeout)
+  }
+
   /// Exponential backoff from one second, doubling to at most a minute, each delay shortened
   /// by up to a fifth at random so clients do not reconnect in step.
   public static func exponentialBackoffDelays(
@@ -81,12 +88,7 @@ public actor RTMPSPublisher {
   ) {
     self.init(
       transport: NetworkRTMPTransport(),
-      options: RTMPPublisherOptions(
-        reconnectDelays: options.reconnectDelays,
-        unpublishesOnFinish: options.unpublishesOnFinish,
-        earlyDisconnectWindow: options.earlyDisconnectWindow,
-        establishmentTimeout: options.establishmentTimeout,
-        mediaSendTimeout: options.mediaSendTimeout),
+      options: options.publisherOptions,
       stateHandler: stateHandler, eventHandler: eventHandler)
   }
 

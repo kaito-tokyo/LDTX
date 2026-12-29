@@ -38,8 +38,8 @@ public final class WorkspaceWindowRuntime {
   /// The decoded images of Image Video Components, shared by both canvases.
   @ObservationIgnored let images = ProgramImageStore()
   @ObservationIgnored private var isShutDown = false
-  var visionArchiveHandler: ((Int64, CIImage, String) -> Void)?
-  var visionArchiveTimedHandler: ((Int64, CIImage, String, UInt64?, URL) -> Void)?
+  var visionArchiveHandler: ((Int64, String) -> Void)?
+  var visionArchiveTimedHandler: ((Int64, String, UInt64?, URL) -> Void)?
   var visionArchiveTimelineProvider: (() -> UInt64?)?
   var visionArchivePackageURL: URL?
   /// The latest projection failure of each Canvas, keyed by its preferences target. A Canvas
@@ -403,15 +403,15 @@ public final class WorkspaceWindowRuntime {
         guard self.variableStoreGeneration == generation else { return }
         self.variableStore.reset(visionID: internalID)
       },
-      archiveResult: { [weak self] internalID, image, output in
-        self?.visionArchiveHandler?(internalID, image, output)
+      archiveResult: { [weak self] internalID, output in
+        self?.visionArchiveHandler?(internalID, output)
       },
       recordingTimelineMilliseconds: { [weak self] in
         self?.visionArchiveTimelineProvider?()
       }
     )
-    context.archiveTimedResult = { [weak self] internalID, image, output, timeline, package in
-      self?.visionArchiveTimedHandler?(internalID, image, output, timeline, package)
+    context.archiveTimedResult = { [weak self] internalID, output, timeline, package in
+      self?.visionArchiveTimedHandler?(internalID, output, timeline, package)
     }
     context.isCurrent = { [weak self] in self?.variableStoreGeneration == generation }
     context.reportVariables = { [weak self] id, values in
@@ -505,10 +505,10 @@ public final class WorkspaceWindowRuntime {
       if let recordingPackageURL, context.recordingPackageURL() == recordingPackageURL {
         if let archiveTimedResult = context.archiveTimedResult {
           archiveTimedResult(
-            visionID, frame.image, result.displayText, recordingTimelineMilliseconds,
+            visionID, result.displayText, recordingTimelineMilliseconds,
             recordingPackageURL)
         } else {
-          context.archiveResult?(visionID, frame.image, result.displayText)
+          context.archiveResult?(visionID, result.displayText)
         }
       }
       return result.displayText

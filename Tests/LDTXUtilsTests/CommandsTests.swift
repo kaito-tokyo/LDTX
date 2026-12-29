@@ -459,7 +459,7 @@ struct CommandsSystemTestSuite {
 
   private func packageSnapshot(_ packageURL: URL) throws -> [String: Data] {
     try [
-      "definition.pb", "preferences.pb", "output_settings.pb",
+      "definition.pb", "preferences.pb", "output_settings.json",
     ]
     .reduce(into: [:]) { result, name in
       result[name] = try Data(contentsOf: packageURL.appendingPathComponent(name))

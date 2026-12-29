@@ -4,6 +4,7 @@
 
 import LDTXCorelibs
 import LDTXMP4
+import LDTXProgramRuntime
 import LDTXTwitchEnhancedBroadcasting
 
 /// Builds the plan the user starts or cancels before Twitch Enhanced Broadcasting goes out:
@@ -14,13 +15,33 @@ enum WorkspaceV4OutputStartPlan {
     twitchPlan: TwitchEnhancedBroadcastingPlan, dualFormat: Bool,
     recordsLandscape: Bool, recordsPortrait: Bool,
     landscapeEncoding: SegmentedMP4WriterConfiguration,
-    portraitEncoding: SegmentedMP4WriterConfiguration
+    portraitEncoding: SegmentedMP4WriterConfiguration,
+    youtube: WorkspaceV4YouTubeRoute? = nil
   ) -> OutputStartPlan {
     var streams = twitchPlan.videoTracks.map { track in
       OutputStartPlan.Stream(
         destination: .twitch, isPortrait: track.canvasIndex == 1, width: track.width,
         height: track.height, frameRate: track.frameRate, bitRate: track.bitRate)
     }
+    if let track = youtube?.sharedLandscape {
+      streams.append(
+        .init(
+          destination: .youtube, isPortrait: false, width: track.width, height: track.height,
+          frameRate: track.frameRate, bitRate: track.bitRate, sharesTwitchTrack: true))
+    }
+    if let track = youtube?.sharedPortrait {
+      streams.append(
+        .init(
+          destination: .youtube, isPortrait: true, width: track.width, height: track.height,
+          frameRate: track.frameRate, bitRate: track.bitRate, sharesTwitchTrack: true))
+    } else if youtube?.portrait == true {
+      streams.append(
+        .init(
+          destination: .youtube, isPortrait: true, width: portraitEncoding.width,
+          height: portraitEncoding.height, frameRate: portraitEncoding.frameRate,
+          bitRate: portraitEncoding.videoBitRate))
+    }
+    let youtubeCount = streams.filter { $0.destination == .youtube }.count
     for (records, isPortrait, encoding) in [
       (recordsLandscape, false, landscapeEncoding), (recordsPortrait, true, portraitEncoding),
     ] where records {
@@ -46,9 +67,11 @@ enum WorkspaceV4OutputStartPlan {
         warningLink = OutputStartPlan.Link(text: link.text, url: link.url)
       }
     }
+    let twitchTitle = dualFormat ? "Twitch Dual Format" : "Twitch Enhanced Broadcasting"
     return OutputStartPlan(
-      title: dualFormat ? "Start Twitch Dual Format?" : "Start Twitch Enhanced Broadcasting?",
+      title: youtubeCount > 0 ? "Start YouTube + \(twitchTitle)?" : "Start \(twitchTitle)?",
       warning: warning, warningLink: warningLink, streams: streams,
-      twitchAudioBitRate: twitchPlan.audioBitRate)
+      twitchAudioBitRate: twitchPlan.audioBitRate + (twitchPlan.vodAudioTrack?.bitRate ?? 0),
+      youtubeAudioBitRate: youtubeCount * RTMPSWorkspaceService.audioBitRate)
   }
 }

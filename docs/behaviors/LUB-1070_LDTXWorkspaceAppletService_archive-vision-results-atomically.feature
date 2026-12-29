@@ -6,18 +6,12 @@
 Feature: archive vision results atomically
 
   @LUB-1070.1 @Integration
-  Scenario Outline: Archive a Vision result according to the image saving setting
+  Scenario: Archive a Vision result as JSON only
     Given a Vision result destined for a recording package
-    And Save Vision Input Images is <setting>
     When the archive write is attempted
-    Then a successful write creates <files>
+    Then a successful write creates only readable JSON metadata
     And a failed write rolls back files created by that attempt, including partial files
-    And any existing files at colliding paths are preserved
-
-    Examples:
-      | setting | files                                  |
-      | off     | only readable JSON metadata            |
-      | on      | a readable matching JPEG and JSON pair |
+    And existing JSON files and legacy JPEGs are preserved
 
   @LUB-1070.2 @Integration
   Scenario: Preserve the original archive error

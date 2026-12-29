@@ -8,10 +8,12 @@ import Foundation
 // user-defined keys and values must remain intact. Tests may use Encoder/Decoder
 // models for their known fixtures and assertions.
 struct WorkspaceBundleInfoV4 {
+  static let currentBundleVersion = "4.2"
+
   var values: [String: Any] = [
     "CFBundlePackageType": "BNDL",
     "LDTXWorkspaceVersion": 4,
-    "LDTXWorkspaceBundleVersion": "4.1",
+    "LDTXWorkspaceBundleVersion": Self.currentBundleVersion,
   ]
 
   var packageType: String? { values["CFBundlePackageType"] as? String }
