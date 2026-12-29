@@ -2,11 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-#if os(Linux)
-  import FoundationEssentials
-#else
-  import Foundation
-#endif
+import Foundation
 
 public struct WorkspaceBundleWriterV4 {
   public let bundleURL: URL?
@@ -63,7 +59,8 @@ public struct WorkspaceBundleWriterV4 {
   public var outputSettingsURL: URL {
     get throws {
       guard let bundleURL else { throw CocoaError(.fileWriteInvalidFileName) }
-      return bundleURL.appending(path: "output_settings.pb", directoryHint: .notDirectory)
+      return bundleURL.appending(
+        path: WorkspaceOutputSettingsJSON.fileName, directoryHint: .notDirectory)
     }
   }
 
@@ -72,7 +69,15 @@ public struct WorkspaceBundleWriterV4 {
     externalID: UUID
   ) throws -> UUID {
     let data = try Self.encode(outputSettings: outputSettings, externalID: externalID)
-    try data.write(to: outputSettingsURL, options: .atomic)
+    let url = try outputSettingsURL
+    let infoURL = url.deletingLastPathComponent().appendingPathComponent("Info.plist")
+    var info = try WorkspaceBundleInfoV4(data: Data(contentsOf: infoURL))
+    guard info.workspaceVersion == 4, info.packageType == "BNDL" else {
+      throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: infoURL])
+    }
+    let upgrade = info.workspaceBundleVersion != WorkspaceBundleInfoV4.currentBundleVersion
+    info.values["LDTXWorkspaceBundleVersion"] = WorkspaceBundleInfoV4.currentBundleVersion
+    try Self.writeOutputSettings(data, to: url, metadata: upgrade ? info.encodedData() : nil)
     return externalID
   }
 
@@ -100,8 +105,7 @@ public struct WorkspaceBundleWriterV4 {
       workspace.launcher.entries.isEmpty
       ? nil : try workspace.launcher.encodedData()
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-    try WorkspaceBundleInfoV4().encodedData().write(
-      to: destination.appendingPathComponent("Info.plist"), options: .atomic)
+    let metadata = try WorkspaceBundleInfoV4().encodedData()
     // Only referenced files are written, and the package's other ones are removed. The document
     // keeps earlier entries in memory, with staged copies, so that Undo can restore them.
     let modelIDs = Self.referencedModelIDs(workspace.definition)
@@ -114,14 +118,33 @@ public struct WorkspaceBundleWriterV4 {
       to: destination.appendingPathComponent("definition.pb"), options: .atomic)
     try preferencesData.write(
       to: destination.appendingPathComponent("preferences.pb"), options: .atomic)
-    try outputSettingsData.write(
-      to: destination.appendingPathComponent("output_settings.pb"), options: .atomic)
     let launcherURL = destination.appendingPathComponent(WorkspaceLauncher.fileName)
     if let launcherData {
       try launcherData.write(to: launcherURL, options: .atomic)
     } else if FileManager.default.fileExists(atPath: launcherURL.path) {
       // An empty launcher has no file; a stale one would bring deleted links back on read.
       try FileManager.default.removeItem(at: launcherURL)
+    }
+    try Self.writeOutputSettings(
+      outputSettingsData,
+      to: destination.appendingPathComponent(WorkspaceOutputSettingsJSON.fileName),
+      metadata: metadata)
+  }
+
+  private static func writeOutputSettings(_ data: Data, to url: URL, metadata: Data?) throws {
+    try data.write(to: url, options: .atomic)
+    if let metadata {
+      try metadata.write(
+        to: url.deletingLastPathComponent().appendingPathComponent("Info.plist"), options: .atomic)
+    }
+    let legacy = url.deletingLastPathComponent()
+      .appendingPathComponent(WorkspaceOutputSettingsJSON.legacyFileName)
+    // Never remove a directory or follow a link at the old file name.
+    let manager = FileManager.default
+    if manager.fileExists(atPath: legacy.path),
+      try manager.attributesOfItem(atPath: legacy.path)[.type] as? FileAttributeType == .typeRegular
+    {
+      try manager.removeItem(at: legacy)
     }
   }
 
@@ -188,10 +211,8 @@ public struct WorkspaceBundleWriterV4 {
     outputSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4, externalID: UUID
   ) throws -> Data {
     try validateExternalID(externalID)
-    var envelope = Ldtx_Envelope_WorkspaceOutputSettingsEnvelope()
-    envelope.externalIDAsUUID = externalID
-    envelope.workspaceOutputSettings = .workspaceOutputSettingsV4(outputSettings)
-    return try envelope.serializedData()
+    return try WorkspaceOutputSettingsJSON(externalID: externalID, settings: outputSettings)
+      .encodedData()
   }
 
   private static func validateExternalID(_ identifier: UUID) throws {

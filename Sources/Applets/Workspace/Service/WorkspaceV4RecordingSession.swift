@@ -4,7 +4,6 @@
 
 import AVFAudio
 import AVFoundation
-import CoreImage
 import Foundation
 import LDTXBackgroundSegmentation
 import LDTXCapture
@@ -82,13 +81,10 @@ public final class WorkspaceV4RecordingSession {
   @ObservationIgnored let visionArchiveFailure = VisionArchiveFailure()
   var landscapeSubscription: ProgramOutputMediaHub.Subscription?
   var portraitSubscription: ProgramOutputMediaHub.Subscription?
-  var landscapeHub: ProgramOutputMediaHub?
-  var portraitHub: ProgramOutputMediaHub?
+  var youtubeSubscriptions: [(ProgramOutputMediaHub, ProgramOutputMediaHub.Subscription)] = []
   /// The hubs recording reads: each Canvas's own hub, or the hub of the Twitch track it reuses.
   var recordingLandscapeHub: ProgramOutputMediaHub?
   var recordingPortraitHub: ProgramOutputMediaHub?
-  var youtubeLandscapeSubscription: ProgramOutputMediaHub.Subscription?
-  var youtubePortraitSubscription: ProgramOutputMediaHub.Subscription?
   var twitchSubscription: ProgramOutputMediaHub.Subscription?
   var twitchHub: ProgramOutputMediaHub?
   var inputAudioSubscriptions: [WorkspaceCaptureSessionCoordinator.AudioSubscription] = []
@@ -258,20 +254,25 @@ public final class WorkspaceV4RecordingSession {
       return .failure(primary)
     }
 
-    var twitchPlan: TwitchEnhancedBroadcastingPlan?
+    var enhanced: EnhancedOutput?
     if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
       switch await prepareTwitchEnhancedBroadcasting(
         output: output, mode: twitchMode, landscape: landscapeConfiguration,
         portrait: portraitConfiguration, recordsLandscape: recordsLandscape,
         recordsPortrait: recordsPortrait)
       {
-      case .success(let plan): twitchPlan = plan
+      case .success(let selection): enhanced = selection
       case .failure(let error): return .failure(error)
       }
     }
 
+    let twitchPlan = enhanced?.twitch
+    let youtubeRoute = enhanced?.youtube ?? WorkspaceV4YouTubeRoute(output: output)
     let youtubeService: RTMPSWorkspaceService?
+    let sharedLandscapeHub: ProgramOutputMediaHub?
+    let sharedPortraitHub: ProgramOutputMediaHub?
     let twitchService: RTMPSWorkspaceService?
+    let twitchMultitrack: TwitchMultitrackOutput?
     // The Canvases' H.264 settings, announced to RTMPS ingest in its metadata.
     let canvasEncodings = [
       RTMPSCanvas.landscape: landscapeConfiguration, .portrait: portraitConfiguration,
@@ -284,8 +285,31 @@ public final class WorkspaceV4RecordingSession {
       startStep = .youtubeDestination
       youtubeService =
         (output.youtubeEnabled == true)
-        ? try makeYouTubeRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
+        ? try makeYouTubeRTMPSService(
+          for: output, canvasEncodings: youtubeRoute.metadata(for: canvasEncodings)) : nil
       startStep = .twitchDestination
+      do {
+        twitchMultitrack = try twitchPlan.map { try makeTwitchMultitrackOutput(plan: $0) }
+      } catch {
+        throw WorkspaceStreamingOutputError.twitch(tagging: error)
+      }
+      sharedLandscapeHub = try youtubeRoute.sharedHub(in: twitchMultitrack)
+      if let track = youtubeRoute.sharedPortrait {
+        guard let hub = twitchMultitrack?.mediaHub(trackID: track.trackID) else {
+          throw WorkspaceV4YouTubeOutputError.incompatiblePortraitTrack
+        }
+        sharedPortraitHub = hub
+        Self.outputLogger.notice(
+          "YouTube Portrait shares Twitch track=\(track.trackID, privacy: .public) bps=\(track.bitRate, privacy: .public)"
+        )
+      } else {
+        sharedPortraitHub = nil
+      }
+      if let track = youtubeRoute.sharedLandscape {
+        Self.outputLogger.notice(
+          "YouTube Landscape shares Twitch attempt=\(self.outputAttemptID, privacy: .public) track=\(track.trackID, privacy: .public) bps=\(track.bitRate, privacy: .public)"
+        )
+      }
       twitchService =
         streamsToTwitch && twitchPlan == nil
         ? try makeTwitchRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
@@ -382,11 +406,9 @@ public final class WorkspaceV4RecordingSession {
         "twitch encoding attempt=\(self.outputAttemptID, privacy: .public) canvasBitRate=\(twitchCanvasBitRate, privacy: .public) dedicated=\(twitchEncoding != nil, privacy: .public)"
       )
     }
-    let twitchMultitrack = twitchPlan.map { makeTwitchMultitrackOutput(plan: $0) }
     // A Canvas's own encoding runs only when something reads its hub's video: recording,
     // YouTube, or Standard Twitch without a dedicated encoding. Enhanced Broadcasting reads only
     // its rendition encodings, and an unread Canvas encoding still costs a hardware encode.
-    let youtubeIngestMode = output.youtubeSettings?.ingestMode ?? .unspecified
     let twitchReadsCanvasHub = twitchService != nil && twitchEncoding == nil
     let landscapeRecordingHub = landscapeRecordingTrack.flatMap {
       twitchMultitrack?.mediaHub(trackID: $0.trackID)
@@ -396,11 +418,11 @@ public final class WorkspaceV4RecordingSession {
     }
     let encodesLandscapeMainVideo =
       (recordsLandscape && landscapeRecordingHub == nil)
-      || (youtubeService != nil && youtubeIngestMode.usesLandscapeRTMPS)
+      || youtubeRoute.encodesLandscape
       || (twitchReadsCanvasHub && twitchCanvas.usesLandscape)
     let encodesPortraitMainVideo =
       (recordsPortrait && portraitRecordingHub == nil)
-      || (youtubeService != nil && youtubeIngestMode.usesPortraitRTMPS)
+      || youtubeRoute.encodesPortrait
       || (twitchReadsCanvasHub && twitchCanvas.usesPortrait)
     let landscapeAdditionalEncodings =
       (twitchCanvas.usesLandscape ? [twitchEncoding].compactMap { $0 } : [])
@@ -439,8 +461,9 @@ public final class WorkspaceV4RecordingSession {
         recordsLandscape: recordsLandscape, recordsPortrait: recordsPortrait)
     }
     if let youtubeService {
-      installYouTubeRTMPSSubscriptions(
-        youtubeService, landscapeHub: landscapeHub, portraitHub: portraitHub)
+      youtubeSubscriptions = youtubeRoute.subscribe(
+        youtubeService, landscapeHub: sharedLandscapeHub ?? landscapeHub,
+        portraitHub: sharedPortraitHub ?? portraitHub)
       youtubeRTMPSService = youtubeService
     }
     if let twitchService {
@@ -460,8 +483,6 @@ public final class WorkspaceV4RecordingSession {
       twitchMultitrackService = twitchMultitrack.service
     }
     activeSession = outputSession
-    self.landscapeHub = landscapeHub
-    self.portraitHub = portraitHub
 
     do {
       if let service {
@@ -621,11 +642,8 @@ public final class WorkspaceV4RecordingSession {
     twitchMultitrackSubscriptions = []
     landscapeSubscription = nil
     portraitSubscription = nil
-    youtubeLandscapeSubscription = nil
-    youtubePortraitSubscription = nil
+    youtubeSubscriptions = []
     inputAudioSubscriptions = []
-    landscapeHub = nil
-    portraitHub = nil
     recordingLandscapeHub = nil
     recordingPortraitHub = nil
   }
@@ -658,16 +676,16 @@ public final class WorkspaceV4RecordingSession {
       }
     }
     if service.hasAcceptedFirstVideo { latestRecordingBundleURL = service.packageDirectory }
-    windowRuntime.visionArchiveHandler = { [weak service] internalID, image, output in
+    windowRuntime.visionArchiveHandler = { [weak service] internalID, output in
       guard let service else { return }
       self.enqueueVisionArchive(
-        internalID: internalID, image: image, output: output,
+        internalID: internalID, output: output,
         timelineMilliseconds: service.recordingTimelineMilliseconds(),
         packageDirectory: service.packageDirectory)
     }
-    windowRuntime.visionArchiveTimedHandler = { [weak self] id, image, output, timeline, package in
+    windowRuntime.visionArchiveTimedHandler = { [weak self] id, output, timeline, package in
       self?.enqueueVisionArchive(
-        internalID: id, image: image, output: output,
+        internalID: id, output: output,
         timelineMilliseconds: timeline, packageDirectory: package)
     }
     windowRuntime.visionArchiveTimelineProvider = service.recordingTimelineMilliseconds
@@ -675,14 +693,13 @@ public final class WorkspaceV4RecordingSession {
   }
 
   func enqueueVisionArchive(
-    internalID: Int64, image: CIImage, output: String, timelineMilliseconds: UInt64?,
+    internalID: Int64, output: String, timelineMilliseconds: UInt64?,
     packageDirectory: URL
   ) {
-    let inputImage = localStateProvider().savesVisionInputImages == true ? image : nil
     visionArchiveQueue.async { [visionArchiveFailure] in
       do {
         try Self.archiveVisionResult(
-          internalID: internalID, image: inputImage, output: output,
+          internalID: internalID, output: output,
           timelineMilliseconds: timelineMilliseconds, packageDirectory: packageDirectory)
       } catch {
         visionArchiveFailure.error.withLock { if $0 == nil { $0 = error } }
@@ -691,11 +708,11 @@ public final class WorkspaceV4RecordingSession {
   }
 
   private nonisolated static func archiveVisionResult(
-    internalID: Int64, image: CIImage?, output: String, timelineMilliseconds: UInt64?,
+    internalID: Int64, output: String, timelineMilliseconds: UInt64?,
     packageDirectory: URL
   ) throws {
     try VisionResultArchiver().archive(
-      internalID: internalID, image: image, output: output,
+      internalID: internalID, output: output,
       timelineMilliseconds: timelineMilliseconds, packageDirectory: packageDirectory)
   }
 

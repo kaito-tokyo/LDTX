@@ -304,6 +304,11 @@ public struct TwitchClientConfigurationClient: Sendable {
   static func redactedMessage(_ data: Data, removing secret: String) -> String {
     var message = String(decoding: data, as: UTF8.self)
     if !secret.isEmpty { message = message.replacingOccurrences(of: secret, with: "<redacted>") }
+    // A rejection may echo the credential without the query supplied by the caller.
+    if let delimiter = secret.firstIndex(of: "?"), delimiter != secret.startIndex {
+      let credential = String(secret[..<delimiter])
+      message = message.replacingOccurrences(of: credential, with: "<redacted>")
+    }
     message = message.trimmingCharacters(in: .whitespacesAndNewlines)
     guard message.count > maximumMessageLength else { return message }
     return String(message.prefix(maximumMessageLength)) + "…"

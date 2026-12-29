@@ -56,7 +56,7 @@ struct SceneDetectorIntegrationTestSuite {
       frameForVision: { _ in WorkspaceVisionAnalysisFrame(image: CIImage.empty()) },
       reportResult: { _, output in result = output },
       reportFailure: { _, error in Issue.record(error) },
-      archiveResult: { _, _, _ in archives += 1 })
+      archiveResult: { _, _ in archives += 1 })
     context.recordingPackageURL = { recordingURL }
     feature.submit(visionInternalID: 1, context: context)
     try await waitUntil { continuation != nil }
@@ -228,7 +228,7 @@ struct SceneDetectorIntegrationTestSuite {
       frameForVision: { _ in WorkspaceVisionAnalysisFrame(image: image) },
       reportResult: { results.append(($0, $1)) },
       reportFailure: { _, error in failures.append(error) },
-      archiveResult: { id, _, _ in archived.append(id) })
+      archiveResult: { id, _ in archived.append(id) })
     context.sceneDetector = { $0 == 5 ? classifier : nil }
     context.reportVariables = { variables[$0] = $1 }
     context.recordingPackageURL = { URL(fileURLWithPath: "/test.ldtxrecord") }

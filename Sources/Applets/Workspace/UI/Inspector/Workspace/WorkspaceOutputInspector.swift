@@ -18,7 +18,7 @@ struct WorkspaceOutputInspector: View {
   /// The Enhanced Broadcasting stream being sent, shown while output runs.
   var twitchBroadcast: TwitchEnhancedBroadcastingSummary? = nil
   @Environment(\.openSettings) private var openSettings
-  @State private var isAddingCustomField = false
+  @State private var showsCustomFields = false
   @State private var streamKeyLoadError: String?
   @State private var twitchStreamKeyLoadError: String?
   @State private var newCustomFieldKey = ""
@@ -32,14 +32,6 @@ struct WorkspaceOutputInspector: View {
     Binding(
       get: { outputSettings.streamingChoice },
       set: { outputSettings.setStreamingChoice($0) })
-  }
-
-  /// One menu over the recording switch and its Canvas switches. The saved values change only on
-  /// a choice.
-  private var recordingChoice: Binding<WorkspaceRecordingChoice> {
-    Binding(
-      get: { outputSettings.recordingChoice },
-      set: { outputSettings.setRecordingChoice($0) })
   }
 
   /// Shows every non-Portrait Canvas, including unspecified and unknown values, as the
@@ -116,53 +108,52 @@ struct WorkspaceOutputInspector: View {
     }
     .onAppear(perform: refreshStreamKeys)
     .formStyle(.grouped)
-    .sheet(isPresented: $isAddingCustomField) {
-      customFieldSheet
+    .sheet(isPresented: $showsCustomFields) {
+      customFieldsSheet
     }
   }
 
   @ViewBuilder private var sections: some View {
-    Section("Output") {
+    Section("Recording") {
+      Toggle("Landscape", isOn: $outputSettings.recordsLandscape)
+      Toggle("Portrait", isOn: $outputSettings.recordsPortrait)
+      if outputSettings.recordsLandscape || outputSettings.recordsPortrait {
+        if outputSettings.streamingChoice == .off {
+          bitRateControls
+        }
+        recordingControls
+      }
+    }
+    Section("Streaming") {
       Picker("Streaming", selection: streamingChoice) {
         ForEach(WorkspaceStreamingChoice.allCases, id: \.self) { choice in
-          Text(choice.title).tag(choice).disabled(!choice.isSelectable)
-        }
-      }
-      Picker("Recording", selection: recordingChoice) {
-        ForEach(WorkspaceRecordingChoice.offered, id: \.self) { choice in
           Text(choice.title).tag(choice)
         }
-        if outputSettings.recordingChoice == .noCanvas {
-          Text(WorkspaceRecordingChoice.noCanvas.title).tag(WorkspaceRecordingChoice.noCanvas)
-            .disabled(true)
-        }
       }
-    }
-    videoEncodingSection
-    if outputSettings.recordingChoice != .off {
-      recordingSection
-    }
-    switch outputSettings.streamingChoice {
-    case .off: EmptyView()
-    case .youtube: youtubeSection
-    case .twitch: twitchSection
-    case .youtubeAndTwitch:
-      youtubeSection
-      twitchSection
+      switch outputSettings.streamingChoice {
+      case .off: EmptyView()
+      case .youtube:
+        bitRateControls
+        youtubeControls
+      case .twitch:
+        bitRateControls
+        twitchControls
+      case .youtubeAndTwitch:
+        youtubeControls
+        twitchControls
+      }
     }
   }
 
-  @ViewBuilder private var videoEncodingSection: some View {
-    Section("Video Encoding") {
-      videoBitRatePicker(
-        "Landscape Bit Rate", keyPath: \.landscapeVideoBitRate, target: .landscape)
-      videoBitRatePicker(
-        "Portrait Bit Rate", keyPath: \.portraitVideoBitRate, target: .portrait)
-      LabeledContent("Bit Rate Guide") {
-        HelpLink(destination: Self.bitRateGuideURL)
-          .help("How to choose a bit rate")
-          .accessibilityLabel("Bit Rate Guide")
-      }
+  @ViewBuilder private var bitRateControls: some View {
+    videoBitRatePicker(
+      "Landscape Bit Rate", keyPath: \.landscapeVideoBitRate, target: .landscape)
+    videoBitRatePicker(
+      "Portrait Bit Rate", keyPath: \.portraitVideoBitRate, target: .portrait)
+    LabeledContent("Bit Rate Guide") {
+      HelpLink(destination: Self.bitRateGuideURL)
+        .help("How to choose a bit rate")
+        .accessibilityLabel("Bit Rate Guide")
     }
   }
 
@@ -177,121 +168,94 @@ struct WorkspaceOutputInspector: View {
       label: { WorkspaceBitRateText.megabits(Int($0)) })
   }
 
-  @ViewBuilder private var recordingSection: some View {
-    Section("Recording") {
-      LabeledContent("Recording Folder") {
-        HStack {
-          RecordingFolderPicker(path: appletData.recordingFolderPaths[externalID]) { url in
-            appletData.setRecordingFolder(url, for: externalID)
-          }
-          Button("Reset") {
-            appletData.setRecordingFolder(nil, for: externalID)
-          }
+  @ViewBuilder private var recordingControls: some View {
+    LabeledContent("Recording Folder") {
+      HStack {
+        RecordingFolderPicker(path: appletData.recordingFolderPaths[externalID]) { url in
+          appletData.setRecordingFolder(url, for: externalID)
+        }
+        Button("Reset") {
+          appletData.setRecordingFolder(nil, for: externalID)
         }
       }
-      Toggle(
-        isOn: Binding(
-          get: { appletData.savesVisionInputImages[externalID] ?? false },
-          set: { appletData.savesVisionInputImages[externalID] = $0 })
-      ) {
-        Text("Save Vision Input Images")
-        Text("Saves the images analyzed by Vision and increases the size of recordings.")
-      }
-      Text("Custom Fields").font(.headline)
-      ForEach(recording.wrappedValue.customFields.keys.sorted(), id: \.self) { key in
-        HStack {
-          TextField(
-            key,
-            text:
-              Binding(recording.customFields[key]) ?? .constant("")
-          )
-          .groupsWorkspaceEdits()
-          Button("Remove", systemImage: "minus", role: .destructive) {
-            recording.wrappedValue.customFields.removeValue(forKey: key)
-          }
-          .labelStyle(.iconOnly)
-        }
-      }
-      Button("Add Field…", systemImage: "plus") {
-        newCustomFieldKey = ""
-        isAddingCustomField = true
-      }
+    }
+    Button("Custom Fields…") {
+      newCustomFieldKey = ""
+      showsCustomFields = true
     }
   }
 
-  @ViewBuilder private var youtubeSection: some View {
-    Section("YouTube") {
-      Picker(
-        "YouTube Ingest",
-        selection: $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
-          to: .landscapeRtmps)
-      ) {
-        Text("Landscape RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.landscapeRtmps)
-        Text("Portrait RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.portraitRtmps)
-        Text("Dual RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.dualRtmps)
-      }
-      streamKeyPicker(
-        "Landscape Stream Key", assignment: $appletData.landscapeYouTubeLiveStreamIDs[externalID]
-      )
-      .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesLandscapeRTMPS)
-      streamKeyPicker(
-        "Portrait Stream Key", assignment: $appletData.portraitYouTubeLiveStreamIDs[externalID]
-      )
-      .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesPortraitRTMPS)
-      if let streamKeyLoadError {
-        Text(streamKeyLoadError).font(.caption).foregroundStyle(.red)
-      } else if appletData.youtubeStreamKeyConfigurations.isEmpty {
-        Text("No stream keys. Add stream keys in Settings.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
+  @ViewBuilder private var youtubeControls: some View {
+    Picker(
+      "YouTube Ingest",
+      selection: $outputSettings.youtubeSettings.defaulting(to: .init()).ingestMode.defaulting(
+        to: .landscapeRtmps)
+    ) {
+      Text("Landscape RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.landscapeRtmps)
+      Text("Portrait RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.portraitRtmps)
+      Text("Dual RTMPS").tag(Ldtx_Workspace_V4_YouTubeIngestMode.dualRtmps)
     }
+    streamKeyPicker(
+      "Landscape Stream Key", assignment: $appletData.landscapeYouTubeLiveStreamIDs[externalID]
+    )
+    .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesLandscapeRTMPS)
+    streamKeyPicker(
+      "Portrait Stream Key", assignment: $appletData.portraitYouTubeLiveStreamIDs[externalID]
+    )
+    .disabled(!(outputSettings.youtubeSettings?.ingestMode ?? .unspecified).usesPortraitRTMPS)
+    if let streamKeyLoadError {
+      Text(streamKeyLoadError).font(.caption).foregroundStyle(.red)
+    } else if appletData.youtubeStreamKeyConfigurations.isEmpty {
+      Text("No stream keys. Add stream keys in Settings.")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+    Button("Edit Stream Keys in Settings…") { openStreamKeySettings(.youtube) }
   }
 
-  @ViewBuilder private var twitchSection: some View {
-    Section("Twitch") {
-      Picker("Twitch Mode", selection: twitchModeSelection) {
-        Text("Standard").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.standard)
-        Text("Enhanced Broadcasting").tag(
-          Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting)
-        Text("Dual Format").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.dualFormat)
-      }
-      Picker("Twitch Canvas", selection: twitchCanvasSelection) {
-        Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
-        Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
-      }
-      .disabled(twitchMode.usesEnhancedBroadcasting)
-      presetPicker(
-        "Maximum Video Tracks", value: twitchSettings.maximumVideoTracks,
-        choices: Self.twitchMaximumVideoTrackChoices, label: { "\($0)" }
-      )
-      .disabled(!twitchMode.usesEnhancedBroadcasting)
+  @ViewBuilder private var twitchControls: some View {
+    Picker("Twitch Mode", selection: twitchModeSelection) {
+      Text("Standard").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.standard)
+      Text("Enhanced Broadcasting").tag(
+        Ldtx_Workspace_V4_TwitchBroadcastMode.enhancedBroadcasting)
+      Text("Dual Format").tag(Ldtx_Workspace_V4_TwitchBroadcastMode.dualFormat)
+    }
+    Picker("Twitch Canvas", selection: twitchCanvasSelection) {
+      Text("Landscape").tag(Ldtx_Workspace_V4_TwitchCanvas.landscape)
+      Text("Portrait").tag(Ldtx_Workspace_V4_TwitchCanvas.portrait)
+    }
+    .disabled(twitchMode.usesEnhancedBroadcasting)
+    presetPicker(
+      "Maximum Video Tracks", value: twitchSettings.maximumVideoTracks,
+      choices: Self.twitchMaximumVideoTrackChoices, label: { "\($0)" }
+    )
+    .disabled(!twitchMode.usesEnhancedBroadcasting)
+    if outputSettings.streamingChoice == .twitch {
       presetPicker(
         "Maximum Total Bit Rate", value: twitchSettings.maximumAggregateBitrateKbps,
         choices: Self.twitchMaximumAggregateBitrateChoices,
         label: { "\($0 / 1000) Mbps" }
       )
       .disabled(!twitchMode.usesEnhancedBroadcasting)
-      if let twitchBroadcast {
-        twitchBroadcastStatus(twitchBroadcast)
-      } else if twitchMode.usesEnhancedBroadcasting {
-        Text(
-          "Twitch chooses the tracks for this Mac when output starts. Dual Format adds the Portrait Canvas as vertical tracks."
-        )
-        .font(.caption).foregroundStyle(.secondary)
-      }
-      streamKeyPicker(
-        "Twitch Stream Key", assignment: $appletData.twitchStreamKeyIDs[externalID],
-        candidates: appletData.twitchStreamKeyConfigurations.map { ($0.id, $0.name) },
-        select: selectTwitchStreamKey)
-      if let twitchStreamKeyLoadError {
-        Text(twitchStreamKeyLoadError).font(.caption).foregroundStyle(.red)
-      } else if appletData.twitchStreamKeyConfigurations.isEmpty {
-        Text("No Twitch stream keys. Add stream keys in Settings.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
     }
+    if let twitchBroadcast {
+      twitchBroadcastStatus(twitchBroadcast)
+    } else if twitchMode.usesEnhancedBroadcasting {
+      Text(
+        "Twitch chooses the tracks for this Mac when output starts. Dual Format adds the Portrait Canvas as vertical tracks."
+      )
+      .font(.caption).foregroundStyle(.secondary)
+    }
+    streamKeyPicker(
+      "Twitch Stream Key", assignment: $appletData.twitchStreamKeyIDs[externalID],
+      candidates: appletData.twitchStreamKeyConfigurations.map { ($0.id, $0.name) },
+      select: selectTwitchStreamKey)
+    if let twitchStreamKeyLoadError {
+      Text(twitchStreamKeyLoadError).font(.caption).foregroundStyle(.red)
+    } else if appletData.twitchStreamKeyConfigurations.isEmpty {
+      Text("No Twitch stream keys. Add stream keys in Settings.")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+    Button("Edit Twitch Stream Keys in Settings…") { openStreamKeySettings(.twitch) }
   }
 
   /// What Twitch asked for and LDTX sends: each track's size, frame rate and bit rate, and the
@@ -342,31 +306,65 @@ struct WorkspaceOutputInspector: View {
     }
   }
 
-  private var customFieldSheet: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Add Custom Field").font(.headline)
-      TextField("Key", text: $newCustomFieldKey)
-        .groupsWorkspaceEdits()
+  private var customFieldsSheet: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("Custom Fields").font(.headline)
+      customFieldControls
         .disabled(isOutputActive)
       HStack {
         Spacer()
-        Button("Cancel", role: .cancel) { isAddingCustomField = false }
+        Button("Done") { showsCustomFields = false }
           .keyboardShortcut(.cancelAction)
-        Button("Add") {
-          guard !isOutputActive, !newCustomFieldKey.isEmpty,
-            recording.wrappedValue.customFields[newCustomFieldKey] == nil
-          else { return }
-          recording.wrappedValue.customFields[newCustomFieldKey] = ""
-          isAddingCustomField = false
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(
-          isOutputActive || newCustomFieldKey.isEmpty
-            || recording.wrappedValue.customFields[newCustomFieldKey] != nil)
       }
     }
-    .padding()
-    .frame(width: 320)
+    .padding(20)
+    .frame(width: 480)
+  }
+
+  private var customFieldControls: some View {
+    let fields = recording.wrappedValue.customFields
+    return VStack(alignment: .leading, spacing: 12) {
+      if !fields.isEmpty {
+        ScrollView {
+          VStack(spacing: 8) {
+            ForEach(fields.keys.sorted(), id: \.self) { key in
+              HStack {
+                Text(key).lineLimit(1).truncationMode(.head)
+                  .frame(width: 196, alignment: .leading).help(key)
+                TextField("Value", text: Binding(recording.customFields[key]) ?? .constant(""))
+                  .labelsHidden()
+                  .accessibilityLabel(key)
+                  .groupsWorkspaceEdits()
+                Button("Remove", systemImage: "minus", role: .destructive) {
+                  recording.wrappedValue.customFields.removeValue(forKey: key)
+                }
+                .labelStyle(.iconOnly)
+                .accessibilityLabel("Remove \(key)")
+              }
+            }
+          }
+          .padding(4)
+        }
+        .frame(height: min(240, CGFloat(fields.count) * 36 + 8))
+        Divider()
+      }
+      HStack {
+        TextField("Key", text: $newCustomFieldKey)
+          .labelsHidden()
+          .onSubmit(addCustomField)
+        Button("Add Field", action: addCustomField)
+          .disabled(newCustomFieldKey.isEmpty || fields[newCustomFieldKey] != nil)
+      }
+    }
+    .textFieldStyle(.roundedBorder)
+  }
+
+  private func addCustomField() {
+    guard !isOutputActive, !newCustomFieldKey.isEmpty,
+      recording.wrappedValue.customFields[newCustomFieldKey] == nil
+    else { return }
+    recording.wrappedValue.customFields[newCustomFieldKey] = ""
+    newCustomFieldKey = ""
   }
 
   /// A plain dropdown bound to the saved assignment. A saved ID without a configuration is

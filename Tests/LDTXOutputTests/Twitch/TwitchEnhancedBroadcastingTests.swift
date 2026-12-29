@@ -155,7 +155,17 @@ extension OutputTestSuite {
         response: Self.response(), canvases: [Self.landscape, Self.portrait],
         keyFrameIntervalSeconds: 2, streamKeyQuery: "bandwidthtest=true&example=a%20b")
       #expect(
-        plan.streamName == "live_123_abc?clientConfigId=config-1&bandwidthtest=true&example=a%20b")
+        plan.streamName == "live_123_abc?bandwidthtest=true&example=a%20b&clientConfigId=config-1")
+    }
+
+    @Test("Keep repeated fields, escaping and ordering in the registered query")
+    func preserveRawPublishQuery() throws {
+      let query = "x=a+b&x=%2f%3F&bandwidthtest=true"
+      let plan = try TwitchEnhancedBroadcastingPlan(
+        response: Self.response(), canvases: [Self.landscape, Self.portrait],
+        keyFrameIntervalSeconds: 2, streamKeyQuery: query)
+      #expect(
+        plan.streamName.utf8.elementsEqual("live_123_abc?\(query)&clientConfigId=config-1".utf8))
     }
 
     struct RefusalCase: Sendable, CustomTestStringConvertible {
@@ -263,13 +273,15 @@ extension OutputTestSuite {
       #expect(TwitchEnhancedBroadcastingPlan.statusLink("<a href=\"https://x.test/\"> </a>") == nil)
     }
 
-    @Test("LUB-1076: Report a rejected request without the stream key")
-    func reportRejectedRequestWithoutStreamKey() async throws {
+    @Test(
+      "LUB-1076: Report a rejected request without the stream key",
+      arguments: ["live_123_abc", "live_123_abc?bandwidthtest=true"])
+    func reportRejectedRequestWithoutStreamKey(_ key: String) async throws {
       let body = Data(#"{"error":"bad key live_123_abc"}"#.utf8)
       let client = TwitchClientConfigurationClient(
         transport: FixedTransport(statusCode: 400, body: body))
       let request = TwitchClientConfigurationRequest(
-        streamKey: "live_123_abc", clientVersion: "1.0", system: Self.system,
+        streamKey: key, clientVersion: "1.0", system: Self.system,
         canvases: [Self.landscape])
 
       await #expect(
@@ -308,6 +320,32 @@ extension OutputTestSuite {
       #expect(rendition.range(of: Data([1, 0, 0, 0, 60, 2, 0, 0, 0, 0, 3, 0, 0, 0, 60])) != nil)
       // Zero bytes followed by a byte up to 3 are escaped in the NAL unit itself.
       #expect(units[2].range(of: Data([0, 0, 0])) == nil)
+    }
+
+    @Test("Place BPM after the encoder SEI and before the first IDR slice only for Twitch")
+    func preserveEncoderSEI() throws {
+      let prefix = Data([0, 0, 0, 2, 6, 0x80])
+      let slice = Data([0, 0, 0, 2, 0x65, 0x80])
+      let original = prefix + slice + slice
+      let metrics = TwitchBroadcastPerformanceMetrics.seiNALUnits(
+        timestamps: [], packetInterleaveRequest: .now, session: .init(), rendition: .init())
+      let result = TwitchBroadcastPerformanceMetrics.inserting(
+        metrics, into: original, nalUnitHeaderLength: 4)
+      #expect(result == prefix + metrics + slice + slice)
+      #expect(original == prefix + slice + slice)
+      #expect(
+        TwitchBroadcastPerformanceMetrics.inserting(
+          metrics, into: slice, nalUnitHeaderLength: 4) == metrics + slice)
+      for invalid in [
+        prefix, Data(), Data([0, 0, 0, 0]), Data([0, 0, 0, 3, 5]), slice + Data([0]),
+      ] {
+        #expect(
+          TwitchBroadcastPerformanceMetrics.inserting(
+            metrics, into: invalid, nalUnitHeaderLength: 4) == nil)
+      }
+      #expect(
+        TwitchBroadcastPerformanceMetrics.inserting(
+          metrics, into: original, nalUnitHeaderLength: 2) == nil)
     }
 
     @Test("LUB-1076: Report counters since the previous key frame of the same track")

@@ -6,12 +6,12 @@ SPDX-License-Identifier: Apache-2.0
 
 # Workspace v4
 
-Workspace v4 persists three protobuf documents in each
+Workspace v4 persists two protobuf documents and one JSON document in each
 `.ldtxworkspace` package: `definition.pb`, `preferences.pb`, and
-`output_settings.pb`. Its `Info.plist`
+`output_settings.json`. Its `Info.plist`
 contains `CFBundlePackageType` with the value `BNDL`, `LDTXWorkspaceVersion`
 with the integer value `4`, and `LDTXWorkspaceBundleVersion` with the string
-value `4.1`. `LDTXWorkspaceVersion` identifies the logical Workspace version;
+value `4.2`. `LDTXWorkspaceVersion` identifies the logical Workspace version;
 `LDTXWorkspaceBundleVersion` is an extensibility field and does not imply a
 compatibility rule. JSON mirrors are not part of the package format. The current
 format does not define `Assets` or `Extensions` resources.
@@ -98,8 +98,9 @@ version-specific Reader or a cause-free failure case. The selected
 validator requires `CFBundlePackageType` to be `BNDL`,
 `LDTXWorkspaceVersion` to be integer `4`. The Reader ignores
 `LDTXWorkspaceBundleVersion`, including unknown, missing, and non-string values.
-New bundles are written with the string `4.1`. Bundle Version `4.1` marks
-packages whose internal IDs follow the sub-number layout described above;
+Creating a bundle or saving its output settings writes the string `4.2`,
+which marks `output_settings.json` as the canonical output settings file.
+Bundle Version `4.1` introduced the sub-number layout described above;
 `4.0` packages predate it and may carry random sub numbers, which reading
 rewrites as described above, so the Reader still does not branch on the value.
 Later bundle-version changes are reserved for fundamental, incompatible changes
@@ -113,7 +114,7 @@ reported as read errors rather than through a separate existence query.
 `WorkspaceBundleWriterV4` supports both individual document writes and complete
 WorkspaceV4Bundle writes. Its destination-independent initializer performs no
 filesystem work; `write(_:to:)` validates the bundle and serializes all three
-envelopes before creating metadata, placing models, and writing the documents.
+documents before creating metadata, placing models, and writing the documents.
 It writes a complete package from the WorkspaceV4Bundle alone: it never reads
 the destination, always writes `Info.plist`, all models, and all three
 documents, writes `launcher.json` when the launcher has entries, and does not
@@ -142,12 +143,12 @@ coordination: the Runtime retains the package lock for the open-window lifetime,
 while CLI commands hold it for the duration of an operation. The Reader and
 Writer do not acquire locks.
 
-The application selects the V4 runtime from this protobuf-only layout before
+The application selects the V4 runtime from the package metadata before
 decoding either document. A package containing either legacy JSON mirror is
 treated as a non-V4 package, including when its protobuf documents are also
 present; it is not partially opened as V4.
 
-Each document is wrapped in its corresponding envelope, which records its
+Each protobuf document is wrapped in its corresponding envelope, which records its
 UUIDv7 `external_id` and a `WorkspaceDefinitionV4` or `WorkspacePreferencesV4`
 payload. The protobuf message comments are the normative format specification;
 the rendered reference is [workspace.html](../../../../../docs/protos/workspace.html).
@@ -168,11 +169,45 @@ and empty values retain their presence. Application defaults are resolved by
 consumers rather than supplied by message getters.
 
 `ldtx workspace dump` prints the stored v4 Program layer references, and
-`ldtx workspace validate` verifies that both persisted documents are valid v4
-envelopes. The application opens v4 packages through the owning
-`WorkspaceWindowRuntime`, directly from the v4 protobuf documents. It persists the
-Workspace definition and mutable preferences directly through the two v4
-envelopes.
+`ldtx workspace validate` checks all three documents.
+
+## Output settings
+
+Close the Workspace before editing `output_settings.json`. Keep the existing
+UUIDv7 `externalID` and all three sections. Replace the file atomically, then
+run `ldtx workspace validate Example.ldtxworkspace` before reopening it.
+
+```json
+{
+  "externalID": "0198f4b4-1fa3-7000-8000-000000000003",
+  "recording": {
+    "landscape": true,
+    "portrait": true,
+    "customFields": { "game": "Unite" }
+  },
+  "youtube": { "enabled": true, "ingestMode": "dualRTMPS" },
+  "twitch": { "enabled": true, "mode": "dualFormat" }
+}
+```
+
+- Recording follows the two Canvas flags unless `recording.enabled` is present.
+  A saved `false` keeps the previous Canvas selection while recording is off.
+  Remove the override to control recording with the Canvas flags alone.
+  Custom field names and values are strings.
+- YouTube and Twitch use independent `enabled` flags. YouTube RTMPS modes are
+  `landscapeRTMPS`, `portraitRTMPS` and `dualRTMPS`. The codec also retains
+  `landscapeHLS`, `portraitHLS`, `landscapeDASH` and `portraitDASH`.
+- Twitch modes are `standard`, `enhancedBroadcasting` and `dualFormat`.
+  Standard uses `canvas` (`landscape` or `portrait`). Omit `maximumVideoTracks`
+  and `maximumAggregateBitrateKbps` for automatic limits.
+- Enum fields also support `unspecified`. Numeric codes preserve unknown enum
+  values from older or newer protobuf writers. Unknown property names and
+  unrecognized string options are rejected. Stream keys remain local to the app.
+- Only when JSON is absent does the reader load the old `output_settings.pb`
+  envelope. Reading never converts the file. Saving the package or writing
+  output settings writes JSON atomically before removing the legacy file.
+  If both exist, JSON wins even when invalid. Versions requiring the old file
+  cannot open a converted package. Keep a copy before saving for downgrade.
 
 ## Launcher
 

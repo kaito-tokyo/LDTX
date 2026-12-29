@@ -84,7 +84,7 @@ struct WorkspaceBundleWriterIntegrationTestSuite {
     expectTrue(copiedInfo.customMetadata == nil)
     expectEqual(copiedInfo.packageType, "BNDL")
     expectEqual(copiedInfo.workspaceVersion, 4)
-    expectEqual(copiedInfo.workspaceBundleVersion, "4.1")
+    expectEqual(copiedInfo.workspaceBundleVersion, "4.2")
     expectEqual(reloaded.definition.displayName, "Edited")
     expectEqual(reloaded.definitionExternalID, snapshot.definitionExternalID)
     expectEqual(reloaded.preferencesExternalID, snapshot.preferencesExternalID)

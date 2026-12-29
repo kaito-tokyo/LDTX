@@ -2,25 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import CoreImage
 import Darwin
 import Foundation
-import ImageIO
-import UniformTypeIdentifiers
 
-/// Publishes JSON and an optional JPEG, rolling back this attempt on failure.
-/// This is not a crash-atomic multi-file transaction.
+/// Publishes Vision results as JSON, rolling back this attempt on failure.
 struct VisionResultArchiver {
   enum Operation: String, CaseIterable {
-    case directoryCreation, imageGeneration, imageWrite, metadataSerialization, metadataWrite
-    case imagePublication, metadataPublication, stagingCleanup
+    case directoryCreation, metadataSerialization, metadataWrite
+    case metadataPublication, stagingCleanup
   }
 
-  /// One context for every archive. Each new CIContext compiles its own Metal pipelines, and
-  /// creating one per image accumulated pipelines and textures while recording.
-  static let sharedContext = CIContext(options: [.cacheIntermediates: false])
-
-  var context: CIContext { Self.sharedContext }
   var fileManager: FileManager = .default
   var currentDate: () -> Date = Date.init
   var writeMetadata: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
@@ -47,12 +38,11 @@ struct VisionResultArchiver {
   }
 
   func archive(
-    internalID: Int64, image: CIImage?, output: String, timelineMilliseconds: UInt64?,
+    internalID: Int64, output: String, timelineMilliseconds: UInt64?,
     packageDirectory: URL
   ) throws {
     let directory = packageDirectory.appendingPathComponent("Visions", isDirectory: true)
     let stem = "vision-\(internalID)-\(UInt64(currentDate().timeIntervalSince1970 * 1_000))"
-    let imageURL = directory.appendingPathComponent("\(stem).jpg")
     let metadataURL = directory.appendingPathComponent("\(stem).json")
     let staging = directory.appendingPathComponent(".\(UUID().uuidString)", isDirectory: true)
     var ownsStaging = false
@@ -69,20 +59,6 @@ struct VisionResultArchiver {
       // Never reuse a staging directory belonging to another attempt.
       try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
       ownsStaging = true
-      let stagedImage = staging.appendingPathComponent("image.jpg")
-      if let image {
-        try begin(.imageGeneration)
-        guard let cgImage = context.createCGImage(image, from: image.extent) else {
-          throw CocoaError(.fileWriteUnknown)
-        }
-        try begin(.imageWrite)
-        guard
-          let destination = CGImageDestinationCreateWithURL(
-            stagedImage as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
-        else { throw CocoaError(.fileWriteUnknown) }
-        CGImageDestinationAddImage(destination, cgImage, nil)
-        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
-      }
       try begin(.metadataSerialization)
       var metadata: [String: String] = ["visionID": String(internalID), "output": output]
       if let timelineMilliseconds {
@@ -94,10 +70,6 @@ struct VisionResultArchiver {
       try writeMetadata(data, stagedMetadata)
       // O_EXCL atomically refuses existing destinations. Track ownership as
       // soon as creation succeeds so a partial copy is also rolled back.
-      if image != nil {
-        try begin(.imagePublication)
-        try publish(stagedImage, to: imageURL, owned: &published, cleanupErrors: &cleanupErrors)
-      }
       try begin(.metadataPublication)
       try publish(stagedMetadata, to: metadataURL, owned: &published, cleanupErrors: &cleanupErrors)
       try begin(.stagingCleanup)

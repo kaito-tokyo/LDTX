@@ -49,6 +49,8 @@ public struct RTMPSVideoEncodingMetadata: Sendable, Equatable {
 /// YouTube RTMPS. The service starts only after receiving H.264 and PCM
 /// formats for every configured Canvas, and discards media until it publishes.
 public final class RTMPSWorkspaceService: Sendable {
+  /// AAC rate per Canvas used by the encoder and the output confirmation.
+  public static let audioBitRate = 128_000
   public typealias FailureHandler = @Sendable (any Error) -> Void
 
   private let core: Core
@@ -236,7 +238,7 @@ public final class RTMPSWorkspaceService: Sendable {
     private var canAcceptMedia: Bool { publishing.canAcceptMedia }
 
     /// The AAC bit rate of every RTMPS audio track, announced in `onMetaData`.
-    static let audioBitRate = 128_000
+    static let audioBitRate = RTMPSWorkspaceService.audioBitRate
 
     private func audioEncoding(
       for canvas: RTMPSCanvas,

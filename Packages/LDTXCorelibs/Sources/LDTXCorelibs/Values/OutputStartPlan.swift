@@ -8,6 +8,7 @@ import Foundation
 public struct OutputStartPlan: Identifiable, Equatable, Sendable {
   public enum Destination: Equatable, Sendable {
     case twitch
+    case youtube
     case recording
   }
 
@@ -55,31 +56,42 @@ public struct OutputStartPlan: Identifiable, Equatable, Sendable {
   public var streams: [Stream]
   /// Bits per second of audio sent with the Twitch tracks.
   public var twitchAudioBitRate: Int
+  /// Total audio rate across the active YouTube ingest connections.
+  public var youtubeAudioBitRate: Int
 
   public init(
     title: String, warning: String?, warningLink: Link? = nil, streams: [Stream],
-    twitchAudioBitRate: Int
+    twitchAudioBitRate: Int, youtubeAudioBitRate: Int = 0
   ) {
     self.title = title
     self.warning = warning
     self.warningLink = warningLink
     self.streams = streams
     self.twitchAudioBitRate = twitchAudioBitRate
+    self.youtubeAudioBitRate = youtubeAudioBitRate
   }
 
-  /// The upload in bits per second: every Twitch track plus its audio.
+  /// Each network destination uploads its own copy, including reused video.
   public var uploadBitRate: Int {
-    let video = streams.filter { $0.destination == .twitch }.reduce(0) { $0 + $1.bitRate }
-    return video + twitchAudioBitRate
+    let video = streams.filter { $0.destination != .recording }.reduce(0) { $0 + $1.bitRate }
+    return video + twitchAudioBitRate + youtubeAudioBitRate
   }
 
-  /// The H.264 encodes the start runs; a stream sharing a Twitch track adds none.
-  public var encodeCount: Int { streams.filter { !$0.sharesTwitchTrack }.count }
+  /// Twitch owns one encoder per rendition. Recording and YouTube can also share the
+  /// same Canvas encoder when neither reads a Twitch rendition.
+  private var encodes: [Stream] {
+    var seenCanvases = Set<Bool>()
+    return streams.filter { stream in
+      stream.destination == .twitch
+        || (!stream.sharesTwitchTrack && seenCanvases.insert(stream.isPortrait).inserted)
+    }
+  }
+
+  public var encodeCount: Int { encodes.count }
 
   /// Pixels per second the hardware encoder has to process across all encodes.
   public var encoderPixelRate: Int {
-    streams.filter { !$0.sharesTwitchTrack }
-      .reduce(0) { $0 + $1.width * $1.height * $1.frameRate }
+    encodes.reduce(0) { $0 + $1.width * $1.height * $1.frameRate }
   }
 
 }

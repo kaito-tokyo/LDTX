@@ -292,6 +292,11 @@ public final class H264VideoEncoder: @unchecked Sendable {
       )
     }
     compressionSession = session
+    #if LDTX_TWITCH_KEY_QUERY_AUDIT
+      Self.logger.notice(
+        "VTCompressionSession created width=\(configuration.width, privacy: .public) height=\(configuration.height, privacy: .public) fps=\(configuration.frameRate, privacy: .public) bps=\(configuration.bitRate, privacy: .public)"
+      )
+    #endif
 
     do {
       try Self.setProperty(session, key: kVTCompressionPropertyKey_RealTime, value: true)

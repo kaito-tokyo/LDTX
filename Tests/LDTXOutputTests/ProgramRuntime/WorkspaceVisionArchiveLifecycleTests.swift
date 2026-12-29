@@ -1627,9 +1627,7 @@ extension OutputTestSuite {
       }
 
       func archive(_ output: String) {
-        let image = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
-          .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
-        runtime.visionArchiveHandler?(41, image, output)
+        runtime.visionArchiveHandler?(41, output)
       }
 
       func observeArchiveBeforeFinalization() -> WorkspaceArchiveObservation {

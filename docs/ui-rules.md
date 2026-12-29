@@ -72,30 +72,32 @@ Implementation, tests, and reviews should follow these rules alongside the
 
 ## Output is chosen from supported combinations
 
-- The output settings keep recording, each recorded Canvas, YouTube and Twitch
-  as independent switches. Which combinations LDTX supports is set by
-  implementation limits, not by the domain, so the Output inspector does not
-  show the switches. It shows a Streaming menu (Off, YouTube, Twitch) and a
-  Recording menu (Off, Landscape, Portrait, Landscape + Portrait), and a choice
-  sets every switch it covers. This is a deliberate exception to showing saved
-  values directly: the menus offer only combinations that can start.
-- YouTube + Twitch is listed disabled until YouTube can share Twitch's encodes.
-  A Workspace saved with both services, or with recording on and no Canvas,
-  shows that combination as a disabled Unsupported item until the user picks
-  another; opening the inspector does not rewrite the saved switches.
-- Turning recording off keeps the saved Canvas switches. Only the sections of
-  the chosen outputs are shown.
+- Recording has independent Landscape and Portrait toggles. Both appear off
+  when recording is disabled. Turning off the last Canvas disables recording
+  and preserves the saved Canvas switches. Turning one on enables only that
+  Canvas if recording was off. Opening the inspector preserves saved values.
+- Recording opens Custom Fields in a modal sheet. Changes apply immediately.
+  Done or Escape closes the sheet. Empty and duplicate keys cannot be added.
+- The Streaming menu offers Off, YouTube, Twitch and YouTube + Twitch.
+- YouTube + Twitch preserves both services' settings. With Enhanced Broadcasting
+  or Dual Format, the start sheet shows the actual Landscape rate YouTube shares
+  with Twitch. In Dual Format it also shows the shared Portrait rate when selected.
+- Output has two sections, Recording and Streaming. Each keeps its selectors visible
+  when off and hides its other controls. Streaming contains the selected services.
+  Canvas bit rates appear in Streaming for a single service or in Recording
+  when recording alone. YouTube + Twitch hides the Canvas rates, Bit Rate Guide
+  and Twitch total bit rate limit while preserving their saved values.
 
 ## Twitch Enhanced Broadcasting limits are presets
 
-- The Twitch section of the Output inspector offers the maximum number of video
-  tracks and the maximum total bit rate as menus of presets with Auto first, not
+- The Twitch controls under Streaming offer the maximum number of video
+  tracks and, for Twitch alone, the maximum total bit rate as menus of presets with Auto first, not
   as free numbers. Auto leaves the limit unset. A Workspace saved with a value
   outside the presets keeps it and shows it as a disabled Custom item until the
   user picks another.
 - The limits are disabled in the Standard mode, and the Canvas selection is
   disabled in Enhanced Broadcasting and Dual Format, where it does not apply.
-- While an Enhanced Broadcasting stream runs, the section shows what is sent
+- While an Enhanced Broadcasting stream runs, Streaming shows what is sent
   in place of the mode description: each track's Canvas, size, frame rate and bit
   rate, then the track count and total bit rate with their configured maximums
   (Auto when unset).

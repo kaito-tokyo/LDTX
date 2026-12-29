@@ -21,6 +21,11 @@ import Observation
 import Synchronization
 
 extension WorkspaceV4RecordingSession {
+  struct EnhancedOutput {
+    let twitch: TwitchEnhancedBroadcastingPlan
+    let youtube: WorkspaceV4YouTubeRoute
+  }
+
   /// Fetches and validates the Twitch Enhanced Broadcasting configuration, then shows the user
   /// what will be sent and recorded, with Twitch's warning if any. Cancelling ends the start
   /// without a failure.
@@ -31,7 +36,7 @@ extension WorkspaceV4RecordingSession {
     portrait: ProgramRuntimeConfiguration,
     recordsLandscape: Bool,
     recordsPortrait: Bool
-  ) async -> Result<TwitchEnhancedBroadcastingPlan, NSError> {
+  ) async -> Result<EnhancedOutput, NSError> {
     let attemptID = outputAttemptID
     do {
       startStep = .twitchConfiguration
@@ -61,8 +66,11 @@ extension WorkspaceV4RecordingSession {
       } catch {
         throw WorkspaceStreamingOutputError.twitch(tagging: error)
       }
-      guard state == .starting else { return await interruptedStartResult().map { plan } }
-      // The plan holds no stream key; its description lists config ID and track shapes only.
+      let youtube = WorkspaceV4YouTubeRoute(output: output)
+      guard state == .starting else {
+        return await interruptedStartResult().map { EnhancedOutput(twitch: plan, youtube: youtube) }
+      }
+      // The plan's description lists config ID and track shapes only.
       twitchEventLogger.notice(
         "Enhanced Broadcasting attempt=\(attemptID, privacy: .public) plan=\(plan.description, privacy: .public)"
       )
@@ -72,13 +80,21 @@ extension WorkspaceV4RecordingSession {
         throw WorkspaceStreamingOutputError.twitch(
           tagging: TwitchEnhancedBroadcastingPlanError.noVideoTracks)
       }
+      let landscapeEncoding = ProgramOutputEncodingConfiguration.make(configuration: landscape)
+      let portraitEncoding = ProgramOutputEncodingConfiguration.make(configuration: portrait)
+      var route = try youtube.sharing(plan, canvas: landscapeEncoding)
+      if mode.usesDualFormat {
+        route = try route.sharingPortrait(plan, canvas: portraitEncoding)
+      }
+      let selected = EnhancedOutput(twitch: plan, youtube: route)
       let startPlan = WorkspaceV4OutputStartPlan.make(
         twitchPlan: plan, dualFormat: mode.usesDualFormat,
         recordsLandscape: recordsLandscape, recordsPortrait: recordsPortrait,
-        landscapeEncoding: ProgramOutputEncodingConfiguration.make(configuration: landscape),
-        portraitEncoding: ProgramOutputEncodingConfiguration.make(configuration: portrait))
+        landscapeEncoding: landscapeEncoding,
+        portraitEncoding: portraitEncoding,
+        youtube: selected.youtube)
       let proceeds = await confirmOutputStart?(startPlan) ?? false
-      guard state == .starting else { return await interruptedStartResult().map { plan } }
+      guard state == .starting else { return await interruptedStartResult().map { selected } }
       guard proceeds else {
         let reason = startPlan.warning == nil ? "cancelled" : "twitchWarning"
         Self.outputLogger.notice(
@@ -89,7 +105,7 @@ extension WorkspaceV4RecordingSession {
         state = .idle
         return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
       }
-      return .success(plan)
+      return .success(selected)
     } catch {
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
@@ -108,6 +124,24 @@ extension WorkspaceV4RecordingSession {
     let audioTrackID: UInt8
     /// Whether Twitch planned a VOD audio track, which the audio track's hub also supplies.
     let sendsVODAudio: Bool
+
+    init(plan: TwitchEnhancedBroadcastingPlan, service: TwitchMultitrackRTMPSService) {
+      self.service = service
+      tracks = plan.videoTracks.map { track in
+        (
+          trackID: UInt8(track.trackID),
+          encoding: ProgramOutputAdditionalVideoEncoding(
+            mediaHub: ProgramOutputMediaHub(),
+            rendition: ProgramOutputVideoRendition(
+              width: track.width, height: track.height, frameRate: track.frameRate,
+              videoBitRate: track.bitRate, profile: track.profile == .main ? .main : .high,
+              keyFrameIntervalSeconds: track.keyFrameIntervalSeconds)),
+          isPortrait: track.canvasIndex == 1
+        )
+      }
+      audioTrackID = tracks.first(where: { !$0.isPortrait })?.trackID ?? 0
+      sendsVODAudio = plan.vodAudioTrack != nil
+    }
 
     /// The Canvas that mixes the VOD audio: the Canvas of the audio track.
     var vodAudioMixCanvas: ActiveDualProgramOutputSession.Canvas? {
@@ -154,22 +188,10 @@ extension WorkspaceV4RecordingSession {
 
   func makeTwitchMultitrackOutput(
     plan: TwitchEnhancedBroadcastingPlan
-  ) -> TwitchMultitrackOutput {
+  ) throws -> TwitchMultitrackOutput {
     let attemptID = outputAttemptID
-    // The plan was validated: track IDs fit in a byte and the URL and name form a destination.
-    let destination = try! RTMPSDestination(
-      ingestionURL: plan.ingestURL, streamName: plan.streamName)
-    let service = TwitchMultitrackRTMPSService(
-      destination: destination,
-      videoTracks: plan.videoTracks.map {
-        TwitchMultitrackVideoTrack(
-          trackID: UInt8($0.trackID), frameRate: $0.frameRate, bitRate: $0.bitRate)
-      },
-      audioBitRate: plan.audioBitRate,
-      vodAudioTrack: plan.vodAudioTrack.map {
-        // The plan validated the ID as 1...255.
-        TwitchMultitrackVODAudioTrack(trackID: UInt8($0.trackID), bitRate: $0.bitRate)
-      },
+    let service = try TwitchMultitrackRTMPSService(
+      plan: plan,
       eventHandler: { event in
         // Event descriptions contain fixed phases, counts and media dimensions only.
         twitchEventLogger.notice(
@@ -180,22 +202,7 @@ extension WorkspaceV4RecordingSession {
         let tagged = WorkspaceStreamingOutputError.twitch(tagging: error)
         Task { @MainActor in await self?.fail(tagged) }
       })
-    let tracks = plan.videoTracks.map { track in
-      (
-        trackID: UInt8(track.trackID),
-        encoding: ProgramOutputAdditionalVideoEncoding(
-          mediaHub: ProgramOutputMediaHub(),
-          rendition: ProgramOutputVideoRendition(
-            width: track.width, height: track.height, frameRate: track.frameRate,
-            videoBitRate: track.bitRate, profile: track.profile == .main ? .main : .high,
-            keyFrameIntervalSeconds: track.keyFrameIntervalSeconds)),
-        isPortrait: track.canvasIndex == 1
-      )
-    }
-    return TwitchMultitrackOutput(
-      service: service, tracks: tracks,
-      audioTrackID: tracks.first(where: { !$0.isPortrait })?.trackID ?? 0,
-      sendsVODAudio: plan.vodAudioTrack != nil)
+    return TwitchMultitrackOutput(plan: plan, service: service)
   }
 
   static func summary(

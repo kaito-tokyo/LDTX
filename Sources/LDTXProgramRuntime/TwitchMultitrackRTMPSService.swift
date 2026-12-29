@@ -78,6 +78,57 @@ public final class TwitchMultitrackRTMPSService: Sendable {
   private let chain: ProgramOutputMediaChain<Core>
 
   public convenience init(
+    plan: TwitchEnhancedBroadcastingPlan,
+    eventHandler: @escaping @Sendable (RTMPSPublisherEvent) -> Void = { _ in },
+    failureHandler: @escaping FailureHandler
+  ) throws {
+    let destination = try RTMPSDestination(
+      ingestionURL: plan.ingestURL, streamName: plan.streamName)
+    try self.init(
+      plan: plan, destination: destination,
+      publisher: Self.publisher(
+        destination: destination, trackIDs: plan.videoTracks.map(\.trackID),
+        eventHandler: eventHandler), failureHandler: failureHandler)
+  }
+
+  convenience init(
+    plan: TwitchEnhancedBroadcastingPlan, destination: RTMPSDestination,
+    publisher: any TwitchMultitrackPublishing, failureHandler: @escaping FailureHandler
+  ) throws {
+    guard plan.videoTracks.first?.trackID == 0,
+      plan.videoTracks.allSatisfy({ UInt8(exactly: $0.trackID) != nil }),
+      Set(plan.videoTracks.map(\.trackID)).count == plan.videoTracks.count
+    else { throw TwitchEnhancedBroadcastingPlanError.noVideoTracks }
+    let vod = try plan.vodAudioTrack.map { track in
+      guard let id = UInt8(exactly: track.trackID), id != 0 else {
+        throw TwitchEnhancedBroadcastingPlanError.unsupportedAudio
+      }
+      return TwitchMultitrackVODAudioTrack(trackID: id, bitRate: track.bitRate)
+    }
+    self.init(
+      destination: destination,
+      videoTracks: plan.videoTracks.map {
+        TwitchMultitrackVideoTrack(
+          trackID: UInt8($0.trackID), frameRate: $0.frameRate, bitRate: $0.bitRate)
+      },
+      audioBitRate: plan.audioBitRate, vodAudioTrack: vod, publisher: publisher,
+      failureHandler: failureHandler)
+  }
+
+  private static func publisher(
+    destination: RTMPSDestination, trackIDs: [Int],
+    eventHandler: @escaping @Sendable (RTMPSPublisherEvent) -> Void
+  ) -> RTMPSPublisher {
+    #if LDTX_TWITCH_KEY_QUERY_AUDIT
+      RTMPSPublisher(
+        auditingTwitch: destination, trackIDs: Set(trackIDs.compactMap(UInt8.init(exactly:))),
+        eventHandler: eventHandler)
+    #else
+      RTMPSPublisher(options: .standard, eventHandler: eventHandler)
+    #endif
+  }
+
+  public convenience init(
     destination: RTMPSDestination,
     videoTracks: [TwitchMultitrackVideoTrack],
     audioBitRate: Int,
@@ -85,11 +136,12 @@ public final class TwitchMultitrackRTMPSService: Sendable {
     eventHandler: @escaping @Sendable (RTMPSPublisherEvent) -> Void = { _ in },
     failureHandler: @escaping FailureHandler
   ) {
+    let publisher = Self.publisher(
+      destination: destination, trackIDs: videoTracks.map { Int($0.trackID) },
+      eventHandler: eventHandler)
     self.init(
       destination: destination, videoTracks: videoTracks, audioBitRate: audioBitRate,
-      vodAudioTrack: vodAudioTrack,
-      publisher: RTMPSPublisher(options: .standard, eventHandler: eventHandler),
-      failureHandler: failureHandler)
+      vodAudioTrack: vodAudioTrack, publisher: publisher, failureHandler: failureHandler)
   }
 
   init(
@@ -325,19 +377,22 @@ public final class TwitchMultitrackRTMPSService: Sendable {
         case .video(var sample, let trackID, let arrival):
           if sample.isKeyFrame {
             let primaryID = videoTracks[0].trackID
-            sample.avccData =
-              metrics.seiNALUnits(
-                trackID: Int(trackID),
-                timestamps: [(.frameEncodeRequestComplete, arrival)],
-                packetInterleaveRequest: now(),
-                session: .init(
-                  rendered: inputCounts[primaryID] ?? 0,
-                  output: outputCounts.values.reduce(0, &+)),
-                rendition: .init(
-                  input: inputCounts[trackID] ?? 0,
-                  skipped: (inputCounts[trackID] ?? 0) &- (outputCounts[trackID] ?? 0) &- 1,
-                  output: outputCounts[trackID] ?? 0))
-              + sample.avccData
+            let sei = metrics.seiNALUnits(
+              trackID: Int(trackID),
+              timestamps: [(.frameEncodeRequestComplete, arrival)],
+              packetInterleaveRequest: now(),
+              session: .init(
+                rendered: inputCounts[primaryID] ?? 0,
+                output: outputCounts.values.reduce(0, &+)),
+              rendition: .init(
+                input: inputCounts[trackID] ?? 0,
+                skipped: (inputCounts[trackID] ?? 0) &- (outputCounts[trackID] ?? 0) &- 1,
+                output: outputCounts[trackID] ?? 0))
+            guard let length = videoFormats[trackID]?.nalUnitHeaderLength,
+              let tagged = TwitchBroadcastPerformanceMetrics.inserting(
+                sei, into: sample.avccData, nalUnitHeaderLength: length)
+            else { throw RTMPSError.invalidVideoFormat }
+            sample.avccData = tagged
           }
           try await publisher.appendVideo(sample, trackID: trackID)
           outputCounts[trackID, default: 0] &+= 1

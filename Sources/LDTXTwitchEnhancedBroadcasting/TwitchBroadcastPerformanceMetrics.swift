@@ -64,6 +64,29 @@ public enum TwitchBroadcastPerformanceMetrics {
   static let sessionMetricsUUID = uuid("ca60e71c6a8b4388a377151df7bf8ac2")
   static let renditionMetricsUUID = uuid("f1fbc1d5101e4fb5a61eb8ce3c07b8c0")
 
+  /// Insert the three length-prefixed SEIs immediately before the first IDR slice.
+  /// VideoToolbox can put its own SEI at the head of the access unit. Keep those NALs
+  /// in place, and leave the shared encoder sample untouched for the other destinations.
+  public static func inserting(
+    _ metrics: Data, into accessUnit: Data, nalUnitHeaderLength: Int
+  ) -> Data? {
+    // seiNALUnits writes four-byte AVCC lengths.
+    guard nalUnitHeaderLength == 4 else { return nil }
+    var offset = accessUnit.startIndex
+    var firstIDR: Data.Index?
+    while offset < accessUnit.endIndex {
+      guard accessUnit.endIndex - offset >= 4 else { return nil }
+      let length = accessUnit[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+      guard length > 0, length <= accessUnit.endIndex - offset - 4 else { return nil }
+      if firstIDR == nil, accessUnit[offset + 4] & 0x1f == 5 { firstIDR = offset }
+      offset += 4 + length
+    }
+    guard let firstIDR else { return nil }
+    var result = accessUnit
+    result.insert(contentsOf: metrics, at: firstIDR)
+    return result
+  }
+
   /// The three SEI NAL units, each with a 4-byte big-endian length prefix as in AVCC samples.
   ///
   /// `timestamps` lists the frame's known stages in order; the packet interleave request time

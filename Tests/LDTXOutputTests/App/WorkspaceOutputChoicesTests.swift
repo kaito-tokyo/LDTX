@@ -32,7 +32,7 @@ extension OutputTestSuite {
       expectEqual(settings(youtube: true).streamingChoice, .youtube)
       expectEqual(settings(twitch: true).streamingChoice, .twitch)
       expectEqual(settings(youtube: true, twitch: true).streamingChoice, .youtubeAndTwitch)
-      expectTrue(!WorkspaceStreamingChoice.youtubeAndTwitch.isSelectable)
+      expectEqual(WorkspaceStreamingChoice.youtubeAndTwitch.title, "YouTube + Twitch")
     }
 
     @Test("LUB-1079.2: A streaming choice sets both switches")
@@ -47,6 +47,11 @@ extension OutputTestSuite {
       value.setStreamingChoice(.youtube)
       expectEqual(value.youtubeEnabled, true)
       expectEqual(value.twitchEnabled, false)
+      value.setStreamingChoice(.youtubeAndTwitch)
+      expectEqual(value.youtubeEnabled, true)
+      expectEqual(value.twitchEnabled, true)
+      expectEqual(value.twitchSettings?.mode, .dualFormat)
+      expectEqual(value.youtubeSettings?.ingestMode, .portraitRtmps)
       value.setStreamingChoice(.off)
       expectEqual(value.youtubeEnabled, false)
       expectEqual(value.twitchEnabled, false)
@@ -54,30 +59,39 @@ extension OutputTestSuite {
       expectEqual(value.youtubeSettings?.ingestMode, .portraitRtmps)
     }
 
-    @Test("LUB-1079.3: Read the recording choice from the saved values")
-    func readRecordingChoice() {
-      expectEqual(settings().recordingChoice, .off)
-      expectEqual(settings(recording: false, landscape: true).recordingChoice, .off)
-      expectEqual(settings(recording: true, landscape: true).recordingChoice, .landscape)
-      expectEqual(settings(recording: true, portrait: true).recordingChoice, .portrait)
-      expectEqual(
-        settings(recording: true, landscape: true, portrait: true).recordingChoice,
-        .landscapeAndPortrait)
-      expectEqual(settings(recording: true).recordingChoice, .noCanvas)
+    @Test("LUB-1079.3: Read the recording toggles from the saved values")
+    func readRecordingToggles() {
+      for enabled in [false, true] {
+        for landscape in [false, true] {
+          for portrait in [false, true] {
+            let value = settings(recording: enabled, landscape: landscape, portrait: portrait)
+            expectEqual(value.recordsLandscape, enabled && landscape)
+            expectEqual(value.recordsPortrait, enabled && portrait)
+          }
+        }
+      }
+      expectEqual(settings().recordsLandscape, false)
+      expectEqual(settings().recordsPortrait, false)
     }
 
-    @Test("LUB-1079.4: A recording choice sets the recording switch and its Canvases")
-    func recordingChoiceSetsSwitchAndCanvases() {
-      var value = settings(recording: true, landscape: true, portrait: false)
+    @Test("LUB-1079.4: Toggle each recording Canvas independently")
+    func toggleRecordingCanvases() {
+      var value = settings(recording: false, landscape: true, portrait: true)
       value.recordingSettings?.customFields = ["show": "LDTX"]
-
-      value.setRecordingChoice(.off)
-      expectEqual(value.recordingEnabled, false)
-      expectEqual(value.recordingSettings?.recordsLandscape, true)
-      value.setRecordingChoice(.portrait)
+      value.recordsPortrait = true
       expectEqual(value.recordingEnabled, true)
       expectEqual(value.recordingSettings?.recordsLandscape, false)
-      expectEqual(value.recordingSettings?.recordsPortrait, true)
+      expectEqual(value.recordsPortrait, true)
+      value.recordsLandscape = true
+      expectEqual(value.recordsLandscape, true)
+      expectEqual(value.recordsPortrait, true)
+      value.recordsPortrait = false
+      expectEqual(value.recordsLandscape, true)
+      expectEqual(value.recordsPortrait, false)
+      value.recordsLandscape = false
+      expectEqual(value.recordingEnabled, false)
+      expectEqual(value.recordsLandscape, false)
+      expectEqual(value.recordingSettings?.recordsLandscape, true)
       expectEqual(value.recordingSettings?.customFields, ["show": "LDTX"])
     }
   }

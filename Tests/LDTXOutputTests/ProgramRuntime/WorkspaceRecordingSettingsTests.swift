@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
-import CoreImage
 import Foundation
 import LDTXCapture
 import LDTXCorelibs
@@ -147,8 +146,8 @@ extension OutputTestSuite {
       expectEqual(first.state, .idle)
     }
 
-    @Test("Stop drains Vision results with or without input images", arguments: [false, true])
-    func stopDrainsVisionResults(savesImages: Bool) async throws {
+    @Test("Stop drains Vision results as JSON only")
+    func stopDrainsVisionResults() async throws {
       var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
       let persistence = WorkspaceV4PersistenceCoordinator(
         workspaceSnapshot: { workspace }, replaceWorkspace: { workspace = $0 })
@@ -157,24 +156,16 @@ extension OutputTestSuite {
       defer { runtime.shutdown() }
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: url) }
-      let session = WorkspaceV4RecordingSession(
-        windowRuntime: runtime,
-        localState: {
-          var state = WorkspaceLocalState()
-          if savesImages { state.savesVisionInputImages = true }
-          return state
-        })
+      let session = WorkspaceV4RecordingSession(windowRuntime: runtime)
       session.state = .recording
-      let image = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
-        .cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
       session.enqueueVisionArchive(
-        internalID: 1, image: image, output: "Result", timelineMilliseconds: 0,
+        internalID: 1, output: "Result", timelineMilliseconds: 0,
         packageDirectory: url)
       await session.stop()
       expectEqual(session.state, .idle)
       let files = try FileManager.default.contentsOfDirectory(
         at: url.appendingPathComponent("Visions"), includingPropertiesForKeys: nil)
-      expectEqual(files.map(\.pathExtension).sorted(), savesImages ? ["jpg", "json"] : ["json"])
+      expectEqual(files.map(\.pathExtension).sorted(), ["json"])
     }
 
     @Test("LUB-1070: Archive write failure is reported when stopping")
@@ -191,7 +182,7 @@ extension OutputTestSuite {
       let session = WorkspaceV4RecordingSession(windowRuntime: runtime)
       session.state = .recording
       session.enqueueVisionArchive(
-        internalID: 1, image: CIImage.empty(), output: "Result", timelineMilliseconds: 0,
+        internalID: 1, output: "Result", timelineMilliseconds: 0,
         packageDirectory: url)
       let result = await session.stopWithResult()
       guard case .failure = result else {
@@ -224,7 +215,7 @@ extension OutputTestSuite {
       queue.async { release.wait() }
       let session = WorkspaceV4RecordingSession(windowRuntime: runtime, visionArchiveQueue: queue)
       session.state = .recording
-      runtime.visionArchiveHandler = { _, _, _ in }
+      runtime.visionArchiveHandler = { _, _ in }
       let stopping = Task { await session.stop() }
       for _ in 0..<100 where session.state != .stopping { await Task.yield() }
       expectEqual(session.state, .stopping)

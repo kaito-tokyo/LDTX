@@ -289,9 +289,9 @@ public final class WorkspaceV4VisionFeature: WorkspaceV4VisionFeatureProviding {
       if let recordingPackageURL, context.recordingPackageURL() == recordingPackageURL {
         if let archiveTimedResult = context.archiveTimedResult {
           archiveTimedResult(
-            id, frame.image, output, recordingTimelineMilliseconds, recordingPackageURL)
+            id, output, recordingTimelineMilliseconds, recordingPackageURL)
         } else {
-          context.archiveResult?(id, frame.image, output)
+          context.archiveResult?(id, output)
         }
       }
     } catch {
