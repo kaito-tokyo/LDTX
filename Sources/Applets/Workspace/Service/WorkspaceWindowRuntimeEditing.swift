@@ -292,6 +292,7 @@ extension WorkspaceWindowRuntime {
     producer.update(configuration: projection.configuration, preferences: projection.preferences)
     projection.configuration.overlayTextures = producer.textures
     projection.configuration.images = images
+    projection.configuration.screenFrames = screenCaptures.frames
     return projection
   }
 

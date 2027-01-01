@@ -4,6 +4,7 @@
 
 import AudioToolbox
 import CoreMedia
+import CoreVideo
 import Foundation
 import LDTXCapture
 import LDTXCorelibs
@@ -11,12 +12,178 @@ import LDTXMP4
 import LDTXProgramRendering
 @testable import LDTXProgramRuntime
 import LDTXRecording
+import Synchronization
 import Testing
+import VideoToolbox
 
 extension OutputTestSuite {
   @MainActor
   @Suite
   struct ActiveProgramOutputSessionIntegrationTestSuite {
+    @Test(
+      "LUB-1087: Screen capture reaches preview and both encoded video subscribers",
+      arguments: [false, true])
+    func screenCaptureOutput(direct: Bool) async throws {
+      var source: CVPixelBuffer?
+      let attributes: [CFString: Any] = [
+        kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
+      ]
+      CVPixelBufferCreate(
+        nil, 320, 180, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        attributes as CFDictionary, &source)
+      let buffer = try unwrap(source)
+      CVPixelBufferLockBaseAddress(buffer, [])
+      let bars: [[UInt8]] = [[180, 128, 128], [63, 102, 240], [173, 42, 26], [32, 240, 118]]
+      for plane in 0...1 {
+        let base = try unwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+        for row in 0..<(180 >> plane) {
+          let bytes = base.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(buffer, plane))
+            .assumingMemoryBound(to: UInt8.self)
+          for x in 0..<320 {
+            bytes[x] = bars[x / 80][plane == 0 ? 0 : 1 + x % 2]
+          }
+        }
+      }
+      CVPixelBufferUnlockBaseAddress(buffer, [])
+      for (key, value) in [
+        kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+        kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+        kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+      ] {
+        CVBufferSetAttachment(buffer, key, value, .shouldPropagate)
+      }
+      let settings = try unwrap(
+        ScreenVideoSettings(width: 320, height: 180, frameRate: 30, showsCursor: false))
+      let writer = ScreenVideoFrameWriter(settings: settings)
+      let firstCopy = try writer.copy(buffer, time: .zero)
+      let frames = ScreenVideoFrameStore()
+      let slot = ScreenVideoSlot()
+      frames.install(slot, for: 1)
+      slot.publish(firstCopy)
+      let offset = direct ? 0 : 1
+      var program = ProgramRuntimeConfiguration(
+        composite: CompositeProgramDefinition(steps: [
+          CompositeProgramStep(
+            id: "v4-1", component: .inputCameraDevice(.init(destinationX: Float(offset))))
+        ]), audioChannels: [], canvasWidth: 320, canvasHeight: 180,
+        outputWidth: 320, outputHeight: 180, frameRate: 30, timeSeconds: 0,
+        videoPTSMasterCameraID: nil, cameraIDsByInputKey: [:],
+        screenCaptureIDsByInputKey: ["v4-1": 1], cameraInputColorOverrides: [:],
+        backgroundRemovalInputKeys: [])
+      program.screenFrames = frames
+
+      let runtime = makeProgramRuntime()
+      runtime.updateProgram(program)
+      runtime.startPreview()
+      defer { runtime.stopPreview() }
+      let recording = SampleBufferSpy()
+      let publishing = SampleBufferSpy()
+      let hub = ProgramOutputMediaHub()
+      let a = hub.subscribe(mainVideo: recording.receive, mainAudioMix: { _ in })
+      let b = hub.subscribe(mainVideo: publishing.receive, mainAudioMix: { _ in })
+      defer {
+        hub.unsubscribe(a)
+        hub.unsubscribe(b)
+      }
+      let mixer = ProgramMainAudioMixerSpy()
+      let session = ActiveProgramOutputSession(
+        currentProgramRuntime: runtime, mediaHub: hub,
+        audioMixer: mixer)
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        eventHandler: { _ in }, failureHandler: { fail("\($0)") },
+        completionHandler: { if case .failure(let error) = $0 { fail("\(error)") } })
+      await expectTrue(waitUntil { mixer.isStartPending })
+      mixer.completeStart()
+      await expectTrue(
+        waitUntil { recording.sampleBuffer != nil && publishing.sampleBuffer != nil })
+      func previewLuma() -> UInt8? {
+        guard let preview = runtime.latestFrame()?.pixelBuffer,
+          CVPixelBufferLockBaseAddress(preview, .readOnly) == kCVReturnSuccess
+        else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(preview, .readOnly) }
+        return CVPixelBufferGetBaseAddressOfPlane(preview, 0)?.load(
+          fromByteOffset: offset, as: UInt8.self)
+      }
+      await expectTrue(waitUntil { previewLuma() == 180 })
+      let firstPreview = try unwrap(runtime.latestFrame()?.pixelBuffer)
+      assertEqual(firstPreview === firstCopy.pixelBuffer, direct)
+      frames.install(nil, for: 1)
+      await expectTrue(waitUntil { previewLuma() == 16 })
+      let replacement = ScreenVideoSlot()
+      frames.install(replacement, for: 1)
+      let nextCopy = try writer.copy(buffer, time: .zero)
+      replacement.publish(nextCopy)
+      await expectTrue(waitUntil { previewLuma() == 180 })
+      let nextPreview = try unwrap(runtime.latestFrame()?.pixelBuffer)
+      assertEqual(nextPreview === nextCopy.pixelBuffer, direct)
+      assertTrue(nextPreview !== firstPreview)
+      for subscriber in [recording, publishing] {
+        let previous = subscriber.sampleBuffer?.presentationTimeStamp ?? .zero
+        await expectTrue(
+          waitUntil { (subscriber.sampleBuffer?.presentationTimeStamp ?? .zero) > previous })
+      }
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+      for subscriber in [recording, publishing] {
+        try checkScreenKeyframe(unwrap(subscriber.firstSample), bars: bars, offset: offset)
+        let sample = try unwrap(subscriber.sampleBuffer)
+        assertTrue(sample.totalSampleSize > 0)
+        let format = try unwrap(sample.formatDescription)
+        assertEqual(CMFormatDescriptionGetMediaSubType(format), kCMVideoCodecType_H264)
+      }
+    }
+
+    private func checkScreenKeyframe(_ sample: CMSampleBuffer, bars: [[UInt8]], offset: Int) throws
+    {
+      let format = try unwrap(sample.formatDescription)
+      let attributes = [
+        kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+      ]
+      var decoder: VTDecompressionSession?
+      let status = VTDecompressionSessionCreate(
+        allocator: nil, formatDescription: format, decoderSpecification: nil,
+        imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
+        decompressionSessionOut: &decoder)
+      assertEqual(status, noErr)
+      let session = try unwrap(decoder)
+      defer { VTDecompressionSessionInvalidate(session) }
+      let errors = Mutex<[Double]>([])
+      let result = VTDecompressionSessionDecodeFrame(
+        session, sampleBuffer: sample, flags: [], infoFlagsOut: nil
+      ) { status, _, buffer, _, _ in
+        guard status == noErr, let buffer,
+          CVPixelBufferGetWidth(buffer) == 320, CVPixelBufferGetHeight(buffer) == 180,
+          CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess
+        else { return }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        var sums = [0, 0, 0]
+        for plane in 0...1 {
+          guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return }
+          for row in 0..<(180 >> plane) {
+            let bytes = base.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(buffer, plane))
+              .assumingMemoryBound(to: UInt8.self)
+            for x in 0..<320 {
+              let channel = plane == 0 ? 0 : 1 + x % 2
+              let pixel = plane == 0 ? x : x & ~1
+              let expected =
+                pixel < offset
+                ? (plane == 0 ? 16 : 128)
+                : Int(bars[(pixel - offset) / 80][channel])
+              sums[channel] += abs(Int(bytes[x]) - expected)
+            }
+          }
+        }
+        errors.withLock {
+          $0 = [Double(sums[0]) / 57600, Double(sums[1]) / 14400, Double(sums[2]) / 14400]
+        }
+      }
+      assertEqual(result, noErr)
+      let meanErrors = errors.withLock { $0 }
+      print("Screen keyframe mean absolute errors Y/Cb/Cr: \(meanErrors)")
+      assertEqual(meanErrors.count, 3)
+      assertTrue(meanErrors.allSatisfy { $0 <= 4 })
+    }
+
     @Test("LUB-1055: Audio reconfiguration waits for mixer completion")
     func audioReconfigurationWaitsForMixerCompletion() async throws {
       let runtime = makeProgramRuntime()
@@ -1290,9 +1457,14 @@ private func makeTimedSampleBuffer(seconds: Int64) throws -> CMSampleBuffer {
 private final class SampleBufferSpy: @unchecked Sendable {
   private let lock = NSLock()
   private var storedSampleBuffer: CMSampleBuffer?
+  private var first: CMSampleBuffer?
+  var firstSample: CMSampleBuffer? { lock.withLock { first } }
   var sampleBuffer: CMSampleBuffer? { lock.withLock { storedSampleBuffer } }
   func receive(_ sampleBuffer: CMSampleBuffer) {
-    lock.withLock { storedSampleBuffer = sampleBuffer }
+    lock.withLock {
+      if first == nil { first = sampleBuffer }
+      storedSampleBuffer = sampleBuffer
+    }
   }
 }
 

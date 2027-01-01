@@ -10,14 +10,14 @@ import Metal
 import OSLog
 import simd
 
-/// Renders component commands through a floating-point canvas.
+/// Copies aligned screens directly into NV12 and composites layers that require blending.
 ///
-/// Components are drawn as quads into an `rgba16Float` canvas that holds gamma-domain BT.709
+/// Blended regions are drawn as quads into an `rgba16Float` canvas that holds gamma-domain BT.709
 /// Y′CbCr, blended with fixed-function source-over blending, and one compute pass then packs the
-/// canvas into the NV12 output. Pixels are therefore quantized once per frame instead of once per
-/// layer. The output range follows the output buffer: `420f` is written full range and `420v`
+/// canvas into the NV12 output. Blended pixels are quantized once per frame.
+/// The output range follows the output buffer. `420f` is written full range and `420v`
 /// video range, and the buffer is tagged BT.709. See `Sources/LDTXVideoRendering/docs/canvas-compositor.md`.
-// @unchecked Sendable: `lock` serializes every render, because all renders share `canvas`. The
+// @unchecked Sendable: `lock` serializes every render and access to the lazy `canvas`. The
 // other members are immutable `let`s; the Metal objects are thread-safe and
 // `outputCanvasResourceManager` locks its pixel-buffer pools.
 public final class CanvasVideoCompositor: @unchecked Sendable {
@@ -26,16 +26,18 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   public let outputPixelFormat: OSType
 
   private let commandQueue: MTLCommandQueue
-  private let canvas: MTLTexture
+  private var canvas: MTLTexture?
   private let solidColorPipeline: MTLRenderPipelineState
   private let linearGradientPipeline: MTLRenderPipelineState
   private let radialGradientPipeline: MTLRenderPipelineState
   private let conicGradientPipeline: MTLRenderPipelineState
   private let testPatternPipeline: MTLRenderPipelineState
   private let cameraPipelines: [CameraAlphaKind: MTLRenderPipelineState]
+  private let directScreenPipeline: MTLRenderPipelineState
   private let retainedTexturePipeline: MTLRenderPipelineState
   private let retainedTextureAlphaPipeline: MTLRenderPipelineState
   private let packPipeline: MTLComputePipelineState
+  private let clearScreenPipeline: MTLComputePipelineState
   private let directCameraChromaPipeline: MTLComputePipelineState
   private let outputCanvasResourceManager: OutputCanvasResourceManager
   private let outputPixelBufferRequest: OutputCanvasResourceManager.PixelBufferRequest
@@ -104,23 +106,10 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       throw VideoCompositorError.metalDeviceUnavailable
     }
 
-    let canvasDescriptor = MTLTextureDescriptor.texture2DDescriptor(
-      pixelFormat: .rgba16Float,
-      width: configuration.width,
-      height: configuration.height,
-      mipmapped: false
-    )
-    canvasDescriptor.usage = [.renderTarget, .shaderRead]
-    canvasDescriptor.storageMode = .private
-    guard let canvas = device.makeTexture(descriptor: canvasDescriptor) else {
-      throw VideoCompositorError.textureCreationFailed
-    }
-
     self.configuration = configuration
     self.device = device
     self.outputPixelFormat = outputPixelFormat
     self.commandQueue = commandQueue
-    self.canvas = canvas
     self.outputCanvasResourceManager =
       outputCanvasResourceManager
       ?? OutputCanvasResourceManager(
@@ -134,7 +123,10 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     do {
       let library = try MetalBundleLibrary.make(
         device: device, bundleOf: CanvasVideoCompositorBundleToken.self)
-      func render(_ fragment: String, constants: MTLFunctionConstantValues? = nil) throws
+      func render(
+        _ fragment: String, constants: MTLFunctionConstantValues? = nil,
+        overwrite: Bool = false
+      ) throws
         -> MTLRenderPipelineState
       {
         let descriptor = MTLRenderPipelineDescriptor()
@@ -152,16 +144,19 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
           throw VideoCompositorError.invalidConfiguration
         }
         attachment.pixelFormat = .rgba16Float
-        attachment.isBlendingEnabled = true
+        attachment.isBlendingEnabled = !overwrite
         attachment.rgbBlendOperation = .add
         attachment.alphaBlendOperation = .add
         attachment.sourceRGBBlendFactor = .sourceAlpha
         attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        attachment.sourceAlphaBlendFactor = .one
+        // Canvas alpha tracks the surviving Direct contribution. Only an opaque
+        // Direct draw writes one; later layers attenuate it by their transparency.
+        attachment.sourceAlphaBlendFactor = .zero
         attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
         return try device.makeRenderPipelineState(descriptor: descriptor)
       }
       solidColorPipeline = try render("canvasSolidColorFragment")
+      directScreenPipeline = try render("canvasDirectScreenFragment", overwrite: true)
       linearGradientPipeline = try render("canvasLinearGradientFragment")
       radialGradientPipeline = try render("canvasRadialGradientFragment")
       conicGradientPipeline = try render("canvasConicGradientFragment")
@@ -182,15 +177,15 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       }
       retainedTexturePipeline = try retained(hasAlpha: false)
       retainedTextureAlphaPipeline = try retained(hasAlpha: true)
-      guard let pack = library.makeFunction(name: "canvasPackNV12Kernel") else {
-        throw VideoCompositorError.shaderCompilationFailed("canvasPackNV12Kernel was not found.")
+      func compute(_ name: String) throws -> MTLComputePipelineState {
+        guard let function = library.makeFunction(name: name) else {
+          throw VideoCompositorError.shaderCompilationFailed("\(name) was not found.")
+        }
+        return try device.makeComputePipelineState(function: function)
       }
-      packPipeline = try device.makeComputePipelineState(function: pack)
-      guard let directChroma = library.makeFunction(name: "canvasDirectCameraChromaKernel") else {
-        throw VideoCompositorError.shaderCompilationFailed(
-          "canvasDirectCameraChromaKernel was not found.")
-      }
-      directCameraChromaPipeline = try device.makeComputePipelineState(function: directChroma)
+      clearScreenPipeline = try compute("canvasClearScreenKernel")
+      packPipeline = try compute("canvasPackNV12Kernel")
+      directCameraChromaPipeline = try compute("canvasDirectCameraChromaKernel")
     } catch let error as VideoCompositorError {
       throw error
     } catch {
@@ -201,11 +196,14 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   public func renderCommands(_ components: [MetalVideoComponentCommand]) throws -> CVPixelBuffer {
     let outputPixelBuffer = try outputCanvasResourceManager.pixelBuffer(
       for: outputPixelBufferRequest)
-    try renderCommands(components, into: outputPixelBuffer)
+    try renderCommands(
+      components, into: outputPixelBuffer, plan: renderPlan(for: components),
+      failureOf: Self.failure)
     return outputPixelBuffer
   }
 
   /// Renders into `outputPixelBuffer`, drawing the frame again when a GPU reset discarded it.
+  /// A caller-supplied destination may alias a source. Read all layers before writing to it.
   public func renderCommands(
     _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer
   ) throws {
@@ -215,6 +213,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   /// `failureOf` returns why a completed command buffer failed, or `nil`; tests inject failures.
   func renderCommands(
     _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer,
+    plan: RenderPlan = .composite,
     failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
   ) throws {
     // Keep input CV buffers and texture wrappers alive through GPU completion,
@@ -244,7 +243,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     try lock.withLock {
       do {
         let attempts = try InterruptedCommandBufferRetry.run {
-          try submit(components, into: output, outputFormat: outputFormat, failureOf: failureOf)
+          try submit(
+            components, into: output, outputFormat: outputFormat, plan: plan, failureOf: failureOf)
         }
         if attempts > 1 {
           Self.logger.notice(
@@ -257,21 +257,172 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     }
   }
 
+  enum RenderPlan: Equatable {
+    case composite
+    case screens
+    case region(SIMD4<UInt32>)
+  }
+
+  private var canvasBounds: SIMD4<UInt32> {
+    [0, 0, UInt32(configuration.width), UInt32(configuration.height)]
+  }
+
+  /// Only pooled destinations are guaranteed independent of every source.
+  func renderPlan(for components: [MetalVideoComponentCommand]) -> RenderPlan {
+    guard outputPixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+      configuration.width.isMultiple(of: 2), configuration.height.isMultiple(of: 2)
+    else { return .composite }
+    guard let first = components.first else { return .screens }
+    guard case .directScreen(let bottom) = first else { return .composite }
+
+    let bounds = canvasBounds
+    var origin = bounds.highHalf
+    var end = SIMD2<UInt32>.zero
+    for component in components {
+      let rect = component.destinationRect
+      guard rect.x < rect.z, rect.y < rect.w, rect.z <= bounds.z, rect.w <= bounds.w else {
+        return .composite
+      }
+      if case .directScreen = component { continue }
+      origin = pointwiseMin(origin, rect.lowHalf)
+      end = pointwiseMax(end, rect.highHalf)
+    }
+    guard end != .zero else { return .screens }
+    // The first Direct layer supplies every pixel in the scissor, including
+    // transparent gaps between overlays. Expand to complete 2x2 chroma blocks.
+    guard bottom.destinationRect == bounds else { return .composite }
+    origin &= SIMD2(repeating: ~UInt32(1))
+    end = (end &+ 1) & SIMD2(repeating: ~UInt32(1))
+    let area = Int(end.x - origin.x) * Int(end.y - origin.y)
+    // Copying the planes first has a fixed cost. Keep the scissored path for
+    // small overlays, where it saved time in the Release sweep in docs/testing.md.
+    guard area <= configuration.width * configuration.height / 4 else { return .composite }
+    return .region(SIMD4(lowHalf: origin, highHalf: end))
+  }
+
+  private func floatingPointCanvas() throws -> MTLTexture {
+    if let canvas { return canvas }
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+      pixelFormat: .rgba16Float, width: configuration.width, height: configuration.height,
+      mipmapped: false)
+    descriptor.usage = [.renderTarget, .shaderRead]
+    descriptor.storageMode = .private
+    guard let texture = device.makeTexture(descriptor: descriptor) else {
+      throw VideoCompositorError.textureCreationFailed
+    }
+    canvas = texture
+    return texture
+  }
+
   /// Draws the frame in a new command buffer and waits for it. Call with `lock` held.
   private func submit(
     _ components: [MetalVideoComponentCommand], into output: NV12PlaneTextures,
-    outputFormat: OSType, failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
+    outputFormat: OSType, plan: RenderPlan, failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
   ) throws {
     guard let commandBuffer = commandQueue.makeCommandBuffer() else {
       throw VideoCompositorError.commandBufferCreationFailed
     }
+    if plan != .composite {
+      try encodeScreens(components, output: output, commandBuffer: commandBuffer)
+    }
+    if plan != .screens {
+      try encodeComposition(
+        components, output: output, outputFormat: outputFormat, plan: plan,
+        commandBuffer: commandBuffer)
+    }
+    commandBuffer.commit()
+    commandBuffer.waitUntilCompleted()
+    if let failure = failureOf(commandBuffer) {
+      let nsError = failure.underlyingError as NSError?
+      Self.logger.error(
+        "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
+      )
+      throw failure
+    }
+  }
+
+  private func dispatch(
+    _ size: MTLSize, pipeline: MTLComputePipelineState, encoder: MTLComputeCommandEncoder
+  ) {
+    let width = pipeline.threadExecutionWidth
+    encoder.dispatchThreads(
+      size,
+      threadsPerThreadgroup: MTLSize(
+        width: width, height: max(1, pipeline.maxTotalThreadsPerThreadgroup / width), depth: 1))
+  }
+
+  private func encodeScreens(
+    _ components: [MetalVideoComponentCommand], output: NV12PlaneTextures,
+    commandBuffer: MTLCommandBuffer
+  ) throws {
+    // Start at the last opaque screen that covers the output, or clear any gaps.
+    let bounds = canvasBounds
+    let base = components.lastIndex {
+      if case .directScreen(let screen) = $0 { return screen.destinationRect == bounds }
+      return false
+    }
+    if base == nil {
+      guard let clear = commandBuffer.makeComputeCommandEncoder() else {
+        throw VideoCompositorError.commandEncoderCreationFailed
+      }
+      clear.setComputePipelineState(clearScreenPipeline)
+      clear.setTexture(output.luma, index: 0)
+      clear.setTexture(output.chroma, index: 1)
+      // The first blit replaces whole chroma blocks. Leave those blocks untouched,
+      // particularly when a small translation only exposes a narrow border.
+      var covered = components.first?.destinationRect ?? .zero
+      clear.setBytes(&covered, length: MemoryLayout.size(ofValue: covered), index: 0)
+      dispatch(
+        MTLSize(width: output.chroma.width, height: output.chroma.height, depth: 1),
+        pipeline: clearScreenPipeline, encoder: clear)
+      clear.endEncoding()
+    }
+    guard !components.isEmpty else { return }
+    guard let blit = commandBuffer.makeBlitCommandEncoder() else {
+      throw VideoCompositorError.commandEncoderCreationFailed
+    }
+    defer { blit.endEncoding() }
+    for case .directScreen(let screen) in components[(base ?? 0)...] {
+      guard case .nv12Textures(_, let y, let uv, _, _, _) = screen.source else { continue }
+      let rect = screen.destinationRect
+      func copy(_ input: MTLTexture, _ target: MTLTexture, divisor: Int) {
+        blit.copy(
+          from: input, sourceSlice: 0, sourceLevel: 0,
+          sourceOrigin: MTLOrigin(
+            x: Int(screen.sourceOrigin.x) / divisor, y: Int(screen.sourceOrigin.y) / divisor, z: 0),
+          sourceSize: MTLSize(
+            width: Int(rect.z - rect.x) / divisor, height: Int(rect.w - rect.y) / divisor, depth: 1),
+          to: target, destinationSlice: 0, destinationLevel: 0,
+          destinationOrigin: MTLOrigin(x: Int(rect.x) / divisor, y: Int(rect.y) / divisor, z: 0))
+      }
+      copy(y, output.luma, divisor: 1)
+      copy(uv, output.chroma, divisor: 2)
+    }
+  }
+
+  private func encodeComposition(
+    _ components: [MetalVideoComponentCommand], output: NV12PlaneTextures,
+    outputFormat: OSType, plan: RenderPlan, commandBuffer: MTLCommandBuffer
+  ) throws {
+    let canvas = try floatingPointCanvas()
     let pass = MTLRenderPassDescriptor()
     pass.colorAttachments[0].texture = canvas
-    pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+    pass.colorAttachments[0].loadAction = plan == .composite ? .clear : .dontCare
+    pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
     pass.colorAttachments[0].storeAction = .store
     guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
       throw VideoCompositorError.commandEncoderCreationFailed
+    }
+    var firstBlock = SIMD2<UInt32>.zero
+    var blocks = MTLSize(width: output.chroma.width, height: output.chroma.height, depth: 1)
+    if case .region(let bounds) = plan {
+      // Keep the viewport and all shader coordinates in the original Canvas space.
+      let width = Int(bounds.z - bounds.x)
+      let height = Int(bounds.w - bounds.y)
+      renderEncoder.setScissorRect(
+        MTLScissorRect(x: Int(bounds.x), y: Int(bounds.y), width: width, height: height))
+      firstBlock = bounds.lowHalf / 2
+      blocks = MTLSize(width: width / 2, height: height / 2, depth: 1)
     }
     do {
       for component in components {
@@ -293,26 +444,11 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     packEncoder.setTexture(output.luma, index: 1)
     packEncoder.setTexture(output.chroma, index: 2)
     packEncoder.setBytes(&videoRange, length: MemoryLayout<UInt32>.stride, index: 0)
-    let width = packPipeline.threadExecutionWidth
-    packEncoder.dispatchThreads(
-      MTLSize(width: output.chroma.width, height: output.chroma.height, depth: 1),
-      threadsPerThreadgroup: MTLSize(
-        width: width,
-        height: max(1, packPipeline.maxTotalThreadsPerThreadgroup / width),
-        depth: 1))
+    packEncoder.setBytes(&firstBlock, length: MemoryLayout.size(ofValue: firstBlock), index: 1)
+    dispatch(blocks, pipeline: packPipeline, encoder: packEncoder)
     packEncoder.endEncoding()
     try encodeDirectCameraChroma(
       components, output: output, videoRange: videoRange, commandBuffer: commandBuffer)
-
-    commandBuffer.commit()
-    commandBuffer.waitUntilCompleted()
-    if let failure = failureOf(commandBuffer) {
-      let nsError = failure.underlyingError as NSError?
-      Self.logger.error(
-        "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
-      )
-      throw failure
-    }
   }
 
   private static func failure(of commandBuffer: MTLCommandBuffer) -> CommandBufferFailure? {
@@ -340,17 +476,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     }
     guard !candidates.isEmpty else { return }
 
-    let rects = components.map { command in
-      switch command {
-      case .solidColor(let layer): layer.destinationRect
-      case .linearGradient(let layer): layer.destinationRect
-      case .radialGradient(let layer): layer.destinationRect
-      case .conicGradient(let layer): layer.destinationRect
-      case .cameraInput(let layer): layer.destinationRect
-      case .retainedTexture(let layer): layer.destinationRect
-      case .testPattern(let layer): layer.destinationRect
-      }
-    }
+    let rects = components.map(\.destinationRect)
     let boundsBuffer = rects.withUnsafeBytes { bytes in
       device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count)
     }
@@ -435,6 +561,15 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       drawGradient(component.destinationRect, conicGradientPipeline, &uniforms, encoder)
     case .cameraInput(let component):
       try encodeCamera(component, into: encoder)
+    case .directScreen(let component):
+      guard case .nv12Textures(_, let luma, let chroma, _, _, _) = component.source else { return }
+      let rect = component.destinationRect
+      var origins = SIMD4<UInt32>(lowHalf: component.sourceOrigin, highHalf: rect.lowHalf)
+      draw(rect, pipeline: directScreenPipeline, encoder: encoder) {
+        encoder.setFragmentBytes(&origins, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 0)
+        encoder.setFragmentTexture(luma, index: 0)
+        encoder.setFragmentTexture(chroma, index: 1)
+      }
     case .retainedTexture(let component):
       try encodeRetainedTexture(component, into: encoder)
     case .testPattern(let component):
@@ -599,6 +734,21 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
 
   private static func supportsShaderRead(_ texture: MTLTexture) -> Bool {
     texture.usage == .unknown || texture.usage.contains(.shaderRead)
+  }
+}
+
+extension MetalVideoComponentCommand {
+  fileprivate var destinationRect: SIMD4<UInt32> {
+    switch self {
+    case .solidColor(let layer): layer.destinationRect
+    case .linearGradient(let layer): layer.destinationRect
+    case .radialGradient(let layer): layer.destinationRect
+    case .conicGradient(let layer): layer.destinationRect
+    case .cameraInput(let layer): layer.destinationRect
+    case .directScreen(let layer): layer.destinationRect
+    case .retainedTexture(let layer): layer.destinationRect
+    case .testPattern(let layer): layer.destinationRect
+    }
   }
 }
 

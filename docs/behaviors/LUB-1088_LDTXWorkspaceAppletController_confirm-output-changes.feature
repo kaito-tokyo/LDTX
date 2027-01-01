@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+@LUB-1088 @LDTXWorkspaceAppletController
+Feature: Confirm Workspace output changes
+
+  @LUB-1088.1 @UIComponent
+  Scenario Outline: Wait for a decision in the target Workspace
+    Given output is <state>
+    When the user requests <operation> from the toolbar, Output menu or Stream Deck
+    Then the Workspace asks for confirmation
+    And cancelling leaves output <state>
+
+    Examples:
+      | state     | operation |
+      | idle      | Start     |
+      | recording | Pause     |
+      | paused    | Resume    |
+      | recording | Stop      |
+      | paused    | Stop      |
+
+  @LUB-1088.2 @UIComponent
+  Scenario: Ignore an obsolete answer
+    Given a confirmation has been replaced or its operation is no longer available
+    When the previous confirmation receives an answer
+    Then the current state and any replacement dialog stay unchanged
+
+  @LUB-1088.3 @Integration
+  Scenario: Validate the confirmed settings before starting
+    Given the user has confirmed the output destinations
+    When the saved destinations change during startup
+    Then output stays stopped and the user is asked to review the destinations

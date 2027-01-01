@@ -397,6 +397,17 @@ extension AppUIComponentTestSuite.Shard1 {
         expectTrue(
           WorkspaceBundleValidatorV4.validationIssues(in: state.workspace)
             .filter { $0.entityID == id }.isEmpty)
+      case .screenCapture:
+        expectEqual(component.internalID, id)
+        expectEqual(component.displayName, kind.rawValue)
+        expectEqual(state.inspectorSelector, .screenCaptureVideoComponent(id))
+        switch (kind, component.videoComponent) {
+        case (.screenCapture, .screenCaptureVideo(let value)):
+          expectTrue(value.usesAutomaticSize)
+          expectTrue(component.renderingSize == nil)
+          expectEqual(value.hidesCursor, false)
+        default: Issue.record("Wrong screen component kind")
+        }
       case .image:
         guard case .image(let value) = component.videoComponent else {
           Issue.record("Wrong component case")

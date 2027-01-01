@@ -22,6 +22,7 @@ import Observation
 public final class WorkspaceWindowRuntime {
   public let persistenceCoordinator: WorkspaceV4PersistenceCoordinator
   public let captureSessionCoordinator: WorkspaceCaptureSessionCoordinator
+  public let screenCaptures = WorkspaceScreenCaptures()
   private let physicalDeviceIDsProvider: () -> [Int64: WorkspacePhysicalDeviceID]
   @ObservationIgnored private var componentFrameRenderer: VideoComponentFrameRenderer?
   private let localStateProvider: () -> WorkspaceLocalState
@@ -74,8 +75,10 @@ public final class WorkspaceWindowRuntime {
     landscapeOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
     portraitOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
     variableStore = [LDTXVariableKey: String](definition: persistence.runtimeWorkspace.definition)
+    screenCaptures.synchronize(persistence.runtimeWorkspace.definition)
     persistence.runtimeWorkspaceAdopted = { [weak self] workspace in
       guard let self else { return }
+      screenCaptures.synchronize(workspace.definition)
       variableStore = [LDTXVariableKey: String](definition: workspace.definition)
       variableStoreGeneration = UUID()
     }
@@ -96,6 +99,7 @@ public final class WorkspaceWindowRuntime {
 
   public func shutdown() {
     isShutDown = true
+    screenCaptures.shutdown()
     webWidgets.retireAll()
     landscapeOverlays.stop()
     portraitOverlays.stop()
@@ -124,6 +128,7 @@ public final class WorkspaceWindowRuntime {
     }
     phase("rendering", completed: false)
     isShutDown = true
+    await screenCaptures.shutdownAndWait()
     for runtime in [landscapeRuntime, portraitRuntime].compactMap({ $0 }) {
       await withCheckedContinuation { continuation in
         runtime.drainRendering { continuation.resume() }

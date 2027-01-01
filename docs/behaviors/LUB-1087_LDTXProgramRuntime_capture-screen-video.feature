@@ -1,0 +1,247 @@
+# SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+@LUB-1087 @LDTXProgramRuntime
+Feature: Capture video from content selected for a Workspace
+
+  @LUB-1087.1 @Integration
+  Scenario: Select content independently for each saved component
+    Given a reopened Workspace with two saved screen components
+    When the user selects content for one component
+    Then only that component captures video with its saved cursor setting
+    And neither system nor microphone audio is captured
+
+  @LUB-1087.2 @Integration
+  Scenario: Keep capturing during a change of content
+    Given an active screen capture
+    When the user cancels a replacement selection or the picker fails
+    Then the original capture continues to supply frames
+
+  @LUB-1087.3 @Integration
+  Scenario: Discard an obsolete selection
+    Given a pending content selection
+    When the component stops, is removed or its Workspace closes
+    Then completing the selection cannot start another capture
+
+  @LUB-1087.4 @Integration
+  Scenario: Retry a failed stream
+    Given the user is retrying after a failed start
+    When the failed stream reports a delayed stop
+    Then the retry can still start the newly selected stream
+
+  @LUB-1087.5 @Integration
+  Scenario: Clear unavailable video
+    Given a screen layer above other Program content
+    When its stream stops, fails or reports a blank frame
+    Then the underlying content becomes visible
+    And retired streams cannot restore their old frames
+
+  @LUB-1087.6 @Integration
+  Scenario: Scale a screen capture independently on each Canvas
+    Given one captured frame shared by two Canvases
+    When the layer scale changes on one Canvas
+    Then the other Canvas retains its own placement and size
+
+  @LUB-1087.7 @Integration
+  Scenario: Copy Direct video into the layer stack
+    Given a screen layer at unit scale with even pixel crop edges
+    When the Program composites the visible region at an even pixel offset
+    Then it overwrites earlier layers with the original luma and chroma samples
+    And later layers can cover the copied region
+    And moving to an odd position uses regular sampling at the requested position
+
+  @LUB-1087.8 @UIComponent
+  Scenario: Edit placement independently of capture size
+    Given a selected Auto screen layer
+    When the user enters an odd position and scales the layer
+    Then the saved transform retains the position and scale
+    And a window resize updates the preview without editing the transform
+
+  @LUB-1087.9 @Integration
+  Scenario: Replace screen video during output
+    Given a Program is recording and publishing captured video
+    When the capture stops and a replacement starts
+    Then preview clears and resumes
+    And both encoded video subscribers continue receiving advancing timestamps
+
+  @LUB-1087.10 @Integration
+  Scenario: Retry after permission denial
+    Given a saved screen component with no selected source
+    When macOS denies the capture request
+    Then the component reports the failure without publishing frames
+    And a new authorized selection can start capture
+
+  @LUB-1087.11 @Integration
+  Scenario: Stop independent screen streams
+    Given two Workspaces are capturing the same window with different sizes
+    When one Workspace closes and the other stops one of its two captures
+    Then the remaining capture still receives new frames
+    And closing the source window clears the last frame
+
+  @LUB-1087.12 @Integration
+  Scenario: Preserve screen colors through encoding
+    Given a screen layer containing four solid color bars
+    When recording and publishing receive the first H.264 keyframe
+    Then both decoded frames have a mean absolute error of at most four codes per channel
+
+  @LUB-1087.13 @Integration
+  Scenario: Resume a temporarily blank stream
+    Given the selected screen content becomes unavailable
+    When the stream supplies a blank frame
+    Then its capture status reports unavailable content
+    And a subsequent complete frame restores the capturing status
+
+  @LUB-1087.14 @Integration
+  Scenario: Capture one application through the system picker
+    Given the picker allows only a single application
+    When macOS provides a display-bound application filter
+    Then the selected stream can supply video frames
+
+  @LUB-1087.15 @Unit
+  Scenario Outline: Match the frame selection policy to the display and Canvas
+    Given a display with a refresh rate of <rate>
+    When the saved Canvas runs at <fps> fps
+    Then the capture uses <quality> selection
+
+    Examples:
+      | rate           | fps | quality     |
+      | 60 Hz          | 60  | Optimal     |
+      | 120 Hz         | 30  | Optimal     |
+      | 50 Hz          | 30  | Scheduled   |
+      | 59.94 Hz       | 30  | Scheduled   |
+      | 144 Hz         | 60  | Scheduled   |
+      | 50 Hz          | 60  | Buffered    |
+      | 59.94 Hz       | 60  | Buffered    |
+      | 30 Hz          | 60  | Best Effort |
+      | 24 to 120 Hz   | 60  | Best Effort |
+      | unknown        | 30  | Best Effort |
+
+  @LUB-1087.16 @Integration
+  Scenario: Apply a timing change during capture
+    Given a running screen capture
+    When the display timing or saved Canvas frame rate changes
+    Then the existing stream switches its frame selection policy
+    And a stationary source stays visible throughout the change
+
+  @LUB-1087.17 @UIComponent
+  Scenario Outline: Display the active capture quality
+    Given the Inspector for Screen Capture Video in <mode> mode
+    When the running stream changes its frame selection policy
+    Then Refresh Rate and Capture Quality reflect the applied timing without reopening the Inspector
+    And both rows show a dash after the stream stops
+
+    Examples:
+      | mode   |
+      | Auto   |
+      | Custom |
+
+  @LUB-1087.18 @Unit
+  Scenario Outline: Distribute fractional display periods over a complete cycle
+    Given a steady <rate> Hz display updating on every refresh
+    When the Canvas advances by <ticks> ticks at <fps> fps
+    Then the selected source advances by <periods> display periods
+
+    Examples:
+      | rate  | fps | ticks | periods |
+      | 50    | 30  | 3     | 5       |
+      | 59.94 | 30  | 1001  | 2000    |
+      | 144   | 60  | 5     | 12      |
+      | 165   | 60  | 4     | 11      |
+
+  @LUB-1087.19 @Integration
+  Scenario: Share a screen image between Canvases
+    Given both Canvases use the same screen capture
+    When the source updates between their samples of the same Program tick
+    Then both Canvases use the first image sampled for that tick
+
+  @LUB-1087.20 @Integration
+  Scenario: Preserve a final screen update while copies are busy
+    Given the previous screen copy is still running
+    When several more updates arrive and the source stops moving
+    Then the final update becomes visible without another input frame
+    And only Buffered also preserves the preceding pending update
+
+  @LUB-1087.21 @Integration
+  Scenario: Release buffered updates in order across two Canvases
+    Given a Buffered capture with two updates waiting
+    And each copy finishes before the following tick
+    When both Canvases render the same Program tick
+    Then only one waiting update is released for that tick
+    And both Canvases keep the same image even if the copy finishes between samples
+    And the next two ticks show the waiting updates in arrival order
+
+  @LUB-1087.22 @Unit
+  Scenario: Recover the fractional selection cycle after a late input
+    Given a 50 Hz source and a 30 fps Canvas
+    When one input misses the selection deadline and regular updates resume
+    Then the selection returns to its original cycle without a persistent extra frame of latency
+
+  @LUB-1087.23 @Unit
+  Scenario: Protect a late copy from replacement
+    Given a capture whose last copy missed the current sample
+    When another input arrives before the next Program tick
+    Then the late copy stays available for that tick
+
+  @LUB-1087.24 @Unit
+  Scenario: Select a fresher integer stride after a late update
+    Given a 60 Hz capture that started on an older frame at 30 fps
+    When newer updates arrive half a display period ahead of each copy deadline for half a second
+    Then the capture switches to the more recent sequence of alternate frames
+
+  @LUB-1087.25 @Integration
+  Scenario: Free a pending slot while rendering a 59.94 Hz capture
+    Given a 59.94 Hz capture with two updates waiting on a 60 fps Canvas
+    When Program samples the current image and the copy queue is available
+    Then the oldest waiting update can start copying before the render finishes
+    And an update arriving after that copy starts can join the queue without displacing the other update
+
+  @LUB-1087.26 @Integration
+  Scenario: Include a 50 Hz update that arrives during rendering
+    Given a 50 Hz capture with no updates waiting on a 60 fps Canvas
+    When an update arrives after the current image is sampled and before the render finishes
+    Then publishing the Program frame releases that update for copying
+
+  @LUB-1087.27 @Integration
+  Scenario: Follow a window's backing pixels while capturing
+    Given Auto and Custom are capturing the same window
+    When the window changes size or backing scale
+    Then Auto publishes the new pixel dimensions rounded up to even numbers
+    And the previous picture remains visible until a matching frame is ready
+    And Custom retains its configured dimensions
+
+  @LUB-1087.28 @UIComponent
+  Scenario: Inspect an Auto layer's current size
+    Given an Auto component with no saved dimensions
+    When its stream publishes a different resolution
+    Then the read-only Resolution and the preview selection frame follow the live size
+    And the user's layer position stays unchanged
+
+  @LUB-1087.29 @Integration
+  Scenario: Reuse an exact full-Canvas screen image
+    Given the only draw maps an entire Direct screen image to an equal-sized Canvas
+    When the Program produces two ticks from the same screen update
+    Then both frames share the completed screen copy and keep their own presentation times
+    And an overlay, a partial placement or a larger clipped source gets a separate output buffer
+    And stopping capture clears the next frame without changing the published images
+
+  @LUB-1087.30 @Integration
+  Scenario: Copy overlapping Direct screen layers into a pooled video-range Canvas
+    Given aligned Direct screens with crops and placements extending beyond the Canvas
+    When the Program draws the visible rectangles in layer order
+    Then the topmost screen supplies both luma and chroma for every covered block
+    And uncovered pixels are video black even when the output buffer was used before
+
+  @LUB-1087.31 @Integration
+  Scenario: Blend a small overlay on a full Direct screen
+    Given a Direct screen covering the Canvas and an overlay with odd pixel boundaries
+    When the Program composites the overlay and its shared chroma blocks
+    Then all luma and chroma bytes match full composition in the same layer order
+    And a GPU reset retries the copies and blending together
+
+  @LUB-1087.32 @Integration
+  Scenario: Keep a private screen image while switching copy paths
+    Given an Auto screen input that changes resolution and row padding
+    When each update is copied into the screen store
+    Then both planes match the active image bytes and preserve the chroma location
+    And retaining a Program frame does not hold the original capture surface

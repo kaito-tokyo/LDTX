@@ -3,6 +3,7 @@
 
 import AppKit
 import LDTXCorelibs
+import LDTXWorkspaceAppletInterface
 @testable import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletUI
 import Observation
@@ -14,6 +15,151 @@ extension AppUIComponentTestSuite.Shard2 {
   @Suite("Workspace synchronous document editing", .serialized)
   @MainActor
   struct WorkspaceDocumentEditingUnitTestSuite {
+    @Test(
+      "LUB-1087: Auto and Custom follow live timing without reopening",
+      arguments: [false, true])
+    func captureTimingRows(automatic: Bool) async throws {
+      _ = UIComponentTestEnvironment.documentController
+      let document = WorkspaceDocument()
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let actions = ToolbarDispatcher()
+      let inspector = ScreenCaptureVideoInspector(
+        document: document, appletData: WorkspaceAppletData(), internalID: id,
+        runtimeActions: { actions })
+      inspector.automaticSize(undoManager: nil).wrappedValue = automatic
+      let hosting = NSHostingView(
+        rootView: ScreenCaptureVideoInspector(
+          document: document, appletData: WorkspaceAppletData(), internalID: id,
+          runtimeActions: { actions }
+        ).frame(width: 320, height: 850))
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 320, height: 850),
+        styleMask: .titled, backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      window.contentView = hosting
+      window.orderFront(nil)
+      let cases: [(WorkspaceScreenCaptureStatus.State?, ScreenCaptureTiming?, String, String)] = [
+        (nil, nil, "—", "—"),
+        (.capturing, .init(quality: .optimal, refreshRate: 60...60), "Optimal", "60 Hz"),
+        (.capturing, .init(quality: .scheduled, refreshRate: 144...144), "Scheduled", "144 Hz"),
+        (
+          .capturing, .init(quality: .buffered, refreshRate: 59.94...59.94),
+          "Buffered", "\(59.94.formatted()) Hz"
+        ),
+        (
+          .changingContent, .init(quality: .bestEffort, refreshRate: 24...120),
+          "Best Effort", "24–120 Hz"
+        ),
+        (.unavailable, .init(quality: .bestEffort, refreshRate: nil), "Best Effort", "Unknown"),
+        (.unselected, nil, "—", "—"),
+      ]
+      for (state, timing, quality, rate) in cases {
+        let hasFrame = state == .capturing || state == .changingContent
+        let resized = automatic && timing?.quality == .scheduled
+        let size = resized ? CGSize(width: 1002, height: 666) : CGSize(width: 1920, height: 1080)
+        actions.screenStatuses[id] = state.map {
+          .init(state: $0, resolution: hasFrame ? size : nil, timing: timing)
+        }
+        await settleWorkspaceToolbar(window)
+        let displayed = workspaceAXElements(in: window, role: .staticText).flatMap { element in
+          ["accessibilityValue", "accessibilityLabel"].compactMap {
+            workspaceAXObject(element, $0) as? String
+          }
+        }.joined(separator: "\n")
+        for expected in ["Refresh Rate", "Capture Quality", quality, rate] {
+          expectTrue(displayed.contains(expected), "Expected \(expected) in \(displayed)")
+        }
+        expectEqual(displayed.contains("Width (px)"), !automatic)
+        expectEqual(displayed.contains("Height (px)"), !automatic)
+        expectTrue(displayed.contains("Resolution"))
+        expectEqual(displayed.contains("1920 × 1080 px"), hasFrame && !resized)
+        expectEqual(displayed.contains("1002 × 666 px"), resized)
+        if timing == nil {
+          expectTrue(displayed.filter { $0 == "—" }.count >= 3)
+          expectTrue(!displayed.contains("Best Effort"))
+        }
+      }
+    }
+
+    @Test("LUB-1087: Capture rows display the installed quality without reclassifying the rate")
+    func captureTiming() {
+      let cases: [(ScreenCaptureQuality, String)] = [
+        (.optimal, "Optimal"), (.scheduled, "Scheduled"),
+        (.buffered, "Buffered"), (.bestEffort, "Best Effort"),
+      ]
+      for (quality, name) in cases {
+        // Holding the same rate across modes checks that the UI never reclassifies it.
+        let view = ScreenCaptureTimingView(timing: .init(quality: quality, refreshRate: 60...60))
+        expectEqual(view.quality, name)
+        expectEqual(view.refreshRate, "60 Hz")
+      }
+    }
+
+    @Test("LUB-1048: Screen capture creation, editing, duplication and deletion share history")
+    func screenCaptureHistory() throws {
+      try checkHistory(Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self)
+    }
+
+    private func checkHistory<Component: WorkspaceScreenCaptureVideo & WorkspaceVideoComponentCase>(
+      _ type: Component.Type
+    ) throws {
+      let document = WorkspaceDocument()
+      let undo = UndoManager()
+      undo.groupsByEvent = false
+      undo.beginUndoGrouping()
+      let id = try require(document.addScreenCapture(type, name: "Screen", undoManager: undo))
+      undo.endUndoGrouping()
+      let original = try require(document.videoComponent(id, as: type))
+      if case .screenCaptureVideo(let flexible) = original.wrapped {
+        expectTrue(flexible.usesAutomaticSize)
+      }
+      expectEqual(original.hidesCursor, false)
+      undo.undo()
+      expectTrue(document.workspaceDefinition.videoComponents.isEmpty)
+      undo.redo()
+      undo.beginUndoGrouping()
+      let inspector = ScreenCaptureVideoInspector(
+        document: document, appletData: WorkspaceAppletData(), internalID: id,
+        runtimeActions: { nil })
+      if case .screenCaptureVideo = original.wrapped {
+        typealias Flexible = Ldtx_Workspace_V4_ScreenCaptureVideoComponent
+        inspector.automaticSize(undoManager: undo).wrappedValue = false
+        expectEqual(document.videoComponent(id, as: Flexible.self)?.width, 1920)
+        expectEqual(document.videoComponent(id, as: Flexible.self)?.height, 1080)
+        inspector.binding(\Flexible.width, default: 0, undoManager: undo).wrappedValue = 1280
+        inspector.binding(\Flexible.height, default: 0, undoManager: undo).wrappedValue = 720
+      }
+      inspector.binding(\Component.hidesCursor, default: false, undoManager: undo).wrappedValue =
+        true
+      undo.endUndoGrouping()
+      undo.undo()
+      expectEqual(document.videoComponent(id, as: type), original)
+      undo.redo()
+      undo.beginUndoGrouping()
+      let copyID = try require(
+        document.addScreenCapture(type, name: "Copy", copying: id, undoManager: undo))
+      undo.endUndoGrouping()
+      expectTrue(copyID != id)
+      let copy = try require(document.videoComponent(copyID, as: type))
+      if case .screenCaptureVideo(let flexible) = copy.wrapped {
+        expectEqual(flexible.width, 1280)
+        expectEqual(flexible.height, 720)
+      }
+      expectEqual(copy.hidesCursor, true)
+      expectEqual(copy.displayName, "Copy")
+      undo.beginUndoGrouping()
+      WorkspaceResourceDeletion.delete(id, kind: .videoComponent, from: document, undoManager: undo)
+      undo.endUndoGrouping()
+      expectTrue(document.videoComponent(id, as: type) == nil)
+      undo.undo()
+      expectTrue(document.videoComponent(id, as: type) != nil)
+      undo.redo()
+      expectEqual(document.workspaceDefinition.videoComponents.compactMap(\.internalID), [copyID])
+    }
+
     @Test("LUB-1048.33: Inspectors edit video components through one shared path")
     func videoComponentEditsShareOnePath() throws {
       let document = WorkspaceDocument()

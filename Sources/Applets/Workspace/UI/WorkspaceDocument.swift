@@ -65,7 +65,15 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   }
 
   public var isOutputActive = false
-  public var recordingState: WorkspaceRecordingState = .idle
+  /// A dialog belongs to this window, never to the saved Workspace.
+  public var outputDialog: WorkspaceOutputDialog?
+  public var recordingState: WorkspaceRecordingState = .idle {
+    didSet {
+      if let command = outputDialog?.command, !command.applies(to: recordingState) {
+        outputDialog = nil
+      }
+    }
+  }
   public var isLocalRecording = false
   public var requestsOutputStatus = false
   public var streamStatus: [WorkspaceStreamStatus.Destination: WorkspaceStreamStatus] = [:]
@@ -87,11 +95,19 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// A plan already shown is cancelled first.
   public func confirmOutputStart(_ plan: OutputStartPlan) async -> Bool {
     resolveOutputStart(proceed: false)
-    guard !isClosed else { return false }
+    guard !isClosed, outputDialog == nil || outputDialog?.command == .stop else {
+      return false
+    }
     return await withCheckedContinuation { continuation in
       outputStartContinuation = continuation
       pendingOutputStart = plan
     }
+  }
+
+  /// Ignore buttons belonging to a replaced or interrupted plan.
+  func resolveOutputStart(_ plan: OutputStartPlan, proceed: Bool) {
+    guard pendingOutputStart?.id == plan.id, outputDialog == nil else { return }
+    resolveOutputStart(proceed: proceed)
   }
 
   /// Answers the shown plan, if any. Stopping output or closing the Workspace cancels it.

@@ -6,24 +6,53 @@ SPDX-License-Identifier: Apache-2.0
 
 # Canvas compositor
 
-`CanvasVideoCompositor` renders each Program frame by drawing its components as
-quads into a floating-point canvas and packing that canvas once into the NV12
-output buffer. Pixels are therefore quantized once per frame, not once per
-layer, and compositing cost does not grow with re-quantization per layer.
+The Program renderer chooses a path per Canvas on every tick. Screen Capture
+Video uses the same rules in Auto and Custom size modes. A change in source
+dimensions, crop, position, scale or visible layers can change the path.
+
+1. **Share the picture.** A single Direct draw from origin zero that maps
+   the entire source to the entire output shares the screen store's immutable
+   BT.709 video-range NV12 copy, including its chroma-location tags.
+2. **Copy the planes.** For an even-sized pooled `420v` output containing
+   only Direct draws, copy Y and CbCr rectangles in layer order. The chroma
+   coordinates and dimensions are half the luma values. Start at the last
+   screen covering the Canvas, even if it was clipped from a larger source.
+   With no such screen, first fill the area outside the bottom screen with
+   video black (16, 128, 128). An empty frame clears the entire output
+   when sharing stops.
+3. **Blend a region.** If the bottom draw is a full-Canvas Direct screen,
+   find the bounding rectangle of all other kinds of draws. Expand it outwards
+   to whole 2×2 blocks. If it covers at most a quarter of the Canvas, copy the
+   Direct layers as in step 2, then draw all layers inside this scissor in
+   their original order. The full viewport preserves texture and gradient
+   coordinates. Pack only these blocks at their original offset. The first
+   draw initializes the entire scissor, including transparent gaps between
+   overlays.
+4. **Blend the whole Canvas.** Use the full floating-point pass for all other
+   layouts, full-range and odd-sized outputs, and caller-supplied destinations.
+   A supplied destination may alias a screen input, so read the screen
+   before packing into that buffer.
+
+The compositor records the passes for one frame in one Metal command buffer.
+An interrupted command buffer retries the entire sequence. The same clock,
+frame selection and capture-buffer ownership apply to every path.
 
 ## Canvas and color
 
-- **Canvas:** one private `rgba16Float` texture per compositor. Each frame starts
-  with `loadAction = .clear` to black (Y′=0, Cb=Cr=0).
+- **Canvas:** one private `rgba16Float` texture allocated on first use. Full
+  composition clears it to black (Y′=0, Cb=Cr=0). Regional composition uses
+  `.dontCare` because only the overwritten area is read.
 - **Working space:** gamma-domain BT.709 Y′CbCr, normalized, with Cb and Cr
   centered on 0.
 - **Blending:** fixed-function source-over (source alpha, one minus source
-  alpha) for color. Destination alpha is unused.
+  alpha) for color. Canvas alpha tracks the remaining contribution from a
+  Direct screen layer. It starts at zero. Direct overwrites it with one and
+  subsequent blended layers multiply it by one minus their source alpha.
 
 ## Layers
 
-Every `MetalVideoComponentCommand` is one quad draw over its `destinationRect`,
-with a fragment function per component kind:
+During floating-point composition, each `MetalVideoComponentCommand` draws
+one quad over its `destinationRect` with its own fragment function.
 
 - **Solid color and gradients:** colors are converted to Y′CbCr on the CPU.
   Linear, radial and conic gradients are evaluated per fragment.
@@ -33,6 +62,22 @@ with a fragment function per component kind:
   function applies to the quad's coordinates. Camera input has no rotation or
   flip. An 8-bit alpha mask or a background-removal mask is sampled in the same
   fragment.
+- **Screen Capture Video (Auto and Custom)** normally uses the same NV12 sampler and chroma
+  path as an unmasked camera. At unit scale the input texture determines the
+  layer's pixel dimensions on either Canvas. Crop reduces that extent before
+  scaling. Canvas clipping adjusts the sampled region without stretching it.
+  Both Programs read the same Workspace frame store. A missing frame omits
+  the layer without delaying other layers or changing the Program clock.
+- **Direct screen drawing** uses integer reads from the 420v planes.
+  Evaluate each layer against the current texture size after resolving its
+  Canvas placement. Both scales must equal one, the output must match the
+  Canvas size and all position and crop coordinates must be even pixels.
+  A fractional or odd boundary falls back to ordinary sampling. Recheck
+  after each resize since a percentage crop can change alignment.
+  Clip the destination against the Canvas. Clipping the left or top advances the source origin equally.
+  Each luma sample uses the chroma pair of its original 2×2 block. The quad
+  overwrites all four Canvas channels in layer order. No camera chroma
+  correction pass runs for this command.
 - **Retained textures** (such as Text Overlay and Web Widget): the color
   texture and an optional separate alpha texture are sampled with hardware
   filtering and converted to Y′CbCr per fragment.
@@ -44,6 +89,10 @@ One compute dispatch runs per 2×2 block. It writes four luma samples and the
 average of the four chroma samples into the NV12 output. The output range
 follows the output buffer: `420v` is written in video range (luma 16...235,
 chroma 16...240) and `420f` in full range. The buffer is tagged BT.709.
+For `420v`, preserve all original code values on untouched Direct luma
+pixels and fully Direct chroma blocks, including headroom and footroom.
+Where a layer above contributes color, pack its blended luma and average
+the four resulting chroma contributions using the ordinary range limits.
 
 Program buffers are `420v`. `H264VideoEncoder` passes them to VideoToolbox
 unchanged and rejects full-range input; see

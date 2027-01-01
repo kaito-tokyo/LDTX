@@ -180,6 +180,7 @@ public final class WorkspaceV4RecordingSession {
           userInfo: [NSLocalizedDescriptionKey: "Output is already active or transitioning."]))
     }
     outputFailures = WorkspaceOutputFailures()
+    let resuming = state == .paused
     outputAttemptID = UUID()
     hasCompletedOutputCleanup = false
     startStep = nil
@@ -269,6 +270,7 @@ public final class WorkspaceV4RecordingSession {
       )
       guard state == .starting else { return await interruptedStartResult() }
     } catch {
+      guard state == .starting else { return await interruptedStartResult() }
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
       startStep = nil
@@ -280,13 +282,14 @@ public final class WorkspaceV4RecordingSession {
     var enhanced: EnhancedOutput?
     if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
       switch await prepareTwitchEnhancedBroadcasting(
-        output: output, mode: twitchMode, landscape: landscapeConfiguration,
+        output: output, resuming: resuming, mode: twitchMode, landscape: landscapeConfiguration,
         portrait: portraitConfiguration, recordsLandscape: recordsLandscape,
         recordsPortrait: recordsPortrait)
       {
       case .success(let selection): enhanced = selection
       case .failure(let error): return .failure(error)
       }
+      guard state == .starting else { return await interruptedStartResult() }
     }
 
     let twitchPlan = enhanced?.twitch
@@ -511,26 +514,31 @@ public final class WorkspaceV4RecordingSession {
       if let service {
         startStep = .inputAudio
         try await installInputAudioSubscriptions(service: service, tracks: inputAudioTracks)
+        guard state == .starting else { return await interruptedStartResult() }
       }
       startStep = .outputSession
       try await start(outputSession)
+      guard state == .starting else { return await interruptedStartResult() }
       if let youtubeRTMPSService {
         startStep = .youtubePublishing
         do { try await youtubeRTMPSService.waitUntilPublishing() } catch {
           throw WorkspaceStreamingOutputError.youtube(tagging: error)
         }
+        guard state == .starting else { return await interruptedStartResult() }
       }
       if let twitchRTMPSService {
         startStep = .twitchPublishing
         do { try await twitchRTMPSService.waitUntilPublishing() } catch {
           throw WorkspaceStreamingOutputError.twitch(tagging: error)
         }
+        guard state == .starting else { return await interruptedStartResult() }
       }
       if let twitchMultitrackService, let twitchPlan {
         startStep = .twitchPublishing
         do { try await twitchMultitrackService.waitUntilPublishing() } catch {
           throw WorkspaceStreamingOutputError.twitch(tagging: error)
         }
+        guard state == .starting else { return await interruptedStartResult() }
         twitchEnhancedBroadcastingDidChange?(
           Self.summary(
             of: twitchPlan, settings: output.twitchSettings,

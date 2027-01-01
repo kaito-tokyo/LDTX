@@ -15,6 +15,54 @@ Editor** for building user-defined Programs.
 - Place shapes, text, and images on it
 - Remove the background from your portrait
 
+## Screen Capture Video
+
+Under **Video Components**, add **Screen Capture Video**, choose whether
+to show the cursor and add the component to the Program's Video Layers.
+Save the Workspace, then click **Select Content…** in the Inspector and
+choose a display, window or application. Capture is video only. Choose
+content again each time you open the Workspace.
+
+**Capture Size** controls the input shared by both Canvases.
+
+- **Auto** (default) follows the target's backing pixels as windows resize
+  or change display scale. Odd dimensions round up to even pixels for NV12.
+  Choose a window to follow its bounds. An application captured within a
+  display can occupy the full display surface.
+- **Custom** requests a fixed size from ScreenCaptureKit. Enter positive
+  even pixel dimensions. Switching to Custom starts at 1920 × 1080.
+
+**Resolution** shows the current buffer size or a dash without a frame.
+Both modes allow independent placement, cropping, scaling and overlap on
+each Canvas. Unit scale uses the capture dimensions and clips at Canvas
+edges. Older Direct components open in Auto at unit scale.
+
+At 1.0 scale on both axes, each Canvas automatically copies screen pixels
+directly when both position coordinates and all crop edges fall on even
+pixels. This preserves the captured luma and chroma without resampling.
+Other placements use the regular sampler. LDTX leaves the layer settings
+unchanged when the window resizes or the sampling method changes.
+
+**Change Content…** keeps the current capture live while you choose another
+source. Cancelling leaves it live. Use **Stop Capture** to clear the layer
+without stopping Program output. Hiding the layer leaves capture running.
+
+The Inspector always shows **Refresh Rate** and **Capture Quality**. Both
+show a dash until a stream is running. LDTX selects the mode automatically
+using the display and the saved Canvas frame rate. Changing the display rate
+or saving a different Canvas rate updates the mode without a new selection.
+
+| Capture Quality | What it does |
+| --- | --- |
+| Optimal | Selects regular frames when the display rate is a whole multiple of the Canvas rate. |
+| Scheduled | Times the selection for a faster display with a fractional ratio, such as 50 Hz at 30 fps. |
+| Buffered | Holds up to two frames at 50 or 59.94 Hz with a 60 fps Canvas. This adds about one frame of latency to reduce dropped updates. |
+| Best Effort | Uses the latest available frame for variable, unknown or other slower display rates. |
+
+The mode describes how frames are selected. If the source updates less
+often than the Canvas, some frames will repeat. For an independent window
+on a multi-display Mac, the refresh rate may be **Unknown**.
+
 ## Dynamic Text
 
 Workspace edits support **Edit → Undo / Redo** and **Command-Z / Shift-Command-Z**
@@ -35,6 +83,18 @@ See [Dynamic Text persistence](Sources/LDTXRichText/docs/dynamic-text.md) for th
 Width and height are relative to the Landscape Canvas; layer transforms control
 placement. Text wraps at its authored font sizes and clips to this extent,
 using a transparent background.
+
+## Starting and stopping output
+
+Confirm **Start Output**, **Pause Output**, **Resume Output** or **Stop Output**
+in the Workspace window, including when using a Stream Deck. For Twitch Enhanced
+Broadcasting and Dual Format, the stream plan serves as the start confirmation.
+Pausing finishes the current recording and disconnects live streams. Resuming
+starts a new session.
+
+LDTX asks macOS to keep the display and system awake during output.
+If you lock the Mac, screen capture may briefly go black or repeat frames.
+Recording and streaming continue through frame rate changes.
 
 ## VoiceOver
 

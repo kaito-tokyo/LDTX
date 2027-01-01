@@ -252,6 +252,9 @@ public struct WorkspaceV4RenderGraph: Sendable {
             .inputCameraDevice(
               InputDeviceComponent(inputDeviceID: WorkspaceRuntimeKey.key(for: id)))
           )
+        case .screenCaptureVideo, .directScreenCaptureVideo:
+          // Use the NV12 layer transform without assigning a physical camera.
+          return (id, .inputCameraDevice(InputDeviceComponent()))
         case .clock(let clock):
           return (id, .textOverlay(clockComponent(clock)))
         case .dynamicText(let text):
@@ -431,22 +434,28 @@ extension WorkspaceV4RenderGraph {
     let resolvedProfile = canvas.outputProfile
     let frameRate = canvas.frameRate
     var cameraIDs: [String: String] = [:]
-    for wrapper in definition.videoComponents {
-      guard case .vfxSource(let source)? = wrapper.videoComponent,
-        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
-        layerIDs.contains(sourceID),
-        case .avCaptureDevice(let physicalID)? =
-          physicalDeviceIDs[sourceID]
-      else { continue }
-      cameraIDs[WorkspaceRuntimeKey.key(for: sourceID)] = physicalID
-    }
     var inputDeviceNames: [String: String] = [:]
+    var screenIDs: [String: Int64] = [:]
+    let layerIDSet = Set(layerIDs)
     for wrapper in definition.videoComponents {
-      guard case .vfxSource(let source)? = wrapper.videoComponent,
-        let sourceID = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
-        layerIDs.contains(sourceID)
-      else { continue }
-      inputDeviceNames[WorkspaceRuntimeKey.key(for: sourceID)] = source.displayName
+      if case .vfxSource(let source) = wrapper.videoComponent {
+        guard let id = WorkspaceInternalID.checked(source.internalID, of: "VFX Source"),
+          layerIDSet.contains(id)
+        else { continue }
+        let key = WorkspaceRuntimeKey.key(for: id)
+        inputDeviceNames[key] = source.displayName
+        if case .avCaptureDevice(let physicalID) = physicalDeviceIDs[id] {
+          cameraIDs[key] = physicalID
+        }
+        continue
+      }
+      guard let id = wrapper.internalID, layerIDSet.contains(id) else { continue }
+      let key = WorkspaceRuntimeKey.key(for: id)
+      switch wrapper.videoComponent {
+      case .screenCaptureVideo, .directScreenCaptureVideo:
+        screenIDs[key] = id
+      default: break
+      }
     }
     let masterCameraID = videoPTSMasterCameraID(
       definition: definition, physicalDeviceIDs: physicalDeviceIDs)
@@ -463,6 +472,7 @@ extension WorkspaceV4RenderGraph {
         timeSeconds: timeSeconds,
         videoPTSMasterCameraID: masterCameraID,
         cameraIDsByInputKey: cameraIDs,
+        screenCaptureIDsByInputKey: screenIDs,
         inputDeviceNamesByInputKey: inputDeviceNames,
         cameraInputColorOverrides: [:],
         backgroundRemovalInputKeys: backgroundRemovalInputKeys(

@@ -99,6 +99,8 @@ exercised through the SUT, even when they do not appear as imports in the test.
 | Hard | `ProgramRenderingOrderIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRendering/ProgramRenderingOrderTests.swift` |
 | Output | `ActiveProgramOutputSessionIntegrationTestSuite` | `Tests/LDTXOutputTests/ProgramRuntime/ActiveProgramOutputSessionTests.swift` |
 | Hard | `TextOverlayRuntimeIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/TextOverlayRuntimeTests.swift` |
+| Medium | `ScreenVideoScheduleUnitTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ScreenVideoScheduleTests.swift` |
+| Hard | `WorkspaceScreenCapturesIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/WorkspaceScreenCapturesTests.swift` |
 | Hard | `ManualCapturePipelineIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ManualCapturePipelineTests.swift` |
 | Hard | `CapturedInputNormalizerScalingIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/CapturedInputNormalizerScalingTests.swift` |
 | Hard | `ProgramFrameDeliveryIntegrationTestSuite` | `Tests/LDTXModuleTests/LDTXProgramRuntime/ProgramFrameDeliveryTests.swift` |

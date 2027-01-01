@@ -69,6 +69,8 @@ public struct WorkspaceDocumentContent: View {
     .workspaceToolbar(document: document, runtimeActions: actions)
     .workspaceErrorAlert(document: document)
     .workspaceLauncherEditor(document: document)
-    .workspaceOutputStartSheet(document: document)
+    .workspaceOutputStartSheet(document: document) { [weak runtime] dialog, proceed in
+      Task { await runtime?.resolveOutputDialog(dialog, proceed: proceed) }
+    }
   }
 }

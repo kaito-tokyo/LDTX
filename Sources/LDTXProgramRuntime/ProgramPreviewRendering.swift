@@ -74,6 +74,8 @@ public struct ProgramRuntimeConfiguration: Sendable {
   /// `nil` means this runtime uses the host clock.
   public var videoPTSMasterCameraID: String?
   public var cameraIDsByInputKey: [String: String]
+  public var screenCaptureIDsByInputKey: [String: Int64]
+  public var screenFrames: ScreenVideoFrameStore?
   public var inputDeviceNamesByInputKey: [String: String]
   public var cameraInputColorOverrides: [String: CameraInputColorRangeOverride]
   public var backgroundRemovalInputKeys: Set<String>
@@ -94,6 +96,7 @@ public struct ProgramRuntimeConfiguration: Sendable {
     timeSeconds: Float,
     videoPTSMasterCameraID: String?,
     cameraIDsByInputKey: [String: String],
+    screenCaptureIDsByInputKey: [String: Int64] = [:],
     inputDeviceNamesByInputKey: [String: String] = [:],
     cameraInputColorOverrides: [String: CameraInputColorRangeOverride],
     backgroundRemovalInputKeys: Set<String>,
@@ -127,6 +130,7 @@ public struct ProgramRuntimeConfiguration: Sendable {
     self.timeSeconds = timeSeconds
     self.videoPTSMasterCameraID = videoPTSMasterCameraID
     self.cameraIDsByInputKey = cameraIDsByInputKey
+    self.screenCaptureIDsByInputKey = screenCaptureIDsByInputKey
     self.inputDeviceNamesByInputKey = inputDeviceNamesByInputKey
     self.cameraInputColorOverrides = cameraInputColorOverrides
     self.backgroundRemovalInputKeys = backgroundRemovalInputKeys
@@ -144,6 +148,8 @@ extension ProgramRuntimeConfiguration {
       && outputWidth == other.outputWidth && outputHeight == other.outputHeight
       && frameRate == other.frameRate && videoPTSMasterCameraID == other.videoPTSMasterCameraID
       && cameraIDsByInputKey == other.cameraIDsByInputKey
+      && screenCaptureIDsByInputKey == other.screenCaptureIDsByInputKey
+      && screenFrames === other.screenFrames
       && inputDeviceNamesByInputKey == other.inputDeviceNamesByInputKey
       && cameraInputColorOverrides == other.cameraInputColorOverrides
       && backgroundRemovalInputKeys == other.backgroundRemovalInputKeys

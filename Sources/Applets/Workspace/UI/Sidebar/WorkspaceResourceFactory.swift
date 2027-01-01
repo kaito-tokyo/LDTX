@@ -7,6 +7,18 @@ import LDTXRichText
 import LDTXWorkspaceAppletModel
 
 enum WorkspaceResourceFactory {
+  static func makeScreenCapture<
+    Component: WorkspaceScreenCaptureVideo & WorkspaceVideoComponentCase
+  >(
+    _ type: Component.Type, id: Int64, name: String, copying source: Component? = nil
+  ) -> Ldtx_Workspace_V4_VideoComponentWrapper {
+    var component = source ?? Component()
+    component.internalID = id
+    component.displayName = name
+    if source == nil { component.hidesCursor = false }
+    return .with { $0.videoComponent = component.wrapped }
+  }
+
   static func makeDynamicText(id: Int64, name: String) throws
     -> Ldtx_Workspace_V4_VideoComponentWrapper
   {

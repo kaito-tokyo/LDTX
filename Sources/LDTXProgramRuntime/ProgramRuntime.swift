@@ -570,6 +570,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         clockTick: tick
       )
       publish(frame)
+      configuration.screenFrames?.didRender(tick)
     } catch {
       if error is CancellationError {
         return
@@ -627,6 +628,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
   private let programPreferencesState: ProgramPreferencesState
   private var activeSessionID: Int?
   private var compositor: CanvasVideoCompositor?
+  private var emptyCanvas: CVPixelBuffer?
   private let captureSessionCoordinator: WorkspaceCaptureSessionCoordinator
   #if canImport(Metal)
     private let metalDevice: MTLDevice?
@@ -690,6 +692,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
 
   func beginSession(_ sessionID: Int) {
     activeSessionID = sessionID
+    emptyCanvas = nil
     videoPTSSelector.reset()
     activeVideoPTSMasterCameraID = nil
     missingMasterPTSFrameCount = 0
@@ -701,6 +704,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
   func endSession(_ sessionID: Int) {
     if activeSessionID == sessionID {
       activeSessionID = nil
+      emptyCanvas = nil
     }
   }
 
@@ -728,10 +732,27 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     let overlayTextures = configuration.overlayTextures?.snapshot() ?? [:]
     do {
       try prepareSize(width: outputWidth, height: outputHeight)
-      let compositor = try makeCompositor(width: outputWidth, height: outputHeight)
       let (selectedPresentationTime, isPreparingRenderResources, videoPipelineID) =
         refreshSources(configuration: configuration, selectsPresentationTime: clockTick == nil)
       let presentationTime = clockTick.map(\.presentationTime) ?? selectedPresentationTime
+      #if canImport(Metal)
+        // Sample each visible screen once per render. Never substitute a previous frame
+        // after sharing stops, and never use screen PTS as a camera clock master.
+        if let store = configuration.screenFrames, let metalDevice {
+          for step in renderComposite.steps {
+            let key = step.name
+            guard let id = configuration.screenCaptureIDsByInputKey[key],
+              reusableSourcesByInputKey[key] == nil,
+              let frame = store.frame(for: id, tick: clockTick),
+              let textures = try? VideoInputMetalTextures(
+                pixelBuffer: frame.pixelBuffer, device: metalDevice)
+            else { continue }
+            reusableSourcesByInputKey[key] = textures.makeSource(
+              from: PreparedVideoInput(frame: frame),
+              contentKind: .screenCapture)
+          }
+        }
+      #endif
       reusableComponentCommands.removeAll(keepingCapacity: true)
       renderComposite.appendComponentCommands(
         to: &reusableComponentCommands,
@@ -750,7 +771,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         sourceForImage: { url in configuration.images?.source(for: url) },
         timeSeconds: configuration.timeSeconds
       )
-      let outputPixelBuffer = try compositor.renderCommands(reusableComponentCommands)
+      let outputPixelBuffer = try renderOutput(width: outputWidth, height: outputHeight)
       return ProgramFrame(
         frameID: frameID,
         pixelBuffer: outputPixelBuffer,
@@ -771,12 +792,42 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     }
   }
 
+  private func renderOutput(width: Int, height: Int) throws -> CVPixelBuffer {
+    // Both previews advance even when one Canvas has no visible layers.
+    // Share only the immutable black pixels. Each tick still gets a new
+    // ProgramFrame with its own time, ID and resource preparation state.
+    if reusableComponentCommands.isEmpty {
+      if let emptyCanvas { return emptyCanvas }
+      let blank = try makeCompositor(width: width, height: height).renderCommands([])
+      emptyCanvas = blank
+      return blank
+    }
+    emptyCanvas = nil
+    #if canImport(Metal)
+      // The screen store owns a completed, immutable BT.709 420v copy. Only an
+      // exact match can share it with Program output. A larger input can cover
+      // the entire Canvas after clipping and still require composition.
+      if reusableComponentCommands.count == 1,
+        case .directScreen(let screen) = reusableComponentCommands[0],
+        screen.sourceOrigin == .zero,
+        case .nv12Textures(let buffer, _, _, _, _, _) = screen.source,
+        CVPixelBufferGetWidth(buffer) == width, CVPixelBufferGetHeight(buffer) == height,
+        screen.destinationRect == SIMD4(0, 0, UInt32(width), UInt32(height))
+      {
+        return buffer
+      }
+    #endif
+    return try makeCompositor(width: width, height: height).renderCommands(
+      reusableComponentCommands)
+  }
+
   private func prepareSize(width: Int, height: Int) throws {
     if activeWidth == width && activeHeight == height {
       return
     }
 
     compositor = nil
+    emptyCanvas = nil
     activeWidth = width
     activeHeight = height
   }

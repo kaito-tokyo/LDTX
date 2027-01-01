@@ -31,11 +31,18 @@ extension WorkspaceAppletCoordinator {
   ///
   /// Output starts from the saved Workspace, so unsaved changes are saved first.
   func startOutput(using start: @escaping @MainActor () async throws -> Void) async throws {
-    guard outputStartPreparation == nil else { throw CocoaError(.userCancelled) }
+    guard !outputStartInFlight, document.outputDialog == nil else {
+      throw CocoaError(.userCancelled)
+    }
+    outputStartInFlight = true
+    let requestedSettings = document.workspaceOutputSettings
     var began = false
     var savesFirst = false
     // Saving shows the start as begun. Once the operation has begun, it updates the state itself.
-    defer { if savesFirst, !began { document.recordingState = recordingSession.state } }
+    defer {
+      if savesFirst, !began { document.recordingState = recordingSession.state }
+      outputStartInFlight = false
+    }
     do {
       try validateOutputStartAdmission()
       _ = try savedWorkspaceURL()
@@ -69,6 +76,13 @@ extension WorkspaceAppletCoordinator {
         windowRuntime.updateRuntimes()
         await visionFeature.prepareForOutput()
         try await validateOutputWorkspace()
+        // An external edit during preparation must not swap the confirmed
+        // destinations or change an Enhanced start to one without a plan sheet.
+        guard windowRuntime.workspace.outputSettings == requestedSettings else {
+          throw rejectedOutputStart(
+            "outputSettingsChanged", domain: "WorkspaceOutput", code: 4,
+            "Output settings changed. Review the destinations and start output again.")
+        }
         do { try await start() } catch let error as CocoaError where error.code == .userCancelled {
           // The user's choice is not a failure of the command: failing it would present an
           // error and discard the commands behind it, such as the Stop that cancelled.

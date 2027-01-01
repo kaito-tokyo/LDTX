@@ -185,18 +185,35 @@ extension ProgramComponent {
             )))
         return
       }
+      // Evaluate the effective placement for this Canvas and the current frame.
+      if worldWidth == outputWidth, worldHeight == outputHeight,
+        let direct = DirectScreenComponent(
+          source: source, placement: payload,
+          canvasWidth: outputWidth, canvasHeight: outputHeight)
+      {
+        commands.append(.directScreen(direct))
+        return
+      }
+      let intrinsicSize: SIMD2<Float>?
+      if case .nv12Textures(_, let luma, _, _, _, .screenCapture) = source {
+        intrinsicSize = SIMD2(Float(luma.width), Float(luma.height))
+      } else {
+        intrinsicSize = nil
+      }
       commands.append(
         .cameraInput(
           CameraInputComponent(
             source: source,
             destinationRect: scaledPixelRect(
-              payload.destinationRect(width: worldWidth, height: worldHeight),
+              payload.destinationRect(
+                width: worldWidth, height: worldHeight, intrinsicSize: intrinsicSize),
               worldWidth: worldWidth,
               worldHeight: worldHeight,
               outputWidth: outputWidth,
               outputHeight: outputHeight
             ),
-            sourceRect: payload.sourceRect(width: worldWidth, height: worldHeight),
+            sourceRect: payload.sourceRect(
+              width: worldWidth, height: worldHeight, intrinsicSize: intrinsicSize),
             colorRangeOverride: colorRangeOverride
           )
         ))
@@ -371,13 +388,16 @@ extension ImageComponent {
 }
 
 extension InputDeviceComponent {
-  fileprivate func sourceRect(width: Int, height: Int) -> SIMD4<Float> {
+  fileprivate func sourceRect(width: Int, height: Int, intrinsicSize: SIMD2<Float>? = nil) -> SIMD4<
+    Float
+  > {
     let canvasWidth = Float(max(width, 1))
     let canvasHeight = Float(max(height, 1))
     let source = sourceUVRect()
     let visibleDestination = visibleDestinationFractions(
       canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight
+      canvasHeight: canvasHeight,
+      intrinsicSize: intrinsicSize
     )
     return SIMD4<Float>(
       source.x + source.z * visibleDestination.x,
@@ -387,12 +407,15 @@ extension InputDeviceComponent {
     )
   }
 
-  fileprivate func destinationRect(width: Int, height: Int) -> SIMD4<UInt32> {
+  fileprivate func destinationRect(width: Int, height: Int, intrinsicSize: SIMD2<Float>? = nil)
+    -> SIMD4<UInt32>
+  {
     let canvasWidth = Float(max(width, 1))
     let canvasHeight = Float(max(height, 1))
     let rect = clippedDestinationPixelRect(
       canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight
+      canvasHeight: canvasHeight,
+      intrinsicSize: intrinsicSize
     )
     let x0 = UInt32(max(Int(rect.x.rounded(.down)), 0))
     let y0 = UInt32(max(Int(rect.y.rounded(.down)), 0))
@@ -428,11 +451,12 @@ extension InputDeviceComponent {
 
   fileprivate func clippedDestinationPixelRect(
     canvasWidth: Float,
-    canvasHeight: Float
+    canvasHeight: Float,
+    intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
     let rect = unclippedDestinationPixelRect(
-      canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight
+      canvasWidth: intrinsicSize?.x ?? canvasWidth,
+      canvasHeight: intrinsicSize?.y ?? canvasHeight
     )
     let x0 = min(max(min(rect.x, rect.x + rect.z), 0), canvasWidth)
     let y0 = min(max(min(rect.y, rect.y + rect.w), 0), canvasHeight)
@@ -443,15 +467,17 @@ extension InputDeviceComponent {
 
   fileprivate func visibleDestinationFractions(
     canvasWidth: Float,
-    canvasHeight: Float
+    canvasHeight: Float,
+    intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
     let full = unclippedDestinationPixelRect(
-      canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight
+      canvasWidth: intrinsicSize?.x ?? canvasWidth,
+      canvasHeight: intrinsicSize?.y ?? canvasHeight
     )
     let clipped = clippedDestinationPixelRect(
       canvasWidth: canvasWidth,
-      canvasHeight: canvasHeight
+      canvasHeight: canvasHeight,
+      intrinsicSize: intrinsicSize
     )
     guard full.z != 0, full.w != 0, clipped.z > 0, clipped.w > 0 else {
       return SIMD4<Float>(0, 0, 0, 0)

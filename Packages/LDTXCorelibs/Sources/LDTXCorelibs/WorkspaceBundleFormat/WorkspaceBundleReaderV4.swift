@@ -50,7 +50,7 @@ public struct WorkspaceBundleReaderV4 {
       throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: bundleURL])
     }
 
-    let workspace = try WorkspaceInternalIDNormalizerV4.normalize(
+    var workspace = try WorkspaceInternalIDNormalizerV4.normalize(
       WorkspaceV4Bundle(
         definitionExternalID: definitionExternalID.uuidString.lowercased(),
         preferencesExternalID: preferencesExternalID.uuidString.lowercased(),
@@ -61,6 +61,30 @@ public struct WorkspaceBundleReaderV4 {
         visionModels: try WorkspaceModelFiles.read(at: bundleURL),
         images: try WorkspaceImageFiles.read(at: bundleURL),
         launcher: WorkspaceLauncher.read(at: bundleURL)))
+    // Direct stored no dimensions and ignored layer scale. Preserve its effective
+    // unit scale when opening it as an automatically sized screen component.
+    for index in workspace.definition.videoComponents.indices {
+      guard
+        case .directScreenCaptureVideo(let legacy) =
+          workspace.definition.videoComponents[index].videoComponent
+      else { continue }
+      workspace.definition.videoComponents[index].videoComponent = .screenCaptureVideo(
+        .with {
+          $0.internalID = legacy.internalID
+          $0.displayName = legacy.displayName
+          $0.hidesCursor = legacy.hidesCursor
+        })
+      guard let id = legacy.internalID else { continue }
+      for key in [
+        \Ldtx_Workspace_V4_WorkspacePreferencesV4.landscapeProgramPreferences,
+        \.portraitProgramPreferences,
+      ] {
+        for program in workspace.preferences[keyPath: key].keys {
+          workspace.preferences[keyPath: key][program]?.videoLayerTransforms[id]?.scaleX = nil
+          workspace.preferences[keyPath: key][program]?.videoLayerTransforms[id]?.scaleY = nil
+        }
+      }
+    }
     try WorkspaceBundleValidatorV4.validate(workspace)
     return workspace
   }

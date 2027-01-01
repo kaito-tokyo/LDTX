@@ -11,14 +11,18 @@ struct WorkspaceResourceDeleteButton: View {
   let document: WorkspaceDocument
   let kind: WorkspaceRemovableResource
   let id: Int64
+  var onDeleted: (() -> Void)? = nil
 
   var body: some View {
     Section {
       HStack {
         Spacer()
         Button("Delete", role: .destructive) {
-          WorkspaceResourceDeletion.delete(
+          if WorkspaceResourceDeletion.delete(
             id, kind: kind, from: document, undoManager: undoManager)
+          {
+            onDeleted?()
+          }
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.red)
@@ -97,21 +101,22 @@ enum WorkspaceResourceDeletion {
 
   /// Deletes the resource as one Undo step and clears the inspector if it showed it. App-local
   /// device assignments stay so that Undo restores the resource with its device.
-  static func delete(
+  @discardableResult static func delete(
     _ id: Int64, kind: WorkspaceRemovableResource, from document: WorkspaceDocument,
     undoManager: UndoManager? = nil
-  ) {
-    guard canDelete(id, kind: kind, in: document) else { return }
+  ) -> Bool {
+    guard canDelete(id, kind: kind, in: document) else { return false }
     do {
       try document.editWorkspace(undoManager: undoManager) {
         try $0.removeResource(id, kind: kind)
       }
     } catch {
       document.operationErrors.append(error as NSError)
-      return
+      return false
     }
     if document.inspectorSelector?.internalID == id {
       document.inspectorSelector = nil
     }
+    return true
   }
 }

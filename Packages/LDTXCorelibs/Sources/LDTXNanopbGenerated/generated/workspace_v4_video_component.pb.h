@@ -27,6 +27,28 @@ typedef enum _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess {
 } ldtx_workspace_v4_WebWidgetLoopbackFetchAccess;
 
 /* Struct definitions */
+/* The capture target is session-only. Dimensions are positive even pixel counts. */
+typedef struct _ldtx_workspace_v4_ScreenCaptureVideoComponent {
+    bool has_internal_id;
+    int64_t internal_id;
+    pb_bytes_array_t *display_name;
+    bool has_width;
+    uint32_t width;
+    bool has_height;
+    uint32_t height;
+    bool has_hides_cursor;
+    bool hides_cursor;
+} ldtx_workspace_v4_ScreenCaptureVideoComponent;
+
+/* The target and its native pixel size belong to the live capture session. */
+typedef struct _ldtx_workspace_v4_DirectScreenCaptureVideoComponent {
+    bool has_internal_id;
+    int64_t internal_id;
+    pb_bytes_array_t *display_name;
+    bool has_hides_cursor;
+    bool hides_cursor;
+} ldtx_workspace_v4_DirectScreenCaptureVideoComponent;
+
 /* Text with Variable Macro references, rendered relative to the Landscape Canvas.
  No intrinsic image size; cannot be used as a Vision input. */
 typedef struct _ldtx_workspace_v4_DynamicTextComponent {
@@ -362,6 +384,8 @@ typedef struct _ldtx_workspace_v4_VideoComponentWrapper {
         /* The Image Video Component definition. Mutually exclusive with the other
      fields. */
         ldtx_workspace_v4_ImageComponent image;
+        ldtx_workspace_v4_ScreenCaptureVideoComponent screen_capture_video;
+        ldtx_workspace_v4_DirectScreenCaptureVideoComponent direct_screen_capture_video;
     } video_component;
 } ldtx_workspace_v4_VideoComponentWrapper;
 
@@ -391,6 +415,8 @@ extern "C" {
 
 
 
+
+
 #define ldtx_workspace_v4_WebWidgetComponent_loopback_fetch_access_ENUMTYPE ldtx_workspace_v4_WebWidgetLoopbackFetchAccess
 
 
@@ -405,6 +431,8 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define ldtx_workspace_v4_VideoComponentWrapper_init_default {0, {ldtx_workspace_v4_FillSolidColorComponent_init_default}}
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_init_default {false, 0, NULL, false, 0, false, 0, false, 0}
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_init_default {false, 0, NULL, false, 0}
 #define ldtx_workspace_v4_DynamicTextComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Rational32_init_default, NULL}
 #define ldtx_workspace_v4_WebWidgetComponent_init_default {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL, false, 0}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_default {false, 0, NULL, false, ldtx_workspace_v4_Color_init_default}
@@ -417,6 +445,8 @@ extern "C" {
 #define ldtx_workspace_v4_ClockComponent_init_default {false, 0, NULL, false, 0, false, 0, false, 0, false, 0, false, ldtx_workspace_v4_Color_init_default, 0, NULL, false, ldtx_workspace_v4_Rational32_init_default}
 #define ldtx_workspace_v4_ClockTextOutline_init_default {false, ldtx_workspace_v4_Rational32_init_default, false, ldtx_workspace_v4_Color_init_default}
 #define ldtx_workspace_v4_VideoComponentWrapper_init_zero {0, {ldtx_workspace_v4_FillSolidColorComponent_init_zero}}
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_init_zero {false, 0, NULL, false, 0, false, 0, false, 0}
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_init_zero {false, 0, NULL, false, 0}
 #define ldtx_workspace_v4_DynamicTextComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Rational32_init_zero, NULL}
 #define ldtx_workspace_v4_WebWidgetComponent_init_zero {false, 0, NULL, NULL, false, 0, false, 0, false, 0, false, _ldtx_workspace_v4_WebWidgetLoopbackFetchAccess_MIN, 0, NULL, false, 0}
 #define ldtx_workspace_v4_FillSolidColorComponent_init_zero {false, 0, NULL, false, ldtx_workspace_v4_Color_init_zero}
@@ -430,6 +460,14 @@ extern "C" {
 #define ldtx_workspace_v4_ClockTextOutline_init_zero {false, ldtx_workspace_v4_Rational32_init_zero, false, ldtx_workspace_v4_Color_init_zero}
 
 /* Field tags (for use in manual encoding/decoding) */
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_internal_id_tag 1
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_display_name_tag 2
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_width_tag 3
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_height_tag 4
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_hides_cursor_tag 5
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_internal_id_tag 1
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_display_name_tag 2
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_hides_cursor_tag 5
 #define ldtx_workspace_v4_DynamicTextComponent_internal_id_tag 1
 #define ldtx_workspace_v4_DynamicTextComponent_display_name_tag 2
 #define ldtx_workspace_v4_DynamicTextComponent_width_tag 3
@@ -499,6 +537,8 @@ extern "C" {
 #define ldtx_workspace_v4_VideoComponentWrapper_dynamic_text_tag 8
 #define ldtx_workspace_v4_VideoComponentWrapper_web_widget_tag 9
 #define ldtx_workspace_v4_VideoComponentWrapper_image_tag 10
+#define ldtx_workspace_v4_VideoComponentWrapper_screen_capture_video_tag 11
+#define ldtx_workspace_v4_VideoComponentWrapper_direct_screen_capture_video_tag 12
 #define ldtx_workspace_v4_ClockTextOutline_thickness_tag 1
 #define ldtx_workspace_v4_ClockTextOutline_extended_srgb_color_tag 2
 
@@ -513,7 +553,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,clock,video_component.clock)
 X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,test_pattern,video_component.test_pattern),   7) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,dynamic_text,video_component.dynamic_text),   8) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,web_widget,video_component.web_widget),   9) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,image,video_component.image),  10)
+X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,image,video_component.image),  10) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,screen_capture_video,video_component.screen_capture_video),  11) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,direct_screen_capture_video,video_component.direct_screen_capture_video),  12)
 #define ldtx_workspace_v4_VideoComponentWrapper_CALLBACK NULL
 #define ldtx_workspace_v4_VideoComponentWrapper_DEFAULT NULL
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_solid_color_fill_MSGTYPE ldtx_workspace_v4_FillSolidColorComponent
@@ -526,6 +568,24 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (video_component,image,video_component.image)
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_dynamic_text_MSGTYPE ldtx_workspace_v4_DynamicTextComponent
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_web_widget_MSGTYPE ldtx_workspace_v4_WebWidgetComponent
 #define ldtx_workspace_v4_VideoComponentWrapper_video_component_image_MSGTYPE ldtx_workspace_v4_ImageComponent
+#define ldtx_workspace_v4_VideoComponentWrapper_video_component_screen_capture_video_MSGTYPE ldtx_workspace_v4_ScreenCaptureVideoComponent
+#define ldtx_workspace_v4_VideoComponentWrapper_video_component_direct_screen_capture_video_MSGTYPE ldtx_workspace_v4_DirectScreenCaptureVideoComponent
+
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
+X(a, POINTER,  OPTIONAL, BYTES,    display_name,      2) \
+X(a, STATIC,   OPTIONAL, UINT32,   width,             3) \
+X(a, STATIC,   OPTIONAL, UINT32,   height,            4) \
+X(a, STATIC,   OPTIONAL, BOOL,     hides_cursor,      5)
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_CALLBACK NULL
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_DEFAULT NULL
+
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
+X(a, POINTER,  OPTIONAL, BYTES,    display_name,      2) \
+X(a, STATIC,   OPTIONAL, BOOL,     hides_cursor,      5)
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_CALLBACK NULL
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_DEFAULT NULL
 
 #define ldtx_workspace_v4_DynamicTextComponent_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, SFIXED64, internal_id,       1) \
@@ -659,6 +719,8 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  extended_srgb_color,   2)
 #define ldtx_workspace_v4_ClockTextOutline_extended_srgb_color_MSGTYPE ldtx_workspace_v4_Color
 
 extern const pb_msgdesc_t ldtx_workspace_v4_VideoComponentWrapper_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_ScreenCaptureVideoComponent_msg;
+extern const pb_msgdesc_t ldtx_workspace_v4_DirectScreenCaptureVideoComponent_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_DynamicTextComponent_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_WebWidgetComponent_msg;
 extern const pb_msgdesc_t ldtx_workspace_v4_FillSolidColorComponent_msg;
@@ -673,6 +735,8 @@ extern const pb_msgdesc_t ldtx_workspace_v4_ClockTextOutline_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define ldtx_workspace_v4_VideoComponentWrapper_fields &ldtx_workspace_v4_VideoComponentWrapper_msg
+#define ldtx_workspace_v4_ScreenCaptureVideoComponent_fields &ldtx_workspace_v4_ScreenCaptureVideoComponent_msg
+#define ldtx_workspace_v4_DirectScreenCaptureVideoComponent_fields &ldtx_workspace_v4_DirectScreenCaptureVideoComponent_msg
 #define ldtx_workspace_v4_DynamicTextComponent_fields &ldtx_workspace_v4_DynamicTextComponent_msg
 #define ldtx_workspace_v4_WebWidgetComponent_fields &ldtx_workspace_v4_WebWidgetComponent_msg
 #define ldtx_workspace_v4_FillSolidColorComponent_fields &ldtx_workspace_v4_FillSolidColorComponent_msg
@@ -687,6 +751,8 @@ extern const pb_msgdesc_t ldtx_workspace_v4_ClockTextOutline_msg;
 
 /* Maximum encoded size of messages (where known) */
 /* ldtx_workspace_v4_VideoComponentWrapper_size depends on runtime parameters */
+/* ldtx_workspace_v4_ScreenCaptureVideoComponent_size depends on runtime parameters */
+/* ldtx_workspace_v4_DirectScreenCaptureVideoComponent_size depends on runtime parameters */
 /* ldtx_workspace_v4_DynamicTextComponent_size depends on runtime parameters */
 /* ldtx_workspace_v4_WebWidgetComponent_size depends on runtime parameters */
 /* ldtx_workspace_v4_FillSolidColorComponent_size depends on runtime parameters */

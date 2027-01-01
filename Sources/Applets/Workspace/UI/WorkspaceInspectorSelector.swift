@@ -24,6 +24,7 @@ public enum WorkspaceInspectorKind: Int, Sendable {
   case webWidgetVideoComponent = 18
   case imageVideoComponent = 19
   case liveTranscriptionVision = 20
+  case screenCaptureVideoComponent = 21
 }
 
 /// The item the Inspector shows. Every Workspace resource case carries the resource's internal
@@ -43,6 +44,7 @@ public enum WorkspaceInspectorSelector: Hashable, Sendable {
   case dynamicTextVideoComponent(Int64)
   case webWidgetVideoComponent(Int64)
   case imageVideoComponent(Int64)
+  case screenCaptureVideoComponent(Int64)
   case ocrVision(Int64)
   case ldtxSceneDetectorVision(Int64)
   case liveTranscriptionVision(Int64)
@@ -65,6 +67,7 @@ public enum WorkspaceInspectorSelector: Hashable, Sendable {
     case (.dynamicTextVideoComponent, let id?): self = .dynamicTextVideoComponent(id)
     case (.webWidgetVideoComponent, let id?): self = .webWidgetVideoComponent(id)
     case (.imageVideoComponent, let id?): self = .imageVideoComponent(id)
+    case (.screenCaptureVideoComponent, let id?): self = .screenCaptureVideoComponent(id)
     case (.ocrVision, let id?): self = .ocrVision(id)
     case (.ldtxSceneDetectorVision, let id?): self = .ldtxSceneDetectorVision(id)
     case (.liveTranscriptionVision, let id?): self = .liveTranscriptionVision(id)
@@ -88,6 +91,7 @@ public enum WorkspaceInspectorSelector: Hashable, Sendable {
     case .dynamicTextVideoComponent: .dynamicTextVideoComponent
     case .webWidgetVideoComponent: .webWidgetVideoComponent
     case .imageVideoComponent: .imageVideoComponent
+    case .screenCaptureVideoComponent: .screenCaptureVideoComponent
     case .ocrVision: .ocrVision
     case .ldtxSceneDetectorVision: .ldtxSceneDetectorVision
     case .liveTranscriptionVision: .liveTranscriptionVision
@@ -104,7 +108,7 @@ public enum WorkspaceInspectorSelector: Hashable, Sendable {
       .clockVideoComponent(let id), .testPatternVideoComponent(let id),
       .dynamicTextVideoComponent(let id), .webWidgetVideoComponent(let id),
       .imageVideoComponent(let id), .ocrVision(let id), .ldtxSceneDetectorVision(let id),
-      .liveTranscriptionVision(let id):
+      .liveTranscriptionVision(let id), .screenCaptureVideoComponent(let id):
       id
     }
   }

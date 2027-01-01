@@ -174,6 +174,12 @@ public struct WorkspaceInspectorContainer: View {
     case .clockVideoComponent(let internalID):
       ClockInspector(
         document: document, appletData: appletData, internalID: internalID)
+    case .screenCaptureVideoComponent(let internalID):
+      ScreenCaptureVideoInspector(
+        document: document, appletData: appletData, internalID: internalID,
+        runtimeActions: runtimeActions
+      )
+      .id(internalID)
     case .webWidgetVideoComponent(let internalID):
       WebWidgetInspector(
         document: document, appletData: appletData, internalID: internalID,

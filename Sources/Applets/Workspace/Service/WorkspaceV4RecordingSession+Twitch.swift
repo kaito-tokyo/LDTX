@@ -31,6 +31,7 @@ extension WorkspaceV4RecordingSession {
   /// without a failure.
   func prepareTwitchEnhancedBroadcasting(
     output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    resuming: Bool,
     mode: Ldtx_Workspace_V4_TwitchBroadcastMode,
     landscape: ProgramRuntimeConfiguration,
     portrait: ProgramRuntimeConfiguration,
@@ -102,7 +103,7 @@ extension WorkspaceV4RecordingSession {
         )
         sleepInhibitor.stop()
         startStep = nil
-        state = .idle
+        state = resuming ? .paused : .idle
         return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
       }
       return .success(selected)

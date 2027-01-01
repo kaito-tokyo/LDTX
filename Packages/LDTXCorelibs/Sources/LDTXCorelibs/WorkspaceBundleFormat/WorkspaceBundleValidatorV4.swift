@@ -219,6 +219,8 @@ extension WorkspaceBundleValidatorV4 {
       case .conicGradientFill: path + ".conic_gradient_fill"
       case .vfxSource: path + ".vfx_source"
       case .clock: path + ".clock"
+      case .screenCaptureVideo: path + ".screen_capture_video"
+      case .directScreenCaptureVideo: path + ".direct_screen_capture_video"
       case .dynamicText: path + ".dynamic_text"
       case .testPattern: path + ".test_pattern"
       case .webWidget: path + ".web_widget"
@@ -408,6 +410,10 @@ extension WorkspaceBundleValidatorV4 {
     ) {
       let path = Self.componentPath(wrapper, path)
       switch wrapper.videoComponent {
+      case .screenCaptureVideo(let screen):
+        if !screen.usesAutomaticSize && wrapper.renderingSize == nil {
+          add(path, .invalidScreenCaptureSize, id: id)
+        }
       case .vfxSource(let source):
         for (i, effect) in source.effects.enumerated() where effect.videoEffect == nil {
           add(path + ".effects[\(i)]", .missingConcreteDefinition, id: id)
@@ -722,6 +728,7 @@ public enum WorkspaceV4IntegrityError: Error, Equatable, Sendable {
   case invalidLinearGradient
   case invalidConicGradient
   case invalidClockGeometry
+  case invalidScreenCaptureSize
   case invalidDynamicTextGeometry
   case invalidVariableMacro
   case invalidWebWidgetURL
@@ -786,6 +793,8 @@ extension WorkspaceV4IntegrityError: LocalizedError {
       "Dynamic Text width and height must be greater than zero and at most one."
     case .invalidVariableMacro:
       "The rich text document is missing or empty."
+    case .invalidScreenCaptureSize:
+      "Screen capture width and height must be positive even pixel counts."
     case .invalidClockGeometry:
       "Clock font size must be positive, with at most two outlines."
     case .invalidWebWidgetURL:

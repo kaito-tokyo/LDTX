@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
+import AppKit
 import Foundation
 import LDTXCorelibs
 @testable import LDTXWorkspaceAppletController
@@ -8,6 +9,7 @@ import LDTXWorkspaceAppletInterface
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletUI
+import SwiftUI
 import Testing
 
 extension AppUIComponentTestSuite.Shard2 {
@@ -92,6 +94,10 @@ extension AppUIComponentTestSuite.Shard2 {
       } else {
         await coordinator.perform(.startPauseOutput)
       }
+      let dialog = try require(document.outputDialog)
+      expectEqual(dialog.command, .start)
+      expectTrue(document.operationErrors.isEmpty)
+      await coordinator.resolveOutputDialog(dialog, proceed: true)
       let reason = "Enable recording or streaming before starting output."
       expectEqual(document.operationErrors.count, 1)
       let error = try require(document.operationErrors.first)
@@ -236,19 +242,164 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
-      "LUB-1051: A failed save before output leaves its reason to AppKit", .timeLimit(.minutes(1)))
-    func failedSaveDoesNotStart() async throws {
+      "LUB-1051: A failed save before output leaves its reason to AppKit", .timeLimit(.minutes(1)),
+      arguments: [WorkspaceOutputCommand.start, .resume])
+    func failedSaveDoesNotStart(_ command: WorkspaceOutputCommand) async throws {
       let workspace = try await SavedWorkspace()
       workspace.saveForOutput(succeeds: false)
       let document = workspace.document
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      workspace.coordinator.recordingSession.state = initial
       workspace.editOutputSettings()
       await workspace.coordinator.perform(.startPauseOutput)
+      let dialog = try require(document.outputDialog)
+      expectEqual(dialog.command, command)
+      expectEqual(workspace.saveCount, 0)
+      await workspace.coordinator.resolveOutputDialog(dialog, proceed: true)
       expectEqual(workspace.saveCount, 1)
-      expectEqual(document.recordingState, .idle)
+      expectEqual(document.recordingState, initial)
       // AppKit presents the reason itself, so a second dialog would repeat it.
       expectTrue(document.operationErrors.isEmpty)
       expectEqual(
         document.outputFailureMessage, "The Workspace was not saved, so output did not start.")
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: An output request waits for its own confirmation and Cancel keeps the state",
+      .timeLimit(.minutes(1)), arguments: WorkspaceOutputCommand.allCases)
+    func cancelOutputCommand(_ command: WorkspaceOutputCommand) async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      let state: WorkspaceRecordingState =
+        switch command {
+        case .start: .idle
+        case .resume: .paused
+        case .pause, .stop: .recording
+        }
+      coordinator.recordingSession.state = state
+      await command.perform(in: coordinator)
+      let dialog = try require(workspace.document.outputDialog)
+      expectEqual(dialog.command, command)
+      expectEqual(coordinator.recordingSession.state, state)
+      expectTrue(WorkspaceOutputCommand.allCases.allSatisfy { !$0.isEnabled(in: coordinator) })
+      await coordinator.perform(.stopOutput)
+      expectEqual(workspace.document.outputDialog, dialog)
+      await coordinator.resolveOutputDialog(dialog, proceed: false)
+      expectTrue(workspace.document.outputDialog == nil)
+      expectEqual(coordinator.recordingSession.state, state)
+      expectTrue(command.isEnabled(in: coordinator))
+      // A queued response to an earlier sheet cannot confirm its replacement.
+      await command.perform(in: coordinator)
+      let replacement = try require(workspace.document.outputDialog)
+      await coordinator.resolveOutputDialog(dialog, proceed: true)
+      expectEqual(workspace.document.outputDialog, replacement)
+      await coordinator.resolveOutputDialog(replacement, proceed: false)
+      expectTrue(workspace.document.operationErrors.isEmpty)
+      await coordinator.stopOutput()
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: An external change cannot replace the confirmed outputs", .timeLimit(.minutes(1)))
+    func outputChangesDuringPreparation() async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      workspace.editOutputSettings()
+      coordinator.saveDocumentForOutput = { [unowned workspace] in
+        workspace.document.editWorkspace(undoManager: nil) {
+          $0.outputSettings.youtubeEnabled = true
+        }
+        try await saveWorkspaceDocument(workspace.document, to: workspace.fileURL!)
+        return true
+      }
+      var started = false
+      await #expect(throws: (any Error).self) {
+        try await coordinator.startOutput { started = true }
+      }
+      expectTrue(!started)
+      expectEqual(workspace.document.recordingState, .idle)
+      expectEqual(
+        workspace.document.operationErrors.first?.localizedFailureReason,
+        "Output settings changed. Review the destinations and start output again.")
+      await workspace.close()
+    }
+
+    @Test("LUB-1088: Pause and Stop commit only when confirmed", .timeLimit(.minutes(1)))
+    func confirmPauseAndStop() async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      coordinator.recordingSession.state = .recording
+      await coordinator.perform(.startPauseOutput)
+      let pause = try require(workspace.document.outputDialog)
+      expectEqual(pause.command, .pause)
+      await coordinator.resolveOutputDialog(pause, proceed: true)
+      expectEqual(workspace.document.recordingState, .paused)
+      await coordinator.perform(.stopOutput)
+      let stop = try require(workspace.document.outputDialog)
+      expectEqual(stop.command, .stop)
+      expectEqual(workspace.document.recordingState, .paused)
+      await coordinator.resolveOutputDialog(stop, proceed: true)
+      expectEqual(workspace.document.recordingState, .idle)
+      expectTrue(workspace.document.operationErrors.isEmpty)
+      await workspace.close()
+    }
+
+    @Test("LUB-1088: A failed session invalidates a pending Pause", .timeLimit(.minutes(1)))
+    func stalePauseCannotStart() async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      coordinator.recordingSession.state = .recording
+      await coordinator.perform(.startPauseOutput)
+      let pause = try require(workspace.document.outputDialog)
+      coordinator.recordingSession.state = .failed("Session ended")
+      await coordinator.resolveOutputDialog(pause, proceed: true)
+      expectEqual(workspace.document.recordingState, .failed("Session ended"))
+      expectTrue(workspace.document.outputDialog == nil)
+      expectTrue(workspace.document.operationErrors.isEmpty)
+      await workspace.close()
+    }
+
+    @Test("LUB-1088: Cancelling the Pause sheet keeps output active", .timeLimit(.minutes(1)))
+    func cancelPauseSheet() async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      let window = NSWindow(
+        contentRect: .init(x: 0, y: 0, width: 600, height: 320),
+        styleMask: .titled, backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      window.contentView = NSHostingView(
+        rootView: Color.clear.frame(width: 600, height: 320)
+          .workspaceOutputStartSheet(document: workspace.document) { dialog, proceed in
+            Task { await coordinator.resolveOutputDialog(dialog, proceed: proceed) }
+          })
+      window.orderFront(nil)
+      await settleWorkspaceToolbar(window)
+      func buttons() async throws -> [String: NSObject] {
+        for _ in 0..<100 {
+          try await Task.sleep(for: .milliseconds(30))
+          guard let content = window.attachedSheet?.contentView else { continue }
+          var buttons: [String: NSObject] = [:]
+          for element in workspaceAXElements(in: content, role: .button) {
+            if let id = workspaceAXObject(element, "accessibilityIdentifier") as? String {
+              buttons[id] = element
+            }
+          }
+          if buttons["workspace.output.cancel"] != nil { return buttons }
+        }
+        return [:]
+      }
+      try await coordinator.startOutput { coordinator.recordingSession.state = .recording }
+      await coordinator.perform(.startPauseOutput)
+      let pause = try await buttons()
+      expectEqual(Set(pause.keys), ["workspace.output.cancel", "workspace.output.confirm"])
+      let cancel: AnyObject = try require(pause["workspace.output.cancel"])
+      expectTrue(cancel.accessibilityPerformPress?() == true)
+      await drainWorkspaceTestTasks()
+      expectTrue(workspace.document.outputDialog == nil)
+      expectEqual(workspace.document.recordingState, .recording)
+      await coordinator.stopOutput()
       await workspace.close()
     }
   }

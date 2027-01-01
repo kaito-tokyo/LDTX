@@ -17,6 +17,7 @@ public enum MetalVideoComponentCommand {
   case conicGradient(ConicGradientComponent)
   case cameraInput(CameraInputComponent)
   #if canImport(Metal)
+    case directScreen(DirectScreenComponent)
     case retainedTexture(RetainedTextureComponent)
   #endif
   case testPattern(TestPatternComponent)
@@ -24,6 +25,8 @@ public enum MetalVideoComponentCommand {
 
 public enum VideoFrameContentKind: Hashable, Sendable {
   case captured
+  /// One texture pixel per Canvas pixel at unit layer scale.
+  case screenCapture
   case dummy
 }
 
@@ -44,6 +47,64 @@ public enum MetalVideoSource {
 }
 
 #if canImport(Metal)
+  /// A clipped, one-to-one copy. Origins are in luma pixels and share the NV12 grid.
+  public struct DirectScreenComponent {
+    public let source: MetalVideoSource
+    public let sourceOrigin: SIMD2<UInt32>
+    public let destinationRect: SIMD4<UInt32>
+
+    public init?(
+      source: MetalVideoSource, placement: InputDeviceComponent,
+      canvasWidth: Int, canvasHeight: Int
+    ) {
+      guard case .nv12Textures(let buffer, let y, let uv, nil, nil, .screenCapture) = source,
+        placement.destinationScaleX == 1, placement.destinationScaleY == 1,
+        CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        y.pixelFormat == .r8Unorm, uv.pixelFormat == .rg8Unorm,
+        y.width == uv.width * 2, y.height == uv.height * 2
+      else { return nil }
+
+      // Clip in integer pixels before converting to unsigned coordinates. An offscreen
+      // origin advances the source by exactly the portion clipped from the destination.
+      func axis(_ position: Float, _ before: Float, _ after: Float, _ size: Int, _ limit: Int)
+        -> (source: UInt32, start: UInt32, end: UInt32)?
+      {
+        guard position.isFinite, before.isFinite, after.isFinite, limit > 0,
+          position > -Float(size), position < Float(limit)
+        else { return nil }
+        // Permit only Float round-trip error from normalized coordinates.
+        // Never snap a fractional crop or an odd position to the chroma grid.
+        func aligned(_ pixels: Float) -> Int? {
+          let nearest = pixels.rounded()
+          guard abs(pixels - nearest) <= 2 * pixels.ulp,
+            let value = Int(exactly: nearest), value.isMultiple(of: 2)
+          else { return nil }
+          return value
+        }
+        guard (0...100).contains(before), (0...100).contains(after),
+          let offset = aligned(position),
+          let leading = aligned(before * Float(size) / 100),
+          let trailing = aligned(after * Float(size) / 100)
+        else { return nil }
+        let start = max(0, offset)
+        let end = min(limit, offset + size - leading - trailing)
+        guard end > start, end.isMultiple(of: 2) else { return nil }
+        return (UInt32(leading + start - offset), UInt32(start), UInt32(end))
+      }
+      guard
+        let x = axis(
+          placement.destinationX, placement.sourceCropLeft,
+          placement.sourceCropRight, y.width, canvasWidth),
+        let v = axis(
+          placement.destinationY, placement.sourceCropTop,
+          placement.sourceCropBottom, y.height, canvasHeight)
+      else { return nil }
+      self.source = source
+      sourceOrigin = [x.source, v.source]
+      destinationRect = [x.start, v.start, x.end, v.end]
+    }
+  }
+
   extension MetalVideoSource {
     public var contentKind: VideoFrameContentKind {
       switch self {

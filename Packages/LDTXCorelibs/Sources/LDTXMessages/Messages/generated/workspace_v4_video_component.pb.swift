@@ -62,6 +62,8 @@ public struct Ldtx_Workspace_V4_VideoComponentWrapper: NanopbMessage {
     case dynamicText(Ldtx_Workspace_V4_DynamicTextComponent)
     case webWidget(Ldtx_Workspace_V4_WebWidgetComponent)
     case image(Ldtx_Workspace_V4_ImageComponent)
+    case screenCaptureVideo(Ldtx_Workspace_V4_ScreenCaptureVideoComponent)
+    case directScreenCaptureVideo(Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent)
   }
 
   public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
@@ -115,6 +117,14 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper: NanopbConvertibleMessage {
     case 10:
       videoComponent = .image(
         try Ldtx_Workspace_V4_ImageComponent(cMessage: cMessage.video_component.image))
+    case 11:
+      videoComponent = .screenCaptureVideo(
+        try Ldtx_Workspace_V4_ScreenCaptureVideoComponent(
+          cMessage: cMessage.video_component.screen_capture_video))
+    case 12:
+      videoComponent = .directScreenCaptureVideo(
+        try Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent(
+          cMessage: cMessage.video_component.direct_screen_capture_video))
     case 0: videoComponent = nil
     default: throw NanopbError.malformed
     }
@@ -152,7 +162,123 @@ extension Ldtx_Workspace_V4_VideoComponentWrapper: NanopbConvertibleMessage {
     case .image(let value):
       message.video_component.image = try value.makeCMessage()
       message.which_video_component = 10
+    case .screenCaptureVideo(let value):
+      message.video_component.screen_capture_video = try value.makeCMessage()
+      message.which_video_component = 11
+    case .directScreenCaptureVideo(let value):
+      message.video_component.direct_screen_capture_video = try value.makeCMessage()
+      message.which_video_component = 12
     case nil: break
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_ScreenCaptureVideoComponent: NanopbMessage {
+  public init() {}
+
+  public var internalID: Int64?
+  public var displayName: String?
+  public var width: UInt32?
+  public var height: UInt32?
+  public var hidesCursor: Bool?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_ScreenCaptureVideoComponent: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_ScreenCaptureVideoComponent {
+    ldtx_workspace_v4_ScreenCaptureVideoComponent()
+  }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_ScreenCaptureVideoComponent_msg }
+
+  init(cMessage: ldtx_workspace_v4_ScreenCaptureVideoComponent) throws {
+    self.init()
+    if cMessage.has_internal_id {
+      internalID = cMessage.internal_id
+    }
+    displayName = try NanopbCodec.optionalString(cMessage.display_name)
+    if cMessage.has_width {
+      width = cMessage.width
+    }
+    if cMessage.has_height {
+      height = cMessage.height
+    }
+    if cMessage.has_hides_cursor {
+      hidesCursor = cMessage.hides_cursor
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_ScreenCaptureVideoComponent) throws {
+    if let value = internalID {
+      message.internal_id = value
+      message.has_internal_id = true
+    }
+    if let value = displayName {
+      message.display_name = try NanopbCodec.makeString(value)
+    }
+    if let value = width {
+      message.width = value
+      message.has_width = true
+    }
+    if let value = height {
+      message.height = value
+      message.has_height = true
+    }
+    if let value = hidesCursor {
+      message.hides_cursor = value
+      message.has_hides_cursor = true
+    }
+  }
+}
+
+public struct Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent: NanopbMessage {
+  public init() {}
+
+  public var internalID: Int64?
+  public var displayName: String?
+  public var hidesCursor: Bool?
+
+  public init<Bytes: ContiguousBytes>(serializedBytes bytes: Bytes) throws {
+    self = try Self.decode(bytes)
+  }
+
+  public func serializedData() throws -> Data { try encode() }
+}
+
+extension Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent: NanopbConvertibleMessage {
+  static var emptyCMessage: ldtx_workspace_v4_DirectScreenCaptureVideoComponent {
+    ldtx_workspace_v4_DirectScreenCaptureVideoComponent()
+  }
+
+  static var descriptor: pb_msgdesc_t { ldtx_workspace_v4_DirectScreenCaptureVideoComponent_msg }
+
+  init(cMessage: ldtx_workspace_v4_DirectScreenCaptureVideoComponent) throws {
+    self.init()
+    if cMessage.has_internal_id {
+      internalID = cMessage.internal_id
+    }
+    displayName = try NanopbCodec.optionalString(cMessage.display_name)
+    if cMessage.has_hides_cursor {
+      hidesCursor = cMessage.hides_cursor
+    }
+  }
+
+  func write(to message: inout ldtx_workspace_v4_DirectScreenCaptureVideoComponent) throws {
+    if let value = internalID {
+      message.internal_id = value
+      message.has_internal_id = true
+    }
+    if let value = displayName {
+      message.display_name = try NanopbCodec.makeString(value)
+    }
+    if let value = hidesCursor {
+      message.hides_cursor = value
+      message.has_hides_cursor = true
     }
   }
 }

@@ -90,9 +90,10 @@ public struct WorkspaceOutputControls: Equatable, Sendable {
   ) {
     let state = document.recordingState
     let available = !document.isClosed && !isClosing
-    stopEnabled = available && state.canStop
+    let outputAvailable = available && document.outputDialog == nil
+    stopEnabled = outputAvailable && state.canStop
     startPauseEnabled =
-      available
+      outputAvailable
       && ((state.canStart && hasSavedURL) || state == .recording)
     screenshotEnabled = available
     showsPause = state == .recording

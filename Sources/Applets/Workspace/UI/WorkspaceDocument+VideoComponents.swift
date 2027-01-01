@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import LDTXCorelibs
+import LDTXWorkspaceAppletModel
 import SwiftUI
 
 /// The message of one kind of video component, as the Inspectors read and edit it.
@@ -10,7 +11,38 @@ protocol WorkspaceVideoComponentCase: Equatable {
   var wrapped: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent { get }
 }
 
+extension Ldtx_Workspace_V4_ScreenCaptureVideoComponent: WorkspaceVideoComponentCase {
+  init?(_ component: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent) {
+    guard case .screenCaptureVideo(let value) = component else { return nil }
+    self = value
+  }
+  var wrapped: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent { .screenCaptureVideo(self) }
+}
+
 extension WorkspaceDocument {
+  /// A copy inherits only saved settings. Its new identity has no capture session or layers.
+  func addScreenCapture<Component: WorkspaceScreenCaptureVideo & WorkspaceVideoComponentCase>(
+    _ type: Component.Type, name: String, copying sourceID: Int64? = nil,
+    undoManager: UndoManager?
+  ) -> Int64? {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !isClosed, !isOutputActive, !name.isEmpty,
+      !WorkspaceResourceAddition.existingNames(workspaceDefinition).contains(name)
+    else { return nil }
+    let source = sourceID.flatMap { videoComponent($0, as: type) }
+    guard sourceID == nil || source != nil else { return nil }
+    let id = WorkspaceInternalIDGenerator.shared.next(in: workspace)
+    let wrapper = WorkspaceResourceFactory.makeScreenCapture(
+      type, id: id, name: name, copying: source)
+    if case .screenCaptureVideo(let screen) = wrapper.videoComponent,
+      !screen.usesAutomaticSize && wrapper.renderingSize == nil
+    {
+      return nil
+    }
+    editWorkspace(undoManager: undoManager) { $0.definition.videoComponents.append(wrapper) }
+    return id
+  }
+
   /// The video component `id` when it is of kind `Component`.
   func videoComponent<Component: WorkspaceVideoComponentCase>(
     _ id: Int64, as _: Component.Type = Component.self

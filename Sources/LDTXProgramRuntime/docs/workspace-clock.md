@@ -36,3 +36,82 @@ SPDX-License-Identifier: Apache-2.0
   the compression session.
 - A ProgramRuntime constructed without a clock creates its own and configures it
   from its Program; this serves tests and single-Canvas tools, not Workspaces.
+
+## Screen capture timing
+
+ScreenCaptureKit pushes complete NV12 updates without a minimum frame interval.
+The Workspace clock still sets Program presentation times. A screen timestamp
+only helps choose an input picture. Both Canvases share one copy scheduler
+per selected stream. Each scheduler admits at most one copy per
+active Program tick and keeps the sampled picture available to the other
+Canvas for that tick. The render queues never wait for a screen copy. If a
+copy misses the sample, it stays available for the next tick before another
+update can replace it.
+
+The copy runs on the stream's serial queue. On unified memory, images up
+to 1920 × 1080 pixels in area use a CPU copy of the active bytes in each
+NV12 plane. The copy respects each buffer's row stride. Larger frames,
+separate GPU memory or unavailable CPU access use a Metal blit. Both paths
+publish a private BT.709 video-range image with the original chroma location.
+Neither path gives a preview or encoder ownership of a capture surface.
+
+When the only draw command is a Direct screen that maps its entire buffer
+to the entire output, the renderer publishes the screen store's completed
+420v copy as the Program image. Every tick still gets a new Program frame
+and its own presentation time, including ticks that use the same still.
+The image remains read-only. Each Canvas checks its own commands and
+dimensions on every tick. For a crop, placement or overlay the
+[Canvas compositor](../../LDTXVideoRendering/docs/canvas-compositor.md)
+can copy aligned NV12 rectangles and blend a small region, or blend the
+full Canvas. All paths use the picture pinned for that tick.
+
+Custom requests a fixed surface. Auto initially uses the selection's
+point size and backing scale, then tracks the screen rectangle and scale
+reported on complete frames. Align both dimensions up to even pixels for
+NV12. Keep only the latest pending size while the stream applies configuration
+changes in order. Skip scaled or old-size surfaces and keep presenting the
+last valid image until the new copy completes. Both Canvases read the same
+slot throughout the resize. The Inspector reports the published dimensions
+once the slot is installed. Blanking or stopping clears those dimensions.
+
+`ScreenVideoPlan` uses the selected display's reported refresh intervals and
+the saved Canvas rate. A window without a display ID can use the only connected
+screen. Multiple possible screens or a missing selected display give an unknown
+rate. Display changes and saved rate changes replace the policy on the running
+stream. The Inspector reads the timing installed on that stream.
+
+For a fixed display, use the reciprocal of the refresh interval. Normalize
+values within 0.02% of the nominal integer rate or its 1000/1001 variant.
+This treats 59.9967 Hz as 60 Hz and keeps 59.94 Hz distinct. The fallback
+precision is 0.001 Hz. Different minimum and maximum refresh intervals
+indicate a variable display even if the maximum is an integer multiple.
+
+- **Optimal** uses a fixed integer stride, including an immediate opportunity
+  for a 1:1 source after the current frame has been sampled. For integer
+  downsampling, the scheduler can advance the phase once per continuous run
+  when newer updates arrive at least half a display interval before their copy
+  deadlines for half a second. This leaves room for jitter.
+- **Scheduled** distributes fractional strides with an integer remainder. For
+  example, 50 Hz at 30 fps advances five source periods in three ticks. Both
+  faster-source modes count complete updates to tolerate PTS jitter. The
+  target PTS also allows selection to catch up after missing updates. A
+  one-shot deadline ahead of the next render reserves time for the GPU
+  copy without adding a fixed output delay. After a late input the scheduler
+  carries a missed period into subsequent strides to recover the cycle.
+- **Buffered** keeps up to two pending updates in arrival order at 50 Hz or
+  60000/1001 Hz with a 60 fps Canvas. At 60000/1001 Hz, the first Canvas to
+  sample the current image pins it for both Canvases and releases one waiting
+  update for copying. The copy can run during rendering, leaving nearly a
+  full tick for it to finish. At 50 Hz, publication of the Program frame
+  releases the update. An empty queue at the selected point waits for the
+  next tick during active rendering. Overflow drops the oldest pending
+  update. Buffering adds about one frame of latency.
+- **Best Effort** keeps the latest update for variable, unknown or other slower
+  displays. If no update is waiting after a render, the next arrival can use
+  that opportunity.
+
+If rendering pauses or a component is hidden, a pending update can wake the
+copy queue at the Canvas rate. This preserves the final still without a
+periodic wakeup while idle. A blank or stopped stream invalidates outstanding
+copies and clears the sampled image. A change of timing also invalidates old
+work but preserves the newest pending update and the last displayed image.
