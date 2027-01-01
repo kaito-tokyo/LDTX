@@ -27,6 +27,8 @@ Feature: Capture video from content selected for a Workspace
     Then completing the selection cannot start another capture
     And Undo or Redo that removes the component also stops any live capture before saving
     And restoring the component leaves it unselected without affecting other captures
+    And a failed stop after removal reaches the Workspace alert once, even after saving
+    And the failure cannot change the status of a new capture with the restored ID
 
   @LUB-1087.4 @Integration
   Scenario: Retry a failed stream

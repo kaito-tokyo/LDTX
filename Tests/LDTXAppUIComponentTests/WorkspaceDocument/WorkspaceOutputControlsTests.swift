@@ -179,6 +179,48 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
+      "LUB-1087: A removed screen reports a stop failure once without failing a new capture",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func removedScreenStopError(saved: Bool, restored: Bool) async throws {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let history = UndoManager()
+      history.groupsByEvent = false
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let pool = coordinator.windowRuntime.screenCaptures
+      pool.synchronize(document.workspaceDefinition)
+      let removed = Screen(id, failsOnStop: true)
+      pool.start(removed, for: id)
+      while pool.state(for: id) == .starting { await Task.yield() }
+      expectEqual(pool.state(for: id), .capturing)
+      history.beginUndoGrouping()
+      expectTrue(
+        WorkspaceResourceDeletion.delete(
+          id, kind: .videoComponent, from: document, undoManager: history))
+      history.endUndoGrouping()
+      // Save or restore before the queued stop can finish.
+      if saved { pool.synchronize(document.workspaceDefinition) }
+      if restored {
+        history.undo()
+        pool.synchronize(document.workspaceDefinition)
+        pool.start(Screen(id), for: id)
+      }
+      while removed.stops == 0 || pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
+      let alerts = document.operationErrors.filter { $0.domain == "ScreenStop" }
+      expectEqual(alerts.map(\.code), [Int(id)])
+      expectEqual(removed.stops, 1)
+      await coordinator.shutdown()
+      expectTrue(document.isClosed)
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
+    }
+
+    @Test(
       "LUB-1087: Restoring a screen cannot revive a pending selection",
       .timeLimit(.minutes(1)))
     func obsoleteScreenSelectionAfterUndo() async throws {

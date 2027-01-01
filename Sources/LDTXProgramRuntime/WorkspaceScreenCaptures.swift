@@ -18,6 +18,8 @@ public final class WorkspaceScreenCaptures {
   }
 
   public nonisolated let frames = ScreenVideoFrameStore()
+  /// A removed or superseded input no longer has a status in which to show its failure.
+  @ObservationIgnored public var onStopFailure: (@MainActor (NSError) -> Void)?
   private var states: [Int64: State] = [:]
   public private(set) var selectionErrors: [Int64: String] = [:]
   private var settings: [Int64: ScreenVideoSettings] = [:]
@@ -92,7 +94,7 @@ public final class WorkspaceScreenCaptures {
       default: continue
       }
     }
-    for id in settings.keys where next[id] == nil { stop(id) }
+    for id in settings.keys where next[id] == nil { stop(id, removingComponent: true) }
     let previous = settings
     settings = next
     for (id, value) in next where previous[id] != value {
@@ -142,12 +144,12 @@ public final class WorkspaceScreenCaptures {
     return accepted
   }
 
-  public func stop(_ id: Int64) {
+  public func stop(_ id: Int64, removingComponent: Bool = false) {
     selectionErrors[id] = nil
     requests[id] = nil
     targets[id] = nil
     states[id] = nil
-    replaceStream(for: id, with: nil)
+    replaceStream(for: id, with: nil, removingComponent: removingComponent)
   }
 
   func start(_ target: any ScreenVideoTarget, for id: Int64) {
@@ -169,7 +171,8 @@ public final class WorkspaceScreenCaptures {
   /// Serialize stop/start per component, including when a save or close races a pending start.
   /// Replacing the output also isolates callbacks already queued with the old dimensions.
   private func replaceStream(
-    for id: Int64, with next: ((any ScreenVideoTarget), ScreenVideoSettings)?
+    for id: Int64, with next: ((any ScreenVideoTarget), ScreenVideoSettings)?,
+    removingComponent: Bool = false
   ) {
     let token = UUID()
     generations[id] = token
@@ -193,12 +196,17 @@ public final class WorkspaceScreenCaptures {
           if self.closed {
             // Closing retires every generation, including a stop already in flight.
             self.shutdownFailures.append(error as NSError)
-          } else if self.generations[id] == token, self.settings[id] != nil {
+          } else if !removingComponent, self.generations[id] == token, self.settings[id] != nil {
+            // An ordinary stop or replacement still owns the current component.
             self.states[id] = .failed(error.localizedDescription)
             self.targets[id] = nil
             self.generations[id] = nil
             self.operations[id] = nil
             return
+          } else {
+            // Saving a deletion or restoring this ID can supersede the stop
+            // while it is suspended. Never write its error to the new input.
+            self.onStopFailure?(error as NSError)
           }
         }
       }

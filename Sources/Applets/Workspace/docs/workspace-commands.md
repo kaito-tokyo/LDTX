@@ -65,6 +65,11 @@ The activity assertion requests that macOS keep the system and display
 awake during output. LDTX does not query the login session or observe lock
 notifications.
 
+When a removed screen fails to stop, present the error once in the Workspace
+even if the user has already saved or restored the component. Keep the
+current capture independent of that failure. During Close, include the
+failure with the other shutdown errors.
+
 Capture publishes status before callbacks. Structured results separate missing
 hardware, per-camera execution failures and coordinator lifecycle errors. Audio
 restart returns its current result; cancellation is joined before monitor stop.

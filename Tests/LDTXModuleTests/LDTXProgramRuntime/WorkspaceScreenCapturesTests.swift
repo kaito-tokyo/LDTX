@@ -1360,12 +1360,46 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectEqual(pool.state(for: 1), .unselected)
   }
 
+  @Test("LUB-1087: A stop failure belongs to the active input or to the Workspace after removal")
+  func stopFailureDuringRemoval() async throws {
+    let pool = WorkspaceScreenCaptures()
+    var failures: [NSError] = []
+    pool.onStopFailure = { failures.append($0) }
+    let target = Target()
+    pool.synchronize(definition())
+    let error = NSError(domain: "ScreenStopTest", code: 17)
+    for removed in [false, true] {
+      pool.start(target, for: 1)
+      try await until { pool.state(for: 1) == .capturing }
+      let stream = try require(target.streams.last)
+      stream.stopError = error
+      stream.delayStop = true
+      pool.stop(1)
+      try await until { stream.stopContinuation != nil }
+      if removed {
+        pool.synchronize(.init())
+        pool.synchronize(definition())
+      }
+      stream.stopContinuation?.resume()
+      if removed {
+        try await until { !failures.isEmpty }
+        expectEqual(pool.state(for: 1), .unselected)
+      } else {
+        try await until { pool.state(for: 1) == .failed(error.localizedDescription) }
+        expectTrue(failures.isEmpty)
+      }
+    }
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(failures, [error])
+  }
+
   @Test(
     "LUB-1051: Close drains every screen before reporting a stop failure",
     arguments: [false, true])
   func closeWithScreenStopError(stopAlreadyPending: Bool) async throws {
     let picker = Picker()
     let pool = WorkspaceScreenCaptures(present: picker.present)
+    pool.onStopFailure = { _ in Issue.record("Close should report its own failures") }
     let target = Target()
     pool.synchronize(definition())
     for id: Int64 in [1, 2] {

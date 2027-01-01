@@ -350,7 +350,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
     document.onScreenCaptureRemoved = { [weak captures = windowRuntime.screenCaptures] id in
-      captures?.stop(id)
+      captures?.stop(id, removingComponent: true)
     }
     recordingSession.streamStatusDidChange = { [weak document] status in
       document?.streamStatus = status
@@ -365,6 +365,10 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       await document?.confirmOutputStart(plan) ?? false
     }
     deviceRegistry.errorHandler = { [weak self] in self?.reportError($0) }
+    windowRuntime.screenCaptures.onStopFailure = { [weak self] error in
+      guard let self else { return }
+      if isClosing { queueShutdownFailure(error) } else { reportError(error) }
+    }
     windowRuntime.captureSessionCoordinator.setReconnectingCamerasDidChange { [weak self] in
       Task { @MainActor in self?.refreshUnavailableCameraIDs() }
     }
