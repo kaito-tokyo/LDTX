@@ -393,7 +393,10 @@ extension InputDeviceComponent {
   > {
     let canvasWidth = Float(max(width, 1))
     let canvasHeight = Float(max(height, 1))
-    let source = sourceUVRect()
+    var source = sourceCropRect(in: intrinsicSize)
+    if let size = intrinsicSize {
+      source /= SIMD4(lowHalf: size, highHalf: size)
+    }
     let visibleDestination = visibleDestinationFractions(
       canvasWidth: canvasWidth,
       canvasHeight: canvasHeight,
@@ -424,17 +427,28 @@ extension InputDeviceComponent {
     return SIMD4<UInt32>(x0, y0, x1, y1)
   }
 
-  fileprivate func sourceUVRect() -> SIMD4<Float> {
-    let top = percentToUnit(sourceCropTop)
-    let right = percentToUnit(sourceCropRight)
-    let bottom = percentToUnit(sourceCropBottom)
-    let left = percentToUnit(sourceCropLeft)
-    return SIMD4<Float>(
-      left,
-      top,
-      max(0, 1 - left - right),
-      max(0, 1 - top - bottom)
+  // Keep cameras in normalized coordinates. For screens, resolve each edge in
+  // source pixels just as Direct does, before subtracting the two insets.
+  private func sourceCropRect(in intrinsicSize: SIMD2<Float>?) -> SIMD4<Float> {
+    let size = intrinsicSize ?? SIMD2(repeating: 1)
+    func inset(_ percent: Float, _ length: Float) -> Float {
+      let value = min(max(percent, 0), 100) * length / 100
+      return intrinsicSize == nil ? value : screenPixel(value)
+    }
+    let left = inset(sourceCropLeft, size.x)
+    let top = inset(sourceCropTop, size.y)
+    return SIMD4(
+      left, top,
+      max(0, size.x - left - inset(sourceCropRight, size.x)),
+      max(0, size.y - top - inset(sourceCropBottom, size.y))
     )
+  }
+
+  // Use Direct's tolerance for normalized coordinates. A saved 63 / 1920
+  // can otherwise start at pixel 62 after conversion back to Canvas pixels.
+  private func screenPixel(_ value: Float) -> Float {
+    let nearest = value.rounded()
+    return abs(value - nearest) <= 2 * value.ulp ? nearest : value
   }
 
   fileprivate func unclippedDestinationPixelRect(
@@ -442,18 +456,15 @@ extension InputDeviceComponent {
     canvasHeight: Float,
     intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
-    let source = sourceUVRect()
-    let width = (intrinsicSize?.x ?? canvasWidth) * source.z * destinationScaleX
-    let height = (intrinsicSize?.y ?? canvasHeight) * source.w * destinationScaleY
-    guard intrinsicSize != nil else { return SIMD4(destinationX, destinationY, width, height) }
-    // Apply the same round-trip tolerance as Direct before either clipping or
-    // deriving visible UVs. A saved 63 / 1920 can otherwise start at pixel 62.
-    func screenPixel(_ value: Float) -> Float {
-      let nearest = value.rounded()
-      return abs(value - nearest) <= 2 * value.ulp ? nearest : value
+    let source = sourceCropRect(in: intrinsicSize)
+    if intrinsicSize == nil {
+      return SIMD4(
+        destinationX, destinationY, canvasWidth * source.z * destinationScaleX,
+        canvasHeight * source.w * destinationScaleY)
     }
     return SIMD4(
-      screenPixel(destinationX), screenPixel(destinationY), screenPixel(width), screenPixel(height))
+      screenPixel(destinationX), screenPixel(destinationY),
+      screenPixel(source.z * destinationScaleX), screenPixel(source.w * destinationScaleY))
   }
 
   fileprivate func clippedDestinationPixelRect(
@@ -493,9 +504,5 @@ extension InputDeviceComponent {
       clipped.z / full.z,
       clipped.w / full.w
     )
-  }
-
-  fileprivate func percentToUnit(_ value: Float) -> Float {
-    min(max(value, 0), 100) / 100
   }
 }

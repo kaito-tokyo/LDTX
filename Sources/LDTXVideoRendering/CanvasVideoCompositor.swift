@@ -4,6 +4,7 @@
 
 import CoreVideo
 import Foundation
+import IOSurface
 import LDTXInternalProtocols
 import LDTXVideoComposition
 import Metal
@@ -294,34 +295,77 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       throw VideoCompositorError.invalidConfiguration
     }
     let (plan, grid) = renderOptions(for: components, pooled: pooled)
+    // The chroma correction pass still reads sources after packing. Keep an
+    // aliased input intact until all render attempts have finished.
+    let temporary: CVPixelBuffer?
+    if !pooled && Self.readsDestination(outputPixelBuffer, in: components) {
+      var request = outputPixelBufferRequest
+      request.pixelFormat = outputFormat
+      temporary = try outputCanvasResourceManager.pixelBuffer(for: request)
+    } else {
+      temporary = nil
+    }
+    defer { withExtendedLifetime(temporary) {} }
+    let destination: NV12PlaneTextures
     let output: NV12PlaneTextures
     do {
-      output = try NV12PlaneTextures(
-        pixelBuffer: outputPixelBuffer, device: device, usage: [.shaderRead, .shaderWrite],
-        normalized: true)
+      func planes(_ buffer: CVPixelBuffer) throws -> NV12PlaneTextures {
+        try NV12PlaneTextures(
+          pixelBuffer: buffer, device: device, usage: [.shaderRead, .shaderWrite], normalized: true)
+      }
+      destination = try planes(outputPixelBuffer)
+      output = try temporary.map(planes) ?? destination
     } catch {
       throw VideoCompositorError.textureCreationFailed
     }
 
     try lock.withLock {
-      do {
-        let attempts = try InterruptedCommandBufferRetry.run {
-          try submit(
-            components, into: output, outputFormat: outputFormat,
-            plan: plan, chromaOffset: grid.offset, failureOf: failureOf)
+      try submit(failureOf: failureOf) { commandBuffer in
+        if plan != .composite {
+          try encodeScreens(components, output: output, commandBuffer: commandBuffer)
         }
-        if attempts > 1 {
-          Self.logger.notice(
-            "Command buffer recovered attempts=\(attempts, privacy: .public) width=\(self.configuration.width, privacy: .public) height=\(self.configuration.height, privacy: .public)"
-          )
+        if plan != .screens {
+          try encodeComposition(
+            components, output: output, outputFormat: outputFormat, plan: plan,
+            chromaOffset: grid.offset, commandBuffer: commandBuffer)
         }
-      } catch is CommandBufferFailure {
-        throw VideoCompositorError.renderFailed
+      }
+      if temporary != nil {
+        // Retry only the copy if it was interrupted after writing some pixels.
+        try submit(failureOf: failureOf) { commandBuffer in
+          guard let blit = commandBuffer.makeBlitCommandEncoder() else {
+            throw VideoCompositorError.commandEncoderCreationFailed
+          }
+          blit.copy(from: output.luma, to: destination.luma)
+          blit.copy(from: output.chroma, to: destination.chroma)
+          blit.endEncoding()
+        }
       }
     }
     // Read every source before changing attachments on an aliased destination.
     CVBufferSetAttachments(outputPixelBuffer, Self.bt709Attachments, .shouldPropagate)
     grid.apply(to: outputPixelBuffer)
+  }
+
+  private static func readsDestination(
+    _ destination: CVPixelBuffer, in components: [MetalVideoComponentCommand]
+  ) -> Bool {
+    guard let surface = CVPixelBufferGetIOSurface(destination)?.takeUnretainedValue() else {
+      return false
+    }
+    let id = IOSurfaceGetID(surface)
+    return components.contains { component in
+      let source: MetalVideoSource
+      switch component {
+      case .cameraInput(let camera): source = camera.source
+      case .directScreen(let screen): source = screen.source
+      default: return false
+      }
+      guard case .nv12Textures(let buffer, _, _, _, _, _) = source,
+        let input = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue()
+      else { return false }
+      return IOSurfaceGetID(input) == id
+    }
   }
 
   enum RenderPlan: Equatable {
@@ -387,29 +431,32 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
 
   /// Draws the frame in a new command buffer and waits for it. Call with `lock` held.
   private func submit(
-    _ components: [MetalVideoComponentCommand], into output: NV12PlaneTextures,
-    outputFormat: OSType, plan: RenderPlan, chromaOffset: SIMD2<Float>,
-    failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
+    failureOf: (MTLCommandBuffer) -> CommandBufferFailure?,
+    encode: (MTLCommandBuffer) throws -> Void
   ) throws {
-    guard let commandBuffer = commandQueue.makeCommandBuffer() else {
-      throw VideoCompositorError.commandBufferCreationFailed
-    }
-    if plan != .composite {
-      try encodeScreens(components, output: output, commandBuffer: commandBuffer)
-    }
-    if plan != .screens {
-      try encodeComposition(
-        components, output: output, outputFormat: outputFormat, plan: plan,
-        chromaOffset: chromaOffset, commandBuffer: commandBuffer)
-    }
-    commandBuffer.commit()
-    commandBuffer.waitUntilCompleted()
-    if let failure = failureOf(commandBuffer) {
-      let nsError = failure.underlyingError as NSError?
-      Self.logger.error(
-        "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
-      )
-      throw failure
+    do {
+      let attempts = try InterruptedCommandBufferRetry.run {
+        guard let commandBuffer = commandQueue.makeCommandBuffer() else {
+          throw VideoCompositorError.commandBufferCreationFailed
+        }
+        try encode(commandBuffer)
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        if let failure = failureOf(commandBuffer) {
+          let nsError = failure.underlyingError as NSError?
+          Self.logger.error(
+            "Command buffer failed status=\(commandBuffer.status.rawValue, privacy: .public) errorDomain=\(nsError?.domain ?? "nil", privacy: .private) errorCode=\(nsError?.code ?? 0, privacy: .public)"
+          )
+          throw failure
+        }
+      }
+      if attempts > 1 {
+        Self.logger.notice(
+          "Command buffer recovered attempts=\(attempts, privacy: .public) width=\(self.configuration.width, privacy: .public) height=\(self.configuration.height, privacy: .public)"
+        )
+      }
+    } catch is CommandBufferFailure {
+      throw VideoCompositorError.renderFailed
     }
   }
 
@@ -746,8 +793,11 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   private static func sampleBounds(
     _ crop: SIMD4<Float>, size: SIMD2<Float>, offset: SIMD2<Float>
   ) -> SIMD4<Float> {
-    let start = crop.lowHalf * size - offset
-    let end = (crop.lowHalf + crop.highHalf) * size - offset
+    // A mirrored layer reverses the UVs, but its sampling bounds stay ordered.
+    let origin = crop.lowHalf * size - offset
+    let opposite = (crop.lowHalf + crop.highHalf) * size - offset
+    let start = pointwiseMin(origin, opposite)
+    let end = pointwiseMax(origin, opposite)
     var first = (start - 0.5).rounded(.up)
     var last = (end - 0.5).rounded(.up) - 1
     let empty = first .> last

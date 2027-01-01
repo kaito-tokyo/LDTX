@@ -6,6 +6,7 @@ import CoreVideo
 import Foundation
 import LDTXCorelibs
 import LDTXInternalProtocols
+import LDTXProgramRendering
 @testable import LDTXProgramRuntime
 import LDTXVideoComposition
 @testable import LDTXVideoRendering
@@ -193,6 +194,136 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     let result = try Planes(compositor.renderCommands([screen]))
     expectTrue(result.luma.allSatisfy { $0 == 48 })
     expectTrue(result.chroma.allSatisfy { $0 == 64 })
+  }
+
+  @Test(
+    "LUB-1087: Reversing a screen crop preserves every luma pixel and chroma pair",
+    arguments: [true, false], [true, false])
+  func mirroredScreenCrop(horizontal: Bool, vertical: Bool) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: 32, height: 24, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try Fixture.makeCamera(videoRange: false, device: device)
+    let original = try Planes(input)
+    let screen = try edgeCommand(
+      input, rect: [0, 0, 32, 24], device: device,
+      crop: [
+        horizontal ? 0.75 : 0.25, vertical ? 0.75 : 0.25,
+        horizontal ? -0.5 : 0.5, vertical ? -0.5 : 0.5,
+      ], contentKind: .screenCapture)
+    let result = try Planes(compositor.renderCommands([screen]))
+    for (bytes, source, actual) in [
+      (1, original.luma, result.luma), (2, original.chroma, result.chroma),
+    ] {
+      var expected: [UInt8] = []
+      for row in 0..<(24 / bytes) {
+        let y = 12 / bytes + (vertical ? 24 / bytes - 1 - row : row)
+        for col in stride(from: 0, to: 32, by: bytes) {
+          let x = 16 + (horizontal ? 32 - bytes - col : col)
+          let start = y * 64 + x
+          expected.append(contentsOf: source[start..<(start + bytes)])
+        }
+      }
+      expectTrue(actual == expected)
+    }
+  }
+
+  @Test("LUB-1087: Moving a cropped screen off the Direct grid keeps its exact size")
+  func screenCropExtent() throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let buffer = try OutputCanvasResourceManager(minimumBufferCount: 1).pixelBuffer(
+      for: .init(
+        width: 1920, height: 1080, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
+    let planes = try NV12PlaneTextures(pixelBuffer: buffer, device: device, normalized: true)
+    let source = MetalVideoSource.nv12Textures(
+      pixelBuffer: buffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
+      alphaTexture: nil, alphaMaskKind: nil, contentKind: .screenCapture)
+    for offset in [0, 1] {
+      let layer = InputDeviceComponent(
+        sourceCropTop: 10, sourceCropRight: 80, sourceCropBottom: 80, sourceCropLeft: 10,
+        destinationX: Float(offset), destinationY: Float(offset))
+      var commands: [MetalVideoComponentCommand] = []
+      ProgramComponent.inputCameraDevice(layer).appendComponentCommands(
+        to: &commands, worldWidth: 1920, worldHeight: 1080, outputWidth: 1920, outputHeight: 1080,
+        source: source, timeSeconds: 0)
+      let rect: SIMD4<UInt32>
+      switch try require(commands.first) {
+      case .directScreen(let direct):
+        expectEqual(offset, 0)
+        rect = direct.destinationRect
+      case .cameraInput(let camera):
+        expectEqual(offset, 1)
+        rect = camera.destinationRect
+      default:
+        Issue.record("Expected a screen")
+        return
+      }
+      expectEqual(rect.lowHalf, SIMD2(repeating: UInt32(offset)))
+      expectEqual(rect.highHalf &- rect.lowHalf, SIMD2(192, 108))
+    }
+  }
+
+  @Test(
+    "LUB-1087: In-place crop and zoom match a separate output on both NV12 planes",
+    arguments: [true, false])
+  func sampledScreenInPlace(videoRange: Bool) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: 64, height: 48, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try Fixture.makeCamera(videoRange: videoRange, device: device)
+    if videoRange {
+      CVBufferSetAttachment(
+        input, kCVImageBufferChromaLocationTopFieldKey, kCVImageBufferChromaLocation_Center,
+        .shouldPropagate)
+    }
+    let screen = try edgeCommand(
+      input, rect: [0, 0, 64, 48], device: device,
+      crop: [0.25, 0.25, 0.5, 0.5], contentKind: .screenCapture)
+    let reference = try Fixture.makeCamera(videoRange: videoRange, device: device)
+    try compositor.renderCommands([screen], into: reference)
+    try compositor.renderCommands([screen], into: input)
+    let expected = try Planes(reference)
+    let actual = try Planes(input)
+    expectTrue(actual.luma == expected.luma)
+    expectTrue(actual.chroma == expected.chroma)
+  }
+
+  @Test("LUB-1087: A shared IOSurface survives interrupted rendering and copy back")
+  func sharedScreenSurfaceRetry() throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: 64, height: 48, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try Fixture.makeCamera(videoRange: true, device: device)
+    let surface = try require(CVPixelBufferGetIOSurface(input)?.takeUnretainedValue())
+    var alias: Unmanaged<CVPixelBuffer>?
+    try require(CVPixelBufferCreateWithIOSurface(nil, surface, nil, &alias) == kCVReturnSuccess)
+    let output = try require(alias).takeRetainedValue()
+    let screen = try edgeCommand(
+      input, rect: [0, 0, 64, 48], device: device,
+      crop: [0.25, 0.25, 0.5, 0.5], contentKind: .screenCapture)
+    let original = try Planes(input)
+    let reference = try Fixture.makeCamera(videoRange: true, device: device)
+    try compositor.renderCommands([screen], into: reference)
+    var attempts = 0
+    try compositor.renderCommands([screen], into: output) { _ in
+      attempts += 1
+      if attempts <= 2 {
+        let source = try? Planes(input)
+        expectTrue(source?.luma == original.luma)
+        expectTrue(source?.chroma == original.chroma)
+      }
+      if attempts == 3 { fillLuma(of: output, with: 233) }
+      guard attempts == 1 || attempts == 3 else { return nil }
+      return CommandBufferFailure(underlyingError: MTLCommandBufferError(.internal))
+    }
+    expectEqual(attempts, 4)
+    let expected = try Planes(reference)
+    let actual = try Planes(output)
+    expectTrue(actual.luma == expected.luma)
+    expectTrue(actual.chroma == expected.chroma)
   }
 
   @Test("LUB-1087: Mixed screen grids shift only the incompatible chroma")

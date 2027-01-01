@@ -32,11 +32,15 @@ dimensions, crop, position, scale or visible layers can change the path.
 4. **Blend the whole Canvas.** Use the full floating-point pass for mixed
    Direct chroma grids, all other layouts, full-range and odd-sized outputs,
    and caller-supplied destinations.
-   A supplied destination may alias a screen input, so read the screen
-   before packing into that buffer.
+   If a supplied destination shares an IOSurface with a camera or screen
+   input, pack and correct chroma in a temporary NV12 buffer with the
+   destination's pixel format. The original planes stay readable throughout
+   composition, even when two pixel buffers wrap the same surface.
 
-The compositor records the passes for one frame in one Metal command buffer.
-An interrupted command buffer retries the entire sequence. The same clock,
+The compositor records the render passes in one Metal command buffer.
+Only a shared destination needs a second command buffer to copy both planes
+back after the render succeeds. An interruption retries the affected command
+buffer, so a partial copy never becomes a new render input. The same clock,
 frame selection and capture-buffer ownership apply to every path.
 
 ## Canvas and color
@@ -74,13 +78,16 @@ one quad over its `destinationRect` with its own fragment function.
   path as an unmasked camera. At unit scale the input texture determines the
   layer's pixel dimensions on either Canvas. Crop reduces that extent before
   scaling. Canvas clipping adjusts the sampled region without stretching it.
+  Resolve each crop inset in source pixels before subtracting it from the
+  extent so moving between Direct and sampled positions preserves the size.
   Before clipping, discard only floating-point round-trip errors within two
   units in the last place of an integer pixel. This preserves odd positions
   and leaves fractional placements on the regular sampling path.
   For a cropped screen, restrict linear sampling to the visible texel centers
   on each plane, accounting for the source chroma location. Apply the same
-  bounds when replacing chroma for fully covered blocks. If the crop contains
-  no center on an axis, use the nearest sample to its midpoint.
+  bounds when replacing chroma for fully covered blocks. Negative scales
+  reverse the sample direction while the bounds remain ordered. If the crop
+  contains no center on an axis, use the nearest sample to its midpoint.
   Both Programs read the same Workspace frame store. A missing frame omits
   the layer without delaying other layers or changing the Program clock.
 - **Direct screen drawing** uses integer reads from the 420v planes.
