@@ -63,24 +63,40 @@ extension AppUIComponentTestSuite.Shard2 {
         actions.screenStatuses[id] = state.map {
           .init(state: $0, resolution: hasFrame ? size : nil, timing: timing)
         }
-        await settleWorkspaceToolbar(window)
-        let displayed = workspaceAXElements(in: window, role: .staticText).flatMap { element in
+        let resolution = hasFrame ? (resized ? "1002 × 666 px" : "1920 × 1080 px") : "—"
+        let expected = [
+          "screenCaptureResolution": [resolution],
+          "screenCaptureRefreshRate": [rate],
+          "screenCaptureQuality": [quality],
+        ]
+        // The window can still expose the previous resolution in other text.
+        // Wait for one current value per Inspector row in the same snapshot.
+        let deadline = ContinuousClock.now + .seconds(3)
+        var elements: [NSObject] = []
+        var values: [String: [String]] = [:]
+        repeat {
+          await settleWorkspaceToolbar(window)
+          elements = workspaceAXElements(in: hosting, role: .staticText)
+          values.removeAll(keepingCapacity: true)
+          for element in elements {
+            guard let id = workspaceAXObject(element, "accessibilityIdentifier") as? String,
+              expected[id] != nil,
+              let value = workspaceAXObject(element, "accessibilityValue") as? String
+            else { continue }
+            values[id, default: []].append(value)
+          }
+        } while values != expected && ContinuousClock.now < deadline
+        expectEqual(values, expected)
+        let displayed = elements.flatMap { element in
           ["accessibilityValue", "accessibilityLabel"].compactMap {
             workspaceAXObject(element, $0) as? String
           }
         }.joined(separator: "\n")
-        for expected in ["Refresh Rate", "Capture Quality", quality, rate] {
-          expectTrue(displayed.contains(expected), "Expected \(expected) in \(displayed)")
+        for label in ["Refresh Rate", "Capture Quality", "Resolution"] {
+          expectTrue(displayed.contains(label), "Expected \(label) in \(displayed)")
         }
         expectEqual(displayed.contains("Width (px)"), !automatic)
         expectEqual(displayed.contains("Height (px)"), !automatic)
-        expectTrue(displayed.contains("Resolution"))
-        expectEqual(displayed.contains("1920 × 1080 px"), hasFrame && !resized)
-        expectEqual(displayed.contains("1002 × 666 px"), resized)
-        if timing == nil {
-          expectTrue(displayed.filter { $0 == "—" }.count >= 3)
-          expectTrue(!displayed.contains("Best Effort"))
-        }
       }
     }
 

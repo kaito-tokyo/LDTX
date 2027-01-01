@@ -18,7 +18,7 @@ import Synchronization
 import Testing
 
 @MainActor
-@Suite(.tags(.hard))
+@Suite(.tags(.hard), .serialized)
 struct WorkspaceScreenCapturesIntegrationTestSuite {
   // The two halves encode a 16-bit number and its complement. A sample
   // taken from an unmarked, blank or partly drawn frame must not count.
@@ -1513,7 +1513,9 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
         return $0.count
       }
       if count == 1 {
-        try require(gate.resume.wait(timeout: .now() + 3) == .success)
+        // Only this writer's queue waits. The test releases it on the intended
+        // event and also in defer if an earlier requirement throws.
+        gate.resume.wait()
       }
       return try writer.copy(source, time: time)
     }
