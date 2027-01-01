@@ -48,8 +48,10 @@ unchanged when the window resizes or the sampling method changes.
 **Change Content…** keeps the current capture live while you choose another
 source. Cancelling leaves it live. Use **Stop Capture** to clear the layer
 without stopping Program output. Hiding the layer leaves capture running.
-Removing the component stops capture immediately, including through Undo
-or Redo. If you restore the component, choose its content again.
+Removing the component in the editor stops capture immediately, including
+through Undo or Redo. If you restore the component, choose its content again.
+During output, reloading a Workspace changed by another app keeps the current
+capture running. When output ends, LDTX stops it if the saved component is gone.
 If capture fails, the Issues list in Content identifies the screen input
 and VoiceOver announces the error. Select the issue to find the component.
 The issue clears when capture recovers.

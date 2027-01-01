@@ -30,7 +30,9 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     didSet {
       // Undo and Redo can remove and restore the same ID before an asynchronous
       // observer runs. Retire its selection at the removal, independently of Save.
-      guard let onScreenCaptureRemoved else { return }
+      // During output a reloaded document can differ from the live definition.
+      // The runtime retires removed screens when it adopts the saved definition.
+      guard !isOutputActive, let onScreenCaptureRemoved else { return }
       func screenID(_ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper) -> Int64? {
         switch wrapper.videoComponent {
         case .screenCaptureVideo, .directScreenCaptureVideo: wrapper.internalID

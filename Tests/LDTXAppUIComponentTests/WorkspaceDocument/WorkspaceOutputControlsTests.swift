@@ -179,6 +179,49 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
+      "LUB-1047: Keep the active screen until the runtime adopts an external removal",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenRemovalDuringOutput(restored: Bool) async throws {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: url) }
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      try await saveWorkspaceDocument(document, to: url)
+      let original = try require(document.workspaceSnapshot)
+      let pool = document.controller.windowRuntime.screenCaptures
+      let screen = Screen(id)
+      pool.start(screen, for: id)
+      while pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      expectEqual(pool.state(for: id), .capturing)
+
+      document.controller.recordingSession.state = .recording
+      var removed = original
+      removed.definition.videoComponents.removeAll()
+      try WorkspaceBundleWriterV4().write(removed, to: url)
+      try await document.apply(snapshot: removed, previous: original)
+      await document.refreshTestPersistedWorkspace()
+      expectTrue(document.workspaceDefinition.videoComponents.isEmpty)
+      expectEqual(pool.state(for: id), .capturing)
+      if restored {
+        try WorkspaceBundleWriterV4().write(original, to: url)
+        try await document.apply(snapshot: original, previous: removed)
+      }
+      expectEqual(screen.stops, 0)
+
+      document.controller.recordingSession.state = .idle
+      await document.refreshTestPersistedWorkspace()
+      expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
+      expectEqual(pool.savedSettings(for: id) != nil, restored)
+      await document.shutdown()
+      expectEqual(screen.stops, 1)
+    }
+
+    @Test(
       "LUB-1087: A removed screen reports a stop failure once without failing a new capture",
       .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
     func removedScreenStopError(saved: Bool, restored: Bool) async throws {

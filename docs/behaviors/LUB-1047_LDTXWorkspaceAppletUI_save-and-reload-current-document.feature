@@ -78,3 +78,16 @@ Feature: save and reload current document
     When the app opens the Workspace
     Then document loading fails with a validation error identifying the missing Program
     And the package remains readable through the shared bundle reader
+
+  @LUB-1047.11 @Integration
+  Scenario Outline: Defer an external screen removal during output
+    Given an active output uses a screen capture
+    When a reloaded Workspace removes that screen
+    Then the document reflects the removal and capture continues
+    When output ends with the screen <saved> in the saved Workspace
+    Then the existing capture <result>
+
+    Examples:
+      | saved    | result                  |
+      | absent   | stops                   |
+      | restored | continues uninterrupted |
