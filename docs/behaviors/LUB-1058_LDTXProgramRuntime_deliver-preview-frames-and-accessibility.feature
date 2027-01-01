@@ -43,3 +43,10 @@ Feature: deliver preview frames and accessibility
     When the output or the renderer falls more than half a second behind, or a render fails beyond the retries for a GPU reset
     Then the subscription ends and reports the cause once, so the output stops with that error instead of skipping frames
     And a preview subscription keeps receiving the latest frame
+
+  @LUB-1058.8 @Integration
+  Scenario: Respect each Canvas's chroma location in the paired preview
+    Given adjacent preview regions with different NV12 chroma locations
+    When the preview renders the frames at their original size or scaled
+    Then each region places color transitions according to its own source grid
+    And an untagged frame uses the centered grid

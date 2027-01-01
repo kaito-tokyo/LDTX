@@ -149,6 +149,10 @@ result. Luma always comes from the original canvas.
 
 - **Preview:** the Program preview and the Workspace preview pane expand the
   `420v` frame with `previewNV12RegionKernel`, built by `PreviewRegionPipeline`.
+  Each Canvas supplies its own chroma location. Subtract its offset in source
+  luma pixels before normalizing the chroma coordinates, including when the
+  preview is scaled. Luma uses the original coordinates. Untagged and centered
+  frames use zero offset even when the preceding region had a different grid.
   The pack pass does not also write a preview image: the preview needs a
   scaling pass into its drawable anyway, so combining them saves less than the
   measurement noise.

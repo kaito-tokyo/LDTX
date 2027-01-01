@@ -91,7 +91,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
 
   /// A progressive screen uses the top-field location. Preserve both original
   /// attachments, including their absence, when publishing a pooled buffer.
-  private struct ChromaGrid {
+  struct ChromaGrid {
     let top: CFTypeRef?
     let bottom: CFTypeRef?
     let offset: SIMD2<Float>
