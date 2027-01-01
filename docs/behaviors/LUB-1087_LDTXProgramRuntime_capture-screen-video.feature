@@ -17,6 +17,8 @@ Feature: Capture video from content selected for a Workspace
     Given an active screen capture
     When the user cancels a replacement selection or the picker fails
     Then the original capture continues to supply frames
+    And the Workspace reports a picker failure once even if the Inspector is hidden
+    And a cancellation or a late response after Stop Capture shows no alert
 
   @LUB-1087.3 @Integration
   Scenario: Discard an obsolete selection
@@ -316,3 +318,24 @@ Feature: Capture video from content selected for a Workspace
       | initial | requested |
       | Auto    | Custom    |
       | Custom  | Auto      |
+
+  @LUB-1087.41 @Integration
+  Scenario: Mirror the visible part of a screen
+    Given a screen cropped to its central half on each axis
+    When the user reverses Scale X, Scale Y or both
+    Then the visible luma pixels and chroma pairs reverse on the selected axes
+    And the crop keeps the same boundaries
+
+  @LUB-1087.42 @Integration
+  Scenario: Keep the cropped extent when leaving the Direct grid
+    Given a 1920 by 1080 screen at unit scale with 10 percent cropped from the top and left
+    And 80 percent cropped from the bottom and right
+    When its position changes from (0, 0) to (1, 1)
+    Then the screen moves one pixel on each axis and remains 192 by 108 pixels
+
+  @LUB-1087.43 @Integration
+  Scenario: Render into a buffer that shares the screen input's surface
+    Given a screen crop enlarged to fill the Canvas
+    When the compositor writes to the same surface as the source
+    Then both NV12 planes match a render into a separate buffer of the same range
+    And an interruption during rendering or copy back preserves that result

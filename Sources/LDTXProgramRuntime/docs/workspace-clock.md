@@ -50,11 +50,12 @@ or rendering the queued tick releases that reference. A blank or retired
 stream invalidates queued images as well. The render queues never wait for
 a screen copy. A late copy remains available for the next tick.
 
-The copy runs on the stream's serial queue. On unified memory, images up
-to 1920 × 1080 pixels in area use a CPU copy of the active bytes in each
-NV12 plane. The copy respects each buffer's row stride. Larger frames,
-separate GPU memory or unavailable CPU access use a Metal blit. Both paths
-publish a private BT.709 video-range image with the original chroma location.
+The copy runs on the stream's serial queue. On unified memory, images with
+at most 3,686,400 pixels (2560 × 1440 in either orientation) use a CPU copy
+of the active bytes in each NV12 plane. The copy respects each buffer's
+row stride. Larger frames, separate GPU memory or unavailable CPU access
+use a Metal blit. Both paths publish a private BT.709 video-range image
+with the original chroma location.
 Neither path gives a preview or encoder ownership of a capture surface.
 
 When the only draw command is a Direct screen that maps its entire buffer
