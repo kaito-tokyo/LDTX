@@ -282,6 +282,46 @@ struct CanvasVideoCompositorIntegrationTestSuite {
   }
 
   @Test(
+    "LUB-1087: Mirroring a fractional crop keeps the scaled size and source interval",
+    arguments: [Float(0.5), 1, 1.5])
+  func mirroredFractionalExtent(scale: Float) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let buffer = try OutputCanvasResourceManager(minimumBufferCount: 1).pixelBuffer(
+      for: .init(
+        width: 1920, height: 1080, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
+    let planes = try NV12PlaneTextures(pixelBuffer: buffer, device: device, normalized: true)
+    let source = MetalVideoSource.nv12Textures(
+      pixelBuffer: buffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
+      alphaTexture: nil, alphaMaskKind: nil, contentKind: .screenCapture)
+    let width = UInt32(191.808 * scale)
+    let height = UInt32(107.892 * scale)
+    for x in [scale, -scale] {
+      for y in [scale, -scale] {
+        var layer = InputDeviceComponent(
+          sourceCropTop: 39.01, sourceCropRight: 51, sourceCropBottom: 51, sourceCropLeft: 39.01,
+          destinationX: 832, destinationY: 832)
+        layer.destinationScaleX = x
+        layer.destinationScaleY = y
+        var commands: [MetalVideoComponentCommand] = []
+        ProgramComponent.inputCameraDevice(layer).appendComponentCommands(
+          to: &commands, worldWidth: 1920, worldHeight: 1080, outputWidth: 1920, outputHeight: 1080,
+          source: source, timeSeconds: 0)
+        guard case .cameraInput(let camera) = try require(commands.first) else {
+          Issue.record("A fractional crop should use the screen sampler")
+          return
+        }
+        let left = x > 0 ? 832 : 832 - width
+        let top = y > 0 ? 832 : 832 - height
+        expectEqual(camera.destinationRect, [left, top, left + width, top + height])
+        expectTrue(abs(camera.sourceRect.x - (x > 0 ? 0.3901 : 0.49)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.y - (y > 0 ? 0.3901 : 0.49)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.z - (x > 0 ? 0.0999 : -0.0999)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.w - (y > 0 ? 0.0999 : -0.0999)) < 0.0000001)
+      }
+    }
+  }
+
+  @Test(
     "LUB-1087: In-place crop and zoom match a separate output on both NV12 planes",
     arguments: [true, false])
   func sampledScreenInPlace(videoRange: Bool) throws {

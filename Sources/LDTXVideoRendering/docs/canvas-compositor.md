@@ -82,7 +82,9 @@ one quad over its `destinationRect` with its own fragment function.
   edges can leave an integer width or height. Resolve round-trip errors
   before clipping, allowing two units in the last place for pixel coordinates
   and accounting for both saved percentages' precision in the remaining
-  extent. This keeps the size stable when moving the layer. Fractional
+  extent. Before adding the position and clipping to the Canvas, round the
+  scaled width and height toward zero. Mirroring then preserves the pixel
+  dimensions. Sampling keeps the fractional source interval. Fractional
   boundaries and odd positions still use regular sampling.
   For a cropped screen, restrict linear sampling to the visible texel centers
   on each plane, accounting for the source chroma location. Apply the same

@@ -350,3 +350,11 @@ Feature: Capture video from content selected for a Workspace
     Then the sampled layer remains 192 by 108 pixels
     And changing the top and left crops to 39.01 percent samples 9.99 percent on each axis
     And the layer then occupies 191 by 107 pixels at both positions
+
+  @LUB-1087.45 @Integration
+  Scenario: Mirror a screen with a fractional cropped size
+    Given a 1920 by 1080 screen at (832, 832) with 39.01 percent cropped from the top and left
+    And 51 percent cropped from the bottom and right
+    When the user changes either scale from 1 to -1
+    Then the layer stays 191 by 107 pixels and samples 9.99 percent of each source axis
+    And the source direction reverses only on the mirrored axes

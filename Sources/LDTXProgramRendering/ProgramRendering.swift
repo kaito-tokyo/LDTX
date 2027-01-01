@@ -472,9 +472,13 @@ extension InputDeviceComponent {
         destinationX, destinationY, canvasWidth * source.z * destinationScaleX,
         canvasHeight * source.w * destinationScaleY)
     }
+    // Quantize the scaled size before adding the position. Rounding both
+    // endpoints down would give a mirrored fractional crop one extra pixel.
+    // Keep the source interval fractional for sampling and Canvas clipping.
     return SIMD4(
       screenPixel(destinationX), screenPixel(destinationY),
-      screenPixel(source.z * destinationScaleX), screenPixel(source.w * destinationScaleY))
+      screenPixel(source.z * destinationScaleX).rounded(.towardZero),
+      screenPixel(source.w * destinationScaleY).rounded(.towardZero))
   }
 
   fileprivate func clippedDestinationPixelRect(
