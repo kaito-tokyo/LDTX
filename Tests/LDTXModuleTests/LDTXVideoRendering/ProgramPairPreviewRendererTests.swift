@@ -157,20 +157,27 @@ struct ProgramPairPreviewRendererIntegrationTestSuite {
     try require(CVPixelBufferCreate(nil, 4, 4, format, attributes, &buffer) == kCVReturnSuccess)
     let frame = try require(buffer)
     defer { withExtendedLifetime(frame) {} }
+    // Populate the IOSurface before creating Metal views. On virtual GPUs the
+    // preview can read zeros after CPU writes through the texture views.
+    try require(CVPixelBufferLockBaseAddress(frame, []) == kCVReturnSuccess)
+    do {
+      defer { CVPixelBufferUnlockBaseAddress(frame, []) }
+      let luma = try require(CVPixelBufferGetBaseAddressOfPlane(frame, 0))
+      for y in 0..<4 {
+        memset(luma + y * CVPixelBufferGetBytesPerRowOfPlane(frame, 0), videoRange ? 126 : 128, 4)
+      }
+      // Cb increases across the columns and Cr down the rows by 32 per luma pixel.
+      let chroma = try require(CVPixelBufferGetBaseAddressOfPlane(frame, 1))
+        .assumingMemoryBound(to: UInt8.self)
+      for y in 0..<2 {
+        let row = chroma + y * CVPixelBufferGetBytesPerRowOfPlane(frame, 1)
+        for x in 0..<2 {
+          row[x * 2] = UInt8(96 + x * 64)
+          row[x * 2 + 1] = UInt8(96 + y * 64)
+        }
+      }
+    }
     let planes = try NV12PlaneTextures(pixelBuffer: frame, device: device)
-    let luma = [UInt8](repeating: videoRange ? 126 : 128, count: 16)
-    luma.withUnsafeBytes {
-      planes.luma.replace(
-        region: MTLRegionMake2D(0, 0, 4, 4), mipmapLevel: 0,
-        withBytes: $0.baseAddress!, bytesPerRow: 4)
-    }
-    // Cb increases across the columns and Cr down the rows by 32 per luma pixel.
-    let chroma: [UInt8] = [96, 96, 160, 96, 96, 160, 160, 160]
-    chroma.withUnsafeBytes {
-      planes.chroma.replace(
-        region: MTLRegionMake2D(0, 0, 2, 2), mipmapLevel: 0,
-        withBytes: $0.baseAddress!, bytesPerRow: 4)
-    }
     // Position of the first chroma sample in the 4 by 4 source.
     let locations: [(top: CFString?, bottom: CFString?, x: Float, y: Float)] = [
       (kCVImageBufferChromaLocation_Left, nil, 0.5, 1),
