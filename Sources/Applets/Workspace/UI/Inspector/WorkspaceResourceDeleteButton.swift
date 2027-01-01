@@ -11,18 +11,14 @@ struct WorkspaceResourceDeleteButton: View {
   let document: WorkspaceDocument
   let kind: WorkspaceRemovableResource
   let id: Int64
-  var onDeleted: (() -> Void)? = nil
 
   var body: some View {
     Section {
       HStack {
         Spacer()
         Button("Delete", role: .destructive) {
-          if WorkspaceResourceDeletion.delete(
+          WorkspaceResourceDeletion.delete(
             id, kind: kind, from: document, undoManager: undoManager)
-          {
-            onDeleted?()
-          }
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.red)

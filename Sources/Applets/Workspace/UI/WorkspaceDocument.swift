@@ -25,7 +25,26 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   }
   @ObservationIgnored private var onRelease: (@MainActor (UUID) -> Void)?
   private let configuration: URLDocumentConfiguration?
-  public private(set) var workspace: WorkspaceV4Bundle
+  @ObservationIgnored public var onScreenCaptureRemoved: (@MainActor (Int64) -> Void)?
+  public private(set) var workspace: WorkspaceV4Bundle {
+    didSet {
+      // Undo and Redo can remove and restore the same ID before an asynchronous
+      // observer runs. Retire its selection at the removal, independently of Save.
+      guard let onScreenCaptureRemoved else { return }
+      func screenID(_ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper) -> Int64? {
+        switch wrapper.videoComponent {
+        case .screenCaptureVideo, .directScreenCaptureVideo: wrapper.internalID
+        default: nil
+        }
+      }
+      var removed = Set(oldValue.definition.videoComponents.compactMap(screenID))
+      guard !removed.isEmpty else { return }
+      for component in workspace.definition.videoComponents {
+        if let id = screenID(component) { removed.remove(id) }
+      }
+      for id in removed { onScreenCaptureRemoved(id) }
+    }
+  }
   /// Last content read from the canonical package, never a pre-write capture.
   public private(set) var workspaceSnapshot: WorkspaceV4Bundle?
   public var fileURL: URL? { configuration?.fileURL }

@@ -48,6 +48,8 @@ unchanged when the window resizes or the sampling method changes.
 **Change Content…** keeps the current capture live while you choose another
 source. Cancelling leaves it live. Use **Stop Capture** to clear the layer
 without stopping Program output. Hiding the layer leaves capture running.
+Removing the component stops capture immediately, including through Undo
+or Redo. If you restore the component, choose its content again.
 If capture fails, the Issues list in Content identifies the screen input
 and VoiceOver announces the error. Select the issue to find the component.
 The issue clears when capture recovers.

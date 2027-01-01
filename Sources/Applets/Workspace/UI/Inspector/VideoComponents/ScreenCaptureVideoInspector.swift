@@ -27,9 +27,7 @@ struct ScreenCaptureVideoInspector: View {
       default:
         Text("This item is no longer present in the Workspace.").foregroundStyle(.secondary)
       }
-      WorkspaceResourceDeleteButton(
-        document: document, kind: .videoComponent, id: internalID,
-        onDeleted: { runtimeActions()?.stopScreenCapture(internalID) })
+      WorkspaceResourceDeleteButton(document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }

@@ -113,33 +113,114 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(document.isClosed)
     }
 
-    @Test(
-      "LUB-1051: Screen stop errors fail Close after cleanup and reach the owner once",
-      .timeLimit(.minutes(1)))
-    func failedScreenStopsPreventClose() async throws {
-      @MainActor
-      final class Screen: ScreenVideoTarget, ScreenVideoStream {
-        let id: Int64
-        var stops = 0
-        init(_ id: Int64) { self.id = id }
-        func makeStream(
-          settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void
-        ) throws -> any ScreenVideoStream { self }
-        func start() async throws {}
-        func stop() async throws {
-          stops += 1
+    @MainActor
+    private final class Screen: ScreenVideoTarget, ScreenVideoStream {
+      let id: Int64
+      let failsOnStop: Bool
+      var stops = 0
+      init(_ id: Int64, failsOnStop: Bool = false) {
+        self.id = id
+        self.failsOnStop = failsOnStop
+      }
+      func makeStream(
+        settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void
+      ) throws -> any ScreenVideoStream { self }
+      func start() async throws {}
+      func stop() async throws {
+        stops += 1
+        if failsOnStop {
           throw NSError(
             domain: "ScreenStop", code: Int(id),
             userInfo: [NSLocalizedDescriptionKey: "Failed to stop screen \(id)"])
         }
       }
+    }
 
+    @Test(
+      "LUB-1087: Removing a screen through history retires only that input immediately",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenRemovalThroughHistory(redoDelete: Bool) async throws {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let history = UndoManager()
+      history.groupsByEvent = false
+      let type = Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self
+      let kept = Screen(
+        try require(document.addScreenCapture(type, name: "Kept", undoManager: nil)))
+      history.beginUndoGrouping()
+      let id = try require(document.addScreenCapture(type, name: "Remove", undoManager: history))
+      history.endUndoGrouping()
+      let removed = Screen(id)
+      let pool = coordinator.windowRuntime.screenCaptures
+      pool.synchronize(document.workspaceDefinition)
+      if redoDelete {
+        history.beginUndoGrouping()
+        expectTrue(
+          WorkspaceResourceDeletion.delete(
+            id, kind: .videoComponent, from: document, undoManager: history))
+        history.endUndoGrouping()
+        history.undo()
+      }
+      for screen in [kept, removed] {
+        pool.start(screen, for: screen.id)
+        while pool.state(for: screen.id) == .starting { await Task.yield() }
+        expectEqual(pool.state(for: screen.id), .capturing)
+      }
+      if redoDelete { history.redo() } else { history.undo() }
+      expectEqual(pool.state(for: id), .unselected)
+      expectEqual(pool.state(for: kept.id), .capturing)
+      // Restore the definition in the same turn, before queued callbacks can run.
+      if redoDelete { history.undo() } else { history.redo() }
+      expectEqual(pool.state(for: id), .unselected)
+      expectEqual(pool.state(for: kept.id), .capturing)
+      expectEqual(kept.stops, 0)
+      await coordinator.shutdown()
+      expectEqual(removed.stops, 1)
+    }
+
+    @Test(
+      "LUB-1087: Restoring a screen cannot revive a pending selection",
+      .timeLimit(.minutes(1)))
+    func obsoleteScreenSelectionAfterUndo() async throws {
+      var finish: ScreenVideoPicker.Completion?
+      let pool = WorkspaceScreenCaptures { completion in
+        finish = completion
+        return true
+      }
+      let document = WorkspaceDocument()
+      document.onScreenCaptureRemoved = { pool.stop($0) }
+      let history = UndoManager()
+      history.groupsByEvent = false
+      history.beginUndoGrouping()
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: history))
+      history.endUndoGrouping()
+      pool.synchronize(document.workspaceDefinition)
+      expectTrue(pool.select(id))
+      let answer = try require(finish)
+      history.undo()
+      expectTrue(!pool.isSelecting(id))
+      history.redo()
+      let stale = Screen(id)
+      answer(.success(stale))
+      expectEqual(pool.state(for: id), .unselected)
+      expectTrue(pool.select(id))
+      expectTrue(await pool.shutdownAndWait().isEmpty)
+      expectEqual(stale.stops, 0)
+      await document.shutdown()
+    }
+
+    @Test(
+      "LUB-1051: Screen stop errors fail Close after cleanup and reach the owner once",
+      .timeLimit(.minutes(1)))
+    func failedScreenStopsPreventClose() async throws {
       let document = WorkspaceDocument()
       var releases = 0
       let coordinator = WorkspaceAppletCoordinator(
         document: document, onShutdown: { releases += 1 })
       let pool = coordinator.windowRuntime.screenCaptures
-      let screens = [Screen(1), Screen(2)]
+      let screens = [Screen(1, failsOnStop: true), Screen(2, failsOnStop: true)]
       pool.synchronize(
         .with {
           $0.videoComponents = screens.map { screen in
