@@ -179,7 +179,12 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
   }
   func openScreenshotsDirectory() { actions.append("screenshotsFolder") }
   var screenStatuses: [Int64: WorkspaceScreenCaptureStatus] = [:]
-  func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? { screenStatuses[id] }
+  @ObservationIgnored private(set) var lastScreenStatusRead: WorkspaceScreenCaptureStatus?
+  func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? {
+    let status = screenStatuses[id]
+    lastScreenStatusRead = status
+    return status
+  }
   var webWidgetStatuses: [Int64: WorkspaceWebWidgetStatus] = [:]
   func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? {
     webWidgetStatuses[internalID]

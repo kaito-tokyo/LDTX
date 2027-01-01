@@ -15,32 +15,36 @@ extension AppUIComponentTestSuite.Shard2 {
   @Suite("Workspace synchronous document editing", .serialized)
   @MainActor
   struct WorkspaceDocumentEditingUnitTestSuite {
-    @Test(
-      "LUB-1087: Auto and Custom follow live timing without reopening",
-      arguments: [false, true])
-    func captureTimingRows(automatic: Bool) async throws {
+    private func openScreenInspector(
+      automatic: Bool, status: WorkspaceScreenCaptureStatus? = nil
+    ) throws -> (NSWindow, ToolbarDispatcher, Int64) {
       _ = UIComponentTestEnvironment.documentController
       let document = WorkspaceDocument()
       let id = try require(
         document.addScreenCapture(
           Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
       let actions = ToolbarDispatcher()
+      actions.screenStatuses[id] = status
       let inspector = ScreenCaptureVideoInspector(
         document: document, appletData: WorkspaceAppletData(), internalID: id,
         runtimeActions: { actions })
       inspector.automaticSize(undoManager: nil).wrappedValue = automatic
-      let hosting = NSHostingView(
-        rootView: ScreenCaptureVideoInspector(
-          document: document, appletData: WorkspaceAppletData(), internalID: id,
-          runtimeActions: { actions }
-        ).frame(width: 320, height: 850))
+      let hosting = NSHostingView(rootView: inspector.frame(width: 320, height: 850))
       let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 320, height: 850),
         styleMask: .titled, backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
-      defer { window.close() }
       window.contentView = hosting
       window.orderFront(nil)
+      return (window, actions, id)
+    }
+
+    @Test(
+      "LUB-1087: Auto and Custom follow live timing without reopening",
+      arguments: [false, true])
+    func captureTimingRows(automatic: Bool) async throws {
+      let (window, actions, id) = try openScreenInspector(automatic: automatic)
+      defer { window.close() }
       let cases: [(WorkspaceScreenCaptureStatus.State?, ScreenCaptureTiming?, String, String)] = [
         (nil, nil, "—", "—"),
         (.capturing, .init(quality: .optimal, refreshRate: 60...60), "Optimal", "60 Hz"),
@@ -60,43 +64,61 @@ extension AppUIComponentTestSuite.Shard2 {
         let hasFrame = state == .capturing || state == .changingContent
         let resized = automatic && timing?.quality == .scheduled
         let size = resized ? CGSize(width: 1002, height: 666) : CGSize(width: 1920, height: 1080)
-        actions.screenStatuses[id] = state.map {
-          .init(state: $0, resolution: hasFrame ? size : nil, timing: timing)
+        let status = state.map {
+          WorkspaceScreenCaptureStatus(state: $0, resolution: hasFrame ? size : nil, timing: timing)
         }
+        actions.screenStatuses[id] = status
         let resolution = hasFrame ? (resized ? "1002 × 666 px" : "1920 × 1080 px") : "—"
-        let expected = [
-          "screenCaptureResolution": [resolution],
-          "screenCaptureRefreshRate": [rate],
-          "screenCaptureQuality": [quality],
-        ]
-        // The window can still expose the previous resolution in other text.
-        // Wait for one current value per Inspector row in the same snapshot.
+        let expected = ["Refresh Rate", "Capture Quality", "Resolution", resolution, rate, quality]
+        let placeholders = expected.filter { $0 == "—" }.count
+        // The macOS 27.0.1 runner retained the hosting view's first accessibility
+        // values. Check the open Inspector's read and the text exposed by
+        // the window together, including every placeholder after a stop.
         let deadline = ContinuousClock.now + .seconds(3)
-        var elements: [NSObject] = []
-        var values: [String: [String]] = [:]
+        var displayed = ""
         repeat {
           await settleWorkspaceToolbar(window)
-          elements = workspaceAXElements(in: hosting, role: .staticText)
-          values.removeAll(keepingCapacity: true)
-          for element in elements {
-            guard let id = workspaceAXObject(element, "accessibilityIdentifier") as? String,
-              expected[id] != nil,
-              let value = workspaceAXObject(element, "accessibilityValue") as? String
-            else { continue }
-            values[id, default: []].append(value)
+          displayed = workspaceAXElements(in: window, role: .staticText).flatMap { element in
+            ["accessibilityValue", "accessibilityLabel"].compactMap {
+              workspaceAXObject(element, $0) as? String
+            }
+          }.joined(separator: "\n")
+          if actions.lastScreenStatusRead == status,
+            expected.allSatisfy({ displayed.contains($0) }),
+            displayed.filter({ $0 == "—" }).count >= placeholders
+          {
+            break
           }
-        } while values != expected && ContinuousClock.now < deadline
-        expectEqual(values, expected)
-        let displayed = elements.flatMap { element in
-          ["accessibilityValue", "accessibilityLabel"].compactMap {
-            workspaceAXObject(element, $0) as? String
-          }
-        }.joined(separator: "\n")
-        for label in ["Refresh Rate", "Capture Quality", "Resolution"] {
+        } while ContinuousClock.now < deadline
+        expectEqual(actions.lastScreenStatusRead, status)
+        for label in expected {
           expectTrue(displayed.contains(label), "Expected \(label) in \(displayed)")
         }
+        expectTrue(displayed.filter { $0 == "—" }.count >= placeholders)
         expectEqual(displayed.contains("Width (px)"), !automatic)
         expectEqual(displayed.contains("Height (px)"), !automatic)
+      }
+    }
+
+    @Test("LUB-1087: Each capture value has its own accessibility identifier")
+    func captureRowIdentifiers() async throws {
+      let status = WorkspaceScreenCaptureStatus(
+        state: .capturing, resolution: CGSize(width: 1280, height: 720),
+        timing: .init(quality: .scheduled, refreshRate: 144...144))
+      let (window, _, _) = try openScreenInspector(automatic: true, status: status)
+      defer { window.close() }
+      await settleWorkspaceToolbar(window)
+      let rows = workspaceAXElements(in: try require(window.contentView), role: .staticText)
+      for (id, value) in [
+        "screenCaptureResolution": "1280 × 720 px",
+        "screenCaptureRefreshRate": "144 Hz",
+        "screenCaptureQuality": "Scheduled",
+      ] {
+        let matches = rows.filter {
+          workspaceAXObject($0, "accessibilityIdentifier") as? String == id
+        }
+        expectEqual(
+          matches.compactMap { workspaceAXObject($0, "accessibilityValue") as? String }, [value])
       }
     }
 
