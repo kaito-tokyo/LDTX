@@ -44,11 +44,14 @@ The Workspace clock still sets Program presentation times. A screen timestamp
 only helps choose an input picture. Both Canvases share one copy scheduler
 per selected stream. Each scheduler admits at most one copy per active
 Program tick. The clock delivers a tick to both Canvases before it produces
-the next tick. Each Canvas queues a reference to the first sample for that
-tick, even when the other Canvas has already finished rendering. Dropping
-or rendering the queued tick releases that reference. A blank or retired
-stream invalidates queued images as well. The render queues never wait for
-a screen copy. A late copy remains available for the next tick.
+the next tick. The first read of each screen ID determines its image for
+that tick, including an absent stream. Installing or replacing a stream
+after that read cannot supply an image until the next tick. Each Canvas
+queues a reference to the selected sample, even when the other Canvas has
+already finished rendering. Dropping or rendering the queued tick releases
+that reference. A blank or retired stream invalidates queued images as well.
+The render queues never wait for a screen copy. A late copy remains
+available for the next tick.
 
 The copy runs on the stream's serial queue. On unified memory, images with
 at most 3,686,400 pixels (2560 × 1440 in either orientation) use a CPU copy

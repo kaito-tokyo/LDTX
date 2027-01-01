@@ -18,10 +18,18 @@ public final class ScreenVideoFrameStore: Sendable {
     let scheduler: ScreenVideoFrameScheduler?
   }
 
-  private let slots = Mutex<[Int64: Entry]>([:])
+  private struct State {
+    var entries: [Int64: Entry] = [:]
+    // One Workspace tick spans both Canvas callbacks, even if a slot is
+    // installed or replaced between them. A missing slot counts as a read.
+    var tick: WorkspaceProgramClockTick?
+    var sampledIDs: Set<Int64> = []
+  }
+
+  private let state = Mutex(State())
 
   public func latestFrame(for id: Int64) -> CapturedVideoFrame? {
-    slots.withLock { $0[id] }?.slot.latest
+    state.withLock { $0.entries[id] }?.slot.latest
   }
 
   /// The clock delivers a tick to both Canvases before producing the next one.
@@ -43,7 +51,7 @@ public final class ScreenVideoFrameStore: Sendable {
   ) -> CapturedVideoFrame? {
     if let snapshot {
       guard let sample = snapshot.images[id],
-        slots.withLock({ $0[id]?.slot === sample.slot })
+        state.withLock({ $0.entries[id]?.slot === sample.slot })
       else { return nil }
       return sample.frame
     }
@@ -53,14 +61,24 @@ public final class ScreenVideoFrameStore: Sendable {
 
   private func sample(for id: Int64, at tick: WorkspaceProgramClockTick) -> ScreenVideoSlot.Sample?
   {
-    guard let entry = slots.withLock({ $0[id] }) else { return nil }
-    let sample = entry.slot.sample(at: tick)
-    entry.scheduler?.didSample(tick)
+    var scheduler: ScreenVideoFrameScheduler?
+    let sample = state.withLock { state -> ScreenVideoSlot.Sample? in
+      if state.tick?.timelineID != tick.timelineID || state.tick?.index != tick.index {
+        if let last = state.tick, tick.uptimeSeconds < last.uptimeSeconds { return nil }
+        state.tick = tick
+        state.sampledIDs.removeAll(keepingCapacity: true)
+      }
+      let first = state.sampledIDs.insert(id).inserted
+      guard let entry = state.entries[id] else { return nil }
+      if first { scheduler = entry.scheduler }
+      return entry.slot.sample(at: tick, first: first)
+    }
+    scheduler?.didSample(tick)
     return sample
   }
 
   func didRender(_ tick: WorkspaceProgramClockTick) {
-    let entries = slots.withLock { $0 }
+    let entries = state.withLock { $0.entries }
     for entry in entries.values { entry.scheduler?.didRender(tick) }
   }
 
@@ -73,9 +91,9 @@ public final class ScreenVideoFrameStore: Sendable {
   }
 
   private func replace(_ id: Int64, with entry: Entry?) {
-    slots.withLock {
-      $0[id]?.slot.retire()
-      $0[id] = entry
+    state.withLock {
+      $0.entries[id]?.slot.retire()
+      $0.entries[id] = entry
     }
   }
 }
@@ -106,13 +124,15 @@ final class ScreenVideoSlot: Sendable {
 
   /// Pin the first sample across the two Canvases sharing a tick, even when
   /// the faster Canvas finishes and releases the next copy early.
-  func sample(at tick: WorkspaceProgramClockTick) -> Sample? {
+  fileprivate func sample(at tick: WorkspaceProgramClockTick, first: Bool) -> Sample? {
     state.withLock { state in
       guard !state.retired else { return nil }
-      if state.tick?.timelineID != tick.timelineID || state.tick?.index != tick.index {
-        if let last = state.tick, tick.uptimeSeconds < last.uptimeSeconds { return nil }
+      if first {
         state.tick = tick
         state.sampled = state.frame
+      } else if state.tick?.timelineID != tick.timelineID || state.tick?.index != tick.index {
+        // The first read saw no slot, a previous stream, or an image since blanked.
+        return nil
       }
       guard let image = state.sampled else { return nil }
       return Sample(slot: self, generation: state.generation, image: image)

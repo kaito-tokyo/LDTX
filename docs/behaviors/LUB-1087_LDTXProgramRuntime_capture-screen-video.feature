@@ -160,6 +160,7 @@ Feature: Capture video from content selected for a Workspace
     Given both Canvases use the same screen capture
     When the source updates between their samples of the same Program tick
     Then both Canvases use the first image sampled for that tick
+    And if the first Canvas found no stream, neither shows a new image until the next tick
 
   @LUB-1087.20 @Integration
   Scenario: Preserve a final screen update while copies are busy
@@ -263,6 +264,7 @@ Feature: Capture video from content selected for a Workspace
     Given a Canvas has queued a screen picture
     When sharing goes blank or the stream is replaced before rendering
     Then that tick cannot show the old picture or substitute the next one
+    And a second Canvas sampling that tick cannot adopt the replacement either
 
   @LUB-1087.35 @Integration
   Scenario: Preserve the chroma location across Direct rendering paths

@@ -1609,6 +1609,34 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1087: Installing a screen between Canvases only makes it visible on the next tick")
+  func installBetweenCanvases() throws {
+    let tick = makeProgramTicks()
+    let store = ScreenVideoFrameStore()
+    func readySlot(_ sequence: UInt64) throws -> ScreenVideoSlot {
+      let slot = ScreenVideoSlot()
+      slot.publish(
+        .init(
+          pixelBuffer: try input(), sourcePresentationTime: .zero,
+          captureSessionID: UUID(), sequenceNumber: sequence))
+      return slot
+    }
+    let first = store.snapshot(for: [1], at: tick(0))
+    store.install(try readySlot(1), for: 1)
+    store.install(try readySlot(2), for: 2)
+    let second = store.snapshot(for: [1, 2], at: tick(0))
+    for snapshot in [first, second] {
+      expectTrue(store.frame(for: 1, tick: tick(0), snapshot: snapshot) == nil)
+    }
+    expectTrue(store.frame(for: 1, tick: tick(0)) == nil)
+    expectEqual(store.frame(for: 2, tick: tick(0), snapshot: second)?.sequenceNumber, 2)
+    expectEqual(store.frame(for: 1, tick: tick(1))?.sequenceNumber, 1)
+    store.install(nil, for: 1)
+    store.install(try readySlot(3), for: 1)
+    expectTrue(store.frame(for: 1, tick: tick(1)) == nil)
+    expectEqual(store.frame(for: 1, tick: tick(2))?.sequenceNumber, 3)
+  }
+
   @Test("LUB-1087: Pending ticks cannot restore blank, missing or retired screen images")
   func invalidatePendingScreens() throws {
     let tick = makeProgramTicks()
@@ -1627,11 +1655,13 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     slot.publish(nil)
     slot.publish(frame)
     expectTrue(store.frame(for: 1, tick: tick(1), snapshot: beforeBlank) == nil)
+    expectTrue(store.frame(for: 1, tick: tick(1)) == nil)
     let beforeReplacement = store.snapshot(for: [1], at: tick(2))
     let replacement = ScreenVideoSlot()
     replacement.publish(frame)
     store.install(replacement, for: 1)
     expectTrue(store.frame(for: 1, tick: tick(2), snapshot: beforeReplacement) == nil)
+    expectTrue(store.frame(for: 1, tick: tick(2)) == nil)
     expectTrue(store.frame(for: 1, tick: tick(3)) != nil)
   }
 
