@@ -74,6 +74,13 @@ one quad over its `destinationRect` with its own fragment function.
   path as an unmasked camera. At unit scale the input texture determines the
   layer's pixel dimensions on either Canvas. Crop reduces that extent before
   scaling. Canvas clipping adjusts the sampled region without stretching it.
+  Before clipping, discard only floating-point round-trip errors within two
+  units in the last place of an integer pixel. This preserves odd positions
+  and leaves fractional placements on the regular sampling path.
+  For a cropped screen, restrict linear sampling to the visible texel centers
+  on each plane, accounting for the source chroma location. Apply the same
+  bounds when replacing chroma for fully covered blocks. If the crop contains
+  no center on an axis, use the nearest sample to its midpoint.
   Both Programs read the same Workspace frame store. A missing frame omits
   the layer without delaying other layers or changing the Program clock.
 - **Direct screen drawing** uses integer reads from the 420v planes.

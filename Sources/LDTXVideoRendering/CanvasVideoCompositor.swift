@@ -71,6 +71,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     var videoRange: UInt32
     var padding0: UInt32 = 0
     var chromaOffset = SIMD2<Float>.zero
+    var lumaBounds = SIMD4<Float>(0, 0, 1, 1)
+    var chromaBounds = SIMD4<Float>(0, 0, 1, 1)
   }
 
   private struct RetainedUniforms {
@@ -728,9 +730,31 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     // grid must cancel the offset just as a sampled screen does.
     if outputOffset != .zero || component.source.contentKind == .screenCapture {
       let size = SIMD2(Float(CVPixelBufferGetWidth(buffer)), Float(CVPixelBufferGetHeight(buffer)))
-      uniforms.chromaOffset -= ChromaGrid(buffer).offset / size
+      let sourceOffset = ChromaGrid(buffer).offset
+      uniforms.chromaOffset -= sourceOffset / size
+      if component.source.contentKind == .screenCapture, component.sourceRect != SIMD4(0, 0, 1, 1) {
+        uniforms.lumaBounds = sampleBounds(component.sourceRect, size: size, offset: .zero)
+        uniforms.chromaBounds = sampleBounds(
+          component.sourceRect, size: size / 2, offset: sourceOffset / 2)
+      }
     }
     return uniforms
+  }
+
+  /// Keep the bilinear footprint inside the visible screen. A crop narrower
+  /// than one sample can contain no center, so use its nearest texel.
+  private static func sampleBounds(
+    _ crop: SIMD4<Float>, size: SIMD2<Float>, offset: SIMD2<Float>
+  ) -> SIMD4<Float> {
+    let start = crop.lowHalf * size - offset
+    let end = (crop.lowHalf + crop.highHalf) * size - offset
+    var first = (start - 0.5).rounded(.up)
+    var last = (end - 0.5).rounded(.up) - 1
+    let empty = first .> last
+    let nearest = ((start + end) * 0.5).rounded(.down)
+    first.replace(with: nearest, where: empty)
+    last.replace(with: nearest, where: empty)
+    return SIMD4(lowHalf: (first + 0.5) / size, highHalf: (last + 0.5) / size)
   }
 
   private func encodeRetainedTexture(

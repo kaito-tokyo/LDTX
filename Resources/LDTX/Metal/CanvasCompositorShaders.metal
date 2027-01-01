@@ -130,9 +130,15 @@ struct CanvasCameraUniforms {
     uint videoRange;
     uint padding0;
     float2 chromaOffset;
+    float4 lumaBounds;
+    float4 chromaBounds;
 };
 
 constexpr sampler canvasLinearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+
+static inline float2 canvasChromaUV(float2 uv, constant CanvasCameraUniforms& camera) {
+    return clamp(uv + camera.chromaOffset, camera.chromaBounds.xy, camera.chromaBounds.zw);
+}
 
 static inline float canvasSampleUint8(texture2d<uint, access::read> texture, float2 uv) {
     float2 size = float2(texture.get_width(), texture.get_height());
@@ -160,8 +166,9 @@ fragment float4 canvasCameraFragment(
     texture2d<float> foregroundShare [[texture(3), function_constant(canvasCameraHasForegroundShare)]]
 ) {
     float2 uv = camera.sourceOrigin + in.uv * camera.sourceScale;
-    float y = luma.sample(canvasLinearClamp, uv).r;
-    float2 c = chroma.sample(canvasLinearClamp, uv + camera.chromaOffset).rg - 128.0f / 255.0f;
+    float2 lumaUV = clamp(uv, camera.lumaBounds.xy, camera.lumaBounds.zw);
+    float y = luma.sample(canvasLinearClamp, lumaUV).r;
+    float2 c = chroma.sample(canvasLinearClamp, canvasChromaUV(uv, camera)).rg - 128.0f / 255.0f;
     if (camera.videoRange != 0u) {
         y = (y - 16.0f / 255.0f) * (255.0f / 219.0f);
         c *= 255.0f / 224.0f;
@@ -297,9 +304,8 @@ kernel void canvasDirectCameraChromaKernel(
     uint4 rect = rects[uniforms.layerIndex];
     float2 center = float2(base - rect.xy) + 1.0f;
     float2 uv = uniforms.camera.sourceOrigin
-        + center / float2(rect.zw - rect.xy) * uniforms.camera.sourceScale
-        + uniforms.camera.chromaOffset;
-    float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
+        + center / float2(rect.zw - rect.xy) * uniforms.camera.sourceScale;
+    float2 c = chroma.sample(canvasLinearClamp, canvasChromaUV(uv, uniforms.camera)).rg - 128.0f / 255.0f;
     if (uniforms.camera.videoRange != 0u) {
         c *= 255.0f / 224.0f;
     }

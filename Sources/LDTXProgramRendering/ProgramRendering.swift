@@ -439,14 +439,21 @@ extension InputDeviceComponent {
 
   fileprivate func unclippedDestinationPixelRect(
     canvasWidth: Float,
-    canvasHeight: Float
+    canvasHeight: Float,
+    intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
     let source = sourceUVRect()
-    let scaleX = destinationScaleX
-    let scaleY = destinationScaleY
-    let rectWidth = canvasWidth * source.z * scaleX
-    let rectHeight = canvasHeight * source.w * scaleY
-    return SIMD4<Float>(destinationX, destinationY, rectWidth, rectHeight)
+    let width = (intrinsicSize?.x ?? canvasWidth) * source.z * destinationScaleX
+    let height = (intrinsicSize?.y ?? canvasHeight) * source.w * destinationScaleY
+    guard intrinsicSize != nil else { return SIMD4(destinationX, destinationY, width, height) }
+    // Apply the same round-trip tolerance as Direct before either clipping or
+    // deriving visible UVs. A saved 63 / 1920 can otherwise start at pixel 62.
+    func screenPixel(_ value: Float) -> Float {
+      let nearest = value.rounded()
+      return abs(value - nearest) <= 2 * value.ulp ? nearest : value
+    }
+    return SIMD4(
+      screenPixel(destinationX), screenPixel(destinationY), screenPixel(width), screenPixel(height))
   }
 
   fileprivate func clippedDestinationPixelRect(
@@ -455,8 +462,7 @@ extension InputDeviceComponent {
     intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
     let rect = unclippedDestinationPixelRect(
-      canvasWidth: intrinsicSize?.x ?? canvasWidth,
-      canvasHeight: intrinsicSize?.y ?? canvasHeight
+      canvasWidth: canvasWidth, canvasHeight: canvasHeight, intrinsicSize: intrinsicSize
     )
     let x0 = min(max(min(rect.x, rect.x + rect.z), 0), canvasWidth)
     let y0 = min(max(min(rect.y, rect.y + rect.w), 0), canvasHeight)
@@ -471,8 +477,7 @@ extension InputDeviceComponent {
     intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
     let full = unclippedDestinationPixelRect(
-      canvasWidth: intrinsicSize?.x ?? canvasWidth,
-      canvasHeight: intrinsicSize?.y ?? canvasHeight
+      canvasWidth: canvasWidth, canvasHeight: canvasHeight, intrinsicSize: intrinsicSize
     )
     let clipped = clippedDestinationPixelRect(
       canvasWidth: canvasWidth,

@@ -158,6 +158,43 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     }
   }
 
+  @Test(
+    "LUB-1087: Zooming a screen crop excludes bright borders from luma and chroma",
+    arguments: [false, true])
+  func screenCropSampling(leftSited: Bool) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: 8, height: 8, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    let input = try makeNV12InputPixelBuffer(width: 8, height: 8)
+    if leftSited {
+      CVBufferSetAttachment(
+        input, kCVImageBufferChromaLocationTopFieldKey, kCVImageBufferChromaLocation_Left,
+        .shouldPropagate)
+    }
+    do {
+      CVPixelBufferLockBaseAddress(input, [])
+      defer { CVPixelBufferUnlockBaseAddress(input, []) }
+      for plane in 0...1 {
+        let base = try require(CVPixelBufferGetBaseAddressOfPlane(input, plane))
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(input, plane)
+        for row in 0..<(8 >> plane) {
+          let line = base.advanced(by: row * stride)
+          memset(line, 224, 8)
+          if ((2 >> plane)..<(6 >> plane)).contains(row) {
+            memset(line.advanced(by: 2), plane == 0 ? 48 : 64, 4)
+          }
+        }
+      }
+    }
+    let screen = try edgeCommand(
+      input, rect: [0, 0, 8, 8], device: device,
+      crop: [0.25, 0.25, 0.5, 0.5], contentKind: .screenCapture)
+    let result = try Planes(compositor.renderCommands([screen]))
+    expectTrue(result.luma.allSatisfy { $0 == 48 })
+    expectTrue(result.chroma.allSatisfy { $0 == 64 })
+  }
+
   @Test("LUB-1087: Mixed screen grids shift only the incompatible chroma")
   func mixedScreenChroma() throws {
     let device = try require(MTLCreateSystemDefaultDevice())
