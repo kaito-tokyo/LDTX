@@ -284,7 +284,10 @@ extension WorkspaceAppletCoordinator {
     guard screenCaptureStatus(id) != nil,
       document.workspaceDefinition.videoComponents.contains(where: { $0.internalID == id })
     else { return false }
-    return windowRuntime.screenCaptures.select(id)
+    return windowRuntime.screenCaptures.select(id) { [weak self] error in
+      guard let self, !isClosing else { return }
+      reportError(error)
+    }
   }
 
   public func stopScreenCapture(_ id: Int64) {

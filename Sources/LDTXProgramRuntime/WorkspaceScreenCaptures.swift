@@ -107,8 +107,11 @@ public final class WorkspaceScreenCaptures {
   }
 
   /// Returns false if no saved component exists or the shared picker is busy.
+  /// Report only a failure of this picker request. Stream failures are persistent state.
   @discardableResult
-  public func select(_ id: Int64) -> Bool {
+  public func select(
+    _ id: Int64, onFailure: @escaping @MainActor (Error) -> Void = { _ in }
+  ) -> Bool {
     guard !closed, settings[id] != nil, requests[id] == nil else { return false }
     let request = UUID()
     selectionErrors[id] = nil
@@ -121,11 +124,14 @@ public final class WorkspaceScreenCaptures {
       switch result {
       case .success(let target?):
         self.start(target, for: id)
-      case .success(nil):
+      case .success(nil), .failure(is CancellationError):
+        if self.states[id] == .selecting { self.states[id] = previous }
+      case .failure(let error as CocoaError) where error.code == .userCancelled:
         if self.states[id] == .selecting { self.states[id] = previous }
       case .failure(let error):
         self.selectionErrors[id] = error.localizedDescription
         if self.targets[id] == nil { self.states[id] = .failed(error.localizedDescription) }
+        onFailure(error)
       }
     }
     if !accepted {
