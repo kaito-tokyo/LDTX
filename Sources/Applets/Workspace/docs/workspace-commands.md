@@ -56,9 +56,11 @@ the target Workspace. Enhanced Broadcasting uses its stream plan for Start and
 Resume. Each response applies only to the sheet and operation still on screen.
 The saved output settings must still match when the service starts. Keep the
 selected Twitch and YouTube assignments and their Keychain entries in memory
-for this attempt only. Compare the active destinations before saving, after
-preparation and after any access prompt or Enhanced Broadcasting plan. Build
-the services from those same entries. A change requires another explicit
+for this attempt only. Compare both the current output settings and the
+selected keys before saving, after preparation, after capture access and
+after the user accepts an Enhanced Broadcasting plan. Disabling a service
+invalidates the confirmation even when its key stays the same. Build the
+services from the confirmed entries. A change requires another explicit
 Start or Resume and leaves a paused session paused.
 
 The activity assertion requests that macOS keep the system and display

@@ -283,11 +283,16 @@ public final class WorkspaceV4RecordingSession {
 
     // Access prompts and the Enhanced plan can each suspend startup. Recheck
     // after both waits and build every service from the same selected entries.
+    func validateDestinations() throws {
+      guard windowRuntime.workspace.outputSettings == output else {
+        throw Self.outputSettingsChanged
+      }
+      _ = try streamKeys(for: output, matching: keys)
+    }
+
     var enhanced: EnhancedOutput?
     do {
-      if confirmedKeys != nil {
-        _ = try streamKeys(for: output, matching: keys)
-      }
+      if confirmedKeys != nil { try validateDestinations() }
       if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
         switch await prepareTwitchEnhancedBroadcasting(
           output: output, keys: keys, resuming: resuming, mode: twitchMode,
@@ -298,7 +303,7 @@ public final class WorkspaceV4RecordingSession {
         case .failure(let error): return .failure(error)
         }
         guard state == .starting else { return await interruptedStartResult() }
-        _ = try streamKeys(for: output, matching: keys)
+        try validateDestinations()
       }
     } catch {
       sleepInhibitor.stop()

@@ -84,7 +84,26 @@ Feature: Confirm Workspace output changes
     And a landscape-only start would be unaffected
 
   @LUB-1088.8 @Integration
-  Scenario: Reject an Enhanced Broadcasting plan after a key change
-    Given a paused Workspace shows the Enhanced Broadcasting plan
-    When the Twitch key changes before the user accepts the plan
-    Then the session stays paused and no output connects
+  Scenario Outline: Reject an outdated Enhanced Broadcasting plan
+    Given a Workspace shows the Enhanced Broadcasting plan for <operation>
+    When <change> before the user accepts the plan
+    Then the session returns to <state> and no output connects
+
+    Examples:
+      | operation | change                               | state  |
+      | Start     | the Twitch key changes               | idle   |
+      | Resume    | the Twitch key changes               | paused |
+      | Start     | Twitch is disabled with the same key | idle   |
+      | Resume    | Twitch is disabled with the same key | paused |
+
+  @LUB-1088.9 @UIComponent
+  Scenario Outline: Recheck the confirmed destinations after capture access
+    Given the user has confirmed <operation> with Twitch enabled
+    When Twitch is disabled during startup without changing the key
+    Then the session returns to <state> before any output connects
+    And the Workspace asks the user to check the destinations again
+
+    Examples:
+      | operation | state  |
+      | Start     | idle   |
+      | Resume    | paused |

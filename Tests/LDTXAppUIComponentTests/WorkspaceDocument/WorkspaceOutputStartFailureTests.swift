@@ -418,9 +418,11 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
-      "LUB-1088: A change after admission cannot replace the selected Twitch key",
-      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume])
-    func twitchKeyChangesDuringSessionStartup(_ command: WorkspaceOutputCommand) async throws {
+      "LUB-1088: Recheck Twitch settings and the selected key after capture access",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume], [false, true])
+    func twitchChangesDuringSessionStartup(_ command: WorkspaceOutputCommand, disableTwitch: Bool)
+      async throws
+    {
       let suite = "TwitchSessionStartup.\(UUID())"
       let defaults = try require(UserDefaults(suiteName: suite))
       defer { defaults.removePersistentDomain(forName: suite) }
@@ -442,11 +444,17 @@ extension AppUIComponentTestSuite.Shard2 {
       key.isBandwidthTest = false
       let replacement = try JSONEncoder().encode([key])
       var reachedStartup = false
-      session.stateDidChange = { state in
+      session.stateDidChange = { [weak document = workspace.document] state in
         notify?(state)
         if state == .starting {
           reachedStartup = true
-          stored.withLock { $0 = replacement }
+          if disableTwitch {
+            document?.editWorkspace(undoManager: nil) {
+              $0.outputSettings.twitchEnabled = false
+            }
+          } else {
+            stored.withLock { $0 = replacement }
+          }
         }
       }
       await command.perform(in: coordinator)

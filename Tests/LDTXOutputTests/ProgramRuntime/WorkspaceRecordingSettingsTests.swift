@@ -274,8 +274,10 @@ extension OutputTestSuite {
       expectEqual(session.state, .idle)
     }
 
-    @Test("LUB-1088: Recheck the selected stream key after accepting an Enhanced plan")
-    func streamKeyChangesDuringEnhancedPlan() async throws {
+    @Test(
+      "LUB-1088: Recheck output settings and the key after accepting an Enhanced plan",
+      arguments: [false, true], [false, true])
+    func changesDuringEnhancedPlan(resuming: Bool, disableTwitch: Bool) async throws {
       var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
       workspace.definition.programs = [.with { $0.internalID = 1 }]
       workspace.outputSettings.recordingEnabled = false
@@ -301,17 +303,23 @@ extension OutputTestSuite {
         twitchEnhancedBroadcasting: .init(
           client: try TwitchEnhancedBroadcastingUnitTestSuite.clientWithLandscapeTrack()))
       let keys = try session.streamKeys(for: workspace.outputSettings)
-      session.state = .paused
+      let initial: WorkspaceRecordingState = resuming ? .paused : .idle
+      session.state = initial
       session.confirmOutputStart = { _ in
-        key.isBandwidthTest = false
+        if disableTwitch {
+          workspace.outputSettings.twitchEnabled = false
+        } else {
+          key.isBandwidthTest = false
+        }
         return true
       }
       let result = await session.startWithResult(confirmedKeys: keys)
-      expectTrue(!key.isBandwidthTest)
-      expectEqual(session.state, .paused)
+      expectEqual(workspace.outputSettings.twitchEnabled, !disableTwitch)
+      expectEqual(key.isBandwidthTest, disableTwitch)
+      expectEqual(session.state, initial)
       expectTrue(session.sessionOutputSettings == nil)
       guard case .failure(let error) = result else {
-        Issue.record("The accepted plan authorized a different key")
+        Issue.record("The accepted plan authorized a changed destination")
         return
       }
       expectEqual(error.domain, "WorkspaceOutput")
