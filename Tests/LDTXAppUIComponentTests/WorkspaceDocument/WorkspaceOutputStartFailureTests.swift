@@ -321,10 +321,41 @@ extension AppUIComponentTestSuite.Shard2 {
         }
       }
       let view = WorkspaceOutputDialogView(
-        dialog: .init(command), document: document, respond: { _, _ in })
+        dialog: .init(command, settings: document.workspaceOutputSettings), respond: { _, _ in })
       expectTrue(view.message.contains("YouTube"))
       expectEqual(view.message.contains("local recording"), listed)
       await document.shutdown()
+    }
+
+    @Test(
+      "LUB-1088: A queued confirmation cannot approve a new destination",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume])
+    func destinationChangesBeforeResponse(_ command: WorkspaceOutputCommand) async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      coordinator.recordingSession.state = initial
+      workspace.saveForOutput(succeeds: false)
+      await command.perform(in: coordinator)
+      let dialog = try require(workspace.document.outputDialog)
+      let view = WorkspaceOutputDialogView(dialog: dialog, respond: { _, _ in })
+      let original = view.message
+      expectTrue(original.contains("local recording"))
+      // The button enqueues a Task. Edit the destinations before its response runs.
+      let answer = Task { await coordinator.resolveOutputDialog(dialog, proceed: true) }
+      workspace.document.editWorkspace(undoManager: nil) {
+        $0.outputSettings.youtubeEnabled = true
+      }
+      expectEqual(view.message, original)
+      await answer.value
+      expectEqual(workspace.saveCount, 0)
+      expectEqual(coordinator.recordingSession.state, initial)
+      expectEqual(workspace.document.recordingState, initial)
+      expectTrue(workspace.document.outputDialog == nil)
+      expectEqual(
+        workspace.document.operationErrors.first?.localizedFailureReason,
+        "Output settings changed. Review the destinations and start output again.")
+      await workspace.close()
     }
 
     @Test(

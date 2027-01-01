@@ -50,3 +50,16 @@ Feature: Confirm Workspace output changes
       | Resume    | on      | Landscape | shown   |
       | Start     | on      | Portrait  | shown   |
       | Resume    | off     | both      | omitted |
+
+  @LUB-1088.5 @UIComponent
+  Scenario Outline: Reject a response to an outdated set of destinations
+    Given output is <state> and the <operation> dialog lists only local recording
+    When YouTube is enabled between pressing the button and processing the response
+    Then the original dialog still describes only local recording
+    And output stays <state> without saving or starting
+    And the user is asked to review the changed destinations
+
+    Examples:
+      | state  | operation |
+      | idle   | Start     |
+      | paused | Resume    |

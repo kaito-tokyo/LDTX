@@ -25,7 +25,7 @@ private struct WorkspaceOutputStartSheet: ViewModifier {
           set: { _ in })
       ) {
         if let dialog = document.outputDialog {
-          WorkspaceOutputDialogView(dialog: dialog, document: document, respond: respond)
+          WorkspaceOutputDialogView(dialog: dialog, respond: respond)
             .id(dialog.id)
             .interactiveDismissDisabled()
         } else if let plan = document.pendingOutputStart {

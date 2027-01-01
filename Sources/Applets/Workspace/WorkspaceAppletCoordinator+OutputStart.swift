@@ -22,7 +22,15 @@ import SwiftUI
 
 extension WorkspaceAppletCoordinator {
   public func startOutput() async throws {
-    try await startOutput { [self] in try await recordingSession.startWithResult().get() }
+    try await startOutput(requestedSettings: document.workspaceOutputSettings)
+  }
+
+  public func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4)
+    async throws
+  {
+    try await startOutput(requestedSettings: requestedSettings) { [self] in
+      try await recordingSession.startWithResult().get()
+    }
   }
 
   /// Every failure is reported once: a rejection before the command is submitted here, a failed
@@ -30,12 +38,15 @@ extension WorkspaceAppletCoordinator {
   /// cancelled is thrown without being reported.
   ///
   /// Output starts from the saved Workspace, so unsaved changes are saved first.
-  func startOutput(using start: @escaping @MainActor () async throws -> Void) async throws {
+  func startOutput(
+    requestedSettings settings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4? = nil,
+    using start: @escaping @MainActor () async throws -> Void
+  ) async throws {
     guard !outputStartInFlight, document.outputDialog == nil else {
       throw CocoaError(.userCancelled)
     }
     outputStartInFlight = true
-    let requestedSettings = document.workspaceOutputSettings
+    let requestedSettings = settings ?? document.workspaceOutputSettings
     var attemptedStart = false
     var savesFirst = false
     // Saving can show a provisional starting state before the command runs.
@@ -44,6 +55,8 @@ extension WorkspaceAppletCoordinator {
       outputStartInFlight = false
     }
     do {
+      // Reject a stale sheet before saving changes or preparing any outputs.
+      try validateOutputSettings(requestedSettings, includingRuntime: false)
       try validateOutputStartAdmission()
       _ = try savedWorkspaceURL()
       savesFirst = hasUnsavedChanges
@@ -78,11 +91,7 @@ extension WorkspaceAppletCoordinator {
         try await validateOutputWorkspace()
         // An external edit during preparation must not swap the confirmed
         // destinations or change an Enhanced start to one without a plan sheet.
-        guard windowRuntime.workspace.outputSettings == requestedSettings else {
-          throw rejectedOutputStart(
-            "outputSettingsChanged", domain: "WorkspaceOutput", code: 4,
-            "Output settings changed. Review the destinations and start output again.")
-        }
+        try validateOutputSettings(requestedSettings, includingRuntime: true)
         attemptedStart = true
         do { try await start() } catch let error as CocoaError where error.code == .userCancelled {
           // The user's choice is not a failure of the command: failing it would present an
@@ -104,6 +113,18 @@ extension WorkspaceAppletCoordinator {
   {
     Self.actionLogger.notice("output start rejected reason=\(reason, privacy: .public)")
     return NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: message])
+  }
+
+  private func validateOutputSettings(
+    _ requested: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4, includingRuntime: Bool
+  ) throws {
+    guard document.workspaceOutputSettings == requested,
+      !includingRuntime || windowRuntime.workspace.outputSettings == requested
+    else {
+      throw rejectedOutputStart(
+        "outputSettingsChanged", domain: "WorkspaceOutput", code: 4,
+        "Output settings changed. Review the destinations and start output again.")
+    }
   }
 
   private func validateOutputStartAdmission() throws {

@@ -31,7 +31,8 @@ public protocol WorkspaceRuntimeActions: AnyObject {
     WorkspaceCommandOutcome, Never
   >
   @MainActor func updateProgramRuntimes()
-  @MainActor func startOutput() async throws
+  @MainActor func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4)
+    async throws
   @MainActor var canCutRecording: Bool { get }
   @MainActor func cutRecording() async
   @MainActor func pauseOutput() async

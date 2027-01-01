@@ -44,7 +44,8 @@ extension WorkspaceRuntimeActions {
   }
 
   @MainActor public func toggleOutput(
-    document: WorkspaceDocument, documentContext: (any WorkspaceDocumentContext)?
+    document: WorkspaceDocument, documentContext: (any WorkspaceDocumentContext)?,
+    requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4? = nil
   ) async {
     guard
       WorkspaceOutputControls(
@@ -55,7 +56,10 @@ extension WorkspaceRuntimeActions {
     if state == .recording {
       await pauseOutput()
     } else {
-      do { try await startOutput() } catch {
+      do {
+        try await startOutput(
+          requestedSettings: requestedSettings ?? document.workspaceOutputSettings)
+      } catch {
         let error = error as NSError
         // The user cancelled the start, for example at a warning; there is nothing to report.
         guard !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) else {

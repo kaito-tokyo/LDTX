@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import LDTXCorelibs
 import LDTXWorkspaceAppletModel
 import SwiftUI
 
@@ -24,21 +25,25 @@ public enum WorkspaceOutputCommand: String, CaseIterable, Sendable {
 public struct WorkspaceOutputDialog: Identifiable, Equatable, Sendable {
   public let id = UUID()
   public let command: WorkspaceOutputCommand
+  /// The sheet and its asynchronous response must refer to the same destinations.
+  public let settings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
 
-  public init(_ command: WorkspaceOutputCommand) {
+  public init(
+    _ command: WorkspaceOutputCommand, settings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4
+  ) {
     self.command = command
+    self.settings = settings
   }
 }
 
 struct WorkspaceOutputDialogView: View {
   let dialog: WorkspaceOutputDialog
-  let document: WorkspaceDocument
   let respond: (WorkspaceOutputDialog, Bool) -> Void
 
   var message: String {
     switch dialog.command {
     case .start, .resume:
-      let settings = document.workspaceOutputSettings
+      let settings = dialog.settings
       var destinations: [String] = []
       if settings.recordsLandscape || settings.recordsPortrait {
         destinations.append("local recording")

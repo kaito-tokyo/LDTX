@@ -151,7 +151,7 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
   var screenshotFiles: [WorkspaceScreenshot] = []
   var actions: [String] = []
   var startError: (any Error)?
-  func startOutput() async throws {
+  func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4) async throws {
     actions.append("start")
     if let startError { throw startError }
   }
