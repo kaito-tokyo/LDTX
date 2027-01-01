@@ -51,6 +51,7 @@ extension WorkspaceAppletCoordinator {
     }
     cancelOutputStartPreparation()
     document.outputDialog = nil
+    outputDialogKeys = nil
     let task = Task { @MainActor [self] in
       if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
       let result = await transactionalCommands.submit(

@@ -171,7 +171,7 @@ public final class WorkspaceV4RecordingSession {
 
   public func start() async { _ = await startWithResult() }
 
-  public func startWithResult() async -> Result<Void, NSError> {
+  public func startWithResult(confirmedKeys: StreamKeys? = nil) async -> Result<Void, NSError> {
     guard state.canStart else {
       Self.outputLogger.notice("output start rejected reason=outputNotIdle")
       return .failure(
@@ -255,6 +255,7 @@ public final class WorkspaceV4RecordingSession {
     Self.outputLogger.notice(
       "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) twitch=\(streamsToTwitch, privacy: .public) twitchCanvas=\(twitchCanvas.rawValue, privacy: .public) twitchMode=\(twitchMode.rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
     )
+    let keys: StreamKeys
     do {
       if recordsLandscape || recordsPortrait {
         startStep = .outputFolder
@@ -269,6 +270,7 @@ public final class WorkspaceV4RecordingSession {
         ].compactMap { $0 }
       )
       guard state == .starting else { return await interruptedStartResult() }
+      keys = try confirmedKeys ?? streamKeys(for: output)
     } catch {
       guard state == .starting else { return await interruptedStartResult() }
       sleepInhibitor.stop()
@@ -279,17 +281,31 @@ public final class WorkspaceV4RecordingSession {
       return .failure(primary)
     }
 
+    // Access prompts and the Enhanced plan can each suspend startup. Recheck
+    // after both waits and build every service from the same selected entries.
     var enhanced: EnhancedOutput?
-    if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
-      switch await prepareTwitchEnhancedBroadcasting(
-        output: output, resuming: resuming, mode: twitchMode, landscape: landscapeConfiguration,
-        portrait: portraitConfiguration, recordsLandscape: recordsLandscape,
-        recordsPortrait: recordsPortrait)
-      {
-      case .success(let selection): enhanced = selection
-      case .failure(let error): return .failure(error)
+    do {
+      if confirmedKeys != nil {
+        _ = try streamKeys(for: output, matching: keys)
       }
-      guard state == .starting else { return await interruptedStartResult() }
+      if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
+        switch await prepareTwitchEnhancedBroadcasting(
+          output: output, keys: keys, resuming: resuming, mode: twitchMode,
+          landscape: landscapeConfiguration, portrait: portraitConfiguration,
+          recordsLandscape: recordsLandscape, recordsPortrait: recordsPortrait)
+        {
+        case .success(let selection): enhanced = selection
+        case .failure(let error): return .failure(error)
+        }
+        guard state == .starting else { return await interruptedStartResult() }
+        _ = try streamKeys(for: output, matching: keys)
+      }
+    } catch {
+      sleepInhibitor.stop()
+      startStep = nil
+      sessionOutputSettings = nil
+      state = resuming ? .paused : .idle
+      return .failure(error as NSError)
     }
 
     let twitchPlan = enhanced?.twitch
@@ -312,7 +328,8 @@ public final class WorkspaceV4RecordingSession {
       youtubeService =
         (output.youtubeEnabled == true)
         ? try makeYouTubeRTMPSService(
-          for: output, canvasEncodings: youtubeRoute.metadata(for: canvasEncodings)) : nil
+          for: output, keys: keys, canvasEncodings: youtubeRoute.metadata(for: canvasEncodings))
+        : nil
       startStep = .twitchDestination
       do {
         twitchMultitrack = try twitchPlan.map { try makeTwitchMultitrackOutput(plan: $0) }
@@ -338,7 +355,8 @@ public final class WorkspaceV4RecordingSession {
       }
       twitchService =
         streamsToTwitch && twitchPlan == nil
-        ? try makeTwitchRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
+        ? try makeTwitchRTMPSService(for: output, keys: keys, canvasEncodings: canvasEncodings)
+        : nil
     } catch {
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)

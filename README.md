@@ -97,8 +97,9 @@ Broadcasting and Dual Format, the stream plan serves as the start confirmation.
 Pausing finishes the current recording and disconnects live streams. Resuming
 starts a new session.
 
-If output settings change after the confirmation opens, LDTX asks you to
-review the destinations before you start or resume again.
+If output settings or a selected stream key change during confirmation or
+startup, LDTX asks you to review the destinations before starting or
+resuming again. This includes changing Twitch's Bandwidth Test setting.
 
 LDTX asks macOS to keep the display and system awake during output.
 If you lock the Mac, screen capture may briefly go black or repeat frames.

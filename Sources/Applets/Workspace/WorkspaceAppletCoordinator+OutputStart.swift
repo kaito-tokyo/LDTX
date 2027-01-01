@@ -28,9 +28,7 @@ extension WorkspaceAppletCoordinator {
   public func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4)
     async throws
   {
-    try await startOutput(requestedSettings: requestedSettings) { [self] in
-      try await recordingSession.startWithResult().get()
-    }
+    try await startOutput(requestedSettings: requestedSettings, using: nil)
   }
 
   /// Every failure is reported once: a rejection before the command is submitted here, a failed
@@ -40,13 +38,15 @@ extension WorkspaceAppletCoordinator {
   /// Output starts from the saved Workspace, so unsaved changes are saved first.
   func startOutput(
     requestedSettings settings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4? = nil,
-    using start: @escaping @MainActor () async throws -> Void
+    confirmedKeys: WorkspaceV4RecordingSession.StreamKeys? = nil,
+    using start: (@MainActor () async throws -> Void)?
   ) async throws {
     guard !outputStartInFlight, document.outputDialog == nil else {
       throw CocoaError(.userCancelled)
     }
     outputStartInFlight = true
     let requestedSettings = settings ?? document.workspaceOutputSettings
+    let requestedKeys: WorkspaceV4RecordingSession.StreamKeys
     var attemptedStart = false
     var savesFirst = false
     // Saving can show a provisional starting state before the command runs.
@@ -58,6 +58,8 @@ extension WorkspaceAppletCoordinator {
       // Reject a stale sheet before saving changes or preparing any outputs.
       try validateOutputSettings(requestedSettings, includingRuntime: false)
       try validateOutputStartAdmission()
+      requestedKeys = try recordingSession.streamKeys(
+        for: requestedSettings, matching: confirmedKeys)
       _ = try savedWorkspaceURL()
       savesFirst = hasUnsavedChanges
       if savesFirst { try await saveChangesForOutput() }
@@ -77,7 +79,9 @@ extension WorkspaceAppletCoordinator {
       validate: { [self] in try validateOutputStartAdmission() },
       reconcile: { [self] in
         // Preparation can fail while Resume still owns an untouched paused session.
-        if attemptedStart { _ = await recordingSession.stopWithResult() }
+        if attemptedStart, recordingSession.state != .paused {
+          _ = await recordingSession.stopWithResult()
+        }
       },
       operation: { [self] in
         document.recordingState = .starting
@@ -92,8 +96,15 @@ extension WorkspaceAppletCoordinator {
         // An external edit during preparation must not swap the confirmed
         // destinations or change an Enhanced start to one without a plan sheet.
         try validateOutputSettings(requestedSettings, includingRuntime: true)
+        _ = try recordingSession.streamKeys(for: requestedSettings, matching: requestedKeys)
         attemptedStart = true
-        do { try await start() } catch let error as CocoaError where error.code == .userCancelled {
+        do {
+          if let start {
+            try await start()
+          } else {
+            try await recordingSession.startWithResult(confirmedKeys: requestedKeys).get()
+          }
+        } catch let error as CocoaError where error.code == .userCancelled {
           // The user's choice is not a failure of the command: failing it would present an
           // error and discard the commands behind it, such as the Stop that cancelled.
           cancellation = error
@@ -121,9 +132,8 @@ extension WorkspaceAppletCoordinator {
     guard document.workspaceOutputSettings == requested,
       !includingRuntime || windowRuntime.workspace.outputSettings == requested
     else {
-      throw rejectedOutputStart(
-        "outputSettingsChanged", domain: "WorkspaceOutput", code: 4,
-        "Output settings changed. Review the destinations and start output again.")
+      Self.actionLogger.notice("output start rejected reason=outputSettingsChanged")
+      throw WorkspaceV4RecordingSession.outputSettingsChanged
     }
   }
 

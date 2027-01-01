@@ -54,7 +54,12 @@ neither stops output nor changes the retry sequence.
 The toolbar, Output menu and Stream Deck request the same confirmation in
 the target Workspace. Enhanced Broadcasting uses its stream plan for Start and
 Resume. Each response applies only to the sheet and operation still on screen.
-The saved output settings must still match when the service starts.
+The saved output settings must still match when the service starts. Keep the
+selected Twitch and YouTube assignments and their Keychain entries in memory
+for this attempt only. Compare the active destinations before saving, after
+preparation and after any access prompt or Enhanced Broadcasting plan. Build
+the services from those same entries. A change requires another explicit
+Start or Resume and leaves a paused session paused.
 
 The activity assertion requests that macOS keep the system and display
 awake during output. LDTX does not query the login session or observe lock

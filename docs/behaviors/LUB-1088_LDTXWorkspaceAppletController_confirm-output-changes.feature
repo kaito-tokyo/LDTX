@@ -63,3 +63,28 @@ Feature: Confirm Workspace output changes
       | state  | operation |
       | idle   | Start     |
       | paused | Resume    |
+
+  @LUB-1088.6 @UIComponent
+  Scenario Outline: Require another confirmation after a stream key changes
+    Given a Workspace is <state> and its Twitch key has Bandwidth Test enabled
+    When the selected key changes or Bandwidth Test is turned off during confirmation or startup
+    Then output stays <state> and the user is asked to review the destinations
+    And no connection is made with the changed key
+
+    Examples:
+      | state  |
+      | idle   |
+      | paused |
+
+  @LUB-1088.7 @Integration
+  Scenario: Only the selected YouTube destinations affect a pending start
+    Given the portrait key changes while saving before output starts
+    When both YouTube Canvases are selected
+    Then the user must review the destinations before output can start
+    And a landscape-only start would be unaffected
+
+  @LUB-1088.8 @Integration
+  Scenario: Reject an Enhanced Broadcasting plan after a key change
+    Given a paused Workspace shows the Enhanced Broadcasting plan
+    When the Twitch key changes before the user accepts the plan
+    Then the session stays paused and no output connects

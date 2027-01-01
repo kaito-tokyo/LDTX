@@ -274,6 +274,50 @@ extension OutputTestSuite {
       expectEqual(session.state, .idle)
     }
 
+    @Test("LUB-1088: Recheck the selected stream key after accepting an Enhanced plan")
+    func streamKeyChangesDuringEnhancedPlan() async throws {
+      var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+      workspace.definition.programs = [.with { $0.internalID = 1 }]
+      workspace.outputSettings.recordingEnabled = false
+      workspace.outputSettings.twitchEnabled = true
+      workspace.outputSettings.twitchSettings = .with { $0.mode = .enhancedBroadcasting }
+      // A missing YouTube destination prevents any connection if the recheck regresses.
+      workspace.outputSettings.youtubeEnabled = true
+      workspace.outputSettings.youtubeSettings = .with { $0.ingestMode = .portraitRtmps }
+      let persistence = WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { workspace }, replaceWorkspace: { workspace = $0 })
+      let capture = WorkspaceCaptureSessionCoordinator()
+      let runtime = WorkspaceWindowRuntime(
+        persistence: persistence, captureSessionCoordinator: capture)
+      runtime.installRuntimes(
+        landscape: ProgramRuntime(captureSessionCoordinator: capture),
+        portrait: ProgramRuntime(captureSessionCoordinator: capture))
+      defer { runtime.shutdown() }
+      var key = TwitchStreamKeyConfiguration(
+        id: "test", name: "Channel", streamKey: "fixture?bandwidthtest=true")
+      let session = WorkspaceV4RecordingSession(
+        windowRuntime: runtime, localState: { .init(twitchStreamKeyID: key.id) },
+        twitchStreamKeyConfigurations: { [key] },
+        twitchEnhancedBroadcasting: .init(
+          client: try TwitchEnhancedBroadcastingUnitTestSuite.clientWithLandscapeTrack()))
+      let keys = try session.streamKeys(for: workspace.outputSettings)
+      session.state = .paused
+      session.confirmOutputStart = { _ in
+        key.isBandwidthTest = false
+        return true
+      }
+      let result = await session.startWithResult(confirmedKeys: keys)
+      expectTrue(!key.isBandwidthTest)
+      expectEqual(session.state, .paused)
+      expectTrue(session.sessionOutputSettings == nil)
+      guard case .failure(let error) = result else {
+        Issue.record("The accepted plan authorized a different key")
+        return
+      }
+      expectEqual(error.domain, "WorkspaceOutput")
+      expectEqual(error.code, 4)
+    }
+
     @Test("LUB-1029: Startup keeps captured settings until cleanup and next start")
     func startupKeepsCapturedSettingsUntilCleanupAndNextStart() async {
       var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()

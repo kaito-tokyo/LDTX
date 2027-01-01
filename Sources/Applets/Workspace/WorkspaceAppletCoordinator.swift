@@ -36,6 +36,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   /// Names the output start that is saving the document, until it is done or cancelled.
   var outputStartPreparation: UUID?
   var outputStartInFlight = false
+  var outputDialogKeys: WorkspaceV4RecordingSession.StreamKeys?
   /// Saves the document as the Save command does, and returns whether it was saved.
   lazy var saveDocumentForOutput: @MainActor () async throws -> Bool = { [weak self] in
     guard let document = self?.window?.windowController?.document as? NSDocument else {
@@ -438,6 +439,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     recordingSession.stateDidChange = { [weak self] (state: WorkspaceRecordingState) in
       guard let self else { return }
       self.document.recordingState = state
+      if self.document.outputDialog == nil { self.outputDialogKeys = nil }
       self.document.isOutputActive = state.isOutputActive
       self.document.isLocalRecording = self.recordingSession.isLocalRecording
       self.visionFeature.outputStateDidChange()

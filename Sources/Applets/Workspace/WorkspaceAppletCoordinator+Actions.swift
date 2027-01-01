@@ -131,8 +131,16 @@ extension WorkspaceAppletCoordinator {
         && settings.twitchSettings?.mode?.usesEnhancedBroadcasting == true
       {
         // The plan sheet is the confirmation for Enhanced Broadcasting and Dual Format.
-        await toggleOutput(
-          document: document, documentContext: workspaceDocument, requestedSettings: settings)
+        await toggleOutput(document: document, documentContext: workspaceDocument) { [self] in
+          try await startOutput(requestedSettings: settings)
+        }
+        return
+      }
+      do {
+        outputDialogKeys = try recordingSession.streamKeys(for: settings)
+      } catch {
+        reportError(commandFailure(.startOutputSession, error))
+        document.outputFailureMessage = error.localizedDescription
         return
       }
     }
@@ -141,6 +149,8 @@ extension WorkspaceAppletCoordinator {
 
   func resolveOutputDialog(_ dialog: WorkspaceOutputDialog, proceed: Bool) async {
     guard document.outputDialog?.id == dialog.id, !document.isClosed, !isClosing else { return }
+    let keys = outputDialogKeys
+    outputDialogKeys = nil
     document.outputDialog = nil
     let command = dialog.command
     guard proceed, command.isEnabled(in: self) else { return }
@@ -148,8 +158,10 @@ extension WorkspaceAppletCoordinator {
     case .stop: await stopOutput()
     case .pause: await pauseOutput()
     case .start, .resume:
-      await toggleOutput(
-        document: document, documentContext: workspaceDocument, requestedSettings: dialog.settings)
+      guard let keys else { return }
+      await toggleOutput(document: document, documentContext: workspaceDocument) { [self] in
+        try await startOutput(requestedSettings: dialog.settings, confirmedKeys: keys, using: nil)
+      }
     }
   }
 

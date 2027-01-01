@@ -9,8 +9,10 @@ import LDTXWorkspaceAppletInterface
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletUI
+import Security
 import SwiftUI
 import Testing
+import os
 
 extension AppUIComponentTestSuite.Shard2 {
   @Suite @MainActor
@@ -23,7 +25,7 @@ extension AppUIComponentTestSuite.Shard2 {
       var workspaceSnapshot: WorkspaceV4Bundle? { document.workspaceSnapshot }
       private(set) var coordinator: WorkspaceAppletCoordinator!
 
-      init(recordingEnabled: Bool = true) async throws {
+      init(recordingEnabled: Bool = true, appletData: WorkspaceAppletData = .init()) async throws {
         let url = FileManager.default.temporaryDirectory
           .appendingPathComponent(UUID().uuidString).appendingPathExtension("ldtxworkspace")
         fileURL = url
@@ -45,7 +47,7 @@ extension AppUIComponentTestSuite.Shard2 {
         try persistence.adoptRuntimeWorkspace(try WorkspaceBundleReaderV4(at: url).read())
         coordinator = WorkspaceAppletCoordinator(
           document: document, persistenceCoordinator: persistence,
-          appletData: WorkspaceAppletData(), documentContext: self)
+          appletData: appletData, documentContext: self)
         _ = await (try coordinator.selectProgram(internalID: 229379)).value
         document.operationErrors.removeAll()
       }
@@ -355,6 +357,156 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(
         workspace.document.operationErrors.first?.localizedFailureReason,
         "Output settings changed. Review the destinations and start output again.")
+      await workspace.close()
+    }
+
+    private func streamKeyData(
+      _ defaults: UserDefaults, stored: OSAllocatedUnfairLock<Data>
+    ) -> WorkspaceAppletData {
+      WorkspaceAppletData(
+        userDefaults: defaults,
+        streamKeyKeychainOperations: .init(
+          copyMatching: { _, result in
+            result?.pointee = stored.withLock { $0 } as CFData
+            return errSecSuccess
+          },
+          add: { _, _ in errSecSuccess }, update: { _, _ in errSecSuccess },
+          delete: { _ in errSecItemNotFound }))
+    }
+
+    @Test(
+      "LUB-1088: A Twitch confirmation cannot authorize a different stream key or a live broadcast",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume], [false, true])
+    func twitchKeyChangesBeforeResponse(_ command: WorkspaceOutputCommand, reassign: Bool)
+      async throws
+    {
+      let suite = "TwitchOutputConfirmation.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      var key = TwitchStreamKeyConfiguration(
+        id: "first", name: "Channel", streamKey: "fixture?bandwidthtest=true")
+      let other = TwitchStreamKeyConfiguration(id: "second", name: "Other", streamKey: "other")
+      let stored = OSAllocatedUnfairLock(initialState: try JSONEncoder().encode([key, other]))
+      let data = streamKeyData(defaults, stored: stored)
+      let workspace = try await SavedWorkspace(appletData: data)
+      let id = try require(workspace.document.externalID.flatMap(UUID.init(uuidString:)))
+      data.twitchStreamKeyIDs[id] = key.id
+      workspace.document.editWorkspace(undoManager: nil) { $0.outputSettings.twitchEnabled = true }
+      // Never contact an ingest server, even if a stale confirmation is accepted.
+      workspace.saveForOutput(succeeds: false)
+      let coordinator = workspace.coordinator!
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      coordinator.recordingSession.state = initial
+      await command.perform(in: coordinator)
+      let dialog = try require(workspace.document.outputDialog)
+      let answer = Task { await coordinator.resolveOutputDialog(dialog, proceed: true) }
+      if reassign {
+        data.twitchStreamKeyIDs[id] = other.id
+      } else {
+        key.isBandwidthTest = false
+        let updated = try JSONEncoder().encode([key, other])
+        stored.withLock { $0 = updated }
+      }
+      await answer.value
+      expectEqual(workspace.saveCount, 0)
+      expectEqual(coordinator.recordingSession.state, initial)
+      expectEqual(workspace.document.recordingState, initial)
+      expectEqual(
+        workspace.document.operationErrors.first?.localizedFailureReason,
+        "Output settings changed. Review the destinations and start output again.")
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: A change after admission cannot replace the selected Twitch key",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume])
+    func twitchKeyChangesDuringSessionStartup(_ command: WorkspaceOutputCommand) async throws {
+      let suite = "TwitchSessionStartup.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      // An invalid endpoint prevents any network request if the guard regresses.
+      var key = TwitchStreamKeyConfiguration(
+        id: "test", name: "Channel", serverURL: "", streamKey: "fixture?bandwidthtest=true")
+      let stored = OSAllocatedUnfairLock(initialState: try JSONEncoder().encode([key]))
+      let data = streamKeyData(defaults, stored: stored)
+      let workspace = try await SavedWorkspace(recordingEnabled: false, appletData: data)
+      let id = try require(workspace.document.externalID.flatMap(UUID.init(uuidString:)))
+      data.twitchStreamKeyIDs[id] = key.id
+      workspace.document.editWorkspace(undoManager: nil) { $0.outputSettings.twitchEnabled = true }
+      workspace.saveForOutput()
+      let coordinator = workspace.coordinator!
+      let session = coordinator.recordingSession
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      session.state = initial
+      let notify = session.stateDidChange
+      key.isBandwidthTest = false
+      let replacement = try JSONEncoder().encode([key])
+      var reachedStartup = false
+      session.stateDidChange = { state in
+        notify?(state)
+        if state == .starting {
+          reachedStartup = true
+          stored.withLock { $0 = replacement }
+        }
+      }
+      await command.perform(in: coordinator)
+      let dialog = try require(workspace.document.outputDialog)
+      expectTrue(!String(reflecting: dialog).contains("fixture"))
+      await coordinator.resolveOutputDialog(dialog, proceed: true)
+      expectTrue(reachedStartup)
+      expectEqual(session.state, initial)
+      expectEqual(workspace.document.recordingState, initial)
+      expectTrue(session.sessionOutputSettings == nil)
+      expectEqual(workspace.document.operationErrors.count, 1)
+      expectEqual(
+        workspace.document.operationErrors.first?.localizedFailureReason,
+        "Output settings changed. Review the destinations and start output again.")
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: Validate only active YouTube stream keys across a save",
+      .timeLimit(.minutes(1)), arguments: [true, false])
+    func youtubeKeyChangesWhileSaving(usesPortrait: Bool) async throws {
+      let suite = "YouTubeOutputConfirmation.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let landscape = YouTubeRTMPSStreamKeyConfiguration(
+        id: "horizontal", name: "Landscape", streamURL: "rtmps://example.com/live", streamKey: "a")
+      var portrait = YouTubeRTMPSStreamKeyConfiguration(
+        id: "vertical", name: "Portrait", streamURL: "rtmps://example.com/live", streamKey: "b")
+      let stored = OSAllocatedUnfairLock(
+        initialState: try JSONEncoder().encode([landscape, portrait]))
+      let data = streamKeyData(defaults, stored: stored)
+      let workspace = try await SavedWorkspace(appletData: data)
+      let id = try require(workspace.document.externalID.flatMap(UUID.init(uuidString:)))
+      data.landscapeYouTubeLiveStreamIDs[id] = landscape.id
+      data.portraitYouTubeLiveStreamIDs[id] = portrait.id
+      workspace.document.editWorkspace(undoManager: nil) {
+        $0.outputSettings.youtubeEnabled = true
+        $0.outputSettings.youtubeSettings = .with {
+          $0.ingestMode = usesPortrait ? .dualRtmps : .landscapeRtmps
+        }
+      }
+      let coordinator = workspace.coordinator!
+      portrait.streamKey = "replacement"
+      let updated = try JSONEncoder().encode([landscape, portrait])
+      coordinator.saveDocumentForOutput = { [unowned workspace] in
+        try await saveWorkspaceDocument(workspace.document, to: workspace.fileURL!)
+        stored.withLock { $0 = updated }
+        return true
+      }
+      var started = false
+      do {
+        try await coordinator.startOutput { started = true }
+      } catch {
+        expectTrue(usesPortrait)
+        expectEqual(
+          error.localizedDescription,
+          "Output settings changed. Review the destinations and start output again.")
+      }
+      expectEqual(started, !usesPortrait)
+      expectEqual(coordinator.recordingSession.state, .idle)
       await workspace.close()
     }
 

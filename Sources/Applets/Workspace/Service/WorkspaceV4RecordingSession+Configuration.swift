@@ -104,16 +104,71 @@ extension WorkspaceV4RecordingSession {
       deviceIDsByInputKey: audioDeviceIDsByInputKey(), deviceNamesByInputKey: names)
   }
 
+  /// The selected assignments and Keychain entries belong to one start attempt.
+  /// Keep them out of the document, dialog, and diagnostic output.
+  public struct StreamKeys: Equatable, Sendable, CustomReflectable {
+    let landscapeID: String?
+    let portraitID: String?
+    let twitchID: String?
+    let youtube: [YouTubeRTMPSStreamKeyConfiguration]
+    let twitch: [TwitchStreamKeyConfiguration]
+
+    public var customMirror: Mirror { Mirror(self, children: []) }
+  }
+
+  public static var outputSettingsChanged: NSError {
+    NSError(
+      domain: "WorkspaceOutput", code: 4,
+      userInfo: [
+        NSLocalizedDescriptionKey:
+          "Output settings changed. Review the destinations and start output again."
+      ])
+  }
+
+  /// Resolve only active routes, in Canvas order. Retain even a missing key's
+  /// assigned ID so a change cannot silently turn it into another destination.
+  public func streamKeys(
+    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4, matching expected: StreamKeys? = nil
+  ) throws -> StreamKeys {
+    let local = localStateProvider()
+    let mode = output.youtubeSettings?.ingestMode ?? .unspecified
+    let landscapeID =
+      output.youtubeEnabled == true && mode.usesLandscapeRTMPS
+      ? local.landscapeYouTubeLiveStreamID : nil
+    let portraitID =
+      output.youtubeEnabled == true && mode.usesPortraitRTMPS
+      ? local.portraitYouTubeLiveStreamID : nil
+    let twitchID = output.twitchEnabled == true ? local.twitchStreamKeyID : nil
+    let youtube: [YouTubeRTMPSStreamKeyConfiguration]
+    let twitch: [TwitchStreamKeyConfiguration]
+    do {
+      youtube = output.youtubeEnabled == true ? try streamKeyConfigurationsProvider() : []
+    } catch {
+      throw WorkspaceStreamingOutputError.youtube(tagging: error)
+    }
+    do {
+      twitch = output.twitchEnabled == true ? try twitchStreamKeyConfigurationsProvider() : []
+    } catch {
+      throw WorkspaceStreamingOutputError.twitch(tagging: error)
+    }
+    let keys = StreamKeys(
+      landscapeID: landscapeID, portraitID: portraitID, twitchID: twitchID,
+      youtube: [landscapeID, portraitID].compactMap { id in youtube.first { $0.id == id } },
+      twitch: twitch.filter { $0.id == twitchID })
+    if let expected, keys != expected { throw Self.outputSettingsChanged }
+    return expected ?? keys
+  }
+
   func makeYouTubeRTMPSService(
     for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    keys: StreamKeys,
     canvasEncodings: [RTMPSCanvas: RTMPSVideoEncodingMetadata]
   ) throws -> RTMPSWorkspaceService {
     let destinations: RTMPSDestinations
     do {
       destinations = try WorkspaceV4YouTubeRTMPSDestinationResolver.resolve(
-        output: output, configurations: try streamKeyConfigurationsProvider(),
-        landscapeStreamID: localStateProvider().landscapeYouTubeLiveStreamID,
-        portraitStreamID: localStateProvider().portraitYouTubeLiveStreamID)
+        output: output, configurations: keys.youtube,
+        landscapeStreamID: keys.landscapeID, portraitStreamID: keys.portraitID)
     } catch {
       throw WorkspaceStreamingOutputError.youtube(tagging: error)
     }
@@ -138,13 +193,13 @@ extension WorkspaceV4RecordingSession {
 
   func makeTwitchRTMPSService(
     for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    keys: StreamKeys,
     canvasEncodings: [RTMPSCanvas: RTMPSVideoEncodingMetadata]
   ) throws -> RTMPSWorkspaceService {
     let destinations: RTMPSDestinations
     do {
       destinations = try WorkspaceV4TwitchRTMPSDestinationResolver.resolve(
-        output: output, configurations: try twitchStreamKeyConfigurationsProvider(),
-        streamKeyID: localStateProvider().twitchStreamKeyID)
+        output: output, configurations: keys.twitch, streamKeyID: keys.twitchID)
       #if LDTX_TWITCH_KEY_QUERY_AUDIT
         for destination in [destinations.landscape, destinations.portrait].compactMap({ $0 }) {
           guard
