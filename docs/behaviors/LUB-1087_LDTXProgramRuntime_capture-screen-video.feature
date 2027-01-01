@@ -339,3 +339,12 @@ Feature: Capture video from content selected for a Workspace
     When the compositor writes to the same surface as the source
     Then both NV12 planes match a render into a separate buffer of the same range
     And an interruption during rendering or copy back preserves that result
+
+  @LUB-1087.44 @Integration
+  Scenario: Move a screen with fractional crop edges
+    Given a 1920 by 1080 screen at unit scale with 39 percent cropped from the top and left
+    And 51 percent cropped from the bottom and right
+    When its position changes from (832, 832) to (833, 833)
+    Then the sampled layer remains 192 by 108 pixels
+    And changing the top and left crops to 39.01 percent samples 9.99 percent on each axis
+    And the layer then occupies 191 by 107 pixels at both positions

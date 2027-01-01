@@ -78,11 +78,12 @@ one quad over its `destinationRect` with its own fragment function.
   path as an unmasked camera. At unit scale the input texture determines the
   layer's pixel dimensions on either Canvas. Crop reduces that extent before
   scaling. Canvas clipping adjusts the sampled region without stretching it.
-  Resolve each crop inset in source pixels before subtracting it from the
-  extent so moving between Direct and sampled positions preserves the size.
-  Before clipping, discard only floating-point round-trip errors within two
-  units in the last place of an integer pixel. This preserves odd positions
-  and leaves fractional placements on the regular sampling path.
+  Subtract both insets in double precision in source pixels. Two fractional
+  edges can leave an integer width or height. Resolve round-trip errors
+  before clipping, allowing two units in the last place for pixel coordinates
+  and accounting for both saved percentages' precision in the remaining
+  extent. This keeps the size stable when moving the layer. Fractional
+  boundaries and odd positions still use regular sampling.
   For a cropped screen, restrict linear sampling to the visible texel centers
   on each plane, accounting for the source chroma location. Apply the same
   bounds when replacing chroma for fully covered blocks. Negative scales

@@ -229,38 +229,55 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     }
   }
 
-  @Test("LUB-1087: Moving a cropped screen off the Direct grid keeps its exact size")
-  func screenCropExtent() throws {
+  @Test(
+    "LUB-1087: Moving a screen preserves its extent with integer or fractional crop edges",
+    arguments: [(1920, 1080), (1280, 720)])
+  func screenCropExtent(width: Int, height: Int) throws {
     let device = try require(MTLCreateSystemDefaultDevice())
     let buffer = try OutputCanvasResourceManager(minimumBufferCount: 1).pixelBuffer(
       for: .init(
-        width: 1920, height: 1080, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
+        width: width, height: height, pixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
     let planes = try NV12PlaneTextures(pixelBuffer: buffer, device: device, normalized: true)
     let source = MetalVideoSource.nv12Textures(
       pixelBuffer: buffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
       alphaTexture: nil, alphaMaskKind: nil, contentKind: .screenCapture)
-    for offset in [0, 1] {
+    let cases: [(Int, Float, Float, Float)] = [
+      (0, 0.1, 0.8, 0.1), (1, 0.1, 0.8, 0.1),
+      (1, 0.3, 0.6, 0.1), (7, 0.3, 0.6, 0.1),
+      (832, 0.39, 0.51, 0.1), (833, 0.39, 0.51, 0.1),
+      (832, 0.36, 0.54, 0.1), (833, 0.36, 0.54, 0.1),
+      (1, 0.1412, 0.6338, 0.225), (832, 0.1412, 0.6338, 0.225),
+      (832, 0.3901, 0.51, 0.0999), (833, 0.3901, 0.51, 0.0999),
+    ]
+    for (offset, before, after, extent) in cases where offset < height {
+      // Follow the saved Workspace's conversion from rational insets to percentages.
+      let leading = before * 100
+      let trailing = after * 100
       let layer = InputDeviceComponent(
-        sourceCropTop: 10, sourceCropRight: 80, sourceCropBottom: 80, sourceCropLeft: 10,
+        sourceCropTop: leading, sourceCropRight: trailing,
+        sourceCropBottom: trailing, sourceCropLeft: leading,
         destinationX: Float(offset), destinationY: Float(offset))
       var commands: [MetalVideoComponentCommand] = []
       ProgramComponent.inputCameraDevice(layer).appendComponentCommands(
-        to: &commands, worldWidth: 1920, worldHeight: 1080, outputWidth: 1920, outputHeight: 1080,
-        source: source, timeSeconds: 0)
+        to: &commands, worldWidth: width, worldHeight: height,
+        outputWidth: width, outputHeight: height, source: source, timeSeconds: 0)
       let rect: SIMD4<UInt32>
       switch try require(commands.first) {
       case .directScreen(let direct):
         expectEqual(offset, 0)
         rect = direct.destinationRect
       case .cameraInput(let camera):
-        expectEqual(offset, 1)
+        expectTrue(offset != 0)
+        expectTrue(abs(camera.sourceRect.z - extent) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.w - extent) < 0.0000001)
         rect = camera.destinationRect
       default:
         Issue.record("Expected a screen")
         return
       }
       expectEqual(rect.lowHalf, SIMD2(repeating: UInt32(offset)))
-      expectEqual(rect.highHalf &- rect.lowHalf, SIMD2(192, 108))
+      let size = SIMD2(UInt32(Float(width) * extent), UInt32(Float(height) * extent))
+      expectEqual(rect.highHalf &- rect.lowHalf, size)
     }
   }
 

@@ -427,28 +427,38 @@ extension InputDeviceComponent {
     return SIMD4<UInt32>(x0, y0, x1, y1)
   }
 
-  // Keep cameras in normalized coordinates. For screens, resolve each edge in
-  // source pixels just as Direct does, before subtracting the two insets.
   private func sourceCropRect(in intrinsicSize: SIMD2<Float>?) -> SIMD4<Float> {
-    let size = intrinsicSize ?? SIMD2(repeating: 1)
-    func inset(_ percent: Float, _ length: Float) -> Float {
-      let value = min(max(percent, 0), 100) * length / 100
-      return intrinsicSize == nil ? value : screenPixel(value)
+    func axis(_ before: Float, _ after: Float, _ length: Float?) -> (origin: Float, extent: Float) {
+      let leading = min(max(before, 0), 100)
+      let trailing = min(max(after, 0), 100)
+      guard let length else {
+        // Cameras use normalized coordinates.
+        return (leading / 100, max(0, 1 - leading / 100 - trailing / 100))
+      }
+      // Two fractional insets can leave an integer number of pixels. Subtract
+      // in Double before narrowing, and account for the precision of the saved
+      // percentages even when the remaining extent is very small.
+      let origin = Double(leading) * Double(length) / 100
+      let endInset = Double(trailing) * Double(length) / 100
+      let extent = Float(max(0, Double(length) - origin - endInset))
+      // The render graph rounds each saved fraction to Float, then multiplies
+      // it by 100. Allow half an ULP for each conversion and for the final extent.
+      func insetError(_ percent: Float) -> Float {
+        ((percent / 100).ulp + percent.ulp / 100) * length / 2
+      }
+      let tolerance = insetError(leading) + insetError(trailing) + extent.ulp / 2
+      return (screenPixel(Float(origin)), screenPixel(extent, tolerance: tolerance))
     }
-    let left = inset(sourceCropLeft, size.x)
-    let top = inset(sourceCropTop, size.y)
-    return SIMD4(
-      left, top,
-      max(0, size.x - left - inset(sourceCropRight, size.x)),
-      max(0, size.y - top - inset(sourceCropBottom, size.y))
-    )
+    let x = axis(sourceCropLeft, sourceCropRight, intrinsicSize?.x)
+    let y = axis(sourceCropTop, sourceCropBottom, intrinsicSize?.y)
+    return SIMD4(x.origin, y.origin, x.extent, y.extent)
   }
 
   // Use Direct's tolerance for normalized coordinates. A saved 63 / 1920
   // can otherwise start at pixel 62 after conversion back to Canvas pixels.
-  private func screenPixel(_ value: Float) -> Float {
+  private func screenPixel(_ value: Float, tolerance: Float = 0) -> Float {
     let nearest = value.rounded()
-    return abs(value - nearest) <= 2 * value.ulp ? nearest : value
+    return abs(value - nearest) <= max(2 * value.ulp, tolerance) ? nearest : value
   }
 
   fileprivate func unclippedDestinationPixelRect(
