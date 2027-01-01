@@ -63,11 +63,10 @@ struct ScreenCaptureVideoInspector: View {
         "Name", text: binding(\Screen.displayName, default: "", undoManager: undoManager)
       )
       .groupsWorkspaceEdits()
-      Picker("Capture Size", selection: automaticSize(undoManager: undoManager)) {
-        Text("Auto").tag(true)
-        Text("Custom").tag(false)
-      }
-      .accessibilityIdentifier("screenCaptureSize")
+      WorkspaceChoicePicker(
+        String(localized: "Capture Size"), id: "screenCaptureSize",
+        selection: automaticSize(undoManager: undoManager),
+        options: [(true, String(localized: "Auto")), (false, String(localized: "Custom"))])
       if !component.usesAutomaticSize {
         LabeledContent("Width (px)") {
           IntegerField(

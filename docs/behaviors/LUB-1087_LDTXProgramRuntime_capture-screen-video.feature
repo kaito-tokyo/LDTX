@@ -274,3 +274,45 @@ Feature: Capture video from content selected for a Workspace
     And the upper screen keeps its original luma
     And colors outside the visible crop do not contribute to the upper screen
     And a subsequent full-Canvas screen sets its own chroma location
+
+  @LUB-1087.37 @Integration
+  Scenario Outline: Restore the pixel extent of a screen placed at a saved position
+    Given a 640 by 360 screen at unit scale on a 1920 by 1080 Canvas
+    When the Program renders the saved normalized translation for <position>
+    Then the layer starts at <pixel> and covers exactly 640 by 360 pixels
+
+    Examples:
+      | position    | pixel |
+      | 63, 7       | 63, 7 |
+      | 62.75, 6.75 | 62, 6 |
+
+  @LUB-1087.38 @Integration
+  Scenario Outline: Exclude the cropped border when enlarging a screen
+    Given a screen with <location> chroma and a contrasting outer border
+    When the user crops out the border and doubles the layer scale
+    Then the enlarged layer contains only the interior luma and chroma
+
+    Examples:
+      | location |
+      | centered |
+      | left     |
+
+  @LUB-1087.39 @UIComponent
+  Scenario: Report and clear a screen capture failure in Content
+    Given a running screen input with the Inspector hidden
+    When the capture fails
+    Then the Content issue list identifies the screen input and announces the error
+    And selecting the issue selects that video component
+    And the issue disappears when capture recovers
+
+  @LUB-1087.40 @UIComponent
+  Scenario Outline: Change Capture Size through VoiceOver
+    Given a screen input set to <initial> while editing is available
+    When the user selects <requested> through the Capture Size actions
+    Then Capture Size changes to <requested>
+    And during output the value remains accessible without either change action
+
+    Examples:
+      | initial | requested |
+      | Auto    | Custom    |
+      | Custom  | Auto      |

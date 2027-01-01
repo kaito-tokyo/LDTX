@@ -16,10 +16,10 @@ extension AppUIComponentTestSuite.Shard2 {
   @MainActor
   struct WorkspaceDocumentEditingUnitTestSuite {
     private func openScreenInspector(
-      automatic: Bool, status: WorkspaceScreenCaptureStatus? = nil
+      automatic: Bool, status: WorkspaceScreenCaptureStatus? = nil,
+      document: WorkspaceDocument = WorkspaceDocument()
     ) throws -> (NSWindow, ToolbarDispatcher, Int64) {
       _ = UIComponentTestEnvironment.documentController
-      let document = WorkspaceDocument()
       let id = try require(
         document.addScreenCapture(
           Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
@@ -97,6 +97,75 @@ extension AppUIComponentTestSuite.Shard2 {
         expectTrue(displayed.filter { $0 == "—" }.count >= placeholders)
         expectEqual(displayed.contains("Width (px)"), !automatic)
         expectEqual(displayed.contains("Height (px)"), !automatic)
+      }
+    }
+
+    @Test("LUB-1087: A screen failure appears in Content and clears on recovery")
+    func screenFailureInContent() async throws {
+      let document = WorkspaceDocument()
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Game", undoManager: nil))
+      let actions = ToolbarDispatcher()
+      let message = "Could not copy the captured frame."
+      actions.screenStatuses[id] = .init(state: .capturing)
+      let window = makeWorkspaceTestWindow(document: document, dispatcher: actions)
+      defer { window.close() }
+      document.inspectorSelector = .workspaceOutput
+      document.isInspectorVisible = false
+      document.isOutputActive = true
+      window.orderFront(nil)
+      let root = try require(window.contentView)
+      func issueButton() -> NSObject? {
+        workspaceAXElements(in: root, role: .button).first {
+          let label = workspaceAXObject($0, "accessibilityLabel") as? String ?? ""
+          return label.contains("Game") && label.contains(message)
+        }
+      }
+      await settleWorkspaceToolbar(window)
+      expectTrue(issueButton() == nil)
+      actions.screenStatuses[id] = .init(state: .failed(message))
+      await settleWorkspaceToolbar(window)
+      let button: AnyObject = try require(issueButton())
+      expectTrue(button.accessibilityPerformPress?() == true)
+      await drainWorkspaceTestTasks()
+      expectEqual(document.inspectorSelector, .screenCaptureVideoComponent(id))
+      actions.screenStatuses[id] = .init(state: .capturing)
+      await settleWorkspaceToolbar(window)
+      expectTrue(issueButton() == nil)
+    }
+
+    @Test(
+      "LUB-1087: Capture Size exposes its value and only available VoiceOver actions",
+      arguments: [true, false])
+    func captureSizeActions(automatic: Bool) async throws {
+      let document = WorkspaceDocument()
+      let (window, _, id) = try openScreenInspector(automatic: automatic, document: document)
+      defer { window.close() }
+      let root = try require(window.contentView)
+      for locked in [false, true] {
+        document.isOutputActive = locked
+        await settleWorkspaceToolbar(window)
+        let button = try require(
+          workspaceAXElements(in: root, role: .popUpButton).first {
+            workspaceAXObject($0, "accessibilityIdentifier") as? String == "screenCaptureSize"
+          })
+        let current = locked ? !automatic : automatic
+        expectEqual(
+          workspaceAXObject(button, "accessibilityValue") as? String, current ? "Auto" : "Custom")
+        let actions =
+          workspaceAXObject(button, "accessibilityCustomActions") as? [NSAccessibilityCustomAction]
+        expectEqual(
+          actions?.map(\.name) ?? [],
+          locked ? [] : ["Set Capture Size to Auto", "Set Capture Size to Custom"])
+        if !locked {
+          let change = try require(automatic ? actions?.last : actions?.first)
+          expectEqual(change.handler?(), true)
+          await drainWorkspaceTestTasks()
+          let screen = try require(
+            document.videoComponent(id, as: Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self))
+          expectEqual(screen.usesAutomaticSize, !automatic)
+        }
       }
     }
 

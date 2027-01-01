@@ -48,6 +48,9 @@ unchanged when the window resizes or the sampling method changes.
 **Change Content…** keeps the current capture live while you choose another
 source. Cancelling leaves it live. Use **Stop Capture** to clear the layer
 without stopping Program output. Hiding the layer leaves capture running.
+If capture fails, the Issues list in Content identifies the screen input
+and VoiceOver announces the error. Select the issue to find the component.
+The issue clears when capture recovers.
 
 The Inspector always shows **Refresh Rate** and **Capture Quality**. Both
 show a dash until a stream is running. LDTX selects the mode automatically
@@ -93,6 +96,9 @@ in the Workspace window, including when using a Stream Deck. For Twitch Enhanced
 Broadcasting and Dual Format, the stream plan serves as the start confirmation.
 Pausing finishes the current recording and disconnects live streams. Resuming
 starts a new session.
+
+If output settings change after the confirmation opens, LDTX asks you to
+review the destinations before you start or resume again.
 
 LDTX asks macOS to keep the display and system awake during output.
 If you lock the Mac, screen capture may briefly go black or repeat frames.
