@@ -118,6 +118,113 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1087: Direct copies and both overlay paths preserve the screen chroma location")
+  func screenChromaLocation() throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: 64, height: 48, pixelBufferPoolMinimumBufferCount: 1),
+      outputPixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, device: device)
+    let input = try Fixture.makeCamera(videoRange: true, device: device)
+    let keys = [
+      kCVImageBufferChromaLocationTopFieldKey, kCVImageBufferChromaLocationBottomFieldKey,
+    ]
+    for key in keys {
+      CVBufferSetAttachment(input, key, kCVImageBufferChromaLocation_Left, .shouldPropagate)
+    }
+    let direct = try directCommand(input, device: device)
+    let shifted = try directCommand(input, device: device, placement: .init(destinationX: 2))
+    let small = MetalVideoComponentCommand.solidColor(
+      .init(color: [1, 0, 0, 1], destinationRect: [8, 6, 18, 22]))
+    let large = MetalVideoComponentCommand.solidColor(
+      .init(color: [1, 0, 0, 1], destinationRect: [8, 6, 60, 44]))
+    for layers in [[shifted], [direct, small], [direct, large]] {
+      let output = try compositor.renderCommands(layers)
+      for key in keys {
+        var mode = CVAttachmentMode.shouldNotPropagate
+        let location = try require(CVBufferCopyAttachment(output, key, &mode))
+        expectTrue(CFEqual(location, kCVImageBufferChromaLocation_Left))
+        expectEqual(mode, .shouldPropagate)
+      }
+      expectEqual(
+        chroma(in: output, x: 1, y: 0),
+        chroma(in: input, x: layers.count == 1 ? 0 : 1, y: 0))
+      try compositor.renderCommands([], into: output)
+      for key in keys { expectTrue(CVBufferCopyAttachment(output, key, nil) == nil) }
+    }
+    try compositor.renderCommands([direct, small], into: input)
+    for key in keys {
+      let location = try require(CVBufferCopyAttachment(input, key, nil))
+      expectTrue(CFEqual(location, kCVImageBufferChromaLocation_Left))
+    }
+  }
+
+  @Test("LUB-1087: Mixed screen grids shift only the incompatible chroma")
+  func mixedScreenChroma() throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: 64, height: 48, pixelBufferPoolMinimumBufferCount: 1),
+      outputPixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, device: device)
+    let left = try Fixture.makeCamera(videoRange: true, device: device)
+    let center = try Fixture.makeCamera(videoRange: true, device: device)
+    let key = kCVImageBufferChromaLocationTopFieldKey
+    for input in [left, center] {
+      let tag =
+        input === left ? kCVImageBufferChromaLocation_Left : kCVImageBufferChromaLocation_Center
+      CVBufferSetAttachment(input, key, tag, .shouldPropagate)
+      CVPixelBufferLockBaseAddress(input, [])
+      defer { CVPixelBufferUnlockBaseAddress(input, []) }
+      let uv = try require(CVPixelBufferGetBaseAddressOfPlane(input, 1))
+      let stride = CVPixelBufferGetBytesPerRowOfPlane(input, 1)
+      for y in 0...1 {
+        uv.advanced(by: y * stride).storeBytes(
+          of: SIMD4<UInt8>(64, 192, 192, 64), as: SIMD4<UInt8>.self)
+      }
+    }
+    for (base, top) in [(center, left), (left, center)] {
+      let bottom = try directCommand(base, device: device)
+      let shifted = try directCommand(top, device: device, placement: .init(destinationX: 2))
+      expectEqual(compositor.renderPlan(for: [bottom, shifted]), .composite)
+      let output = try compositor.renderCommands([bottom, shifted])
+      let tag = try require(CVBufferCopyAttachment(output, key, nil))
+      let expected = try require(CVBufferCopyAttachment(base, key, nil))
+      expectTrue(CFEqual(tag, expected))
+      // Half a luma pixel is one quarter of a chroma texel.
+      let x = base === center ? 1 : 2
+      expectEqual(chroma(in: output, x: x, y: 0), base === center ? [96, 160] : [160, 96])
+      expectEqual(chroma(in: output, x: 0, y: 0), [64, 192])
+      expectEqual(luma(in: output, x: 4, y: 0), luma(in: top, x: 2, y: 0))
+
+      // Leave only the first block or start at the second. The hidden side
+      // of the sharp edge must never bleed into a cropped Direct layer.
+      let crop = InputDeviceComponent(
+        sourceCropRight: base === center ? 96.875 : 0,
+        sourceCropLeft: base === center ? 0 : 3.125)
+      let cropped = try directCommand(top, device: device, placement: crop)
+      let edge = try compositor.renderCommands([bottom, cropped])
+      expectEqual(chroma(in: edge, x: 0, y: 0), base === center ? [64, 192] : [192, 64])
+
+      let replacement = try directCommand(top, device: device)
+      let layers = [bottom, shifted, replacement]
+      expectEqual(compositor.renderPlan(for: layers), .screens)
+      let replaced = try compositor.renderCommands(layers)
+      let finalTag = try require(CVBufferCopyAttachment(replaced, key, nil))
+      expectTrue(CFEqual(finalTag, try require(CVBufferCopyAttachment(top, key, nil))))
+      expectEqual(try Planes(replaced).chroma, try Planes(top).chroma)
+    }
+
+    let rect: SIMD4<UInt32> = [0, 0, 64, 48]
+    let sampled = try edgeCommand(left, rect: rect, device: device, contentKind: .screenCapture)
+    let normalized = try compositor.renderCommands([sampled])
+    expectEqual(chroma(in: normalized, x: 0, y: 0), [96, 160])
+    let camera = try edgeCommand(center, rect: rect, device: device)
+    let background = try directCommand(left, device: device)
+    let blended = try compositor.renderCommands([background, camera])
+    expectEqual(chroma(in: blended, x: 1, y: 0), [160, 96])
+    let matching = try edgeCommand(left, rect: rect, device: device)
+    let aligned = try compositor.renderCommands([background, matching])
+    expectEqual(chroma(in: aligned, x: 0, y: 0), [80, 176])
+  }
+
   @Test(
     "LUB-1087: Direct clips the cropped source and overwrites an earlier Direct layer at even offsets"
   )
@@ -150,13 +257,18 @@ struct CanvasVideoCompositorIntegrationTestSuite {
 
   @Test(
     "LUB-1087: Only covered Direct pixels and their shared chroma change under an overlay",
-    arguments: [Float(0), Float(0.5), Float(1)])
-  func directScreenOverlay(opacity: Float) throws {
+    arguments: [Float(0), Float(0.5), Float(1)], [false, true])
+  func directScreenOverlay(opacity: Float, leftSited: Bool) throws {
     let device = try require(MTLCreateSystemDefaultDevice())
     let compositor = try CanvasVideoCompositor(
       configuration: .init(width: 64, height: 48, pixelBufferPoolMinimumBufferCount: 1),
       outputPixelFormat: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, device: device)
     let input = try Fixture.makeCamera(videoRange: true, device: device)
+    if leftSited {
+      CVBufferSetAttachment(
+        input, kCVImageBufferChromaLocationTopFieldKey, kCVImageBufferChromaLocation_Left,
+        .shouldPropagate)
+    }
     let direct = try directCommand(input, device: device)
     let overlay = MetalVideoComponentCommand.solidColor(
       SolidColorComponent(color: [1, 0, 0, 1], destinationRect: [1, 1, 2, 2], opacity: opacity))
@@ -297,9 +409,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
       let expected = try Planes(compositor.renderCommands(commands))
       let output = try compositor.renderCommands([])
       var attempts = 0
-      try compositor.renderCommands(
-        commands, into: output, plan: compositor.renderPlan(for: commands)
-      ) { _ in
+      try compositor.renderCommands(commands, into: output, pooled: true) { _ in
         attempts += 1
         if attempts == 1 {
           fillLuma(of: output, with: 233)
@@ -433,7 +543,8 @@ struct CanvasVideoCompositorIntegrationTestSuite {
 
   private func edgeCommand(
     _ buffer: CVPixelBuffer, rect: SIMD4<UInt32>, device: MTLDevice,
-    crop: SIMD4<Float> = [0, 0, 1, 1], withOpaqueMask: Bool = false
+    crop: SIMD4<Float> = [0, 0, 1, 1], withOpaqueMask: Bool = false,
+    contentKind: VideoFrameContentKind = .captured
   ) throws -> MetalVideoComponentCommand {
     let planes = try NV12PlaneTextures(pixelBuffer: buffer, device: device, normalized: true)
     var mask: MTLTexture?
@@ -451,7 +562,7 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         source: .nv12Textures(
           pixelBuffer: buffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
           alphaTexture: mask, alphaMaskKind: withOpaqueMask ? .foregroundShare : nil,
-          contentKind: .captured),
+          contentKind: contentKind),
         destinationRect: rect, sourceRect: crop))
   }
 

@@ -1458,6 +1458,96 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(slot.latest == nil)
   }
 
+  @Test("LUB-1087: A delayed Canvas keeps the same screen images through the output backlog")
+  func delayedCanvas() async throws {
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let clock = WorkspaceProgramClock(
+      captureSessionCoordinator: capture,
+      configuration: .init(frameRate: 60, videoPTSMasterCameraID: nil), runsTimer: false)
+    let landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let store = ScreenVideoFrameStore()
+    let slot = ScreenVideoSlot()
+    store.install(slot, for: 1)
+    var configuration = ProgramRuntimeConfiguration(
+      composite: .init(steps: [.init(id: "Screen", component: .inputCameraDevice(.init()))]),
+      audioChannels: [], canvasWidth: 8, canvasHeight: 8, outputWidth: 8, outputHeight: 8,
+      frameRate: 60, timeSeconds: 0, videoPTSMasterCameraID: nil, cameraIDsByInputKey: [:],
+      screenCaptureIDsByInputKey: ["Screen": 1], cameraInputColorOverrides: [:],
+      backgroundRemovalInputKeys: [])
+    configuration.screenFrames = store
+    landscape.updateProgram(configuration)
+    portrait.updateProgram(configuration)
+    let wide = Mutex([ProgramFrame]())
+    let tall = Mutex([ProgramFrame]())
+    let policy = ProgramFrameDeliveryPolicy.everyFrame { Issue.record("Delivery failed: \($0)") }
+    let a = landscape.subscribeFrames(policy: policy) { @Sendable frame in
+      wide.withLock { $0.append(frame) }
+    }
+    let b = portrait.subscribeFrames(policy: policy) { @Sendable frame in
+      tall.withLock { $0.append(frame) }
+    }
+    defer {
+      a.cancel()
+      b.cancel()
+    }
+
+    let limit = ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60)
+    let images = try (0..<limit).map { _ in try input(width: 8, height: 8) }
+    let sessionID = UUID()
+    // Hold the Portrait render queue until Landscape has rendered the entire sequence.
+    let resume = DispatchSemaphore(value: 0)
+    portrait.drainRendering { resume.wait() }
+    do {
+      defer { resume.signal() }
+      for (index, image) in images.enumerated() {
+        slot.publish(
+          .init(
+            pixelBuffer: image, sourcePresentationTime: CMTime(value: Int64(index), timescale: 60),
+            captureSessionID: sessionID, sequenceNumber: UInt64(index)))
+        clock.tickNow()
+      }
+      await withCheckedContinuation { done in landscape.drainRendering { done.resume() } }
+      expectTrue(tall.withLock { $0.isEmpty })
+    }
+    await withCheckedContinuation { done in portrait.drainRendering { done.resume() } }
+    try await until { wide.withLock { $0.count } == limit && tall.withLock { $0.count } == limit }
+    let first = wide.withLock { $0 }
+    let second = tall.withLock { $0 }
+    for index in images.indices {
+      expectEqual(first[index].clockTick?.index, Int64(index))
+      expectEqual(first[index].clockTick, second[index].clockTick)
+      expectTrue(first[index].pixelBuffer === images[index])
+      expectTrue(second[index].pixelBuffer === images[index])
+    }
+  }
+
+  @Test("LUB-1087: Pending ticks cannot restore blank, missing or retired screen images")
+  func invalidatePendingScreens() throws {
+    let tick = makeProgramTicks()
+    let store = ScreenVideoFrameStore()
+    let slot = ScreenVideoSlot()
+    store.install(slot, for: 1)
+    let frame = CapturedVideoFrame(
+      pixelBuffer: try input(), sourcePresentationTime: .zero,
+      captureSessionID: UUID(), sequenceNumber: 1)
+    let missing = store.snapshot(for: [1], at: tick(0))
+    slot.publish(frame)
+    expectTrue(store.frame(for: 1, tick: tick(0), snapshot: missing) == nil)
+    let beforeBlank = store.snapshot(for: [1], at: tick(1))
+    let selected = store.frame(for: 1, tick: tick(1), snapshot: beforeBlank)
+    expectTrue(selected?.pixelBuffer === frame.pixelBuffer)
+    slot.publish(nil)
+    slot.publish(frame)
+    expectTrue(store.frame(for: 1, tick: tick(1), snapshot: beforeBlank) == nil)
+    let beforeReplacement = store.snapshot(for: [1], at: tick(2))
+    let replacement = ScreenVideoSlot()
+    replacement.publish(frame)
+    store.install(replacement, for: 1)
+    expectTrue(store.frame(for: 1, tick: tick(2), snapshot: beforeReplacement) == nil)
+    expectTrue(store.frame(for: 1, tick: tick(3)) != nil)
+  }
+
   @Test("LUB-1087: At 50 Hz, Buffered releases one waiting update per shared Program publication")
   func sharedBufferedStream() async throws {
     let store = ScreenVideoFrameStore()

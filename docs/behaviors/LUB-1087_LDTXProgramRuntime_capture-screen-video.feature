@@ -227,7 +227,7 @@ Feature: Capture video from content selected for a Workspace
 
   @LUB-1087.30 @Integration
   Scenario: Copy overlapping Direct screen layers into a pooled video-range Canvas
-    Given aligned Direct screens with crops and placements extending beyond the Canvas
+    Given aligned Direct screens on the same chroma grid with crops and placements extending beyond the Canvas
     When the Program draws the visible rectangles in layer order
     Then the topmost screen supplies both luma and chroma for every covered block
     And uncovered pixels are video black even when the output buffer was used before
@@ -245,3 +245,32 @@ Feature: Capture video from content selected for a Workspace
     When each update is copied into the screen store
     Then both planes match the active image bytes and preserve the chroma location
     And retaining a Program frame does not hold the original capture surface
+
+  @LUB-1087.33 @Integration
+  Scenario: Render a delayed Canvas from the same screen pictures as the other Canvas
+    Given both Canvases record every tick of a changing screen
+    When Portrait waits while Landscape renders the allowed backlog
+    Then each Portrait tick has the same screen image as its Landscape counterpart
+
+  @LUB-1087.34 @Integration
+  Scenario: Invalidate a pending screen picture
+    Given a Canvas has queued a screen picture
+    When sharing goes blank or the stream is replaced before rendering
+    Then that tick cannot show the old picture or substitute the next one
+
+  @LUB-1087.35 @Integration
+  Scenario: Preserve the chroma location across Direct rendering paths
+    Given a screen with left-sited chroma
+    When the user moves it by two pixels or adds a small or large overlay
+    Then the output keeps the screen's chroma location and the untouched samples
+    And an overlay one pixel wide contributes color even on an odd column
+    And a subsequent empty Canvas does not retain the old location
+
+  @LUB-1087.36 @Integration
+  Scenario: Combine screens with different chroma locations
+    Given one left-sited screen and one centered screen
+    When one partially covers the other at unit scale
+    Then both use the bottom screen's chroma grid
+    And the upper screen keeps its original luma
+    And colors outside the visible crop do not contribute to the upper screen
+    And a subsequent full-Canvas screen sets its own chroma location

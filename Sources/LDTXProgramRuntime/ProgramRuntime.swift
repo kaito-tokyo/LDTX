@@ -504,6 +504,19 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
   }
 
   func programClockDidTick(_ tick: WorkspaceProgramClockTick) {
+    // The Workspace clock calls both receivers serially. Pin each input
+    // before either queue can advance to another tick, without copying pixels.
+    let screens = programState.read { configuration -> ScreenVideoFrameStore.Snapshot in
+      guard let configuration, let store = configuration.screenFrames,
+        !configuration.screenCaptureIDsByInputKey.isEmpty
+      else { return .init() }
+      let preferences = self.programPreferencesState.read { $0 }
+      let visible = configuration.screenCaptureIDsByInputKey.lazy.compactMap { name, id in
+        preferences.isVideoLayerHidden(
+          componentName: name, programName: configuration.videoLayerProgramName) ? nil : id
+      }
+      return store.snapshot(for: visible, at: tick)
+    }
     let (sessionToRender, fellBehind) = lock.withLock {
       () -> (Int?, [ProgramFrameMailbox]) in
       guard isAttachedToClock else { return (nil, []) }
@@ -511,7 +524,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
       let limit =
         outputs.isEmpty
         ? nil : ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: tick.frameRate)
-      let missedTick = tickBacklog.append(tick, keepingEveryTickUpTo: limit)
+      let missedTick = tickBacklog.append(tick, screens: screens, keepingEveryTickUpTo: limit)
       let fellBehind = missedTick ? outputs : []
       guard !isRenderScheduled else { return (nil, fellBehind) }
       isRenderScheduled = true
@@ -531,7 +544,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
   private func renderBacklog(sessionID: Int) {
     dispatchPrecondition(condition: .onQueue(renderQueue))
     while true {
-      let next = lock.withLock { () -> WorkspaceProgramClockTick?? in
+      let next = lock.withLock { () -> WorkspaceProgramClockTickBacklog.Entry?? in
         guard self.sessionID == sessionID, isAttachedToClock else {
           tickBacklog.removeAll()
           isRenderScheduled = false
@@ -549,13 +562,14 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         return
       case .some(nil):
         return
-      case .some(.some(let tick)):
-        render(tick: tick, sessionID: sessionID)
+      case .some(.some(let entry)):
+        render(entry, sessionID: sessionID)
       }
     }
   }
 
-  private func render(tick: WorkspaceProgramClockTick, sessionID: Int) {
+  private func render(_ entry: WorkspaceProgramClockTickBacklog.Entry, sessionID: Int) {
+    let tick = entry.tick
     guard var configuration = programState.read({ $0 }) else { return }
     configuration.timeSeconds = Float(tick.uptimeSeconds)
     configuration.composite = programDestinationState.applying(to: configuration.composite)
@@ -567,7 +581,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         },
         sessionID: sessionID,
         frameID: nextFrameIDValue(),
-        clockTick: tick
+        clockTick: tick, screenSnapshot: entry.screens
       )
       publish(frame)
       configuration.screenFrames?.didRender(tick)
@@ -713,7 +727,8 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     destinationForStep: (CompositeProgramStep) -> InputDeviceDestination? = { _ in nil },
     sessionID: Int,
     frameID: UInt64,
-    clockTick: WorkspaceProgramClockTick? = nil
+    clockTick: WorkspaceProgramClockTick? = nil,
+    screenSnapshot: ScreenVideoFrameStore.Snapshot? = nil
   ) throws -> ProgramFrame {
     guard activeSessionID == sessionID else {
       throw CancellationError()
@@ -736,14 +751,13 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         refreshSources(configuration: configuration, selectsPresentationTime: clockTick == nil)
       let presentationTime = clockTick.map(\.presentationTime) ?? selectedPresentationTime
       #if canImport(Metal)
-        // Sample each visible screen once per render. Never substitute a previous frame
-        // after sharing stops, and never use screen PTS as a camera clock master.
+        // A queued render must use its original selection, including a missing frame.
         if let store = configuration.screenFrames, let metalDevice {
           for step in renderComposite.steps {
             let key = step.name
             guard let id = configuration.screenCaptureIDsByInputKey[key],
               reusableSourcesByInputKey[key] == nil,
-              let frame = store.frame(for: id, tick: clockTick),
+              let frame = store.frame(for: id, tick: clockTick, snapshot: screenSnapshot),
               let textures = try? VideoInputMetalTextures(
                 pixelBuffer: frame.pixelBuffer, device: metalDevice)
             else { continue }

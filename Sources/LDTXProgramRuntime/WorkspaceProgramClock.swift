@@ -279,11 +279,18 @@ public final class WorkspaceProgramClock: @unchecked Sendable {
 /// The ticks a renderer has not rendered yet: the latest tick, and the earliest key frame tick
 /// that a slow render would otherwise skip. While an output needs every tick, the backlog also
 /// keeps the ticks before the latest one, in order, up to a limit.
-struct WorkspaceProgramClockTickBacklog: Sendable, Equatable {
+struct WorkspaceProgramClockTickBacklog: Sendable {
+  /// Screen inputs belong to pending work. Published frame timestamps must
+  /// not prolong the lifetime of a composited frame's input buffers.
+  struct Entry: Sendable {
+    let tick: WorkspaceProgramClockTick
+    let screens: ScreenVideoFrameStore.Snapshot
+  }
+
   /// Ticks older than `latestTick`, oldest first, kept because an output needs every tick.
-  private(set) var queuedTicks: [WorkspaceProgramClockTick] = []
-  private(set) var pendingKeyFrameTick: WorkspaceProgramClockTick?
-  private(set) var latestTick: WorkspaceProgramClockTick?
+  private var queuedTicks: [Entry] = []
+  private var pendingKeyFrameTick: Entry?
+  private var latestTick: Entry?
 
   var isEmpty: Bool { queuedTicks.isEmpty && pendingKeyFrameTick == nil && latestTick == nil }
 
@@ -292,23 +299,25 @@ struct WorkspaceProgramClockTickBacklog: Sendable, Equatable {
   /// - Parameter limit: When set, the backlog keeps every tick while it holds fewer than `limit`
   ///   ticks, and coalesces only beyond that.
   @discardableResult
-  mutating func append(_ tick: WorkspaceProgramClockTick, keepingEveryTickUpTo limit: Int? = nil)
-    -> Bool
-  {
+  mutating func append(
+    _ tick: WorkspaceProgramClockTick, screens: ScreenVideoFrameStore.Snapshot = .init(),
+    keepingEveryTickUpTo limit: Int? = nil
+  ) -> Bool {
+    let entry = Entry(tick: tick, screens: screens)
     if let limit, let latestTick, pendingKeyFrameTick == nil, retainedCount < limit {
       queuedTicks.append(latestTick)
-      self.latestTick = tick
+      self.latestTick = entry
       return false
     }
     let retainedBefore = retainedCount
     // A renderer more than a key frame interval behind keeps only the earliest key frame tick
     // of the current timeline; a key frame tick of an ended timeline is never rendered.
-    if let latestTick, latestTick.isKeyFrameTick,
-      pendingKeyFrameTick?.timelineID != latestTick.timelineID
+    if let latestTick, latestTick.tick.isKeyFrameTick,
+      pendingKeyFrameTick?.tick.timelineID != latestTick.tick.timelineID
     {
       pendingKeyFrameTick = latestTick
     }
-    latestTick = tick
+    latestTick = entry
     return retainedCount <= retainedBefore
   }
 
@@ -318,13 +327,13 @@ struct WorkspaceProgramClockTickBacklog: Sendable, Equatable {
 
   /// Removes and returns the tick to render next: the oldest kept tick, then a skipped key frame
   /// tick.
-  mutating func next() -> WorkspaceProgramClockTick? {
+  mutating func next() -> Entry? {
     if !queuedTicks.isEmpty {
       return queuedTicks.removeFirst()
     }
     if let pendingKeyFrameTick {
       self.pendingKeyFrameTick = nil
-      if pendingKeyFrameTick.timelineID == latestTick?.timelineID {
+      if pendingKeyFrameTick.tick.timelineID == latestTick?.tick.timelineID {
         return pendingKeyFrameTick
       }
     }

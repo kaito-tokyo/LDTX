@@ -126,7 +126,7 @@ extension OutputTestSuite {
       for tick in backlogCase.arrivals { backlog.append(tick) }
 
       var rendered: [WorkspaceProgramClockTick] = []
-      while let tick = backlog.next() { rendered.append(tick) }
+      while let entry = backlog.next() { rendered.append(entry.tick) }
 
       expectEqual(rendered, backlogCase.expectedRenders)
       expectTrue(backlog.isEmpty)
@@ -151,7 +151,7 @@ extension OutputTestSuite {
       }
       expectTrue(backlog.append(TickBacklogCase.tick(4), keepingEveryTickUpTo: 3))
       var rendered: [Int64] = []
-      while let tick = backlog.next() { rendered.append(tick.index) }
+      while let entry = backlog.next() { rendered.append(entry.tick.index) }
       expectEqual(rendered, [1, 2, 4])
       expectTrue(backlog.isEmpty)
     }

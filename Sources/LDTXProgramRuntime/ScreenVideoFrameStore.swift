@@ -21,13 +21,41 @@ public final class ScreenVideoFrameStore: Sendable {
   private let slots = Mutex<[Int64: Entry]>([:])
 
   public func latestFrame(for id: Int64) -> CapturedVideoFrame? {
-    frame(for: id, tick: nil)
+    slots.withLock { $0[id] }?.slot.latest
   }
 
-  func frame(for id: Int64, tick: WorkspaceProgramClockTick?) -> CapturedVideoFrame? {
+  /// The clock delivers a tick to both Canvases before producing the next one.
+  /// Keep the selected images only for as long as the render queues need them.
+  struct Snapshot: Sendable {
+    fileprivate var images: [Int64: ScreenVideoSlot.Sample] = [:]
+  }
+
+  func snapshot(for ids: some Sequence<Int64>, at tick: WorkspaceProgramClockTick) -> Snapshot {
+    var snapshot = Snapshot()
+    for id in ids where snapshot.images[id] == nil {
+      snapshot.images[id] = sample(for: id, at: tick)
+    }
+    return snapshot
+  }
+
+  func frame(
+    for id: Int64, tick: WorkspaceProgramClockTick?, snapshot: Snapshot? = nil
+  ) -> CapturedVideoFrame? {
+    if let snapshot {
+      guard let sample = snapshot.images[id],
+        slots.withLock({ $0[id]?.slot === sample.slot })
+      else { return nil }
+      return sample.frame
+    }
+    guard let tick else { return latestFrame(for: id) }
+    return sample(for: id, at: tick)?.frame
+  }
+
+  private func sample(for id: Int64, at tick: WorkspaceProgramClockTick) -> ScreenVideoSlot.Sample?
+  {
     guard let entry = slots.withLock({ $0[id] }) else { return nil }
     let sample = entry.slot.sample(at: tick)
-    if let tick { entry.scheduler?.didSample(tick) }
+    entry.scheduler?.didSample(tick)
     return sample
   }
 
@@ -53,10 +81,23 @@ public final class ScreenVideoFrameStore: Sendable {
 }
 
 final class ScreenVideoSlot: Sendable {
+  /// A blank or a retired stream invalidates even a queued image. A later
+  /// update on the same stream must never make that old image visible again.
+  struct Sample: Sendable {
+    fileprivate let slot: ScreenVideoSlot
+    fileprivate let generation: UInt64
+    fileprivate let image: CapturedVideoFrame
+
+    var frame: CapturedVideoFrame? {
+      slot.state.withLock { !$0.retired && $0.generation == generation ? image : nil }
+    }
+  }
+
   private struct State {
     var frame: CapturedVideoFrame?
     var sampled: CapturedVideoFrame?
     var tick: WorkspaceProgramClockTick?
+    var generation: UInt64 = 0
     var retired = false
   }
   private let state = Mutex(State())
@@ -65,17 +106,16 @@ final class ScreenVideoSlot: Sendable {
 
   /// Pin the first sample across the two Canvases sharing a tick, even when
   /// the faster Canvas finishes and releases the next copy early.
-  func sample(at tick: WorkspaceProgramClockTick?) -> CapturedVideoFrame? {
-    guard let tick else { return latest }
-    return state.withLock {
-      guard !$0.retired else { return nil }
-      if let last = $0.tick {
-        if last.timelineID == tick.timelineID && last.index == tick.index { return $0.sampled }
-        if tick.uptimeSeconds < last.uptimeSeconds { return $0.sampled }
+  func sample(at tick: WorkspaceProgramClockTick) -> Sample? {
+    state.withLock { state in
+      guard !state.retired else { return nil }
+      if state.tick?.timelineID != tick.timelineID || state.tick?.index != tick.index {
+        if let last = state.tick, tick.uptimeSeconds < last.uptimeSeconds { return nil }
+        state.tick = tick
+        state.sampled = state.frame
       }
-      $0.tick = tick
-      $0.sampled = $0.frame
-      return $0.sampled
+      guard let image = state.sampled else { return nil }
+      return Sample(slot: self, generation: state.generation, image: image)
     }
   }
 
@@ -91,6 +131,7 @@ final class ScreenVideoSlot: Sendable {
       guard !$0.retired else { return }
       $0.frame = next
       if next == nil {
+        $0.generation &+= 1
         $0.tick = nil
         $0.sampled = nil
       }

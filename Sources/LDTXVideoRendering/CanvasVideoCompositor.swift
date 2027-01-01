@@ -70,8 +70,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     var sourceScale: SIMD2<Float>
     var videoRange: UInt32
     var padding0: UInt32 = 0
-    var padding1: UInt32 = 0
-    var padding2: UInt32 = 0
+    var chromaOffset = SIMD2<Float>.zero
   }
 
   private struct RetainedUniforms {
@@ -85,6 +84,71 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     var layerIndex: UInt32
     var layerCount: UInt32
     var outputVideoRange: UInt32
+  }
+
+  /// A progressive screen uses the top-field location. Preserve both original
+  /// attachments, including their absence, when publishing a pooled buffer.
+  private struct ChromaGrid {
+    let top: CFTypeRef?
+    let bottom: CFTypeRef?
+    let offset: SIMD2<Float>
+
+    init(_ buffer: CVPixelBuffer? = nil) {
+      top = buffer.flatMap {
+        CVBufferCopyAttachment($0, kCVImageBufferChromaLocationTopFieldKey, nil)
+      }
+      bottom = buffer.flatMap {
+        CVBufferCopyAttachment($0, kCVImageBufferChromaLocationBottomFieldKey, nil)
+      }
+      // Offsets from the center of a 2x2 block in luma pixels.
+      let location = top ?? bottom
+      if let location, CFEqual(location, kCVImageBufferChromaLocation_Left) {
+        offset = [-0.5, 0]
+      } else if let location, CFEqual(location, kCVImageBufferChromaLocation_TopLeft) {
+        offset = [-0.5, -0.5]
+      } else if let location, CFEqual(location, kCVImageBufferChromaLocation_Top) {
+        offset = [0, -0.5]
+      } else if let location, CFEqual(location, kCVImageBufferChromaLocation_BottomLeft) {
+        offset = [-0.5, 0.5]
+      } else if let location, CFEqual(location, kCVImageBufferChromaLocation_Bottom) {
+        offset = [0, 0.5]
+      } else {
+        offset = .zero
+      }
+    }
+
+    func apply(to buffer: CVPixelBuffer) {
+      func set(_ key: CFString, _ value: CFTypeRef?) {
+        if let value {
+          CVBufferSetAttachment(buffer, key, value, .shouldPropagate)
+        } else {
+          CVBufferRemoveAttachment(buffer, key)
+        }
+      }
+      set(kCVImageBufferChromaLocationTopFieldKey, top)
+      set(kCVImageBufferChromaLocationBottomFieldKey, bottom)
+    }
+  }
+
+  /// Use the bottom visible Direct screen as the output grid. An opaque
+  /// full-screen replacement hides any incompatible grids below it.
+  private func renderOptions(
+    for components: [MetalVideoComponentCommand], pooled: Bool
+  ) -> (plan: RenderPlan, grid: ChromaGrid) {
+    var output: ChromaGrid?
+    var mixed = false
+    for case .directScreen(let screen) in components {
+      guard case .nv12Textures(let buffer, _, _, _, _, _) = screen.source else { continue }
+      let grid = ChromaGrid(buffer)
+      if let current = output, screen.destinationRect != canvasBounds {
+        if grid.offset != current.offset { mixed = true }
+      } else {
+        output = grid
+        mixed = false
+      }
+    }
+    let plan = pooled && !mixed ? pooledPlan(for: components) : .composite
+    return (plan, output ?? ChromaGrid())
   }
 
   /// - Parameter outputPixelFormat: `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange` (the
@@ -196,9 +260,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   public func renderCommands(_ components: [MetalVideoComponentCommand]) throws -> CVPixelBuffer {
     let outputPixelBuffer = try outputCanvasResourceManager.pixelBuffer(
       for: outputPixelBufferRequest)
-    try renderCommands(
-      components, into: outputPixelBuffer, plan: renderPlan(for: components),
-      failureOf: Self.failure)
+    try renderCommands(components, into: outputPixelBuffer, pooled: true, failureOf: Self.failure)
     return outputPixelBuffer
   }
 
@@ -213,7 +275,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   /// `failureOf` returns why a completed command buffer failed, or `nil`; tests inject failures.
   func renderCommands(
     _ components: [MetalVideoComponentCommand], into outputPixelBuffer: CVPixelBuffer,
-    plan: RenderPlan = .composite,
+    pooled: Bool = false,
     failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
   ) throws {
     // Keep input CV buffers and texture wrappers alive through GPU completion,
@@ -229,8 +291,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       )
       throw VideoCompositorError.invalidConfiguration
     }
-    // Consumers such as Core Image and VideoToolbox read the color space from these tags.
-    CVBufferSetAttachments(outputPixelBuffer, Self.bt709Attachments, .shouldPropagate)
+    let (plan, grid) = renderOptions(for: components, pooled: pooled)
     let output: NV12PlaneTextures
     do {
       output = try NV12PlaneTextures(
@@ -244,7 +305,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       do {
         let attempts = try InterruptedCommandBufferRetry.run {
           try submit(
-            components, into: output, outputFormat: outputFormat, plan: plan, failureOf: failureOf)
+            components, into: output, outputFormat: outputFormat,
+            plan: plan, chromaOffset: grid.offset, failureOf: failureOf)
         }
         if attempts > 1 {
           Self.logger.notice(
@@ -255,6 +317,9 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
         throw VideoCompositorError.renderFailed
       }
     }
+    // Read every source before changing attachments on an aliased destination.
+    CVBufferSetAttachments(outputPixelBuffer, Self.bt709Attachments, .shouldPropagate)
+    grid.apply(to: outputPixelBuffer)
   }
 
   enum RenderPlan: Equatable {
@@ -267,8 +332,12 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     [0, 0, UInt32(configuration.width), UInt32(configuration.height)]
   }
 
-  /// Only pooled destinations are guaranteed independent of every source.
   func renderPlan(for components: [MetalVideoComponentCommand]) -> RenderPlan {
+    renderOptions(for: components, pooled: true).plan
+  }
+
+  /// Only pooled destinations are guaranteed independent of every source.
+  private func pooledPlan(for components: [MetalVideoComponentCommand]) -> RenderPlan {
     guard outputPixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
       configuration.width.isMultiple(of: 2), configuration.height.isMultiple(of: 2)
     else { return .composite }
@@ -317,7 +386,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   /// Draws the frame in a new command buffer and waits for it. Call with `lock` held.
   private func submit(
     _ components: [MetalVideoComponentCommand], into output: NV12PlaneTextures,
-    outputFormat: OSType, plan: RenderPlan, failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
+    outputFormat: OSType, plan: RenderPlan, chromaOffset: SIMD2<Float>,
+    failureOf: (MTLCommandBuffer) -> CommandBufferFailure?
   ) throws {
     guard let commandBuffer = commandQueue.makeCommandBuffer() else {
       throw VideoCompositorError.commandBufferCreationFailed
@@ -328,7 +398,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     if plan != .screens {
       try encodeComposition(
         components, output: output, outputFormat: outputFormat, plan: plan,
-        commandBuffer: commandBuffer)
+        chromaOffset: chromaOffset, commandBuffer: commandBuffer)
     }
     commandBuffer.commit()
     commandBuffer.waitUntilCompleted()
@@ -402,7 +472,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
 
   private func encodeComposition(
     _ components: [MetalVideoComponentCommand], output: NV12PlaneTextures,
-    outputFormat: OSType, plan: RenderPlan, commandBuffer: MTLCommandBuffer
+    outputFormat: OSType, plan: RenderPlan, chromaOffset: SIMD2<Float>,
+    commandBuffer: MTLCommandBuffer
   ) throws {
     let canvas = try floatingPointCanvas()
     let pass = MTLRenderPassDescriptor()
@@ -426,7 +497,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     }
     do {
       for component in components {
-        try encode(component, into: renderEncoder)
+        try encode(component, into: renderEncoder, chromaOffset: chromaOffset)
       }
       renderEncoder.endEncoding()
     } catch {
@@ -448,7 +519,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     dispatch(blocks, pipeline: packPipeline, encoder: packEncoder)
     packEncoder.endEncoding()
     try encodeDirectCameraChroma(
-      components, output: output, videoRange: videoRange, commandBuffer: commandBuffer)
+      components, output: output, videoRange: videoRange, chromaOffset: chromaOffset,
+      commandBuffer: commandBuffer)
   }
 
   private static func failure(of commandBuffer: MTLCommandBuffer) -> CommandBufferFailure? {
@@ -460,6 +532,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
 
   private func encodeDirectCameraChroma(
     _ components: [MetalVideoComponentCommand], output: NV12PlaneTextures, videoRange: UInt32,
+    chromaOffset: SIMD2<Float>,
     commandBuffer: MTLCommandBuffer
   ) throws {
     let candidates = components.enumerated().compactMap {
@@ -471,7 +544,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
       else { return nil }
       return (
         index, chroma,
-        Self.cameraUniforms(camera, pixelFormat: CVPixelBufferGetPixelFormatType(buffer))
+        Self.cameraUniforms(camera, buffer: buffer, outputOffset: chromaOffset)
       )
     }
     guard !candidates.isEmpty else { return }
@@ -527,7 +600,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   }
 
   private func encode(
-    _ component: MetalVideoComponentCommand, into encoder: MTLRenderCommandEncoder
+    _ component: MetalVideoComponentCommand, into encoder: MTLRenderCommandEncoder,
+    chromaOffset: SIMD2<Float>
   ) throws {
     switch component {
     case .solidColor(let component):
@@ -560,13 +634,19 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
           lowHalf: component.center, highHalf: SIMD2<Float>(component.startAngleRadians, 0)))
       drawGradient(component.destinationRect, conicGradientPipeline, &uniforms, encoder)
     case .cameraInput(let component):
-      try encodeCamera(component, into: encoder)
+      try encodeCamera(component, into: encoder, chromaOffset: chromaOffset)
     case .directScreen(let component):
-      guard case .nv12Textures(_, let luma, let chroma, _, _, _) = component.source else { return }
+      guard case .nv12Textures(let buffer, let luma, let chroma, _, _, _) = component.source else {
+        return
+      }
       let rect = component.destinationRect
+      var sampling = SIMD4<Float>(
+        lowHalf: (chromaOffset - ChromaGrid(buffer).offset) * 0.5,
+        highHalf: SIMD2<Float>(rect.highHalf &- rect.lowHalf) * 0.5)
       var origins = SIMD4<UInt32>(lowHalf: component.sourceOrigin, highHalf: rect.lowHalf)
       draw(rect, pipeline: directScreenPipeline, encoder: encoder) {
         encoder.setFragmentBytes(&origins, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 0)
+        encoder.setFragmentBytes(&sampling, length: MemoryLayout.size(ofValue: sampling), index: 1)
         encoder.setFragmentTexture(luma, index: 0)
         encoder.setFragmentTexture(chroma, index: 1)
       }
@@ -581,7 +661,8 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   }
 
   private func encodeCamera(
-    _ component: CameraInputComponent, into encoder: MTLRenderCommandEncoder
+    _ component: CameraInputComponent, into encoder: MTLRenderCommandEncoder,
+    chromaOffset: SIMD2<Float>
   ) throws {
     guard
       case .nv12Textures(
@@ -609,7 +690,7 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     guard let pipeline = cameraPipelines[alphaKind] else {
       throw VideoCompositorError.invalidConfiguration
     }
-    var uniforms = Self.cameraUniforms(component, pixelFormat: pixelFormat)
+    var uniforms = Self.cameraUniforms(component, buffer: pixelBuffer, outputOffset: chromaOffset)
     draw(component.destinationRect, pipeline: pipeline, encoder: encoder) {
       encoder.setFragmentBytes(&uniforms, length: MemoryLayout<CameraUniforms>.stride, index: 0)
       encoder.setFragmentTexture(lumaTexture, index: 0)
@@ -623,18 +704,33 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
   }
 
   private static func cameraUniforms(
-    _ component: CameraInputComponent, pixelFormat: OSType
+    _ component: CameraInputComponent, buffer: CVPixelBuffer, outputOffset: SIMD2<Float>
   ) -> CameraUniforms {
     let videoRange =
       switch component.colorRangeOverride {
-      case .unspecified: pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+      case .unspecified:
+        CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
       case .videoRange: true
       case .fullRange: false
       }
-    return CameraUniforms(
+    var uniforms = CameraUniforms(
       sourceOrigin: SIMD2<Float>(component.sourceRect.x, component.sourceRect.y),
       sourceScale: SIMD2<Float>(component.sourceRect.z, component.sourceRect.w),
       videoRange: videoRange ? 1 : 0)
+    // Map half-pixel offsets through the crop and scale. Keep luma and mask
+    // coordinates unchanged and preserve the coverage of every blended pixel.
+    let rect = component.destinationRect
+    if outputOffset != .zero, rect.z > rect.x, rect.w > rect.y {
+      let extent = SIMD2(Float(rect.z - rect.x), Float(rect.w - rect.y))
+      uniforms.chromaOffset = outputOffset * uniforms.sourceScale / extent
+    }
+    // When a Direct screen moves the output grid, a camera on that same
+    // grid must cancel the offset just as a sampled screen does.
+    if outputOffset != .zero || component.source.contentKind == .screenCapture {
+      let size = SIMD2(Float(CVPixelBufferGetWidth(buffer)), Float(CVPixelBufferGetHeight(buffer)))
+      uniforms.chromaOffset -= ChromaGrid(buffer).offset / size
+    }
+    return uniforms
   }
 
   private func encodeRetainedTexture(

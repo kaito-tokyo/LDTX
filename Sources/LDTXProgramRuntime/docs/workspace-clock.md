@@ -42,11 +42,13 @@ SPDX-License-Identifier: Apache-2.0
 ScreenCaptureKit pushes complete NV12 updates without a minimum frame interval.
 The Workspace clock still sets Program presentation times. A screen timestamp
 only helps choose an input picture. Both Canvases share one copy scheduler
-per selected stream. Each scheduler admits at most one copy per
-active Program tick and keeps the sampled picture available to the other
-Canvas for that tick. The render queues never wait for a screen copy. If a
-copy misses the sample, it stays available for the next tick before another
-update can replace it.
+per selected stream. Each scheduler admits at most one copy per active
+Program tick. The clock delivers a tick to both Canvases before it produces
+the next tick. Each Canvas queues a reference to the first sample for that
+tick, even when the other Canvas has already finished rendering. Dropping
+or rendering the queued tick releases that reference. A blank or retired
+stream invalidates queued images as well. The render queues never wait for
+a screen copy. A late copy remains available for the next tick.
 
 The copy runs on the stream's serial queue. On unified memory, images up
 to 1920 × 1080 pixels in area use a CPU copy of the active bytes in each

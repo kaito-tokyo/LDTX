@@ -14,9 +14,10 @@ dimensions, crop, position, scale or visible layers can change the path.
    the entire source to the entire output shares the screen store's immutable
    BT.709 video-range NV12 copy, including its chroma-location tags.
 2. **Copy the planes.** For an even-sized pooled `420v` output containing
-   only Direct draws, copy Y and CbCr rectangles in layer order. The chroma
-   coordinates and dimensions are half the luma values. Start at the last
-   screen covering the Canvas, even if it was clipped from a larger source.
+   only Direct draws on a common chroma grid, copy Y and CbCr rectangles in
+   layer order. Chroma coordinates and dimensions are half the luma values.
+   Start at the last screen covering the Canvas, even if it was clipped
+   from a larger source.
    With no such screen, first fill the area outside the bottom screen with
    video black (16, 128, 128). An empty frame clears the entire output
    when sharing stops.
@@ -28,8 +29,9 @@ dimensions, crop, position, scale or visible layers can change the path.
    coordinates. Pack only these blocks at their original offset. The first
    draw initializes the entire scissor, including transparent gaps between
    overlays.
-4. **Blend the whole Canvas.** Use the full floating-point pass for all other
-   layouts, full-range and odd-sized outputs, and caller-supplied destinations.
+4. **Blend the whole Canvas.** Use the full floating-point pass for mixed
+   Direct chroma grids, all other layouts, full-range and odd-sized outputs,
+   and caller-supplied destinations.
    A supplied destination may alias a screen input, so read the screen
    before packing into that buffer.
 
@@ -48,6 +50,12 @@ frame selection and capture-buffer ownership apply to every path.
   alpha) for color. Canvas alpha tracks the remaining contribution from a
   Direct screen layer. It starts at zero. Direct overwrites it with one and
   subsequent blended layers multiply it by one minus their source alpha.
+- The bottom Direct screen determines the output chroma location.
+  A later Direct screen covering the whole Canvas replaces that choice.
+  Copies, partial blends and full blends preserve both field attachments.
+  With no Direct screen, clear both attachments and use centered sampling.
+  A progressive image uses the top-field location. Untagged inputs use the
+  centered grid. A Left sample lies half a luma pixel left of the center.
 
 ## Layers
 
@@ -75,9 +83,13 @@ one quad over its `destinationRect` with its own fragment function.
   A fractional or odd boundary falls back to ordinary sampling. Recheck
   after each resize since a percentage crop can change alignment.
   Clip the destination against the Canvas. Clipping the left or top advances the source origin equally.
-  Each luma sample uses the chroma pair of its original 2×2 block. The quad
-  overwrites all four Canvas channels in layer order. No camera chroma
-  correction pass runs for this command.
+  On a matching grid each luma sample uses the chroma pair of its original
+  2×2 block. On a different grid the fragment samples CbCr at the output
+  location, keeping the original luma. A Left-to-Center conversion samples
+  a quarter of a chroma texel to the right. Clamp that sample to the visible
+  crop so hidden colors cannot bleed across its boundary. The quad overwrites
+  all four Canvas channels in layer order. No camera chroma correction pass
+  runs for this command.
 - **Retained textures** (such as Text Overlay and Web Widget): the color
   texture and an optional separate alpha texture are sampled with hardware
   filtering and converted to Y′CbCr per fragment.
@@ -90,7 +102,9 @@ average of the four chroma samples into the NV12 output. The output range
 follows the output buffer: `420v` is written in video range (luma 16...235,
 chroma 16...240) and `420f` in full range. The buffer is tagged BT.709.
 For `420v`, preserve all original code values on untouched Direct luma
-pixels and fully Direct chroma blocks, including headroom and footroom.
+pixels and fully Direct chroma blocks on a matching grid, including
+headroom and footroom. Align sampled video to the output grid before
+blending so one-pixel overlays contribute on either column of the block.
 Where a layer above contributes color, pack its blended luma and average
 the four resulting chroma contributions using the ordinary range limits.
 
@@ -100,11 +114,12 @@ unchanged and rejects full-range input; see
 
 For a complete 2×2 block covered by an unmasked camera and untouched by later
 layers, a subsequent dispatch replaces the packed chroma with one bilinear
-sample at the block center mapped through the camera's crop. It uses the same
-range conversion as the pack pass. Partial blocks, masked cameras and blocks
-intersecting any later layer use the per-pixel blended chroma average. The
-direct sampler uses a centered chroma grid when the input is tagged Center or
-has no chroma-location attachment, following the normalized texture convention.
+sample at the output chroma location mapped through the camera's crop. It
+uses the same range conversion as the pack pass. Partial blocks, masked
+cameras and blocks intersecting any later layer use the per-pixel blended
+chroma average. The direct sampler uses a centered chroma grid when the
+input is tagged Center or has no chroma-location attachment, following
+the normalized texture convention.
 An explicit non-centered location on either field keeps the blended pack
 result. Luma always comes from the original canvas.
 

@@ -22,8 +22,8 @@ extension OutputTestSuite {
   struct ActiveProgramOutputSessionIntegrationTestSuite {
     @Test(
       "LUB-1087: Screen capture reaches preview and both encoded video subscribers",
-      arguments: [false, true])
-    func screenCaptureOutput(direct: Bool) async throws {
+      arguments: [0, 1, 2])
+    func screenCaptureOutput(offset: Int) async throws {
       var source: CVPixelBuffer?
       let attributes: [CFString: Any] = [
         kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
@@ -49,6 +49,7 @@ extension OutputTestSuite {
         kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
         kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
         kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+        kCVImageBufferChromaLocationTopFieldKey: kCVImageBufferChromaLocation_Left,
       ] {
         CVBufferSetAttachment(buffer, key, value, .shouldPropagate)
       }
@@ -60,7 +61,6 @@ extension OutputTestSuite {
       let slot = ScreenVideoSlot()
       frames.install(slot, for: 1)
       slot.publish(firstCopy)
-      let offset = direct ? 0 : 1
       var program = ProgramRuntimeConfiguration(
         composite: CompositeProgramDefinition(steps: [
           CompositeProgramStep(
@@ -107,7 +107,12 @@ extension OutputTestSuite {
       }
       await expectTrue(waitUntil { previewLuma() == 180 })
       let firstPreview = try unwrap(runtime.latestFrame()?.pixelBuffer)
-      assertEqual(firstPreview === firstCopy.pixelBuffer, direct)
+      assertEqual(firstPreview === firstCopy.pixelBuffer, offset == 0)
+      if offset.isMultiple(of: 2) {
+        let tag = try unwrap(
+          CVBufferCopyAttachment(firstPreview, kCVImageBufferChromaLocationTopFieldKey, nil))
+        assertTrue(CFEqual(tag, kCVImageBufferChromaLocation_Left))
+      }
       frames.install(nil, for: 1)
       await expectTrue(waitUntil { previewLuma() == 16 })
       let replacement = ScreenVideoSlot()
@@ -116,7 +121,7 @@ extension OutputTestSuite {
       replacement.publish(nextCopy)
       await expectTrue(waitUntil { previewLuma() == 180 })
       let nextPreview = try unwrap(runtime.latestFrame()?.pixelBuffer)
-      assertEqual(nextPreview === nextCopy.pixelBuffer, direct)
+      assertEqual(nextPreview === nextCopy.pixelBuffer, offset == 0)
       assertTrue(nextPreview !== firstPreview)
       for subscriber in [recording, publishing] {
         let previous = subscriber.sampleBuffer?.presentationTimeStamp ?? .zero

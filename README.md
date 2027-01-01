@@ -39,7 +39,9 @@ edges. Older Direct components open in Auto at unit scale.
 
 At 1.0 scale on both axes, each Canvas automatically copies screen pixels
 directly when both position coordinates and all crop edges fall on even
-pixels. This preserves the captured luma and chroma without resampling.
+pixels. This preserves the captured luma and chroma without resampling
+when the screens use the same chroma location. If aligned screens use
+different locations, LDTX adjusts only the mismatched chroma samples.
 Other placements use the regular sampler. LDTX leaves the layer settings
 unchanged when the window resizes or the sampling method changes.
 

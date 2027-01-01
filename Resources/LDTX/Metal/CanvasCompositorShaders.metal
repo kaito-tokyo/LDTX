@@ -129,8 +129,7 @@ struct CanvasCameraUniforms {
     float2 sourceScale;   // normalized crop size
     uint videoRange;
     uint padding0;
-    uint padding1;
-    uint padding2;
+    float2 chromaOffset;
 };
 
 constexpr sampler canvasLinearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -162,7 +161,7 @@ fragment float4 canvasCameraFragment(
 ) {
     float2 uv = camera.sourceOrigin + in.uv * camera.sourceScale;
     float y = luma.sample(canvasLinearClamp, uv).r;
-    float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
+    float2 c = chroma.sample(canvasLinearClamp, uv + camera.chromaOffset).rg - 128.0f / 255.0f;
     if (camera.videoRange != 0u) {
         y = (y - 16.0f / 255.0f) * (255.0f / 219.0f);
         c *= 255.0f / 224.0f;
@@ -181,12 +180,25 @@ fragment float4 canvasCameraFragment(
 fragment float4 canvasDirectScreenFragment(
     CanvasQuadVertex in [[stage_in]],
     constant uint4& origins [[buffer(0)]],
+    constant float4& sampling [[buffer(1)]], // shift and visible extent in chroma texels
     texture2d<float, access::read> luma [[texture(0)]],
-    texture2d<float, access::read> chroma [[texture(1)]]
+    texture2d<float> chroma [[texture(1)]]
 ) {
     uint2 pixel = origins.xy + (uint2(in.position.xy) - origins.zw);
     float y = (luma.read(pixel).r * 255.0f - 16.0f) / 219.0f;
-    float2 c = (chroma.read(pixel / 2u).rg * 255.0f - 128.0f) / 224.0f;
+    uint2 block = pixel / 2u;
+    float2 cbcr;
+    if (all(sampling.xy == 0.0f)) {
+        cbcr = chroma.read(block).rg;
+    } else {
+        // Clamp interpolation to the visible crop, even inside a larger texture.
+        float2 first = float2(origins.xy / 2u);
+        float2 last = first + sampling.zw - 1.0f;
+        float2 sampleBlock = clamp(float2(block) + sampling.xy, first, last);
+        float2 size = float2(chroma.get_width(), chroma.get_height());
+        cbcr = chroma.sample(canvasLinearClamp, (sampleBlock + 0.5f) / size).rg;
+    }
+    float2 c = (cbcr * 255.0f - 128.0f) / 224.0f;
     return float4(y, c, 1.0f);
 }
 
@@ -213,8 +225,8 @@ fragment float4 canvasRetainedTextureFragment(
 
 // MARK: Pack
 
-// One thread per chroma sample: writes the 2x2 luma block and the chroma
-// average. videoRange selects 16...235 / 16...240 instead of 0...255.
+// Video inputs are already aligned to the output grid. Average all four
+// contributions so an overlay on just one row or column remains visible.
 kernel void canvasPackNV12Kernel(
     texture2d<float, access::read> canvas [[texture(0)]],
     texture2d<float, access::write> outputLuma [[texture(1)]],
@@ -285,7 +297,8 @@ kernel void canvasDirectCameraChromaKernel(
     uint4 rect = rects[uniforms.layerIndex];
     float2 center = float2(base - rect.xy) + 1.0f;
     float2 uv = uniforms.camera.sourceOrigin
-        + center / float2(rect.zw - rect.xy) * uniforms.camera.sourceScale;
+        + center / float2(rect.zw - rect.xy) * uniforms.camera.sourceScale
+        + uniforms.camera.chromaOffset;
     float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
     if (uniforms.camera.videoRange != 0u) {
         c *= 255.0f / 224.0f;
