@@ -362,3 +362,18 @@ Feature: Capture video from content selected for a Workspace
     When the user changes either scale from 1 to -1
     Then the layer stays 191 by 107 pixels and samples 9.99 percent of each source axis
     And the source direction reverses only on the mirrored axes
+
+  @LUB-1087.46 @Integration
+  Scenario: Scale a fractional screen crop to a whole number of pixels
+    Given a 1920 by 1080 screen cropped by 30 percent on the top and left
+    And 54 percent cropped on the bottom and right
+    When the user sets each scale to 1.25 or -1.25
+    Then the layer occupies 384 by 216 pixels
+    And increasing the top and left crops to 30.01 percent gives 383 by 215 pixels
+
+  @LUB-1087.47 @Integration
+  Scenario: Preserve a sample at the leading edge when mirroring a screen
+    Given a screen with a marked column centered on the left crop boundary
+    When the user changes the horizontal scale from 2 to -2
+    Then the marked column contributes equally in both orientations on each NV12 plane
+    And moving the boundary past its center excludes the marked column

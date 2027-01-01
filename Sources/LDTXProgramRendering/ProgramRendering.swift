@@ -393,7 +393,7 @@ extension InputDeviceComponent {
   > {
     let canvasWidth = Float(max(width, 1))
     let canvasHeight = Float(max(height, 1))
-    var source = sourceCropRect(in: intrinsicSize)
+    var source = sourceCropRect(in: intrinsicSize).rect
     if let size = intrinsicSize {
       source /= SIMD4(lowHalf: size, highHalf: size)
     }
@@ -427,13 +427,17 @@ extension InputDeviceComponent {
     return SIMD4<UInt32>(x0, y0, x1, y1)
   }
 
-  private func sourceCropRect(in intrinsicSize: SIMD2<Float>?) -> SIMD4<Float> {
-    func axis(_ before: Float, _ after: Float, _ length: Float?) -> (origin: Float, extent: Float) {
+  private func sourceCropRect(in intrinsicSize: SIMD2<Float>?)
+    -> (rect: SIMD4<Float>, extentError: SIMD2<Float>)
+  {
+    func axis(_ before: Float, _ after: Float, _ length: Float?)
+      -> (origin: Float, extent: Float, error: Float)
+    {
       let leading = min(max(before, 0), 100)
       let trailing = min(max(after, 0), 100)
       guard let length else {
         // Cameras use normalized coordinates.
-        return (leading / 100, max(0, 1 - leading / 100 - trailing / 100))
+        return (leading / 100, max(0, 1 - leading / 100 - trailing / 100), 0)
       }
       // Two fractional insets can leave an integer number of pixels. Subtract
       // in Double before narrowing, and account for the precision of the saved
@@ -447,11 +451,11 @@ extension InputDeviceComponent {
         ((percent / 100).ulp + percent.ulp / 100) * length / 2
       }
       let tolerance = insetError(leading) + insetError(trailing) + extent.ulp / 2
-      return (screenPixel(Float(origin)), screenPixel(extent, tolerance: tolerance))
+      return (screenPixel(Float(origin)), screenPixel(extent, tolerance: tolerance), tolerance)
     }
     let x = axis(sourceCropLeft, sourceCropRight, intrinsicSize?.x)
     let y = axis(sourceCropTop, sourceCropBottom, intrinsicSize?.y)
-    return SIMD4(x.origin, y.origin, x.extent, y.extent)
+    return (SIMD4(x.origin, y.origin, x.extent, y.extent), SIMD2(x.error, y.error))
   }
 
   // Use Direct's tolerance for normalized coordinates. A saved 63 / 1920
@@ -466,19 +470,24 @@ extension InputDeviceComponent {
     canvasHeight: Float,
     intrinsicSize: SIMD2<Float>?
   ) -> SIMD4<Float> {
-    let source = sourceCropRect(in: intrinsicSize)
+    let (source, extentError) = sourceCropRect(in: intrinsicSize)
     if intrinsicSize == nil {
       return SIMD4(
         destinationX, destinationY, canvasWidth * source.z * destinationScaleX,
         canvasHeight * source.w * destinationScaleY)
     }
-    // Quantize the scaled size before adding the position. Rounding both
-    // endpoints down would give a mirrored fractional crop one extra pixel.
-    // Keep the source interval fractional for sampling and Canvas clipping.
+    // A fractional crop can become integral only after scaling. Carry the
+    // insets' uncertainty through the multiplication, then truncate the signed
+    // extent before adding the position so mirroring preserves its size.
+    func scaledExtent(_ extent: Float, by scale: Float, error: Float) -> Float {
+      let scaled = extent * scale
+      let tolerance = error * abs(scale) + (extent * scale.ulp + scaled.ulp) / 2
+      return screenPixel(scaled, tolerance: tolerance).rounded(.towardZero)
+    }
     return SIMD4(
       screenPixel(destinationX), screenPixel(destinationY),
-      screenPixel(source.z * destinationScaleX).rounded(.towardZero),
-      screenPixel(source.w * destinationScaleY).rounded(.towardZero))
+      scaledExtent(source.z, by: destinationScaleX, error: extentError.x),
+      scaledExtent(source.w, by: destinationScaleY, error: extentError.y))
   }
 
   fileprivate func clippedDestinationPixelRect(

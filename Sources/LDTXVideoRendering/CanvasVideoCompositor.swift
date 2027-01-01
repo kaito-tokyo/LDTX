@@ -798,10 +798,14 @@ public final class CanvasVideoCompositor: @unchecked Sendable {
     let opposite = (crop.lowHalf + crop.highHalf) * size - offset
     let start = pointwiseMin(origin, opposite)
     let end = pointwiseMax(origin, opposite)
-    var first = (start - 0.5).rounded(.up)
-    var last = (end - 0.5).rounded(.up) - 1
+    // The saved insets and the addition that reconstructs a flipped UV
+    // endpoint can each move a boundary past a texel center. Allow two
+    // units in the last place at UV 1, in this plane's texel coordinates.
+    let tolerance = size * (2 * Float.ulpOfOne)
+    var first = (start - 0.5 - tolerance).rounded(.up)
+    var last = (end - 0.5 - tolerance).rounded(.up) - 1
     let empty = first .> last
-    let nearest = ((start + end) * 0.5).rounded(.down)
+    let nearest = ((start + end) * 0.5 + tolerance).rounded(.down)
     first.replace(with: nearest, where: empty)
     last.replace(with: nearest, where: empty)
     return SIMD4(lowHalf: (first + 0.5) / size, highHalf: (last + 0.5) / size)

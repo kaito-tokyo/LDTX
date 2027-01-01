@@ -82,15 +82,20 @@ one quad over its `destinationRect` with its own fragment function.
   edges can leave an integer width or height. Resolve round-trip errors
   before clipping, allowing two units in the last place for pixel coordinates
   and accounting for both saved percentages' precision in the remaining
-  extent. Before adding the position and clipping to the Canvas, round the
-  scaled width and height toward zero. Mirroring then preserves the pixel
-  dimensions. Sampling keeps the fractional source interval. Fractional
-  boundaries and odd positions still use regular sampling.
+  extent. Carry that precision through scaling, since a fractional crop can
+  produce an integer destination size. Before adding the position and
+  clipping to the Canvas, round the scaled width and height toward zero.
+  Mirroring then preserves the pixel dimensions. Sampling keeps the
+  fractional source interval. Fractional boundaries and odd positions
+  still use regular sampling.
   For a cropped screen, restrict linear sampling to the visible texel centers
   on each plane, accounting for the source chroma location. Apply the same
   bounds when replacing chroma for fully covered blocks. Negative scales
-  reverse the sample direction while the bounds remain ordered. If the crop
-  contains no center on an axis, use the nearest sample to its midpoint.
+  reverse the sample direction while the bounds remain ordered. Include a
+  center on the lower boundary and exclude one on the upper boundary.
+  Allow two units in the last place at normalized coordinate 1 for the
+  insets and the reconstructed endpoint on each plane. If the crop contains
+  no center on an axis, use the nearest sample to its midpoint.
   Both Programs read the same Workspace frame store. A missing frame omits
   the layer without delaying other layers or changing the Program clock.
 - **Direct screen drawing** uses integer reads from the 420v planes.

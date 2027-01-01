@@ -230,6 +230,61 @@ struct CanvasVideoCompositorIntegrationTestSuite {
   }
 
   @Test(
+    "LUB-1087: Mirroring a crop through a texel center keeps its first luma or chroma sample",
+    arguments: [
+      (550, Float(0.05), Float(0), 1045, 0, 27, true),
+      (540, 0.05, 0, 1026, 1, 13, true),
+      (1080, 0.5375, 0.0411, 910, 0, 580, true),
+      (550, 0.0501, 0, 1044, 0, 27, false),
+    ])
+  func mirroredScreenSampleBoundary(
+    width: Int, before: Float, after: Float, extent: Int, plane: Int, column: Int, included: Bool
+  ) throws {
+    let device = try require(MTLCreateSystemDefaultDevice())
+    // Mark just one column. At exactly 5% the crop includes center 27.5 for
+    // 550 px luma and 13.5 for 540 px chroma. At 5.01% it must exclude 27.5.
+    let input = try makeNV12InputPixelBuffer(width: width, height: 8)
+    do {
+      CVPixelBufferLockBaseAddress(input, [])
+      defer { CVPixelBufferUnlockBaseAddress(input, []) }
+      for index in 0...1 {
+        let base = try require(CVPixelBufferGetBaseAddressOfPlane(input, index))
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(input, index)
+        for row in 0..<(8 >> index) {
+          let line = base.advanced(by: row * stride)
+          memset(line, 224, width)
+          if index == plane { memset(line.advanced(by: column << plane), 48, 1 << plane) }
+        }
+      }
+    }
+    let planes = try NV12PlaneTextures(pixelBuffer: input, device: device, normalized: true)
+    let source = MetalVideoSource.nv12Textures(
+      pixelBuffer: input, lumaTexture: planes.luma, chromaTexture: planes.chroma,
+      alphaTexture: nil, alphaMaskKind: nil, contentKind: .screenCapture)
+    let canvasWidth = extent + extent % 2
+    let compositor = try CanvasVideoCompositor(
+      configuration: .init(width: canvasWidth, height: 8, pixelBufferPoolMinimumBufferCount: 1),
+      device: device)
+    func sample(mirrored: Bool) throws -> Int {
+      var layer = InputDeviceComponent(
+        sourceCropRight: after * 100, sourceCropLeft: before * 100,
+        destinationX: mirrored ? Float(extent) : 0)
+      layer.destinationScaleX = mirrored ? -2 : 2
+      var commands: [MetalVideoComponentCommand] = []
+      ProgramComponent.inputCameraDevice(layer).appendComponentCommands(
+        to: &commands, worldWidth: canvasWidth, worldHeight: 8, outputWidth: canvasWidth,
+        outputHeight: 8, source: source, timeSeconds: 0)
+      let output = try compositor.renderCommands(commands)
+      if plane == 0 { return Int(luma(in: output, x: mirrored ? extent - 1 : 0, y: 0)) }
+      return Int(chroma(in: output, x: mirrored ? extent / 2 - 1 : 0, y: 0).x)
+    }
+    let forward = try sample(mirrored: false)
+    let reverse = try sample(mirrored: true)
+    expectEqual(forward < 128, included)
+    expectTrue(abs(forward - reverse) <= 1)
+  }
+
+  @Test(
     "LUB-1087: Moving a screen preserves its extent with integer or fractional crop edges",
     arguments: [(1920, 1080), (1280, 720)])
   func screenCropExtent(width: Int, height: Int) throws {
@@ -283,8 +338,14 @@ struct CanvasVideoCompositorIntegrationTestSuite {
 
   @Test(
     "LUB-1087: Mirroring a fractional crop keeps the scaled size and source interval",
-    arguments: [Float(0.5), 1, 1.5])
-  func mirroredFractionalExtent(scale: Float) throws {
+    arguments: [
+      (Float(0.3901), Float(0.51), Float(0.5), 95, 53),
+      (0.3901, 0.51, 1, 191, 107), (0.3901, 0.51, 1.5, 287, 161),
+      (0.3, 0.54, 1.25, 384, 216), (0.3001, 0.54, 1.25, 383, 215),
+    ])
+  func mirroredFractionalExtent(
+    before: Float, after: Float, scale: Float, expectedWidth: Int, expectedHeight: Int
+  ) throws {
     let device = try require(MTLCreateSystemDefaultDevice())
     let buffer = try OutputCanvasResourceManager(minimumBufferCount: 1).pixelBuffer(
       for: .init(
@@ -293,12 +354,14 @@ struct CanvasVideoCompositorIntegrationTestSuite {
     let source = MetalVideoSource.nv12Textures(
       pixelBuffer: buffer, lumaTexture: planes.luma, chromaTexture: planes.chroma,
       alphaTexture: nil, alphaMaskKind: nil, contentKind: .screenCapture)
-    let width = UInt32(191.808 * scale)
-    let height = UInt32(107.892 * scale)
+    let width = UInt32(expectedWidth)
+    let height = UInt32(expectedHeight)
+    let extent = 1 - before - after
     for x in [scale, -scale] {
       for y in [scale, -scale] {
         var layer = InputDeviceComponent(
-          sourceCropTop: 39.01, sourceCropRight: 51, sourceCropBottom: 51, sourceCropLeft: 39.01,
+          sourceCropTop: before * 100, sourceCropRight: after * 100, sourceCropBottom: after * 100,
+          sourceCropLeft: before * 100,
           destinationX: 832, destinationY: 832)
         layer.destinationScaleX = x
         layer.destinationScaleY = y
@@ -313,10 +376,10 @@ struct CanvasVideoCompositorIntegrationTestSuite {
         let left = x > 0 ? 832 : 832 - width
         let top = y > 0 ? 832 : 832 - height
         expectEqual(camera.destinationRect, [left, top, left + width, top + height])
-        expectTrue(abs(camera.sourceRect.x - (x > 0 ? 0.3901 : 0.49)) < 0.0000001)
-        expectTrue(abs(camera.sourceRect.y - (y > 0 ? 0.3901 : 0.49)) < 0.0000001)
-        expectTrue(abs(camera.sourceRect.z - (x > 0 ? 0.0999 : -0.0999)) < 0.0000001)
-        expectTrue(abs(camera.sourceRect.w - (y > 0 ? 0.0999 : -0.0999)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.x - (x > 0 ? before : 1 - after)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.y - (y > 0 ? before : 1 - after)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.z - (x > 0 ? extent : -extent)) < 0.0000001)
+        expectTrue(abs(camera.sourceRect.w - (y > 0 ? extent : -extent)) < 0.0000001)
       }
     }
   }
