@@ -120,7 +120,7 @@ public final class WorkspaceWindowRuntime {
   private static let shutdownLogger = Logger(
     subsystem: "tokyo.kaito.ldtx", category: "WorkspaceRuntimeDrain")
 
-  public func shutdownAndWait(diagnosticID drainID: UUID = UUID()) async {
+  public func shutdownAndWait(diagnosticID drainID: UUID = UUID()) async -> [NSError] {
     func phase(_ name: String, completed: Bool) {
       Self.shutdownLogger.notice(
         "workspace runtime drain id=\(drainID, privacy: .public) phase=\(name, privacy: .public) completed=\(completed)"
@@ -128,7 +128,7 @@ public final class WorkspaceWindowRuntime {
     }
     phase("rendering", completed: false)
     isShutDown = true
-    await screenCaptures.shutdownAndWait()
+    let failures = await screenCaptures.shutdownAndWait()
     for runtime in [landscapeRuntime, portraitRuntime].compactMap({ $0 }) {
       await withCheckedContinuation { continuation in
         runtime.drainRendering { continuation.resume() }
@@ -151,6 +151,7 @@ public final class WorkspaceWindowRuntime {
       }
     }
     phase("components", completed: true)
+    return failures
   }
 
   private func observeVariableChanges() {

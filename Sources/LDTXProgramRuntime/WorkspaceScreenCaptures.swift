@@ -32,6 +32,7 @@ public final class WorkspaceScreenCaptures {
   @ObservationIgnored private var operations: [Int64: Task<Void, Never>] = [:]
   private var requests: [Int64: UUID] = [:]
   @ObservationIgnored private var closed = false
+  @ObservationIgnored private var shutdownFailures: [NSError] = []
   private let present: (@escaping ScreenVideoPicker.Completion) -> Bool
 
   public convenience init() {
@@ -149,7 +150,7 @@ public final class WorkspaceScreenCaptures {
     replaceStream(for: id, with: nil)
   }
 
-  private func start(_ target: any ScreenVideoTarget, for id: Int64) {
+  func start(_ target: any ScreenVideoTarget, for id: Int64) {
     guard let config = settings[id], !closed else { return }
     targets[id] = target
     states[id] = .starting
@@ -188,7 +189,11 @@ public final class WorkspaceScreenCaptures {
       await oldScheduler?.drain()
       if let old {
         do { try await old.stop() } catch {
-          if let self, self.generations[id] == token, !self.closed, self.settings[id] != nil {
+          guard let self else { return }
+          if self.closed {
+            // Closing retires every generation, including a stop already in flight.
+            self.shutdownFailures.append(error as NSError)
+          } else if self.generations[id] == token, self.settings[id] != nil {
             self.states[id] = .failed(error.localizedDescription)
             self.targets[id] = nil
             self.generations[id] = nil
@@ -257,8 +262,12 @@ public final class WorkspaceScreenCaptures {
     settings.removeAll()
   }
 
-  public func shutdownAndWait() async {
+  /// Deliver all stop failures to the closing Workspace after the last stream
+  /// drains. An explicit retry of Close must not present them a second time.
+  public func shutdownAndWait() async -> [NSError] {
     shutdown()
     for operation in Array(operations.values) { await operation.value }
+    defer { shutdownFailures.removeAll() }
+    return shutdownFailures
   }
 }

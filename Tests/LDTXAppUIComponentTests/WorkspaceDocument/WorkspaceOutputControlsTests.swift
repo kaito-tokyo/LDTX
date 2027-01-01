@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import LDTXCapture
+import LDTXCorelibs
+@testable import LDTXProgramRuntime
 @testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletUI
@@ -108,6 +111,68 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(!coordinator.transactionalCommands.isStalled)
       if !closing { await coordinator.shutdown() }
       expectTrue(document.isClosed)
+    }
+
+    @Test(
+      "LUB-1051: Screen stop errors fail Close after cleanup and reach the owner once",
+      .timeLimit(.minutes(1)))
+    func failedScreenStopsPreventClose() async throws {
+      @MainActor
+      final class Screen: ScreenVideoTarget, ScreenVideoStream {
+        let id: Int64
+        var stops = 0
+        init(_ id: Int64) { self.id = id }
+        func makeStream(
+          settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void
+        ) throws -> any ScreenVideoStream { self }
+        func start() async throws {}
+        func stop() async throws {
+          stops += 1
+          throw NSError(
+            domain: "ScreenStop", code: Int(id),
+            userInfo: [NSLocalizedDescriptionKey: "Failed to stop screen \(id)"])
+        }
+      }
+
+      let document = WorkspaceDocument()
+      var releases = 0
+      let coordinator = WorkspaceAppletCoordinator(
+        document: document, onShutdown: { releases += 1 })
+      let pool = coordinator.windowRuntime.screenCaptures
+      let screens = [Screen(1), Screen(2)]
+      pool.synchronize(
+        .with {
+          $0.videoComponents = screens.map { screen in
+            .with { $0.videoComponent = .screenCaptureVideo(.with { $0.internalID = screen.id }) }
+          }
+        })
+      for screen in screens { pool.start(screen, for: screen.id) }
+      while screens.contains(where: { pool.state(for: $0.id) == .starting }) { await Task.yield() }
+      for screen in screens { expectEqual(pool.state(for: screen.id), .capturing) }
+
+      guard case .failed(let error) = await coordinator.closeWorkspace() else {
+        Issue.record("Close succeeded despite screen stop errors")
+        return
+      }
+      expectEqual(error.domain, "ScreenStop")
+      expectTrue(!document.isClosed)
+      expectEqual(releases, 0)
+      expectTrue(coordinator.windowRuntime.captureSessionCoordinator.isFullyStopped())
+      expectTrue(coordinator.audioCoordinator.isFullyStopped())
+      // The empty Workspace may already have device assignment errors.
+      let alerts = document.operationErrors.filter { $0.domain == "ScreenStop" }
+      expectEqual(alerts.count, 1)
+      let reason = try require(alerts.first?.localizedFailureReason)
+      for screen in screens { expectTrue(reason.contains("Failed to stop screen \(screen.id)")) }
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
+
+      guard case .succeeded = await coordinator.closeWorkspace() else {
+        Issue.record("Explicit retry should finish closing the drained Workspace")
+        return
+      }
+      expectTrue(document.isClosed)
+      expectEqual(releases, 1)
+      for screen in screens { expectEqual(screen.stops, 1) }
     }
 
     @Test(

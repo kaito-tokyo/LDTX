@@ -105,3 +105,11 @@ Feature: serialize commands and shutdown
     Given a saved Workspace with unsaved changes
     When the user starts output and saving fails
     Then output does not start and the issue list says that the Workspace was not saved
+
+  @LUB-1051.15 @UIComponent
+  Scenario: Report screen stop failures after draining the Workspace
+    Given a Workspace with several screen captures
+    When one or more streams fail to stop while the Workspace closes
+    Then Close waits for every screen, rendering, camera and audio operation to finish
+    And the Workspace stays open with a single alert listing the stop failures
+    And an explicit retry finishes closing without repeating the same failures

@@ -178,15 +178,7 @@ extension WorkspaceAppletCoordinator {
     do {
       screenshots = try await capture()
     } catch {
-      if isClosing {
-        let error = error as NSError
-        queueShutdownFailure(
-          [
-            error.localizedDescription, error.localizedFailureReason,
-            error.localizedRecoverySuggestion,
-          ]
-          .compactMap { $0 }.joined(separator: "\n\n"))
-      }
+      if isClosing { queueShutdownFailure(error as NSError) }
       throw error
     }
     if !screenshots.isEmpty { screenshotsDidSave?(screenshots) }

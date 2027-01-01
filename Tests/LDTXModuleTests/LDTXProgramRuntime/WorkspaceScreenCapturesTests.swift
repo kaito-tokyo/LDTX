@@ -767,7 +767,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       pool.stop(id)
       try await Task.sleep(for: .seconds(1))
     }
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
   // The picker restricts the selection. Its filter describes the resulting stream,
@@ -817,7 +817,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     picker.finish(Target())
     try await until { pool.state(for: 1) == .capturing }
     expectTrue(pool.selectionErrors[1] == nil)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
   @Test(
@@ -953,7 +953,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       other.frames.latestFrame(for: 1) != nil && other.frames.latestFrame(for: 2) != nil
     }
     let previous = try require(other.frames.latestFrame(for: 2)).sequenceNumber
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     other.stop(1)
     try await until { (other.frames.latestFrame(for: 2)?.sequenceNumber ?? 0) > previous }
     window.close()
@@ -962,7 +962,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(other.frames.latestFrame(for: 2) == nil)
     print("SCREEN closed \(other.state(for: 2))")
     expectTrue(other.state(for: 2) != .capturing)
-    await other.shutdownAndWait()
+    expectTrue(await other.shutdownAndWait().isEmpty)
   }
   @Test(
     "LUB-1087: Follow the backing pixels of a live resizable window",
@@ -1041,7 +1041,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     // A reused filter still has the initial dimensions of the window.
     expectTrue(pool.select(2))
     try await check()
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
   @MainActor private final class Picker {
@@ -1083,6 +1083,9 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     var continuation: CheckedContinuation<Void, Never>?
     var stops = 0
     var failStart = false
+    var stopError: NSError?
+    var delayStop = false
+    var stopContinuation: CheckedContinuation<Void, Never>?
 
     init(settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void) {
       self.settings = settings
@@ -1092,7 +1095,11 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       if failStart { throw CocoaError(.fileReadUnknown) }
       if delayStart { await withCheckedContinuation { continuation = $0 } }
     }
-    func stop() async throws { stops += 1 }
+    func stop() async throws {
+      stops += 1
+      if delayStop { await withCheckedContinuation { stopContinuation = $0 } }
+      if let stopError { throw stopError }
+    }
   }
 
   private func definition() -> Ldtx_Workspace_V4_WorkspaceDefinitionV4 {
@@ -1171,7 +1178,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectEqual(pool.savedSettings(for: 1)?.frameRate, 30)
     expectEqual(target.streams.count, 2)
     expectTrue(!pool.select(2))
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     expectTrue(target.streams.allSatisfy { $0.stops == 1 })
     expectTrue(!pool.select(1))
   }
@@ -1280,7 +1287,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     try await until { pool.resolution(for: 2) == CGSize(width: 4, height: 4) }
     pool.stop(2)
     expectTrue(pool.resolution(for: 2) == nil)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
   @Test("LUB-1087: A frame delivered before startup completes stays hidden until installation")
@@ -1312,7 +1319,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     try await until { pool.state(for: 2) == .capturing }
     expectEqual(pool.resolution(for: 2), CGSize(width: 8, height: 4))
     expectTrue(pool.frames.latestFrame(for: 2) != nil)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
   @Test("LUB-1087: Custom rejects an unexpected size even when the buffer is valid NV12")
@@ -1329,7 +1336,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     try await until { stream.stops == 1 }
     if case .failed = pool.state(for: 1) {} else { Issue.record("Accepted the wrong fixed size") }
     expectTrue(pool.frames.latestFrame(for: 1) == nil)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
   @Test("LUB-1087: Closing while starting waits for stop and ignores a stale picker selection")
@@ -1347,10 +1354,54 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     pool.shutdown()
     picker.finish(target)
     stream.continuation?.resume()
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(target.streams.count, 1)
     expectEqual(stream.stops, 1)
     expectEqual(pool.state(for: 1), .unselected)
+  }
+
+  @Test(
+    "LUB-1051: Close drains every screen before reporting a stop failure",
+    arguments: [false, true])
+  func closeWithScreenStopError(stopAlreadyPending: Bool) async throws {
+    let picker = Picker()
+    let pool = WorkspaceScreenCaptures(present: picker.present)
+    let target = Target()
+    pool.synchronize(definition())
+    for id: Int64 in [1, 2] {
+      expectTrue(pool.select(id))
+      picker.finish(target)
+      try await until { pool.state(for: id) == .capturing }
+    }
+    let failing = target.streams[0]
+    let delayed = target.streams[1]
+    let error = NSError(
+      domain: "ScreenStopTest", code: 17,
+      userInfo: [NSLocalizedDescriptionKey: "Could not stop the shared window."])
+    failing.stopError = error
+    delayed.delayStop = true
+    if stopAlreadyPending {
+      failing.delayStop = true
+      pool.stop(1)
+      try await until { failing.stopContinuation != nil }
+    }
+    pool.shutdown()
+    failing.stopContinuation?.resume()
+    var finished = false
+    let close = Task { @MainActor in
+      defer { finished = true }
+      return await pool.shutdownAndWait()
+    }
+    try await until { failing.stops == 1 && delayed.stopContinuation != nil }
+    expectTrue(!finished)
+    delayed.stopContinuation?.resume()
+    expectEqual(await close.value, [error])
+    expectTrue(finished)
+    expectEqual(delayed.stops, 1)
+    expectTrue(!pool.select(1))
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(failing.stops, 1)
+    expectEqual(delayed.stops, 1)
   }
 
   // Keep the real idle fallback outside tests that advance Program ticks by hand.
@@ -1425,7 +1476,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     stream.receive(.blank)
     try await until { pool.state(for: 1) == .unavailable }
     expectEqual(pool.timing(for: 1)?.quality, .bestEffort)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     expectTrue(pool.timing(for: 1) == nil && pool.timing(for: 2) == nil)
   }
 
@@ -2154,7 +2205,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     target.failStart = false
     picker.finish(target)
     try await until { pool.state(for: 2) == .capturing }
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(target.streams.last?.stops, 1)
   }
 
@@ -2203,7 +2254,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(pool.frames.latestFrame(for: 1) == nil)
     expectTrue(pool.selectionErrors[1] == nil)
     expectEqual(pool.state(for: 1), .unselected)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(stream.stops, 1)
     expectEqual(target.streams.count, 1)
   }
@@ -2227,7 +2278,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     stream.receive(.frame(buffer, .zero))
     expectTrue(pool.frames.latestFrame(for: 1) == nil)
     try await until { pool.state(for: 1) == .unselected }
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(stream.stops, 0)
   }
 
@@ -2248,10 +2299,10 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(b.select(1))
     picker.finish(target)
     try await until { b.state(for: 1) == .capturing }
-    await a.shutdownAndWait()
+    expectTrue(await a.shutdownAndWait().isEmpty)
     expectEqual(target.streams.count, 1)
     expectEqual(target.streams.first?.stops, 0)
-    await b.shutdownAndWait()
+    expectTrue(await b.shutdownAndWait().isEmpty)
   }
 
   @Test("LUB-1087: Screen copy preserves both planes across stride and size changes")
@@ -2356,6 +2407,6 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       return false
     }
     expectTrue(pool.frames.latestFrame(for: 1) == nil)
-    await pool.shutdownAndWait()
+    expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 }

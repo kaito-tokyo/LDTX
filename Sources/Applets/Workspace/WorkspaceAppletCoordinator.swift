@@ -566,6 +566,12 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
 
   private var pendingShutdownFailures: [String] = []
 
+  func queueShutdownFailure(_ error: NSError) {
+    queueShutdownFailure(
+      [error.localizedDescription, error.localizedFailureReason, error.localizedRecoverySuggestion]
+        .compactMap { $0 }.joined(separator: "\n\n"))
+  }
+
   func queueShutdownFailure(_ message: String) {
     if !pendingShutdownFailures.contains(message) { pendingShutdownFailures.append(message) }
   }
