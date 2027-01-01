@@ -35,12 +35,14 @@ struct WorkspaceOutputDialogView: View {
   let document: WorkspaceDocument
   let respond: (WorkspaceOutputDialog, Bool) -> Void
 
-  private var message: String {
+  var message: String {
     switch dialog.command {
     case .start, .resume:
       let settings = document.workspaceOutputSettings
       var destinations: [String] = []
-      if settings.recordingEnabled == true { destinations.append("local recording") }
+      if settings.recordsLandscape || settings.recordsPortrait {
+        destinations.append("local recording")
+      }
       if settings.youtubeEnabled == true { destinations.append("YouTube") }
       if settings.twitchEnabled == true { destinations.append("Twitch") }
       guard !destinations.isEmpty else { return "No output destinations are enabled." }

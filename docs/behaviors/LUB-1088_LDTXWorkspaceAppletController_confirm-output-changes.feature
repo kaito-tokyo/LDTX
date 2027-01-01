@@ -27,7 +27,26 @@ Feature: Confirm Workspace output changes
     Then the current state and any replacement dialog stay unchanged
 
   @LUB-1088.3 @Integration
-  Scenario: Validate the confirmed settings before starting
-    Given the user has confirmed the output destinations
+  Scenario Outline: Validate the confirmed settings before starting
+    Given output is <state> and the user has confirmed the output destinations
     When the saved destinations change during startup
-    Then output stays stopped and the user is asked to review the destinations
+    Then output stays <state> and the user is asked to review the destinations
+
+    Examples:
+      | state  |
+      | idle   |
+      | paused |
+
+  @LUB-1088.4 @UIComponent
+  Scenario Outline: List only active recording destinations
+    Given YouTube is enabled and local recording is <enabled>
+    And the saved recording selection is <selection>
+    When the Workspace asks the user to confirm <operation>
+    Then the message lists YouTube and local recording is <listed>
+
+    Examples:
+      | operation | enabled | selection | listed  |
+      | Start     | on      | neither   | omitted |
+      | Resume    | on      | Landscape | shown   |
+      | Start     | on      | Portrait  | shown   |
+      | Resume    | off     | both      | omitted |

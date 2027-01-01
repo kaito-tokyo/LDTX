@@ -36,11 +36,11 @@ extension WorkspaceAppletCoordinator {
     }
     outputStartInFlight = true
     let requestedSettings = document.workspaceOutputSettings
-    var began = false
+    var attemptedStart = false
     var savesFirst = false
-    // Saving shows the start as begun. Once the operation has begun, it updates the state itself.
+    // Saving can show a provisional starting state before the command runs.
     defer {
-      if savesFirst, !began { document.recordingState = recordingSession.state }
+      if savesFirst, !attemptedStart { document.recordingState = recordingSession.state }
       outputStartInFlight = false
     }
     do {
@@ -63,10 +63,10 @@ extension WorkspaceAppletCoordinator {
       .startOutputSession,
       validate: { [self] in try validateOutputStartAdmission() },
       reconcile: { [self] in
-        if began { _ = await recordingSession.stopWithResult() }
+        // Preparation can fail while Resume still owns an untouched paused session.
+        if attemptedStart { _ = await recordingSession.stopWithResult() }
       },
       operation: { [self] in
-        began = true
         document.recordingState = .starting
         document.isOutputActive = true
         defer {
@@ -83,6 +83,7 @@ extension WorkspaceAppletCoordinator {
             "outputSettingsChanged", domain: "WorkspaceOutput", code: 4,
             "Output settings changed. Review the destinations and start output again.")
         }
+        attemptedStart = true
         do { try await start() } catch let error as CocoaError where error.code == .userCancelled {
           // The user's choice is not a failure of the command: failing it would present an
           // error and discard the commands behind it, such as the Stop that cancelled.

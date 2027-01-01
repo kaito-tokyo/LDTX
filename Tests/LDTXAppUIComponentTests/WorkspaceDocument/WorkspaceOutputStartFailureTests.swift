@@ -301,10 +301,40 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
-      "LUB-1088: An external change cannot replace the confirmed outputs", .timeLimit(.minutes(1)))
-    func outputChangesDuringPreparation() async throws {
+      "LUB-1088: A confirmation lists local recording only for enabled Canvases",
+      arguments: [
+        (WorkspaceOutputCommand.start, true, false, false, false),
+        (.resume, true, true, false, true),
+        (.start, true, false, true, true),
+        (.resume, false, true, true, false),
+      ])
+    func recordingDestination(
+      command: WorkspaceOutputCommand, enabled: Bool, landscape: Bool, portrait: Bool, listed: Bool
+    ) async {
+      let document = WorkspaceDocument()
+      document.editWorkspace(undoManager: nil) {
+        $0.outputSettings.youtubeEnabled = true
+        $0.outputSettings.recordingEnabled = enabled
+        $0.outputSettings.recordingSettings = .with {
+          $0.recordsLandscape = landscape
+          $0.recordsPortrait = portrait
+        }
+      }
+      let view = WorkspaceOutputDialogView(
+        dialog: .init(command), document: document, respond: { _, _ in })
+      expectTrue(view.message.contains("YouTube"))
+      expectEqual(view.message.contains("local recording"), listed)
+      await document.shutdown()
+    }
+
+    @Test(
+      "LUB-1088: An external change cannot replace the confirmed outputs",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume])
+    func outputChangesDuringPreparation(_ command: WorkspaceOutputCommand) async throws {
       let workspace = try await SavedWorkspace()
       let coordinator = workspace.coordinator!
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      coordinator.recordingSession.state = initial
       workspace.editOutputSettings()
       coordinator.saveDocumentForOutput = { [unowned workspace] in
         workspace.document.editWorkspace(undoManager: nil) {
@@ -318,7 +348,9 @@ extension AppUIComponentTestSuite.Shard2 {
         try await coordinator.startOutput { started = true }
       }
       expectTrue(!started)
-      expectEqual(workspace.document.recordingState, .idle)
+      expectEqual(coordinator.recordingSession.state, initial)
+      expectEqual(workspace.document.recordingState, initial)
+      expectTrue(!workspace.document.isOutputActive)
       expectEqual(
         workspace.document.operationErrors.first?.localizedFailureReason,
         "Output settings changed. Review the destinations and start output again.")
