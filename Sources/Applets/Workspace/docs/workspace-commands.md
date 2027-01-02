@@ -77,6 +77,11 @@ The activity assertion requests that macOS keep the system and display
 awake during output. LDTX does not query the login session or observe lock
 notifications.
 
+Accepting Close immediately invalidates pending screen selections before
+waiting for earlier work. A late selection or picker error has no effect.
+Existing streams continue until runtime cleanup. Rejecting Close during
+output leaves pending selections intact.
+
 When a removed screen fails to stop, present the error once in the Workspace
 even if the user has already saved or restored the component. Keep the
 current capture independent of that failure. During Close, include the

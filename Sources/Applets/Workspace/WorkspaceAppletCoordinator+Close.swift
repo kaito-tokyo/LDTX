@@ -49,6 +49,7 @@ extension WorkspaceAppletCoordinator {
       reportError(error)
       return .rejected(error as NSError)
     }
+    windowRuntime.screenCaptures.cancelPendingSelections()
     cancelOutputStartPreparation()
     document.outputDialog = nil
     outputDialogDestinations = nil

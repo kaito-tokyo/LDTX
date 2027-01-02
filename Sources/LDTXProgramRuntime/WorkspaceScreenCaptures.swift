@@ -141,6 +141,11 @@ public final class WorkspaceScreenCaptures {
     requests[id] = nil
   }
 
+  /// Close can wait for other work before draining the existing streams.
+  public func cancelPendingSelections() {
+    requests.removeAll()
+  }
+
   func beginSelection(
     _ id: Int64, onFailure: @escaping @MainActor (Error) -> Void
   ) -> ScreenVideoPicker.Completion? {

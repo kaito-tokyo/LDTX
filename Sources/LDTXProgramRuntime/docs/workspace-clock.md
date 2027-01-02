@@ -71,6 +71,10 @@ If a projection fails, that Canvas keeps its previous images. New images
 still decode asynchronously.
 Dropping or rendering the queued tick releases its input references.
 A blank or retired screen stream invalidates queued screen images as well.
+When ScreenCaptureKit reports that all shared windows have closed, the
+Workspace clears the image even if no blank sample arrives. It ignores
+complete samples while the stream is inactive. Reopening a window enables
+delivery again. Only a new complete image restores the layer.
 The render queues never wait for a screen copy. A late copy remains
 available for the next tick.
 

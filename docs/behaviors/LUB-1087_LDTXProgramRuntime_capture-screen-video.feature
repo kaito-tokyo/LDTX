@@ -413,6 +413,7 @@ Feature: Capture video from content selected for a Workspace
     Given the Inspector displays a screen with a custom capture size
     When the Workspace closes
     Then the screen controls allow the document to be released
+    And retained selection and stop actions no longer resolve the Workspace
     And late reads return the default values and late edits have no effect
 
   @LUB-1087.52 @Integration
@@ -466,3 +467,31 @@ Feature: Capture video from content selected for a Workspace
       | closes the Workspace | fails    | skips the stop                 |
       | replaces the source  | succeeds | stops the original stream once |
       | replaces the source  | fails    | skips the stop                 |
+
+  @LUB-1087.58 @UIComponent
+  Scenario Outline: Close a Workspace while a screen selection is pending
+    Given a pending <request> and an unfinished inference
+    When the Workspace accepts Close and the picker returns <result> before inference finishes
+    Then the reply cannot start a capture or raise an alert
+    And runtime cleanup stops any existing capture once
+
+    Examples:
+      | request           | result      |
+      | initial selection | a selection |
+      | initial selection | an error    |
+      | change of content | a selection |
+      | change of content | an error    |
+
+  @LUB-1087.59 @UIComponent
+  Scenario: Reject Close during a screen selection
+    Given output is active and a screen selection is pending
+    When the Workspace rejects Close
+    Then the selection remains active until the picker replies
+
+  @LUB-1087.60 @Integration
+  Scenario: Close and reopen all windows of a shared application
+    Given both Canvases have access to the last complete screen image
+    When ScreenCaptureKit reports an inactive stream without a blank frame
+    Then the Workspace clears the image and its resolution and reports unavailable content
+    And complete frames delivered while inactive cannot restore the image
+    And after activation the next complete frame restores the image on the same stream

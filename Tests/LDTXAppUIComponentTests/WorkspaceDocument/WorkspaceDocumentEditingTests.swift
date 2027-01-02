@@ -3,6 +3,7 @@
 
 import AppKit
 import LDTXCorelibs
+@testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletInterface
 @testable import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletUI
@@ -209,22 +210,27 @@ extension AppUIComponentTestSuite.Shard2 {
     func screenControlsReleaseDocument() throws {
       typealias Screen = Ldtx_Workspace_V4_ScreenCaptureVideoComponent
       weak var released: WorkspaceDocument?
+      let runtime = ToolbarDispatcher()
       let controls = try autoreleasepool {
         let document = WorkspaceDocument()
         released = document
         let id = try require(
           document.addScreenCapture(Screen.self, name: "Game", undoManager: nil))
+        let actions = WorkspaceDocumentContent(document: document).runtimeActions(for: runtime)
         let inspector = ScreenCaptureVideoInspector(
           document: document, appletData: WorkspaceAppletData(), internalID: id,
-          runtimeActions: { nil })
+          runtimeActions: actions)
+        expectTrue(inspector.runtimeActions() === runtime)
         let automatic = inspector.automaticSize(undoManager: nil)
         automatic.wrappedValue = false
         let width = inspector.binding(\Screen.width, default: 0, undoManager: nil)
         expectEqual(width.wrappedValue, 1920)
         document.isClosed = true
-        return (automatic, width)
+        expectTrue(inspector.runtimeActions() == nil)
+        return (automatic, width, inspector.runtimeActions)
       }
       expectTrue(released == nil)
+      expectTrue(controls.2() == nil)
       // A retained Picker or text field can still read and write during teardown.
       controls.0.wrappedValue = false
       controls.1.wrappedValue = 640

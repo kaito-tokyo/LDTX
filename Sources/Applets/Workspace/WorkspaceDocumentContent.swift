@@ -37,11 +37,17 @@ public struct WorkspaceDocumentContent: View {
     }
   }
 
-  private func workspace(_ runtime: WorkspaceAppletCoordinator) -> some View {
-    let actions: () -> (any WorkspaceRuntimeActions)? = { [weak runtime] in
-      guard !document.isClosed else { return nil }
+  func runtimeActions(for runtime: any WorkspaceRuntimeActions) -> () -> (
+    any WorkspaceRuntimeActions
+  )? {
+    { [weak runtime, weak document] in
+      guard let document, !document.isClosed else { return nil }
       return runtime
     }
+  }
+
+  private func workspace(_ runtime: WorkspaceAppletCoordinator) -> some View {
+    let actions = runtimeActions(for: runtime)
     let persistedWorkspace = { [weak runtime] in runtime?.windowRuntime.workspace }
     return WorkspaceLayout(
       document: document,

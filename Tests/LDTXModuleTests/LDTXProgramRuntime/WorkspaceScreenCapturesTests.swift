@@ -1272,6 +1272,46 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectEqual(stops, systemEnded ? 0 : 1)
   }
 
+  @Test("LUB-1087: Closing every shared window clears the image until a new active frame")
+  func inactiveStream() async throws {
+    let pool = WorkspaceScreenCaptures()
+    defer { pool.shutdown() }
+    let target = Target()
+    pool.synchronize(definition())
+    pool.start(target, for: 2)
+    try await until { pool.state(for: 2) == .capturing }
+    let deliver = try require(target.streams.first).receive
+    let frames = Mutex(0)
+    let output = ScreenVideoOutput(
+      receive: { event in
+        if case .frame = event { frames.withLock { $0 += 1 } }
+        deliver(event)
+      }, resizes: nil)
+    output.receiveFrame(try input(), at: .zero, info: [:])
+    try await until { pool.frames.latestFrame(for: 2) != nil }
+    output.setActive(false)
+    expectTrue(pool.frames.latestFrame(for: 2) == nil)
+    output.receiveFrame(try input(width: 6), at: .zero, info: [:])
+    expectEqual(frames.withLock { $0 }, 1)
+    try await until { pool.state(for: 2) == .unavailable && pool.resolution(for: 2) == nil }
+    output.setActive(true)
+    expectTrue(pool.frames.latestFrame(for: 2) == nil)
+    output.receiveFrame(try input(width: 8), at: .zero, info: [:])
+    try await until { pool.resolution(for: 2) == CGSize(width: 8, height: 4) }
+    expectEqual(pool.state(for: 2), .capturing)
+    expectEqual(target.streams.count, 1)
+
+    output.setActive(false)
+    var stops = 0
+    try await output.stop(after: nil) { stops += 1 }
+    expectEqual(stops, 1)
+    output.didStop(
+      with: NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userStopped.rawValue))
+    output.setActive(true)
+    output.receiveFrame(try input(), at: .zero, info: [:])
+    expectEqual(frames.withLock { $0 }, 2)
+  }
+
   @Test("LUB-1087: Live Auto sizes follow the published frame across resize, blank and stop")
   func liveDirectResolution() async throws {
     let picker = Picker()

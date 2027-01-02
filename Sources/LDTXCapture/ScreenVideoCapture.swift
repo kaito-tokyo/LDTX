@@ -219,7 +219,8 @@ private final class VideoStream: ScreenVideoStream {
 }
 
 final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
-  private let streamEnded = Mutex(false)
+  private enum Activity { case active, inactive, ended }
+  private let activity = Mutex(Activity.active)
   let receive: @Sendable (ScreenVideoEvent) -> Void
 
   let resizes: ScreenVideoResizes?
@@ -233,18 +234,40 @@ final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Senda
     didStop(with: error)
   }
 
+  func streamDidBecomeInactive(_ stream: SCStream) { setActive(false) }
+
+  func streamDidBecomeActive(_ stream: SCStream) { setActive(true) }
+
+  // The delegate and the sample queue can run concurrently. Publish the
+  // blank in the same critical section as complete frames so that one
+  // already being delivered cannot restore an inactive window.
+  func setActive(_ active: Bool) {
+    activity.withLock { state in
+      guard state != .ended else { return }
+      state = active ? .active : .inactive
+      if !active { receive(.blank) }
+    }
+  }
+
+  func receiveFrame(_ buffer: CVPixelBuffer, at time: CMTime, info: [SCStreamFrameInfo: Any]) {
+    activity.withLock { state in
+      guard state == .active, resizes?.accepts(buffer, info: info) != false else { return }
+      receive(.frame(buffer, time))
+    }
+  }
+
   @MainActor
   func stop(after updates: Task<Void, Never>?, stopCapture: () async throws -> Void) async throws {
     updates?.cancel()
     await updates?.value
     // The delegate can report the stream's end while an in-flight resize
     // finishes, after the Workspace has already requested a stop.
-    guard !streamEnded.withLock({ $0 }) else { return }
+    guard activity.withLock({ $0 != .ended }) else { return }
     try await stopCapture()
   }
 
   func didStop(with error: Error) {
-    streamEnded.withLock { $0 = true }
+    activity.withLock { $0 = .ended }
     let ns = error as NSError
     let stopped =
       ns.domain == SCStreamErrorDomain && ns.code == SCStreamError.Code.userStopped.rawValue
@@ -263,10 +286,8 @@ final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Senda
     else { return }
     switch status {
     case .complete:
-      if sample.isValid, let buffer = sample.imageBuffer,
-        resizes?.accepts(buffer, info: frame) != false
-      {
-        receive(.frame(buffer, sample.presentationTimeStamp))
+      if sample.isValid, let buffer = sample.imageBuffer {
+        receiveFrame(buffer, at: sample.presentationTimeStamp, info: frame)
       }
     case .blank, .suspended: receive(.blank)
     case .stopped: receive(.blank)  // The delegate reports the terminal reason.

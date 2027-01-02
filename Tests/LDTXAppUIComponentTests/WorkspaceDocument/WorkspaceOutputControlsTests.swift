@@ -369,6 +369,70 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
+      "LUB-1087: Close admission discards picker replies before waiting for inference",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func screenSelectionAtClose(changing: Bool, failure: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      document.confirmPersistedWorkspace(document.workspace)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      let original = Screen(id)
+      if changing {
+        pool.start(original, for: id)
+        while pool.state(for: id) == .starting { await Task.yield() }
+      }
+      let previous = pool.state(for: id)
+      let reply = try require(pool.beginSelection(id) { _ in Issue.record("Late picker error") })
+      var resume: CheckedContinuation<Void, Never>?
+      coordinator.inferenceTask = Task { await withCheckedContinuation { resume = $0 } }
+      while resume == nil { await Task.yield() }
+      let closing = Task { await coordinator.closeWorkspace() }
+      while !coordinator.isClosing { await Task.yield() }
+      expectTrue(!pool.isSelecting(id))
+      let late = Screen(id)
+      if failure {
+        reply(.failure(CocoaError(.fileReadNoPermission)))
+      } else {
+        reply(.success(late))
+      }
+      expectEqual(pool.state(for: id), previous)
+      expectTrue(pool.selectionErrors[id] == nil)
+      expectEqual(original.stops, 0)
+      resume?.resume()
+      guard case .succeeded = await closing.value else {
+        Issue.record("Close failed")
+        return
+      }
+      expectTrue(late.receive == nil)
+      expectEqual(original.stops, changing ? 1 : 0)
+    }
+
+    @Test("LUB-1087: Rejecting Close leaves the pending screen selection active")
+    func rejectedCloseKeepsSelection() async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      document.confirmPersistedWorkspace(document.workspace)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      let reply = try require(pool.beginSelection(id) { _ in Issue.record("Unexpected failure") })
+      coordinator.recordingSession.state = .recording
+      guard case .rejected = await coordinator.closeWorkspace() else {
+        Issue.record("Close should have been rejected")
+        return
+      }
+      expectTrue(pool.isSelecting(id))
+      reply(.success(nil))
+      expectTrue(!pool.isSelecting(id))
+      coordinator.recordingSession.state = .idle
+      await coordinator.shutdown()
+    }
+
+    @Test(
       "LUB-1087: An external removal invalidates only the outstanding picker response",
       .timeLimit(.minutes(1)), arguments: [false, true])
     func screenSelectionDuringReload(changing: Bool) async throws {
