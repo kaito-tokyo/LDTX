@@ -101,6 +101,45 @@ extension AppUIComponentTestSuite.Shard2 {
       }
     }
 
+    @Test("LUB-1087: A stale screen Inspector cannot edit or delete a replacement component")
+    func screenInspectorReusedID() async throws {
+      let document = WorkspaceDocument()
+      let (window, _, id) = try openScreenInspector(automatic: true, document: document)
+      defer { window.close() }
+      func hasDelete() -> Bool {
+        workspaceAXElements(in: window, role: .button).contains {
+          workspaceAXObject($0, "accessibilityIdentifier") as? String == "deleteVideoComponent"
+        }
+      }
+      func displays(_ text: String) -> Bool {
+        workspaceAXElements(in: window, role: .staticText).contains { row in
+          ["accessibilityValue", "accessibilityLabel"].contains {
+            workspaceAXObject(row, $0) as? String == text
+          }
+        }
+      }
+      await settleWorkspaceToolbar(window)
+      expectTrue(hasDelete())
+      expectTrue(displays("No program selected"))
+      document.inspectorSelector = .screenCaptureVideoComponent(id)
+      let original = document.workspace
+      var changed = original
+      changed.definition.videoComponents = [
+        WorkspaceResourceFactory.makeSolidColor(id: id, name: "Replacement")
+      ]
+      document.isOutputActive = true
+      try await document.apply(snapshot: changed, previous: original)
+      document.isOutputActive = false
+      await settleWorkspaceToolbar(window)
+      expectTrue(displays("This item is no longer present in the Workspace."))
+      expectTrue(!hasDelete())
+      expectTrue(!displays("No program selected"))
+      try await document.apply(snapshot: original, previous: changed)
+      await settleWorkspaceToolbar(window)
+      expectTrue(hasDelete())
+      expectTrue(displays("No program selected"))
+    }
+
     @Test("LUB-1087: The Inspector shows capture and selection failures independently")
     func screenInspectorFailures() async throws {
       let failure = "The stream ended unexpectedly."

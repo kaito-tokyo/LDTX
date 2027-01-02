@@ -16,18 +16,18 @@ struct ScreenCaptureVideoInspector: View {
 
   var body: some View {
     Form {
-      VideoComponentProgramLayers(
-        document: document, appletData: appletData, componentID: internalID)
       switch document.workspaceDefinition.videoComponents.first(where: {
         $0.internalID == internalID
       })?.videoComponent {
       case .screenCaptureVideo(let component):
+        VideoComponentProgramLayers(
+          document: document, appletData: appletData, componentID: internalID)
         settings(component, title: "Screen Capture Video")
         capture(name: component.displayName ?? "Screen Capture Video")
+        WorkspaceResourceDeleteButton(document: document, kind: .videoComponent, id: internalID)
       default:
         Text("This item is no longer present in the Workspace.").foregroundStyle(.secondary)
       }
-      WorkspaceResourceDeleteButton(document: document, kind: .videoComponent, id: internalID)
     }
     .formStyle(.grouped)
   }

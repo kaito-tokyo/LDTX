@@ -86,6 +86,9 @@ During output the existing stream continues until output ends. Its
 failures still appear in Content under its saved name, with an Inspector
 action only while the editor contains that screen. Restoring the component
 before output ends preserves the stream and never revives a picker request.
+If a reload removes the screen or gives its ID to a different kind of
+component, its open Inspector hides the layer controls and Delete button.
+Restoring the screen restores its controls.
 When output ends, the document asks the coordinator to stop each stream
 whose component is still missing. This also runs if finalization fails and
 the command queue cannot rebuild the runtime. The output error stays visible.

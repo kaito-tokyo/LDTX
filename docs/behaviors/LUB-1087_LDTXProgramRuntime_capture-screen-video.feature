@@ -558,3 +558,10 @@ Feature: Capture video from content selected for a Workspace
     When the Workspace closes or a new selection replaces the stream
     Then that operation waits for resizing and queued samples to drain
     And the stream receives no second stop request
+
+  @LUB-1087.69 @UIComponent
+  Scenario: Leave a screen Inspector open across an ID change
+    Given the screen Inspector is open
+    When a reload reuses its ID for a different kind of component and output stops
+    Then the Inspector reports the missing item without layer controls or Delete
+    And restoring the screen restores its controls
