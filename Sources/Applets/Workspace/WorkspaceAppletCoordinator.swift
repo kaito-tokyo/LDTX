@@ -355,7 +355,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     document.onScreenCaptureRemoved = {
       [weak document, weak captures = windowRuntime.screenCaptures] id in
       if document?.isOutputActive == true {
-        // Adoption after output retires the stream if the screen is still gone.
+        // The document repeats the removal at output end unless the screen returns.
         captures?.cancelSelection(id)
       } else {
         captures?.stop(id, removingComponent: true)

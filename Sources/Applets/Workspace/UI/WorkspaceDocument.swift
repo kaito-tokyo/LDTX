@@ -27,6 +27,7 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   private let configuration: URLDocumentConfiguration?
   @ObservationIgnored public var willReloadDuringOutput: (@MainActor () -> Void)?
   @ObservationIgnored public var onScreenCaptureRemoved: (@MainActor (Int64) -> Void)?
+  @ObservationIgnored private var deferredScreenRemovals: Set<Int64> = []
   public private(set) var workspace: WorkspaceV4Bundle {
     didSet {
       // Undo and Redo can remove and restore the same ID before an asynchronous
@@ -41,10 +42,14 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
         }
       }
       var removed = Set(oldValue.definition.videoComponents.compactMap(screenID))
-      guard !removed.isEmpty else { return }
+      guard !removed.isEmpty || !deferredScreenRemovals.isEmpty else { return }
       for component in workspace.definition.videoComponents {
-        if let id = screenID(component) { removed.remove(id) }
+        if let id = screenID(component) {
+          removed.remove(id)
+          deferredScreenRemovals.remove(id)
+        }
       }
+      if isOutputActive { deferredScreenRemovals.formUnion(removed) }
       for id in removed { onScreenCaptureRemoved(id) }
     }
   }
@@ -86,7 +91,16 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     operationErrors.append(WorkspaceEditTargetMissingError(internalID: internalID) as NSError)
   }
 
-  public var isOutputActive = false
+  public var isOutputActive = false {
+    didSet {
+      // Stop may leave the command queue stalled. Retire removed screens as
+      // soon as output ends, independently of the next runtime reconstruction.
+      guard oldValue, !isOutputActive, !deferredScreenRemovals.isEmpty else { return }
+      let removed = deferredScreenRemovals
+      deferredScreenRemovals.removeAll()
+      for id in removed { onScreenCaptureRemoved?(id) }
+    }
+  }
   /// A dialog belongs to this window, never to the saved Workspace.
   public var outputDialog: WorkspaceOutputDialog?
   public var recordingState: WorkspaceRecordingState = .idle {

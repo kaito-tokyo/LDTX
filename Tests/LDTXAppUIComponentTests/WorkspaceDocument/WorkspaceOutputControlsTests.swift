@@ -7,6 +7,7 @@ import LDTXCorelibs
 @testable import LDTXProgramRuntime
 @testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletModel
+@testable import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletUI
 import Testing
 
@@ -183,7 +184,7 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
-      "LUB-1047: Keep the active screen until the runtime adopts an external removal",
+      "LUB-1047: Defer external screen removal until output ends",
       .timeLimit(.minutes(1)), arguments: [false, true])
     func screenRemovalDuringOutput(restored: Bool) async throws {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -257,12 +258,67 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(screen.stops, 0)
 
       document.controller.recordingSession.state = .idle
+      expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
       await document.refreshTestPersistedWorkspace()
       expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
       expectEqual(pool.savedSettings(for: id) != nil, restored)
       expectEqual(runtime.preferences, restored ? original.preferences : removed.preferences)
       await document.shutdown()
       expectEqual(screen.stops, 1)
+    }
+
+    @Test(
+      "LUB-1047: A failed Stop or Pause retires removed screens even when reconstruction stalls",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func screenRemovalOnFailedStop(restored: Bool, pausing: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let type = Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self
+      let screen = Screen(
+        try require(document.addScreenCapture(type, name: "Game", undoManager: nil)))
+      let kept = Screen(
+        try require(document.addScreenCapture(type, name: "Kept", undoManager: nil)))
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      for target in [screen, kept] {
+        pool.start(target, for: target.id)
+        while pool.state(for: target.id) == .starting {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+        expectEqual(pool.state(for: target.id), .capturing)
+      }
+      coordinator.recordingSession.state = .recording
+      var removed = original
+      try removed.removeResource(screen.id, kind: .videoComponent)
+      try await document.apply(snapshot: removed, previous: original)
+      if restored { try await document.apply(snapshot: original, previous: removed) }
+      expectEqual(pool.state(for: screen.id), .capturing)
+      let failure = NSError(
+        domain: "Finalization", code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "Recording failed to finalize."])
+      coordinator.recordingSession.recordFailure(failure, phase: .recordingFinalization)
+      if pausing {
+        await coordinator.pauseOutput()
+      } else {
+        await coordinator.stopOutput()
+      }
+      expectTrue(coordinator.transactionalCommands.isStalled)
+      expectEqual(document.outputFailureMessage, failure.localizedDescription)
+      expectEqual(pool.state(for: screen.id), restored ? .capturing : .unselected)
+      expectEqual(pool.state(for: kept.id), .capturing)
+      if !restored && pool.state(for: screen.id) == .unselected {
+        while screen.stops == 0 {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+      }
+      expectEqual(screen.stops, restored ? 0 : 1)
+      expectEqual(kept.stops, 0)
+      await coordinator.shutdown()
+      expectEqual(screen.stops, 1)
+      expectEqual(kept.stops, 1)
     }
 
     @Test(

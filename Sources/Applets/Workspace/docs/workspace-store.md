@@ -61,10 +61,13 @@ editor reflects the loaded package immediately. Layers still present can
 change visibility and placement, including resetting to defaults.
 
 Removing a screen invalidates its pending picker request synchronously.
-During output the existing stream continues until runtime adoption. Its
+During output the existing stream continues until output ends. Its
 failures still appear in Content under its saved name, with an Inspector
 action only while the editor contains that screen. Restoring the component
 before output ends preserves the stream and never revives a picker request.
+When output ends, the document asks the coordinator to stop each stream
+whose component is still missing. This also runs if finalization fails and
+the command queue cannot rebuild the runtime. The output error stays visible.
 
 The Coordinator is retained by the Representable, not Document. Dismantling the
 representation stops UI observation and starts idempotent async

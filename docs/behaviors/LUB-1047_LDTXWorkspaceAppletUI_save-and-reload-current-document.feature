@@ -94,3 +94,11 @@ Feature: save and reload current document
       | saved    | result                  |
       | absent   | stops                   |
       | restored | continues uninterrupted |
+
+  @LUB-1047.12 @UIComponent
+  Scenario: Retire a removed screen even if Stop or Pause fails
+    Given a reloaded Workspace has removed a screen during output
+    When Stop or Pause ends output with a finalization error that stalls runtime reconstruction
+    Then the removed screen stops unless it returned before output ended
+    And other screen captures continue uninterrupted
+    And the finalization error remains visible
