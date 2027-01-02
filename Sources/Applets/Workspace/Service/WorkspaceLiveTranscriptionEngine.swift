@@ -91,6 +91,23 @@ public enum WorkspaceLiveTranscriptionError: Error, LocalizedError, Equatable, S
   }
 }
 
+/// Counts delivered frames independently of capture timestamps, which can jump on restart.
+struct WorkspaceSpeechInputClock {
+  private var position: AVAudioFramePosition = 0
+  private var rate: Double?
+
+  mutating func next(frameCount: AVAudioFrameCount, sampleRate: Double) -> AVAudioTime {
+    if let rate, rate != sampleRate {
+      // Start on the first new sample boundary at or after the previous buffer's end.
+      position = AVAudioFramePosition((Double(position) * sampleRate / rate).rounded(.up))
+    }
+    rate = sampleRate
+    let time = AVAudioTime(sampleTime: position, atRate: sampleRate)
+    position += AVAudioFramePosition(frameCount)
+    return time
+  }
+}
+
 /// Transcribes speech on device with the Speech framework's SpeechAnalyzer.
 public struct WorkspaceSpeechAnalyzerEngine: WorkspaceLiveTranscriptionEngine {
 
@@ -202,9 +219,7 @@ public struct WorkspaceSpeechAnalyzerEngine: WorkspaceLiveTranscriptionEngine {
     var converter: AnalyzerInputConverter?
     var inputFormat: AVAudioFormat?
     var endDetector: WorkspaceSpeechEndDetector?
-    // The analyzer needs a continuous timeline; capture timestamps can jump
-    // when the device restarts, so audio time counts the delivered frames.
-    var seconds: Double = 0
+    var clock = WorkspaceSpeechInputClock()
     for await chunk in audio {
       try Task.checkCancellation()
       let buffer = chunk.buffer
@@ -223,11 +238,10 @@ public struct WorkspaceSpeechAnalyzerEngine: WorkspaceLiveTranscriptionEngine {
           )
         }
       }
-      let time = AVAudioTime(sampleTime: AVAudioFramePosition(seconds * rate), atRate: rate)
+      let time = clock.next(frameCount: buffer.frameLength, sampleRate: rate)
       for input in try converter?.convert(buffer, at: time) ?? [] {
         inputs.yield(input)
       }
-      seconds += Double(buffer.frameLength) / rate
       if endDetector?.analyze(buffer) == true {
         // Finalizing when speech ends corrects each sentence soon after it is spoken.
         try await analyzer.finalize(through: nil)
