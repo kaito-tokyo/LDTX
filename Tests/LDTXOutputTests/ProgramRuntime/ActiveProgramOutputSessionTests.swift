@@ -319,6 +319,81 @@ extension OutputTestSuite {
     }
 
     @Test(
+      "LUB-1088: Recheck destinations once after all mixers are ready and before either Canvas runs",
+      .timeLimit(.minutes(1)), arguments: [(true, true), (true, false), (false, true)])
+    func validateBeforeActivation(enabled: (Bool, Bool)) async {
+      let landscape = makeProgramRuntime()
+      landscape.updateProgram(Self.outputConfiguration())
+      let portrait = makeProgramRuntime()
+      portrait.updateProgram(Self.outputConfiguration())
+      let session = ActiveDualProgramOutputSession(
+        landscapeRuntime: landscape, portraitRuntime: portrait,
+        captureSessionCoordinator: WorkspaceCaptureSessionCoordinator(),
+        runsLandscape: enabled.0, runsPortrait: enabled.1,
+        vodAudioMixCanvas: enabled.1 ? .portrait : .landscape)
+      let expected = NSError(domain: "Destinations", code: 1)
+      var changed = false
+      var checks = 0
+      var events: [String] = []
+      var errors: [NSError] = []
+      let completed = expectation(description: "Activation rejected")
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        validateBeforeActivation: {
+          checks += 1
+          expectTrue(!session.landscape.isRunning && !session.portrait.isRunning)
+          if changed { throw expected }
+        },
+        eventHandler: { events.append($0) },
+        failureHandler: { _ in Issue.record("Rejected settings are not an output failure") },
+        completionHandler: { result in
+          if case .failure(let error) = result { errors.append(error as NSError) }
+          completed.fulfill()
+        })
+      // The mixer completions have not returned to the MainActor yet.
+      changed = true
+      await fulfillment(of: [completed], timeout: 5)
+      expectEqual(checks, 1)
+      expectEqual(errors, [expected])
+      expectTrue(events.isEmpty)
+      expectTrue(!session.landscape.isRunning && !session.portrait.isRunning)
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+    }
+
+    @Test(
+      "LUB-1088: A Canvas preparation failure cancels its waiting peer",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func cancelPendingActivation(failLandscape: Bool) async {
+      let landscape = makeProgramRuntime()
+      landscape.updateProgram(Self.outputConfiguration())
+      let portrait = makeProgramRuntime()
+      portrait.updateProgram(Self.outputConfiguration())
+      let session = ActiveDualProgramOutputSession(
+        landscapeRuntime: landscape, portraitRuntime: portrait,
+        captureSessionCoordinator: WorkspaceCaptureSessionCoordinator(),
+        encodesLandscapeMainVideo: !failLandscape, encodesPortraitMainVideo: failLandscape)
+      let completed = expectation(description: "Preparation failed")
+      var completions = 0
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        validateBeforeActivation: { Issue.record("Both Canvases must be ready") },
+        eventHandler: { _ in Issue.record("A Canvas started") },
+        failureHandler: { _ in Issue.record("Unexpected output failure") },
+        completionHandler: { result in
+          completions += 1
+          if case .failure(ActiveProgramOutputSessionError.noVideoEncoding) = result {
+            completed.fulfill()
+          } else {
+            Issue.record("Expected a missing encoding")
+          }
+        })
+      await fulfillment(of: [completed], timeout: 5)
+      expectEqual(completions, 1)
+      expectTrue(!session.landscape.isRunning && !session.portrait.isRunning)
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+    }
+
+    @Test(
       "LUB-1026: Dual stop during native startup completes once and drains both canvases",
       .timeLimit(.minutes(1)))
     func dualStopDuringNativeStartupCompletesOnceAndDrainsBothCanvases() async {

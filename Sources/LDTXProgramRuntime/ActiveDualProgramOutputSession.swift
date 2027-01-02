@@ -93,6 +93,7 @@ public final class ActiveDualProgramOutputSession {
   public func start(
     programPreferences: ProgramPreferences,
     audioDeviceIDsByInputKey: [String: String],
+    validateBeforeActivation: @escaping @MainActor () throws -> Void = {},
     eventHandler: @escaping @MainActor (String) -> Void,
     failureHandler: @escaping @MainActor (Error) -> Void,
     completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
@@ -106,7 +107,31 @@ public final class ActiveDualProgramOutputSession {
     var landscapeResult: Result<Void, any Error>?
     var portraitResult: Result<Void, any Error>?
     var didComplete = false
+    let required = (runsLandscape ? 1 : 0) + (runsPortrait ? 1 : 0)
+    var waiting: [ActiveProgramOutputSession.Activation] = []
+    var decision: Result<Void, any Error>?
+    func resolve(_ result: Result<Void, any Error>) {
+      guard decision == nil else { return }
+      decision = result
+      let callbacks = waiting
+      waiting.removeAll()
+      for callback in callbacks { callback(result) }
+    }
+    func whenReady(_ activate: @escaping ActiveProgramOutputSession.Activation) {
+      if let decision {
+        activate(decision)
+        return
+      }
+      waiting.append(activate)
+      // Validate once and release both Canvases in this same MainActor turn.
+      if waiting.count == required {
+        resolve(Result { try validateBeforeActivation() })
+      }
+    }
     func completeIfReady() {
+      // A failed or stopped child will never reach the activation point.
+      if case .failure(let error) = landscapeResult { resolve(.failure(error)) }
+      if case .failure(let error) = portraitResult { resolve(.failure(error)) }
       guard !didComplete, let landscapeResult, let portraitResult else { return }
       // A child can reject startup synchronously, before the final readiness check.
       didComplete = true
@@ -117,11 +142,12 @@ public final class ActiveDualProgramOutputSession {
       }
     }
     if runsLandscape {
-      landscape.start(
+      landscape.prepare(
         programPreferences: programPreferences,
         audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
         eventHandler: eventHandler,
         failureHandler: failureHandler,
+        whenReady: whenReady,
         completionHandler: { result in
           landscapeResult = result
           completeIfReady()
@@ -130,11 +156,12 @@ public final class ActiveDualProgramOutputSession {
       landscapeResult = .success(())
     }
     if runsPortrait {
-      portrait.start(
+      portrait.prepare(
         programPreferences: portraitPreferences,
         audioDeviceIDsByInputKey: portraitAudioDeviceIDsByInputKey,
         eventHandler: { _ in },
         failureHandler: failureHandler,
+        whenReady: whenReady,
         completionHandler: { result in
           portraitResult = result
           completeIfReady()

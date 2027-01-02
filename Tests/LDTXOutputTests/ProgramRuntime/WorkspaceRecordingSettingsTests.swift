@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
+import CoreMedia
 import Foundation
 import LDTXCapture
 import LDTXCorelibs
-import LDTXProgramRuntime
+@testable import LDTXProgramRuntime
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
 import Testing
@@ -272,6 +273,107 @@ extension OutputTestSuite {
       release.signal()
       await stopping.value
       expectEqual(session.state, .idle)
+    }
+
+    private final class StartupAudio: ProgramAudioCaptureStreaming {
+      @MainActor var beforeReady: () -> Void = {}
+
+      @MainActor init() {}
+
+      func startAudioCapture(
+        audioDeviceID: String?,
+        failureHandler: @escaping @Sendable (CaptureSessionRuntimeFailure) -> Void,
+        handler: @escaping @Sendable (CMSampleBuffer) -> Void,
+        completionHandler: @escaping @Sendable (Result<Void, any Error>) -> Void
+      ) {
+        Task { @MainActor in
+          self.beforeReady()
+          completionHandler(.success(()))
+        }
+      }
+
+      func stop(completionHandler: @escaping @Sendable () -> Void) { completionHandler() }
+    }
+
+    enum AudioStartupChange: CaseIterable { case folder, recording, bandwidthTest, mixerFolder }
+
+    @Test(
+      "LUB-1088: Recheck destinations after input audio and Canvas mixers start",
+      .timeLimit(.minutes(1)), arguments: [false, true], AudioStartupChange.allCases)
+    func changesDuringInputAudio(resuming: Bool, change: AudioStartupChange) async throws {
+      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        UUID().uuidString)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+      defer { try? FileManager.default.removeItem(at: directory) }
+      var folder = directory
+      var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+      workspace.definition.programs = [.with { $0.internalID = 1 }]
+      workspace.outputSettings.recordingEnabled = true
+      workspace.outputSettings.recordingSettings = .with { $0.recordsLandscape = true }
+      var key = TwitchStreamKeyConfiguration(id: "test", name: "Channel", streamKey: "fixture")
+      workspace.outputSettings.twitchEnabled = change == .bandwidthTest
+      workspace.outputSettings.twitchSettings = .with { $0.mode = .standard }
+      let persistence = WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { workspace }, replaceWorkspace: { workspace = $0 })
+      let audio = StartupAudio()
+      let capture = WorkspaceCaptureSessionCoordinator(
+        captureServiceFactory: { CameraCaptureService() }, audioCaptureServiceFactory: { audio })
+      let runtime = WorkspaceWindowRuntime(
+        persistence: persistence, captureSessionCoordinator: capture)
+      runtime.installRuntimes(
+        landscape: ProgramRuntime(captureSessionCoordinator: capture),
+        portrait: ProgramRuntime(captureSessionCoordinator: capture))
+      defer { runtime.shutdown() }
+      // Add only a recording track. Neither rendered Canvas references a microphone.
+      workspace.definition.audioDevices = [.with { $0.internalID = 2 }]
+      var changed = false
+      audio.beforeReady = { [weak runtime] in
+        guard change != .mixerFolder else { return }
+        changed = true
+        switch change {
+        case .folder: folder.appendPathComponent("new")
+        case .recording: workspace.outputSettings.recordingEnabled = false
+        case .mixerFolder: break
+        case .bandwidthTest:
+          key.isBandwidthTest = true
+          // Prevent media and any connection even if the check regresses.
+          runtime?.landscapeRuntime?.clearProgram()
+          runtime?.portraitRuntime?.clearProgram()
+        }
+      }
+      weak var starting: WorkspaceV4RecordingSession?
+      let session = WorkspaceV4RecordingSession(
+        windowRuntime: runtime,
+        physicalDeviceIDs: {
+          if change == .mixerFolder, starting?.startStep == .outputSession, !changed {
+            // The recording tracks are ready. Change the destination as
+            // the output mixers obtain their device mappings.
+            folder.appendPathComponent("mixer")
+            changed = true
+          }
+          return [2: .coreAudioDevice(uid: "fixture")]
+        },
+        localState: { .init(recordingFolderPath: folder.path, twitchStreamKeyID: key.id) },
+        twitchStreamKeyConfigurations: { [key] })
+      starting = session
+      let destinations = try session.outputDestinations(for: workspace.outputSettings)
+      let initial: WorkspaceRecordingState = resuming ? .paused : .idle
+      session.state = initial
+      let result = await session.startWithResult(confirmedDestinations: destinations)
+      expectTrue(changed)
+      guard case .failure(let error) = result else {
+        await session.stop()
+        Issue.record("Output started after its destinations changed")
+        return
+      }
+      expectEqual(error.domain, "WorkspaceOutput")
+      expectEqual(error.code, 4)
+      expectEqual(session.state, initial)
+      expectTrue(session.activeSession == nil && session.sessionOutputSettings == nil)
+      expectTrue(session.recordService == nil && session.inputAudioSubscriptions.isEmpty)
+      expectTrue(session.twitchRTMPSService == nil && session.twitchSubscription == nil)
+      expectTrue(session.landscapeSubscription == nil && session.recordingLandscapeHub == nil)
+      try expectTrue(FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
     }
 
     enum PlanChange: CaseIterable {

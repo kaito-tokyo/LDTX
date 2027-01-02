@@ -187,3 +187,39 @@ Feature: Confirm Workspace output changes
     When the session clears the previous failure and begins startup
     Then the original Stop confirmation remains available
     And a new startup failure dismisses the obsolete confirmation
+
+  @LUB-1088.16 @Integration
+  Scenario Outline: Reject changes while recording inputs are starting
+    Given <operation> has prepared a recording and is waiting for an audio input
+    When <setting> changes before the audio input is ready
+    Then the Workspace requires a new confirmation before sending media
+    And prepared services and subscriptions close without leaving a recording
+    And output returns to <state>
+
+    Examples:
+      | operation | setting                  | state  |
+      | Start     | the recording folder     | idle   |
+      | Resume    | the recording folder     | paused |
+      | Start     | the recording setting    | idle   |
+      | Resume    | the recording setting    | paused |
+      | Start     | Twitch Bandwidth Test    | idle   |
+      | Resume    | Twitch Bandwidth Test    | paused |
+
+  @LUB-1088.17 @Integration
+  Scenario Outline: Confirm destinations after the output mixers are ready
+    Given <operation> is preparing one or both Canvases
+    When the recording folder changes during mixer startup
+    Then the Workspace requires a new confirmation before either Canvas sends media
+    And the unused recording is discarded and output returns to <state>
+
+    Examples:
+      | operation | state  |
+      | Start     | idle   |
+      | Resume    | paused |
+
+  @LUB-1088.18 @Integration
+  Scenario: Cancel pending activation on a Canvas preparation failure
+    Given both Canvases are preparing for output
+    When one Canvas fails to prepare an encoder
+    Then the other Canvas also stops without sending media
+    And the original startup failure is reported once

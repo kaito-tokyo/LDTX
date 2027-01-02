@@ -234,6 +234,23 @@ public final class ActiveProgramOutputSession {
     failureHandler: @escaping @MainActor (Error) -> Void,
     completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
   ) {
+    prepare(
+      programPreferences: programPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+      eventHandler: eventHandler, failureHandler: failureHandler,
+      whenReady: { $0(.success(())) }, completionHandler: completionHandler)
+  }
+
+  typealias Activation = @MainActor (Result<Void, any Error>) -> Void
+
+  /// A Workspace can wait for all enabled mixers before letting any Canvas send media.
+  func prepare(
+    programPreferences: ProgramPreferences,
+    audioDeviceIDsByInputKey: [String: String],
+    eventHandler: @escaping @MainActor (String) -> Void,
+    failureHandler: @escaping @MainActor (Error) -> Void,
+    whenReady: @escaping @MainActor (@escaping Activation) -> Void,
+    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
+  ) {
     guard lifecycleState == .idle else {
       completionHandler(.failure(ActiveProgramOutputSessionError.sessionAlreadyUsed))
       return
@@ -323,19 +340,25 @@ public final class ActiveProgramOutputSession {
             outputHandler: outputHandler),
           frameSelector: ProgramOutputClockAlignedFrameSelector(frameRateDivisor: divisor))
       }
-      startAudioMixer(
-        outputConfiguration: outputConfiguration,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-        eventHandler: eventHandler)
+      startAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) { [weak self] in
+        guard self?.lifecycleState == .starting else { return }
+        whenReady { [weak self] result in
+          switch result {
+          case .success:
+            self?.activate(outputConfiguration: outputConfiguration, eventHandler: eventHandler)
+          case .failure(let error):
+            self?.failStart(error)
+          }
+        }
+      }
     } catch {
       failStart(error)
     }
   }
 
   private func startAudioMixer(
-    outputConfiguration: SegmentedMP4WriterConfiguration,
     audioDeviceIDsByInputKey: [String: String],
-    eventHandler: @escaping @MainActor (String) -> Void
+    completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     audioMixer.start(
       audioChannels: audioChannels,
@@ -346,10 +369,10 @@ public final class ActiveProgramOutputSession {
       },
       completionHandler: { [weak self] in
         dispatchToProgramOutputMainActor {
-          self?.startVODAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) {
-            [weak self] in
-            self?.activate(outputConfiguration: outputConfiguration, eventHandler: eventHandler)
-          }
+          guard self?.lifecycleState == .starting else { return }
+          self?.startVODAudioMixer(
+            audioDeviceIDsByInputKey: audioDeviceIDsByInputKey, completionHandler: completionHandler
+          )
         }
       })
   }

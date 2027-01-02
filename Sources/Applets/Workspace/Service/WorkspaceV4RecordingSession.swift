@@ -538,14 +538,27 @@ public final class WorkspaceV4RecordingSession {
     }
     activeSession = outputSession
 
+    struct RejectedDestinations: Error {
+      let error: NSError
+    }
+    func validateBeforeMedia() throws {
+      guard state == .starting, activeSession === outputSession else { throw CancellationError() }
+      do {
+        try validateDestinations()
+      } catch {
+        throw RejectedDestinations(error: error as NSError)
+      }
+    }
     do {
       if let service {
         startStep = .inputAudio
         try await installInputAudioSubscriptions(service: service, tracks: inputAudioTracks)
         guard state == .starting else { return await interruptedStartResult() }
+        try validateBeforeMedia()
       }
       startStep = .outputSession
-      try await start(outputSession)
+      // The main and VOD mixers can suspend startup even for streaming alone.
+      try await start(outputSession, validateBeforeActivation: validateBeforeMedia)
       guard state == .starting else { return await interruptedStartResult() }
       if let youtubeRTMPSService {
         startStep = .youtubePublishing
@@ -581,6 +594,11 @@ public final class WorkspaceV4RecordingSession {
       // A stop while waiting for publishing ends the wait with an error; that is an
       // interrupted start, not an output failure.
       guard state == .starting else { return await interruptedStartResult() }
+      if let rejection = error as? RejectedDestinations {
+        let cleanup = await beginFinishingOutput(pausing: resuming, priorFailure: nil).value
+        if case .failure(let failure) = cleanup { return .failure(failure) }
+        return .failure(rejection.error)
+      }
       await fail(error)
       return .failure(outputFailures.primary ?? (error as NSError))
     }

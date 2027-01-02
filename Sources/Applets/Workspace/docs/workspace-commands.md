@@ -69,6 +69,12 @@ Keep the selected Twitch and YouTube assignments, their Keychain entries and
 the recording folder in memory for this attempt only. Compare the current
 output settings and active destinations before saving, after preparation,
 after capture access and after the user accepts an Enhanced Broadcasting plan.
+Recheck when the recording's audio inputs are ready. Once the main and
+VOD mixers for all enabled Canvases are ready, validate the destinations
+again before any Canvas can send media. This also applies to streaming
+without recording.
+If a destination changed, drain the prepared subscriptions and services,
+discard the unused recording and restore the idle or paused state.
 Disabling a service invalidates the confirmation even when its key stays the
 same. A change requires another explicit Start or Resume and leaves a paused
 session paused.
