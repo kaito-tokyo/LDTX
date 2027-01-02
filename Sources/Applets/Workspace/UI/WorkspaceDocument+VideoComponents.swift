@@ -79,9 +79,11 @@ extension WorkspaceDocument {
     undoManager: UndoManager?
   ) -> Binding<Value> {
     Binding(
-      get: { self.videoComponent(id, as: Component.self)?[keyPath: keyPath] ?? fallback },
-      set: { next in
-        self.editVideoComponent(id, as: Component.self, undoManager: undoManager) {
+      get: { [weak self] in
+        self?.videoComponent(id, as: Component.self)?[keyPath: keyPath] ?? fallback
+      },
+      set: { [weak self] next in
+        self?.editVideoComponent(id, as: Component.self, undoManager: undoManager) {
           $0[keyPath: keyPath] = next
         }
       })

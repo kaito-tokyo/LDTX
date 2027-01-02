@@ -205,6 +205,33 @@ extension AppUIComponentTestSuite.Shard2 {
       }
     }
 
+    @Test("LUB-1087: Retained screen controls release the closed Document")
+    func screenControlsReleaseDocument() throws {
+      typealias Screen = Ldtx_Workspace_V4_ScreenCaptureVideoComponent
+      weak var released: WorkspaceDocument?
+      let controls = try autoreleasepool {
+        let document = WorkspaceDocument()
+        released = document
+        let id = try require(
+          document.addScreenCapture(Screen.self, name: "Game", undoManager: nil))
+        let inspector = ScreenCaptureVideoInspector(
+          document: document, appletData: WorkspaceAppletData(), internalID: id,
+          runtimeActions: { nil })
+        let automatic = inspector.automaticSize(undoManager: nil)
+        automatic.wrappedValue = false
+        let width = inspector.binding(\Screen.width, default: 0, undoManager: nil)
+        expectEqual(width.wrappedValue, 1920)
+        document.isClosed = true
+        return (automatic, width)
+      }
+      expectTrue(released == nil)
+      // A retained Picker or text field can still read and write during teardown.
+      controls.0.wrappedValue = false
+      controls.1.wrappedValue = 640
+      expectTrue(controls.0.wrappedValue)
+      expectEqual(controls.1.wrappedValue, 0)
+    }
+
     @Test("LUB-1048: Screen capture creation, editing, duplication and deletion share history")
     func screenCaptureHistory() throws {
       try checkHistory(Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self)

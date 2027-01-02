@@ -43,9 +43,11 @@ struct ScreenCaptureVideoInspector: View {
 
   func automaticSize(undoManager: UndoManager?) -> Binding<Bool> {
     Binding(
-      get: { document.videoComponent(internalID, as: Screen.self)?.usesAutomaticSize ?? true },
-      set: { automatic in
-        document.editVideoComponent(internalID, as: Screen.self, undoManager: undoManager) {
+      get: { [weak document, internalID] in
+        document?.videoComponent(internalID, as: Screen.self)?.usesAutomaticSize ?? true
+      },
+      set: { [weak document, internalID] automatic in
+        document?.editVideoComponent(internalID, as: Screen.self, undoManager: undoManager) {
           screen in
           guard automatic != screen.usesAutomaticSize else { return }
           screen.width = automatic ? nil : 1920
@@ -130,7 +132,8 @@ struct ScreenCaptureVideoInspector: View {
           Text(error).foregroundStyle(.red)
         }
         Button(active ? "Change Content…" : "Select Content…") {
-          pickerBusy = runtimeActions()?.selectScreenContent(internalID) != true
+          [runtimeActions, internalID, busy = $pickerBusy] in
+          busy.wrappedValue = runtimeActions()?.selectScreenContent(internalID) != true
         }
         .accessibilityLabel(active ? "Change content for \(name)" : "Select content for \(name)")
         .accessibilityIdentifier("selectScreenContent")
@@ -141,8 +144,8 @@ struct ScreenCaptureVideoInspector: View {
           Text("Finish the current screen selection and try again.").foregroundStyle(.secondary)
         }
         if active || status.state == .starting || status.state == .selecting {
-          Button("Stop Capture") {
-            pickerBusy = false
+          Button("Stop Capture") { [runtimeActions, internalID, busy = $pickerBusy] in
+            busy.wrappedValue = false
             runtimeActions()?.stopScreenCapture(internalID)
           }
           .accessibilityLabel("Stop capture for \(name)")

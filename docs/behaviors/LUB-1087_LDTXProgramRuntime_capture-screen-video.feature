@@ -406,3 +406,10 @@ Feature: Capture video from content selected for a Workspace
     Then the queued solid color frame still appears
     And each later frame uses the screen image, placement and visibility at its tick
     And changing Programs cannot remove images or overlays from already queued frames
+
+  @LUB-1087.51 @UIComponent
+  Scenario: Close a Workspace while the Inspector still holds screen controls
+    Given the Inspector displays a screen with a custom capture size
+    When the Workspace closes
+    Then the screen controls allow the document to be released
+    And late reads return the default values and late edits have no effect
