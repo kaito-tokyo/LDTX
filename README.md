@@ -51,8 +51,9 @@ without stopping Program output. Hiding the layer leaves capture running.
 Removing the component in the editor stops capture immediately, including
 through Undo or Redo. If you restore the component, choose its content again.
 If another app removes the component during output, reloading the Workspace
-keeps the current capture and its last visibility, crop and placement on each
-Canvas. Any pending picker response for the removed component is ignored.
+keeps the current capture and its last layer order, visibility, crop and
+placement on each Canvas. This also applies when a different component takes
+the screen's ID. LDTX ignores pending picker responses for the removed screen.
 When output ends, LDTX stops the capture if the saved component is gone.
 If capture fails, the Issues list in Content identifies the screen input
 and VoiceOver announces the error. Select the issue to find the component

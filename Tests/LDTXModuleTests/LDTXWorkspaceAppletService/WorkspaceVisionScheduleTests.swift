@@ -65,6 +65,40 @@ struct WorkspaceVisionScheduleUnitTestSuite {
   }
 
   @MainActor
+  @Test("LUB-1029: A replacement layer cannot change a retained screen on successive reloads")
+  func replacementKeepsScreenPresentation() throws {
+    var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    let crop = Ldtx_Workspace_V4_BasicTransform.with {
+      $0.leftInset = .with { $0.set(num: 1, den: 4) }
+    }
+    live.preferences.landscapeProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [3, 5]
+      $0.videoLayerTransforms[3] = crop
+      $0.videoLayerHidden[3] = true
+      $0.videoLayerHidden[5] = true
+    }
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { live }, replaceWorkspace: { live = $0 })
+    try coordinator.adoptRuntimeWorkspace(live)
+    coordinator.setOutputActive(true)
+    coordinator.retainPresentationBeforeReload()
+    coordinator.deferredScreenRemovals = { [3] }
+    live.preferences.landscapeProgramPreferences[1] = .with { $0.videoLayerInternalIds = [5, 3] }
+    let first = try require(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1])
+    expectEqual(first.videoLayerInternalIds, [3, 5])
+    expectEqual(first.videoLayerHidden, [3: true])
+    expectEqual(first.videoLayerTransforms, [3: crop])
+    coordinator.retainPresentationBeforeReload()
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerTransforms[5] = crop
+    let next = try require(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1])
+    expectEqual(next.videoLayerInternalIds, [3, 5])
+    expectEqual(next.videoLayerHidden, [3: true])
+    expectEqual(next.videoLayerTransforms, [3: crop, 5: crop])
+    coordinator.deferredScreenRemovals = { [] }
+    expectEqual(coordinator.runtimeWorkspace.preferences, live.preferences)
+  }
+
+  @MainActor
   @Test("LUB-1029: Structural reload is deferred until output is idle")
   func structuralReloadIsDeferredUntilOutputIsIdle() throws {
     var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())

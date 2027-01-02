@@ -16,6 +16,7 @@ public final class WorkspaceV4PersistenceCoordinator {
   private let runtimeSnapshot: () -> WorkspaceV4Bundle
   private var adoptedRuntimeWorkspace: WorkspaceV4Bundle?
   private var outputPreferences: Ldtx_Workspace_V4_WorkspacePreferencesV4?
+  @ObservationIgnored public var deferredScreenRemovals: () -> Set<Int64> = { [] }
   private let replaceWorkspace: (WorkspaceV4Bundle) throws -> Void
   public private(set) var url: URL?
   var runtimeWorkspaceAdopted: ((WorkspaceV4Bundle) -> Void)?
@@ -41,7 +42,8 @@ public final class WorkspaceV4PersistenceCoordinator {
     guard var adopted = adoptedRuntimeWorkspace else { return live }
     adopted.preferences =
       outputPreferences.map {
-        Self.preferencesDuringOutput(live.preferences, membership: $0)
+        Self.preferencesDuringOutput(
+          live.preferences, membership: $0, removedScreens: deferredScreenRemovals())
       } ?? live.preferences
     adopted.outputSettings = live.outputSettings
     return adopted
@@ -79,12 +81,14 @@ public final class WorkspaceV4PersistenceCoordinator {
   public func retainPresentationBeforeReload() {
     guard let outputPreferences else { return }
     self.outputPreferences = Self.preferencesDuringOutput(
-      runtimeSnapshot().preferences, membership: outputPreferences)
+      runtimeSnapshot().preferences, membership: outputPreferences,
+      removedScreens: deferredScreenRemovals())
   }
 
   nonisolated static func preferencesDuringOutput(
     _ proposed: Ldtx_Workspace_V4_WorkspacePreferencesV4,
-    membership: Ldtx_Workspace_V4_WorkspacePreferencesV4
+    membership: Ldtx_Workspace_V4_WorkspacePreferencesV4,
+    removedScreens: Set<Int64> = []
   ) -> Ldtx_Workspace_V4_WorkspacePreferencesV4 {
     var result = proposed
     func preserveMembership(
@@ -96,11 +100,14 @@ public final class WorkspaceV4PersistenceCoordinator {
         var current = values[id] ?? .init()
         let expected = previous.videoLayerInternalIds
         let proposed = current.videoLayerInternalIds
-        guard proposed.sorted() != expected.sorted() else { continue }
+        // Reusing a screen's ID for another component does not restore the
+        // screen. Its new order or presentation could expose the old input.
+        let retained = removedScreens.intersection(expected)
+        guard !retained.isEmpty || proposed.sorted() != expected.sorted() else { continue }
         current.videoLayerInternalIds = expected
         // Restoring an ID alone would reveal hidden or cropped content. Layers
         // still present keep their live settings, including explicit resets.
-        for layer in Set(expected).subtracting(proposed) {
+        for layer in Set(expected).subtracting(proposed).union(retained) {
           current.videoLayerTransforms[layer] = previous.videoLayerTransforms[layer]
           current.videoLayerHidden[layer] = previous.videoLayerHidden[layer]
         }

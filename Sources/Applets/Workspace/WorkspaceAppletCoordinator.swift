@@ -353,6 +353,9 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       onSelectPortrait: { [weak document] in document?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
+    persistenceCoordinator.deferredScreenRemovals = { [weak document] in
+      document?.deferredScreenRemovals ?? []
+    }
     document.willReloadDuringOutput = { [weak persistenceCoordinator] in
       persistenceCoordinator?.retainPresentationBeforeReload()
     }

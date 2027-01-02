@@ -27,7 +27,9 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   private let configuration: URLDocumentConfiguration?
   @ObservationIgnored public var willReloadDuringOutput: (@MainActor () -> Void)?
   @ObservationIgnored public var onScreenCaptureRemoved: (@MainActor (Int64) -> Void)?
-  @ObservationIgnored private var deferredScreenRemovals: Set<Int64> = []
+  /// The running output still uses these screens, even if a different
+  /// component in the reloaded document has taken the same ID.
+  @ObservationIgnored public private(set) var deferredScreenRemovals: Set<Int64> = []
   public private(set) var workspace: WorkspaceV4Bundle {
     didSet {
       // Undo and Redo can remove and restore the same ID before an asynchronous

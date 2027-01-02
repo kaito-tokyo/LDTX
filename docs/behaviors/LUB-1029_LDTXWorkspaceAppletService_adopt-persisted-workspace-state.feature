@@ -55,3 +55,11 @@ Feature: LDTXWorkspaceAppletService adopt persisted workspace state
     And each missing layer keeps its most recent transform and visibility
     And layers still in the editor accept live changes and resets
 
+  @LUB-1029.8 @Unit
+  Scenario: Keep a retained screen independent of its replacement
+    Given a hidden, cropped screen is still in use during output
+    When successive reloads reuse its ID for a different component and reorder the layers
+    Then the active Program keeps the screen's previous order, visibility and crop
+    And live edits to other layers still apply
+    And restoring the screen allows its current preferences to apply again
+

@@ -185,8 +185,8 @@ extension AppUIComponentTestSuite.Shard2 {
 
     @Test(
       "LUB-1047: Defer external screen removal until output ends",
-      .timeLimit(.minutes(1)), arguments: [false, true])
-    func screenRemovalDuringOutput(restored: Bool) async throws {
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func screenRemovalDuringOutput(restored: Bool, reusesID: Bool) async throws {
       let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: url) }
       let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
@@ -242,11 +242,25 @@ extension AppUIComponentTestSuite.Shard2 {
       let live = document.workspacePreferences
       expectEqual(runtime.preferences, live)
       var removed = original
-      try removed.removeResource(id, kind: .videoComponent)
+      if reusesID {
+        // The replacement keeps the same layer lists, but has none of the live edits.
+        removed.definition.videoComponents = [
+          .with {
+            $0.videoComponent = .solidColorFill(
+              .with {
+                $0.internalID = id
+                $0.displayName = "Replacement"
+                $0.extendedSrgbColor = .with { $0.alpha = 1 }
+              })
+          }
+        ]
+      } else {
+        try removed.removeResource(id, kind: .videoComponent)
+      }
       try WorkspaceBundleWriterV4().write(removed, to: url)
       try await document.apply(snapshot: removed, previous: original)
       await document.refreshTestPersistedWorkspace()
-      expectTrue(document.workspaceDefinition.videoComponents.isEmpty)
+      expectEqual(document.workspaceDefinition.videoComponents, removed.definition.videoComponents)
       expectEqual(document.workspacePreferences, removed.preferences)
       expectEqual(runtime.preferences, live)
       expectEqual(pool.state(for: id), .capturing)

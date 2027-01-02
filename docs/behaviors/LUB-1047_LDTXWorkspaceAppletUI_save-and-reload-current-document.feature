@@ -83,7 +83,7 @@ Feature: save and reload current document
   Scenario Outline: Defer an external screen removal during output
     Given an active output uses a screen capture
     And the user has changed the screen's visibility and crop since starting output
-    When a reloaded Workspace removes that screen
+    When a reloaded Workspace <change>
     Then the document reflects the removal and capture continues
     And each Program and Canvas retains the screen's last visibility, crop and placement
     And edits to the remaining layers still reach the output
@@ -91,9 +91,11 @@ Feature: save and reload current document
     Then the existing capture <result>
 
     Examples:
-      | saved    | result                  |
-      | absent   | stops                   |
-      | restored | continues uninterrupted |
+      | change                                      | saved    | result                  |
+      | removes that screen                         | absent   | stops                   |
+      | removes that screen                         | restored | continues uninterrupted |
+      | reuses the screen's ID for a solid color    | absent   | stops                   |
+      | reuses the screen's ID for a solid color    | restored | continues uninterrupted |
 
   @LUB-1047.12 @UIComponent
   Scenario: Retire a removed screen even if Stop or Pause fails
