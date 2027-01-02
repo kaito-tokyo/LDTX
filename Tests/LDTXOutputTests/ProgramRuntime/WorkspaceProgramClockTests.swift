@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoreMedia
+import CoreVideo
 import Foundation
 import LDTXCorelibs
 @testable import LDTXProgramRuntime
@@ -12,6 +13,53 @@ import Testing
 extension OutputTestSuite {
   @Suite
   struct WorkspaceProgramClockUnitTestSuite {
+    @Test("LUB-1059: A tick requested during publication sees both new Canvases")
+    func tickDuringProgramPublication() async throws {
+      let capture = WorkspaceCaptureSessionCoordinator()
+      let clock = WorkspaceProgramClock(
+        captureSessionCoordinator: capture,
+        configuration: .init(frameRate: 60, videoPTSMasterCameraID: nil), runsTimer: false)
+      let landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      let portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      landscape.updateProgram(Self.configuration(width: 32, height: 18))
+      portrait.updateProgram(Self.configuration(width: 18, height: 32))
+      let wide = FrameLog()
+      let tall = FrameLog()
+      let first = landscape.subscribeFrames { wide.append($0) }
+      let second = portrait.subscribeFrames { tall.append($0) }
+      defer {
+        first.cancel()
+        second.cancel()
+      }
+      let requested = DispatchSemaphore(value: 0)
+      let delivered = DispatchSemaphore(value: 0)
+      let timing = WorkspaceProgramClockConfiguration(
+        frameRate: 60, videoPTSMasterCameraID: nil, keyFrameIntervalSeconds: 3)
+      let nextWide = Self.configuration(width: 64, height: 36)
+      let nextTall = Self.configuration(width: 36, height: 64)
+      await MainActor.run {
+        clock.update(timing) {
+          landscape.updateProgram(nextWide)
+          DispatchQueue.global(qos: .userInitiated).async {
+            requested.signal()
+            clock.tickNow()
+            delivered.signal()
+          }
+          expectEqual(requested.wait(timeout: .now() + 5), .success)
+          // A concurrent tick cannot pass the halfway point of publication.
+          expectEqual(delivered.wait(timeout: .now() + .milliseconds(50)), .timedOut)
+          portrait.updateProgram(nextTall)
+        }
+      }
+      try await waitUntil { wide.count == 1 && tall.count == 1 }
+      let a = try require(wide.frames.first)
+      let b = try require(tall.frames.first)
+      expectEqual(a.clockTick, b.clockTick)
+      expectEqual(a.clockTick?.keyFrameIntervalTicks, 180)
+      expectEqual(CVPixelBufferGetWidth(a.pixelBuffer), 64)
+      expectEqual(CVPixelBufferGetWidth(b.pixelBuffer), 36)
+    }
+
     @Test("LUB-1059: Canvases on one Workspace clock render each tick with the same PTS")
     func canvasesOnOneClockRenderEachTickWithTheSamePTS() async throws {
       let capture = WorkspaceCaptureSessionCoordinator()

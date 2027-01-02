@@ -272,17 +272,7 @@ public final class WorkspaceWindowRuntime {
     // render on the clock it configures.
     let clockConfiguration = WorkspaceV4RenderGraph.clockConfiguration(
       definition: definition, physicalDeviceIDs: physicalDeviceIDsProvider())
-    landscapeRuntime?.clock.update(clockConfiguration)
-    if portraitRuntime?.clock !== landscapeRuntime?.clock {
-      portraitRuntime?.clock.update(clockConfiguration)
-    }
-    updateCanvases { runtime, projection in
-      guard let projection else {
-        runtime?.clearProgram()
-        return
-      }
-      runtime?.updateProgram(projection.configuration, preferences: projection.preferences)
-    }
+    updateCanvases(clockConfiguration)
   }
 
   public func removeProgram(
@@ -310,24 +300,51 @@ public final class WorkspaceWindowRuntime {
     updateRuntimes()
   }
 
-  /// A tick takes its asset snapshots under the same lock that publishes the
-  /// Program. Update each producer after that handoff, then transfer shared
-  /// images once both Canvases have chosen their Programs.
-  func updateCanvases(
-    publish: (ProgramRuntime?, WorkspaceV4RuntimeProjection?) -> Void
-  ) {
+  private func updateCanvases(_ timing: WorkspaceProgramClockConfiguration) {
     let programID = selectedProgramInternalID
-    var owners: [String: Set<URL>] = [:]
+    var prepared: [(WorkspaceCanvasTarget, WorkspaceV4RuntimeProjection?)] = []
+    var updates: [(runtime: ProgramRuntime, projection: WorkspaceV4RuntimeProjection?)] = []
     for (target, runtime) in canvases {
+      let next = programID.flatMap { projection(programInternalID: $0, target: target) }
+      if let programID, next == nil {
+        // Keep a failed Canvas on its current Program. If this is a switch,
+        // its peer must stay on that Program too.
+        if let active = runtime?.programState.read({ $0?.videoLayerProgramName }),
+          active != WorkspaceRuntimeKey.key(for: programID)
+        {
+          return
+        }
+        continue
+      }
+      prepared.append((target, next))
+      if let runtime { updates.append((runtime, next)) }
+    }
+
+    // Both Workspace Canvases share one clock. Standalone runtimes can own
+    // separate clocks, so never nest a publication on a second clock.
+    for batch in Dictionary(grouping: updates, by: { ObjectIdentifier($0.runtime.clock) }).values {
+      guard let clock = batch.first?.runtime.clock else { continue }
+      clock.update(timing) {
+        for (runtime, next) in batch {
+          if let next {
+            runtime.updateProgram(next.configuration, preferences: next.preferences)
+          } else {
+            runtime.clearProgram()
+          }
+        }
+      }
+    }
+
+    // Earlier ticks now own all their inputs. Only now may the producers
+    // retire old assets, including those shared across Canvases.
+    var owners: [String: Set<URL>] = [:]
+    for (target, next) in prepared {
       let owner = Self.imageOwner(target)
-      guard let programID else {
-        publish(runtime, nil)
+      guard let next else {
         overlayProducer(for: target).stop()
         owners[owner] = []
         continue
       }
-      guard let next = projection(programInternalID: programID, target: target) else { continue }
-      publish(runtime, next)
       owners[owner] = next.configuration.composite.imageURLs
       overlayProducer(for: target).update(
         configuration: next.configuration, preferences: next.preferences)

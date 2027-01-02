@@ -14,6 +14,11 @@ SPDX-License-Identifier: Apache-2.0
   same tick carry the same tick index and presentation time on both Canvases.
   Outputs that must align frames across Canvases, such as key frames, identify
   frames by their tick rather than by comparing presentation times.
+- The Workspace prepares both Canvas projections before switching Programs.
+  It publishes both projections and their timing on the clock's serial queue
+  between complete tick deliveries. A tick requested during publication sees
+  the new Program on both Canvases. If a projection fails during a switch,
+  both Canvases keep the previous Program and timing until a successful retry.
 - A change of frame rate, PTS master or key frame interval, or an explicit epoch
   reset, starts a new clock timeline whose ticks are counted from zero. Every
   key frame interval of a timeline starts with a key frame tick.
@@ -55,9 +60,9 @@ that tick, including an absent stream. Installing or replacing a stream
 after that read cannot supply an image until the next tick. Each Canvas
 queues the selected sample with that tick's Program, visibility and layer
 placement, even when the other Canvas has already finished rendering.
-Switching Programs affects subsequent ticks. The Workspace publishes or
-clears each Canvas's Program before releasing its images or updating its
-overlay producer. Publication and tick selection use the same runtime lock.
+The Workspace publishes or clears both Canvases before releasing their
+images or updating either overlay producer. Each runtime takes its input
+snapshots while holding the same lock it uses to install its projection.
 A tick admitted just before the switch therefore keeps the previous
 Program's available images and overlay textures even if it renders later.
 After both Canvases have chosen their Programs, the image store applies

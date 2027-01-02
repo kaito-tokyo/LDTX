@@ -143,6 +143,20 @@ public final class WorkspaceProgramClock: @unchecked Sendable {
     }
   }
 
+  /// Commit prepared Canvas configurations between complete tick deliveries.
+  /// Keep projection, media preparation and cleanup off the clock queue.
+  /// The configuration lock cannot span publication, which can attach a receiver.
+  @MainActor
+  public func update(
+    _ newConfiguration: WorkspaceProgramClockConfiguration,
+    publishingPrograms publish: @Sendable () -> Void
+  ) {
+    queue.sync {
+      self.update(newConfiguration)
+      publish()
+    }
+  }
+
   /// Starts a new timeline at the next tick, anchored at the PTS master's next frame time.
   public func resetEpoch() {
     lock.withLock { pendingEpochReset = true }

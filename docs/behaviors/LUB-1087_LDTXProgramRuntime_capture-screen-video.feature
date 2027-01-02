@@ -416,11 +416,11 @@ Feature: Capture video from content selected for a Workspace
 
   @LUB-1087.52 @Integration
   Scenario: Keep a covering image through the last tick of a Program
-    Given an image covers a screen in the current Program on a Canvas
-    When the clock ticks just before the Canvas switches to a Program showing the screen alone
-    And rendering resumes after the Canvas releases the image
-    Then the last frame of the previous Program still shows the image
-    And the first frame of the new Program shows the screen
+    Given an image covers a screen on one Canvas and the other Canvas shows the screen alone
+    When the clock ticks while the Workspace prepares to remove or transfer the image
+    And one Canvas renders the queued ticks after the switch
+    Then both Canvases keep their previous layers through the same last tick
+    And the image disappears or moves to the other Canvas on the same first tick of the new Program
 
   @LUB-1087.53 @Integration
   Scenario: Transfer a covering image between Canvases without decoding it again

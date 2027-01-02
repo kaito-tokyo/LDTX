@@ -12,6 +12,47 @@ import Testing
 @MainActor
 @Suite(.tags(.hard), .serialized)
 struct WorkspaceProgramSwitchingIntegrationTestSuite {
+  @Test("LUB-1052: A failed switch keeps both Canvases and their timing until retry")
+  func failedSwitchKeepsBothCanvases() throws {
+    var bundle = WorkspaceV4Bundle(
+      definition: .with {
+        $0.programs = [.with { $0.internalID = 100 }, .with { $0.internalID = 101 }]
+      }, preferences: .init())
+    var local = WorkspaceLocalState(selectedProgramInternalID: 100)
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let clock = WorkspaceProgramClock(captureSessionCoordinator: capture, runsTimer: false)
+    let landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let workspace = WorkspaceWindowRuntime(
+      persistence: WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { bundle }, replaceWorkspace: { bundle = $0 }),
+      captureSessionCoordinator: capture, localState: { local })
+    defer { workspace.shutdown() }
+    var failures = 0
+    workspace.projectionFailureHandler = { _ in failures += 1 }
+    workspace.installRuntimes(landscape: landscape, portrait: portrait)
+    func check(_ program: String, rate: Int) {
+      expectEqual(clock.currentConfiguration?.frameRate, rate)
+      for runtime in [landscape, portrait] {
+        let current = runtime.programState.read { $0?.videoLayerProgramName }
+        expectEqual(current, program)
+      }
+    }
+    check("v4-100", rate: 60)
+    local.selectedProgramInternalID = 101
+    bundle.definition.canvasConfiguration = .with {
+      $0.frameRate = 30
+      $0.portraitProfileID = "unsupported-profile"
+    }
+    workspace.updateRuntimes()
+    check("v4-100", rate: 60)
+    expectEqual(failures, 1)
+    bundle.definition.canvasConfiguration?.portraitProfileID = "sdr-portrait-1080p60"
+    workspace.updateRuntimes()
+    check("v4-101", rate: 30)
+    expectEqual(failures, 1)
+  }
+
   @Test("LUB-1052: Checking another Program leaves the current Canvas overlays intact")
   func checkingProgramKeepsOverlays() async throws {
     var bundle = WorkspaceV4Bundle(definition: .init(), preferences: .init())

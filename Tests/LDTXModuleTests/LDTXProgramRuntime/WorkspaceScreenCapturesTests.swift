@@ -1677,20 +1677,32 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
   }
 
   @Test(
-    "LUB-1087: A tick just before a Program switch keeps the image covering a screen",
-    arguments: [false, true])
-  func programAssetsAtSwitch(_ portrait: Bool) async throws {
+    "LUB-1087: Both Canvases switch the image covering a screen on the same tick",
+    arguments: [false, true], [false, true])
+  func programAssetsAtSwitch(portrait: Bool, transfer: Bool) async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
       .appendingPathExtension("png")
     defer { try? FileManager.default.removeItem(at: url) }
     let target: WorkspaceCanvasTarget = portrait ? .portrait : .landscape
+    let opposite: WorkspaceCanvasTarget = portrait ? .landscape : .portrait
     var bundle = try programsWithCover(on: target, at: url)
+    bundle.preferences[keyPath: opposite.preferences][100] = .with {
+      $0.videoLayerInternalIds = [1]
+    }
+    bundle.preferences[keyPath: opposite.preferences][101] = .with {
+      $0.videoLayerInternalIds = transfer ? [1, 3] : [1]
+    }
     var local = WorkspaceLocalState(selectedProgramInternalID: 100)
     let capture = WorkspaceCaptureSessionCoordinator()
+    var duringProjection: (() -> Void)?
     let workspace = WorkspaceWindowRuntime(
       persistence: WorkspaceV4PersistenceCoordinator(
         workspaceSnapshot: { bundle }, replaceWorkspace: { bundle = $0 }),
-      captureSessionCoordinator: capture, localState: { local })
+      captureSessionCoordinator: capture,
+      physicalDeviceIDs: {
+        duringProjection?()
+        return [:]
+      }, localState: { local })
     defer { workspace.shutdown() }
     let clock = WorkspaceProgramClock(
       captureSessionCoordinator: capture,
@@ -1709,35 +1721,48 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
         captureSessionID: UUID(), sequenceNumber: 1))
 
     let frames = Mutex([ProgramFrame]())
+    let otherFrames = Mutex([ProgramFrame]())
     let subscription = runtime.subscribeFrames(
       policy: .everyFrame { Issue.record("Delivery failed: \($0)") }
     ) { @Sendable frame in frames.withLock { $0.append(frame) } }
     defer { subscription.cancel() }
+    let otherSubscription = other.subscribeFrames(
+      policy: .everyFrame { Issue.record("Delivery failed: \($0)") }
+    ) { @Sendable frame in otherFrames.withLock { $0.append(frame) } }
+    defer { otherSubscription.cancel() }
+    var count = 0
+    func tick() {
+      clock.tickNow()
+      count += 1
+    }
     let resume = DispatchSemaphore(value: 0)
     runtime.drainRendering { resume.wait() }
     do {
       defer { resume.signal() }
-      clock.tickNow()
+      tick()
       local.selectedProgramInternalID = 101
-      workspace.updateCanvases { canvas, projection in
-        guard let projection else {
-          Issue.record("Missing replacement Program")
-          return
-        }
-        // The clock can run after projection but just before the runtime accepts it.
-        if canvas === runtime { clock.tickNow() }
-        canvas?.updateProgram(projection.configuration, preferences: projection.preferences)
-      }
-      expectTrue(workspace.images.source(for: url) == nil)
-      clock.tickNow()
+      // The clock can tick while resolving the second Canvas's device assignments.
+      duringProjection = tick
+      workspace.updateRuntimes()
+      duringProjection = nil
+      expectTrue(count > 1)
+      expectEqual(workspace.images.source(for: url) != nil, transfer)
+      tick()
     }
-    try await until { frames.withLock { $0.count } == 3 }
+    try await until {
+      frames.withLock { $0.count } == count && otherFrames.withLock { $0.count } == count
+    }
     let rendered = frames.withLock { $0 }
-    expectEqual(rendered.compactMap { $0.clockTick?.index }, [0, 1, 2])
+    let paired = otherFrames.withLock { $0 }
+    expectEqual(rendered.compactMap { $0.clockTick?.index }, (0..<count).map(Int64.init))
+    expectEqual(rendered.map(\.clockTick), paired.map(\.clockTick))
     let covered = try luma(rendered[0], 1, 1)
     expectTrue(covered > 200)
-    try expectEqual(luma(rendered[1], 1, 1), covered)
-    try expectEqual(luma(rendered[2], 1, 1), 63)
+    for index in 0..<count {
+      let switched = index == count - 1
+      try expectEqual(luma(rendered[index], 1, 1), switched ? 63 : covered)
+      try expectEqual(luma(paired[index], 1, 1), switched && transfer ? covered : 63)
+    }
   }
 
   @Test("LUB-1087: Queued frames keep their Program, screen placement and visibility")

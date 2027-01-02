@@ -55,3 +55,11 @@ Feature: update programs without restarting inputs
     When the first frame of the second Program renders before the overlay producer updates
     Then the completed Clock texture appears only on the second Program's side
     And the previous Program's placement remains unchanged
+
+  @LUB-1052.9 @Integration
+  Scenario: Keep both Canvases on the active Program after a failed switch
+    Given both Canvases are showing the same Program at 60 fps
+    When a switch to another Program at 30 fps fails on Portrait
+    Then both Canvases keep the previous Program at 60 fps
+    When the operator corrects the Portrait profile and retries
+    Then both Canvases show the new Program at 30 fps
