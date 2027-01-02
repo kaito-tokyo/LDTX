@@ -33,10 +33,14 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   public let persistenceCoordinator: WorkspaceV4PersistenceCoordinator
   public let appletData: WorkspaceAppletData
   private let transientURL = URL(string: "ldtx-untitled://workspace/\(UUID())")!
-  /// Names the output start that is saving the document, until it is done or cancelled.
+  /// Stop and Close can invalidate this attempt until Start joins the command queue.
   var outputStartPreparation: UUID?
   var outputStartInFlight = false
   var outputDialogKeys: WorkspaceV4RecordingSession.StreamKeys?
+  /// Reads the saved package for each validation before starting output.
+  var readWorkspaceForOutput: @MainActor (URL, URL) async throws -> WorkspaceV4Bundle = {
+    try await WorkspaceAppletCoordinator.readPersistedWorkspace(at: $0, modelCacheURL: $1)
+  }
   /// Saves the document as the Save command does, and returns whether it was saved.
   lazy var saveDocumentForOutput: @MainActor () async throws -> Bool = { [weak self] in
     guard let document = self?.window?.windowController?.document as? NSDocument else {

@@ -45,6 +45,8 @@ extension WorkspaceAppletCoordinator {
       throw CocoaError(.userCancelled)
     }
     outputStartInFlight = true
+    let preparation = UUID()
+    outputStartPreparation = preparation
     let requestedSettings = settings ?? document.workspaceOutputSettings
     let requestedKeys: WorkspaceV4RecordingSession.StreamKeys
     var attemptedStart = false
@@ -52,6 +54,7 @@ extension WorkspaceAppletCoordinator {
     // Saving can show a provisional starting state before the command runs.
     defer {
       if savesFirst, !attemptedStart { document.recordingState = recordingSession.state }
+      outputStartPreparation = nil
       outputStartInFlight = false
     }
     do {
@@ -62,21 +65,31 @@ extension WorkspaceAppletCoordinator {
         for: requestedSettings, matching: confirmedKeys)
       _ = try savedWorkspaceURL()
       savesFirst = hasUnsavedChanges
-      if savesFirst { try await saveChangesForOutput() }
+      if savesFirst { try await saveChangesForOutput(preparation) }
       try await validateOutputWorkspace()
     } catch let error as CocoaError where error.code == .userCancelled {
       throw error
     } catch let error as WorkspaceNotSavedForOutputError {
       throw error
     } catch {
+      // A late read failure belongs to the cancelled attempt.
+      try checkOutputStartPreparation(preparation)
       reportError(commandFailure(.startOutputSession, error))
       throw error
     }
-    if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
+    try checkOutputStartPreparation(preparation)
+    if transactionalCommands.isStalled {
+      await transactionalCommands.resumeForNewRequests()
+      try checkOutputStartPreparation(preparation)
+    }
+    // Admission can wait for queue recovery. Once admitted, Stop queues behind Start.
     var cancellation: (any Error)?
     let result = await transactionalCommands.submit(
       .startOutputSession,
-      validate: { [self] in try validateOutputStartAdmission() },
+      validate: { [self] in
+        try checkOutputStartPreparation(preparation)
+        try validateOutputStartAdmission()
+      },
       reconcile: { [self] in
         // Preparation can fail while Resume still owns an untouched paused session.
         if attemptedStart, recordingSession.state != .paused {
@@ -194,26 +207,24 @@ extension WorkspaceAppletCoordinator {
   /// Saves the unsaved changes, and returns once the runtime has adopted the saved Workspace.
   /// Throws `CocoaError.userCancelled` when output is stopped or the Workspace is closed in the
   /// meantime.
-  private func saveChangesForOutput() async throws {
-    let preparation = UUID()
-    outputStartPreparation = preparation
-    defer { if outputStartPreparation == preparation { outputStartPreparation = nil } }
-    func checkCancellation() throws {
-      guard outputStartPreparation == preparation else { throw CocoaError(.userCancelled) }
-    }
+  private func saveChangesForOutput(_ preparation: UUID) async throws {
     // Shows that the start was accepted, and lets Stop cancel it.
     document.recordingState = .starting
     let didSave = try await saveDocumentForOutput()
-    try checkCancellation()
+    try checkOutputStartPreparation(preparation)
     guard didSave else {
       Self.actionLogger.notice("output start stopped because the Workspace was not saved")
       throw WorkspaceNotSavedForOutputError()
     }
     await refreshPersistedWorkspace(userInitiated: true)
-    try checkCancellation()
+    try checkOutputStartPreparation(preparation)
   }
 
-  /// Ends a start that is saving. The save itself still finishes.
+  private func checkOutputStartPreparation(_ preparation: UUID) throws {
+    guard outputStartPreparation == preparation else { throw CocoaError(.userCancelled) }
+  }
+
+  /// Let an in-progress save or read finish, but prevent it from starting output.
   func cancelOutputStartPreparation() {
     outputStartPreparation = nil
   }
@@ -221,8 +232,7 @@ extension WorkspaceAppletCoordinator {
   func validateOutputWorkspace() async throws {
     let url = try savedWorkspaceURL()
     guard let documentContext = workspaceDocument else { throw CocoaError(.userCancelled) }
-    let disk = try await Self.readPersistedWorkspace(
-      at: url, modelCacheURL: document.modelCacheURL)
+    let disk = try await readWorkspaceForOutput(url, document.modelCacheURL)
     let runtime = windowRuntime.workspace
     /// The parts of a Workspace that differ from the saved one, by fixed names safe to log.
     func mismatches(_ workspace: WorkspaceV4Bundle) -> [String] {

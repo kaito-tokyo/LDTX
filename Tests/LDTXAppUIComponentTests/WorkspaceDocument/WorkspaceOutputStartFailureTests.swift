@@ -244,6 +244,92 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
+      "LUB-1088: Confirming Stop during the saved Workspace check prevents Start and Resume",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume], [false, true])
+    func stopDuringSavedWorkspaceCheck(_ command: WorkspaceOutputCommand, confirm: Bool)
+      async throws
+    {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      let document = workspace.document
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      coordinator.recordingSession.state = initial
+      workspace.editOutputSettings()
+      workspace.saveForOutput()
+      let save = coordinator.saveDocumentForOutput
+      coordinator.saveDocumentForOutput = { [unowned coordinator] in
+        await coordinator.perform(.stopOutput)
+        return try await save()
+      }
+      // Keep the Stop sheet open across the save. Answer it while validation
+      // is still waiting for the saved package, before Start joins the queue.
+      let read = coordinator.readWorkspaceForOutput
+      var answered = false
+      coordinator.readWorkspaceForOutput = { [unowned coordinator] url, cache in
+        if !answered {
+          try require(!coordinator.transactionalCommands.contains(.startOutputSession))
+          let dialog = try require(document.outputDialog)
+          expectEqual(dialog.command, .stop)
+          answered = true
+          await coordinator.resolveOutputDialog(dialog, proceed: confirm)
+        }
+        return try await read(url, cache)
+      }
+      var starts = 0
+      var cancelled = false
+      do {
+        try await coordinator.startOutput { starts += 1 }
+      } catch let error as CocoaError where error.code == .userCancelled {
+        cancelled = true
+      }
+      expectTrue(answered)
+      expectEqual(workspace.saveCount, 1)
+      expectEqual(try workspace.savedWorkspace().outputSettings, document.workspaceOutputSettings)
+      expectEqual(cancelled, confirm)
+      expectEqual(starts, confirm ? 0 : 1)
+      expectEqual(document.recordingState, confirm ? .idle : initial)
+      expectTrue(document.outputDialog == nil)
+      expectTrue(document.operationErrors.isEmpty && document.outputFailureMessage == nil)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      if confirm {
+        try await coordinator.startOutput { starts += 1 }
+        expectEqual(starts, 1)
+        expectEqual(workspace.saveCount, 1)
+      }
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: Report a late read failure only if Resume is still pending",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func resumeReadFailureAfterStop(confirm: Bool) async throws {
+      let workspace = try await SavedWorkspace()
+      let coordinator = workspace.coordinator!
+      let document = workspace.document
+      coordinator.recordingSession.state = .paused
+      let failure = CocoaError(.fileReadNoSuchFile)
+      // With no changes to save, Stop is available on the paused session
+      // while Resume checks the existing package.
+      coordinator.readWorkspaceForOutput = { [unowned coordinator] _, _ in
+        try require(!coordinator.transactionalCommands.contains(.startOutputSession))
+        await coordinator.perform(.stopOutput)
+        let stop = try require(document.outputDialog)
+        expectEqual(stop.command, .stop)
+        await coordinator.resolveOutputDialog(stop, proceed: confirm)
+        throw failure
+      }
+      await coordinator.perform(.startPauseOutput)
+      let resume = try require(document.outputDialog)
+      expectEqual(resume.command, .resume)
+      await coordinator.resolveOutputDialog(resume, proceed: true)
+      expectEqual(document.recordingState, confirm ? .idle : .paused)
+      expectEqual(document.operationErrors.count, confirm ? 0 : 1)
+      expectEqual(document.outputFailureMessage, confirm ? nil : failure.localizedDescription)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      await workspace.close()
+    }
+
+    @Test(
       "LUB-1051: A failed save before output leaves its reason to AppKit", .timeLimit(.minutes(1)),
       arguments: [WorkspaceOutputCommand.start, .resume])
     func failedSaveDoesNotStart(_ command: WorkspaceOutputCommand) async throws {

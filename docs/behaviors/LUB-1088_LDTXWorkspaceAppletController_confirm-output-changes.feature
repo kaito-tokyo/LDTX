@@ -107,3 +107,28 @@ Feature: Confirm Workspace output changes
       | operation | state  |
       | Start     | idle   |
       | Resume    | paused |
+
+  @LUB-1088.10 @UIComponent
+  Scenario Outline: Answer Stop while checking the saved Workspace
+    Given the user opened the Stop sheet while <operation> was saving changes
+    When the save finishes and the user <decision> Stop during the Workspace check
+    Then the changes remain saved and output <result>
+    And no output error appears
+
+    Examples:
+      | operation | decision | result                         |
+      | Start     | confirms | stays idle until another Start |
+      | Resume    | confirms | stays idle until another Start |
+      | Start     | cancels  | starts once                    |
+      | Resume    | cancels  | resumes once                   |
+
+  @LUB-1088.11 @UIComponent
+  Scenario Outline: A Workspace read fails after the user answers Stop
+    Given Resume is checking a saved Workspace with no unsaved changes
+    When the user <decision> Stop and the read fails
+    Then output is <state> and the error is <result>
+
+    Examples:
+      | decision | state  | result        |
+      | confirms | idle   | ignored       |
+      | cancels  | paused | reported once |
