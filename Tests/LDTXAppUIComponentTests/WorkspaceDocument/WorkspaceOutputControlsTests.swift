@@ -281,6 +281,39 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(screen.stops, 1)
     }
 
+    @Test("LUB-1047: Layer moves reach output after a reload reuses a screen ID")
+    func reorderAfterScreenReplacement() async throws {
+      let fixture = VideoLayersTestFixture()
+      let document = fixture.state
+      let replacement = document.workspace
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.videoComponents[0].videoComponent = .screenCaptureVideo(
+          .with { $0.internalID = 1 })
+        workspace.preferences.landscapeProgramPreferences[100]?.videoLayerHidden[1] = true
+      }
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let runtime = coordinator.windowRuntime
+      coordinator.recordingSession.state = .recording
+      try await document.apply(snapshot: replacement, previous: original)
+      let editor = fixture.editor
+      editor.selectedLayerID = 2
+      editor.moveSelectedLayer(.forward)
+      expectEqual(editor.layerIDs, [1, 3, 2])
+      let active = runtime.preferences.landscapeProgramPreferences[100]
+      expectEqual(active?.videoLayerInternalIds, [1, 3, 2])
+      expectEqual(active?.videoLayerHidden[1], true)
+
+      editor.selectedLayerID = 1
+      editor.moveSelectedLayer(.toFront)
+      expectEqual(editor.layerIDs, [3, 2, 1])
+      expectEqual(runtime.preferences.landscapeProgramPreferences[100], active)
+      coordinator.recordingSession.state = .idle
+      expectEqual(runtime.preferences, document.workspacePreferences)
+      await coordinator.shutdown()
+    }
+
     @Test(
       "LUB-1047: A failed Stop or Pause retires removed screens even when reconstruction stalls",
       .timeLimit(.minutes(1)), arguments: [false, true], [false, true])

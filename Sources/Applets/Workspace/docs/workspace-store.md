@@ -60,6 +60,12 @@ and the whole transform along with the ID in the runtime projection. The
 editor reflects the loaded package immediately. Layers still present can
 change visibility and placement, including resetting to defaults.
 
+Each retained screen keeps its position in the stack, even if another
+component takes its ID. On each Canvas, the operator can reorder the
+other layers within each group bounded by retained screens. Each group
+must still contain the same layers with the same number of occurrences.
+Moving a replacement cannot move the live screen across a covering layer.
+
 Removing a screen invalidates its pending picker request synchronously.
 During output the existing stream continues until output ends. Its
 failures still appear in Content under its saved name, with an Inspector

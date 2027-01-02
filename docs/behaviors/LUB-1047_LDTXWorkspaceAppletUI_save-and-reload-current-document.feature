@@ -104,3 +104,11 @@ Feature: save and reload current document
     Then the removed screen stops unless it returned before output ended
     And other screen captures continue uninterrupted
     And the finalization error remains visible
+
+  @LUB-1047.13 @UIComponent
+  Scenario: Move a layer in front of a retained screen
+    Given a reload replaces a hidden screen with a different component using the same ID during output
+    When the operator brings a layer forward over another layer in front of the screen
+    Then the editor and output both show the new order and the screen stays hidden
+    When the operator brings the replacement to the front
+    Then the editor shows the move and the running output keeps the screen in place

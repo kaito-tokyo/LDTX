@@ -63,3 +63,11 @@ Feature: LDTXWorkspaceAppletService adopt persisted workspace state
     And live edits to other layers still apply
     And restoring the screen allows its current preferences to apply again
 
+  @LUB-1029.9 @Unit
+  Scenario: Reorder layers on either side of retained screens
+    Given the two Canvases use different layer orders and a layer occurs more than once
+    When a reload removes one screen and reuses another screen's ID
+    Then each Canvas accepts live reordering within each group between retained screens
+    And each screen keeps its position and the same layers in front of and behind it
+    And another reload preserves the last accepted order for missing layers
+

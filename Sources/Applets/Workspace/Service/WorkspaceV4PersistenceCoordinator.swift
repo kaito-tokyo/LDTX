@@ -103,8 +103,13 @@ public final class WorkspaceV4PersistenceCoordinator {
         // Reusing a screen's ID for another component does not restore the
         // screen. Its new order or presentation could expose the old input.
         let retained = removedScreens.intersection(expected)
-        guard !retained.isEmpty || proposed.sorted() != expected.sorted() else { continue }
-        current.videoLayerInternalIds = expected
+        if retained.isEmpty {
+          guard proposed.sorted() != expected.sorted() else { continue }
+          current.videoLayerInternalIds = expected
+        } else {
+          current.videoLayerInternalIds = orderAroundScreens(
+            retained, previous: expected, proposed: proposed)
+        }
         // Restoring an ID alone would reveal hidden or cropped content. Layers
         // still present keep their live settings, including explicit resets.
         for layer in Set(expected).subtracting(proposed).union(retained) {
@@ -117,6 +122,25 @@ public final class WorkspaceV4PersistenceCoordinator {
     preserveMembership(&result.landscapeProgramPreferences, membership.landscapeProgramPreferences)
     preserveMembership(&result.portraitProgramPreferences, membership.portraitProgramPreferences)
     return result
+  }
+
+  /// Keep each screen between the same layers, even when its editor row
+  /// disappears or belongs to another component. Each side can reorder
+  /// independently, including multiple occurrences of the same layer.
+  private nonisolated static func orderAroundScreens(
+    _ screens: Set<Int64>, previous: [Int64], proposed: [Int64]
+  ) -> [Int64] {
+    var remaining = proposed.filter { !screens.contains($0) }[...]
+    var result = previous
+    for group in previous.split(whereSeparator: screens.contains) {
+      let next = remaining.prefix(group.count)
+      guard next.count == group.count else { return previous }
+      if group.sorted() == next.sorted() {
+        result.replaceSubrange(group.indices, with: next)
+      }
+      remaining = remaining.dropFirst(group.count)
+    }
+    return remaining.isEmpty ? result : previous
   }
 
   func replaceWorkspaceState(_ workspace: WorkspaceV4Bundle) throws {

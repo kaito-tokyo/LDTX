@@ -99,6 +99,52 @@ struct WorkspaceVisionScheduleUnitTestSuite {
   }
 
   @MainActor
+  @Test("LUB-1029: Reorder live layers without crossing a retained screen on either Canvas")
+  func reorderAroundRetainedScreens() throws {
+    var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    live.preferences.landscapeProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [3, 5, 7]
+      $0.videoLayerHidden[3] = true
+    }
+    live.preferences.portraitProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [5, 7, 3, 5, 8, 9, 6, 10, 11]
+    }
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { live }, replaceWorkspace: { live = $0 })
+    try coordinator.adoptRuntimeWorkspace(live)
+    coordinator.setOutputActive(true)
+    coordinator.retainPresentationBeforeReload()
+    coordinator.deferredScreenRemovals = { [3, 6] }
+    // The replacement uses the same ID on Landscape. Portrait omits the second screen.
+    live.preferences.landscapeProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [3, 7, 5]
+    }
+    live.preferences.portraitProgramPreferences[1]?.videoLayerInternalIds = [
+      7, 5, 3, 9, 8, 5, 10, 11,
+    ]
+    let first = coordinator.runtimeWorkspace.preferences
+    expectEqual(first.landscapeProgramPreferences[1]?.videoLayerInternalIds, [3, 7, 5])
+    expectEqual(first.landscapeProgramPreferences[1]?.videoLayerHidden, [3: true])
+    expectEqual(
+      first.portraitProgramPreferences[1]?.videoLayerInternalIds, [7, 5, 3, 9, 8, 5, 6, 10, 11])
+
+    coordinator.retainPresentationBeforeReload()
+    // Swapping the layers on either side of a screen would uncover the input
+    // even if its index did not change. The final pair can still swap.
+    live.preferences.portraitProgramPreferences[1]?.videoLayerInternalIds = [
+      9, 5, 3, 7, 8, 5, 6, 11, 10,
+    ]
+    live.preferences.landscapeProgramPreferences.removeAll()
+    let second = coordinator.runtimeWorkspace.preferences
+    expectEqual(second.landscapeProgramPreferences, first.landscapeProgramPreferences)
+    expectEqual(
+      second.portraitProgramPreferences[1]?.videoLayerInternalIds, [7, 5, 3, 9, 8, 5, 6, 11, 10])
+    coordinator.deferredScreenRemovals = { [] }
+    coordinator.setOutputActive(false)
+    expectEqual(coordinator.runtimeWorkspace.preferences, live.preferences)
+  }
+
+  @MainActor
   @Test("LUB-1029: Structural reload is deferred until output is idle")
   func structuralReloadIsDeferredUntilOutputIsIdle() throws {
     var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())
