@@ -377,3 +377,32 @@ Feature: Capture video from content selected for a Workspace
     When the user changes the horizontal scale from 2 to -2
     Then the marked column contributes equally in both orientations on each NV12 plane
     And moving the boundary past its center excludes the marked column
+
+  @LUB-1087.48 @Integration
+  Scenario Outline: Remove a screen while the system picker is open during output
+    Given the picker is open for <selection>
+    When an external reload removes the screen component
+    Then the picker response is ignored even if the component returns before the response
+    And the capture <result>
+
+    Examples:
+      | selection            | result                    |
+      | an initial selection | stays unselected          |
+      | a change of content  | keeps its original source |
+
+  @LUB-1087.49 @UIComponent
+  Scenario: Report a failed capture after its removal from the editor
+    Given output still uses a screen removed by an external reload
+    When the screen stream fails
+    Then Content lists the saved screen name and error and announces the failure
+    And the issue has no Inspector action until the screen returns to the editor
+    And restoring the screen does not duplicate the issue
+    And the issue disappears when the input leaves output and the editor
+
+  @LUB-1087.50 @Integration
+  Scenario: Switch Programs while a Canvas is behind
+    Given a Canvas has queued a solid color Program
+    When the user switches to a screen and changes its placement and visibility
+    Then the queued solid color frame still appears
+    And each later frame uses the screen image, placement and visibility at its tick
+    And changing Programs cannot remove images or overlays from already queued frames

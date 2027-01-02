@@ -50,11 +50,14 @@ source. Cancelling leaves it live. Use **Stop Capture** to clear the layer
 without stopping Program output. Hiding the layer leaves capture running.
 Removing the component in the editor stops capture immediately, including
 through Undo or Redo. If you restore the component, choose its content again.
-During output, reloading a Workspace changed by another app keeps the current
-capture running. When output ends, LDTX stops it if the saved component is gone.
+If another app removes the component during output, reloading the Workspace
+keeps the current capture and its last visibility, crop and placement on each
+Canvas. Any pending picker response for the removed component is ignored.
+When output ends, LDTX stops the capture if the saved component is gone.
 If capture fails, the Issues list in Content identifies the screen input
-and VoiceOver announces the error. Select the issue to find the component.
-The issue clears when capture recovers.
+and VoiceOver announces the error. Select the issue to find the component
+while it remains in the Sidebar. The issue clears when capture recovers
+or the input leaves both the editor and output.
 
 The Inspector always shows **Refresh Rate** and **Capture Quality**. Both
 show a dash until a stream is running. LDTX selects the mode automatically

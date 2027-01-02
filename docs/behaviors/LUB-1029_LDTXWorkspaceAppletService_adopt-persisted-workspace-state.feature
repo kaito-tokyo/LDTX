@@ -47,3 +47,11 @@ Feature: LDTXWorkspaceAppletService adopt persisted workspace state
     Then the active session continues using A
     And the next session uses B only after B has been successfully saved
 
+  @LUB-1029.7 @Unit
+  Scenario: Defer layer removals across successive reloads
+    Given the operator has reordered layers and cropped a repeated layer during output
+    When successive reloads remove layers from that Program
+    Then the last valid order and occurrence counts remain in effect
+    And each missing layer keeps its most recent transform and visibility
+    And layers still in the editor accept live changes and resets
+

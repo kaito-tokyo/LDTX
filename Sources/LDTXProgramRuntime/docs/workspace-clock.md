@@ -47,9 +47,13 @@ Program tick. The clock delivers a tick to both Canvases before it produces
 the next tick. The first read of each screen ID determines its image for
 that tick, including an absent stream. Installing or replacing a stream
 after that read cannot supply an image until the next tick. Each Canvas
-queues a reference to the selected sample, even when the other Canvas has
-already finished rendering. Dropping or rendering the queued tick releases
-that reference. A blank or retired stream invalidates queued images as well.
+queues the selected sample with that tick's Program, visibility and layer
+placement, even when the other Canvas has already finished rendering.
+Switching Programs affects subsequent ticks. A queued tick also keeps
+references to the images and overlay textures available at selection so
+that switching cannot strip those layers from the previous Program.
+Dropping or rendering the queued tick releases its input references.
+A blank or retired screen stream invalidates queued screen images as well.
 The render queues never wait for a screen copy. A late copy remains
 available for the next tick.
 

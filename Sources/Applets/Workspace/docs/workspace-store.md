@@ -53,6 +53,19 @@ pending write. Runtime adoption continues to read the canonical package after
 metadata changes while idle, and defers adoption during output. Its generation
 and VariableStore reset behavior is unchanged.
 
+Before applying a reload during output, the coordinator retains the last
+per-Program, per-Canvas presentation with the original layer membership.
+For a layer missing from the reloaded preferences, it restores visibility
+and the whole transform along with the ID in the runtime projection. The
+editor reflects the loaded package immediately. Layers still present can
+change visibility and placement, including resetting to defaults.
+
+Removing a screen invalidates its pending picker request synchronously.
+During output the existing stream continues until runtime adoption. Its
+failures still appear in Content under its saved name, with an Inspector
+action only while the editor contains that screen. Restoring the component
+before output ends preserves the stream and never revives a picker request.
+
 The Coordinator is retained by the Representable, not Document. Dismantling the
 representation stops UI observation and starts idempotent async
 shutdown. Document can retain confirmed content independently of that UI lifetime.

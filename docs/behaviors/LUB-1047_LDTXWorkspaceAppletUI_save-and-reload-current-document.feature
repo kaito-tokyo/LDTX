@@ -82,8 +82,11 @@ Feature: save and reload current document
   @LUB-1047.11 @Integration
   Scenario Outline: Defer an external screen removal during output
     Given an active output uses a screen capture
+    And the user has changed the screen's visibility and crop since starting output
     When a reloaded Workspace removes that screen
     Then the document reflects the removal and capture continues
+    And each Program and Canvas retains the screen's last visibility, crop and placement
+    And edits to the remaining layers still reach the output
     When output ends with the screen <saved> in the saved Workspace
     Then the existing capture <result>
 
