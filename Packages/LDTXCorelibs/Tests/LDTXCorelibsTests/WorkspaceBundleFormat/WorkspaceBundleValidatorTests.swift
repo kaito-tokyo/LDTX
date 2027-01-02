@@ -13,6 +13,30 @@ import Testing
 
 @Suite("Workspace V4 integrity validation")
 struct WorkspaceBundleValidatorV4UnitTestSuite {
+  @Test("LUB-1002: Only Flexible requires a positive even capture size")
+  func screenCaptureDimensions() {
+    for (width, height, valid): (UInt32?, UInt32?, Bool) in [
+      (nil, nil, true), (nil, 2, false), (2, nil, false), (0, 2, false), (2, 0, false),
+      (3, 2, false), (2, 3, false), (2, 2, true), (3840, 2160, true),
+    ] {
+      var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+      var flexible = Ldtx_Workspace_V4_ScreenCaptureVideoComponent()
+      flexible.internalID = 32771
+      flexible.displayName = "Flexible"
+      flexible.width = width
+      flexible.height = height
+      var direct = Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent()
+      direct.internalID = 32772
+      direct.displayName = "Direct"
+      definition.videoComponents = [
+        .with { $0.videoComponent = .screenCaptureVideo(flexible) },
+        .with { $0.videoComponent = .directScreenCaptureVideo(direct) },
+      ]
+      let issues = WorkspaceBundleValidatorV4.validationIssues(in: definition, preferences: .init())
+      expectEqual(issues.count, valid ? 0 : 1)
+    }
+  }
+
   private func clock(in definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4)
     -> Ldtx_Workspace_V4_ClockComponent
   {

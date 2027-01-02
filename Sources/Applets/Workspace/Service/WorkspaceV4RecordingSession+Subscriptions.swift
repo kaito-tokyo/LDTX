@@ -48,11 +48,15 @@ extension WorkspaceV4RecordingSession {
     return [landscapeSubscription, portraitSubscription].compactMap { $0 }
   }
 
-  func start(_ session: ActiveDualProgramOutputSession) async throws {
+  func start(
+    _ session: ActiveDualProgramOutputSession,
+    validateBeforeActivation: @escaping @MainActor () throws -> Void
+  ) async throws {
     try await withCheckedThrowingContinuation { continuation in
       session.start(
         programPreferences: landscapePreferences,
         audioDeviceIDsByInputKey: audioDeviceIDsByInputKey(),
+        validateBeforeActivation: validateBeforeActivation,
         eventHandler: { _ in },
         failureHandler: { [weak self] error in Task { @MainActor in await self?.fail(error) } },
         completionHandler: { continuation.resume(with: $0) })

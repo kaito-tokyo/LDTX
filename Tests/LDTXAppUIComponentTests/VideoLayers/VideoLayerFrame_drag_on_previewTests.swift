@@ -47,6 +47,14 @@ extension AppUIComponentTestSuite.Shard1 {
       expectEqual(camera.rect, CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.25))
       let cropped = try require(frame(.vfxSource(.init()), transform(leftInset: 0.5)))
       expectEqual(cropped.rect.width, 0.5)
+      let screen = Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent.screenCaptureVideo(
+        .with {
+          $0.width = 960
+          $0.height = 540
+        })
+      let placed = try require(
+        frame(screen, transform(x: 960, y: 540, scaleX: 2, scaleY: 0.5, leftInset: 0.5)))
+      expectEqual(placed.rect, CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.25))
       let mirrored = try require(frame(.vfxSource(.init()), transform(x: 960, scaleX: -0.5)))
       expectEqual(mirrored.rect, CGRect(x: 0, y: 0, width: 0.5, height: 1))
 
@@ -67,12 +75,12 @@ extension AppUIComponentTestSuite.Shard1 {
         VideoLayerFrame(
           component: .clock(.init()), transform: transform(x: 960, scaleX: 2, scaleY: 0.5),
           canvasWidth: 1_920, canvasHeight: 1_080,
-          clockPixelSize: CGSize(width: 192, height: 108)))
+          measuredSize: CGSize(width: 192, height: 108)))
       expectEqual(clock.rect, CGRect(x: 0.5, y: 0, width: 0.2, height: 0.05))
       expectTrue(
         VideoLayerFrame(
           component: .clock(.init()), transform: try transform(),
-          canvasWidth: 1_920, canvasHeight: 1_080, clockPixelSize: .zero) == nil)
+          canvasWidth: 1_920, canvasHeight: 1_080, measuredSize: .zero) == nil)
       try expectTrue(frame(nil, transform()) == nil)
       try expectTrue(frame(.vfxSource(.init()), transform(leftInset: 1)) == nil)
     }
@@ -116,7 +124,7 @@ extension AppUIComponentTestSuite.Shard1 {
         VideoLayerFrame(
           component: .clock(.init()), transform: transform(),
           canvasWidth: 1_920, canvasHeight: 1_080,
-          clockPixelSize: CGSize(width: 192, height: 108)))
+          measuredSize: CGSize(width: 192, height: 108)))
       let resized = start.moved(dx: 0.25, dy: 0.5)
         .resized(corner: .bottomRight, to: CGPoint(x: 0.65, y: 0.6), keepsAspectRatio: false)
       let saved = resized.applied(to: .init(), canvasWidth: 1_920, canvasHeight: 1_080)
@@ -150,6 +158,43 @@ extension AppUIComponentTestSuite.Shard1 {
 
       // A viewport that saving would reject has no frame to drag.
       try expectTrue(frame(.webWidget(.init()), transform()) == nil)
+    }
+
+    @Test("LUB-1087: Auto layers allow odd positions and scale with live resolution")
+    func automaticScreenPlacement() throws {
+      let fixture = VideoLayersTestFixture(ids: [2])
+      fixture.state.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.videoComponents[0].videoComponent = .screenCaptureVideo(
+          .with { $0.internalID = 2 })
+      }
+      let actions = ToolbarDispatcher()
+      let editor = VideoLayersEditorState(
+        document: fixture.state, appletData: fixture.data, target: .landscape,
+        screenResolution: { actions.screenCaptureStatus($0)?.resolution })
+      editor.synchronizeRows()
+      editor.selectedLayerID = 2
+      expectTrue(editor.selectedFrame == nil)
+      actions.screenStatuses[2] = .init(
+        state: .capturing, resolution: CGSize(width: 960, height: 540))
+      let row = try require(editor.rows[2])
+      expectTrue(row.supportsCrop && row.supportsPlacement)
+      row.edit("3", at: 0)
+      row.edit("2", at: 2)
+      row.edit("50", at: 7)
+      let saved = try require(editor.preferences.videoLayerTransforms[2])
+      expectEqual(saved.translationX?.num, 3)
+      expectEqual(saved.scaleX?.double, 2)
+      let start = try require(editor.selectedFrame)
+      expectEqual(start.width, 0.5)
+      expectEqual(start.height, 0.5)
+      actions.screenStatuses[2] = .init(
+        state: .capturing, resolution: CGSize(width: 1920, height: 1080))
+      let grown = try require(editor.selectedFrame)
+      expectEqual(grown.width, 1)
+      expectEqual(grown.height, 1)
+      expectEqual(editor.preferences.videoLayerTransforms[2], saved)
+      actions.screenStatuses[2] = .init(state: .unselected)
+      expectTrue(editor.selectedFrame == nil)
     }
 
     @Test("LUB-1048: A dragged frame saves rounded values as one Undo step")

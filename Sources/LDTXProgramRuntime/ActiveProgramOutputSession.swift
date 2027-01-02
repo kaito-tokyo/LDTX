@@ -234,6 +234,57 @@ public final class ActiveProgramOutputSession {
     failureHandler: @escaping @MainActor (Error) -> Void,
     completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
   ) {
+    prepare(
+      programPreferences: programPreferences, audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
+      eventHandler: eventHandler, failureHandler: failureHandler,
+      whenReady: { Self.activate([$0], with: .success(())) }, completionHandler: completionHandler)
+  }
+
+  typealias Activation = @MainActor (Result<Void, any Error>) -> FrameStart?
+
+  struct FrameStart {
+    let session: ActiveProgramOutputSession
+    let subscribe: @Sendable () -> ProgramFrameSubscription
+    let eventHandler: @MainActor (String) -> Void
+  }
+
+  static func activate(_ callbacks: [Activation], with result: Result<Void, any Error>) {
+    let starts = callbacks.compactMap { $0(result) }
+    guard let first = starts.first else { return }
+    let clock = first.session.currentProgramRuntime.clock
+    let subscribe = starts.map(\.subscribe)
+    let subscriptions: [ProgramFrameSubscription]
+    if starts.allSatisfy({ $0.session.currentProgramRuntime.clock === clock }) {
+      // Neither Canvas can admit the next tick until both mailboxes exist.
+      subscriptions = clock.betweenTicks { subscribe.map { $0() } }
+    } else {
+      // Standalone runtimes may each have their own clock.
+      subscriptions = starts.map {
+        $0.session.currentProgramRuntime.clock.betweenTicks($0.subscribe)
+      }
+    }
+    for (start, subscription) in zip(starts, subscriptions) {
+      start.session.frameSubscription = subscription
+      start.session.lifecycleState = .running
+    }
+    for start in starts {
+      start.eventHandler("Output session started.")
+      programOutputLogger.notice(
+        "[session:\(start.session.id.uuidString, privacy: .public)] [event:output.started]"
+      )
+      start.session.completePendingStart(.success(()))
+    }
+  }
+
+  /// A Workspace can wait for all enabled mixers before letting any Canvas send media.
+  func prepare(
+    programPreferences: ProgramPreferences,
+    audioDeviceIDsByInputKey: [String: String],
+    eventHandler: @escaping @MainActor (String) -> Void,
+    failureHandler: @escaping @MainActor (Error) -> Void,
+    whenReady: @escaping @MainActor (@escaping Activation) -> Void,
+    completionHandler: @escaping @MainActor @Sendable (Result<Void, any Error>) -> Void
+  ) {
     guard lifecycleState == .idle else {
       completionHandler(.failure(ActiveProgramOutputSessionError.sessionAlreadyUsed))
       return
@@ -323,19 +374,27 @@ public final class ActiveProgramOutputSession {
             outputHandler: outputHandler),
           frameSelector: ProgramOutputClockAlignedFrameSelector(frameRateDivisor: divisor))
       }
-      startAudioMixer(
-        outputConfiguration: outputConfiguration,
-        audioDeviceIDsByInputKey: audioDeviceIDsByInputKey,
-        eventHandler: eventHandler)
+      startAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) { [weak self] in
+        guard self?.lifecycleState == .starting else { return }
+        whenReady { [weak self] result in
+          switch result {
+          case .success:
+            return self?.prepareFrames(
+              outputConfiguration: outputConfiguration, eventHandler: eventHandler)
+          case .failure(let error):
+            self?.failStart(error)
+            return nil
+          }
+        }
+      }
     } catch {
       failStart(error)
     }
   }
 
   private func startAudioMixer(
-    outputConfiguration: SegmentedMP4WriterConfiguration,
     audioDeviceIDsByInputKey: [String: String],
-    eventHandler: @escaping @MainActor (String) -> Void
+    completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     audioMixer.start(
       audioChannels: audioChannels,
@@ -346,10 +405,10 @@ public final class ActiveProgramOutputSession {
       },
       completionHandler: { [weak self] in
         dispatchToProgramOutputMainActor {
-          self?.startVODAudioMixer(audioDeviceIDsByInputKey: audioDeviceIDsByInputKey) {
-            [weak self] in
-            self?.activate(outputConfiguration: outputConfiguration, eventHandler: eventHandler)
-          }
+          guard self?.lifecycleState == .starting else { return }
+          self?.startVODAudioMixer(
+            audioDeviceIDsByInputKey: audioDeviceIDsByInputKey, completionHandler: completionHandler
+          )
         }
       })
   }
@@ -373,11 +432,11 @@ public final class ActiveProgramOutputSession {
       completionHandler: { dispatchToProgramOutputMainActor(completionHandler) })
   }
 
-  private func activate(
+  private func prepareFrames(
     outputConfiguration: SegmentedMP4WriterConfiguration,
     eventHandler: @escaping @MainActor (String) -> Void
-  ) {
-    guard lifecycleState == .starting else { return }
+  ) -> FrameStart? {
+    guard lifecycleState == .starting else { return nil }
     do {
       audioMixer.updateGains(
         audioChannels: audioChannels,
@@ -391,7 +450,6 @@ public final class ActiveProgramOutputSession {
       guard encodesMainVideo == (mainTargets != nil) else {
         throw ActiveProgramOutputSessionError.mainVideoEncoderMissing
       }
-      currentProgramRuntime.beginOutput()
       let hubs = [mediaHub] + additionalVideoEncodings.map(\.mediaHub)
       audioOutputSampleHandlerID = audioMixer.addMainAudioMixHandler {
         [hubs] sampleBuffer in
@@ -408,33 +466,18 @@ public final class ActiveProgramOutputSession {
       videoFrameSink = frameSink
       let runtime = currentProgramRuntime
       runtimeFrameGate.begin(with: runtime)
-      frameSubscription = runtime.subscribeFrames(
-        replayLatestFrame: false,
-        policy: .everyFrame { [weak self] failure in
-          dispatchToProgramOutputMainActor { self?.handleOutputFailure(failure) }
+      return FrameStart(
+        session: self,
+        subscribe: {
+          // With no preview, attaching the first receiver starts the timer.
+          runtime.beginOutput()
+          return self.subscribe(to: runtime, sink: frameSink)
         },
-        executor: frameDeliveryExecutor
-      ) {
-        [weak self, runtime, runtimeFrameGate] frame in
-        let delivery = runtimeFrameGate.receive(frameFrom: runtime)
-        if let previous = delivery.previousRuntime {
-          previous.subscription.cancel()
-          previous.runtime.endOutput()
-        }
-        if delivery.didActivatePendingRuntime {
-          dispatchToProgramOutputMainActor { self?.completeProgramRuntimeTransition() }
-        }
-        guard delivery.shouldDeliver else { return }
-        frameSink.consume(frame)
-      }
-      lifecycleState = .running
-      eventHandler("Output session started.")
-      programOutputLogger.notice(
-        "[session:\(self.id.uuidString, privacy: .public)] [event:output.started]"
+        eventHandler: eventHandler
       )
-      completePendingStart(.success(()))
     } catch {
       failStart(error)
+      return nil
     }
   }
 
@@ -587,7 +630,14 @@ public final class ActiveProgramOutputSession {
       subscription: frameSubscription,
       to: runtime
     )
-    self.frameSubscription = runtime.subscribeFrames(
+    self.frameSubscription = subscribe(to: runtime, sink: videoFrameSink)
+    return true
+  }
+
+  private nonisolated func subscribe(
+    to runtime: ProgramRuntime, sink: ProgramOutputVideoFrameSink
+  ) -> ProgramFrameSubscription {
+    runtime.subscribeFrames(
       replayLatestFrame: false,
       policy: .everyFrame { [weak self] failure in
         dispatchToProgramOutputMainActor { self?.handleOutputFailure(failure) }
@@ -604,9 +654,8 @@ public final class ActiveProgramOutputSession {
         dispatchToProgramOutputMainActor { self?.completeProgramRuntimeTransition() }
       }
       guard delivery.shouldDeliver else { return }
-      videoFrameSink.consume(frame)
+      sink.consume(frame)
     }
-    return true
   }
 
   private func completeProgramRuntimeTransition() {

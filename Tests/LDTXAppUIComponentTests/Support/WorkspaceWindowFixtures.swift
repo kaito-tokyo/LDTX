@@ -151,7 +151,7 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
   var screenshotFiles: [WorkspaceScreenshot] = []
   var actions: [String] = []
   var startError: (any Error)?
-  func startOutput() async throws {
+  func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4) async throws {
     actions.append("start")
     if let startError { throw startError }
   }
@@ -178,6 +178,13 @@ final class ToolbarDispatcher: WorkspaceRuntimeActions {
     return screenshotFiles
   }
   func openScreenshotsDirectory() { actions.append("screenshotsFolder") }
+  var screenStatuses: [Int64: WorkspaceScreenCaptureStatus] = [:]
+  @ObservationIgnored private(set) var lastScreenStatusRead: WorkspaceScreenCaptureStatus?
+  func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? {
+    let status = screenStatuses[id]
+    lastScreenStatusRead = status
+    return status
+  }
   var webWidgetStatuses: [Int64: WorkspaceWebWidgetStatus] = [:]
   func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? {
     webWidgetStatuses[internalID]

@@ -9,6 +9,12 @@
 PB_BIND(ldtx_workspace_v4_VideoComponentWrapper, ldtx_workspace_v4_VideoComponentWrapper, AUTO)
 
 
+PB_BIND(ldtx_workspace_v4_ScreenCaptureVideoComponent, ldtx_workspace_v4_ScreenCaptureVideoComponent, AUTO)
+
+
+PB_BIND(ldtx_workspace_v4_DirectScreenCaptureVideoComponent, ldtx_workspace_v4_DirectScreenCaptureVideoComponent, AUTO)
+
+
 PB_BIND(ldtx_workspace_v4_DynamicTextComponent, ldtx_workspace_v4_DynamicTextComponent, AUTO)
 
 

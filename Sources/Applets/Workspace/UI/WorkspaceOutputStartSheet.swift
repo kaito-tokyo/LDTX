@@ -12,25 +12,30 @@ enum WorkspaceBitRateText {
   }
 }
 
-/// Shows what an Enhanced Broadcasting start will send and record, with Twitch's warning if
-/// it gave one, and asks the user to start or cancel.
+/// Present the requested output command or the Enhanced Broadcasting plan in one sheet.
 private struct WorkspaceOutputStartSheet: ViewModifier {
   let document: WorkspaceDocument
+  let respond: (WorkspaceOutputDialog, Bool) -> Void
 
   func body(content: Content) -> some View {
     content
       .sheet(
         isPresented: Binding(
-          get: { document.pendingOutputStart != nil },
-          set: { presented in
-            if !presented { document.resolveOutputStart(proceed: false) }
-          })
+          get: { document.outputDialog != nil || document.pendingOutputStart != nil },
+          set: { _ in })
       ) {
-        if let plan = document.pendingOutputStart {
+        if let dialog = document.outputDialog {
+          WorkspaceOutputDialogView(dialog: dialog, respond: respond)
+            .id(dialog.id)
+            .interactiveDismissDisabled()
+        } else if let plan = document.pendingOutputStart {
           WorkspaceOutputStartPlanView(
             plan: plan,
-            start: { document.resolveOutputStart(proceed: true) },
-            cancel: { document.resolveOutputStart(proceed: false) })
+            start: { document.resolveOutputStart(plan, proceed: true) },
+            cancel: { document.resolveOutputStart(plan, proceed: false) }
+          )
+          .id(plan.id)
+          .interactiveDismissDisabled()
         }
       }
   }
@@ -121,7 +126,9 @@ struct WorkspaceOutputStartPlanView: View {
 }
 
 extension View {
-  public func workspaceOutputStartSheet(document: WorkspaceDocument) -> some View {
-    modifier(WorkspaceOutputStartSheet(document: document))
+  public func workspaceOutputStartSheet(
+    document: WorkspaceDocument, respond: @escaping (WorkspaceOutputDialog, Bool) -> Void
+  ) -> some View {
+    modifier(WorkspaceOutputStartSheet(document: document, respond: respond))
   }
 }

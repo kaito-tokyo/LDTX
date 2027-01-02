@@ -74,6 +74,8 @@ public struct ProgramRuntimeConfiguration: Sendable {
   /// `nil` means this runtime uses the host clock.
   public var videoPTSMasterCameraID: String?
   public var cameraIDsByInputKey: [String: String]
+  public var screenCaptureIDsByInputKey: [String: Int64]
+  public var screenFrames: ScreenVideoFrameStore?
   public var inputDeviceNamesByInputKey: [String: String]
   public var cameraInputColorOverrides: [String: CameraInputColorRangeOverride]
   public var backgroundRemovalInputKeys: Set<String>
@@ -94,6 +96,7 @@ public struct ProgramRuntimeConfiguration: Sendable {
     timeSeconds: Float,
     videoPTSMasterCameraID: String?,
     cameraIDsByInputKey: [String: String],
+    screenCaptureIDsByInputKey: [String: Int64] = [:],
     inputDeviceNamesByInputKey: [String: String] = [:],
     cameraInputColorOverrides: [String: CameraInputColorRangeOverride],
     backgroundRemovalInputKeys: Set<String>,
@@ -127,6 +130,7 @@ public struct ProgramRuntimeConfiguration: Sendable {
     self.timeSeconds = timeSeconds
     self.videoPTSMasterCameraID = videoPTSMasterCameraID
     self.cameraIDsByInputKey = cameraIDsByInputKey
+    self.screenCaptureIDsByInputKey = screenCaptureIDsByInputKey
     self.inputDeviceNamesByInputKey = inputDeviceNamesByInputKey
     self.cameraInputColorOverrides = cameraInputColorOverrides
     self.backgroundRemovalInputKeys = backgroundRemovalInputKeys
@@ -144,6 +148,8 @@ extension ProgramRuntimeConfiguration {
       && outputWidth == other.outputWidth && outputHeight == other.outputHeight
       && frameRate == other.frameRate && videoPTSMasterCameraID == other.videoPTSMasterCameraID
       && cameraIDsByInputKey == other.cameraIDsByInputKey
+      && screenCaptureIDsByInputKey == other.screenCaptureIDsByInputKey
+      && screenFrames === other.screenFrames
       && inputDeviceNamesByInputKey == other.inputDeviceNamesByInputKey
       && cameraInputColorOverrides == other.cameraInputColorOverrides
       && backgroundRemovalInputKeys == other.backgroundRemovalInputKeys
@@ -256,20 +262,24 @@ extension ProgramRuntimeConfiguration {
 /// they alter only compositor placement and must not make the input
 /// preprocessing pipeline reconsider its camera, crop, or removal setup.
 public final class ProgramDestinationState: Sendable {
-  private struct OverlayDestination: Equatable, Sendable {
+  fileprivate struct OverlayDestination: Equatable, Sendable {
     var x: Float
     var y: Float
     var width: Float
     var height: Float
   }
 
-  private struct Storage: Sendable, ProgramRevisioned {
+  struct Snapshot: Sendable, ProgramRevisioned {
     var opaqueRevisionID = OpaqueRevisionIDs.initial()
-    var destinationsByStepName: [String: InputDeviceDestination] = [:]
-    var overlayDestinationsByStepName: [String: OverlayDestination] = [:]
+    fileprivate var destinationsByStepName: [String: InputDeviceDestination] = [:]
+    fileprivate var overlayDestinationsByStepName: [String: OverlayDestination] = [:]
   }
 
-  private let storage = OSAllocatedUnfairLock(initialState: Storage())
+  private let storage = OSAllocatedUnfairLock(initialState: Snapshot())
+
+  func snapshot() -> Snapshot {
+    storage.withLock { $0 }
+  }
 
   public init(composite: CompositeProgramDefinition = CompositeProgramDefinition()) {
     replace(with: composite)
@@ -290,7 +300,7 @@ public final class ProgramDestinationState: Sendable {
   }
 
   public func destination(forStepNamed name: String) -> InputDeviceDestination? {
-    storage.withLock { $0.destinationsByStepName[name] }
+    storage.withLock { $0.destination(forStepNamed: name) }
   }
 
   public var opaqueRevisionID: OpaqueRevisionID {
@@ -298,7 +308,17 @@ public final class ProgramDestinationState: Sendable {
   }
 
   public func applying(to composite: CompositeProgramDefinition) -> CompositeProgramDefinition {
-    let overlayDestinations = storage.withLock(\.overlayDestinationsByStepName)
+    snapshot().applying(to: composite)
+  }
+}
+
+extension ProgramDestinationState.Snapshot {
+  func destination(forStepNamed name: String) -> InputDeviceDestination? {
+    destinationsByStepName[name]
+  }
+
+  func applying(to composite: CompositeProgramDefinition) -> CompositeProgramDefinition {
+    let overlayDestinations = overlayDestinationsByStepName
     guard !overlayDestinations.isEmpty else { return composite }
     var result = composite
     for index in result.steps.indices {
@@ -323,7 +343,9 @@ public final class ProgramDestinationState: Sendable {
     }
     return result
   }
+}
 
+extension ProgramDestinationState {
   private static func destinations(
     in composite: CompositeProgramDefinition
   ) -> [String: InputDeviceDestination] {

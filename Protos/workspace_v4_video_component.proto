@@ -41,7 +41,27 @@ message VideoComponentWrapper {
     // The Image Video Component definition. Mutually exclusive with the other
     // fields.
     ImageComponent image = 10;
+    ScreenCaptureVideoComponent screen_capture_video = 11;
+    DirectScreenCaptureVideoComponent direct_screen_capture_video = 12;
   }
+}
+
+// The capture target is session-only. Dimensions are positive even pixel counts.
+message ScreenCaptureVideoComponent {
+  sfixed64 internal_id = 1;
+  string display_name = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  bool hides_cursor = 5;
+}
+
+// The target and its native pixel size belong to the live capture session.
+message DirectScreenCaptureVideoComponent {
+  sfixed64 internal_id = 1;
+  string display_name = 2;
+  reserved 3, 4;
+  reserved width, height;
+  bool hides_cursor = 5;
 }
 
 // Text with Variable Macro references, rendered relative to the Landscape Canvas.

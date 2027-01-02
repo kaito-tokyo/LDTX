@@ -13,14 +13,18 @@ struct WorkspaceIssueList: View {
     if !issues.isEmpty {
       VStack(alignment: .leading, spacing: 4) {
         ForEach(issues) { issue in
-          Button {
-            if let selector = issue.selector { select(selector) }
-          } label: {
+          if let selector = issue.selector {
+            Button {
+              select(selector)
+            } label: {
+              WorkspaceIssueRow(issue: issue)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text("Shows it in the Inspector"))
+          } else {
             WorkspaceIssueRow(issue: issue)
+              .accessibilityElement(children: .combine)
           }
-          .buttonStyle(.plain)
-          .disabled(issue.selector == nil)
-          .accessibilityHint(Text("Shows it in the Inspector"))
         }
       }
       .padding(.horizontal, 8)

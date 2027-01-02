@@ -14,9 +14,16 @@ fixed by the encoders.
 ## Video
 
 - **Program renderer output:** NV12 (`420YpCbCr8BiPlanarVideoRange`), 8-bit
-  4:2:0, tagged BT.709. `CanvasVideoCompositor` draws the Program into a
-  floating-point Y′CbCr canvas and writes the canvas once, in video range
-  (luma 16...235, chroma 16...240), so pixels are quantized once per frame
+  4:2:0, tagged BT.709. A single Direct screen draw that maps its whole
+  buffer exactly to the output reuses the screen store's read-only copy.
+  For other Direct layouts, `CanvasVideoCompositor` copies the NV12 planes
+  into a pooled buffer. Small overlays on a full Direct background can be
+  blended and packed locally. Floating-point Y′CbCr composition packs the
+  affected region or the full Canvas once in video range (nominal luma
+  16...235, chroma 16...240). The bottom visible Direct screen supplies the
+  chroma location. Only mismatched chroma grids require interpolation.
+  Untouched Direct screen samples on the same grid retain their original
+  420v codes, including headroom and footroom
   (see [Canvas compositor](canvas-compositor.md)).
 - **Encoder input:** `H264VideoEncoder` accepts only video-range NV12 of the
   configured size and passes the renderer's buffers to VideoToolbox unchanged.

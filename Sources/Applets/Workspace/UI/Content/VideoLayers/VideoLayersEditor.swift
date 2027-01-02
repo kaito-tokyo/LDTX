@@ -13,6 +13,7 @@ final class VideoLayersEditorState {
   let appletData: WorkspaceAppletData
   let target: WorkspaceCanvasTarget
   let layerMeasurer: (any VideoLayerMeasuring)?
+  private let screenResolution: (Int64) -> CGSize?
   private(set) var rows: [Int64: VideoLayersTableRowState] = [:]
   var failure: String?
   var selectedLayerID: Int64?
@@ -37,15 +38,17 @@ final class VideoLayersEditorState {
     guard let selectedLayerID, layerIDs.contains(selectedLayerID) else { return nil }
     let component = document.workspaceDefinition.videoComponents
       .first { $0.internalID == selectedLayerID }?.videoComponent
-    var clockPixelSize: CGSize?
-    if case .clock(let clock) = component {
-      clockPixelSize = layerMeasurer?.naturalPixelSize(of: clock)
-    }
+    let measuredSize: CGSize? =
+      switch component {
+      case .clock(let clock): layerMeasurer?.naturalPixelSize(of: clock)
+      case .screenCaptureVideo: screenResolution(selectedLayerID)
+      default: nil
+      }
     return VideoLayerFrame(
       component: component,
       transform: preferences.videoLayerTransforms[selectedLayerID] ?? .init(),
       canvasWidth: Double(canvasWidth), canvasHeight: Double(canvasHeight),
-      clockPixelSize: clockPixelSize)
+      measuredSize: measuredSize)
   }
 
   /// Saves a frame dragged on the preview as the selected layer's transform.
@@ -67,12 +70,14 @@ final class VideoLayersEditorState {
   private var displayedProgramID: Int64?
   init(
     document: WorkspaceDocument, appletData: WorkspaceAppletData,
-    target: WorkspaceCanvasTarget, layerMeasurer: (any VideoLayerMeasuring)? = nil
+    target: WorkspaceCanvasTarget, layerMeasurer: (any VideoLayerMeasuring)? = nil,
+    screenResolution: @escaping (Int64) -> CGSize? = { _ in nil }
   ) {
     self.document = document
     self.appletData = appletData
     self.target = target
     self.layerMeasurer = layerMeasurer
+    self.screenResolution = screenResolution
     synchronizeRows()
   }
 
@@ -168,12 +173,14 @@ final class VideoLayersEditorState {
       let component = document.workspaceDefinition.videoComponents.first { $0.internalID == id }
       row.name = component?.displayName ?? "Missing Video Layer"
       switch component?.videoComponent {
-      case .vfxSource, .image, .clock, .dynamicText, .webWidget: row.supportsPlacement = true
+      case .vfxSource, .image, .clock, .dynamicText, .webWidget, .screenCaptureVideo:
+        row.supportsPlacement = true
       default: row.supportsPlacement = false
       }
-      // Only VFX Sources and Images apply insets; other kinds ignore them when rendering.
+      // Match the inputs that apply source insets in the compositor.
       switch component?.videoComponent {
-      case .vfxSource, .image: row.supportsCrop = true
+      case .vfxSource, .image, .screenCaptureVideo:
+        row.supportsCrop = true
       default: row.supportsCrop = false
       }
       row.isHidden = preferences.videoLayerHidden[id] ?? false

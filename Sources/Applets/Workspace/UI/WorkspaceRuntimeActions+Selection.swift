@@ -44,7 +44,8 @@ extension WorkspaceRuntimeActions {
   }
 
   @MainActor public func toggleOutput(
-    document: WorkspaceDocument, documentContext: (any WorkspaceDocumentContext)?
+    document: WorkspaceDocument, documentContext: (any WorkspaceDocumentContext)?,
+    start: (@MainActor () async throws -> Void)? = nil
   ) async {
     guard
       WorkspaceOutputControls(
@@ -55,7 +56,13 @@ extension WorkspaceRuntimeActions {
     if state == .recording {
       await pauseOutput()
     } else {
-      do { try await startOutput() } catch {
+      do {
+        if let start {
+          try await start()
+        } else {
+          try await startOutput(requestedSettings: document.workspaceOutputSettings)
+        }
+      } catch {
         let error = error as NSError
         // The user cancelled the start, for example at a warning; there is nothing to report.
         guard !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) else {
@@ -90,9 +97,10 @@ public struct WorkspaceOutputControls: Equatable, Sendable {
   ) {
     let state = document.recordingState
     let available = !document.isClosed && !isClosing
-    stopEnabled = available && state.canStop
+    let outputAvailable = available && document.outputDialog == nil
+    stopEnabled = outputAvailable && state.canStop
     startPauseEnabled =
-      available
+      outputAvailable
       && ((state.canStart && hasSavedURL) || state == .recording)
     screenshotEnabled = available
     showsPause = state == .recording

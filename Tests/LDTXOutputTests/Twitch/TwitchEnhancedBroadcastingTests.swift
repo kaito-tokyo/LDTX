@@ -430,6 +430,20 @@ extension OutputTestSuite {
       status: [String: Any]? = ["result": "success", "html_en_us": ""],
       vod: [[String: Any]]? = nil
     ) throws -> TwitchClientConfigurationResponse {
+      let data = try responseData(encoders: encoders, status: status, vod: vod)
+      return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
+    }
+
+    static func clientWithLandscapeTrack() throws -> TwitchClientConfigurationClient {
+      let data = try responseData(
+        encoders: [track(width: 640, height: 360, frameRate: 30, kbps: 500, canvas: 0)],
+        status: ["result": "success", "html_en_us": ""], vod: nil)
+      return TwitchClientConfigurationClient(transport: FixedTransport(statusCode: 200, body: data))
+    }
+
+    private static func responseData(
+      encoders: [[String: Any]]?, status: [String: Any]?, vod: [[String: Any]]?
+    ) throws -> Data {
       var object: [String: Any] = [
         "meta": ["config_id": "config-1"],
         "ingest_endpoints": [
@@ -458,8 +472,7 @@ extension OutputTestSuite {
         audio["vod"] = vod
         object["audio_configurations"] = audio
       }
-      let data = try JSONSerialization.data(withJSONObject: object)
-      return try JSONDecoder().decode(TwitchClientConfigurationResponse.self, from: data)
+      return try JSONSerialization.data(withJSONObject: object)
     }
   }
 }

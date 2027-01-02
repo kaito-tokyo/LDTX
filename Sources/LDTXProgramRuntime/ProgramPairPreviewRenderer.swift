@@ -170,6 +170,8 @@ public final class ProgramPairPreviewRenderer: NSObject, ProgramPreviewAccessibi
         encoder.setBytes(&region, length: MemoryLayout.size(ofValue: region), index: 0)
         encoder.setBytes(&state, length: MemoryLayout.size(ofValue: state), index: 1)
         encoder.setBytes(&videoRange, length: MemoryLayout.size(ofValue: videoRange), index: 2)
+        PreviewRegionPipeline.setChromaLocation(
+          of: state == 1 ? frame?.pixelBuffer : nil, on: encoder)
         encoder.dispatchThreads(
           MTLSize(width: Int(rect.width), height: Int(rect.height), depth: 1),
           threadsPerThreadgroup: MTLSize(

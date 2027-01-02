@@ -30,14 +30,15 @@ public struct WorkspaceContentPane: View {
     self.reportError = reportError
     self.pairedPreview = pairedPreview
     self.runtimeActions = runtimeActions
+    let screenResolution = { (id: Int64) in runtimeActions()?.screenCaptureStatus(id)?.resolution }
     _landscapeEditor = State(
       initialValue: VideoLayersEditorState(
         document: document, appletData: appletData, target: .landscape,
-        layerMeasurer: layerMeasurer))
+        layerMeasurer: layerMeasurer, screenResolution: screenResolution))
     _portraitEditor = State(
       initialValue: VideoLayersEditorState(
         document: document, appletData: appletData, target: .portrait,
-        layerMeasurer: layerMeasurer))
+        layerMeasurer: layerMeasurer, screenResolution: screenResolution))
   }
 
   public var body: some View {
@@ -67,11 +68,13 @@ public struct WorkspaceContentPane: View {
     )
   }
 
-  private var issues: [WorkspaceIssue] {
+  var issues: [WorkspaceIssue] {
     WorkspaceIssues.make(
       definition: document.workspaceDefinition,
       physicalDeviceID: appletData.physicalDeviceID(for:),
       unavailableCameraIDs: document.unavailableCameraIDs,
+      outputScreenInputs: runtimeActions()?.outputScreenInputs ?? [],
+      screenCaptureStatus: { runtimeActions()?.screenCaptureStatus($0) },
       visionFailureMessages: document.visionFailureMessages,
       outputFailureMessage: document.outputFailureMessage)
   }

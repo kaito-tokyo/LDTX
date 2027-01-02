@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import CoreVideo
 import Foundation
 import LDTXInternalProtocols
 import Metal
@@ -15,6 +16,15 @@ public enum PreviewRegionPipeline {
       throw VideoCompositorError.shaderCompilationFailed("previewNV12RegionKernel was not found.")
     }
     return try device.makeComputePipelineState(function: function)
+  }
+
+  /// Bind the current region's sample location in source luma pixels. A region
+  /// without a color frame must not inherit the preceding Canvas's offset.
+  public static func setChromaLocation(
+    of buffer: CVPixelBuffer?, on encoder: MTLComputeCommandEncoder
+  ) {
+    var offset = CanvasVideoCompositor.ChromaGrid(buffer).offset
+    encoder.setBytes(&offset, length: MemoryLayout.size(ofValue: offset), index: 3)
   }
 }
 

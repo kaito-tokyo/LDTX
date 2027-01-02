@@ -14,6 +14,36 @@ import Testing
 @MainActor
 @Suite("Version 4 Workspace render graph", .tags(.easy))
 struct WorkspaceV4RenderGraphUnitTestSuite {
+  @Test("LUB-1087: Unselected screen captures keep their layer order without obscuring the Program")
+  func unselectedScreenCaptures() throws {
+    var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()
+    definition.programs = [.with { $0.internalID = 1 }]
+    definition.videoComponents = [
+      .with { $0.videoComponent = .screenCaptureVideo(.with { $0.internalID = 2 }) },
+      .with { $0.videoComponent = .directScreenCaptureVideo(.with { $0.internalID = 3 }) },
+    ]
+    var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+    preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = [2, 3]
+    let canvas = try WorkspaceProgramCanvasSnapshot(
+      definition: definition, preferences: preferences, programInternalID: 1, target: .landscape)
+    let graph = try WorkspaceV4RenderGraph(definition: definition, canvas: canvas)
+    expectEqual(graph.composite.steps.map(\.name), ["v4-3", "v4-2"])
+    guard case .inputCameraDevice(let direct) = graph.composite.steps.first?.component,
+      case .inputCameraDevice(let layer) = graph.composite.steps.last?.component
+    else {
+      Issue.record("Expected two NV12 inputs")
+      return
+    }
+    expectTrue(direct.inputDeviceID == nil)
+    expectTrue(layer.inputDeviceID == nil)
+    let config = try WorkspaceV4RenderGraph.runtimeConfiguration(
+      definition: definition, canvas: canvas, timeSeconds: 0)
+    expectEqual(config.screenCaptureIDsByInputKey, ["v4-2": 2, "v4-3": 3])
+    expectTrue(config.cameraIDsByInputKey.isEmpty)
+    expectTrue(config.videoPTSMasterCameraID == nil)
+    expectTrue(config.audioChannels.isEmpty)
+  }
+
   @Test("LUB-1072: An unavailable layer explains how to recover without speaking internal IDs")
   func missingLayerDescription() throws {
     var definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4()

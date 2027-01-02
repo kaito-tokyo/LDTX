@@ -112,6 +112,9 @@ public struct WorkspaceSidebar: View {
               Label(fill.displayName ?? "(invalid)", systemImage: "paintpalette")
                 .tag(
                   WorkspaceInspectorSelector.conicGradientFillVideoComponent(row.id))
+            case .screenCaptureVideo, .directScreenCaptureVideo:
+              Label(row.definition.displayName ?? "(invalid)", systemImage: "display")
+                .tag(WorkspaceInspectorSelector.screenCaptureVideoComponent(row.id))
             case .clock(let clock):
               Label(clock.displayName ?? "(invalid)", systemImage: "clock")
                 .tag(

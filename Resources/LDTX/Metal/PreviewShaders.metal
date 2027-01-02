@@ -51,6 +51,7 @@ kernel void previewNV12RegionKernel(
     constant uint4& region [[buffer(0)]],
     constant uint& state [[buffer(1)]],
     constant uint& videoRange [[buffer(2)]],
+    constant float2& chromaOffset [[buffer(3)]],
     uint2 gid [[thread_position_in_grid]]
 ) {
     uint2 destination = region.xy + gid;
@@ -79,7 +80,8 @@ kernel void previewNV12RegionKernel(
         outputBGRA.write(half4(luma, luma, luma, 1.0h), destination);
         return;
     }
-    half2 chroma = previewSampleChroma(sourceChroma, uv);
+    // Chroma is positioned relative to the center of a 2x2 source block.
+    half2 chroma = previewSampleChroma(sourceChroma, (pixel - chromaOffset) / sourceSize);
     if (videoRange != 0u) {
         chroma = (chroma - 128.0h / 255.0h) * (255.0h / 224.0h) + 128.0h / 255.0h;
     }

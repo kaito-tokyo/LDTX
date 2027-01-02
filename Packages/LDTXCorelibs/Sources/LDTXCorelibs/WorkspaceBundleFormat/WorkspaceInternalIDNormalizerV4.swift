@@ -143,6 +143,12 @@ public enum WorkspaceInternalIDNormalizerV4 {
       case .vfxSource(var value):
         value.internalID = map(value.internalID, path: idPath)
         wrapper.videoComponent = .vfxSource(value)
+      case .screenCaptureVideo(var value):
+        value.internalID = map(value.internalID, path: idPath)
+        wrapper.videoComponent = .screenCaptureVideo(value)
+      case .directScreenCaptureVideo(var value):
+        value.internalID = map(value.internalID, path: idPath)
+        wrapper.videoComponent = .directScreenCaptureVideo(value)
       case .clock(var value):
         value.internalID = map(value.internalID, path: idPath)
         wrapper.videoComponent = .clock(value)

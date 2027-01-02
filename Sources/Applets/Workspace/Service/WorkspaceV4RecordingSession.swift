@@ -43,6 +43,7 @@ public final class WorkspaceV4RecordingSession {
   let windowRuntime: WorkspaceWindowRuntime
   let physicalDeviceIDsProvider: () -> [Int64: WorkspacePhysicalDeviceID]
   let localStateProvider: () -> WorkspaceLocalState
+  @ObservationIgnored var applicationSettings = ApplicationSettingsStore()
   let streamKeyConfigurationsProvider: () throws -> [YouTubeRTMPSStreamKeyConfiguration]
   let twitchStreamKeyConfigurationsProvider: () throws -> [TwitchStreamKeyConfiguration]
   let twitchEnhancedBroadcasting: WorkspaceV4TwitchEnhancedBroadcasting
@@ -171,7 +172,9 @@ public final class WorkspaceV4RecordingSession {
 
   public func start() async { _ = await startWithResult() }
 
-  public func startWithResult() async -> Result<Void, NSError> {
+  public func startWithResult(confirmedDestinations: OutputDestinations? = nil) async
+    -> Result<Void, NSError>
+  {
     guard state.canStart else {
       Self.outputLogger.notice("output start rejected reason=outputNotIdle")
       return .failure(
@@ -180,13 +183,13 @@ public final class WorkspaceV4RecordingSession {
           userInfo: [NSLocalizedDescriptionKey: "Output is already active or transitioning."]))
     }
     outputFailures = WorkspaceOutputFailures()
+    let resuming = state == .paused
     outputAttemptID = UUID()
     hasCompletedOutputCleanup = false
     startStep = nil
-    if isFailed {
-      clearSessionReferences()
-      state = .idle
-    }
+    // This retry is already in progress. Publishing idle during cleanup
+    // would dismiss a Stop confirmation opened while reading the Workspace.
+    if isFailed { clearSessionReferences() }
     guard let selectedProgramInternalID = selectedProgramInternalID else {
       logStartRejected("programNotSelected")
       state = .failed("Select a Program before starting recording.")
@@ -238,7 +241,6 @@ public final class WorkspaceV4RecordingSession {
     sessionOutputSettings = output
     state = .starting
     sleepInhibitor.start()
-    let baseDirectory = outputDirectory()
     let runsLandscape =
       recordsLandscape
       || ((output.youtubeEnabled == true)
@@ -254,11 +256,16 @@ public final class WorkspaceV4RecordingSession {
     Self.outputLogger.notice(
       "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) twitch=\(streamsToTwitch, privacy: .public) twitchCanvas=\(twitchCanvas.rawValue, privacy: .public) twitchMode=\(twitchMode.rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
     )
+    let destinations: OutputDestinations
     do {
-      if recordsLandscape || recordsPortrait {
+      destinations = try confirmedDestinations ?? outputDestinations(for: output)
+      if let folder = destinations.recordingFolder {
         startStep = .outputFolder
+        Self.outputLogger.notice(
+          "output folder attempt=\(self.outputAttemptID, privacy: .public) source=\(folder.source, privacy: .public)"
+        )
         try DefaultLocalOutputService(fileManager: .default).validateWritableBaseDirectory(
-          baseDirectory)
+          folder.url)
       }
       startStep = .captureAccess
       try await requestRequiredCaptureAccess(
@@ -269,6 +276,7 @@ public final class WorkspaceV4RecordingSession {
       )
       guard state == .starting else { return await interruptedStartResult() }
     } catch {
+      guard state == .starting else { return await interruptedStartResult() }
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
       startStep = nil
@@ -277,16 +285,37 @@ public final class WorkspaceV4RecordingSession {
       return .failure(primary)
     }
 
-    var enhanced: EnhancedOutput?
-    if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
-      switch await prepareTwitchEnhancedBroadcasting(
-        output: output, mode: twitchMode, landscape: landscapeConfiguration,
-        portrait: portraitConfiguration, recordsLandscape: recordsLandscape,
-        recordsPortrait: recordsPortrait)
-      {
-      case .success(let selection): enhanced = selection
-      case .failure(let error): return .failure(error)
+    // Access prompts and the Enhanced plan can each suspend startup. Recheck
+    // after both waits and build every service from the same selected entries.
+    func validateDestinations() throws {
+      guard windowRuntime.workspace.outputSettings == output else {
+        throw Self.outputSettingsChanged
       }
+      _ = try outputDestinations(for: output, matching: destinations)
+    }
+
+    let keys = destinations.keys
+    var enhanced: EnhancedOutput?
+    do {
+      try validateDestinations()
+      if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
+        switch await prepareTwitchEnhancedBroadcasting(
+          output: output, keys: keys, resuming: resuming, mode: twitchMode,
+          landscape: landscapeConfiguration, portrait: portraitConfiguration,
+          recordsLandscape: recordsLandscape, recordsPortrait: recordsPortrait)
+        {
+        case .success(let selection): enhanced = selection
+        case .failure(let error): return .failure(error)
+        }
+        guard state == .starting else { return await interruptedStartResult() }
+        try validateDestinations()
+      }
+    } catch {
+      sleepInhibitor.stop()
+      startStep = nil
+      sessionOutputSettings = nil
+      state = resuming ? .paused : .idle
+      return .failure(error as NSError)
     }
 
     let twitchPlan = enhanced?.twitch
@@ -309,7 +338,8 @@ public final class WorkspaceV4RecordingSession {
       youtubeService =
         (output.youtubeEnabled == true)
         ? try makeYouTubeRTMPSService(
-          for: output, canvasEncodings: youtubeRoute.metadata(for: canvasEncodings)) : nil
+          for: output, keys: keys, canvasEncodings: youtubeRoute.metadata(for: canvasEncodings))
+        : nil
       startStep = .twitchDestination
       do {
         twitchMultitrack = try twitchPlan.map { try makeTwitchMultitrackOutput(plan: $0) }
@@ -335,7 +365,8 @@ public final class WorkspaceV4RecordingSession {
       }
       twitchService =
         streamsToTwitch && twitchPlan == nil
-        ? try makeTwitchRTMPSService(for: output, canvasEncodings: canvasEncodings) : nil
+        ? try makeTwitchRTMPSService(for: output, keys: keys, canvasEncodings: canvasEncodings)
+        : nil
     } catch {
       sleepInhibitor.stop()
       recordFailure(error, phase: .output)
@@ -362,7 +393,7 @@ public final class WorkspaceV4RecordingSession {
       : nil
     let service: SessionRecordService?
     do {
-      if recordsLandscape || recordsPortrait {
+      if let baseDirectory = destinations.recordingFolder?.url {
         startStep = .recordingPackage
         let tracks = inputAudioTracks
         let makeService = { [weak self] in
@@ -507,30 +538,48 @@ public final class WorkspaceV4RecordingSession {
     }
     activeSession = outputSession
 
+    struct RejectedDestinations: Error {
+      let error: NSError
+    }
+    func validateBeforeMedia() throws {
+      guard state == .starting, activeSession === outputSession else { throw CancellationError() }
+      do {
+        try validateDestinations()
+      } catch {
+        throw RejectedDestinations(error: error as NSError)
+      }
+    }
     do {
       if let service {
         startStep = .inputAudio
         try await installInputAudioSubscriptions(service: service, tracks: inputAudioTracks)
+        guard state == .starting else { return await interruptedStartResult() }
+        try validateBeforeMedia()
       }
       startStep = .outputSession
-      try await start(outputSession)
+      // The main and VOD mixers can suspend startup even for streaming alone.
+      try await start(outputSession, validateBeforeActivation: validateBeforeMedia)
+      guard state == .starting else { return await interruptedStartResult() }
       if let youtubeRTMPSService {
         startStep = .youtubePublishing
         do { try await youtubeRTMPSService.waitUntilPublishing() } catch {
           throw WorkspaceStreamingOutputError.youtube(tagging: error)
         }
+        guard state == .starting else { return await interruptedStartResult() }
       }
       if let twitchRTMPSService {
         startStep = .twitchPublishing
         do { try await twitchRTMPSService.waitUntilPublishing() } catch {
           throw WorkspaceStreamingOutputError.twitch(tagging: error)
         }
+        guard state == .starting else { return await interruptedStartResult() }
       }
       if let twitchMultitrackService, let twitchPlan {
         startStep = .twitchPublishing
         do { try await twitchMultitrackService.waitUntilPublishing() } catch {
           throw WorkspaceStreamingOutputError.twitch(tagging: error)
         }
+        guard state == .starting else { return await interruptedStartResult() }
         twitchEnhancedBroadcastingDidChange?(
           Self.summary(
             of: twitchPlan, settings: output.twitchSettings,
@@ -545,6 +594,11 @@ public final class WorkspaceV4RecordingSession {
       // A stop while waiting for publishing ends the wait with an error; that is an
       // interrupted start, not an output failure.
       guard state == .starting else { return await interruptedStartResult() }
+      if let rejection = error as? RejectedDestinations {
+        let cleanup = await beginFinishingOutput(pausing: resuming, priorFailure: nil).value
+        if case .failure(let failure) = cleanup { return .failure(failure) }
+        return .failure(rejection.error)
+      }
       await fail(error)
       return .failure(outputFailures.primary ?? (error as NSError))
     }

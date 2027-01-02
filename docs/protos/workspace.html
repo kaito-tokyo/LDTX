@@ -84,7 +84,23 @@ p, td { white-space: pre-wrap; }
 <tr><td><code>web_widget</code></td><td>9</td><td><a href="#ldtx.workspace.v4.WebWidgetComponent"><code>WebWidgetComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>The Web Widget Video Component definition. Mutually exclusive with the
  other fields.</td></tr>
 <tr><td><code>image</code></td><td>10</td><td><a href="#ldtx.workspace.v4.ImageComponent"><code>ImageComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>The Image Video Component definition. Mutually exclusive with the other
- fields.</td></tr></tbody></table></article>
+ fields.</td></tr>
+<tr><td><code>screen_capture_video</code></td><td>11</td><td><a href="#ldtx.workspace.v4.ScreenCaptureVideoComponent"><code>ScreenCaptureVideoComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>—</td></tr>
+<tr><td><code>direct_screen_capture_video</code></td><td>12</td><td><a href="#ldtx.workspace.v4.DirectScreenCaptureVideoComponent"><code>DirectScreenCaptureVideoComponent</code></a></td><td>oneof <code>video_component</code></td><td>—</td><td>—</td></tr></tbody></table></article>
+
+
+<article><h3 id="ldtx.workspace.v4.ScreenCaptureVideoComponent"><code>ScreenCaptureVideoComponent</code></h3><p>The capture target is session-only. Dimensions are positive even pixel counts.</p>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>internal_id</code></td><td>1</td><td><code>sfixed64</code></td><td></td><td>—</td><td>—</td></tr>
+<tr><td><code>display_name</code></td><td>2</td><td><code>string</code></td><td></td><td>—</td><td>—</td></tr>
+<tr><td><code>width</code></td><td>3</td><td><code>uint32</code></td><td></td><td>—</td><td>—</td></tr>
+<tr><td><code>height</code></td><td>4</td><td><code>uint32</code></td><td></td><td>—</td><td>—</td></tr>
+<tr><td><code>hides_cursor</code></td><td>5</td><td><code>bool</code></td><td></td><td>—</td><td>—</td></tr></tbody></table></article>
+
+
+<article><h3 id="ldtx.workspace.v4.DirectScreenCaptureVideoComponent"><code>DirectScreenCaptureVideoComponent</code></h3><p>The target and its native pixel size belong to the live capture session.</p>
+<table><thead><tr><th>Field</th><th>Number</th><th>Type</th><th>Label</th><th>Default</th><th>Description</th></tr></thead><tbody><tr><td><code>internal_id</code></td><td>1</td><td><code>sfixed64</code></td><td></td><td>—</td><td>—</td></tr>
+<tr><td><code>display_name</code></td><td>2</td><td><code>string</code></td><td></td><td>—</td><td>—</td></tr>
+<tr><td><code>hides_cursor</code></td><td>5</td><td><code>bool</code></td><td></td><td>—</td><td>—</td></tr></tbody></table></article>
 
 
 <article><h3 id="ldtx.workspace.v4.DynamicTextComponent"><code>DynamicTextComponent</code></h3><p>Text with Variable Macro references, rendered relative to the Landscape Canvas.

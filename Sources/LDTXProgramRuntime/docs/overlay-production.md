@@ -15,6 +15,11 @@ Overlay production is independent of Program frame rendering.
 - Workspace owns Clock and Dynamic Text texture producers separately from
   ProgramRuntime, preview consumers, output consumers, and on-demand frame rendering.
   Producers can prepare and update textures without requesting a Program frame.
+- Projecting a Program for validation or peak meters leaves both producers
+  untouched. Each Canvas updates its producer after publishing the Program.
+  While that update is pending, a shared overlay uses the completed texture
+  with the current tick's placement and clipping. This leaves the placement
+  retained by earlier ticks unchanged.
 - Workspace owns one Web Widget runtime per Web Widget component, shared by every
   canvas, so page state never diverges between canvases. Each canvas's producer
   only places that runtime's texture; it never creates or stops the runtime. The

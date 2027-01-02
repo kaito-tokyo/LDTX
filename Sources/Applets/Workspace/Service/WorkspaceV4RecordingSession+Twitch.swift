@@ -31,6 +31,8 @@ extension WorkspaceV4RecordingSession {
   /// without a failure.
   func prepareTwitchEnhancedBroadcasting(
     output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    keys: StreamKeys,
+    resuming: Bool,
     mode: Ldtx_Workspace_V4_TwitchBroadcastMode,
     landscape: ProgramRuntimeConfiguration,
     portrait: ProgramRuntimeConfiguration,
@@ -43,8 +45,7 @@ extension WorkspaceV4RecordingSession {
       let configuration: TwitchStreamKeyConfiguration
       do {
         configuration = try WorkspaceV4TwitchRTMPSDestinationResolver.configuration(
-          configurations: try twitchStreamKeyConfigurationsProvider(),
-          streamKeyID: localStateProvider().twitchStreamKeyID)
+          configurations: keys.twitch, streamKeyID: keys.twitchID)
         _ = try configuration.destination()
       } catch {
         throw WorkspaceStreamingOutputError.twitch(tagging: error)
@@ -102,7 +103,7 @@ extension WorkspaceV4RecordingSession {
         )
         sleepInhibitor.stop()
         startStep = nil
-        state = .idle
+        state = resuming ? .paused : .idle
         return .failure(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
       }
       return .success(selected)

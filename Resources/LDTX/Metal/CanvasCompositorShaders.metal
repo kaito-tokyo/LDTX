@@ -7,10 +7,10 @@ using namespace metal;
 
 // Canvas compositor (Sources/LDTXVideoRendering/docs/canvas-compositor.md).
 //
-// Components are drawn as quads into an rgba16Float canvas that holds
+// Components that need blending are drawn into an rgba16Float canvas that holds
 // gamma-domain BT.709 Y'CbCr: x = Y' (0...1), y = Cb, z = Cr (centered on 0),
 // blended with fixed-function source-over blending on the fragment's alpha.
-// canvasPackNV12Kernel then writes the canvas once into an NV12 buffer.
+// canvasPackNV12Kernel writes the composed region into the NV12 buffer.
 
 struct CanvasQuadUniforms {
     float4 destinationRect;  // x0, y0, x1, y1 in canvas pixels
@@ -38,6 +38,25 @@ vertex CanvasQuadVertex canvasQuadVertex(
 static inline float3 canvasRGBToYCbCr(float3 rgb) {
     float y = dot(rgb, float3(0.2126f, 0.7152f, 0.0722f));
     return float3(y, (rgb.b - y) / 1.8556f, (rgb.r - y) / 1.5748f);
+}
+
+// A clipped Direct layer can leave parts of a pooled output uncovered.
+kernel void canvasClearScreenKernel(
+    texture2d<float, access::write> outputLuma [[texture(0)]],
+    texture2d<float, access::write> outputChroma [[texture(1)]],
+    constant uint4& covered [[buffer(0)]],
+    uint2 block [[thread_position_in_grid]]
+) {
+    uint2 p = block * 2u;
+    if (all(p >= covered.xy) && all(p < covered.zw)) {
+        return;
+    }
+    float4 black = float4(16.0f / 255.0f);
+    outputLuma.write(black, p);
+    outputLuma.write(black, p + uint2(1, 0));
+    outputLuma.write(black, p + uint2(0, 1));
+    outputLuma.write(black, p + uint2(1, 1));
+    outputChroma.write(float4(128.0f / 255.0f), block);
 }
 
 // MARK: Solid color and gradients
@@ -110,11 +129,16 @@ struct CanvasCameraUniforms {
     float2 sourceScale;   // normalized crop size
     uint videoRange;
     uint padding0;
-    uint padding1;
-    uint padding2;
+    float2 chromaOffset;
+    float4 lumaBounds;
+    float4 chromaBounds;
 };
 
 constexpr sampler canvasLinearClamp(coord::normalized, address::clamp_to_edge, filter::linear);
+
+static inline float2 canvasChromaUV(float2 uv, constant CanvasCameraUniforms& camera) {
+    return clamp(uv + camera.chromaOffset, camera.chromaBounds.xy, camera.chromaBounds.zw);
+}
 
 static inline float canvasSampleUint8(texture2d<uint, access::read> texture, float2 uv) {
     float2 size = float2(texture.get_width(), texture.get_height());
@@ -142,8 +166,9 @@ fragment float4 canvasCameraFragment(
     texture2d<float> foregroundShare [[texture(3), function_constant(canvasCameraHasForegroundShare)]]
 ) {
     float2 uv = camera.sourceOrigin + in.uv * camera.sourceScale;
-    float y = luma.sample(canvasLinearClamp, uv).r;
-    float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
+    float2 lumaUV = clamp(uv, camera.lumaBounds.xy, camera.lumaBounds.zw);
+    float y = luma.sample(canvasLinearClamp, lumaUV).r;
+    float2 c = chroma.sample(canvasLinearClamp, canvasChromaUV(uv, camera)).rg - 128.0f / 255.0f;
     if (camera.videoRange != 0u) {
         y = (y - 16.0f / 255.0f) * (255.0f / 219.0f);
         c *= 255.0f / 224.0f;
@@ -155,6 +180,33 @@ fragment float4 canvasCameraFragment(
         a = step(0.5f, foregroundShare.sample(canvasLinearClamp, uv).r);
     }
     return float4(saturate(y), c, a);
+}
+
+// Direct places 420v texels at integer coordinates. Replicating each original CbCr
+// across its own 2x2 block makes a partial overlay affect just the covered pixels.
+fragment float4 canvasDirectScreenFragment(
+    CanvasQuadVertex in [[stage_in]],
+    constant uint4& origins [[buffer(0)]],
+    constant float4& sampling [[buffer(1)]], // shift and visible extent in chroma texels
+    texture2d<float, access::read> luma [[texture(0)]],
+    texture2d<float> chroma [[texture(1)]]
+) {
+    uint2 pixel = origins.xy + (uint2(in.position.xy) - origins.zw);
+    float y = (luma.read(pixel).r * 255.0f - 16.0f) / 219.0f;
+    uint2 block = pixel / 2u;
+    float2 cbcr;
+    if (all(sampling.xy == 0.0f)) {
+        cbcr = chroma.read(block).rg;
+    } else {
+        // Clamp interpolation to the visible crop, even inside a larger texture.
+        float2 first = float2(origins.xy / 2u);
+        float2 last = first + sampling.zw - 1.0f;
+        float2 sampleBlock = clamp(float2(block) + sampling.xy, first, last);
+        float2 size = float2(chroma.get_width(), chroma.get_height());
+        cbcr = chroma.sample(canvasLinearClamp, (sampleBlock + 0.5f) / size).rg;
+    }
+    float2 c = (cbcr * 255.0f - 128.0f) / 224.0f;
+    return float4(y, c, 1.0f);
 }
 
 // MARK: Retained texture
@@ -180,15 +232,17 @@ fragment float4 canvasRetainedTextureFragment(
 
 // MARK: Pack
 
-// One thread per chroma sample: writes the 2x2 luma block and the chroma
-// average. videoRange selects 16...235 / 16...240 instead of 0...255.
+// Video inputs are already aligned to the output grid. Average all four
+// contributions so an overlay on just one row or column remains visible.
 kernel void canvasPackNV12Kernel(
     texture2d<float, access::read> canvas [[texture(0)]],
     texture2d<float, access::write> outputLuma [[texture(1)]],
     texture2d<float, access::write> outputChroma [[texture(2)]],
     constant uint& videoRange [[buffer(0)]],
-    uint2 gid [[thread_position_in_grid]]
+    constant uint2& firstBlock [[buffer(1)]],
+    uint2 offset [[thread_position_in_grid]]
 ) {
+    uint2 gid = firstBlock + offset;
     if (gid.x >= outputChroma.get_width() || gid.y >= outputChroma.get_height()) {
         return;
     }
@@ -198,18 +252,26 @@ kernel void canvasPackNV12Kernel(
     float lumaOffset = videoRange != 0u ? 16.0f / 255.0f : 0.0f;
     float chromaScale = videoRange != 0u ? 224.0f / 255.0f : 1.0f;
     float2 chromaSum = float2(0.0f);
+    bool directBlock = videoRange != 0u;
     float count = 0.0f;
     for (uint k = 0u; k < 4u; k++) {
         uint2 p = base + uint2(k & 1u, k >> 1u);
         if (p.x >= size.x || p.y >= size.y) {
             continue;
         }
-        float3 ycc = canvas.read(p).xyz;
-        outputLuma.write(float4(saturate(ycc.x) * lumaScale + lumaOffset), p);
+        float4 ycc = canvas.read(p);
+        // Untouched Direct pixels preserve even footroom and headroom code values.
+        bool direct = videoRange != 0u && ycc.a == 1.0f;
+        directBlock = directBlock && direct;
+        float y = direct ? ycc.x : saturate(ycc.x);
+        outputLuma.write(float4(y * lumaScale + lumaOffset), p);
         chromaSum += ycc.yz;
         count += 1.0f;
     }
-    float2 c = clamp(chromaSum / count, float2(-0.5f), float2(0.5f));
+    float2 c = chromaSum / count;
+    if (!directBlock) {
+        c = clamp(c, float2(-0.5f), float2(0.5f));
+    }
     outputChroma.write(float4(c * chromaScale + 128.0f / 255.0f, 0.0f, 1.0f), gid);
 }
 
@@ -243,7 +305,7 @@ kernel void canvasDirectCameraChromaKernel(
     float2 center = float2(base - rect.xy) + 1.0f;
     float2 uv = uniforms.camera.sourceOrigin
         + center / float2(rect.zw - rect.xy) * uniforms.camera.sourceScale;
-    float2 c = chroma.sample(canvasLinearClamp, uv).rg - 128.0f / 255.0f;
+    float2 c = chroma.sample(canvasLinearClamp, canvasChromaUV(uv, uniforms.camera)).rg - 128.0f / 255.0f;
     if (uniforms.camera.videoRange != 0u) {
         c *= 255.0f / 224.0f;
     }

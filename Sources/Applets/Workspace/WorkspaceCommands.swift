@@ -67,21 +67,13 @@ public struct WorkspaceCommands: Commands {
 
 // Stable menu titles let users assign distinct shortcuts in macOS. Recheck the
 // phase at dispatch so a delayed Start cannot become a Pause or vice versa.
-enum WorkspaceOutputCommand: String, CaseIterable {
-  case start = "Start Output"
-  case pause = "Pause Output"
-  case resume = "Resume Output"
-  case stop = "Stop Output"
-
+extension WorkspaceOutputCommand {
   @MainActor func isEnabled(in workspace: WorkspaceAppletCoordinator?) -> Bool {
     guard let workspace else { return false }
     let state = workspace.document.recordingState
     if self == .stop { return workspace.actionState(.stopOutput).isEnabled }
     guard workspace.actionState(.startPauseOutput).isEnabled else { return false }
-    switch (self, state) {
-    case (.start, .idle), (.start, .failed), (.pause, .recording), (.resume, .paused): return true
-    default: return false
-    }
+    return applies(to: state)
   }
 
   @MainActor func perform(in workspace: WorkspaceAppletCoordinator) async {

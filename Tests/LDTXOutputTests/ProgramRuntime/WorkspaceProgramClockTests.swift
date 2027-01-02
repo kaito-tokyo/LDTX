@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoreMedia
+import CoreVideo
 import Foundation
 import LDTXCorelibs
 @testable import LDTXProgramRuntime
@@ -12,6 +13,53 @@ import Testing
 extension OutputTestSuite {
   @Suite
   struct WorkspaceProgramClockUnitTestSuite {
+    @Test("LUB-1059: A tick requested during publication sees both new Canvases")
+    func tickDuringProgramPublication() async throws {
+      let capture = WorkspaceCaptureSessionCoordinator()
+      let clock = WorkspaceProgramClock(
+        captureSessionCoordinator: capture,
+        configuration: .init(frameRate: 60, videoPTSMasterCameraID: nil), runsTimer: false)
+      let landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      let portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      landscape.updateProgram(Self.configuration(width: 32, height: 18))
+      portrait.updateProgram(Self.configuration(width: 18, height: 32))
+      let wide = FrameLog()
+      let tall = FrameLog()
+      let first = landscape.subscribeFrames { wide.append($0) }
+      let second = portrait.subscribeFrames { tall.append($0) }
+      defer {
+        first.cancel()
+        second.cancel()
+      }
+      let requested = DispatchSemaphore(value: 0)
+      let delivered = DispatchSemaphore(value: 0)
+      let timing = WorkspaceProgramClockConfiguration(
+        frameRate: 60, videoPTSMasterCameraID: nil, keyFrameIntervalSeconds: 3)
+      let nextWide = Self.configuration(width: 64, height: 36)
+      let nextTall = Self.configuration(width: 36, height: 64)
+      await MainActor.run {
+        clock.update(timing) {
+          landscape.updateProgram(nextWide)
+          DispatchQueue.global(qos: .userInitiated).async {
+            requested.signal()
+            clock.tickNow()
+            delivered.signal()
+          }
+          expectEqual(requested.wait(timeout: .now() + 5), .success)
+          // A concurrent tick cannot pass the halfway point of publication.
+          expectEqual(delivered.wait(timeout: .now() + .milliseconds(50)), .timedOut)
+          portrait.updateProgram(nextTall)
+        }
+      }
+      try await waitUntil { wide.count == 1 && tall.count == 1 }
+      let a = try require(wide.frames.first)
+      let b = try require(tall.frames.first)
+      expectEqual(a.clockTick, b.clockTick)
+      expectEqual(a.clockTick?.keyFrameIntervalTicks, 180)
+      expectEqual(CVPixelBufferGetWidth(a.pixelBuffer), 64)
+      expectEqual(CVPixelBufferGetWidth(b.pixelBuffer), 36)
+    }
+
     @Test("LUB-1059: Canvases on one Workspace clock render each tick with the same PTS")
     func canvasesOnOneClockRenderEachTickWithTheSamePTS() async throws {
       let capture = WorkspaceCaptureSessionCoordinator()
@@ -126,7 +174,7 @@ extension OutputTestSuite {
       for tick in backlogCase.arrivals { backlog.append(tick) }
 
       var rendered: [WorkspaceProgramClockTick] = []
-      while let tick = backlog.next() { rendered.append(tick) }
+      while let entry = backlog.next() { rendered.append(entry.tick) }
 
       expectEqual(rendered, backlogCase.expectedRenders)
       expectTrue(backlog.isEmpty)
@@ -151,8 +199,30 @@ extension OutputTestSuite {
       }
       expectTrue(backlog.append(TickBacklogCase.tick(4), keepingEveryTickUpTo: 3))
       var rendered: [Int64] = []
-      while let tick = backlog.next() { rendered.append(tick.index) }
+      while let entry = backlog.next() { rendered.append(entry.tick.index) }
       expectEqual(rendered, [1, 2, 4])
+      expectTrue(backlog.isEmpty)
+    }
+
+    @Test("LUB-1058: A pending preview key frame leaves the whole output lag allowance available")
+    func previewKeyFrameBeforeOutput() {
+      var backlog = WorkspaceProgramClockTickBacklog()
+      backlog.append(TickBacklogCase.tick(0, key: true))
+      backlog.append(TickBacklogCase.tick(1))
+      backlog.beginOutput()
+      for index in 2...4 {
+        expectTrue(!backlog.append(TickBacklogCase.tick(Int64(index)), keepingEveryTickUpTo: 3))
+      }
+      expectTrue(backlog.append(TickBacklogCase.tick(5), keepingEveryTickUpTo: 3))
+      var ticks: [Int64] = []
+      while let entry = backlog.next() { ticks.append(entry.tick.index) }
+      expectEqual(ticks, [0, 2, 3, 5])
+      expectTrue(backlog.isEmpty)
+
+      backlog.append(TickBacklogCase.tick(6, key: true))
+      backlog.beginOutput()
+      backlog.append(TickBacklogCase.tick(0, timeline: 2, key: true), keepingEveryTickUpTo: 3)
+      expectEqual(backlog.next()?.tick.timelineID, 2)
       expectTrue(backlog.isEmpty)
     }
 

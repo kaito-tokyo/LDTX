@@ -78,3 +78,37 @@ Feature: save and reload current document
     When the app opens the Workspace
     Then document loading fails with a validation error identifying the missing Program
     And the package remains readable through the shared bundle reader
+
+  @LUB-1047.11 @Integration
+  Scenario Outline: Defer an external screen removal during output
+    Given an active output uses a screen capture
+    And the user has changed the screen's visibility and crop since starting output
+    When a reloaded Workspace <change>
+    Then the document reflects the removal and capture continues
+    And each Program and Canvas retains the screen's last visibility, crop and placement
+    And edits to the remaining layers still reach the output
+    When output ends with the screen <saved> in the saved Workspace
+    Then the existing capture <result>
+
+    Examples:
+      | change                                      | saved    | result                  |
+      | removes that screen                         | absent   | stops                   |
+      | removes that screen                         | restored | continues uninterrupted |
+      | reuses the screen's ID for a solid color    | absent   | stops                   |
+      | reuses the screen's ID for a solid color    | restored | continues uninterrupted |
+
+  @LUB-1047.12 @UIComponent
+  Scenario: Retire a removed screen even if Stop or Pause fails
+    Given a reloaded Workspace has removed a screen during output
+    When Stop or Pause ends output with a finalization error that stalls runtime reconstruction
+    Then the removed screen stops unless it returned before output ended
+    And other screen captures continue uninterrupted
+    And the finalization error remains visible
+
+  @LUB-1047.13 @UIComponent
+  Scenario: Move a layer in front of a retained screen
+    Given a reload replaces a hidden screen with a different component using the same ID during output
+    When the operator brings a layer forward over another layer in front of the screen
+    Then the editor and output both show the new order and the screen stays hidden
+    When the operator brings the replacement to the front
+    Then the editor shows the move and the running output keeps the screen in place

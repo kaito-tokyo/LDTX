@@ -1,9 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
+import CoreVideo
 import Foundation
+import LDTXCapture
+import LDTXCorelibs
+@testable import LDTXProgramRuntime
 @testable import LDTXWorkspaceAppletController
 import LDTXWorkspaceAppletModel
+@testable import LDTXWorkspaceAppletService
 @testable import LDTXWorkspaceAppletUI
 import Testing
 
@@ -108,6 +113,673 @@ extension AppUIComponentTestSuite.Shard2 {
       expectTrue(!coordinator.transactionalCommands.isStalled)
       if !closing { await coordinator.shutdown() }
       expectTrue(document.isClosed)
+    }
+
+    @MainActor
+    private final class Screen: ScreenVideoTarget, ScreenVideoStream {
+      let id: Int64
+      let failsOnStop: Bool
+      var stops = 0
+      var receive: (@Sendable (ScreenVideoEvent) -> Void)?
+      init(_ id: Int64, failsOnStop: Bool = false) {
+        self.id = id
+        self.failsOnStop = failsOnStop
+      }
+      func makeStream(
+        settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void
+      ) throws -> any ScreenVideoStream {
+        self.receive = receive
+        return self
+      }
+      func start() async throws {}
+      func stop() async throws {
+        stops += 1
+        if failsOnStop {
+          throw NSError(
+            domain: "ScreenStop", code: Int(id),
+            userInfo: [NSLocalizedDescriptionKey: "Failed to stop screen \(id)"])
+        }
+      }
+    }
+
+    @Test(
+      "LUB-1087: Removing a screen through history retires only that input immediately",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenRemovalThroughHistory(redoDelete: Bool) async throws {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let history = UndoManager()
+      history.groupsByEvent = false
+      let type = Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self
+      let kept = Screen(
+        try require(document.addScreenCapture(type, name: "Kept", undoManager: nil)))
+      history.beginUndoGrouping()
+      let id = try require(document.addScreenCapture(type, name: "Remove", undoManager: history))
+      history.endUndoGrouping()
+      let removed = Screen(id)
+      let pool = coordinator.windowRuntime.screenCaptures
+      pool.synchronize(document.workspaceDefinition)
+      if redoDelete {
+        history.beginUndoGrouping()
+        expectTrue(
+          WorkspaceResourceDeletion.delete(
+            id, kind: .videoComponent, from: document, undoManager: history))
+        history.endUndoGrouping()
+        history.undo()
+      }
+      for screen in [kept, removed] {
+        pool.start(screen, for: screen.id)
+        while pool.state(for: screen.id) == .starting { await Task.yield() }
+        expectEqual(pool.state(for: screen.id), .capturing)
+      }
+      if redoDelete { history.redo() } else { history.undo() }
+      expectEqual(pool.state(for: id), .unselected)
+      expectEqual(pool.state(for: kept.id), .capturing)
+      // Restore the definition in the same turn, before queued callbacks can run.
+      if redoDelete { history.undo() } else { history.redo() }
+      expectEqual(pool.state(for: id), .unselected)
+      expectEqual(pool.state(for: kept.id), .capturing)
+      expectEqual(kept.stops, 0)
+      await coordinator.shutdown()
+      expectEqual(removed.stops, 1)
+    }
+
+    @Test(
+      "LUB-1047: Defer external screen removal until output ends",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func screenRemovalDuringOutput(restored: Bool, reusesID: Bool) async throws {
+      let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: url) }
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let program = try require(document.workspaceDefinition.programs.first?.internalID)
+      let other = WorkspaceInternalIDGenerator.shared.next(in: document.workspace)
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.programs.append(
+          .with {
+            $0.internalID = other
+            $0.displayName = "Other"
+          })
+        for key in [program, other] {
+          workspace.preferences.landscapeProgramPreferences[key] = .with {
+            $0.videoLayerInternalIds = [id]
+          }
+          workspace.preferences.portraitProgramPreferences[key] = .with {
+            $0.videoLayerInternalIds = [id]
+            $0.videoLayerHidden[id] = true
+          }
+        }
+      }
+      try await saveWorkspaceDocument(document, to: url)
+      let original = try require(document.workspaceSnapshot)
+      let pool = document.controller.windowRuntime.screenCaptures
+      let screen = Screen(id)
+      pool.start(screen, for: id)
+      while pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      expectEqual(pool.state(for: id), .capturing)
+
+      document.controller.recordingSession.state = .recording
+      // Live edits after Start must survive even if the external writer never saw them.
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.preferences.landscapeProgramPreferences[program]?.videoLayerHidden[id] = true
+        workspace.preferences.portraitProgramPreferences[program]?.videoLayerHidden[id] = nil
+        workspace.preferences.portraitProgramPreferences[program]?.videoLayerTransforms[id] = .with
+        {
+          $0.leftInset = .with { $0.set(num: 1, den: 4) }
+          $0.scaleY = .with { $0.set(num: 1, den: 2) }
+        }
+        workspace.preferences.landscapeProgramPreferences[other]?.videoLayerTransforms[id] = .with {
+          $0.topInset = .with { $0.set(num: 1, den: 8) }
+          $0.translationX = .with { $0.set(num: 1, den: 5) }
+        }
+      }
+      let runtime = document.controller.windowRuntime
+      runtime.updateRuntimes()
+      let live = document.workspacePreferences
+      expectEqual(runtime.preferences, live)
+      var removed = original
+      if reusesID {
+        // The replacement keeps the same layer lists, but has none of the live edits.
+        removed.definition.videoComponents = [
+          .with {
+            $0.videoComponent = .solidColorFill(
+              .with {
+                $0.internalID = id
+                $0.displayName = "Replacement"
+                $0.extendedSrgbColor = .with { $0.alpha = 1 }
+              })
+          }
+        ]
+      } else {
+        try removed.removeResource(id, kind: .videoComponent)
+      }
+      try WorkspaceBundleWriterV4().write(removed, to: url)
+      try await document.apply(snapshot: removed, previous: original)
+      await document.refreshTestPersistedWorkspace()
+      expectEqual(document.workspaceDefinition.videoComponents, removed.definition.videoComponents)
+      expectEqual(document.workspacePreferences, removed.preferences)
+      expectEqual(runtime.preferences, live)
+      expectEqual(pool.state(for: id), .capturing)
+      if restored {
+        try WorkspaceBundleWriterV4().write(original, to: url)
+        try await document.apply(snapshot: original, previous: removed)
+        expectEqual(runtime.preferences, original.preferences)
+      }
+      expectEqual(screen.stops, 0)
+
+      document.controller.recordingSession.state = .idle
+      expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
+      await document.refreshTestPersistedWorkspace()
+      expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
+      expectEqual(pool.savedSettings(for: id) != nil, restored)
+      expectEqual(runtime.preferences, restored ? original.preferences : removed.preferences)
+      await document.shutdown()
+      expectEqual(screen.stops, 1)
+    }
+
+    @Test("LUB-1087: A reloaded Custom screen scales from its live pixels", .timeLimit(.minutes(1)))
+    func screenFrameAfterSizeReload() async throws {
+      let fixture = VideoLayersTestFixture(ids: [2])
+      let document = fixture.state
+      var screen = Ldtx_Workspace_V4_ScreenCaptureVideoComponent.with {
+        $0.internalID = 2
+        $0.width = 960
+        $0.height = 540
+      }
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.videoComponents[0].videoComponent = .screenCaptureVideo(screen)
+      }
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let editor = VideoLayersEditorState(
+        document: document, appletData: fixture.data, target: .landscape,
+        screenResolution: { coordinator.screenCaptureStatus($0)?.resolution })
+      editor.selectedLayerID = 2
+      let pool = coordinator.windowRuntime.screenCaptures
+      let source = Screen(2)
+      pool.start(source, for: 2)
+      while pool.state(for: 2) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      var pixelBuffer: CVPixelBuffer?
+      let attributes: [CFString: Any] = [
+        kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
+      ]
+      CVPixelBufferCreate(
+        nil, 960, 540, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        attributes as CFDictionary, &pixelBuffer)
+      let image = try require(pixelBuffer)
+      for (key, value) in [
+        (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2),
+        (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2),
+        (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
+      ] {
+        CVBufferSetAttachment(image, key, value, .shouldPropagate)
+      }
+      try require(source.receive)(.frame(image, .zero))
+      while pool.state(for: 2) == .capturing && pool.resolution(for: 2) == nil {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      coordinator.recordingSession.state = .recording
+      var updated = original
+      screen.width = 1920
+      screen.height = 1080
+      updated.definition.videoComponents[0].videoComponent = .screenCaptureVideo(screen)
+      try await document.apply(snapshot: updated, previous: original)
+      expectEqual(pool.resolution(for: 2), CGSize(width: 960, height: 540))
+      let live = try require(editor.selectedFrame)
+      expectEqual(live.rect.size, CGSize(width: 0.5, height: 0.5))
+      editor.commitSelectedFrame(
+        live.resized(corner: .bottomRight, to: CGPoint(x: 0.375, y: 0.375), keepsAspectRatio: false)
+      )
+      let applied = coordinator.windowRuntime.preferences.landscapeProgramPreferences[100]?
+        .videoLayerTransforms[2]
+      expectEqual(applied?.scaleX?.double, 0.75)
+      expectEqual(applied?.scaleY?.double, 0.75)
+
+      pool.stop(2)
+      expectEqual(editor.selectedFrame?.rect.size, CGSize(width: 0.75, height: 0.75))
+      coordinator.recordingSession.state = .idle
+      await coordinator.shutdown()
+    }
+
+    @Test("LUB-1047: Layer moves reach output after a reload reuses a screen ID")
+    func reorderAfterScreenReplacement() async throws {
+      let fixture = VideoLayersTestFixture()
+      let document = fixture.state
+      let replacement = document.workspace
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.videoComponents[0].videoComponent = .screenCaptureVideo(
+          .with { $0.internalID = 1 })
+        workspace.preferences.landscapeProgramPreferences[100]?.videoLayerHidden[1] = true
+      }
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let runtime = coordinator.windowRuntime
+      coordinator.recordingSession.state = .recording
+      try await document.apply(snapshot: replacement, previous: original)
+      let editor = fixture.editor
+      editor.selectedLayerID = 2
+      editor.moveSelectedLayer(.forward)
+      expectEqual(editor.layerIDs, [1, 3, 2])
+      let active = runtime.preferences.landscapeProgramPreferences[100]
+      expectEqual(active?.videoLayerInternalIds, [1, 3, 2])
+      expectEqual(active?.videoLayerHidden[1], true)
+
+      editor.selectedLayerID = 1
+      editor.moveSelectedLayer(.toFront)
+      expectEqual(editor.layerIDs, [3, 2, 1])
+      expectEqual(runtime.preferences.landscapeProgramPreferences[100], active)
+      coordinator.recordingSession.state = .idle
+      expectEqual(runtime.preferences, document.workspacePreferences)
+      await coordinator.shutdown()
+    }
+
+    @Test(
+      "LUB-1047: A failed Stop or Pause retires removed screens even when reconstruction stalls",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func screenRemovalOnFailedStop(restored: Bool, pausing: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let type = Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self
+      let screen = Screen(
+        try require(document.addScreenCapture(type, name: "Game", undoManager: nil)))
+      let kept = Screen(
+        try require(document.addScreenCapture(type, name: "Kept", undoManager: nil)))
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      for target in [screen, kept] {
+        pool.start(target, for: target.id)
+        while pool.state(for: target.id) == .starting {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+        expectEqual(pool.state(for: target.id), .capturing)
+      }
+      coordinator.recordingSession.state = .recording
+      var removed = original
+      try removed.removeResource(screen.id, kind: .videoComponent)
+      try await document.apply(snapshot: removed, previous: original)
+      if restored { try await document.apply(snapshot: original, previous: removed) }
+      expectEqual(pool.state(for: screen.id), .capturing)
+      let failure = NSError(
+        domain: "Finalization", code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "Recording failed to finalize."])
+      coordinator.recordingSession.recordFailure(failure, phase: .recordingFinalization)
+      if pausing {
+        await coordinator.pauseOutput()
+      } else {
+        await coordinator.stopOutput()
+      }
+      expectTrue(coordinator.transactionalCommands.isStalled)
+      expectEqual(document.outputFailureMessage, failure.localizedDescription)
+      expectEqual(pool.state(for: screen.id), restored ? .capturing : .unselected)
+      expectEqual(pool.state(for: kept.id), .capturing)
+      if !restored && pool.state(for: screen.id) == .unselected {
+        while screen.stops == 0 {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+      }
+      expectEqual(screen.stops, restored ? 0 : 1)
+      expectEqual(kept.stops, 0)
+      await coordinator.shutdown()
+      expectEqual(screen.stops, 1)
+      expectEqual(kept.stops, 1)
+    }
+
+    @Test(
+      "LUB-1087: Picker errors never add or remove a screen issue during a retry",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenSelectionError(previousFailure: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Game", undoManager: nil))
+      document.confirmPersistedWorkspace(document.workspace)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pane = WorkspaceContentPane(
+        document: document, appletData: coordinator.appletData, peakMeter: coordinator.peakMeter,
+        reportError: { Issue.record($0) }, pairedPreview: coordinator.pairedPreview,
+        runtimeActions: { coordinator })
+      let pool = coordinator.windowRuntime.screenCaptures
+      let message = "Screen stream ended."
+      let issue = WorkspaceIssue(
+        id: "screen-\(id)", severity: .error, subject: "Game", message: message,
+        selector: .screenCaptureVideoComponent(id))
+      let expected = previousFailure ? [issue] : []
+      if previousFailure {
+        let screen = Screen(id)
+        pool.start(screen, for: id)
+        while pool.state(for: id) == .starting {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+        try require(screen.receive)(.ended(message))
+        while pool.state(for: id) != .failed(message) {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+      }
+      expectEqual(pane.issues, expected)
+      let error = NSError(domain: "ScreenPicker", code: 1)
+      var errors: [NSError] = []
+      let first = try require(pool.beginSelection(id) { errors.append($0 as NSError) })
+      expectEqual(pane.issues, expected)
+      first(.failure(error))
+      first(.failure(error))
+      expectEqual(errors, [error])
+      expectEqual(
+        coordinator.screenCaptureStatus(id)?.state, previousFailure ? .failed(message) : .unselected
+      )
+      expectEqual(coordinator.screenCaptureStatus(id)?.selectionError, error.localizedDescription)
+      expectEqual(pane.issues, expected)
+      let retry = try require(pool.beginSelection(id) { errors.append($0 as NSError) })
+      expectEqual(coordinator.screenCaptureStatus(id)?.state, .selecting)
+      expectEqual(pane.issues, expected)
+      retry(.success(nil))
+      expectEqual(errors, [error])
+      expectEqual(
+        coordinator.screenCaptureStatus(id)?.state, previousFailure ? .failed(message) : .unselected
+      )
+      expectTrue(coordinator.screenCaptureStatus(id)?.selectionError == nil)
+      expectEqual(pane.issues, expected)
+      let recover = try require(pool.beginSelection(id) { errors.append($0 as NSError) })
+      recover(.success(Screen(id)))
+      expectEqual(coordinator.screenCaptureStatus(id)?.state, .starting)
+      expectEqual(pane.issues, expected)
+      while pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      expectEqual(coordinator.screenCaptureStatus(id)?.state, .capturing)
+      expectTrue(pane.issues.isEmpty)
+      await coordinator.shutdown()
+    }
+
+    @Test(
+      "LUB-1087: Close admission discards picker replies before waiting for inference",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func screenSelectionAtClose(changing: Bool, failure: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      document.confirmPersistedWorkspace(document.workspace)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      let original = Screen(id)
+      if changing {
+        pool.start(original, for: id)
+        while pool.state(for: id) == .starting { await Task.yield() }
+      }
+      let previous = pool.state(for: id)
+      let reply = try require(pool.beginSelection(id) { _ in Issue.record("Late picker error") })
+      var resume: CheckedContinuation<Void, Never>?
+      coordinator.inferenceTask = Task { await withCheckedContinuation { resume = $0 } }
+      while resume == nil { await Task.yield() }
+      let closing = Task { await coordinator.closeWorkspace() }
+      while !coordinator.isClosing { await Task.yield() }
+      expectTrue(!pool.isSelecting(id))
+      let late = Screen(id)
+      if failure {
+        reply(.failure(CocoaError(.fileReadNoPermission)))
+      } else {
+        reply(.success(late))
+      }
+      expectEqual(pool.state(for: id), previous)
+      expectTrue(pool.selectionErrors[id] == nil)
+      expectEqual(original.stops, 0)
+      resume?.resume()
+      guard case .succeeded = await closing.value else {
+        Issue.record("Close failed")
+        return
+      }
+      expectTrue(late.receive == nil)
+      expectEqual(original.stops, changing ? 1 : 0)
+    }
+
+    @Test("LUB-1087: Rejecting Close leaves the pending screen selection active")
+    func rejectedCloseKeepsSelection() async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      document.confirmPersistedWorkspace(document.workspace)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      let reply = try require(pool.beginSelection(id) { _ in Issue.record("Unexpected failure") })
+      coordinator.recordingSession.state = .recording
+      guard case .rejected = await coordinator.closeWorkspace() else {
+        Issue.record("Close should have been rejected")
+        return
+      }
+      expectTrue(pool.isSelecting(id))
+      reply(.success(nil))
+      expectTrue(!pool.isSelecting(id))
+      coordinator.recordingSession.state = .idle
+      await coordinator.shutdown()
+    }
+
+    @Test(
+      "LUB-1087: An external removal invalidates only the outstanding picker response",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenSelectionDuringReload(changing: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      let screen = Screen(id)
+      if changing {
+        pool.start(screen, for: id)
+        while pool.state(for: id) == .starting {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+      }
+      let previous = pool.state(for: id)
+      expectEqual(previous, changing ? .capturing : .unselected)
+      coordinator.recordingSession.state = .recording
+      let answer = try require(pool.beginSelection(id) { _ in Issue.record("Obsolete failure") })
+      expectTrue(pool.isSelecting(id))
+      var removed = original
+      try removed.removeResource(id, kind: .videoComponent)
+      try await document.apply(snapshot: removed, previous: original)
+      expectTrue(!pool.isSelecting(id))
+      expectEqual(pool.state(for: id), previous)
+      expectTrue(!coordinator.selectScreenContent(id))
+      try await document.apply(snapshot: original, previous: removed)
+      answer(.success(Screen(id)))
+      expectEqual(pool.state(for: id), previous)
+      let retry = try require(pool.beginSelection(id) { _ in Issue.record("Unexpected failure") })
+      try await document.apply(snapshot: removed, previous: original)
+      retry(.failure(CocoaError(.fileReadNoPermission)))
+      expectTrue(pool.selectionErrors[id] == nil)
+      expectEqual(pool.state(for: id), previous)
+      expectEqual(screen.stops, 0)
+      coordinator.recordingSession.state = .idle
+      await coordinator.shutdown()
+      expectEqual(screen.stops, changing ? 1 : 0)
+    }
+
+    @Test(
+      "LUB-1087: A failed screen retained only for output remains in Content issues",
+      .timeLimit(.minutes(1)))
+    func screenFailureDuringReload() async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Game", undoManager: nil))
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pane = WorkspaceContentPane(
+        document: document, appletData: coordinator.appletData, peakMeter: coordinator.peakMeter,
+        reportError: { Issue.record($0) }, pairedPreview: coordinator.pairedPreview,
+        runtimeActions: { coordinator })
+      let pool = coordinator.windowRuntime.screenCaptures
+      let screen = Screen(id)
+      pool.start(screen, for: id)
+      while pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      coordinator.recordingSession.state = .recording
+      var removed = original
+      try removed.removeResource(id, kind: .videoComponent)
+      try await document.apply(snapshot: removed, previous: original)
+      expectTrue(pane.issues.isEmpty)
+      let message = "Screen stream ended."
+      try require(screen.receive)(.ended(message))
+      while pool.state(for: id) != .failed(message) {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      let issue = WorkspaceIssue(
+        id: "screen-\(id)", severity: .error, subject: "Game", message: message, selector: nil)
+      expectEqual(pane.issues, [issue])
+      try await document.apply(snapshot: original, previous: removed)
+      expectEqual(pane.issues.map(\.id), [issue.id])
+      expectEqual(pane.issues.first?.selector, .screenCaptureVideoComponent(id))
+      try await document.apply(snapshot: removed, previous: original)
+      expectEqual(pane.issues, [issue])
+      coordinator.recordingSession.state = .idle
+      expectTrue(pane.issues.isEmpty)
+      await coordinator.shutdown()
+    }
+
+    @Test(
+      "LUB-1087: A removed screen reports a stop failure once without failing a new capture",
+      .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
+    func removedScreenStopError(saved: Bool, restored: Bool) async throws {
+      let document = WorkspaceDocument()
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let history = UndoManager()
+      history.groupsByEvent = false
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let pool = coordinator.windowRuntime.screenCaptures
+      pool.synchronize(document.workspaceDefinition)
+      let removed = Screen(id, failsOnStop: true)
+      pool.start(removed, for: id)
+      while pool.state(for: id) == .starting { await Task.yield() }
+      expectEqual(pool.state(for: id), .capturing)
+      history.beginUndoGrouping()
+      expectTrue(
+        WorkspaceResourceDeletion.delete(
+          id, kind: .videoComponent, from: document, undoManager: history))
+      history.endUndoGrouping()
+      // Save or restore before the queued stop can finish.
+      if saved { pool.synchronize(document.workspaceDefinition) }
+      if restored {
+        history.undo()
+        pool.synchronize(document.workspaceDefinition)
+        pool.start(Screen(id), for: id)
+      }
+      while removed.stops == 0 || pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
+      let alerts = document.operationErrors.filter { $0.domain == "ScreenStop" }
+      expectEqual(alerts.map(\.code), [Int(id)])
+      expectEqual(removed.stops, 1)
+      await coordinator.shutdown()
+      expectTrue(document.isClosed)
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
+    }
+
+    @Test(
+      "LUB-1087: Restoring a screen cannot revive a pending selection",
+      .timeLimit(.minutes(1)))
+    func obsoleteScreenSelectionAfterUndo() async throws {
+      var finish: ScreenVideoPicker.Completion?
+      let pool = WorkspaceScreenCaptures { completion in
+        finish = completion
+        return true
+      }
+      let document = WorkspaceDocument()
+      document.onScreenCaptureRemoved = { pool.stop($0) }
+      let history = UndoManager()
+      history.groupsByEvent = false
+      history.beginUndoGrouping()
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: history))
+      history.endUndoGrouping()
+      pool.synchronize(document.workspaceDefinition)
+      expectTrue(pool.select(id))
+      let answer = try require(finish)
+      history.undo()
+      expectTrue(!pool.isSelecting(id))
+      history.redo()
+      let stale = Screen(id)
+      answer(.success(stale))
+      expectEqual(pool.state(for: id), .unselected)
+      expectTrue(pool.select(id))
+      expectTrue(await pool.shutdownAndWait().isEmpty)
+      expectEqual(stale.stops, 0)
+      await document.shutdown()
+    }
+
+    @Test(
+      "LUB-1051: Screen stop errors fail Close after cleanup and reach the owner once",
+      .timeLimit(.minutes(1)))
+    func failedScreenStopsPreventClose() async throws {
+      let document = WorkspaceDocument()
+      var releases = 0
+      let coordinator = WorkspaceAppletCoordinator(
+        document: document, onShutdown: { releases += 1 })
+      let pool = coordinator.windowRuntime.screenCaptures
+      let screens = [Screen(1, failsOnStop: true), Screen(2, failsOnStop: true)]
+      pool.synchronize(
+        .with {
+          $0.videoComponents = screens.map { screen in
+            .with { $0.videoComponent = .screenCaptureVideo(.with { $0.internalID = screen.id }) }
+          }
+        })
+      for screen in screens { pool.start(screen, for: screen.id) }
+      while screens.contains(where: { pool.state(for: $0.id) == .starting }) { await Task.yield() }
+      for screen in screens { expectEqual(pool.state(for: screen.id), .capturing) }
+
+      guard case .failed(let error) = await coordinator.closeWorkspace() else {
+        Issue.record("Close succeeded despite screen stop errors")
+        return
+      }
+      expectEqual(error.domain, "ScreenStop")
+      expectTrue(!document.isClosed)
+      expectEqual(releases, 0)
+      expectTrue(coordinator.windowRuntime.captureSessionCoordinator.isFullyStopped())
+      expectTrue(coordinator.audioCoordinator.isFullyStopped())
+      // The empty Workspace may already have device assignment errors.
+      let alerts = document.operationErrors.filter { $0.domain == "ScreenStop" }
+      expectEqual(alerts.count, 1)
+      let reason = try require(alerts.first?.localizedFailureReason)
+      for screen in screens { expectTrue(reason.contains("Failed to stop screen \(screen.id)")) }
+      expectTrue(coordinator.takeShutdownFailureForPresentation() == nil)
+
+      guard case .succeeded = await coordinator.closeWorkspace() else {
+        Issue.record("Explicit retry should finish closing the drained Workspace")
+        return
+      }
+      expectTrue(document.isClosed)
+      expectEqual(releases, 1)
+      for screen in screens { expectEqual(screen.stops, 1) }
     }
 
     @Test(

@@ -4,6 +4,7 @@
 
 import AudioToolbox
 import CoreMedia
+import CoreVideo
 import Foundation
 import LDTXCapture
 import LDTXCorelibs
@@ -11,12 +12,198 @@ import LDTXMP4
 import LDTXProgramRendering
 @testable import LDTXProgramRuntime
 import LDTXRecording
+import Synchronization
 import Testing
+import VideoToolbox
 
 extension OutputTestSuite {
   @MainActor
   @Suite
   struct ActiveProgramOutputSessionIntegrationTestSuite {
+    @Test(
+      "LUB-1087: Screen capture reaches preview and both encoded video subscribers",
+      arguments: [0, 1, 2])
+    func screenCaptureOutput(offset: Int) async throws {
+      var source: CVPixelBuffer?
+      let attributes: [CFString: Any] = [
+        kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
+      ]
+      CVPixelBufferCreate(
+        nil, 320, 180, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        attributes as CFDictionary, &source)
+      let buffer = try unwrap(source)
+      CVPixelBufferLockBaseAddress(buffer, [])
+      let bars: [[UInt8]] = [[180, 128, 128], [63, 102, 240], [173, 42, 26], [32, 240, 118]]
+      for plane in 0...1 {
+        let base = try unwrap(CVPixelBufferGetBaseAddressOfPlane(buffer, plane))
+        for row in 0..<(180 >> plane) {
+          let bytes = base.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(buffer, plane))
+            .assumingMemoryBound(to: UInt8.self)
+          for x in 0..<320 {
+            bytes[x] = bars[x / 80][plane == 0 ? 0 : 1 + x % 2]
+          }
+        }
+      }
+      CVPixelBufferUnlockBaseAddress(buffer, [])
+      for (key, value) in [
+        kCVImageBufferColorPrimariesKey: kCVImageBufferColorPrimaries_ITU_R_709_2,
+        kCVImageBufferTransferFunctionKey: kCVImageBufferTransferFunction_ITU_R_709_2,
+        kCVImageBufferYCbCrMatrixKey: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+        kCVImageBufferChromaLocationTopFieldKey: kCVImageBufferChromaLocation_Left,
+      ] {
+        CVBufferSetAttachment(buffer, key, value, .shouldPropagate)
+      }
+      let settings = try unwrap(
+        ScreenVideoSettings(width: 320, height: 180, frameRate: 30, showsCursor: false))
+      let writer = ScreenVideoFrameWriter(settings: settings)
+      let firstCopy = try writer.copy(buffer, time: .zero)
+      let frames = ScreenVideoFrameStore()
+      let slot = ScreenVideoSlot()
+      frames.install(slot, for: 1)
+      slot.publish(firstCopy)
+      var program = ProgramRuntimeConfiguration(
+        composite: CompositeProgramDefinition(steps: [
+          CompositeProgramStep(
+            id: "v4-1", component: .inputCameraDevice(.init(destinationX: Float(offset))))
+        ]), audioChannels: [], canvasWidth: 320, canvasHeight: 180,
+        outputWidth: 320, outputHeight: 180, frameRate: 30, timeSeconds: 0,
+        videoPTSMasterCameraID: nil, cameraIDsByInputKey: [:],
+        screenCaptureIDsByInputKey: ["v4-1": 1], cameraInputColorOverrides: [:],
+        backgroundRemovalInputKeys: [])
+      program.screenFrames = frames
+
+      // Delay a black preview until both destinations have subscribed to
+      // the screen. Their first decoded key frame must contain the bars.
+      let runtime = makeProgramRuntime()
+      var preview = program
+      preview.composite = .init()
+      preview.screenCaptureIDsByInputKey = [:]
+      runtime.updateProgram(preview)
+      let resume = DispatchSemaphore(value: 0)
+      runtime.drainRendering { resume.wait() }
+      runtime.startPreview()
+      defer {
+        resume.signal()
+        runtime.stopPreview()
+      }
+      _ = try unwrap(runtime.clock.tickNow())
+      runtime.updateProgram(program)
+      let recording = SampleBufferSpy()
+      let publishing = SampleBufferSpy()
+      let hub = ProgramOutputMediaHub()
+      let a = hub.subscribe(mainVideo: recording.receive, mainAudioMix: { _ in })
+      let b = hub.subscribe(mainVideo: publishing.receive, mainAudioMix: { _ in })
+      defer {
+        hub.unsubscribe(a)
+        hub.unsubscribe(b)
+      }
+      let mixer = ProgramMainAudioMixerSpy()
+      let session = ActiveProgramOutputSession(
+        currentProgramRuntime: runtime, mediaHub: hub,
+        audioMixer: mixer)
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        eventHandler: { _ in }, failureHandler: { fail("\($0)") },
+        completionHandler: {
+          resume.signal()
+          if case .failure(let error) = $0 { fail("\(error)") }
+        })
+      await expectTrue(waitUntil { mixer.isStartPending })
+      mixer.completeStart()
+      await expectTrue(
+        waitUntil { recording.sampleBuffer != nil && publishing.sampleBuffer != nil })
+      func previewLuma() -> UInt8? {
+        guard let preview = runtime.latestFrame()?.pixelBuffer,
+          CVPixelBufferLockBaseAddress(preview, .readOnly) == kCVReturnSuccess
+        else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(preview, .readOnly) }
+        return CVPixelBufferGetBaseAddressOfPlane(preview, 0)?.load(
+          fromByteOffset: offset, as: UInt8.self)
+      }
+      await expectTrue(waitUntil { previewLuma() == 180 })
+      let firstPreview = try unwrap(runtime.latestFrame()?.pixelBuffer)
+      assertEqual(firstPreview === firstCopy.pixelBuffer, offset == 0)
+      if offset.isMultiple(of: 2) {
+        let tag = try unwrap(
+          CVBufferCopyAttachment(firstPreview, kCVImageBufferChromaLocationTopFieldKey, nil))
+        assertTrue(CFEqual(tag, kCVImageBufferChromaLocation_Left))
+      }
+      frames.install(nil, for: 1)
+      await expectTrue(waitUntil { previewLuma() == 16 })
+      let replacement = ScreenVideoSlot()
+      frames.install(replacement, for: 1)
+      let nextCopy = try writer.copy(buffer, time: .zero)
+      replacement.publish(nextCopy)
+      await expectTrue(waitUntil { previewLuma() == 180 })
+      let nextPreview = try unwrap(runtime.latestFrame()?.pixelBuffer)
+      assertEqual(nextPreview === nextCopy.pixelBuffer, offset == 0)
+      assertTrue(nextPreview !== firstPreview)
+      for subscriber in [recording, publishing] {
+        let previous = subscriber.sampleBuffer?.presentationTimeStamp ?? .zero
+        await expectTrue(
+          waitUntil { (subscriber.sampleBuffer?.presentationTimeStamp ?? .zero) > previous })
+      }
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+      for subscriber in [recording, publishing] {
+        try checkScreenKeyframe(unwrap(subscriber.firstSample), bars: bars, offset: offset)
+        let sample = try unwrap(subscriber.sampleBuffer)
+        assertTrue(sample.totalSampleSize > 0)
+        let format = try unwrap(sample.formatDescription)
+        assertEqual(CMFormatDescriptionGetMediaSubType(format), kCMVideoCodecType_H264)
+      }
+    }
+
+    private func checkScreenKeyframe(_ sample: CMSampleBuffer, bars: [[UInt8]], offset: Int) throws
+    {
+      let format = try unwrap(sample.formatDescription)
+      let attributes = [
+        kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+      ]
+      var decoder: VTDecompressionSession?
+      let status = VTDecompressionSessionCreate(
+        allocator: nil, formatDescription: format, decoderSpecification: nil,
+        imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
+        decompressionSessionOut: &decoder)
+      assertEqual(status, noErr)
+      let session = try unwrap(decoder)
+      defer { VTDecompressionSessionInvalidate(session) }
+      let errors = Mutex<[Double]>([])
+      let result = VTDecompressionSessionDecodeFrame(
+        session, sampleBuffer: sample, flags: [], infoFlagsOut: nil
+      ) { status, _, buffer, _, _ in
+        guard status == noErr, let buffer,
+          CVPixelBufferGetWidth(buffer) == 320, CVPixelBufferGetHeight(buffer) == 180,
+          CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess
+        else { return }
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        var sums = [0, 0, 0]
+        for plane in 0...1 {
+          guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return }
+          for row in 0..<(180 >> plane) {
+            let bytes = base.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(buffer, plane))
+              .assumingMemoryBound(to: UInt8.self)
+            for x in 0..<320 {
+              let channel = plane == 0 ? 0 : 1 + x % 2
+              let pixel = plane == 0 ? x : x & ~1
+              let expected =
+                pixel < offset
+                ? (plane == 0 ? 16 : 128)
+                : Int(bars[(pixel - offset) / 80][channel])
+              sums[channel] += abs(Int(bytes[x]) - expected)
+            }
+          }
+        }
+        errors.withLock {
+          $0 = [Double(sums[0]) / 57600, Double(sums[1]) / 14400, Double(sums[2]) / 14400]
+        }
+      }
+      assertEqual(result, noErr)
+      let meanErrors = errors.withLock { $0 }
+      print("Screen keyframe mean absolute errors Y/Cb/Cr: \(meanErrors)")
+      assertEqual(meanErrors.count, 3)
+      assertTrue(meanErrors.allSatisfy { $0 <= 4 })
+    }
+
     @Test("LUB-1055: Audio reconfiguration waits for mixer completion")
     func audioReconfigurationWaitsForMixerCompletion() async throws {
       let runtime = makeProgramRuntime()
@@ -132,6 +319,81 @@ extension OutputTestSuite {
     }
 
     @Test(
+      "LUB-1088: Recheck destinations once after all mixers are ready and before either Canvas runs",
+      .timeLimit(.minutes(1)), arguments: [(true, true), (true, false), (false, true)])
+    func validateBeforeActivation(enabled: (Bool, Bool)) async {
+      let landscape = makeProgramRuntime()
+      landscape.updateProgram(Self.outputConfiguration())
+      let portrait = makeProgramRuntime()
+      portrait.updateProgram(Self.outputConfiguration())
+      let session = ActiveDualProgramOutputSession(
+        landscapeRuntime: landscape, portraitRuntime: portrait,
+        captureSessionCoordinator: WorkspaceCaptureSessionCoordinator(),
+        runsLandscape: enabled.0, runsPortrait: enabled.1,
+        vodAudioMixCanvas: enabled.1 ? .portrait : .landscape)
+      let expected = NSError(domain: "Destinations", code: 1)
+      var changed = false
+      var checks = 0
+      var events: [String] = []
+      var errors: [NSError] = []
+      let completed = expectation(description: "Activation rejected")
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        validateBeforeActivation: {
+          checks += 1
+          expectTrue(!session.landscape.isRunning && !session.portrait.isRunning)
+          if changed { throw expected }
+        },
+        eventHandler: { events.append($0) },
+        failureHandler: { _ in Issue.record("Rejected settings are not an output failure") },
+        completionHandler: { result in
+          if case .failure(let error) = result { errors.append(error as NSError) }
+          completed.fulfill()
+        })
+      // The mixer completions have not returned to the MainActor yet.
+      changed = true
+      await fulfillment(of: [completed], timeout: 5)
+      expectEqual(checks, 1)
+      expectEqual(errors, [expected])
+      expectTrue(events.isEmpty)
+      expectTrue(!session.landscape.isRunning && !session.portrait.isRunning)
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+    }
+
+    @Test(
+      "LUB-1088: A Canvas preparation failure cancels its waiting peer",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func cancelPendingActivation(failLandscape: Bool) async {
+      let landscape = makeProgramRuntime()
+      landscape.updateProgram(Self.outputConfiguration())
+      let portrait = makeProgramRuntime()
+      portrait.updateProgram(Self.outputConfiguration())
+      let session = ActiveDualProgramOutputSession(
+        landscapeRuntime: landscape, portraitRuntime: portrait,
+        captureSessionCoordinator: WorkspaceCaptureSessionCoordinator(),
+        encodesLandscapeMainVideo: !failLandscape, encodesPortraitMainVideo: failLandscape)
+      let completed = expectation(description: "Preparation failed")
+      var completions = 0
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        validateBeforeActivation: { Issue.record("Both Canvases must be ready") },
+        eventHandler: { _ in Issue.record("A Canvas started") },
+        failureHandler: { _ in Issue.record("Unexpected output failure") },
+        completionHandler: { result in
+          completions += 1
+          if case .failure(ActiveProgramOutputSessionError.noVideoEncoding) = result {
+            completed.fulfill()
+          } else {
+            Issue.record("Expected a missing encoding")
+          }
+        })
+      await fulfillment(of: [completed], timeout: 5)
+      expectEqual(completions, 1)
+      expectTrue(!session.landscape.isRunning && !session.portrait.isRunning)
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+    }
+
+    @Test(
       "LUB-1026: Dual stop during native startup completes once and drains both canvases",
       .timeLimit(.minutes(1)))
     func dualStopDuringNativeStartupCompletesOnceAndDrainsBothCanvases() async {
@@ -163,6 +425,88 @@ extension OutputTestSuite {
       expectTrue(!session.landscape.isRunning)
       expectTrue(!session.portrait.isRunning)
       expectTrue(!session.isRunning)
+    }
+
+    @Test("LUB-1059: Both renditions start on the same fresh key frame", arguments: [false, true])
+    func startDuringKeyFrameDelivery(preview: Bool) async throws {
+      let capture = WorkspaceCaptureSessionCoordinator()
+      let clock = WorkspaceProgramClock(
+        captureSessionCoordinator: capture,
+        configuration: .init(
+          frameRate: 30, videoPTSMasterCameraID: nil, keyFrameIntervalSeconds: 1),
+        runsTimer: false)
+      let landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      let portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      // Use one receiver to choose the order and pause between the two admissions.
+      let split = SplitPreviewTick(landscape: landscape, portrait: portrait)
+      for runtime in [landscape, portrait] {
+        runtime.updateProgram(Self.outputConfiguration())
+        guard preview else { continue }
+        runtime.startPreview()
+        clock.detach(runtime)
+      }
+      if preview { clock.attach(split) }
+      defer {
+        if preview {
+          split.resume.signal()
+          clock.detach(split)
+          landscape.stopPreview()
+          portrait.stopPreview()
+        }
+      }
+      let wide = ProgramOutputMediaHub()
+      let tall = ProgramOutputMediaHub()
+      let a = SampleBufferSpy()
+      let b = SampleBufferSpy()
+      let wideID = wide.subscribe(mainVideo: a.receive, mainAudioMix: { _ in })
+      let tallID = tall.subscribe(mainVideo: b.receive, mainAudioMix: { _ in })
+      defer {
+        wide.unsubscribe(wideID)
+        tall.unsubscribe(tallID)
+      }
+      let rendition = ProgramOutputVideoRendition(
+        width: 16, height: 16, frameRate: 30, videoBitRate: 500_000, profile: .main,
+        keyFrameIntervalSeconds: 1)
+      let session = ActiveDualProgramOutputSession(
+        landscapeRuntime: landscape, portraitRuntime: portrait, captureSessionCoordinator: capture,
+        landscapeAdditionalVideoEncodings: [.init(mediaHub: wide, rendition: rendition)],
+        portraitAdditionalVideoEncodings: [.init(mediaHub: tall, rendition: rendition)],
+        encodesLandscapeMainVideo: false, encodesPortraitMainVideo: false)
+      let started = expectation(description: "Both renditions started")
+      var keyTime: CMTime?
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        validateBeforeActivation: {
+          guard preview else { return }
+          DispatchQueue.global(qos: .userInitiated).async { clock.tickNow() }
+          expectEqual(split.halfway.wait(timeout: .now() + 5), .success)
+        },
+        eventHandler: { _ in
+          expectTrue(session.isRunning)
+          if !preview { keyTime = clock.tickNow()?.presentationTime }
+        }, failureHandler: { fail("\($0)") },
+        completionHandler: { result in
+          split.resume.signal()
+          if case .failure(let error) = result { fail("\(error)") }
+          started.fulfill()
+        })
+      await fulfillment(of: [started], timeout: 5)
+      for index in 1...(preview ? 30 : 5) {
+        let tick = clock.tickNow()
+        if preview && tick?.isKeyFrameTick == true { keyTime = tick?.presentationTime }
+        if index.isMultiple(of: 5) {
+          await expectTrue(
+            waitUntil {
+              landscape.latestFrame()?.clockTick == tick
+                && portrait.latestFrame()?.clockTick == tick
+            })
+        }
+      }
+      await expectTrue(waitUntil { a.firstSample != nil && b.firstSample != nil })
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+      let expected = try unwrap(keyTime)
+      assertEqual(try unwrap(a.firstSample).presentationTimeStamp, expected)
+      assertEqual(try unwrap(b.firstSample).presentationTimeStamp, expected)
     }
 
     @Test("LUB-1026: Dual start accepts an empty portrait mix")
@@ -1287,12 +1631,40 @@ private func makeTimedSampleBuffer(seconds: Int64) throws -> CMSampleBuffer {
   return try unwrap(sampleBuffer)
 }
 
+private final class SplitPreviewTick: WorkspaceProgramClockReceiver {
+  let halfway = DispatchSemaphore(value: 0)
+  let resume = DispatchSemaphore(value: 0)
+  private let landscape: ProgramRuntime
+  private let portrait: ProgramRuntime
+
+  init(landscape: ProgramRuntime, portrait: ProgramRuntime) {
+    self.landscape = landscape
+    self.portrait = portrait
+  }
+
+  func programClockDidTick(_ tick: WorkspaceProgramClockTick) {
+    landscape.programClockDidTick(tick)
+    if tick.index == 0 {
+      halfway.signal()
+      // Give a racing subscription a chance to finish. A synchronized
+      // start waits for this delivery, so it must also be able to time out.
+      _ = resume.wait(timeout: .now() + .milliseconds(100))
+    }
+    portrait.programClockDidTick(tick)
+  }
+}
+
 private final class SampleBufferSpy: @unchecked Sendable {
   private let lock = NSLock()
   private var storedSampleBuffer: CMSampleBuffer?
+  private var first: CMSampleBuffer?
+  var firstSample: CMSampleBuffer? { lock.withLock { first } }
   var sampleBuffer: CMSampleBuffer? { lock.withLock { storedSampleBuffer } }
   func receive(_ sampleBuffer: CMSampleBuffer) {
-    lock.withLock { storedSampleBuffer = sampleBuffer }
+    lock.withLock {
+      if first == nil { first = sampleBuffer }
+      storedSampleBuffer = sampleBuffer
+    }
   }
 }
 

@@ -43,3 +43,24 @@ Feature: deliver preview frames and accessibility
     When the output or the renderer falls more than half a second behind, or a render fails beyond the retries for a GPU reset
     Then the subscription ends and reports the cause once, so the output stops with that error instead of skipping frames
     And a preview subscription keeps receiving the latest frame
+
+  @LUB-1058.8 @Integration
+  Scenario: Respect each Canvas's chroma location in the paired preview
+    Given adjacent preview regions with different NV12 chroma locations
+    When the preview renders the frames at their original size or scaled
+    Then each region places color transitions according to its own source grid
+    And an untagged frame uses the centered grid
+
+  @LUB-1058.9 @Integration
+  Scenario: Start an output while frames from a previous Program are pending
+    Given the renderer still has frames from a screen Program
+    When the user switches Programs and starts a new output
+    Then the recording and stream begin with the new Program
+    And any existing output still receives the earlier frames in order
+
+  @LUB-1058.10 @Unit
+  Scenario: Preserve a pending preview key frame when the first output starts
+    Given a preview key frame is waiting for the renderer
+    When the first output subscribes
+    Then the preview keeps its key frame without consuming the output's lag allowance
+    And a new timeline discards any pending preview key frame from the old timeline

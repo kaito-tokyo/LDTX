@@ -265,13 +265,22 @@ entry opens its URL or application through
 Coordinator with `NSWorkspace`, and reports a failure to the Workspace error
 alert.
 
-## Audio devices, VFX Sources, and OCR
+## Audio devices, video inputs, and OCR
 
-The Workspace model stores audio inputs in `audio_devices`. Video inputs are
-VFX Source Video Components; physical camera assignments are app-local and keyed
+The Workspace model stores audio inputs in `audio_devices`. VFX Source Video
+Components use physical camera assignments that are app-local and keyed
 by the VFX Source internal ID. Sources may remain unassigned. Multiple Sources
 can share a camera while applying their own effects. Programs reference only
 Video Components, and the optional PTS master references a VFX Source.
+
+Screen Capture Video stores the component ID, display name, cursor visibility
+and optional capture dimensions in `screen_capture_video`. Auto omits both
+dimensions. Custom stores two positive, even pixel counts. The selected
+window, application or display belongs to the session and is never saved.
+Both Canvases share that selection and store their own layer transforms.
+The reader opens `direct_screen_capture_video` as Auto, preserving its
+effective unit scale on both Canvases. The next save writes the unified
+component.
 
 OCR Visions reference `video_component_internal_id` and analyze the component
 after effects, before Program cropping, placement, visibility, and compositing.

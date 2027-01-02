@@ -33,8 +33,14 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   public let persistenceCoordinator: WorkspaceV4PersistenceCoordinator
   public let appletData: WorkspaceAppletData
   private let transientURL = URL(string: "ldtx-untitled://workspace/\(UUID())")!
-  /// Names the output start that is saving the document, until it is done or cancelled.
+  /// Stop and Close can invalidate this attempt until Start joins the command queue.
   var outputStartPreparation: UUID?
+  var outputStartInFlight = false
+  var outputDialogDestinations: WorkspaceV4RecordingSession.OutputDestinations?
+  /// Reads the saved package for each validation before starting output.
+  var readWorkspaceForOutput: @MainActor (URL, URL) async throws -> WorkspaceV4Bundle = {
+    try await WorkspaceAppletCoordinator.readPersistedWorkspace(at: $0, modelCacheURL: $1)
+  }
   /// Saves the document as the Save command does, and returns whether it was saved.
   lazy var saveDocumentForOutput: @MainActor () async throws -> Bool = { [weak self] in
     guard let document = self?.window?.windowController?.document as? NSDocument else {
@@ -347,19 +353,38 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       onSelectPortrait: { [weak document] in document?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
+    persistenceCoordinator.deferredScreenRemovals = { [weak document] in
+      document?.deferredScreenRemovals ?? []
+    }
+    document.willReloadDuringOutput = { [weak persistenceCoordinator] in
+      persistenceCoordinator?.retainPresentationBeforeReload()
+    }
+    document.onScreenCaptureRemoved = {
+      [weak document, weak captures = windowRuntime.screenCaptures] id in
+      if document?.isOutputActive == true {
+        // The document repeats the removal at output end unless the screen returns.
+        captures?.cancelSelection(id)
+      } else {
+        captures?.stop(id, removingComponent: true)
+      }
+    }
     recordingSession.streamStatusDidChange = { [weak document] status in
       document?.streamStatus = status
     }
     recordingSession.twitchEnhancedBroadcastingDidChange = { [weak document] summary in
       document?.twitchEnhancedBroadcasting = summary
     }
-    recordingSession.confirmOutputStart = { [weak document] plan in
-      await document?.confirmOutputStart(plan) ?? false
-    }
     self.recordingSession = recordingSession
     self.audioCoordinator = audioCoordinator
     self.visionFeature = visionFeature
+    recordingSession.confirmOutputStart = { [weak document] plan in
+      await document?.confirmOutputStart(plan) ?? false
+    }
     deviceRegistry.errorHandler = { [weak self] in self?.reportError($0) }
+    windowRuntime.screenCaptures.onStopFailure = { [weak self] error in
+      guard let self else { return }
+      if isClosing { queueShutdownFailure(error) } else { reportError(error) }
+    }
     windowRuntime.captureSessionCoordinator.setReconnectingCamerasDidChange { [weak self] in
       Task { @MainActor in self?.refreshUnavailableCameraIDs() }
     }
@@ -437,6 +462,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     recordingSession.stateDidChange = { [weak self] (state: WorkspaceRecordingState) in
       guard let self else { return }
       self.document.recordingState = state
+      if self.document.outputDialog == nil { self.outputDialogDestinations = nil }
       self.document.isOutputActive = state.isOutputActive
       self.document.isLocalRecording = self.recordingSession.isLocalRecording
       self.visionFeature.outputStateDidChange()
@@ -564,6 +590,12 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   }
 
   private var pendingShutdownFailures: [String] = []
+
+  func queueShutdownFailure(_ error: NSError) {
+    queueShutdownFailure(
+      [error.localizedDescription, error.localizedFailureReason, error.localizedRecoverySuggestion]
+        .compactMap { $0 }.joined(separator: "\n\n"))
+  }
 
   func queueShutdownFailure(_ message: String) {
     if !pendingShutdownFailures.contains(message) { pendingShutdownFailures.append(message) }

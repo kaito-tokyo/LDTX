@@ -23,15 +23,31 @@ struct VideoLayerFrame: Equatable {
   let baseWidth: Double
   let baseHeight: Double
 
-  /// Returns nil for kinds whose size is unknown. A Clock's size is only known to
-  /// the renderer, so it needs `clockPixelSize`, its size at scale 1 in canvas pixels.
+  /// Screen captures and clocks use a measured size in canvas pixels.
   init?(
     component: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent?,
     transform: Ldtx_Workspace_V4_BasicTransform,
-    canvasWidth: Double, canvasHeight: Double, clockPixelSize: CGSize? = nil
+    canvasWidth: Double, canvasHeight: Double, measuredSize: CGSize? = nil
   ) {
     guard canvasWidth > 0, canvasHeight > 0 else { return nil }
     switch component {
+    case .screenCaptureVideo(let screen):
+      // During output a reload can change Custom dimensions before the
+      // runtime adopts them. A drag must still scale the visible image.
+      let size: CGSize
+      if let measuredSize {
+        size = measuredSize
+      } else if let width = screen.width, let height = screen.height {
+        size = CGSize(width: Int(width), height: Int(height))
+      } else {
+        return nil
+      }
+      let left = Self.unit(transform.leftInset?.double ?? 0)
+      let right = Self.unit(transform.rightInset?.double ?? 0)
+      let top = Self.unit(transform.topInset?.double ?? 0)
+      let bottom = Self.unit(transform.bottomInset?.double ?? 0)
+      baseWidth = max(0, 1 - left - right) * size.width / canvasWidth
+      baseHeight = max(0, 1 - top - bottom) * size.height / canvasHeight
     case .vfxSource, .image:
       // An Image, like a VFX Source, covers the canvas at scale 1 before its insets crop it.
       let left = Self.unit(transform.leftInset?.double ?? 0)
@@ -49,9 +65,9 @@ struct VideoLayerFrame: Equatable {
       baseWidth = Double(widget.viewportWidth ?? 0) / canvasWidth
       baseHeight = Double(widget.viewportHeight ?? 0) / canvasHeight
     case .clock:
-      guard let clockPixelSize else { return nil }
-      baseWidth = Double(clockPixelSize.width) / canvasWidth
-      baseHeight = Double(clockPixelSize.height) / canvasHeight
+      guard let measuredSize else { return nil }
+      baseWidth = Double(measuredSize.width) / canvasWidth
+      baseHeight = Double(measuredSize.height) / canvasHeight
     default:
       return nil
     }

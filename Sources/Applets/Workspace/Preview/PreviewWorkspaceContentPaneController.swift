@@ -135,6 +135,7 @@
         var videoRange: UInt32 = 0
         encoder.setBytes(&state, length: MemoryLayout.size(ofValue: state), index: 1)
         encoder.setBytes(&videoRange, length: MemoryLayout.size(ofValue: videoRange), index: 2)
+        PreviewRegionPipeline.setChromaLocation(of: nil, on: encoder)
         for rect in [regions.landscape, regions.portrait] where rect.width > 0 && rect.height > 0 {
           var region = SIMD4<UInt32>(
             UInt32(rect.minX), UInt32(rect.minY), UInt32(rect.width), UInt32(rect.height))

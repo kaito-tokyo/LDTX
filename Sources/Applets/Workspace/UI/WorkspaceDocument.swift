@@ -25,7 +25,36 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   }
   @ObservationIgnored private var onRelease: (@MainActor (UUID) -> Void)?
   private let configuration: URLDocumentConfiguration?
-  public private(set) var workspace: WorkspaceV4Bundle
+  @ObservationIgnored public var willReloadDuringOutput: (@MainActor () -> Void)?
+  @ObservationIgnored public var onScreenCaptureRemoved: (@MainActor (Int64) -> Void)?
+  /// The running output still uses these screens, even if a different
+  /// component in the reloaded document has taken the same ID.
+  @ObservationIgnored public private(set) var deferredScreenRemovals: Set<Int64> = []
+  public private(set) var workspace: WorkspaceV4Bundle {
+    didSet {
+      // Undo and Redo can remove and restore the same ID before an asynchronous
+      // observer runs. Retire its selection at the removal, independently of Save.
+      // A pending picker must also expire when a reload removes its screen
+      // during output, even though the existing stream is still in use.
+      guard let onScreenCaptureRemoved else { return }
+      func screenID(_ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper) -> Int64? {
+        switch wrapper.videoComponent {
+        case .screenCaptureVideo, .directScreenCaptureVideo: wrapper.internalID
+        default: nil
+        }
+      }
+      var removed = Set(oldValue.definition.videoComponents.compactMap(screenID))
+      guard !removed.isEmpty || !deferredScreenRemovals.isEmpty else { return }
+      for component in workspace.definition.videoComponents {
+        if let id = screenID(component) {
+          removed.remove(id)
+          deferredScreenRemovals.remove(id)
+        }
+      }
+      if isOutputActive { deferredScreenRemovals.formUnion(removed) }
+      for id in removed { onScreenCaptureRemoved(id) }
+    }
+  }
   /// Last content read from the canonical package, never a pre-write capture.
   public private(set) var workspaceSnapshot: WorkspaceV4Bundle?
   public var fileURL: URL? { configuration?.fileURL }
@@ -64,8 +93,25 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
     operationErrors.append(WorkspaceEditTargetMissingError(internalID: internalID) as NSError)
   }
 
-  public var isOutputActive = false
-  public var recordingState: WorkspaceRecordingState = .idle
+  public var isOutputActive = false {
+    didSet {
+      // Stop may leave the command queue stalled. Retire removed screens as
+      // soon as output ends, independently of the next runtime reconstruction.
+      guard oldValue, !isOutputActive, !deferredScreenRemovals.isEmpty else { return }
+      let removed = deferredScreenRemovals
+      deferredScreenRemovals.removeAll()
+      for id in removed { onScreenCaptureRemoved?(id) }
+    }
+  }
+  /// A dialog belongs to this window, never to the saved Workspace.
+  public var outputDialog: WorkspaceOutputDialog?
+  public var recordingState: WorkspaceRecordingState = .idle {
+    didSet {
+      if let command = outputDialog?.command, !command.applies(to: recordingState) {
+        outputDialog = nil
+      }
+    }
+  }
   public var isLocalRecording = false
   public var requestsOutputStatus = false
   public var streamStatus: [WorkspaceStreamStatus.Destination: WorkspaceStreamStatus] = [:]
@@ -87,11 +133,19 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   /// A plan already shown is cancelled first.
   public func confirmOutputStart(_ plan: OutputStartPlan) async -> Bool {
     resolveOutputStart(proceed: false)
-    guard !isClosed else { return false }
+    guard !isClosed, outputDialog == nil || outputDialog?.command == .stop else {
+      return false
+    }
     return await withCheckedContinuation { continuation in
       outputStartContinuation = continuation
       pendingOutputStart = plan
     }
+  }
+
+  /// Ignore buttons belonging to a replaced or interrupted plan.
+  func resolveOutputStart(_ plan: OutputStartPlan, proceed: Bool) {
+    guard pendingOutputStart?.id == plan.id, outputDialog == nil else { return }
+    resolveOutputStart(proceed: proceed)
   }
 
   /// Answers the shown plan, if any. Stopping output or closing the Workspace cancels it.
@@ -353,6 +407,7 @@ extension WorkspaceDocument: ReadableDocument {
     async throws
   {
     try snapshot.definition.validateRichTextDocuments()
+    if isOutputActive { willReloadDuringOutput?() }
     workspaceSnapshot = snapshot
     workspace = snapshot
   }

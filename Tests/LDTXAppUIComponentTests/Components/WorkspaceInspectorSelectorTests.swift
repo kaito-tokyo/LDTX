@@ -18,7 +18,9 @@ extension AppUIComponentTestSuite.Shard1 {
       expectTrue(WorkspaceInspectorSelector(kind: .workspaceOutput, internalID: 7) == nil)
       expectTrue(WorkspaceInspectorKind(rawValue: 0) == nil)
 
-      for selector: WorkspaceInspectorSelector in [.variableStore, .ocrVision(13)] {
+      for selector: WorkspaceInspectorSelector in [
+        .variableStore, .ocrVision(13), .screenCaptureVideoComponent(7),
+      ] {
         expectEqual(selector.asRepresentation().selector, selector)
       }
       expectTrue(

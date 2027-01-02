@@ -31,7 +31,8 @@ public protocol WorkspaceRuntimeActions: AnyObject {
     WorkspaceCommandOutcome, Never
   >
   @MainActor func updateProgramRuntimes()
-  @MainActor func startOutput() async throws
+  @MainActor func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4)
+    async throws
   @MainActor var canCutRecording: Bool { get }
   @MainActor func cutRecording() async
   @MainActor func pauseOutput() async
@@ -39,6 +40,11 @@ public protocol WorkspaceRuntimeActions: AnyObject {
   @MainActor func updateMixPreferences()
   @MainActor func captureScreenshots() async throws -> [WorkspaceScreenshot]
   @MainActor func openScreenshotsDirectory()
+  /// Saved screens whose failures must remain visible while output defers a reload.
+  @MainActor var outputScreenInputs: [(id: Int64, name: String?)] { get }
+  @MainActor func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus?
+  @MainActor func selectScreenContent(_ id: Int64) -> Bool
+  @MainActor func stopScreenCapture(_ id: Int64)
   /// The state of the page of the Web Widget `internalID` as saved, or nil if the saved
   /// Workspace has no such Web Widget. Reading it in a view tracks changes.
   @MainActor func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus?
@@ -55,6 +61,53 @@ public protocol WorkspaceRuntimeActions: AnyObject {
   @MainActor func openLauncherEntry(_ entry: WorkspaceLauncherEntry)
 }
 
+/// The frame selection policy installed by the running capture.
+public enum ScreenCaptureQuality: Equatable, Sendable {
+  case optimal, scheduled, buffered, bestEffort
+}
+
+public struct ScreenCaptureTiming: Equatable, Sendable {
+  public let quality: ScreenCaptureQuality
+  /// Hertz, with equal bounds for a fixed mode. Nil if the screen is unknown.
+  public let refreshRate: ClosedRange<Double>?
+
+  public init(quality: ScreenCaptureQuality, refreshRate: ClosedRange<Double>?) {
+    self.quality = quality
+    self.refreshRate = refreshRate
+  }
+}
+
+public struct WorkspaceScreenCaptureStatus: Equatable, Sendable {
+  public enum State: Equatable, Sendable {
+    case unselected, selecting, starting, capturing, changingContent, unavailable
+    case failed(String)
+  }
+  public let state: State
+  /// Pixel extent of the currently published frame, independent of Workspace settings.
+  public let resolution: CGSize?
+  /// A previous capture can still be unresolved during selection or startup.
+  public let captureError: String?
+  public let selectionError: String?
+
+  public let timing: ScreenCaptureTiming?
+
+  public init(
+    state: State, resolution: CGSize? = nil, captureError: String? = nil,
+    selectionError: String? = nil,
+    timing: ScreenCaptureTiming? = nil
+  ) {
+    self.timing = timing
+    self.state = state
+    self.resolution = resolution
+    if case .failed(let message) = state {
+      self.captureError = message
+    } else {
+      self.captureError = captureError
+    }
+    self.selectionError = selectionError
+  }
+}
+
 /// What the runtime is doing with a saved Web Widget's page.
 public enum WorkspaceWebWidgetStatus: Equatable, Sendable {
   case loading
@@ -67,6 +120,10 @@ public enum WorkspaceWebWidgetStatus: Equatable, Sendable {
 }
 
 extension WorkspaceRuntimeActions {
+  @MainActor public var outputScreenInputs: [(id: Int64, name: String?)] { [] }
+  @MainActor public func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? { nil }
+  @MainActor public func selectScreenContent(_ id: Int64) -> Bool { false }
+  @MainActor public func stopScreenCapture(_ id: Int64) {}
   @MainActor public var canCutRecording: Bool { false }
   @MainActor public func cutRecording() async {}
   @MainActor public func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? { nil }

@@ -106,3 +106,24 @@ Feature: pace and normalize output time
     Given a Canvas of 1920x1080 at 60 fps on a clock with a 2-second key frame interval
     When a rendition is larger than the Canvas, has a frame rate that does not divide 60, or another key frame interval
     Then the output session refuses it
+
+  @LUB-1059.13 @Unit
+  Scenario: Deliver a tick requested during a Program change
+    Given Landscape and Portrait share a clock
+    When a tick is requested while the Canvases are changing size and key frame interval
+    Then delivery waits for both Canvases to adopt their new sizes
+    And both frames carry the same tick with the new key frame interval
+
+  @LUB-1059.14 @Integration
+  Scenario: Start both clock-aligned renditions during a preview key frame
+    Given Landscape and Portrait previews share the Workspace clock
+    When both outputs are ready while only one preview has received a key frame tick
+    Then neither output encodes that preview tick
+    And both first encoded samples carry the presentation time of the next key frame tick
+
+  @LUB-1059.15 @Integration
+  Scenario: Start both clock-aligned renditions without a preview
+    Given neither Canvas has started its preview
+    When the first clock tick occurs during the output started notification
+    Then both outputs are already running
+    And both first encoded samples carry the presentation time of that first tick

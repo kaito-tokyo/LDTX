@@ -288,10 +288,11 @@ extension WorkspaceWindowRuntime {
       definition: definition, canvas: canvas, physicalDeviceIDs: physicalDeviceIDs,
       timeSeconds: Float(ProcessInfo.processInfo.systemUptime), variableStore: variableStore,
       images: workspace.images)
-    let producer = overlayProducer(for: target)
-    producer.update(configuration: projection.configuration, preferences: projection.preferences)
-    projection.configuration.overlayTextures = producer.textures
+    // Selection validation and peak meters also request projections. Neither
+    // may change the assets of the Program currently on air.
+    projection.configuration.overlayTextures = overlayProducer(for: target).textures
     projection.configuration.images = images
+    projection.configuration.screenFrames = screenCaptures.frames
     return projection
   }
 

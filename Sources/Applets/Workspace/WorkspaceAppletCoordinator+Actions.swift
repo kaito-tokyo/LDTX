@@ -12,6 +12,7 @@ import LDTXProgramRuntime
 import LDTXRTMPS
 import LDTXTaskQueue
 import LDTXVision
+import LDTXWorkspaceAppletInterface
 import LDTXWorkspaceAppletModel
 import LDTXWorkspaceAppletService
 import LDTXWorkspaceAppletUI
@@ -57,7 +58,8 @@ extension WorkspaceAppletCoordinator {
   public var isClosing: Bool { closeRequestTask != nil }
 
   public var canCutRecording: Bool {
-    !isClosing && !document.isClosed && recordingSession.canCutRecording
+    !isClosing && !document.isClosed && document.outputDialog == nil
+      && recordingSession.canCutRecording
       && !transactionalCommands.contains(.cutRecording)
       && !transactionalCommands.contains(.stopOutputSession)
   }
@@ -71,13 +73,15 @@ extension WorkspaceAppletCoordinator {
   func cutRecording(using cut: @escaping @MainActor () async throws -> Void) async
     -> WorkspaceCommandOutcome
   {
+    let requestedState = recordingSession.state
     if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
     return await transactionalCommands.submit(
       .cutRecording,
       validate: { [self] in try validateOutputStop() },
       operation: { [self] in
-        // A Stop or Close may have arrived while this Cut waited in the queue.
-        guard !isClosing, !transactionalCommands.contains(.stopOutputSession)
+        // Stop or Close can supersede a queued Cut.
+        guard !isClosing, recordingSession.state == requestedState,
+          !transactionalCommands.contains(.stopOutputSession)
         else { return }
         try await cut()
       })
@@ -94,9 +98,8 @@ extension WorkspaceAppletCoordinator {
   public func perform(_ action: WorkspaceAction) async -> [WorkspaceScreenshot]? {
     guard actionState(action).isEnabled else { return nil }
     switch action {
-    case .stopOutput: await stopOutput()
-    case .startPauseOutput:
-      await toggleOutput(document: document, documentContext: workspaceDocument)
+    case .stopOutput, .startPauseOutput:
+      await requestOutputCommand(action)
     case .captureScreenshots:
       do { return try await captureScreenshots() } catch {
         // A closing capture is retained for application-level presentation.
@@ -112,6 +115,55 @@ extension WorkspaceAppletCoordinator {
       }
     }
     return nil
+  }
+
+  private func requestOutputCommand(_ action: WorkspaceAction) async {
+    let command: WorkspaceOutputCommand
+    if action == .stopOutput {
+      command = .stop
+    } else if document.recordingState == .recording {
+      command = .pause
+    } else {
+      guard !outputStartInFlight else { return }
+      command = document.recordingState == .paused ? .resume : .start
+      let settings = document.workspaceOutputSettings
+      if settings.twitchEnabled == true
+        && settings.twitchSettings?.mode?.usesEnhancedBroadcasting == true
+      {
+        // The plan sheet is the confirmation for Enhanced Broadcasting and Dual Format.
+        await toggleOutput(document: document, documentContext: workspaceDocument) { [self] in
+          try await startOutput(requestedSettings: settings)
+        }
+        return
+      }
+      do {
+        outputDialogDestinations = try recordingSession.outputDestinations(for: settings)
+      } catch {
+        reportError(commandFailure(.startOutputSession, error))
+        document.outputFailureMessage = error.localizedDescription
+        return
+      }
+    }
+    document.outputDialog = .init(command, settings: document.workspaceOutputSettings)
+  }
+
+  func resolveOutputDialog(_ dialog: WorkspaceOutputDialog, proceed: Bool) async {
+    guard document.outputDialog?.id == dialog.id, !document.isClosed, !isClosing else { return }
+    let destinations = outputDialogDestinations
+    outputDialogDestinations = nil
+    document.outputDialog = nil
+    let command = dialog.command
+    guard proceed, command.isEnabled(in: self) else { return }
+    switch command {
+    case .stop: await stopOutput()
+    case .pause: await pauseOutput()
+    case .start, .resume:
+      guard let destinations else { return }
+      await toggleOutput(document: document, documentContext: workspaceDocument) { [self] in
+        try await startOutput(
+          requestedSettings: dialog.settings, confirmedDestinations: destinations, using: nil)
+      }
+    }
   }
 
   public func captureScreenshots() async throws -> [WorkspaceScreenshot] {
@@ -139,15 +191,7 @@ extension WorkspaceAppletCoordinator {
     do {
       screenshots = try await capture()
     } catch {
-      if isClosing {
-        let error = error as NSError
-        queueShutdownFailure(
-          [
-            error.localizedDescription, error.localizedFailureReason,
-            error.localizedRecoverySuggestion,
-          ]
-          .compactMap { $0 }.joined(separator: "\n\n"))
-      }
+      if isClosing { queueShutdownFailure(error as NSError) }
       throw error
     }
     if !screenshots.isEmpty { screenshotsDidSave?(screenshots) }
@@ -215,6 +259,62 @@ extension WorkspaceAppletCoordinator {
 
   public var latestRecordingBundleURL: URL? {
     recordingSession.latestRecordingBundleURL
+  }
+
+  public var outputScreenInputs: [(id: Int64, name: String?)] {
+    guard document.isOutputActive, let saved = persistenceCoordinator.persistedWorkspace else {
+      return []
+    }
+    return saved.definition.videoComponents.compactMap { component in
+      guard let id = component.internalID,
+        windowRuntime.screenCaptures.savedSettings(for: id) != nil
+      else { return nil }
+      return (id, component.displayName)
+    }
+  }
+
+  public func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? {
+    let pool = windowRuntime.screenCaptures
+    guard !isClosing, !document.isClosed, persistenceCoordinator.hasPersistedWorkspace,
+      pool.savedSettings(for: id) != nil
+    else { return nil }
+    let state: WorkspaceScreenCaptureStatus.State
+    if pool.isSelecting(id) {
+      let current = pool.state(for: id)
+      state = current == .capturing || current == .unavailable ? .changingContent : .selecting
+    } else {
+      switch pool.state(for: id) {
+      case .unselected: state = .unselected
+      case .selecting: state = .selecting
+      case .starting: state = .starting
+      case .capturing: state = .capturing
+      case .unavailable: state = .unavailable
+      case .failed(let message): state = .failed(message)
+      }
+    }
+    return .init(
+      state: state, resolution: pool.resolution(for: id), captureError: pool.captureErrors[id],
+      selectionError: pool.selectionErrors[id], timing: pool.timing(for: id))
+  }
+
+  public func selectScreenContent(_ id: Int64) -> Bool {
+    guard screenCaptureStatus(id) != nil,
+      let component = document.workspaceDefinition.videoComponents.first(where: {
+        $0.internalID == id
+      })
+    else { return false }
+    switch component.videoComponent {
+    case .screenCaptureVideo, .directScreenCaptureVideo: break
+    default: return false
+    }
+    return windowRuntime.screenCaptures.select(id) { [weak self] error in
+      guard let self, !isClosing else { return }
+      reportError(error)
+    }
+  }
+
+  public func stopScreenCapture(_ id: Int64) {
+    windowRuntime.screenCaptures.stop(id)
   }
 
   public func webWidgetStatus(internalID: Int64) -> WorkspaceWebWidgetStatus? {

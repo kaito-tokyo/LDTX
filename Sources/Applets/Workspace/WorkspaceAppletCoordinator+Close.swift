@@ -49,7 +49,10 @@ extension WorkspaceAppletCoordinator {
       reportError(error)
       return .rejected(error as NSError)
     }
+    windowRuntime.screenCaptures.cancelPendingSelections()
     cancelOutputStartPreparation()
+    document.outputDialog = nil
+    outputDialogDestinations = nil
     let task = Task { @MainActor [self] in
       if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
       let result = await transactionalCommands.submit(
@@ -145,7 +148,7 @@ extension WorkspaceAppletCoordinator {
     await drainScreenshotCaptures()
     phase("screenshots", completed: true)
     phase("runtime", completed: false)
-    await windowRuntime.shutdownAndWait(diagnosticID: closeID)
+    var failures = await windowRuntime.shutdownAndWait(diagnosticID: closeID)
     phase("runtime", completed: true)
     phase("capture", completed: false)
     await withCheckedContinuation { continuation in
@@ -155,14 +158,21 @@ extension WorkspaceAppletCoordinator {
     phase("audio", completed: false)
     await audioCoordinator.stopAndReset()
     phase("audio", completed: true)
-    guard windowRuntime.captureSessionCoordinator.isFullyStopped(),
-      audioCoordinator.isFullyStopped()
-    else {
+    if !windowRuntime.captureSessionCoordinator.isFullyStopped()
+      || !audioCoordinator.isFullyStopped()
+    {
       Self.shutdownLogger.error(
         "workspace close id=\(closeID, privacy: .public) phase=verification code=2")
-      throw NSError(
-        domain: "WorkspaceClose", code: 2,
-        userInfo: [NSLocalizedDescriptionKey: "Workspace resources have not finished stopping."])
+      failures.append(
+        NSError(
+          domain: "WorkspaceClose", code: 2,
+          userInfo: [NSLocalizedDescriptionKey: "Workspace resources have not finished stopping."]))
+    }
+    // Keep the first cause for the Close command and present the remaining
+    // failures with it, alongside any screenshot errors from this drain.
+    if let first = failures.first {
+      for error in failures.dropFirst() { queueShutdownFailure(error) }
+      throw first
     }
   }
 }

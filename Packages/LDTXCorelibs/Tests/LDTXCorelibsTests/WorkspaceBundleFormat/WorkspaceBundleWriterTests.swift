@@ -7,6 +7,96 @@ import Testing
 
 @Suite
 struct WorkspaceBundleWriterIntegrationTestSuite {
+  @Test("LUB-1002: Custom persists and legacy Direct reopens as Auto")
+  func screenCaptureRoundTrip() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let program = LdtxInternalID.make(milliseconds: 3, sub: 1)
+    let legacy = LdtxInternalID.make(milliseconds: 2, sub: 5)
+    let definition = Ldtx_Workspace_V4_WorkspaceDefinitionV4.with {
+      $0.programs = [
+        .with {
+          $0.internalID = program
+          $0.displayName = "Program"
+        }
+      ]
+      $0.videoComponents = [
+        .with {
+          $0.videoComponent = .screenCaptureVideo(
+            .with {
+              $0.internalID = LdtxInternalID.make(milliseconds: 1, sub: 4)
+              $0.displayName = "画面"
+              $0.width = 1920
+              $0.height = 1080
+            })
+        },
+        .with {
+          $0.videoComponent = .directScreenCaptureVideo(
+            .with {
+              $0.internalID = legacy
+              $0.displayName = "等倍"
+              $0.hidesCursor = true
+            })
+        },
+      ]
+    }
+    let workspace = WorkspaceV4Bundle(
+      definitionExternalID: WorkspaceBundleWriterV4.makeExternalID().uuidString.lowercased(),
+      preferencesExternalID: WorkspaceBundleWriterV4.makeExternalID().uuidString.lowercased(),
+      definition: definition,
+      preferences: .with {
+        $0.landscapeProgramPreferences[program] = .with {
+          $0.videoLayerInternalIds = [legacy]
+          $0.videoLayerTransforms[legacy] = .with {
+            $0.translationX = .with { $0.set(num: -12, den: 1920) }
+            $0.scaleX = .with { $0.set(num: 3, den: 1) }
+          }
+        }
+        $0.portraitProgramPreferences = $0.landscapeProgramPreferences
+      })
+    try WorkspaceBundleWriterV4().write(workspace, to: url)
+    let migratedBundle = try WorkspaceBundleReaderV4(at: url).read()
+    let loaded = migratedBundle.definition
+    for canvas in [
+      migratedBundle.preferences.landscapeProgramPreferences,
+      migratedBundle.preferences.portraitProgramPreferences,
+    ] {
+      let transform = canvas[program]?.videoLayerTransforms[65539]
+      expectEqual(transform?.translationX?.num, -12)
+      expectTrue(transform?.scaleX == nil)
+    }
+    let normalized = try WorkspaceInternalIDNormalizerV4.normalize(workspace)
+    expectEqual(loaded.videoComponents.first, normalized.definition.videoComponents.first)
+    expectEqual(loaded.videoComponents.compactMap(\.displayName), ["画面", "等倍"])
+    expectEqual(loaded.videoComponents.compactMap(\.internalID), [32771, 65539])
+    expectEqual(loaded.videoComponents[0].renderingSize?.width, 1920)
+    guard case .screenCaptureVideo(let migrated) = loaded.videoComponents[1].videoComponent else {
+      Issue.record("Expected legacy Direct to load as Screen Capture Video")
+      return
+    }
+    expectTrue(migrated.usesAutomaticSize && migrated.hidesCursor == true)
+    try WorkspaceBundleWriterV4().write(migratedBundle, to: url)
+    let reopened = try WorkspaceBundleReaderV4(at: url).read()
+    expectEqual(reopened.definition, loaded)
+    expectTrue(loaded.videoComponents.allSatisfy { !$0.canBeVisionInput })
+  }
+
+  @Test("LUB-1002: Direct ignores old dimensions and omits them on the next save")
+  func directDiscardsLegacyDimensions() throws {
+    let direct = Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent.with {
+      $0.internalID = 32771
+      $0.displayName = "Native"
+      $0.hidesCursor = true
+    }
+    let current = try direct.serializedData()
+    // Former fields 3 and 4 encoded a fixed 640 × 360 capture.
+    let legacy = current + Data([0x18, 0x80, 0x05, 0x20, 0xe8, 0x02])
+    let decoded = try Ldtx_Workspace_V4_DirectScreenCaptureVideoComponent(serializedBytes: legacy)
+    expectEqual(decoded, direct)
+    let saved = try decoded.serializedData()
+    expectEqual(saved, current)
+  }
+
   @Test("LUB-1002: Imports clock without font size and discards reserved geometry")
   func importsClockWithoutFontSizeAndDiscardsReservedGeometry() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

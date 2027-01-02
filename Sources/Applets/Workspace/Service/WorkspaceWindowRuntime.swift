@@ -22,6 +22,7 @@ import Observation
 public final class WorkspaceWindowRuntime {
   public let persistenceCoordinator: WorkspaceV4PersistenceCoordinator
   public let captureSessionCoordinator: WorkspaceCaptureSessionCoordinator
+  public let screenCaptures = WorkspaceScreenCaptures()
   private let physicalDeviceIDsProvider: () -> [Int64: WorkspacePhysicalDeviceID]
   @ObservationIgnored private var componentFrameRenderer: VideoComponentFrameRenderer?
   private let localStateProvider: () -> WorkspaceLocalState
@@ -74,8 +75,10 @@ public final class WorkspaceWindowRuntime {
     landscapeOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
     portraitOverlays = ProgramOverlayProducer(webWidgets: webWidgets.board)
     variableStore = [LDTXVariableKey: String](definition: persistence.runtimeWorkspace.definition)
+    screenCaptures.synchronize(persistence.runtimeWorkspace.definition)
     persistence.runtimeWorkspaceAdopted = { [weak self] workspace in
       guard let self else { return }
+      screenCaptures.synchronize(workspace.definition)
       variableStore = [LDTXVariableKey: String](definition: workspace.definition)
       variableStoreGeneration = UUID()
     }
@@ -96,6 +99,7 @@ public final class WorkspaceWindowRuntime {
 
   public func shutdown() {
     isShutDown = true
+    screenCaptures.shutdown()
     webWidgets.retireAll()
     landscapeOverlays.stop()
     portraitOverlays.stop()
@@ -116,7 +120,7 @@ public final class WorkspaceWindowRuntime {
   private static let shutdownLogger = Logger(
     subsystem: "tokyo.kaito.ldtx", category: "WorkspaceRuntimeDrain")
 
-  public func shutdownAndWait(diagnosticID drainID: UUID = UUID()) async {
+  public func shutdownAndWait(diagnosticID drainID: UUID = UUID()) async -> [NSError] {
     func phase(_ name: String, completed: Bool) {
       Self.shutdownLogger.notice(
         "workspace runtime drain id=\(drainID, privacy: .public) phase=\(name, privacy: .public) completed=\(completed)"
@@ -124,6 +128,7 @@ public final class WorkspaceWindowRuntime {
     }
     phase("rendering", completed: false)
     isShutDown = true
+    let failures = await screenCaptures.shutdownAndWait()
     for runtime in [landscapeRuntime, portraitRuntime].compactMap({ $0 }) {
       await withCheckedContinuation { continuation in
         runtime.drainRendering { continuation.resume() }
@@ -146,6 +151,7 @@ public final class WorkspaceWindowRuntime {
       }
     }
     phase("components", completed: true)
+    return failures
   }
 
   private func observeVariableChanges() {
@@ -161,10 +167,24 @@ public final class WorkspaceWindowRuntime {
     }
   }
 
+  private var canvases: [(WorkspaceCanvasTarget, ProgramRuntime?)] {
+    [(.landscape, landscapeRuntime), (.portrait, portraitRuntime)]
+  }
+
   private func refreshOverlayContent() {
     guard !isShutDown, let programID = selectedProgramInternalID else { return }
-    for target in [WorkspaceCanvasTarget.landscape, .portrait] {
-      _ = projection(programInternalID: programID, target: target)
+    for (target, runtime) in canvases {
+      // A variable update must not apply a pending selection to a Canvas
+      // that still has the previous Program.
+      if let runtime,
+        runtime.programState.read({ $0?.videoLayerProgramName })
+          != WorkspaceRuntimeKey.key(for: programID)
+      {
+        continue
+      }
+      guard let current = projection(programInternalID: programID, target: target) else { continue }
+      overlayProducer(for: target).update(
+        configuration: current.configuration, preferences: current.preferences)
     }
   }
 
@@ -252,12 +272,7 @@ public final class WorkspaceWindowRuntime {
     // render on the clock it configures.
     let clockConfiguration = WorkspaceV4RenderGraph.clockConfiguration(
       definition: definition, physicalDeviceIDs: physicalDeviceIDsProvider())
-    landscapeRuntime?.clock.update(clockConfiguration)
-    if portraitRuntime?.clock !== landscapeRuntime?.clock {
-      portraitRuntime?.clock.update(clockConfiguration)
-    }
-    updateRuntime(landscapeRuntime, target: .landscape)
-    updateRuntime(portraitRuntime, target: .portrait)
+    updateCanvases(clockConfiguration)
   }
 
   public func removeProgram(
@@ -285,19 +300,56 @@ public final class WorkspaceWindowRuntime {
     updateRuntimes()
   }
 
-  private func updateRuntime(_ runtime: ProgramRuntime?, target: WorkspaceCanvasTarget) {
-    guard let selectedProgramInternalID else {
-      overlayProducer(for: target).stop()
-      images.retain([], owner: Self.imageOwner(target))
-      runtime?.clearProgram()
-      return
+  private func updateCanvases(_ timing: WorkspaceProgramClockConfiguration) {
+    let programID = selectedProgramInternalID
+    var prepared: [(WorkspaceCanvasTarget, WorkspaceV4RuntimeProjection?)] = []
+    var updates: [(runtime: ProgramRuntime, projection: WorkspaceV4RuntimeProjection?)] = []
+    for (target, runtime) in canvases {
+      let next = programID.flatMap { projection(programInternalID: $0, target: target) }
+      if let programID, next == nil {
+        // Keep a failed Canvas on its current Program. If this is a switch,
+        // its peer must stay on that Program too.
+        if let active = runtime?.programState.read({ $0?.videoLayerProgramName }),
+          active != WorkspaceRuntimeKey.key(for: programID)
+        {
+          return
+        }
+        continue
+      }
+      prepared.append((target, next))
+      if let runtime { updates.append((runtime, next)) }
     }
-    guard
-      let projection = projection(programInternalID: selectedProgramInternalID, target: target)
-    else { return }
-    images.retain(projection.configuration.composite.imageURLs, owner: Self.imageOwner(target))
-    runtime?.updateProgram(projection.configuration)
-    runtime?.updateProgramPreferences(projection.preferences)
+
+    // Both Workspace Canvases share one clock. Standalone runtimes can own
+    // separate clocks, so never nest a publication on a second clock.
+    for batch in Dictionary(grouping: updates, by: { ObjectIdentifier($0.runtime.clock) }).values {
+      guard let clock = batch.first?.runtime.clock else { continue }
+      clock.update(timing) {
+        for (runtime, next) in batch {
+          if let next {
+            runtime.updateProgram(next.configuration, preferences: next.preferences)
+          } else {
+            runtime.clearProgram()
+          }
+        }
+      }
+    }
+
+    // Earlier ticks now own all their inputs. Only now may the producers
+    // retire old assets, including those shared across Canvases.
+    var owners: [String: Set<URL>] = [:]
+    for (target, next) in prepared {
+      let owner = Self.imageOwner(target)
+      guard let next else {
+        overlayProducer(for: target).stop()
+        owners[owner] = []
+        continue
+      }
+      owners[owner] = next.configuration.composite.imageURLs
+      overlayProducer(for: target).update(
+        configuration: next.configuration, preferences: next.preferences)
+    }
+    images.retain(owners)
   }
 
   func overlayProducer(for target: WorkspaceCanvasTarget) -> ProgramOverlayProducer {

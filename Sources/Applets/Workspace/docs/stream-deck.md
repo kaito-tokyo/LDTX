@@ -24,8 +24,10 @@ of window focus. A sheet on the target or an application modal dialog temporaril
 disables the keys. Closing the target disables controls until a Workspace becomes
 active; there is no fallback to a different open Workspace. A press captures its
 target; changes to the displayed state or connection invalidate pending presses.
-Output uses the same toolbar admission and runtime actions. Screenshots use the
-same coordinator capture path and report errors in the Workspace error UI.
+Output uses the same toolbar admission and runtime actions. Start, Pause,
+Resume and Stop each require confirmation in the target Workspace. A second
+key press cannot confirm a pending change. Screenshots use the same coordinator
+capture path and report errors in the Workspace error UI.
 Hardware screenshot success does not open a result popover.
 
 One application-owned worker discovers devices once per second. Zero or multiple

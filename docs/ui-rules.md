@@ -10,6 +10,31 @@ This document is the source of truth for UI-specific behavior in LDTX.
 Implementation, tests, and reviews should follow these rules alongside the
 [design principles](design-principles.md).
 
+## Screen capture refresh rate
+
+The Screen Capture Video Inspector defaults Capture Size to Auto. Only
+Custom shows Width and Height. Resolution displays the published pixel
+dimensions or a dash without a frame. Keep the Auto preview selection in
+sync with the live size without editing the Workspace or adding Undo steps.
+
+Always show Refresh Rate and Capture Quality.
+Read the applied timing from the runtime. Do not classify the rate in a view.
+Show an em dash for each value when there is no active stream. A running
+stream shows a rate in Hz, a range for variable refresh or Unknown, together
+with the name and icon of its actual frame selection policy. Use a green check
+for Optimal, a blue clock for Scheduled, an orange stack for Buffered and a
+neutral dot for Best Effort. Include a text explanation in the help and
+accessibility hint. The rows are read-only and remain available during output.
+Keep displaying the original policy during a replacement selection until
+the old stream stops. A cancelled selection leaves the rows unchanged.
+
+## Video Layer editing
+
+Video components may constrain editing of the existing Video Layer fields.
+Keep the shared fields and their serialized representation unchanged. Screen
+Capture Video uses ordinary layer controls in Auto and Custom, including
+odd integer positions, cropping and independent scaling on each Canvas.
+
 ## VoiceOver identifies the target and reads live values on request
 
 - Give repeated controls the name of their Program, source, layer, marker,
@@ -133,6 +158,15 @@ Implementation, tests, and reviews should follow these rules alongside the
   in place of the mode description: each track's Canvas, size, frame rate and bit
   rate, then the track count and total bit rate with their configured maximums
   (Auto when unset).
+
+## Output changes require confirmation
+
+- Start, Pause, Resume and Stop each require confirmation in the target
+  Workspace, whether requested from the toolbar, Output menu or Stream Deck.
+  Cancel keeps the current output state. A response to a previous sheet cannot
+  authorize a new request. The Enhanced Broadcasting plan below is the single
+  start or resume confirmation for that mode.
+- A change in the Mac's lock state has no effect on output controls.
 
 ## Enhanced Broadcasting starts are confirmed in a sheet
 

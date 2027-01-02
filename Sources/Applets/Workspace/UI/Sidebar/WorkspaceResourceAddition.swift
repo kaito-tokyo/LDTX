@@ -19,6 +19,7 @@ enum WorkspaceAddSheet: String, Identifiable {
 
 enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
   case vfxSource = "VFX Source"
+  case screenCapture = "Screen Capture Video"
   case solidColor = "Solid Color"
   case linearGradient = "Linear Gradient"
   case radialGradient = "Radial Gradient"
@@ -32,6 +33,8 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
   var inspectorSelector: (Int64) -> WorkspaceInspectorSelector {
     switch self {
     case .vfxSource: WorkspaceInspectorSelector.vfxVideoComponent
+    case .screenCapture:
+      WorkspaceInspectorSelector.screenCaptureVideoComponent
     case .solidColor: WorkspaceInspectorSelector.solidColorFillVideoComponent
     case .linearGradient: WorkspaceInspectorSelector.linearGradientFillVideoComponent
     case .radialGradient: WorkspaceInspectorSelector.radialGradientFillVideoComponent
@@ -48,6 +51,9 @@ enum WorkspaceAddComponentKind: String, CaseIterable, Identifiable {
   {
     switch self {
     case .vfxSource: WorkspaceResourceFactory.makeVFXSource(id: id, name: name)
+    case .screenCapture:
+      WorkspaceResourceFactory.makeScreenCapture(
+        Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, id: id, name: name)
     case .solidColor: WorkspaceResourceFactory.makeSolidColor(id: id, name: name)
     case .linearGradient: WorkspaceResourceFactory.makeLinearGradient(id: id, name: name)
     case .radialGradient: WorkspaceResourceFactory.makeRadialGradient(id: id, name: name)

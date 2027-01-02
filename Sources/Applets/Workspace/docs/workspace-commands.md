@@ -43,13 +43,71 @@ there is no separate dirty flag, desired-value store, revision, or rollback hist
 | UpdateDeviceAssignment | Picker, resource addition and assignment observation enter the queue. Await structured Capture results and Audio restart result before completion. Unavailable cameras alone are successful assignments; actual start/configuration errors fail the command. |
 | SwitchProgram | Await both enabled output audio mixers. On failure restore only the previous selected ID and projections, preserve edits and output failure/cleanup, and do not restart output. |
 | StartOutputSession | Await model preparation, canonical validation and service startup result. A failed started operation awaits cleanup; a discarded pending Start does not stop an existing session. |
-| StopOutputSession | Stop/Pause await subscription/media/archive drain and finalization. Stop during Start queues behind Start without interrupting it. Current stop errors are distinct from retained prior UI failure text. |
+| StopOutputSession | Stop/Pause await subscription/media/archive drain and finalization. A confirmed Stop cancels a pending Start or Resume before admission, dismisses a pending plan and queues behind an admitted Start. Current stop errors are distinct from retained prior UI failure text. |
 | CloseWorkspace | Reject during active output or admitted Start. Queue after prior work, drain the output first so its failure rejects the close with nothing torn down, then await inference/Vision, preview GPU completion, runtime rendering, Overlay rendering (including retired overlays), component rendering, Capture and Audio stop. Verify stopped native coordinators before marking closed and releasing registration. |
 
 While output is active, Reconstruct, assignment, Start and Close are forbidden;
 Switch and Stop are allowed. Close during Start is forbidden: the user must wait
 for Stop completion before closing. Rejected input
 neither stops output nor changes the retry sequence.
+
+Start and Resume show the starting state before the first save or read,
+even when the Workspace has no unsaved changes. The controls enable Stop
+and disable another start while saving, adopting and rereading the
+Workspace and while reopening a stalled queue. A confirmed Stop or an accepted
+Close lets pending I/O finish but prevents that attempt from starting output.
+Cancelling the Stop sheet leaves the original request in progress.
+When retrying a failed output, clearing the previous session's references
+keeps the pending Stop confirmation open through startup.
+If preparation ends before startup, the controls reflect the session's
+current state, including a paused session after an unsuccessful Resume.
+
+The toolbar, Output menu and Stream Deck request the same confirmation in
+the target Workspace. Enhanced Broadcasting uses its stream plan for Start and
+Resume. Each response applies only to the sheet and operation still on screen.
+Keep the selected Twitch and YouTube assignments, their Keychain entries and
+the recording folder in memory for this attempt only. Compare the current
+output settings and active destinations before saving, after preparation,
+after capture access and after the user accepts an Enhanced Broadcasting plan.
+Recheck when the recording's audio inputs are ready. Once the main and
+VOD mixers for all enabled Canvases are ready, validate the destinations
+again before any Canvas can send media. This also applies to streaming
+without recording.
+If a destination changed, drain the prepared subscriptions and services,
+discard the unused recording and restore the idle or paused state.
+Disabling a service invalidates the confirmation even when its key stays the
+same. A change requires another explicit Start or Resume and leaves a paused
+session paused.
+
+Resolve the recording folder only if at least one Canvas will record. Use the
+Workspace assignment first, then the application default, then Movies. Compare
+the resolved folder URLs so changing an unused default or selecting the same
+folder keeps the confirmation valid. Use the confirmed URL for the write probe
+and recording packages, and the confirmed keys for streaming.
+
+The activity assertion requests that macOS keep the system and display
+awake during output. LDTX does not query the login session or observe lock
+notifications.
+
+Report a picker failure once in the Workspace and show the selection
+error in the Inspector until the next request. A failed selection leaves
+the stream state unchanged. Only a capture failure belongs in Content.
+Keep its issue visible while choosing a replacement and starting the new
+stream. Cancelling or failing to select must not announce the issue again.
+If both operations failed, the Inspector shows both messages. Clear the
+capture issue on recovery, explicit stop or removal of the input.
+A stream failure retires that stream while preserving any pending picker
+request or selection error. An explicit stop also cancels the request.
+
+Accepting Close immediately invalidates pending screen selections before
+waiting for earlier work. A late selection or picker error has no effect.
+Existing streams continue until runtime cleanup. Rejecting Close during
+output leaves pending selections intact.
+
+When a removed screen fails to stop, present the error once in the Workspace
+even if the user has already saved or restored the component. Keep the
+current capture independent of that failure. During Close, include the
+failure with the other shutdown errors.
 
 Capture publishes status before callbacks. Structured results separate missing
 hardware, per-camera execution failures and coordinator lifecycle errors. Audio

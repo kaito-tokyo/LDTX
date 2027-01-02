@@ -25,7 +25,7 @@ public final class ProgramImageStore: @unchecked Sendable {
   /// The longest side an image keeps after decoding, in pixels.
   public static let maximumPixelLength = 3840
 
-  private enum Entry {
+  fileprivate enum Entry {
     case decoding
     case ready(MetalVideoSource)
     case failed
@@ -47,8 +47,18 @@ public final class ProgramImageStore: @unchecked Sendable {
   /// Keeps the images `owner` draws, decoding the ones not yet decoded, and releases images that
   /// no owner draws any longer.
   public func retain(_ urls: Set<URL>, owner: String) {
+    retain([owner: urls])
+  }
+
+  /// Apply a Program switch to all affected Canvases together. An image
+  /// moving between them must not be evicted and decoded a second time.
+  /// A Canvas whose projection failed keeps its previous ownership.
+  public func retain(_ updates: [String: Set<URL>]) {
+    guard !updates.isEmpty else { return }
     let added: [URL] = lock.withLock {
-      owners[owner] = urls.isEmpty ? nil : urls
+      for (owner, urls) in updates {
+        owners[owner] = urls.isEmpty ? nil : urls
+      }
       let wanted = owners.values.reduce(into: Set<URL>()) { $0.formUnion($1) }
       entries = entries.filter { wanted.contains($0.key) }
       let added = wanted.filter { entries[$0] == nil }
@@ -63,10 +73,22 @@ public final class ProgramImageStore: @unchecked Sendable {
   /// The decoded image at `url`, or `nil` while it is being decoded, when it cannot be decoded,
   /// or when no owner retains it.
   public func source(for url: URL) -> MetalVideoSource? {
-    lock.withLock {
+    snapshot().source(for: url)
+  }
+
+  // @unchecked Sendable: finished Metal sources are immutable. A queued
+  // Program keeps the dictionary even if the next Program releases its URLs.
+  struct Snapshot: @unchecked Sendable {
+    fileprivate let entries: [URL: Entry]
+
+    func source(for url: URL) -> MetalVideoSource? {
       guard case .ready(let source) = entries[url] else { return nil }
       return source
     }
+  }
+
+  func snapshot() -> Snapshot {
+    lock.withLock { Snapshot(entries: entries) }
   }
 
   /// Waits until every image retained before this call has finished decoding or failed.

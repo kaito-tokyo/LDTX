@@ -22,7 +22,13 @@ import SwiftUI
 
 extension WorkspaceAppletCoordinator {
   public func startOutput() async throws {
-    try await startOutput { [self] in try await recordingSession.startWithResult().get() }
+    try await startOutput(requestedSettings: document.workspaceOutputSettings)
+  }
+
+  public func startOutput(requestedSettings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4)
+    async throws
+  {
+    try await startOutput(requestedSettings: requestedSettings, using: nil)
   }
 
   /// Every failure is reported once: a rejection before the command is submitted here, a failed
@@ -30,36 +36,69 @@ extension WorkspaceAppletCoordinator {
   /// cancelled is thrown without being reported.
   ///
   /// Output starts from the saved Workspace, so unsaved changes are saved first.
-  func startOutput(using start: @escaping @MainActor () async throws -> Void) async throws {
-    guard outputStartPreparation == nil else { throw CocoaError(.userCancelled) }
-    var began = false
-    var savesFirst = false
-    // Saving shows the start as begun. Once the operation has begun, it updates the state itself.
-    defer { if savesFirst, !began { document.recordingState = recordingSession.state } }
+  func startOutput(
+    requestedSettings settings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4? = nil,
+    confirmedDestinations: WorkspaceV4RecordingSession.OutputDestinations? = nil,
+    using start: (@MainActor () async throws -> Void)?
+  ) async throws {
+    guard !outputStartInFlight, document.outputDialog == nil else {
+      throw CocoaError(.userCancelled)
+    }
+    outputStartInFlight = true
+    let preparation = UUID()
+    outputStartPreparation = preparation
+    let requestedSettings = settings ?? document.workspaceOutputSettings
+    let requestedDestinations: WorkspaceV4RecordingSession.OutputDestinations
+    var attemptedStart = false
+    defer {
+      if !attemptedStart, document.recordingState == .starting {
+        document.recordingState = recordingSession.state
+      }
+      outputStartPreparation = nil
+      outputStartInFlight = false
+    }
     do {
+      // Reject a stale sheet before saving changes or preparing any outputs.
+      try validateOutputSettings(requestedSettings, includingRuntime: false)
       try validateOutputStartAdmission()
+      requestedDestinations = try recordingSession.outputDestinations(
+        for: requestedSettings, matching: confirmedDestinations)
       _ = try savedWorkspaceURL()
-      savesFirst = hasUnsavedChanges
-      if savesFirst { try await saveChangesForOutput() }
+      // Offer Stop throughout preparation, including the first read of an
+      // unchanged package. The session itself stays idle or paused until admission.
+      document.recordingState = .starting
+      if hasUnsavedChanges { try await saveChangesForOutput(preparation) }
       try await validateOutputWorkspace()
     } catch let error as CocoaError where error.code == .userCancelled {
       throw error
     } catch let error as WorkspaceNotSavedForOutputError {
       throw error
     } catch {
+      // A late read failure belongs to the cancelled attempt.
+      try checkOutputStartPreparation(preparation)
       reportError(commandFailure(.startOutputSession, error))
       throw error
     }
-    if transactionalCommands.isStalled { await transactionalCommands.resumeForNewRequests() }
+    try checkOutputStartPreparation(preparation)
+    if transactionalCommands.isStalled {
+      await transactionalCommands.resumeForNewRequests()
+      try checkOutputStartPreparation(preparation)
+    }
+    // Admission can wait for queue recovery. Once admitted, Stop queues behind Start.
     var cancellation: (any Error)?
     let result = await transactionalCommands.submit(
       .startOutputSession,
-      validate: { [self] in try validateOutputStartAdmission() },
+      validate: { [self] in
+        try checkOutputStartPreparation(preparation)
+        try validateOutputStartAdmission()
+      },
       reconcile: { [self] in
-        if began { _ = await recordingSession.stopWithResult() }
+        // Preparation can fail while Resume still owns an untouched paused session.
+        if attemptedStart, recordingSession.state != .paused {
+          _ = await recordingSession.stopWithResult()
+        }
       },
       operation: { [self] in
-        began = true
         document.recordingState = .starting
         document.isOutputActive = true
         defer {
@@ -69,7 +108,21 @@ extension WorkspaceAppletCoordinator {
         windowRuntime.updateRuntimes()
         await visionFeature.prepareForOutput()
         try await validateOutputWorkspace()
-        do { try await start() } catch let error as CocoaError where error.code == .userCancelled {
+        // An external edit during preparation must not swap the confirmed
+        // destinations or change an Enhanced start to one without a plan sheet.
+        try validateOutputSettings(requestedSettings, includingRuntime: true)
+        _ = try recordingSession.outputDestinations(
+          for: requestedSettings, matching: requestedDestinations)
+        attemptedStart = true
+        do {
+          if let start {
+            try await start()
+          } else {
+            try await recordingSession.startWithResult(
+              confirmedDestinations: requestedDestinations
+            ).get()
+          }
+        } catch let error as CocoaError where error.code == .userCancelled {
           // The user's choice is not a failure of the command: failing it would present an
           // error and discard the commands behind it, such as the Stop that cancelled.
           cancellation = error
@@ -89,6 +142,17 @@ extension WorkspaceAppletCoordinator {
   {
     Self.actionLogger.notice("output start rejected reason=\(reason, privacy: .public)")
     return NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: message])
+  }
+
+  private func validateOutputSettings(
+    _ requested: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4, includingRuntime: Bool
+  ) throws {
+    guard document.workspaceOutputSettings == requested,
+      !includingRuntime || windowRuntime.workspace.outputSettings == requested
+    else {
+      Self.actionLogger.notice("output start rejected reason=outputSettingsChanged")
+      throw WorkspaceV4RecordingSession.outputSettingsChanged
+    }
   }
 
   private func validateOutputStartAdmission() throws {
@@ -148,26 +212,22 @@ extension WorkspaceAppletCoordinator {
   /// Saves the unsaved changes, and returns once the runtime has adopted the saved Workspace.
   /// Throws `CocoaError.userCancelled` when output is stopped or the Workspace is closed in the
   /// meantime.
-  private func saveChangesForOutput() async throws {
-    let preparation = UUID()
-    outputStartPreparation = preparation
-    defer { if outputStartPreparation == preparation { outputStartPreparation = nil } }
-    func checkCancellation() throws {
-      guard outputStartPreparation == preparation else { throw CocoaError(.userCancelled) }
-    }
-    // Shows that the start was accepted, and lets Stop cancel it.
-    document.recordingState = .starting
+  private func saveChangesForOutput(_ preparation: UUID) async throws {
     let didSave = try await saveDocumentForOutput()
-    try checkCancellation()
+    try checkOutputStartPreparation(preparation)
     guard didSave else {
       Self.actionLogger.notice("output start stopped because the Workspace was not saved")
       throw WorkspaceNotSavedForOutputError()
     }
     await refreshPersistedWorkspace(userInitiated: true)
-    try checkCancellation()
+    try checkOutputStartPreparation(preparation)
   }
 
-  /// Ends a start that is saving. The save itself still finishes.
+  private func checkOutputStartPreparation(_ preparation: UUID) throws {
+    guard outputStartPreparation == preparation else { throw CocoaError(.userCancelled) }
+  }
+
+  /// Let an in-progress save or read finish, but prevent it from starting output.
   func cancelOutputStartPreparation() {
     outputStartPreparation = nil
   }
@@ -175,8 +235,7 @@ extension WorkspaceAppletCoordinator {
   func validateOutputWorkspace() async throws {
     let url = try savedWorkspaceURL()
     guard let documentContext = workspaceDocument else { throw CocoaError(.userCancelled) }
-    let disk = try await Self.readPersistedWorkspace(
-      at: url, modelCacheURL: document.modelCacheURL)
+    let disk = try await readWorkspaceForOutput(url, document.modelCacheURL)
     let runtime = windowRuntime.workspace
     /// The parts of a Workspace that differ from the saved one, by fixed names safe to log.
     func mismatches(_ workspace: WorkspaceV4Bundle) -> [String] {
