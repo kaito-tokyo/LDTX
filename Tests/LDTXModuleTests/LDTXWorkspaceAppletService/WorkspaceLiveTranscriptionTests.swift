@@ -12,6 +12,25 @@ import Testing
 
 @Suite(.tags(.easy))
 struct WorkspaceLiveTranscriptUnitTestSuite {
+  @Test("Successive speech inputs start exactly at the preceding buffer's end")
+  func continuousSpeechInput() {
+    var clock = WorkspaceSpeechInputClock()
+    for index in 0..<100 {
+      let time = clock.next(frameCount: 512, sampleRate: 48_000)
+      #expect(time.sampleTime == AVAudioFramePosition(index * 512))
+    }
+  }
+
+  @Test("Changing sample rate rounds forward and continues at the new rate")
+  func speechInputRateChange() {
+    var clock = WorkspaceSpeechInputClock()
+    _ = clock.next(frameCount: 512, sampleRate: 48_000)
+    let time = clock.next(frameCount: 128, sampleRate: 44_100)
+    #expect(time.sampleRate == 44_100)
+    #expect(time.sampleTime == 471)
+    #expect(clock.next(frameCount: 256, sampleRate: 44_100).sampleTime == 599)
+  }
+
   enum ResultKind: Sendable { case volatile, final }
 
   struct Case: Sendable, CustomTestStringConvertible {
