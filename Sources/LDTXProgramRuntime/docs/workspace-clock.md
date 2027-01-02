@@ -161,8 +161,10 @@ When ScreenCaptureKit reports that a stream has ended, the delegate and
 scheduler record that fact immediately, even if a close or replacement
 already retired the frame slot. The Workspace checks after draining copies.
 The capture checks again after waiting for any Auto resize to finish.
-Neither issues a second stop for an ended stream. A local copy or
-configuration failure still requires one stop for a running stream.
+Neither issues a second stop for an ended stream. Close and replacement
+still wait for pending Auto resizes, detachment of the sample output
+and the last queued callback. A local copy or configuration failure
+still requires one stop for a running stream.
 An explicit stop from macOS invalidates a pending picker reply even if
 the reply reaches the Workspace before its stop handler runs. A stream
 error leaves the pending selection available for recovery. If a local

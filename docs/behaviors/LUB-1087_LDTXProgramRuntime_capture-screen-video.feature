@@ -551,3 +551,10 @@ Feature: Capture video from content selected for a Workspace
     When the next samples are idle
     Then the first image remains available without waiting for another update
     And a sample from an inactive stream or a transitional surface cannot replace it
+
+  @LUB-1087.68 @Integration
+  Scenario: Drain an ended stream before closing or replacing it
+    Given macOS has ended a starting or running stream with local work pending
+    When the Workspace closes or a new selection replaces the stream
+    Then that operation waits for resizing and queued samples to drain
+    And the stream receives no second stop request

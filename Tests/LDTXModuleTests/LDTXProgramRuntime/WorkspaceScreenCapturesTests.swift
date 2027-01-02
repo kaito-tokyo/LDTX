@@ -1094,6 +1094,8 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     var stopError: NSError?
     var delayStop = false
     var stopContinuation: CheckedContinuation<Void, Never>?
+    var finishSystemStop: (@MainActor () async -> Void)?
+    func finishAfterSystemStop() async { await finishSystemStop?() }
 
     init(settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void) {
       self.settings = settings
@@ -2981,6 +2983,54 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(newStream.settings.fixedSize == nil && !newStream.settings.showsCursor)
     expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(newStream.stops, 1)
+  }
+
+  @Test(
+    "LUB-1087: Close and replacement wait for local cleanup after a system stop",
+    arguments: [false, true], [false, true])
+  func finishEndedStream(replace: Bool, starting: Bool) async throws {
+    let pool = WorkspaceScreenCaptures()
+    defer { pool.shutdown() }
+    let target = Target()
+    target.delayStart = starting
+    pool.synchronize(definition())
+    pool.start(target, for: 2)
+    try await until {
+      starting ? target.streams.first?.continuation != nil : pool.state(for: 2) == .capturing
+    }
+    let stream = try require(target.streams.first)
+    var release: CheckedContinuation<Void, Never>?
+    defer { release?.resume() }
+    var cleanups = 0
+    stream.finishSystemStop = {
+      cleanups += 1
+      await withCheckedContinuation { release = $0 }
+    }
+    stream.receive(.ended(nil))
+    let next = Target()
+    var closed = false
+    if replace { pool.start(next, for: 2) }
+    let close = Task { @MainActor in
+      if !replace {
+        expectTrue(await pool.shutdownAndWait().isEmpty)
+        closed = true
+      }
+    }
+    stream.continuation?.resume()
+    stream.continuation = nil
+    try await until { release != nil || closed || !next.streams.isEmpty }
+    expectTrue(!closed && next.streams.isEmpty)
+    expectEqual(cleanups, 1)
+    release?.resume()
+    release = nil
+    await close.value
+    if replace {
+      try await until { pool.state(for: 2) == .capturing }
+      expectEqual(next.streams.count, 1)
+      expectTrue(await pool.shutdownAndWait().isEmpty)
+    }
+    expectEqual(stream.stops, 0)
+    expectEqual(cleanups, 1)
   }
 
   @Test(

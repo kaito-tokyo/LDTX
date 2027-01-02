@@ -248,8 +248,14 @@ public final class WorkspaceScreenCaptures {
     operations[id] = Task { @MainActor [weak self] in
       await previous?.value
       await old?.scheduler.drain()
-      if let old, let stream = old.startedStream, !old.scheduler.streamEnded {
-        do { try await stream.stop() } catch {
+      if let old, let stream = old.startedStream {
+        do {
+          if old.scheduler.streamEnded {
+            await stream.finishAfterSystemStop()
+          } else {
+            try await stream.stop()
+          }
+        } catch {
           guard let self else { return }
           if self.closed {
             // Closing retires every generation, including a stop already in flight.

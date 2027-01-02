@@ -102,6 +102,12 @@ public enum ScreenVideoEvent {
 public protocol ScreenVideoStream: AnyObject {
   func start() async throws
   func stop() async throws
+  /// Drain local work when the delegate already reported the end of capture.
+  func finishAfterSystemStop() async
+}
+
+extension ScreenVideoStream {
+  public func finishAfterSystemStop() async {}
 }
 
 @MainActor
@@ -212,8 +218,23 @@ private final class VideoStream: ScreenVideoStream {
   }
 
   func stop() async throws {
-    defer { try? stream.removeStreamOutput(output, type: .screen) }
-    try await output.stop(after: updates) { try await stream.stopCapture() }
+    do {
+      try await output.stop(after: updates) { try await stream.stopCapture() }
+    } catch {
+      await detachOutput()
+      throw error
+    }
+    await detachOutput()
+  }
+
+  func finishAfterSystemStop() async {
+    await output.drainResizes(updates)
+    await detachOutput()
+  }
+
+  private func detachOutput() async {
+    // Prevent more callbacks before waiting for the last queued sample.
+    try? stream.removeStreamOutput(output, type: .screen)
     await withCheckedContinuation { continuation in queue.async { continuation.resume() } }
   }
 }
@@ -257,9 +278,14 @@ final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Senda
   }
 
   @MainActor
-  func stop(after updates: Task<Void, Never>?, stopCapture: () async throws -> Void) async throws {
+  func drainResizes(_ updates: Task<Void, Never>?) async {
     updates?.cancel()
     await updates?.value
+  }
+
+  @MainActor
+  func stop(after updates: Task<Void, Never>?, stopCapture: () async throws -> Void) async throws {
+    await drainResizes(updates)
     // The delegate can report the stream's end while an in-flight resize
     // finishes, after the Workspace has already requested a stop.
     guard activity.withLock({ $0 != .ended }) else { return }
