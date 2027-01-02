@@ -83,8 +83,10 @@ one quad over its `destinationRect` with its own fragment function.
   before clipping, allowing two units in the last place for pixel coordinates
   and accounting for both saved percentages' precision in the remaining
   extent. Carry that precision through scaling, since a fractional crop can
-  produce an integer destination size. Before adding the position and
-  clipping to the Canvas, round the scaled width and height toward zero.
+  produce an integer destination size. Round the origin down and the
+  scaled width and height toward zero before computing the opposite edge
+  and clipping to the Canvas. This keeps a fractional origin just below
+  a pixel boundary from adding a row or column.
   Mirroring then preserves the pixel dimensions. Sampling keeps the
   fractional source interval. Fractional boundaries and odd positions
   still use regular sampling.

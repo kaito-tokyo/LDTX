@@ -484,8 +484,10 @@ extension InputDeviceComponent {
       let tolerance = error * abs(scale) + (extent * scale.ulp + scaled.ulp) / 2
       return screenPixel(scaled, tolerance: tolerance).rounded(.towardZero)
     }
+    // Quantize the origin once. Adding an integral extent to a value just
+    // below a pixel boundary can otherwise round only the far edge up.
     return SIMD4(
-      screenPixel(destinationX), screenPixel(destinationY),
+      screenPixel(destinationX).rounded(.down), screenPixel(destinationY).rounded(.down),
       scaledExtent(source.z, by: destinationScaleX, error: extentError.x),
       scaledExtent(source.w, by: destinationScaleY, error: extentError.y))
   }

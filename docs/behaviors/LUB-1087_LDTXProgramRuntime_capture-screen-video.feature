@@ -290,9 +290,10 @@ Feature: Capture video from content selected for a Workspace
     Then the layer starts at <pixel> and covers exactly 640 by 360 pixels
 
     Examples:
-      | position    | pixel |
-      | 63, 7       | 63, 7 |
-      | 62.75, 6.75 | 62, 6 |
+      | position                 | pixel |
+      | 63, 7                    | 63, 7 |
+      | 62.75, 6.75              | 62, 6 |
+      | 76800/76801, 86400/86401 | 0, 0  |
 
   @LUB-1087.38 @Integration
   Scenario Outline: Exclude the cropped border when enlarging a screen

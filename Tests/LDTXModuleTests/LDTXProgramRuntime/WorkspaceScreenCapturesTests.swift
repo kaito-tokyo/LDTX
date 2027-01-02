@@ -2295,14 +2295,29 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     "LUB-1087: Saved screen positions preserve odd pixels without rounding fractional positions",
     arguments: [false, true])
   func savedScreenPosition(fractional: Bool) throws {
+    try checkScreenPosition(
+      horizontal: (fractional ? 251 : 252, 4 * 1920),
+      vertical: (fractional ? 27 : 28, 4 * 1080),
+      x: fractional ? 62 : 63, y: fractional ? 6 : 7)
+  }
+
+  @Test("LUB-1087: A fractional origin just below a pixel keeps the original screen size")
+  func fractionalScreenExtent() throws {
+    // Adding 640 or 360 to these origins rounds only the far edge up in Float.
+    try checkScreenPosition(horizontal: (40, 76801), vertical: (80, 86401), x: 0, y: 0)
+  }
+
+  private func checkScreenPosition(
+    horizontal: (Int32, UInt32), vertical: (Int32, UInt32), x: Int, y: Int
+  ) throws {
     var model = definition()
     model.programs = [.with { $0.internalID = 100 }]
     var preferences = Ldtx_Workspace_V4_WorkspacePreferencesV4()
     preferences.landscapeProgramPreferences[100] = .with {
       $0.videoLayerInternalIds = [1]
       $0.videoLayerTransforms[1] = .with {
-        $0.translationX = .with { $0.set(num: fractional ? 251 : 252, den: 4 * 1920) }
-        $0.translationY = .with { $0.set(num: fractional ? 27 : 28, den: 4 * 1080) }
+        $0.translationX = .with { $0.set(num: horizontal.0, den: horizontal.1) }
+        $0.translationY = .with { $0.set(num: vertical.0, den: vertical.1) }
       }
     }
     let canvas = try WorkspaceProgramCanvasSnapshot(
@@ -2322,10 +2337,8 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     renderer.beginSession(1)
     defer { renderer.endSession(1) }
     let frame = try renderer.render(configuration: config, sessionID: 1, frameID: 1)
-    let x = fractional ? 62 : 63
-    let y = fractional ? 6 : 7
-    try expectEqual(luma(frame, x - 1, y), 16)
-    try expectEqual(luma(frame, x, y - 1), 16)
+    if x > 0 { try expectEqual(luma(frame, x - 1, y), 16) }
+    if y > 0 { try expectEqual(luma(frame, x, y - 1), 16) }
     try expectEqual(luma(frame, x, y), 63)
     try expectEqual(luma(frame, x + 639, y + 359), 63)
     try expectEqual(luma(frame, x + 640, y), 16)
