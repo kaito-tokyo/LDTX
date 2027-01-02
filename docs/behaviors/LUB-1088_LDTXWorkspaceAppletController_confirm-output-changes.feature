@@ -128,14 +128,16 @@ Feature: Confirm Workspace output changes
 
   @LUB-1088.11 @UIComponent
   Scenario Outline: A Workspace read fails after the user answers Stop
-    Given Resume is checking a saved Workspace with no unsaved changes
+    Given <operation> is checking a saved Workspace with no unsaved changes
     When the user <decision> Stop and the read fails
     Then output is <state> and the error is <result>
 
     Examples:
-      | decision | state  | result        |
-      | confirms | idle   | ignored       |
-      | cancels  | paused | reported once |
+      | operation | decision | state  | result        |
+      | Start     | confirms | idle   | ignored       |
+      | Start     | cancels  | idle   | reported once |
+      | Resume    | confirms | idle   | ignored       |
+      | Resume    | cancels  | paused | reported once |
 
   @LUB-1088.12 @UIComponent
   Scenario Outline: Require a new confirmation when the recording folder changes
@@ -163,3 +165,25 @@ Feature: Confirm Workspace output changes
       | keep recording to Movies via a Workspace assignment | continues                   |
       | stream with recording disabled                      | continues                   |
       | stream with no recording Canvases                   | continues                   |
+
+  @LUB-1088.14 @UIComponent
+  Scenario Outline: Offer Stop during the first read of an unchanged Workspace
+    Given the user requests <operation> with no changes to save
+    When the Workspace begins checking the saved package
+    Then the controls disable another start and enable Stop
+    And when the user <decision> Stop the original request <result>
+
+    Examples:
+      | operation | decision | result                        |
+      | Start     | confirms | ends without starting output  |
+      | Start     | cancels  | starts output once            |
+      | Resume    | confirms | ends without resuming output  |
+      | Resume    | cancels  | resumes output once           |
+
+  @LUB-1088.15 @UIComponent
+  Scenario: Keep Stop confirmation across cleanup of a failed output
+    Given the operator retries a failed output
+    And the operator requests Stop while the Workspace is being checked
+    When the session clears the previous failure and begins startup
+    Then the original Stop confirmation remains available
+    And a new startup failure dismisses the obsolete confirmation

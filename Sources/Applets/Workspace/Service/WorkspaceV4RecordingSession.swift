@@ -187,10 +187,9 @@ public final class WorkspaceV4RecordingSession {
     outputAttemptID = UUID()
     hasCompletedOutputCleanup = false
     startStep = nil
-    if isFailed {
-      clearSessionReferences()
-      state = .idle
-    }
+    // This retry is already in progress. Publishing idle during cleanup
+    // would dismiss a Stop confirmation opened while reading the Workspace.
+    if isFailed { clearSessionReferences() }
     guard let selectedProgramInternalID = selectedProgramInternalID else {
       logStartRejected("programNotSelected")
       state = .failed("Select a Program before starting recording.")

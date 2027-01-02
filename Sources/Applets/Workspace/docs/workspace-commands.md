@@ -51,10 +51,16 @@ Switch and Stop are allowed. Close during Start is forbidden: the user must wait
 for Stop completion before closing. Rejected input
 neither stops output nor changes the retry sequence.
 
-Start and Resume stay cancellable while saving, adopting and rereading the
+Start and Resume show the starting state before the first save or read,
+even when the Workspace has no unsaved changes. The controls enable Stop
+and disable another start while saving, adopting and rereading the
 Workspace and while reopening a stalled queue. A confirmed Stop or an accepted
 Close lets pending I/O finish but prevents that attempt from starting output.
 Cancelling the Stop sheet leaves the original request in progress.
+When retrying a failed output, clearing the previous session's references
+keeps the pending Stop confirmation open through startup.
+If preparation ends before startup, the controls reflect the session's
+current state, including a paused session after an unsuccessful Resume.
 
 The toolbar, Output menu and Stream Deck request the same confirmation in
 the target Workspace. Enhanced Broadcasting uses its stream plan for Start and

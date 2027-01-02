@@ -50,10 +50,10 @@ extension WorkspaceAppletCoordinator {
     let requestedSettings = settings ?? document.workspaceOutputSettings
     let requestedDestinations: WorkspaceV4RecordingSession.OutputDestinations
     var attemptedStart = false
-    var savesFirst = false
-    // Saving can show a provisional starting state before the command runs.
     defer {
-      if savesFirst, !attemptedStart { document.recordingState = recordingSession.state }
+      if !attemptedStart, document.recordingState == .starting {
+        document.recordingState = recordingSession.state
+      }
       outputStartPreparation = nil
       outputStartInFlight = false
     }
@@ -64,8 +64,10 @@ extension WorkspaceAppletCoordinator {
       requestedDestinations = try recordingSession.outputDestinations(
         for: requestedSettings, matching: confirmedDestinations)
       _ = try savedWorkspaceURL()
-      savesFirst = hasUnsavedChanges
-      if savesFirst { try await saveChangesForOutput(preparation) }
+      // Offer Stop throughout preparation, including the first read of an
+      // unchanged package. The session itself stays idle or paused until admission.
+      document.recordingState = .starting
+      if hasUnsavedChanges { try await saveChangesForOutput(preparation) }
       try await validateOutputWorkspace()
     } catch let error as CocoaError where error.code == .userCancelled {
       throw error
@@ -211,8 +213,6 @@ extension WorkspaceAppletCoordinator {
   /// Throws `CocoaError.userCancelled` when output is stopped or the Workspace is closed in the
   /// meantime.
   private func saveChangesForOutput(_ preparation: UUID) async throws {
-    // Shows that the start was accepted, and lets Stop cancel it.
-    document.recordingState = .starting
     let didSave = try await saveDocumentForOutput()
     try checkOutputStartPreparation(preparation)
     guard didSave else {

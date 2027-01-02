@@ -250,25 +250,46 @@ extension AppUIComponentTestSuite.Shard2 {
     func stopDuringSavedWorkspaceCheck(_ command: WorkspaceOutputCommand, confirm: Bool)
       async throws
     {
+      try await checkStopDuringRead(command, saving: true, confirm: confirm)
+    }
+
+    @Test(
+      "LUB-1088: Stop is available while checking an unchanged Workspace",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume], [false, true])
+    func stopDuringUnchangedWorkspaceCheck(_ command: WorkspaceOutputCommand, confirm: Bool)
+      async throws
+    {
+      try await checkStopDuringRead(command, saving: false, confirm: confirm)
+    }
+
+    private func checkStopDuringRead(
+      _ command: WorkspaceOutputCommand, saving: Bool, confirm: Bool
+    ) async throws {
       let workspace = try await SavedWorkspace()
       let coordinator = workspace.coordinator!
       let document = workspace.document
       let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
       coordinator.recordingSession.state = initial
-      workspace.editOutputSettings()
+      if saving { workspace.editOutputSettings() }
       workspace.saveForOutput()
       let save = coordinator.saveDocumentForOutput
       coordinator.saveDocumentForOutput = { [unowned coordinator] in
         await coordinator.perform(.stopOutput)
         return try await save()
       }
-      // Keep the Stop sheet open across the save. Answer it while validation
-      // is still waiting for the saved package, before Start joins the queue.
+      // Open Stop during the save or directly during the first read.
+      // Answer it before Start joins the queue.
       let read = coordinator.readWorkspaceForOutput
       var answered = false
       coordinator.readWorkspaceForOutput = { [unowned coordinator] url, cache in
         if !answered {
           try require(!coordinator.transactionalCommands.contains(.startOutputSession))
+          if !saving {
+            expectEqual(document.recordingState, .starting)
+            expectTrue(!coordinator.actionState(.startPauseOutput).isEnabled)
+            expectTrue(coordinator.actionState(.stopOutput).isEnabled)
+            await coordinator.perform(.stopOutput)
+          }
           let dialog = try require(document.outputDialog)
           expectEqual(dialog.command, .stop)
           answered = true
@@ -284,7 +305,7 @@ extension AppUIComponentTestSuite.Shard2 {
         cancelled = true
       }
       expectTrue(answered)
-      expectEqual(workspace.saveCount, 1)
+      expectEqual(workspace.saveCount, saving ? 1 : 0)
       expectEqual(try workspace.savedWorkspace().outputSettings, document.workspaceOutputSettings)
       expectEqual(cancelled, confirm)
       expectEqual(starts, confirm ? 0 : 1)
@@ -295,22 +316,21 @@ extension AppUIComponentTestSuite.Shard2 {
       if confirm {
         try await coordinator.startOutput { starts += 1 }
         expectEqual(starts, 1)
-        expectEqual(workspace.saveCount, 1)
+        expectEqual(workspace.saveCount, saving ? 1 : 0)
       }
       await workspace.close()
     }
 
     @Test(
-      "LUB-1088: Report a late read failure only if Resume is still pending",
-      .timeLimit(.minutes(1)), arguments: [false, true])
-    func resumeReadFailureAfterStop(confirm: Bool) async throws {
+      "LUB-1088: Report a late read failure only if Start or Resume is still pending",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume], [false, true])
+    func readFailureAfterStop(_ command: WorkspaceOutputCommand, confirm: Bool) async throws {
       let workspace = try await SavedWorkspace()
       let coordinator = workspace.coordinator!
       let document = workspace.document
-      coordinator.recordingSession.state = .paused
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      coordinator.recordingSession.state = initial
       let failure = CocoaError(.fileReadNoSuchFile)
-      // With no changes to save, Stop is available on the paused session
-      // while Resume checks the existing package.
       coordinator.readWorkspaceForOutput = { [unowned coordinator] _, _ in
         try require(!coordinator.transactionalCommands.contains(.startOutputSession))
         await coordinator.perform(.stopOutput)
@@ -320,13 +340,58 @@ extension AppUIComponentTestSuite.Shard2 {
         throw failure
       }
       await coordinator.perform(.startPauseOutput)
-      let resume = try require(document.outputDialog)
-      expectEqual(resume.command, .resume)
-      await coordinator.resolveOutputDialog(resume, proceed: true)
-      expectEqual(document.recordingState, confirm ? .idle : .paused)
+      let dialog = try require(document.outputDialog)
+      expectEqual(dialog.command, command)
+      await coordinator.resolveOutputDialog(dialog, proceed: true)
+      expectEqual(document.recordingState, confirm ? .idle : initial)
       expectEqual(document.operationErrors.count, confirm ? 0 : 1)
       expectEqual(document.outputFailureMessage, confirm ? nil : failure.localizedDescription)
       expectTrue(!coordinator.transactionalCommands.isStalled)
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: Stop confirmation survives cleanup of the previous failed output",
+      .timeLimit(.minutes(1)))
+    func stopDuringOutputRetry() async throws {
+      let suite = "OutputRetry.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let data = WorkspaceAppletData(userDefaults: defaults)
+      let workspace = try await SavedWorkspace(appletData: data)
+      let document = workspace.document
+      let id = try require(document.externalID.flatMap(UUID.init(uuidString:)))
+      // Fail the folder probe after the session starts, before creating any media.
+      data.recordingFolderPaths[id] =
+        FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString).path
+      let coordinator = workspace.coordinator!
+      let session = coordinator.recordingSession
+      session.state = .failed("Previous output failed.")
+      var stop: WorkspaceOutputDialog?
+      let read = coordinator.readWorkspaceForOutput
+      coordinator.readWorkspaceForOutput = { [unowned coordinator] url, cache in
+        if stop == nil {
+          await coordinator.perform(.stopOutput)
+          stop = try require(document.outputDialog)
+        }
+        return try await read(url, cache)
+      }
+      let notify = session.stateDidChange
+      defer { session.stateDidChange = notify }
+      var stopAtStartup: WorkspaceOutputDialog?
+      session.stateDidChange = { state in
+        notify?(state)
+        if state == .starting { stopAtStartup = document.outputDialog }
+      }
+      await coordinator.perform(.startPauseOutput)
+      let start = try require(document.outputDialog)
+      await coordinator.resolveOutputDialog(start, proceed: true)
+      expectEqual(stop?.command, .stop)
+      expectEqual(stopAtStartup, stop)
+      expectTrue(document.outputDialog == nil)
+      expectTrue(session.recordService == nil)
+      expectEqual(document.operationErrors.count, 1)
       await workspace.close()
     }
 
