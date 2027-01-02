@@ -887,6 +887,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
           captureSessionCoordinator: WorkspaceCaptureSessionCoordinator())
         renderer.beginSession(1)
         defer { renderer.endSession(1) }
+        let destinations = ProgramDestinationState(composite: config.composite).snapshot()
         let start = CACurrentMediaTime()
         let initial = try require(pool.frames.latestFrame(for: 1)).sequenceNumber
         var times: [Double] = []
@@ -915,9 +916,13 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
             timelineID: direct ? 2 : 1, index: Int64(tick), presentationTime: nil,
             uptimeSeconds: before, frameRate: 60, isKeyFrameTick: tick.isMultiple(of: 120))
           try autoreleasepool {
+            let inputs = ProgramTickInputs(
+              configuration: config, preferences: .init(), destinations: destinations,
+              tick: clockTick)
             let frame = try renderer.render(
-              configuration: config, sessionID: 1, frameID: UInt64(tick + 1), clockTick: clockTick)
-            pool.frames.didRender(clockTick)
+              configuration: config, sessionID: 1, frameID: UInt64(tick + 1), clockTick: clockTick,
+              inputs: inputs)
+            pool.frames.didRender(clockTick, snapshot: inputs.screens)
             if tick == 0 { expectEqual(CVPixelBufferGetWidth(frame.pixelBuffer), width) }
           }
           times.append((CACurrentMediaTime() - before) * 1000)
@@ -1590,12 +1595,12 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectEqual(pool.timing(for: 1)?.quality, .buffered)
     let tick = makeProgramTicks()
     expectEqual(pool.frames.frame(for: 1, tick: tick(0))?.sourcePresentationTime, .zero)
-    pool.frames.didRender(tick(0))
+    pool.frames.didRender(tick(0), snapshot: pool.frames.snapshot(for: [1], at: tick(0)))
     let next = CMTime(value: 1001, timescale: 60000)
     stream.receive(.frame(try input(), next))
     expectEqual(pool.frames.frame(for: 1, tick: tick(1))?.sourcePresentationTime, .zero)
     try await until { pool.frames.latestFrame(for: 1)?.sourcePresentationTime == next }
-    pool.frames.didRender(tick(1))
+    pool.frames.didRender(tick(1), snapshot: pool.frames.snapshot(for: [1], at: tick(1)))
 
     let original = try require(pool.frames.latestFrame(for: 1))
     saved.canvasConfiguration = .with { $0.frameRate = 30 }
@@ -2094,7 +2099,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     defer { scheduler.retire() }
     let tick = makeProgramTicks()
     expectTrue(store.frame(for: 1, tick: tick(0)) == nil)
-    store.didRender(tick(0))
+    store.didRender(tick(0), snapshot: store.snapshot(for: [1], at: tick(0)))
     let image = try input()
     let first = CMTime(value: 1, timescale: 50)
     let second = CMTime(value: 2, timescale: 50)
@@ -2102,21 +2107,25 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     scheduler.receive(.frame(image, second))
     await scheduler.drain()
     expectTrue(store.frame(for: 1, tick: tick(1)) == nil)
-    store.didRender(tick(1))
+    store.didRender(tick(1), snapshot: store.snapshot(for: [1], at: tick(1)))
     try await until { store.latestFrame(for: 1)?.sourcePresentationTime == first }
     expectTrue(store.frame(for: 1, tick: tick(1)) == nil)
-    store.didRender(tick(1))
+    store.didRender(tick(1), snapshot: store.snapshot(for: [1], at: tick(1)))
     await scheduler.drain()
     expectEqual(store.frame(for: 1, tick: tick(2))?.sourcePresentationTime, first)
-    store.didRender(tick(2))
+    store.didRender(tick(2), snapshot: store.snapshot(for: [1], at: tick(2)))
     try await until { store.latestFrame(for: 1)?.sourcePresentationTime == second }
     expectEqual(store.frame(for: 1, tick: tick(2))?.sourcePresentationTime, first)
     expectEqual(store.frame(for: 1, tick: tick(3))?.sourcePresentationTime, second)
 
-    // A push during rendering is still eligible at 50 Hz.
+    // A Canvas that did not sample this screen finishes first. A push
+    // while the other Canvas is rendering is still eligible at 50 Hz.
+    let landscape = store.snapshot(for: [1], at: tick(3))
+    let portrait = store.snapshot(for: [], at: tick(3))
+    store.didRender(tick(3), snapshot: portrait)
     let third = CMTime(value: 3, timescale: 50)
     scheduler.receive(.frame(image, third))
-    store.didRender(tick(3))
+    store.didRender(tick(3), snapshot: landscape)
     try await until { store.latestFrame(for: 1)?.sourcePresentationTime == third }
     expectEqual(store.frame(for: 1, tick: tick(4))?.sourcePresentationTime, third)
   }
@@ -2176,12 +2185,12 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
         pixelBuffer: image, sourcePresentationTime: .zero, captureSessionID: UUID(),
         sequenceNumber: 0))
     _ = store.frame(for: 1, tick: tick(0))
-    store.didRender(tick(0))
+    store.didRender(tick(0), snapshot: store.snapshot(for: [1], at: tick(0)))
     scheduler.receive(.frame(image, times[0]))
     expectEqual(store.frame(for: 1, tick: tick(1))?.sourcePresentationTime, .zero)
     // The copy must start while the current render is still using the pinned picture.
     try await until { gate.entered.withLock { $0.count == 1 } }
-    store.didRender(tick(1))
+    store.didRender(tick(1), snapshot: store.snapshot(for: [1], at: tick(1)))
     scheduler.receive(.frame(image, times[1]))
     func completeFirstCopy() async throws {
       gate.resume.signal()
@@ -2191,7 +2200,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     let late = completion != .beforeSample
     expectEqual(store.frame(for: 1, tick: tick(2))?.sourcePresentationTime, late ? .zero : times[0])
     if completion == .duringRender { try await completeFirstCopy() }
-    store.didRender(tick(2))
+    store.didRender(tick(2), snapshot: store.snapshot(for: [1], at: tick(2)))
     if completion == .afterRender { try await completeFirstCopy() }
     if !late {
       try await until { store.latestFrame(for: 1)?.sourcePresentationTime == times[1] }
@@ -2207,12 +2216,12 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     scheduler.receive(.frame(image, times[3]))
     // A second Canvas sharing the tick still sees the original picture.
     expectEqual(store.frame(for: 1, tick: tick(3))?.sourcePresentationTime, pinned)
-    store.didRender(tick(3))
+    store.didRender(tick(3), snapshot: store.snapshot(for: [1], at: tick(3)))
     for index in next...3 {
       let current = tick(4 + Int64(index - next))
       try await until { store.latestFrame(for: 1)?.sourcePresentationTime == times[index] }
       expectEqual(store.frame(for: 1, tick: current)?.sourcePresentationTime, times[index])
-      store.didRender(current)
+      store.didRender(current, snapshot: store.snapshot(for: [1], at: current))
     }
     expectEqual(gate.entered.withLock { $0 }, times)
   }

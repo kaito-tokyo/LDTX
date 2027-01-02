@@ -206,6 +206,7 @@ Feature: Capture video from content selected for a Workspace
   @LUB-1087.26 @Integration
   Scenario: Include a 50 Hz update that arrives during rendering
     Given a 50 Hz capture with no updates waiting on a 60 fps Canvas
+    And the other Canvas finishes without sampling that screen
     When an update arrives after the current image is sampled and before the render finishes
     Then publishing the Program frame releases that update for copying
 

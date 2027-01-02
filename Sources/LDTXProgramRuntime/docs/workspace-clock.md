@@ -133,8 +133,10 @@ indicate a variable display even if the maximum is an integer multiple.
   60000/1001 Hz with a 60 fps Canvas. At 60000/1001 Hz, the first Canvas to
   sample the current image pins it for both Canvases and releases one waiting
   update for copying. The copy can run during rendering, leaving nearly a
-  full tick for it to finish. At 50 Hz, publication of the Program frame
-  releases the update. An empty queue at the selected point waits for the
+  full tick for it to finish. At 50 Hz, the first Canvas that sampled
+  the screen releases the update when it publishes its Program frame.
+  A Canvas that omits or hides the screen cannot use that opportunity.
+  An empty queue at the selected point waits for the
   next tick during active rendering. Overflow drops the oldest pending
   update. Buffering adds about one frame of latency.
 - **Best Effort** keeps the latest update for variable, unknown or other slower

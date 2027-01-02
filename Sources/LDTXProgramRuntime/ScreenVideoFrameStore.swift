@@ -77,9 +77,14 @@ public final class ScreenVideoFrameStore: Sendable {
     return sample
   }
 
-  func didRender(_ tick: WorkspaceProgramClockTick) {
+  func didRender(_ tick: WorkspaceProgramClockTick, snapshot: Snapshot) {
+    // A Canvas without this screen must not consume its copy opportunity.
+    guard !snapshot.images.isEmpty else { return }
     let entries = state.withLock { $0.entries }
-    for entry in entries.values { entry.scheduler?.didRender(tick) }
+    for (id, sample) in snapshot.images {
+      guard let entry = entries[id], entry.slot === sample.slot else { continue }
+      entry.scheduler?.didRender(tick)
+    }
   }
 
   func install(_ scheduler: ScreenVideoFrameScheduler, for id: Int64) {
@@ -104,7 +109,7 @@ final class ScreenVideoSlot: Sendable {
   struct Sample: Sendable {
     fileprivate let slot: ScreenVideoSlot
     fileprivate let generation: UInt64
-    fileprivate let image: CapturedVideoFrame
+    fileprivate let image: CapturedVideoFrame?
 
     var frame: CapturedVideoFrame? {
       slot.state.withLock { !$0.retired && $0.generation == generation ? image : nil }
@@ -134,8 +139,8 @@ final class ScreenVideoSlot: Sendable {
         // The first read saw no slot, a previous stream, or an image since blanked.
         return nil
       }
-      guard let image = state.sampled else { return nil }
-      return Sample(slot: self, generation: state.generation, image: image)
+      // Even a first sample without an image can release a pending copy.
+      return Sample(slot: self, generation: state.generation, image: state.sampled)
     }
   }
 

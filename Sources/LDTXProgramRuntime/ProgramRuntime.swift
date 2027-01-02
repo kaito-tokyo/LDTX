@@ -627,7 +627,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         clockTick: tick, inputs: inputs
       )
       publish(frame, for: tick)
-      configuration.screenFrames?.didRender(tick)
+      configuration.screenFrames?.didRender(tick, snapshot: inputs.screens)
     } catch {
       if error is CancellationError {
         return
