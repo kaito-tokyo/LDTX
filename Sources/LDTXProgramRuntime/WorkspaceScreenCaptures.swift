@@ -54,7 +54,10 @@ public final class WorkspaceScreenCaptures {
     }
   }
 
-  public func state(for id: Int64) -> State { states[id] ?? .unselected }
+  public func state(for id: Int64) -> State {
+    if isSelecting(id), targets[id] == nil { return .selecting }
+    return states[id] ?? .unselected
+  }
   public func timing(for id: Int64) -> ScreenCaptureTiming? { timings[id] }
   public func savedSettings(for id: Int64) -> ScreenVideoSettings? { settings[id] }
   public func resolution(for id: Int64) -> CGSize? { resolutions[id] }
@@ -115,38 +118,47 @@ public final class WorkspaceScreenCaptures {
   public func select(
     _ id: Int64, onFailure: @escaping @MainActor (Error) -> Void = { _ in }
   ) -> Bool {
-    guard !closed, settings[id] != nil, requests[id] == nil else { return false }
+    guard let completion = beginSelection(id, onFailure: onFailure) else { return false }
+    guard present(completion) else {
+      cancelSelection(id)
+      return false
+    }
+    return true
+  }
+
+  /// Invalidate a picker response without retiring an existing stream or its frames.
+  public func cancelSelection(_ id: Int64) {
+    requests[id] = nil
+  }
+
+  func beginSelection(
+    _ id: Int64, onFailure: @escaping @MainActor (Error) -> Void
+  ) -> ScreenVideoPicker.Completion? {
+    guard !closed, settings[id] != nil, requests[id] == nil else { return nil }
     let request = UUID()
     selectionErrors[id] = nil
     requests[id] = request
-    let previous = state(for: id)
-    if targets[id] == nil { states[id] = .selecting }
-    let accepted = present { [weak self] result in
+    return { [weak self] result in
       guard let self, self.requests[id] == request else { return }
       self.requests[id] = nil
       switch result {
       case .success(let target?):
         self.start(target, for: id)
       case .success(nil), .failure(is CancellationError):
-        if self.states[id] == .selecting { self.states[id] = previous }
+        break
       case .failure(let error as CocoaError) where error.code == .userCancelled:
-        if self.states[id] == .selecting { self.states[id] = previous }
+        break
       case .failure(let error):
         self.selectionErrors[id] = error.localizedDescription
         if self.targets[id] == nil { self.states[id] = .failed(error.localizedDescription) }
         onFailure(error)
       }
     }
-    if !accepted {
-      requests[id] = nil
-      states[id] = previous
-    }
-    return accepted
   }
 
   public func stop(_ id: Int64, removingComponent: Bool = false) {
     selectionErrors[id] = nil
-    requests[id] = nil
+    cancelSelection(id)
     targets[id] = nil
     states[id] = nil
     replaceStream(for: id, with: nil, removingComponent: removingComponent)

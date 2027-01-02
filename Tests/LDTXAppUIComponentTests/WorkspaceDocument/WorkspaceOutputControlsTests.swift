@@ -118,13 +118,17 @@ extension AppUIComponentTestSuite.Shard2 {
       let id: Int64
       let failsOnStop: Bool
       var stops = 0
+      var receive: (@Sendable (ScreenVideoEvent) -> Void)?
       init(_ id: Int64, failsOnStop: Bool = false) {
         self.id = id
         self.failsOnStop = failsOnStop
       }
       func makeStream(
         settings: ScreenVideoSettings, receive: @escaping @Sendable (ScreenVideoEvent) -> Void
-      ) throws -> any ScreenVideoStream { self }
+      ) throws -> any ScreenVideoStream {
+        self.receive = receive
+        return self
+      }
       func start() async throws {}
       func stop() async throws {
         stops += 1
@@ -188,6 +192,24 @@ extension AppUIComponentTestSuite.Shard2 {
       let id = try require(
         document.addScreenCapture(
           Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let program = try require(document.workspaceDefinition.programs.first?.internalID)
+      let other = WorkspaceInternalIDGenerator.shared.next(in: document.workspace)
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.programs.append(
+          .with {
+            $0.internalID = other
+            $0.displayName = "Other"
+          })
+        for key in [program, other] {
+          workspace.preferences.landscapeProgramPreferences[key] = .with {
+            $0.videoLayerInternalIds = [id]
+          }
+          workspace.preferences.portraitProgramPreferences[key] = .with {
+            $0.videoLayerInternalIds = [id]
+            $0.videoLayerHidden[id] = true
+          }
+        }
+      }
       try await saveWorkspaceDocument(document, to: url)
       let original = try require(document.workspaceSnapshot)
       let pool = document.controller.windowRuntime.screenCaptures
@@ -200,16 +222,37 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(pool.state(for: id), .capturing)
 
       document.controller.recordingSession.state = .recording
+      // Live edits after Start must survive even if the external writer never saw them.
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.preferences.landscapeProgramPreferences[program]?.videoLayerHidden[id] = true
+        workspace.preferences.portraitProgramPreferences[program]?.videoLayerHidden[id] = nil
+        workspace.preferences.portraitProgramPreferences[program]?.videoLayerTransforms[id] = .with
+        {
+          $0.leftInset = .with { $0.set(num: 1, den: 4) }
+          $0.scaleY = .with { $0.set(num: 1, den: 2) }
+        }
+        workspace.preferences.landscapeProgramPreferences[other]?.videoLayerTransforms[id] = .with {
+          $0.topInset = .with { $0.set(num: 1, den: 8) }
+          $0.translationX = .with { $0.set(num: 1, den: 5) }
+        }
+      }
+      let runtime = document.controller.windowRuntime
+      runtime.updateRuntimes()
+      let live = document.workspacePreferences
+      expectEqual(runtime.preferences, live)
       var removed = original
-      removed.definition.videoComponents.removeAll()
+      try removed.removeResource(id, kind: .videoComponent)
       try WorkspaceBundleWriterV4().write(removed, to: url)
       try await document.apply(snapshot: removed, previous: original)
       await document.refreshTestPersistedWorkspace()
       expectTrue(document.workspaceDefinition.videoComponents.isEmpty)
+      expectEqual(document.workspacePreferences, removed.preferences)
+      expectEqual(runtime.preferences, live)
       expectEqual(pool.state(for: id), .capturing)
       if restored {
         try WorkspaceBundleWriterV4().write(original, to: url)
         try await document.apply(snapshot: original, previous: removed)
+        expectEqual(runtime.preferences, original.preferences)
       }
       expectEqual(screen.stops, 0)
 
@@ -217,8 +260,100 @@ extension AppUIComponentTestSuite.Shard2 {
       await document.refreshTestPersistedWorkspace()
       expectEqual(pool.state(for: id), restored ? .capturing : .unselected)
       expectEqual(pool.savedSettings(for: id) != nil, restored)
+      expectEqual(runtime.preferences, restored ? original.preferences : removed.preferences)
       await document.shutdown()
       expectEqual(screen.stops, 1)
+    }
+
+    @Test(
+      "LUB-1087: An external removal invalidates only the outstanding picker response",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenSelectionDuringReload(changing: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Screen", undoManager: nil))
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pool = coordinator.windowRuntime.screenCaptures
+      let screen = Screen(id)
+      if changing {
+        pool.start(screen, for: id)
+        while pool.state(for: id) == .starting {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+      }
+      let previous = pool.state(for: id)
+      expectEqual(previous, changing ? .capturing : .unselected)
+      coordinator.recordingSession.state = .recording
+      let answer = try require(pool.beginSelection(id) { _ in Issue.record("Obsolete failure") })
+      expectTrue(pool.isSelecting(id))
+      var removed = original
+      try removed.removeResource(id, kind: .videoComponent)
+      try await document.apply(snapshot: removed, previous: original)
+      expectTrue(!pool.isSelecting(id))
+      expectEqual(pool.state(for: id), previous)
+      expectTrue(!coordinator.selectScreenContent(id))
+      try await document.apply(snapshot: original, previous: removed)
+      answer(.success(Screen(id)))
+      expectEqual(pool.state(for: id), previous)
+      let retry = try require(pool.beginSelection(id) { _ in Issue.record("Unexpected failure") })
+      try await document.apply(snapshot: removed, previous: original)
+      retry(.failure(CocoaError(.fileReadNoPermission)))
+      expectTrue(pool.selectionErrors[id] == nil)
+      expectEqual(pool.state(for: id), previous)
+      expectEqual(screen.stops, 0)
+      coordinator.recordingSession.state = .idle
+      await coordinator.shutdown()
+      expectEqual(screen.stops, changing ? 1 : 0)
+    }
+
+    @Test(
+      "LUB-1087: A failed screen retained only for output remains in Content issues",
+      .timeLimit(.minutes(1)))
+    func screenFailureDuringReload() async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Game", undoManager: nil))
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pane = WorkspaceContentPane(
+        document: document, appletData: coordinator.appletData, peakMeter: coordinator.peakMeter,
+        reportError: { Issue.record($0) }, pairedPreview: coordinator.pairedPreview,
+        runtimeActions: { coordinator })
+      let pool = coordinator.windowRuntime.screenCaptures
+      let screen = Screen(id)
+      pool.start(screen, for: id)
+      while pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      coordinator.recordingSession.state = .recording
+      var removed = original
+      try removed.removeResource(id, kind: .videoComponent)
+      try await document.apply(snapshot: removed, previous: original)
+      expectTrue(pane.issues.isEmpty)
+      let message = "Screen stream ended."
+      try require(screen.receive)(.ended(message))
+      while pool.state(for: id) != .failed(message) {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      let issue = WorkspaceIssue(
+        id: "screen-\(id)", severity: .error, subject: "Game", message: message, selector: nil)
+      expectEqual(pane.issues, [issue])
+      try await document.apply(snapshot: original, previous: removed)
+      expectEqual(pane.issues.map(\.id), [issue.id])
+      expectEqual(pane.issues.first?.selector, .screenCaptureVideoComponent(id))
+      try await document.apply(snapshot: removed, previous: original)
+      expectEqual(pane.issues, [issue])
+      coordinator.recordingSession.state = .idle
+      expectTrue(pane.issues.isEmpty)
+      await coordinator.shutdown()
     }
 
     @Test(

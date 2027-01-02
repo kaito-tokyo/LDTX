@@ -25,14 +25,15 @@ public final class WorkspaceDocument: WorkspaceDocumentContext {
   }
   @ObservationIgnored private var onRelease: (@MainActor (UUID) -> Void)?
   private let configuration: URLDocumentConfiguration?
+  @ObservationIgnored public var willReloadDuringOutput: (@MainActor () -> Void)?
   @ObservationIgnored public var onScreenCaptureRemoved: (@MainActor (Int64) -> Void)?
   public private(set) var workspace: WorkspaceV4Bundle {
     didSet {
       // Undo and Redo can remove and restore the same ID before an asynchronous
       // observer runs. Retire its selection at the removal, independently of Save.
-      // During output a reloaded document can differ from the live definition.
-      // The runtime retires removed screens when it adopts the saved definition.
-      guard !isOutputActive, let onScreenCaptureRemoved else { return }
+      // A pending picker must also expire when a reload removes its screen
+      // during output, even though the existing stream is still in use.
+      guard let onScreenCaptureRemoved else { return }
       func screenID(_ wrapper: Ldtx_Workspace_V4_VideoComponentWrapper) -> Int64? {
         switch wrapper.videoComponent {
         case .screenCaptureVideo, .directScreenCaptureVideo: wrapper.internalID
@@ -390,6 +391,7 @@ extension WorkspaceDocument: ReadableDocument {
     async throws
   {
     try snapshot.definition.validateRichTextDocuments()
+    if isOutputActive { willReloadDuringOutput?() }
     workspaceSnapshot = snapshot
     workspace = snapshot
   }

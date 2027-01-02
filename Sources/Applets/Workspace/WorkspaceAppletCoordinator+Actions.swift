@@ -260,6 +260,18 @@ extension WorkspaceAppletCoordinator {
     recordingSession.latestRecordingBundleURL
   }
 
+  public var outputScreenInputs: [(id: Int64, name: String?)] {
+    guard document.isOutputActive, let saved = persistenceCoordinator.persistedWorkspace else {
+      return []
+    }
+    return saved.definition.videoComponents.compactMap { component in
+      guard let id = component.internalID,
+        windowRuntime.screenCaptures.savedSettings(for: id) != nil
+      else { return nil }
+      return (id, component.displayName)
+    }
+  }
+
   public func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? {
     let pool = windowRuntime.screenCaptures
     guard !isClosing, !document.isClosed, persistenceCoordinator.hasPersistedWorkspace,
@@ -286,8 +298,14 @@ extension WorkspaceAppletCoordinator {
 
   public func selectScreenContent(_ id: Int64) -> Bool {
     guard screenCaptureStatus(id) != nil,
-      document.workspaceDefinition.videoComponents.contains(where: { $0.internalID == id })
+      let component = document.workspaceDefinition.videoComponents.first(where: {
+        $0.internalID == id
+      })
     else { return false }
+    switch component.videoComponent {
+    case .screenCaptureVideo, .directScreenCaptureVideo: break
+    default: return false
+    }
     return windowRuntime.screenCaptures.select(id) { [weak self] error in
       guard let self, !isClosing else { return }
       reportError(error)

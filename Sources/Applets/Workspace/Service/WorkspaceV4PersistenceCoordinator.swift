@@ -74,6 +74,14 @@ public final class WorkspaceV4PersistenceCoordinator {
     }
   }
 
+  /// A reload can remove both a layer and its presentation. Keep the last
+  /// live order and settings, including edits since Start and earlier reloads.
+  public func retainPresentationBeforeReload() {
+    guard let outputPreferences else { return }
+    self.outputPreferences = Self.preferencesDuringOutput(
+      runtimeSnapshot().preferences, membership: outputPreferences)
+  }
+
   nonisolated static func preferencesDuringOutput(
     _ proposed: Ldtx_Workspace_V4_WorkspacePreferencesV4,
     membership: Ldtx_Workspace_V4_WorkspacePreferencesV4
@@ -84,11 +92,19 @@ public final class WorkspaceV4PersistenceCoordinator {
       _ baseline: [Int64: Ldtx_Workspace_V4_ProgramPreferences]
     ) {
       for id in Set(values.keys).union(baseline.keys) {
-        let expected = baseline[id]?.videoLayerInternalIds ?? []
-        let proposed = values[id]?.videoLayerInternalIds ?? []
-        if proposed.sorted() != expected.sorted() {
-          values[id, default: .init()].videoLayerInternalIds = expected
+        let previous = baseline[id] ?? .init()
+        var current = values[id] ?? .init()
+        let expected = previous.videoLayerInternalIds
+        let proposed = current.videoLayerInternalIds
+        guard proposed.sorted() != expected.sorted() else { continue }
+        current.videoLayerInternalIds = expected
+        // Restoring an ID alone would reveal hidden or cropped content. Layers
+        // still present keep their live settings, including explicit resets.
+        for layer in Set(expected).subtracting(proposed) {
+          current.videoLayerTransforms[layer] = previous.videoLayerTransforms[layer]
+          current.videoLayerHidden[layer] = previous.videoLayerHidden[layer]
         }
+        values[id] = current
       }
     }
     preserveMembership(&result.landscapeProgramPreferences, membership.landscapeProgramPreferences)

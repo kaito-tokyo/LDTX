@@ -68,11 +68,12 @@ public struct WorkspaceContentPane: View {
     )
   }
 
-  private var issues: [WorkspaceIssue] {
+  var issues: [WorkspaceIssue] {
     WorkspaceIssues.make(
       definition: document.workspaceDefinition,
       physicalDeviceID: appletData.physicalDeviceID(for:),
       unavailableCameraIDs: document.unavailableCameraIDs,
+      outputScreenInputs: runtimeActions()?.outputScreenInputs ?? [],
       screenCaptureState: { runtimeActions()?.screenCaptureStatus($0)?.state },
       visionFailureMessages: document.visionFailureMessages,
       outputFailureMessage: document.outputFailureMessage)

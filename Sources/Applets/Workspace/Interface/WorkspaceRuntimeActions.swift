@@ -40,6 +40,8 @@ public protocol WorkspaceRuntimeActions: AnyObject {
   @MainActor func updateMixPreferences()
   @MainActor func captureScreenshots() async throws -> [WorkspaceScreenshot]
   @MainActor func openScreenshotsDirectory()
+  /// Saved screens whose failures must remain visible while output defers a reload.
+  @MainActor var outputScreenInputs: [(id: Int64, name: String?)] { get }
   @MainActor func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus?
   @MainActor func selectScreenContent(_ id: Int64) -> Bool
   @MainActor func stopScreenCapture(_ id: Int64)
@@ -110,6 +112,7 @@ public enum WorkspaceWebWidgetStatus: Equatable, Sendable {
 }
 
 extension WorkspaceRuntimeActions {
+  @MainActor public var outputScreenInputs: [(id: Int64, name: String?)] { [] }
   @MainActor public func screenCaptureStatus(_ id: Int64) -> WorkspaceScreenCaptureStatus? { nil }
   @MainActor public func selectScreenContent(_ id: Int64) -> Bool { false }
   @MainActor public func stopScreenCapture(_ id: Int64) {}

@@ -44,28 +44,35 @@ public enum WorkspaceIssues {
   ///   - physicalDeviceID: The app-local device assigned to a resource.
   ///   - unavailableCameraIDs: Assigned cameras that the last capture
   ///     synchronization found disconnected or could not start.
+  ///   - outputScreenInputs: Screens retained by output, including any removed from the editor.
   ///   - screenCaptureState: Current state of each saved screen input.
   public static func make(
     definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
     physicalDeviceID: (Int64) -> WorkspacePhysicalDeviceID?,
     unavailableCameraIDs: Set<String>,
+    outputScreenInputs: [(id: Int64, name: String?)] = [],
     screenCaptureState: (Int64) -> WorkspaceScreenCaptureStatus.State? = { _ in nil },
     visionFailureMessages: [Int64: String],
     outputFailureMessage: String?
   ) -> [WorkspaceIssue] {
     var issues: [WorkspaceIssue] = []
+    var editableScreens: Set<Int64> = []
+    func appendScreenFailure(_ id: Int64, name: String?, selector: WorkspaceInspectorSelector?) {
+      guard case .failed(let message) = screenCaptureState(id) else { return }
+      issues.append(
+        WorkspaceIssue(
+          id: "screen-\(id)", severity: .error,
+          subject: name ?? String(localized: "Screen Capture Video"),
+          message: message, selector: selector))
+    }
     for component in definition.videoComponents {
       switch component.videoComponent {
       case .screenCaptureVideo, .directScreenCaptureVideo:
-        guard
-          let id = WorkspaceInternalID.checked(component.internalID, of: "Screen Capture Video"),
-          case .failed(let message) = screenCaptureState(id)
+        guard let id = WorkspaceInternalID.checked(component.internalID, of: "Screen Capture Video")
         else { continue }
-        issues.append(
-          WorkspaceIssue(
-            id: "screen-\(id)", severity: .error,
-            subject: component.displayName ?? String(localized: "Screen Capture Video"),
-            message: message, selector: .screenCaptureVideoComponent(id)))
+        editableScreens.insert(id)
+        appendScreenFailure(
+          id, name: component.displayName, selector: .screenCaptureVideoComponent(id))
       case .vfxSource(let source):
         guard let id = WorkspaceInternalID.checked(source.internalID, of: "VFX Source") else {
           continue
@@ -88,6 +95,9 @@ public enum WorkspaceIssues {
       default:
         continue
       }
+    }
+    for screen in outputScreenInputs where !editableScreens.contains(screen.id) {
+      appendScreenFailure(screen.id, name: screen.name, selector: nil)
     }
     for vision in definition.visions {
       guard let id = WorkspaceInternalID.checked(vision.internalID, of: "Vision"),

@@ -28,6 +28,43 @@ struct WorkspaceVisionScheduleUnitTestSuite {
   }
 
   @MainActor
+  @Test("LUB-1029: Repeated reloads retain missing layers without freezing the other layers")
+  func reloadRetainsLastPresentation() throws {
+    var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    live.preferences.landscapeProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [3, 5, 5]
+      $0.videoLayerHidden[3] = true
+      $0.videoLayerHidden[5] = true
+    }
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { live }, replaceWorkspace: { live = $0 })
+    try coordinator.adoptRuntimeWorkspace(live)
+    coordinator.setOutputActive(true)
+    let crop = Ldtx_Workspace_V4_BasicTransform.with {
+      $0.rightInset = .with { $0.set(num: 1, den: 4) }
+    }
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds = [5, 3, 5]
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerTransforms[5] = crop
+    coordinator.retainPresentationBeforeReload()
+    // The surviving layer is deliberately reset to visible by the next reload.
+    live.preferences.landscapeProgramPreferences[1] = .with { $0.videoLayerInternalIds = [3] }
+    let first = try require(coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1])
+    expectEqual(first.videoLayerInternalIds, [5, 3, 5])
+    expectEqual(first.videoLayerHidden, [5: true])
+    expectEqual(first.videoLayerTransforms, [5: crop])
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerTransforms[3] = crop
+    coordinator.retainPresentationBeforeReload()
+    live.preferences.landscapeProgramPreferences.removeAll()
+    let second = try require(
+      coordinator.runtimeWorkspace.preferences.landscapeProgramPreferences[1])
+    expectEqual(second.videoLayerInternalIds, [5, 3, 5])
+    expectEqual(second.videoLayerHidden, [5: true])
+    expectEqual(second.videoLayerTransforms, [3: crop, 5: crop])
+    coordinator.setOutputActive(false)
+    expectEqual(coordinator.runtimeWorkspace.preferences, live.preferences)
+  }
+
+  @MainActor
   @Test("LUB-1029: Structural reload is deferred until output is idle")
   func structuralReloadIsDeferredUntilOutputIsIdle() throws {
     var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())

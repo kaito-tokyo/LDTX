@@ -349,8 +349,17 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
       onSelectPortrait: { [weak document] in document?.selectedAudioMix = .portrait })
     self.pairedPreview = pairedPreview
     self.windowRuntime = windowRuntime
-    document.onScreenCaptureRemoved = { [weak captures = windowRuntime.screenCaptures] id in
-      captures?.stop(id, removingComponent: true)
+    document.willReloadDuringOutput = { [weak persistenceCoordinator] in
+      persistenceCoordinator?.retainPresentationBeforeReload()
+    }
+    document.onScreenCaptureRemoved = {
+      [weak document, weak captures = windowRuntime.screenCaptures] id in
+      if document?.isOutputActive == true {
+        // Adoption after output retires the stream if the screen is still gone.
+        captures?.cancelSelection(id)
+      } else {
+        captures?.stop(id, removingComponent: true)
+      }
     }
     recordingSession.streamStatusDidChange = { [weak document] status in
       document?.streamStatus = status
