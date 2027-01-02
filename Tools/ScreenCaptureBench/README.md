@@ -77,7 +77,11 @@ python3 "$bench/marker_video.py" check "$recording/landscape.fragmented.mp4" \
 python3 -B -m unittest discover -s "$bench"
 ```
 
-- `frames` and `fps` refer to the output clock. The report checks packet
+- `frames` and `fps` refer to the output clock. Each measurement includes
+  packets at its start and excludes packets at its end. The probe compares
+  integer presentation timestamps against exact bounds in the track's time
+  base. A final readable frame whose duration reaches the end of the
+  measurement completes the window. The overall report checks packet
   continuity on the full video track.
 - `distinct_fps` counts distinct source numbers that reached the recording
   per second of source time. A 60 fps recording that repeats every

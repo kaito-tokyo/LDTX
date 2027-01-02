@@ -7,6 +7,7 @@ import argparse
 import csv
 from fractions import Fraction
 import json
+from math import ceil
 from pathlib import Path
 import subprocess
 
@@ -118,31 +119,40 @@ def unwrap(numbers):
     return np.cumsum(np.r_[values[0], steps])
 
 
-def window_stats(ids, pts, start, end):
-    """Count update runs inside one half-open time window. Clip holds to that window."""
+def packet_range(pts, start, end):
+    """Return the slice bounds of a half-open window in packet ticks."""
+    # An integer PTS reaches a fractional bound at its ceiling.
+    return np.searchsorted(pts, [ceil(start), ceil(end)])
+
+
+def window_stats(ids, pts, start, end, base, *, last_duration):
+    """Count runs in [start, end) in packet ticks. The bounds can be fractional."""
     if not start < end or len(ids) != len(pts) or np.any(np.diff(pts) <= 0):
         raise ValueError("Expected matching samples in presentation order")
-    if pts[0] > start or pts[-1] < end:
+    if int(pts[0]) > start or int(pts[-1]) + int(last_duration) < end:
         raise ValueError("Recording does not span the requested window")
-    lo, hi = np.searchsorted(pts, [start, end])
+    lo, hi = packet_range(pts, start, end)
     samples = ids[lo:hi]
     if len(samples) < 2:
         raise ValueError("Too few samples")
     changes = np.flatnonzero(np.diff(samples)) + 1
     runs = np.diff(np.r_[0, changes, len(samples)])
-    boundaries = np.r_[start, pts[lo + changes], end]
-    intervals = np.diff(boundaries)
+    # Only durations need floating point. Subtract the absolute PTS first.
+    first = int(pts[lo])
+    offsets = pts[lo:hi] - first
+    boundaries = np.r_[float(start - first), offsets[changes], float(end - first)]
     # Include the tail of the preceding frame if the window starts between two frames.
-    if lo > 0 and pts[lo] > start and ids[lo - 1] != samples[0]:
-        intervals = np.diff(np.insert(boundaries, 1, pts[lo]))
+    if lo > 0 and first > start and ids[lo - 1] != samples[0]:
+        boundaries = np.insert(boundaries, 1, 0)
+    ms_per_tick = float(base * 1000)
     return {
         "frames": int(len(samples)),
-        "fps": (len(samples) - 1) / float(pts[hi - 1] - pts[lo]),
+        "fps": (len(samples) - 1) / float(int(offsets[-1]) * base),
         "updates": int(len(changes)),
         "repeated": int(len(samples) - 1 - len(changes)),
         "longest_run": int(runs.max()),
-        "longest_hold_ms": float(intervals.max() * 1000),
-        "max_pts_step_ms": float(np.max(np.diff(pts[lo:hi])) * 1000),
+        "longest_hold_ms": float(np.diff(boundaries).max() * ms_per_tick),
+        "max_pts_step_ms": float(np.diff(offsets).max() * ms_per_tick),
     }
 
 
@@ -158,26 +168,31 @@ def summarize(movie, region, warmup, seconds, csv_path=None):
     if not len(valid):
         raise ValueError("No readable markers")
     span = slice(valid[0], valid[-1] + 1)
-    times = pts[span] * float(base)
+    marker_pts = pts[span]
     unreadable = np.flatnonzero(codes[span] == 0)
     if len(unreadable):
         # Preserve the failure and report its location even when the packet clock is intact.
         first = unreadable[0]
         after = first + np.flatnonzero(codes[span][first:])[0]
+        timestamp = int(marker_pts[first]) * base
+        gap = int(marker_pts[after] - marker_pts[first]) * base
         raise ValueError(
             f"{len(unreadable)} unreadable markers during playback. "
-            f"First gap at PTS {times[first]:.6f} s covers {after - first} frames "
-            f"({1000 * (times[after] - times[first]):.3f} ms)."
+            f"First gap at PTS {float(timestamp):.6f} s covers {after - first} frames "
+            f"({float(gap * 1000):.3f} ms)."
         )
     ids = unwrap(codes[span])
     if ids[0] != 1 or not np.any(ids > 1):
         raise ValueError("Start recording before starting playback at frame 1")
     first_motion = np.searchsorted(ids, 2)
-    origin = times[first_motion] - (ids[first_motion] - 1) / RATE
-    gaps = pts[1:][np.diff(pts) != duration[:-1]] * float(base)
+    source_time = Fraction(int(ids[first_motion]) - 1, RATE)
+    origin = int(marker_pts[first_motion]) - source_time / base
+    gaps = pts[1:][np.diff(pts) != duration[:-1]]
 
     def interval(left, right):
-        row = window_stats(ids, times, origin + left, origin + right)
+        start, end = origin + left / base, origin + right / base
+        row = window_stats(ids, marker_pts, start, end, base, last_duration=duration[valid[-1]])
+        gap_start, gap_end = packet_range(gaps, start, end)
         # A picture can be presented just outside its nominal time interval.
         # Count its ID once in source time, independently of output cadence.
         low, high = np.searchsorted(ids, [1 + left * RATE, 1 + right * RATE])
@@ -187,10 +202,12 @@ def summarize(movie, region, warmup, seconds, csv_path=None):
             source_ids=count,
             missing_ids=count - unique,
             distinct_fps=unique / (right - left),
+            packet_discontinuities=int(gap_end - gap_start),
         )
         return row
 
     stats = interval(warmup, warmup + seconds)
+    # The overall continuity check covers the entire track, including pre-roll.
     stats["packet_discontinuities"] = len(gaps)
     if csv_path is not None:
         with csv_path.open("x", newline="") as handle:
@@ -200,9 +217,6 @@ def summarize(movie, region, warmup, seconds, csv_path=None):
                 left = warmup + second
                 right = min(left + 30, warmup + seconds)
                 row = interval(left, right)
-                row["packet_discontinuities"] = int(np.count_nonzero(
-                    (gaps >= origin + left) & (gaps < origin + right)
-                ))
                 writer.writerow({"second": second, **row})
     return stats
 
