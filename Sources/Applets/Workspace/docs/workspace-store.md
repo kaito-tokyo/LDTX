@@ -59,6 +59,9 @@ For a layer missing from the reloaded preferences, it restores visibility
 and the whole transform along with the ID in the runtime projection. The
 editor reflects the loaded package immediately. Layers still present can
 change visibility and placement, including resetting to defaults.
+The screen selection outline and drag handles follow the published pixel
+size in both Auto and Custom mode. If that size is unavailable, Custom uses
+the configured size and Auto has no outline.
 
 Each retained screen keeps its position in the stack, even if another
 component takes its ID. On each Canvas, the operator can reorder the

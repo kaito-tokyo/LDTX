@@ -23,7 +23,7 @@ struct VideoLayerFrame: Equatable {
   let baseWidth: Double
   let baseHeight: Double
 
-  /// Automatic screen captures and clocks use a measured size in canvas pixels.
+  /// Screen captures and clocks use a measured size in canvas pixels.
   init?(
     component: Ldtx_Workspace_V4_VideoComponentWrapper.VideoComponent?,
     transform: Ldtx_Workspace_V4_BasicTransform,
@@ -32,12 +32,16 @@ struct VideoLayerFrame: Equatable {
     guard canvasWidth > 0, canvasHeight > 0 else { return nil }
     switch component {
     case .screenCaptureVideo(let screen):
-      let size =
-        screen.usesAutomaticSize
-        ? measuredSize
-        : CGSize(
-          width: Int(screen.width ?? 0), height: Int(screen.height ?? 0))
-      guard let size else { return nil }
+      // During output a reload can change Custom dimensions before the
+      // runtime adopts them. A drag must still scale the visible image.
+      let size: CGSize
+      if let measuredSize {
+        size = measuredSize
+      } else if let width = screen.width, let height = screen.height {
+        size = CGSize(width: Int(width), height: Int(height))
+      } else {
+        return nil
+      }
       let left = Self.unit(transform.leftInset?.double ?? 0)
       let right = Self.unit(transform.rightInset?.double ?? 0)
       let top = Self.unit(transform.topInset?.double ?? 0)

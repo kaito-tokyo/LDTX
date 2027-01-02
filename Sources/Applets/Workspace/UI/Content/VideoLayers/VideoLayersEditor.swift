@@ -41,8 +41,7 @@ final class VideoLayersEditorState {
     let measuredSize: CGSize? =
       switch component {
       case .clock(let clock): layerMeasurer?.naturalPixelSize(of: clock)
-      case .screenCaptureVideo(let screen) where screen.usesAutomaticSize:
-        screenResolution(selectedLayerID)
+      case .screenCaptureVideo: screenResolution(selectedLayerID)
       default: nil
       }
     return VideoLayerFrame(

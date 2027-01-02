@@ -565,3 +565,11 @@ Feature: Capture video from content selected for a Workspace
     When a reload reuses its ID for a different kind of component and output stops
     Then the Inspector reports the missing item without layer controls or Delete
     And restoring the screen restores its controls
+
+  @LUB-1087.70 @UIComponent
+  Scenario: Resize a live Custom screen after a reload changes its dimensions
+    Given output is using a 960 by 540 screen on a 1920 by 1080 Canvas
+    When a reload sets the same screen to 1920 by 1080
+    Then the selection outline still covers 960 by 540 pixels
+    And resizing to 720 by 405 saves a scale of 0.75 on each axis
+    And when capture stops the outline uses the configured dimensions at that scale

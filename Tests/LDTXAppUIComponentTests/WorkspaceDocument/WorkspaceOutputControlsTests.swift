@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kaito Udagawa <umireon@kaito.tokyo>
 // SPDX-License-Identifier: Apache-2.0
 
+import CoreVideo
 import Foundation
 import LDTXCapture
 import LDTXCorelibs
@@ -279,6 +280,75 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(runtime.preferences, restored ? original.preferences : removed.preferences)
       await document.shutdown()
       expectEqual(screen.stops, 1)
+    }
+
+    @Test("LUB-1087: A reloaded Custom screen scales from its live pixels", .timeLimit(.minutes(1)))
+    func screenFrameAfterSizeReload() async throws {
+      let fixture = VideoLayersTestFixture(ids: [2])
+      let document = fixture.state
+      var screen = Ldtx_Workspace_V4_ScreenCaptureVideoComponent.with {
+        $0.internalID = 2
+        $0.width = 960
+        $0.height = 540
+      }
+      document.editWorkspace(undoManager: nil) { workspace in
+        workspace.definition.videoComponents[0].videoComponent = .screenCaptureVideo(screen)
+      }
+      let original = document.workspace
+      document.confirmPersistedWorkspace(original)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let editor = VideoLayersEditorState(
+        document: document, appletData: fixture.data, target: .landscape,
+        screenResolution: { coordinator.screenCaptureStatus($0)?.resolution })
+      editor.selectedLayerID = 2
+      let pool = coordinator.windowRuntime.screenCaptures
+      let source = Screen(2)
+      pool.start(source, for: 2)
+      while pool.state(for: 2) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      var pixelBuffer: CVPixelBuffer?
+      let attributes: [CFString: Any] = [
+        kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true,
+      ]
+      CVPixelBufferCreate(
+        nil, 960, 540, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        attributes as CFDictionary, &pixelBuffer)
+      let image = try require(pixelBuffer)
+      for (key, value) in [
+        (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2),
+        (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2),
+        (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
+      ] {
+        CVBufferSetAttachment(image, key, value, .shouldPropagate)
+      }
+      try require(source.receive)(.frame(image, .zero))
+      while pool.state(for: 2) == .capturing && pool.resolution(for: 2) == nil {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      coordinator.recordingSession.state = .recording
+      var updated = original
+      screen.width = 1920
+      screen.height = 1080
+      updated.definition.videoComponents[0].videoComponent = .screenCaptureVideo(screen)
+      try await document.apply(snapshot: updated, previous: original)
+      expectEqual(pool.resolution(for: 2), CGSize(width: 960, height: 540))
+      let live = try require(editor.selectedFrame)
+      expectEqual(live.rect.size, CGSize(width: 0.5, height: 0.5))
+      editor.commitSelectedFrame(
+        live.resized(corner: .bottomRight, to: CGPoint(x: 0.375, y: 0.375), keepsAspectRatio: false)
+      )
+      let applied = coordinator.windowRuntime.preferences.landscapeProgramPreferences[100]?
+        .videoLayerTransforms[2]
+      expectEqual(applied?.scaleX?.double, 0.75)
+      expectEqual(applied?.scaleY?.double, 0.75)
+
+      pool.stop(2)
+      expectEqual(editor.selectedFrame?.rect.size, CGSize(width: 0.75, height: 0.75))
+      coordinator.recordingSession.state = .idle
+      await coordinator.shutdown()
     }
 
     @Test("LUB-1047: Layer moves reach output after a reload reuses a screen ID")
