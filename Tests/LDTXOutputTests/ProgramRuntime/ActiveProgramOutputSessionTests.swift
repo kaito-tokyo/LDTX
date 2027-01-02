@@ -72,10 +72,22 @@ extension OutputTestSuite {
         backgroundRemovalInputKeys: [])
       program.screenFrames = frames
 
+      // Delay a black preview until both destinations have subscribed to
+      // the screen. Their first decoded key frame must contain the bars.
       let runtime = makeProgramRuntime()
-      runtime.updateProgram(program)
+      var preview = program
+      preview.composite = .init()
+      preview.screenCaptureIDsByInputKey = [:]
+      runtime.updateProgram(preview)
+      let resume = DispatchSemaphore(value: 0)
+      runtime.drainRendering { resume.wait() }
       runtime.startPreview()
-      defer { runtime.stopPreview() }
+      defer {
+        resume.signal()
+        runtime.stopPreview()
+      }
+      _ = try unwrap(runtime.clock.tickNow())
+      runtime.updateProgram(program)
       let recording = SampleBufferSpy()
       let publishing = SampleBufferSpy()
       let hub = ProgramOutputMediaHub()
@@ -92,7 +104,10 @@ extension OutputTestSuite {
       session.start(
         programPreferences: .init(), audioDeviceIDsByInputKey: [:],
         eventHandler: { _ in }, failureHandler: { fail("\($0)") },
-        completionHandler: { if case .failure(let error) = $0 { fail("\(error)") } })
+        completionHandler: {
+          resume.signal()
+          if case .failure(let error) = $0 { fail("\(error)") }
+        })
       await expectTrue(waitUntil { mixer.isStartPending })
       mixer.completeStart()
       await expectTrue(

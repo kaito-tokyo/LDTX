@@ -156,6 +156,28 @@ extension OutputTestSuite {
       expectTrue(backlog.isEmpty)
     }
 
+    @Test("LUB-1058: A pending preview key frame leaves the whole output lag allowance available")
+    func previewKeyFrameBeforeOutput() {
+      var backlog = WorkspaceProgramClockTickBacklog()
+      backlog.append(TickBacklogCase.tick(0, key: true))
+      backlog.append(TickBacklogCase.tick(1))
+      backlog.beginOutput()
+      for index in 2...4 {
+        expectTrue(!backlog.append(TickBacklogCase.tick(Int64(index)), keepingEveryTickUpTo: 3))
+      }
+      expectTrue(backlog.append(TickBacklogCase.tick(5), keepingEveryTickUpTo: 3))
+      var ticks: [Int64] = []
+      while let entry = backlog.next() { ticks.append(entry.tick.index) }
+      expectEqual(ticks, [0, 2, 3, 5])
+      expectTrue(backlog.isEmpty)
+
+      backlog.append(TickBacklogCase.tick(6, key: true))
+      backlog.beginOutput()
+      backlog.append(TickBacklogCase.tick(0, timeline: 2, key: true), keepingEveryTickUpTo: 3)
+      expectEqual(backlog.next()?.tick.timelineID, 2)
+      expectTrue(backlog.isEmpty)
+    }
+
     @Test("LUB-1058: The allowed output lag is half a second of frames, and at least two")
     func outputLagCoversHalfASecond() {
       expectEqual(ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: 60), 30)

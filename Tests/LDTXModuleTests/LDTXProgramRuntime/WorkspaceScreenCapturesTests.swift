@@ -1674,6 +1674,85 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(rendered[4].pixelBuffer === image)
   }
 
+  @Test(
+    "LUB-1058: A new output starts after queued preview and earlier output ticks",
+    arguments: [false, true], [1, 2])
+  func outputStartsAfterQueuedScreen(existingOutput: Bool, priorTicks: Int) async throws {
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let clock = WorkspaceProgramClock(
+      captureSessionCoordinator: capture,
+      configuration: .init(frameRate: 60, videoPTSMasterCameraID: nil), runsTimer: false)
+    let runtime = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let store = ScreenVideoFrameStore()
+    let slot = ScreenVideoSlot()
+    store.install(slot, for: 1)
+    let image = try input(width: 8, height: 8)
+    slot.publish(
+      .init(
+        pixelBuffer: image, sourcePresentationTime: .zero,
+        captureSessionID: UUID(), sequenceNumber: 1))
+    var program = ProgramRuntimeConfiguration(
+      composite: .init(steps: [.init(id: "Screen", component: .inputCameraDevice(.init()))]),
+      audioChannels: [], canvasWidth: 8, canvasHeight: 8, outputWidth: 8, outputHeight: 8,
+      frameRate: 60, timeSeconds: 0, videoPTSMasterCameraID: nil, cameraIDsByInputKey: [:],
+      screenCaptureIDsByInputKey: ["Screen": 1], cameraInputColorOverrides: [:],
+      backgroundRemovalInputKeys: [], videoLayerProgramName: "Game")
+    program.screenFrames = store
+    runtime.updateProgram(program)
+    runtime.startPreview()
+    defer { runtime.stopPreview() }
+    let first = Mutex([ProgramFrame]())
+    let second = Mutex([ProgramFrame]())
+    let failures = Mutex([ProgramFrameDeliveryFailure]())
+    let policy = ProgramFrameDeliveryPolicy.everyFrame { failure in
+      failures.withLock { $0.append(failure) }
+    }
+    var earlier: ProgramFrameSubscription?
+    if existingOutput {
+      earlier = runtime.subscribeFrames(replayLatestFrame: false, policy: policy) {
+        @Sendable frame in first.withLock { $0.append(frame) }
+      }
+    }
+    defer { earlier?.cancel() }
+    let resume = DispatchSemaphore(value: 0)
+    runtime.drainRendering { resume.wait() }
+    let output: ProgramFrameSubscription
+    var before: [WorkspaceProgramClockTick] = []
+    let after: [WorkspaceProgramClockTick]
+    do {
+      defer { resume.signal() }
+      // The initial key frame may already be waiting separately from the latest preview.
+      for _ in 0..<priorTicks { before.append(try require(clock.tickNow())) }
+      program.videoLayerProgramName = "White"
+      program.screenCaptureIDsByInputKey = [:]
+      program.composite.steps = [
+        .init(id: "White", component: .fillSolidColor(.init(red: 1, green: 1, blue: 1)))
+      ]
+      runtime.updateProgram(program)
+      output = runtime.subscribeFrames(replayLatestFrame: false, policy: policy) {
+        @Sendable frame in second.withLock { $0.append(frame) }
+      }
+      let next = try require(clock.tickNow())
+      clock.resetEpoch()
+      after = [next, try require(clock.tickNow())]
+    }
+    defer { output.cancel() }
+    try await until {
+      !failures.withLock { $0.isEmpty }
+        || (second.withLock { $0.last?.clockTick } == after.last
+          && (!existingOutput || first.withLock { $0.last?.clockTick } == after.last))
+    }
+    expectEqual(failures.withLock { $0 }, [])
+    let recorded = second.withLock { $0 }
+    expectEqual(recorded.compactMap(\.clockTick), after)
+    for frame in recorded { expectTrue(try luma(frame, 0, 0) > 200) }
+    if existingOutput {
+      let continuous = first.withLock { $0 }
+      expectEqual(continuous.compactMap(\.clockTick), before + after)
+      expectTrue(continuous.prefix(priorTicks).allSatisfy { $0.pixelBuffer === image })
+    }
+  }
+
   @Test("LUB-1087: Installing a screen between Canvases only makes it visible on the next tick")
   func installBetweenCanvases() throws {
     let tick = makeProgramTicks()

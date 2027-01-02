@@ -28,6 +28,12 @@ SPDX-License-Identifier: Apache-2.0
   reset discarded is drawn again for the same tick, and is a render failure only
   when that fails too; see
   [Interrupted renders](../../LDTXVideoRendering/docs/canvas-compositor.md#preview-and-completion).
+- A subscription receives frames and render failures only for ticks admitted
+  after it subscribed. An explicit replay can also deliver the last published
+  frame. Outputs disable replay, so a queued or in-flight preview cannot become
+  the first frame of a recording or stream. Existing outputs keep their queued
+  ticks. When the first output subscribes, a pending preview key frame stays
+  outside the output's lag allowance and expires when the timeline changes.
 - An output rendition that must share IDR positions across Canvases (for
   example a multitrack stream) is clock-aligned: it starts at a key frame tick,
   forces an IDR frame on every key frame tick, encodes every n-th tick when its

@@ -290,8 +290,25 @@ struct WorkspaceProgramClockTickBacklog: Sendable {
   private var queuedTicks: [Entry] = []
   private var pendingKeyFrameTick: Entry?
   private var latestTick: Entry?
+  /// A key frame owed to the preview before any output subscribed.
+  private var previewKeyFrame: Entry?
 
-  var isEmpty: Bool { queuedTicks.isEmpty && pendingKeyFrameTick == nil && latestTick == nil }
+  var isEmpty: Bool { retainedCount == 0 && previewKeyFrame == nil }
+
+  /// An output must not inherit preview lag. Keep the preview's earliest
+  /// key frame outside the new output's bounded queue.
+  mutating func beginOutput() {
+    guard let latestTick else { return }
+    let timeline = latestTick.tick.timelineID
+    func currentKeyFrame(_ entry: Entry) -> Bool {
+      entry.tick.isKeyFrameTick && entry.tick.timelineID == timeline
+    }
+    let queuedKey = queuedTicks.first(where: currentKeyFrame)
+    let key = [previewKeyFrame, queuedKey, pendingKeyFrameTick, latestTick]
+      .compactMap { $0 }.first(where: currentKeyFrame)
+    removeAll()
+    previewKeyFrame = key
+  }
 
   /// Adds `tick` and returns whether that coalesced away a tick not rendered yet.
   ///
@@ -327,6 +344,12 @@ struct WorkspaceProgramClockTickBacklog: Sendable {
   /// Removes and returns the tick to render next: the oldest kept tick, then a skipped key frame
   /// tick.
   mutating func next() -> Entry? {
+    if let previewKeyFrame {
+      self.previewKeyFrame = nil
+      if latestTick == nil || previewKeyFrame.tick.timelineID == latestTick?.tick.timelineID {
+        return previewKeyFrame
+      }
+    }
     if !queuedTicks.isEmpty {
       return queuedTicks.removeFirst()
     }
@@ -342,6 +365,7 @@ struct WorkspaceProgramClockTickBacklog: Sendable {
   }
 
   mutating func removeAll() {
+    previewKeyFrame = nil
     queuedTicks.removeAll()
     pendingKeyFrameTick = nil
     latestTick = nil

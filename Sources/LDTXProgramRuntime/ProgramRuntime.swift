@@ -148,16 +148,24 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   private var state = State()
   private let executor: ProgramFrameDeliveryExecutor
   private let policy: ProgramFrameDeliveryPolicy
+  private let startsAfter: WorkspaceProgramClockTick?
   private let handler: (ProgramFrame) -> Void
 
   init(
     executor: ProgramFrameDeliveryExecutor,
     policy: ProgramFrameDeliveryPolicy = .latestFrame,
+    startsAfter: WorkspaceProgramClockTick? = nil,
     handler: @escaping (ProgramFrame) -> Void
   ) {
     self.executor = executor
     self.policy = policy
+    self.startsAfter = startsAfter
     self.handler = handler
+  }
+
+  func accepts(_ tick: WorkspaceProgramClockTick) -> Bool {
+    guard let startsAfter else { return true }
+    return (tick.timelineID, tick.index) > (startsAfter.timelineID, startsAfter.index)
   }
 
   /// Whether a missed frame ends this subscription instead of being skipped.
@@ -298,6 +306,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
   private var isAttachedToClock = false
   private var isRenderScheduled = false
   private var tickBacklog = WorkspaceProgramClockTickBacklog()
+  private var lastAdmittedTick: WorkspaceProgramClockTick?
   private var latestPublishedFrame: ProgramFrame?
   private var frameMailboxesByID: [UUID: ProgramFrameMailbox] = [:]
   private var previewConsumerCount = 0
@@ -454,6 +463,8 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
     }
   }
 
+  /// Only ticks admitted after subscription can deliver a new frame or error.
+  /// Replay also supplies the last frame already published at subscription.
   @discardableResult
   public func subscribeFrames(
     replayLatestFrame: Bool = true,
@@ -475,11 +486,17 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
     _ handler: @escaping FrameHandler
   ) -> ProgramFrameSubscription {
     let subscriptionID = UUID()
-    let mailbox = ProgramFrameMailbox(executor: executor, policy: policy, handler: handler)
-    let latestFrame = lock.withLock { () -> ProgramFrame? in
+    let (mailbox, latestFrame) = lock.withLock {
+      let mailbox = ProgramFrameMailbox(
+        executor: executor, policy: policy, startsAfter: lastAdmittedTick, handler: handler)
+      if mailbox.requiresEveryFrame,
+        !frameMailboxesByID.values.contains(where: \.requiresEveryFrame)
+      {
+        tickBacklog.beginOutput()
+      }
       frameMailboxesByID[subscriptionID] = mailbox
       ensureRenderLoopLocked()
-      return latestPublishedFrame
+      return (mailbox, latestPublishedFrame)
     }
     if replayLatestFrame, let latestFrame { mailbox.submit(latestFrame) }
     return ProgramFrameSubscription(id: subscriptionID, mailbox: mailbox, runtime: self)
@@ -547,7 +564,15 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         outputs.isEmpty
         ? nil : ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: tick.frameRate)
       let missedTick = tickBacklog.append(tick, inputs: inputs, keepingEveryTickUpTo: limit)
-      let fellBehind = missedTick ? outputs : []
+      // Coalescing replaces the previous latest tick. A subscriber that
+      // joined since then never needed it.
+      let fellBehind: [ProgramFrameMailbox]
+      if missedTick, let lastAdmittedTick {
+        fellBehind = outputs.filter { $0.accepts(lastAdmittedTick) }
+      } else {
+        fellBehind = []
+      }
+      lastAdmittedTick = tick
       guard !isRenderScheduled else { return (nil, fellBehind) }
       isRenderScheduled = true
       return (sessionID, fellBehind)
@@ -601,7 +626,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
         configuration: configuration, sessionID: sessionID, frameID: nextFrameIDValue(),
         clockTick: tick, inputs: inputs
       )
-      publish(frame)
+      publish(frame, for: tick)
       configuration.screenFrames?.didRender(tick)
     } catch {
       if error is CancellationError {
@@ -609,7 +634,7 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
       }
       logProgramRuntimeRenderFailed(error, configuration: configuration)
       let mailboxes = lock.withLock { mailboxesRequiringEveryFrameLocked() }
-      for mailbox in mailboxes {
+      for mailbox in mailboxes where mailbox.accepts(tick) {
         mailbox.fail(.renderFailed(message: error.localizedDescription))
       }
     }
@@ -619,10 +644,10 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
     frameMailboxesByID.values.filter(\.requiresEveryFrame)
   }
 
-  private func publish(_ frame: ProgramFrame) {
+  private func publish(_ frame: ProgramFrame, for tick: WorkspaceProgramClockTick) {
     let mailboxes = lock.withLock { () -> [ProgramFrameMailbox] in
       latestPublishedFrame = frame
-      return Array(frameMailboxesByID.values)
+      return frameMailboxesByID.values.filter { $0.accepts(tick) }
     }
     if frame.frameID == 1 || frame.frameID.isMultiple(of: 120) {
       programRuntimeLogger.notice(
