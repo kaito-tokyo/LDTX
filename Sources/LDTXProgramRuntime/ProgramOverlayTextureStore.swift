@@ -8,11 +8,18 @@ import LDTXVideoComposition
 // @unchecked Sendable: `entries` is read and written only inside `lock`, and the published
 // `RetainedOverlayTexture` values are immutable once stored.
 public final class ProgramOverlayTextureStore: @unchecked Sendable {
-  private struct Entry {
+  fileprivate struct Entry: Sendable {
     var generation: UUID
     var destination: SIMD4<UInt32>
     var source: SIMD4<Float>
     var texture: RetainedOverlayTexture?
+
+    var component: RetainedTextureComponent? {
+      guard let texture else { return nil }
+      return RetainedTextureComponent(
+        colorTexture: texture.colorTexture, alphaTexture: texture.alphaTexture,
+        destinationRect: destination, sourceRect: source, owner: texture)
+    }
   }
   private let lock = NSLock()
   private var entries: [String: Entry] = [:]
@@ -25,15 +32,19 @@ public final class ProgramOverlayTextureStore: @unchecked Sendable {
 
   public init() {}
 
+  /// Hold the published textures and their placement together until render.
+  struct Snapshot: Sendable {
+    fileprivate let entries: [String: Entry]
+
+    subscript(_ name: String) -> RetainedTextureComponent? { entries[name]?.component }
+  }
+
+  func retainedSnapshot() -> Snapshot {
+    lock.withLock { Snapshot(entries: entries) }
+  }
+
   public func snapshot() -> [String: RetainedTextureComponent] {
-    lock.withLock {
-      entries.compactMapValues { entry in
-        guard let texture = entry.texture else { return nil }
-        return RetainedTextureComponent(
-          colorTexture: texture.colorTexture, alphaTexture: texture.alphaTexture,
-          destinationRect: entry.destination, sourceRect: entry.source, owner: texture)
-      }
-    }
+    retainedSnapshot().entries.compactMapValues(\.component)
   }
 
   /// The placement of a step, whether or not its texture has been published.

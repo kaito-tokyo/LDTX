@@ -280,11 +280,10 @@ public final class WorkspaceProgramClock: @unchecked Sendable {
 /// that a slow render would otherwise skip. While an output needs every tick, the backlog also
 /// keeps the ticks before the latest one, in order, up to a limit.
 struct WorkspaceProgramClockTickBacklog: Sendable {
-  /// Screen inputs belong to pending work. Published frame timestamps must
-  /// not prolong the lifetime of a composited frame's input buffers.
+  /// Keep the projection with the tick, never in the published frame's timestamp.
   struct Entry: Sendable {
     let tick: WorkspaceProgramClockTick
-    let screens: ScreenVideoFrameStore.Snapshot
+    let inputs: ProgramTickInputs?
   }
 
   /// Ticks older than `latestTick`, oldest first, kept because an output needs every tick.
@@ -300,10 +299,10 @@ struct WorkspaceProgramClockTickBacklog: Sendable {
   ///   ticks, and coalesces only beyond that.
   @discardableResult
   mutating func append(
-    _ tick: WorkspaceProgramClockTick, screens: ScreenVideoFrameStore.Snapshot = .init(),
+    _ tick: WorkspaceProgramClockTick, inputs: ProgramTickInputs? = nil,
     keepingEveryTickUpTo limit: Int? = nil
   ) -> Bool {
-    let entry = Entry(tick: tick, screens: screens)
+    let entry = Entry(tick: tick, inputs: inputs)
     if let limit, let latestTick, pendingKeyFrameTick == nil, retainedCount < limit {
       queuedTicks.append(latestTick)
       self.latestTick = entry

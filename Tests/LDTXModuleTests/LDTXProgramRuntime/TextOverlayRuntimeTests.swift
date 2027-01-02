@@ -403,9 +403,12 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     assertTrue(store.snapshot().isEmpty)
     store.publish(texture, name: "text", generation: current)
     assertNotNil(store.snapshot()["text"])
+    let queued = store.retainedSnapshot()
     store.retain([])
     store.publish(texture, name: "text", generation: current)
     assertTrue(store.snapshot().isEmpty)
+    assertTrue(queued["text"]?.owner === texture)
+    assertEqual(queued["text"]?.destinationRect, SIMD4<UInt32>(0, 0, 16, 16))
   }
 
   @Test("LUB-1054: Dynamic text renders unicode and clears empty values")

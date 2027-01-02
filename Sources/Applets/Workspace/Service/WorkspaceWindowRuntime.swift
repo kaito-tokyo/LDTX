@@ -302,8 +302,7 @@ public final class WorkspaceWindowRuntime {
       let projection = projection(programInternalID: selectedProgramInternalID, target: target)
     else { return }
     images.retain(projection.configuration.composite.imageURLs, owner: Self.imageOwner(target))
-    runtime?.updateProgram(projection.configuration)
-    runtime?.updateProgramPreferences(projection.preferences)
+    runtime?.updateProgram(projection.configuration, preferences: projection.preferences)
   }
 
   func overlayProducer(for target: WorkspaceCanvasTarget) -> ProgramOverlayProducer {

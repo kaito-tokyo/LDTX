@@ -115,8 +115,10 @@ struct ProgramImageStoreIntegrationTestSuite {
     expectTrue(store.source(for: url) != nil)
     store.retain([], owner: "landscape")
     expectTrue(store.source(for: url) != nil)
+    let queued = store.snapshot()
     store.retain([], owner: "portrait")
     expectTrue(store.source(for: url) == nil)
+    expectTrue(queued.source(for: url) != nil)
   }
 
   struct ImageColorCase: Sendable {

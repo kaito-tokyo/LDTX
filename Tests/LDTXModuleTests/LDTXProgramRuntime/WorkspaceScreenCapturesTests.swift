@@ -1609,6 +1609,71 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1087: Queued frames keep their Program, screen placement and visibility")
+  func queuedProgramSwitch() async throws {
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let clock = WorkspaceProgramClock(
+      captureSessionCoordinator: capture,
+      configuration: .init(frameRate: 60, videoPTSMasterCameraID: nil), runsTimer: false)
+    let runtime = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let store = ScreenVideoFrameStore()
+    let slot = ScreenVideoSlot()
+    store.install(slot, for: 1)
+    let image = try input(width: 8, height: 8)
+    slot.publish(
+      .init(
+        pixelBuffer: image, sourcePresentationTime: .zero,
+        captureSessionID: UUID(), sequenceNumber: 1))
+    var program = ProgramRuntimeConfiguration(
+      composite: .init(steps: [
+        .init(id: "White", component: .fillSolidColor(.init(red: 1, green: 1, blue: 1)))
+      ]),
+      audioChannels: [], canvasWidth: 8, canvasHeight: 8, outputWidth: 8, outputHeight: 8,
+      frameRate: 60, timeSeconds: 0, videoPTSMasterCameraID: nil, cameraIDsByInputKey: [:],
+      cameraInputColorOverrides: [:], backgroundRemovalInputKeys: [], videoLayerProgramName: "A")
+    program.screenFrames = store
+    runtime.updateProgram(program)
+    let frames = Mutex([ProgramFrame]())
+    let subscription = runtime.subscribeFrames(
+      policy: .everyFrame { Issue.record("Delivery failed: \($0)") }
+    ) { @Sendable frame in frames.withLock { $0.append(frame) } }
+    defer { subscription.cancel() }
+    let resume = DispatchSemaphore(value: 0)
+    runtime.drainRendering { resume.wait() }
+    do {
+      defer { resume.signal() }
+      clock.tickNow()
+      program.videoLayerProgramName = "B"
+      program.composite.steps = [.init(id: "Screen", component: .inputCameraDevice(.init()))]
+      program.screenCaptureIDsByInputKey = ["Screen": 1]
+      runtime.updateProgram(program)
+      clock.tickNow()
+      runtime.updateDestinations(
+        from: .init(steps: [
+          .init(id: "Screen", component: .inputCameraDevice(.init(destinationX: 2)))
+        ]))
+      clock.tickNow()
+      let hidden = ProgramPreferences(videoLayersByProgramName: [
+        "B": [.init(componentName: "Screen", isHidden: true)]
+      ])
+      runtime.updateProgramPreferences(hidden)
+      clock.tickNow()
+      runtime.updateProgram(program, preferences: .init())
+      clock.tickNow()
+      // A later Hide cannot reach back into the visible frames already queued.
+      runtime.updateProgramPreferences(hidden)
+    }
+    try await until { frames.withLock { $0.count } == 5 }
+    let rendered = frames.withLock { $0 }
+    expectEqual(rendered.compactMap { $0.clockTick?.index }, [0, 1, 2, 3, 4])
+    expectTrue(try luma(rendered[0], 0, 0) > 200)
+    expectTrue(rendered[1].pixelBuffer === image)
+    expectEqual(try luma(rendered[2], 0, 0), 16)
+    expectEqual(try luma(rendered[2], 2, 0), 63)
+    expectEqual(try luma(rendered[3], 2, 0), 16)
+    expectTrue(rendered[4].pixelBuffer === image)
+  }
+
   @Test("LUB-1087: Installing a screen between Canvases only makes it visible on the next tick")
   func installBetweenCanvases() throws {
     let tick = makeProgramTicks()

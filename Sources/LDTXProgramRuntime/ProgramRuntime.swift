@@ -249,6 +249,37 @@ final class ProgramFrameMailbox: @unchecked Sendable {
   }
 }
 
+/// One Canvas projection and the pictures selected for it. Only pending work
+/// owns these references. Screen samples still expire on blank or retirement.
+struct ProgramTickInputs: Sendable {
+  let configuration: ProgramRuntimeConfiguration
+  let preferences: ProgramPreferences
+  let destinations: ProgramDestinationState.Snapshot
+  let overlays: ProgramOverlayTextureStore.Snapshot?
+  let images: ProgramImageStore.Snapshot?
+  let screens: ScreenVideoFrameStore.Snapshot
+
+  init(
+    configuration: ProgramRuntimeConfiguration, preferences: ProgramPreferences,
+    destinations: ProgramDestinationState.Snapshot, tick: WorkspaceProgramClockTick
+  ) {
+    self.configuration = configuration
+    self.preferences = preferences
+    self.destinations = destinations
+    overlays = configuration.overlayTextures?.retainedSnapshot()
+    images = configuration.images?.snapshot()
+    if let store = configuration.screenFrames, !configuration.screenCaptureIDsByInputKey.isEmpty {
+      let visible = configuration.screenCaptureIDsByInputKey.lazy.compactMap { name, id in
+        preferences.isVideoLayerHidden(
+          componentName: name, programName: configuration.videoLayerProgramName) ? nil : id
+      }
+      screens = store.snapshot(for: visible, at: tick)
+    } else {
+      screens = .init()
+    }
+  }
+}
+
 // @unchecked Sendable: `lock` guards all mutable state, and `renderer` is used only on
 // `renderQueue`; the other members are immutable `let`s.
 public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sendable {
@@ -327,32 +358,26 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
     }
   #endif
 
-  public func updateProgram(_ configuration: ProgramRuntimeConfiguration) {
+  public func updateProgram(
+    _ configuration: ProgramRuntimeConfiguration, preferences: ProgramPreferences? = nil
+  ) {
     if ownsClock {
       clock.update(
         WorkspaceProgramClockConfiguration(
           frameRate: configuration.frameRate,
           videoPTSMasterCameraID: configuration.videoPTSMasterCameraID))
     }
-    let previousConfiguration = programState.read { $0 }
-    if let previousConfiguration,
-      previousConfiguration.hasEquivalentInputPipeline(to: configuration)
-    {
-      programDestinationState.replace(with: configuration.composite)
-      lock.withLock {
-        ensureRenderLoopLocked()
-      }
-      return
-    }
-
-    let previousSize = previousConfiguration.map { ($0.outputWidth, $0.outputHeight) }
-    programState.replace(with: configuration)
-    programDestinationState.replace(with: configuration.composite)
+    // Publish a Workspace projection as a unit. A tick must not see the new
+    // Program with the old Program's destinations or visibility.
     lock.withLock {
-      let shouldClearFrame =
-        previousSize?.0 != configuration.outputWidth
-        || previousSize?.1 != configuration.outputHeight
-      if shouldClearFrame {
+      let previous = programState.read { $0 }
+      programState.replace(with: configuration)
+      programDestinationState.replace(with: configuration.composite)
+      if let preferences { programPreferencesState.replace(with: preferences) }
+      if previous?.outputWidth != configuration.outputWidth
+        || previous?.outputHeight != configuration.outputHeight
+      {
+        if mailboxesRequiringEveryFrameLocked().isEmpty { tickBacklog.removeAll() }
         latestPublishedFrame = nil
       }
       ensureRenderLoopLocked()
@@ -360,8 +385,11 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
   }
 
   public func clearProgram() {
-    programState.clear()
-    lock.withLock { latestPublishedFrame = nil }
+    lock.withLock {
+      programState.clear()
+      tickBacklog.removeAll()
+      latestPublishedFrame = nil
+    }
   }
 
   public func updateProgramPreferences(_ preferences: ProgramPreferences) {
@@ -504,27 +532,21 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
   }
 
   func programClockDidTick(_ tick: WorkspaceProgramClockTick) {
-    // The Workspace clock calls both receivers serially. Pin each input
-    // before either queue can advance to another tick, without copying pixels.
-    let screens = programState.read { configuration -> ScreenVideoFrameStore.Snapshot in
-      guard let configuration, let store = configuration.screenFrames,
-        !configuration.screenCaptureIDsByInputKey.isEmpty
-      else { return .init() }
-      let preferences = self.programPreferencesState.read { $0 }
-      let visible = configuration.screenCaptureIDsByInputKey.lazy.compactMap { name, id in
-        preferences.isVideoLayerHidden(
-          componentName: name, programName: configuration.videoLayerProgramName) ? nil : id
-      }
-      return store.snapshot(for: visible, at: tick)
-    }
     let (sessionToRender, fellBehind) = lock.withLock {
       () -> (Int?, [ProgramFrameMailbox]) in
-      guard isAttachedToClock else { return (nil, []) }
+      guard isAttachedToClock, let configuration = programState.read({ $0 }) else {
+        return (nil, [])
+      }
+      // Both receivers run serially on the Workspace clock. Pin the inputs
+      // here without waiting for the render queue or copying any pixels.
+      let inputs = ProgramTickInputs(
+        configuration: configuration, preferences: programPreferencesState.read { $0 },
+        destinations: programDestinationState.snapshot(), tick: tick)
       let outputs = mailboxesRequiringEveryFrameLocked()
       let limit =
         outputs.isEmpty
         ? nil : ProgramFrameDeliveryPolicy.maximumOutputLagFrames(frameRate: tick.frameRate)
-      let missedTick = tickBacklog.append(tick, screens: screens, keepingEveryTickUpTo: limit)
+      let missedTick = tickBacklog.append(tick, inputs: inputs, keepingEveryTickUpTo: limit)
       let fellBehind = missedTick ? outputs : []
       guard !isRenderScheduled else { return (nil, fellBehind) }
       isRenderScheduled = true
@@ -570,18 +592,14 @@ public final class ProgramRuntime: WorkspaceProgramClockReceiver, @unchecked Sen
 
   private func render(_ entry: WorkspaceProgramClockTickBacklog.Entry, sessionID: Int) {
     let tick = entry.tick
-    guard var configuration = programState.read({ $0 }) else { return }
+    guard let inputs = entry.inputs else { return }
+    var configuration = inputs.configuration
     configuration.timeSeconds = Float(tick.uptimeSeconds)
-    configuration.composite = programDestinationState.applying(to: configuration.composite)
+    configuration.composite = inputs.destinations.applying(to: configuration.composite)
     do {
       let frame = try renderer.render(
-        configuration: configuration,
-        destinationForStep: { [destinationState = programDestinationState] step in
-          destinationState.destination(forStepNamed: step.name)
-        },
-        sessionID: sessionID,
-        frameID: nextFrameIDValue(),
-        clockTick: tick, screenSnapshot: entry.screens
+        configuration: configuration, sessionID: sessionID, frameID: nextFrameIDValue(),
+        clockTick: tick, inputs: inputs
       )
       publish(frame)
       configuration.screenFrames?.didRender(tick)
@@ -724,11 +742,10 @@ final class ActiveProgramRenderer: @unchecked Sendable {
 
   func render(
     configuration: ProgramRuntimeConfiguration,
-    destinationForStep: (CompositeProgramStep) -> InputDeviceDestination? = { _ in nil },
     sessionID: Int,
     frameID: UInt64,
     clockTick: WorkspaceProgramClockTick? = nil,
-    screenSnapshot: ScreenVideoFrameStore.Snapshot? = nil
+    inputs: ProgramTickInputs? = nil
   ) throws -> ProgramFrame {
     guard activeSessionID == sessionID else {
       throw CancellationError()
@@ -738,13 +755,14 @@ final class ActiveProgramRenderer: @unchecked Sendable {
     let outputHeight = max(configuration.outputHeight, 1)
     let canvasWidth = max(configuration.canvasWidth, 1)
     let canvasHeight = max(configuration.canvasHeight, 1)
-    let preferences = programPreferencesState.read { $0 }
+    let preferences = inputs?.preferences ?? programPreferencesState.read { $0 }
     let renderComposite = compositeApplyingVideoLayerVisibility(
       configuration.composite,
       preferences: preferences,
       programName: configuration.videoLayerProgramName
     )
-    let overlayTextures = configuration.overlayTextures?.snapshot() ?? [:]
+    let overlayTextures = inputs?.overlays ?? configuration.overlayTextures?.retainedSnapshot()
+    let images = inputs?.images ?? configuration.images?.snapshot()
     do {
       try prepareSize(width: outputWidth, height: outputHeight)
       let (selectedPresentationTime, isPreparingRenderResources, videoPipelineID) =
@@ -757,7 +775,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
             let key = step.name
             guard let id = configuration.screenCaptureIDsByInputKey[key],
               reusableSourcesByInputKey[key] == nil,
-              let frame = store.frame(for: id, tick: clockTick, snapshot: screenSnapshot),
+              let frame = store.frame(for: id, tick: clockTick, snapshot: inputs?.screens),
               let textures = try? VideoInputMetalTextures(
                 pixelBuffer: frame.pixelBuffer, device: metalDevice)
             else { continue }
@@ -780,9 +798,9 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         colorRangeForInputKey: { key in
           configuration.cameraInputColorOverrides[key] ?? .unspecified
         },
-        destinationForStep: destinationForStep,
-        retainedTextureForStep: { step in overlayTextures[step.name] },
-        sourceForImage: { url in configuration.images?.source(for: url) },
+        destinationForStep: { inputs?.destinations.destination(forStepNamed: $0.name) },
+        retainedTextureForStep: { step in overlayTextures?[step.name] },
+        sourceForImage: { url in images?.source(for: url) },
         timeSeconds: configuration.timeSeconds
       )
       let outputPixelBuffer = try renderOutput(width: outputWidth, height: outputHeight)
@@ -793,7 +811,7 @@ final class ActiveProgramRenderer: @unchecked Sendable {
         isPreparingRenderResources: isPreparingRenderResources
           || renderComposite.steps.contains {
             guard case .textOverlay = $0.component else { return false }
-            return overlayTextures[$0.name] == nil
+            return overlayTextures?[$0.name] == nil
           },
         videoPipelineID: videoPipelineID,
         clockTick: clockTick

@@ -25,7 +25,7 @@ public final class ProgramImageStore: @unchecked Sendable {
   /// The longest side an image keeps after decoding, in pixels.
   public static let maximumPixelLength = 3840
 
-  private enum Entry {
+  fileprivate enum Entry {
     case decoding
     case ready(MetalVideoSource)
     case failed
@@ -63,10 +63,22 @@ public final class ProgramImageStore: @unchecked Sendable {
   /// The decoded image at `url`, or `nil` while it is being decoded, when it cannot be decoded,
   /// or when no owner retains it.
   public func source(for url: URL) -> MetalVideoSource? {
-    lock.withLock {
+    snapshot().source(for: url)
+  }
+
+  // @unchecked Sendable: finished Metal sources are immutable. A queued
+  // Program keeps the dictionary even if the next Program releases its URLs.
+  struct Snapshot: @unchecked Sendable {
+    fileprivate let entries: [URL: Entry]
+
+    func source(for url: URL) -> MetalVideoSource? {
       guard case .ready(let source) = entries[url] else { return nil }
       return source
     }
+  }
+
+  func snapshot() -> Snapshot {
+    lock.withLock { Snapshot(entries: entries) }
   }
 
   /// Waits until every image retained before this call has finished decoding or failed.
