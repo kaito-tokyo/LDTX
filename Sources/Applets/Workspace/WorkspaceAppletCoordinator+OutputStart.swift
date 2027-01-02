@@ -38,7 +38,7 @@ extension WorkspaceAppletCoordinator {
   /// Output starts from the saved Workspace, so unsaved changes are saved first.
   func startOutput(
     requestedSettings settings: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4? = nil,
-    confirmedKeys: WorkspaceV4RecordingSession.StreamKeys? = nil,
+    confirmedDestinations: WorkspaceV4RecordingSession.OutputDestinations? = nil,
     using start: (@MainActor () async throws -> Void)?
   ) async throws {
     guard !outputStartInFlight, document.outputDialog == nil else {
@@ -48,7 +48,7 @@ extension WorkspaceAppletCoordinator {
     let preparation = UUID()
     outputStartPreparation = preparation
     let requestedSettings = settings ?? document.workspaceOutputSettings
-    let requestedKeys: WorkspaceV4RecordingSession.StreamKeys
+    let requestedDestinations: WorkspaceV4RecordingSession.OutputDestinations
     var attemptedStart = false
     var savesFirst = false
     // Saving can show a provisional starting state before the command runs.
@@ -61,8 +61,8 @@ extension WorkspaceAppletCoordinator {
       // Reject a stale sheet before saving changes or preparing any outputs.
       try validateOutputSettings(requestedSettings, includingRuntime: false)
       try validateOutputStartAdmission()
-      requestedKeys = try recordingSession.streamKeys(
-        for: requestedSettings, matching: confirmedKeys)
+      requestedDestinations = try recordingSession.outputDestinations(
+        for: requestedSettings, matching: confirmedDestinations)
       _ = try savedWorkspaceURL()
       savesFirst = hasUnsavedChanges
       if savesFirst { try await saveChangesForOutput(preparation) }
@@ -109,13 +109,16 @@ extension WorkspaceAppletCoordinator {
         // An external edit during preparation must not swap the confirmed
         // destinations or change an Enhanced start to one without a plan sheet.
         try validateOutputSettings(requestedSettings, includingRuntime: true)
-        _ = try recordingSession.streamKeys(for: requestedSettings, matching: requestedKeys)
+        _ = try recordingSession.outputDestinations(
+          for: requestedSettings, matching: requestedDestinations)
         attemptedStart = true
         do {
           if let start {
             try await start()
           } else {
-            try await recordingSession.startWithResult(confirmedKeys: requestedKeys).get()
+            try await recordingSession.startWithResult(
+              confirmedDestinations: requestedDestinations
+            ).get()
           }
         } catch let error as CocoaError where error.code == .userCancelled {
           // The user's choice is not a failure of the command: failing it would present an

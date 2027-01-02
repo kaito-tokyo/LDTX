@@ -104,16 +104,33 @@ extension WorkspaceV4RecordingSession {
       deviceIDsByInputKey: audioDeviceIDsByInputKey(), deviceNamesByInputKey: names)
   }
 
-  /// The selected assignments and Keychain entries belong to one start attempt.
-  /// Keep them out of the document, dialog, and diagnostic output.
-  public struct StreamKeys: Equatable, Sendable, CustomReflectable {
+  /// Keep the folder and selected keys private to one start attempt, outside
+  /// the document, dialog and diagnostic output.
+  public struct OutputDestinations: Equatable, Sendable, CustomReflectable {
+    let recordingFolder: RecordingFolder?
+    let keys: StreamKeys
+
+    public var customMirror: Mirror { Mirror(self, children: []) }
+  }
+
+  struct RecordingFolder: Equatable, Sendable {
+    let url: URL
+    let source: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      // A Workspace assignment can point to the same folder as the default.
+      lhs.url.standardizedFileURL == rhs.url.standardizedFileURL
+    }
+  }
+
+  struct StreamKeys: Equatable, Sendable, CustomReflectable {
     let landscapeID: String?
     let portraitID: String?
     let twitchID: String?
     let youtube: [YouTubeRTMPSStreamKeyConfiguration]
     let twitch: [TwitchStreamKeyConfiguration]
 
-    public var customMirror: Mirror { Mirror(self, children: []) }
+    var customMirror: Mirror { Mirror(self, children: []) }
   }
 
   public static var outputSettingsChanged: NSError {
@@ -127,10 +144,12 @@ extension WorkspaceV4RecordingSession {
 
   /// Resolve only active routes, in Canvas order. Retain even a missing key's
   /// assigned ID so a change cannot silently turn it into another destination.
-  public func streamKeys(
-    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4, matching expected: StreamKeys? = nil
-  ) throws -> StreamKeys {
+  public func outputDestinations(
+    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4,
+    matching expected: OutputDestinations? = nil
+  ) throws -> OutputDestinations {
     let local = localStateProvider()
+    let folder = recordingFolder(for: output, local: local)
     let mode = output.youtubeSettings?.ingestMode ?? .unspecified
     let landscapeID =
       output.youtubeEnabled == true && mode.usesLandscapeRTMPS
@@ -155,8 +174,9 @@ extension WorkspaceV4RecordingSession {
       landscapeID: landscapeID, portraitID: portraitID, twitchID: twitchID,
       youtube: [landscapeID, portraitID].compactMap { id in youtube.first { $0.id == id } },
       twitch: twitch.filter { $0.id == twitchID })
-    if let expected, keys != expected { throw Self.outputSettingsChanged }
-    return expected ?? keys
+    let destinations = OutputDestinations(recordingFolder: folder, keys: keys)
+    if let expected, destinations != expected { throw Self.outputSettingsChanged }
+    return expected ?? destinations
   }
 
   func makeYouTubeRTMPSService(
@@ -232,27 +252,25 @@ extension WorkspaceV4RecordingSession {
       })
   }
 
-  func outputDirectory() -> URL {
-    let url: URL
-    let source: String
-    if let assigned = localStateProvider().recordingFolderURL {
-      url = assigned
-      source = "workspace"
-    } else if let preferred = applicationOutputPreferences.defaultOutputDirectory {
-      url = preferred
-      source = "application"
-    } else {
-      url = DefaultLocalOutputService(fileManager: .default).defaultBaseDirectory
-      source = "default"
+  private func recordingFolder(
+    for output: Ldtx_Workspace_V4_WorkspaceOutputSettingsV4, local: WorkspaceLocalState
+  ) -> RecordingFolder? {
+    guard output.recordingEnabled == true,
+      output.recordingSettings?.recordsLandscape == true
+        || output.recordingSettings?.recordsPortrait == true
+    else { return nil }
+    if let assigned = local.recordingFolderURL {
+      return RecordingFolder(url: assigned, source: "workspace")
     }
-    Self.outputLogger.notice(
-      "output folder attempt=\(self.outputAttemptID, privacy: .public) source=\(source, privacy: .public)"
-    )
-    return url
+    if let preferred = applicationOutputPreferences.defaultOutputDirectory {
+      return RecordingFolder(url: preferred, source: "application")
+    }
+    return RecordingFolder(
+      url: DefaultLocalOutputService(fileManager: .default).defaultBaseDirectory, source: "default")
   }
 
   var applicationOutputPreferences: ApplicationOutputPreferences {
-    ApplicationSettingsStore().loadApplicationOutputPreferences()
+    applicationSettings.loadApplicationOutputPreferences()
   }
 
   func requestRequiredCaptureAccess(

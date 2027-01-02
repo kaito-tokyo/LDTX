@@ -95,18 +95,22 @@ Feature: Confirm Workspace output changes
       | Resume    | the Twitch key changes               | paused |
       | Start     | Twitch is disabled with the same key | idle   |
       | Resume    | Twitch is disabled with the same key | paused |
+      | Start     | the active recording folder changes  | idle   |
+      | Resume    | the active recording folder changes  | paused |
 
   @LUB-1088.9 @UIComponent
   Scenario Outline: Recheck the confirmed destinations after capture access
-    Given the user has confirmed <operation> with Twitch enabled
-    When Twitch is disabled during startup without changing the key
+    Given the user has confirmed <operation> with <destination> enabled
+    When <change> during startup
     Then the session returns to <state> before any output connects
     And the Workspace asks the user to check the destinations again
 
     Examples:
-      | operation | state  |
-      | Start     | idle   |
-      | Resume    | paused |
+      | operation | destination     | change                                         | state  |
+      | Start     | Twitch          | Twitch is disabled without changing the key    | idle   |
+      | Resume    | Twitch          | Twitch is disabled without changing the key    | paused |
+      | Start     | local recording | the Workspace recording folder changes         | idle   |
+      | Resume    | local recording | the Workspace recording folder changes         | paused |
 
   @LUB-1088.10 @UIComponent
   Scenario Outline: Answer Stop while checking the saved Workspace
@@ -132,3 +136,30 @@ Feature: Confirm Workspace output changes
       | decision | state  | result        |
       | confirms | idle   | ignored       |
       | cancels  | paused | reported once |
+
+  @LUB-1088.12 @UIComponent
+  Scenario Outline: Require a new confirmation when the recording folder changes
+    Given a Workspace is <state> and will record to the application default folder
+    When the user changes the default in Settings before confirming <operation>
+    Then output stays <state> without saving the Workspace or starting a recording
+    And the Workspace asks the user to review the destinations
+    And a new <operation> request uses the new folder
+
+    Examples:
+      | operation | state  |
+      | Start     | idle   |
+      | Resume    | paused |
+
+  @LUB-1088.13 @Integration
+  Scenario Outline: Check only the effective recording folder during startup
+    Given a Workspace will <destination>
+    When the application default recording folder changes during the save
+    Then the start <result>
+
+    Examples:
+      | destination                                         | result                      |
+      | record Portrait to the default                      | requires a new confirmation |
+      | record to a Workspace folder                        | continues                   |
+      | keep recording to Movies via a Workspace assignment | continues                   |
+      | stream with recording disabled                      | continues                   |
+      | stream with no recording Canvases                   | continues                   |

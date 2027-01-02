@@ -274,13 +274,18 @@ extension OutputTestSuite {
       expectEqual(session.state, .idle)
     }
 
+    enum PlanChange: CaseIterable {
+      case twitchKey, disableTwitch, recordingFolder
+    }
+
     @Test(
-      "LUB-1088: Recheck output settings and the key after accepting an Enhanced plan",
-      arguments: [false, true], [false, true])
-    func changesDuringEnhancedPlan(resuming: Bool, disableTwitch: Bool) async throws {
+      "LUB-1088: Recheck output settings and destinations after accepting an Enhanced plan",
+      arguments: [false, true], PlanChange.allCases)
+    func changesDuringEnhancedPlan(resuming: Bool, change: PlanChange) async throws {
       var workspace = WorkspaceV4Bundle(definition: .init(), preferences: .init())
       workspace.definition.programs = [.with { $0.internalID = 1 }]
-      workspace.outputSettings.recordingEnabled = false
+      workspace.outputSettings.recordingEnabled = change == .recordingFolder
+      workspace.outputSettings.recordingSettings = .with { $0.recordsLandscape = true }
       workspace.outputSettings.twitchEnabled = true
       workspace.outputSettings.twitchSettings = .with { $0.mode = .enhancedBroadcasting }
       // A missing YouTube destination prevents any connection if the recheck regresses.
@@ -297,25 +302,28 @@ extension OutputTestSuite {
       defer { runtime.shutdown() }
       var key = TwitchStreamKeyConfiguration(
         id: "test", name: "Channel", streamKey: "fixture?bandwidthtest=true")
+      var folder = FileManager.default.temporaryDirectory
       let session = WorkspaceV4RecordingSession(
-        windowRuntime: runtime, localState: { .init(twitchStreamKeyID: key.id) },
+        windowRuntime: runtime,
+        localState: { .init(recordingFolderPath: folder.path, twitchStreamKeyID: key.id) },
         twitchStreamKeyConfigurations: { [key] },
         twitchEnhancedBroadcasting: .init(
           client: try TwitchEnhancedBroadcastingUnitTestSuite.clientWithLandscapeTrack()))
-      let keys = try session.streamKeys(for: workspace.outputSettings)
+      let destinations = try session.outputDestinations(for: workspace.outputSettings)
       let initial: WorkspaceRecordingState = resuming ? .paused : .idle
       session.state = initial
       session.confirmOutputStart = { _ in
-        if disableTwitch {
-          workspace.outputSettings.twitchEnabled = false
-        } else {
-          key.isBandwidthTest = false
+        switch change {
+        case .disableTwitch: workspace.outputSettings.twitchEnabled = false
+        case .twitchKey: key.isBandwidthTest = false
+        case .recordingFolder: folder.appendPathComponent(UUID().uuidString)
         }
         return true
       }
-      let result = await session.startWithResult(confirmedKeys: keys)
-      expectEqual(workspace.outputSettings.twitchEnabled, !disableTwitch)
-      expectEqual(key.isBandwidthTest, disableTwitch)
+      let result = await session.startWithResult(confirmedDestinations: destinations)
+      expectEqual(workspace.outputSettings.twitchEnabled, change != .disableTwitch)
+      expectEqual(key.isBandwidthTest, change != .twitchKey)
+      expectEqual(folder != FileManager.default.temporaryDirectory, change == .recordingFolder)
       expectEqual(session.state, initial)
       expectTrue(session.sessionOutputSettings == nil)
       guard case .failure(let error) = result else {

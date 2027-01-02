@@ -36,7 +36,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
   /// Stop and Close can invalidate this attempt until Start joins the command queue.
   var outputStartPreparation: UUID?
   var outputStartInFlight = false
-  var outputDialogKeys: WorkspaceV4RecordingSession.StreamKeys?
+  var outputDialogDestinations: WorkspaceV4RecordingSession.OutputDestinations?
   /// Reads the saved package for each validation before starting output.
   var readWorkspaceForOutput: @MainActor (URL, URL) async throws -> WorkspaceV4Bundle = {
     try await WorkspaceAppletCoordinator.readPersistedWorkspace(at: $0, modelCacheURL: $1)
@@ -459,7 +459,7 @@ public final class WorkspaceAppletCoordinator: WorkspaceRuntimeActions {
     recordingSession.stateDidChange = { [weak self] (state: WorkspaceRecordingState) in
       guard let self else { return }
       self.document.recordingState = state
-      if self.document.outputDialog == nil { self.outputDialogKeys = nil }
+      if self.document.outputDialog == nil { self.outputDialogDestinations = nil }
       self.document.isOutputActive = state.isOutputActive
       self.document.isLocalRecording = self.recordingSession.isLocalRecording
       self.visionFeature.outputStateDidChange()

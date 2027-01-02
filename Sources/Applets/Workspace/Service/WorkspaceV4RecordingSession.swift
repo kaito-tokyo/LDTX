@@ -43,6 +43,7 @@ public final class WorkspaceV4RecordingSession {
   let windowRuntime: WorkspaceWindowRuntime
   let physicalDeviceIDsProvider: () -> [Int64: WorkspacePhysicalDeviceID]
   let localStateProvider: () -> WorkspaceLocalState
+  @ObservationIgnored var applicationSettings = ApplicationSettingsStore()
   let streamKeyConfigurationsProvider: () throws -> [YouTubeRTMPSStreamKeyConfiguration]
   let twitchStreamKeyConfigurationsProvider: () throws -> [TwitchStreamKeyConfiguration]
   let twitchEnhancedBroadcasting: WorkspaceV4TwitchEnhancedBroadcasting
@@ -171,7 +172,9 @@ public final class WorkspaceV4RecordingSession {
 
   public func start() async { _ = await startWithResult() }
 
-  public func startWithResult(confirmedKeys: StreamKeys? = nil) async -> Result<Void, NSError> {
+  public func startWithResult(confirmedDestinations: OutputDestinations? = nil) async
+    -> Result<Void, NSError>
+  {
     guard state.canStart else {
       Self.outputLogger.notice("output start rejected reason=outputNotIdle")
       return .failure(
@@ -239,7 +242,6 @@ public final class WorkspaceV4RecordingSession {
     sessionOutputSettings = output
     state = .starting
     sleepInhibitor.start()
-    let baseDirectory = outputDirectory()
     let runsLandscape =
       recordsLandscape
       || ((output.youtubeEnabled == true)
@@ -255,12 +257,16 @@ public final class WorkspaceV4RecordingSession {
     Self.outputLogger.notice(
       "output start attempt=\(self.outputAttemptID, privacy: .public) recordsLandscape=\(recordsLandscape, privacy: .public) recordsPortrait=\(recordsPortrait, privacy: .public) youtube=\(output.youtubeEnabled == true, privacy: .public) ingestMode=\((output.youtubeSettings?.ingestMode ?? .unspecified).rawValue, privacy: .public) twitch=\(streamsToTwitch, privacy: .public) twitchCanvas=\(twitchCanvas.rawValue, privacy: .public) twitchMode=\(twitchMode.rawValue, privacy: .public) runsLandscape=\(runsLandscape, privacy: .public) runsPortrait=\(runsPortrait, privacy: .public)"
     )
-    let keys: StreamKeys
+    let destinations: OutputDestinations
     do {
-      if recordsLandscape || recordsPortrait {
+      destinations = try confirmedDestinations ?? outputDestinations(for: output)
+      if let folder = destinations.recordingFolder {
         startStep = .outputFolder
+        Self.outputLogger.notice(
+          "output folder attempt=\(self.outputAttemptID, privacy: .public) source=\(folder.source, privacy: .public)"
+        )
         try DefaultLocalOutputService(fileManager: .default).validateWritableBaseDirectory(
-          baseDirectory)
+          folder.url)
       }
       startStep = .captureAccess
       try await requestRequiredCaptureAccess(
@@ -270,7 +276,6 @@ public final class WorkspaceV4RecordingSession {
         ].compactMap { $0 }
       )
       guard state == .starting else { return await interruptedStartResult() }
-      keys = try confirmedKeys ?? streamKeys(for: output)
     } catch {
       guard state == .starting else { return await interruptedStartResult() }
       sleepInhibitor.stop()
@@ -287,12 +292,13 @@ public final class WorkspaceV4RecordingSession {
       guard windowRuntime.workspace.outputSettings == output else {
         throw Self.outputSettingsChanged
       }
-      _ = try streamKeys(for: output, matching: keys)
+      _ = try outputDestinations(for: output, matching: destinations)
     }
 
+    let keys = destinations.keys
     var enhanced: EnhancedOutput?
     do {
-      if confirmedKeys != nil { try validateDestinations() }
+      try validateDestinations()
       if streamsToTwitch, twitchMode.usesEnhancedBroadcasting {
         switch await prepareTwitchEnhancedBroadcasting(
           output: output, keys: keys, resuming: resuming, mode: twitchMode,
@@ -388,7 +394,7 @@ public final class WorkspaceV4RecordingSession {
       : nil
     let service: SessionRecordService?
     do {
-      if recordsLandscape || recordsPortrait {
+      if let baseDirectory = destinations.recordingFolder?.url {
         startStep = .recordingPackage
         let tracks = inputAudioTracks
         let makeService = { [weak self] in

@@ -59,14 +59,19 @@ Cancelling the Stop sheet leaves the original request in progress.
 The toolbar, Output menu and Stream Deck request the same confirmation in
 the target Workspace. Enhanced Broadcasting uses its stream plan for Start and
 Resume. Each response applies only to the sheet and operation still on screen.
-The saved output settings must still match when the service starts. Keep the
-selected Twitch and YouTube assignments and their Keychain entries in memory
-for this attempt only. Compare both the current output settings and the
-selected keys before saving, after preparation, after capture access and
-after the user accepts an Enhanced Broadcasting plan. Disabling a service
-invalidates the confirmation even when its key stays the same. Build the
-services from the confirmed entries. A change requires another explicit
-Start or Resume and leaves a paused session paused.
+Keep the selected Twitch and YouTube assignments, their Keychain entries and
+the recording folder in memory for this attempt only. Compare the current
+output settings and active destinations before saving, after preparation,
+after capture access and after the user accepts an Enhanced Broadcasting plan.
+Disabling a service invalidates the confirmation even when its key stays the
+same. A change requires another explicit Start or Resume and leaves a paused
+session paused.
+
+Resolve the recording folder only if at least one Canvas will record. Use the
+Workspace assignment first, then the application default, then Movies. Compare
+the resolved folder URLs so changing an unused default or selecting the same
+folder keeps the confirmation valid. Use the confirmed URL for the write probe
+and recording packages, and the confirmed keys for streaming.
 
 The activity assertion requests that macOS keep the system and display
 awake during output. LDTX does not query the login session or observe lock

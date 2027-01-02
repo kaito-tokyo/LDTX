@@ -104,9 +104,11 @@ Broadcasting and Dual Format, the stream plan serves as the start confirmation.
 Pausing finishes the current recording and disconnects live streams. Resuming
 starts a new session.
 
-If output settings or a selected stream key change during confirmation or
-startup, LDTX asks you to review the destinations before starting or
-resuming again. This includes changing Twitch's Bandwidth Test setting.
+If you change the output settings, a selected stream key or the recording
+folder during confirmation or startup, LDTX asks you to review the destinations
+and start or resume again. This includes changes to Twitch's Bandwidth Test
+setting. Changing the default recording folder has no effect when the
+Workspace has its own folder or no Canvas will record.
 
 LDTX asks macOS to keep the display and system awake during output.
 If you lock the Mac, screen capture may briefly go black or repeat frames.

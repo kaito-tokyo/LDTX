@@ -8,6 +8,7 @@ import LDTXCorelibs
 import LDTXWorkspaceAppletInterface
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
+import LDTXWorkspaceAppletStore
 @testable import LDTXWorkspaceAppletUI
 import Security
 import SwiftUI
@@ -440,6 +441,146 @@ extension AppUIComponentTestSuite.Shard2 {
       expectEqual(coordinator.recordingSession.state, initial)
       expectEqual(workspace.document.recordingState, initial)
       expectTrue(workspace.document.outputDialog == nil)
+      expectEqual(
+        workspace.document.operationErrors.first?.localizedFailureReason,
+        "Output settings changed. Review the destinations and start output again.")
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: Changing the default recording folder requires a new confirmation",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume])
+    func recordingFolderChangesBeforeResponse(_ command: WorkspaceOutputCommand) async throws {
+      let suite = "RecordingFolderConfirmation.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let settings = ApplicationSettingsStore(userDefaults: defaults)
+      let workspace = try await SavedWorkspace(appletData: .init(userDefaults: defaults))
+      let coordinator = workspace.coordinator!
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      coordinator.recordingSession.applicationSettings = settings
+      coordinator.recordingSession.state = initial
+      workspace.editOutputSettings()
+      // Stop at the save even if the stale confirmation is accepted.
+      workspace.saveForOutput(succeeds: false)
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      settings.saveApplicationOutputPreferences(.init(defaultOutputFolderPath: folder.path))
+      await command.perform(in: coordinator)
+      let dialog = try require(workspace.document.outputDialog)
+      expectTrue(!String(reflecting: dialog).contains(folder.lastPathComponent))
+      let original = try require(coordinator.outputDialogDestinations)
+      expectTrue(!String(reflecting: original).contains(folder.lastPathComponent))
+      settings.saveApplicationOutputPreferences(
+        .init(defaultOutputFolderPath: folder.path + "-new"))
+      await coordinator.resolveOutputDialog(dialog, proceed: true)
+      expectEqual(workspace.saveCount, 0)
+      expectEqual(coordinator.recordingSession.state, initial)
+      expectEqual(workspace.document.recordingState, initial)
+      expectTrue(workspace.document.outputDialog == nil)
+      expectTrue(coordinator.outputDialogDestinations == nil)
+      expectTrue(!coordinator.transactionalCommands.isStalled)
+      expectEqual(workspace.document.operationErrors.count, 1)
+      expectEqual(
+        workspace.document.operationErrors.first?.localizedFailureReason,
+        "Output settings changed. Review the destinations and start output again.")
+      // Only a new request can authorize the new folder.
+      workspace.document.operationErrors.removeAll()
+      await command.perform(in: coordinator)
+      let retry = try require(workspace.document.outputDialog)
+      expectEqual(
+        coordinator.outputDialogDestinations?.recordingFolder?.url.path, folder.path + "-new")
+      await coordinator.resolveOutputDialog(retry, proceed: true)
+      expectEqual(workspace.saveCount, 1)
+      expectTrue(workspace.document.operationErrors.isEmpty)
+      await workspace.close()
+    }
+
+    enum RecordingRoute: CaseIterable {
+      case portrait, workspace, sameFolder, disabled, noCanvas
+    }
+
+    @Test(
+      "LUB-1088: Only a change to the effective recording folder invalidates a save",
+      .timeLimit(.minutes(1)), arguments: RecordingRoute.allCases)
+    func recordingFolderChangesWhileSaving(_ route: RecordingRoute) async throws {
+      let suite = "RecordingFolderSave.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let settings = ApplicationSettingsStore(userDefaults: defaults)
+      let data = streamKeyData(defaults, stored: .init(initialState: Data("[]".utf8)))
+      let workspace = try await SavedWorkspace(appletData: data)
+      let id = try require(workspace.document.externalID.flatMap(UUID.init(uuidString:)))
+      let coordinator = workspace.coordinator!
+      coordinator.recordingSession.applicationSettings = settings
+      let folder = FileManager.default.temporaryDirectory.path
+      if route == .workspace { data.recordingFolderPaths[id] = folder + "/override" }
+      workspace.document.editWorkspace(undoManager: nil) {
+        $0.outputSettings.youtubeEnabled = true
+        $0.outputSettings.recordingEnabled = route != .disabled
+        $0.outputSettings.recordingSettings = .with {
+          $0.recordsLandscape = false
+          $0.recordsPortrait = route != .noCanvas
+        }
+      }
+      var saved = false
+      coordinator.saveDocumentForOutput = { [unowned workspace] in
+        try await saveWorkspaceDocument(workspace.document, to: workspace.fileURL!)
+        saved = true
+        if route == .sameFolder {
+          data.recordingFolderPaths[id] = ApplicationOutputPreferences.standardMoviesDirectory.path
+        }
+        settings.saveApplicationOutputPreferences(.init(defaultOutputFolderPath: folder))
+        return true
+      }
+      var started = false
+      do {
+        try await coordinator.startOutput { started = true }
+      } catch {
+        expectEqual(route, .portrait)
+        expectEqual(
+          error.localizedDescription,
+          WorkspaceV4RecordingSession.outputSettingsChanged.localizedDescription)
+      }
+      expectTrue(saved)
+      expectEqual(started, route != .portrait)
+      expectEqual(coordinator.recordingSession.state, .idle)
+      await workspace.close()
+    }
+
+    @Test(
+      "LUB-1088: Recheck the recording folder after capture access",
+      .timeLimit(.minutes(1)), arguments: [WorkspaceOutputCommand.start, .resume])
+    func recordingFolderChangesDuringStartup(_ command: WorkspaceOutputCommand) async throws {
+      let suite = "RecordingFolderStartup.\(UUID())"
+      let defaults = try require(UserDefaults(suiteName: suite))
+      defer { defaults.removePersistentDomain(forName: suite) }
+      let data = WorkspaceAppletData(userDefaults: defaults)
+      let workspace = try await SavedWorkspace(appletData: data)
+      let id = try require(workspace.document.externalID.flatMap(UUID.init(uuidString:)))
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      data.recordingFolderPaths[id] = folder.path
+      let coordinator = workspace.coordinator!
+      let session = coordinator.recordingSession
+      let initial: WorkspaceRecordingState = command == .resume ? .paused : .idle
+      session.state = initial
+      let notify = session.stateDidChange
+      session.stateDidChange = { state in
+        notify?(state)
+        // A probe of the unconfirmed folder would fail with a file error.
+        if state == .starting { data.recordingFolderPaths[id] = folder.path + "/missing" }
+      }
+      await command.perform(in: coordinator)
+      let dialog = try require(workspace.document.outputDialog)
+      await coordinator.resolveOutputDialog(dialog, proceed: true)
+      expectEqual(data.recordingFolderPaths[id], folder.path + "/missing")
+      expectEqual(session.state, initial)
+      expectEqual(workspace.document.recordingState, initial)
+      expectTrue(session.sessionOutputSettings == nil)
+      expectTrue(session.recordService == nil)
+      try expectTrue(FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+      expectEqual(workspace.document.operationErrors.count, 1)
       expectEqual(
         workspace.document.operationErrors.first?.localizedFailureReason,
         "Output settings changed. Review the destinations and start output again.")

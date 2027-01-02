@@ -137,7 +137,7 @@ extension WorkspaceAppletCoordinator {
         return
       }
       do {
-        outputDialogKeys = try recordingSession.streamKeys(for: settings)
+        outputDialogDestinations = try recordingSession.outputDestinations(for: settings)
       } catch {
         reportError(commandFailure(.startOutputSession, error))
         document.outputFailureMessage = error.localizedDescription
@@ -149,8 +149,8 @@ extension WorkspaceAppletCoordinator {
 
   func resolveOutputDialog(_ dialog: WorkspaceOutputDialog, proceed: Bool) async {
     guard document.outputDialog?.id == dialog.id, !document.isClosed, !isClosing else { return }
-    let keys = outputDialogKeys
-    outputDialogKeys = nil
+    let destinations = outputDialogDestinations
+    outputDialogDestinations = nil
     document.outputDialog = nil
     let command = dialog.command
     guard proceed, command.isEnabled(in: self) else { return }
@@ -158,9 +158,10 @@ extension WorkspaceAppletCoordinator {
     case .stop: await stopOutput()
     case .pause: await pauseOutput()
     case .start, .resume:
-      guard let keys else { return }
+      guard let destinations else { return }
       await toggleOutput(document: document, documentContext: workspaceDocument) { [self] in
-        try await startOutput(requestedSettings: dialog.settings, confirmedKeys: keys, using: nil)
+        try await startOutput(
+          requestedSettings: dialog.settings, confirmedDestinations: destinations, using: nil)
       }
     }
   }
