@@ -17,6 +17,16 @@ public final class WorkspaceScreenCaptures {
     case failed(String)
   }
 
+  /// A replacement can take ownership while start() is suspended. Keep its
+  /// outcome with this generation, independent of the current component ID.
+  @MainActor
+  private final class Capture {
+    let scheduler: ScreenVideoFrameScheduler
+    var startedStream: (any ScreenVideoStream)?
+
+    init(scheduler: ScreenVideoFrameScheduler) { self.scheduler = scheduler }
+  }
+
   public nonisolated let frames = ScreenVideoFrameStore()
   /// A removed or superseded input no longer has a status in which to show its failure.
   @ObservationIgnored public var onStopFailure: (@MainActor (NSError) -> Void)?
@@ -25,12 +35,11 @@ public final class WorkspaceScreenCaptures {
   private var settings: [Int64: ScreenVideoSettings] = [:]
   private var timings: [Int64: ScreenCaptureTiming] = [:]
   private var resolutions: [Int64: CGSize] = [:]
-  @ObservationIgnored private var schedulers: [Int64: ScreenVideoFrameScheduler] = [:]
+  @ObservationIgnored private var captures: [Int64: Capture] = [:]
   @ObservationIgnored private var screenChanges: AnyCancellable?
   private let displays: @MainActor () -> [ScreenVideoDisplay]
   @ObservationIgnored private var targets: [Int64: any ScreenVideoTarget] = [:]
   @ObservationIgnored private var generations: [Int64: UUID] = [:]
-  @ObservationIgnored private var streams: [Int64: any ScreenVideoStream] = [:]
   @ObservationIgnored private var operations: [Int64: Task<Void, Never>] = [:]
   private var requests: [Int64: UUID] = [:]
   @ObservationIgnored private var closed = false
@@ -64,10 +73,11 @@ public final class WorkspaceScreenCaptures {
   public func isSelecting(_ id: Int64) -> Bool { requests[id] != nil }
 
   func refreshTimings() {
-    guard !schedulers.isEmpty else { return }
+    guard !captures.isEmpty else { return }
     let screens = displays()
-    for (id, scheduler) in schedulers {
+    for (id, capture) in captures {
       guard let target = targets[id], let config = settings[id] else { continue }
+      let scheduler = capture.scheduler
       let display = ScreenVideoDisplay.resolve(ids: target.displayIDs, in: screens)
       scheduler.apply(ScreenVideoPlan(display: display, fps: config.frameRate))
       let applied = scheduler.timing
@@ -174,7 +184,7 @@ public final class WorkspaceScreenCaptures {
   private func refreshPresentation(for id: Int64) {
     // ScreenCaptureKit can deliver a frame before startCapture returns. Report
     // its geometry only once the slot is installed for both Canvases.
-    guard timings[id] != nil, let scheduler = schedulers[id] else { return }
+    guard timings[id] != nil, let scheduler = captures[id]?.scheduler else { return }
     let presentation = scheduler.presentation
     resolutions[id] = presentation.size
     states[id] = presentation.blank ? .unavailable : .capturing
@@ -190,20 +200,19 @@ public final class WorkspaceScreenCaptures {
     generations[id] = token
     timings[id] = nil
     resolutions[id] = nil
-    let oldScheduler = schedulers.removeValue(forKey: id)
-    oldScheduler?.retire()
+    let old = captures.removeValue(forKey: id)
+    old?.scheduler.retire()
     frames.install(nil, for: id)
     let previous = operations[id]
-    let old = streams.removeValue(forKey: id)
-    if next == nil && previous == nil && old == nil && oldScheduler == nil {
+    if next == nil && previous == nil && old == nil {
       generations[id] = nil
       return
     }
     operations[id] = Task { @MainActor [weak self] in
       await previous?.value
-      await oldScheduler?.drain()
-      if let old, oldScheduler?.streamEnded != true {
-        do { try await old.stop() } catch {
+      await old?.scheduler.drain()
+      if let old, let stream = old.startedStream, !old.scheduler.streamEnded {
+        do { try await stream.stop() } catch {
           guard let self else { return }
           if self.closed {
             // Closing retires every generation, including a stop already in flight.
@@ -249,11 +258,14 @@ public final class WorkspaceScreenCaptures {
           if let reason { self.states[id] = .failed(reason) }
         }
       }
-      self.schedulers[id] = scheduler
+      let capture = Capture(scheduler: scheduler)
+      self.captures[id] = capture
       do {
         let stream = try target.makeStream(settings: config, receive: scheduler.receive)
-        self.streams[id] = stream
         try await stream.start()
+        // A superseding operation must stop a successful start, even if
+        // this generation can no longer publish frames.
+        capture.startedStream = stream
         guard self.generations[id] == token, !scheduler.slot.retired else { return }
         self.frames.install(scheduler, for: id)
         self.timings[id] = scheduler.timing
@@ -262,11 +274,10 @@ public final class WorkspaceScreenCaptures {
         // A failed start may still deliver queued callbacks during a retry.
         scheduler.retire()
         guard self.generations[id] == token else { return }
-        self.schedulers[id] = nil
+        self.captures[id] = nil
         self.resolutions[id] = nil
         self.generations[id] = nil
         self.operations[id] = nil
-        self.streams[id] = nil
         self.targets[id] = nil
         self.states[id] = .failed(error.localizedDescription)
       }

@@ -1092,8 +1092,8 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       self.receive = receive
     }
     func start() async throws {
-      if failStart { throw CocoaError(.fileReadUnknown) }
       if delayStart { await withCheckedContinuation { continuation = $0 } }
+      if failStart { throw CocoaError(.fileReadUnknown) }
     }
     func stop() async throws {
       stops += 1
@@ -1244,6 +1244,34 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(changes.accepts(second, info: frame(7, 1, 1)))
   }
 
+  @Test(
+    "LUB-1087: Recheck system termination after draining the last Auto resize",
+    arguments: [false, true])
+  func stopDuringResize(systemEnded: Bool) async throws {
+    let initial = try require(ScreenVideoSize(width: 4, height: 4))
+    let output = ScreenVideoOutput(receive: { _ in }, resizes: ScreenVideoResizes(initial: initial))
+    var finishResize: CheckedContinuation<Void, Never>?
+    let updates = Task { @MainActor in
+      await withCheckedContinuation { finishResize = $0 }
+    }
+    defer { finishResize?.resume() }
+    try await until { finishResize != nil }
+    var stops = 0
+    let stopping = Task { @MainActor in
+      try await output.stop(after: updates) { stops += 1 }
+    }
+    try await until { updates.isCancelled }
+    expectEqual(stops, 0)
+    if systemEnded {
+      output.didStop(
+        with: NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userStopped.rawValue))
+    }
+    finishResize?.resume()
+    finishResize = nil
+    try await stopping.value
+    expectEqual(stops, systemEnded ? 0 : 1)
+  }
+
   @Test("LUB-1087: Live Auto sizes follow the published frame across resize, blank and stop")
   func liveDirectResolution() async throws {
     let picker = Picker()
@@ -1361,6 +1389,37 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectEqual(target.streams.count, 1)
     expectEqual(stream.stops, systemEnded ? 0 : 1)
     expectEqual(pool.state(for: 1), .unselected)
+  }
+
+  @Test(
+    "LUB-1087: Close and replacement stop a pending stream only if it starts",
+    arguments: [false, true], [false, true])
+  func changeDuringStart(replace: Bool, failStart: Bool) async throws {
+    let pool = WorkspaceScreenCaptures()
+    let target = Target()
+    let replacement = Target()
+    pool.synchronize(definition())
+    target.delayStart = true
+    target.failStart = failStart
+    pool.start(target, for: 2)
+    try await until { target.streams.first?.continuation != nil }
+    let stream = try require(target.streams.first)
+    if failStart { stream.stopError = NSError(domain: "StopBeforeStart", code: 1) }
+    pool.onStopFailure = { _ in Issue.record("Unexpected stop failure") }
+    if replace {
+      pool.start(replacement, for: 2)
+    } else {
+      pool.shutdown()
+    }
+    stream.continuation?.resume()
+    if replace {
+      try await until { pool.state(for: 2) != .starting }
+      expectEqual(pool.state(for: 2), .capturing)
+      expectEqual(replacement.streams.count, 1)
+    }
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(stream.stops, failStart ? 0 : 1)
+    if replace { expectEqual(replacement.streams.first?.stops, 1) }
   }
 
   @Test("LUB-1087: A local stream failure still requires one explicit stop")

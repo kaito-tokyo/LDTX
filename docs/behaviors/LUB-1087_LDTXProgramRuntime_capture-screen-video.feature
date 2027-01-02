@@ -440,3 +440,28 @@ Feature: Capture video from content selected for a Workspace
     Given a screen stream is capturing
     When a configuration change fails while the stream is still running
     Then the Workspace reports the failure and stops that stream exactly once
+
+  @LUB-1087.56 @Integration
+  Scenario Outline: Stop a screen capture during an Auto resize
+    Given a screen capture is applying a size change
+    When a stop is requested and the stream <state> before the resize finishes
+    Then cleanup waits for the resize and <action>
+
+    Examples:
+      | state          | action                             |
+      | ends in macOS  | skips the redundant stop           |
+      | remains active | asks ScreenCaptureKit to stop once |
+
+  @LUB-1087.57 @Integration
+  Scenario Outline: Retire a capture before its start completes
+    Given a screen capture is waiting for startup
+    When the operator <change> and the pending start <result>
+    Then the Workspace <action>
+    And the requested change completes without publishing a stale frame or reporting a stop error
+
+    Examples:
+      | change               | result   | action                         |
+      | closes the Workspace | succeeds | stops the original stream once |
+      | closes the Workspace | fails    | skips the stop                 |
+      | replaces the source  | succeeds | stops the original stream once |
+      | replaces the source  | fails    | skips the stop                 |

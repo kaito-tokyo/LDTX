@@ -143,8 +143,14 @@ periodic wakeup while idle. A blank or stopped stream invalidates outstanding
 copies and clears the sampled image. A change of timing also invalidates old
 work but preserves the newest pending update and the last displayed image.
 
-When ScreenCaptureKit reports that a stream has ended, the scheduler records
-that fact immediately, even if a close or replacement already retired its
-frame slot. After draining pending work, the Workspace skips the stop call
-for that stream. A local copy or configuration failure retires the slot but
-still requires the Workspace to stop the stream.
+Closing or replacing a capture waits for its pending start. Each capture
+keeps its own start result. If the start fails, cleanup skips the stop call.
+If it succeeds after the change, cleanup stops the stream without publishing
+its frames.
+
+When ScreenCaptureKit reports that a stream has ended, the delegate and
+scheduler record that fact immediately, even if a close or replacement
+already retired the frame slot. The Workspace checks after draining copies.
+The capture checks again after waiting for any Auto resize to finish.
+Neither issues a second stop for an ended stream. A local copy or
+configuration failure still requires one stop for a running stream.

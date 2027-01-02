@@ -171,7 +171,7 @@ private enum ScreenCaptureSizeError: LocalizedError {
 @MainActor
 private final class VideoStream: ScreenVideoStream {
   private let stream: SCStream
-  private let output: VideoOutput
+  private let output: ScreenVideoOutput
   private let settings: ScreenVideoSettings
   private var updates: Task<Void, Never>?
   private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.screen-video", qos: .userInitiated)
@@ -185,7 +185,7 @@ private final class VideoStream: ScreenVideoStream {
         ?? ScreenVideoSize(points: filter.contentRect.size, scale: CGFloat(filter.pointPixelScale))
     else { throw ScreenCaptureSizeError.invalidTarget }
     self.settings = settings
-    output = VideoOutput(
+    output = ScreenVideoOutput(
       receive: receive, resizes: settings.fixedSize == nil ? ScreenVideoResizes(initial: size) : nil
     )
     stream = SCStream(
@@ -212,15 +212,14 @@ private final class VideoStream: ScreenVideoStream {
   }
 
   func stop() async throws {
-    updates?.cancel()
-    await updates?.value
     defer { try? stream.removeStreamOutput(output, type: .screen) }
-    try await stream.stopCapture()
+    try await output.stop(after: updates) { try await stream.stopCapture() }
     await withCheckedContinuation { continuation in queue.async { continuation.resume() } }
   }
 }
 
-private final class VideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
+final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
+  private let streamEnded = Mutex(false)
   let receive: @Sendable (ScreenVideoEvent) -> Void
 
   let resizes: ScreenVideoResizes?
@@ -231,6 +230,21 @@ private final class VideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Sen
   }
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
+    didStop(with: error)
+  }
+
+  @MainActor
+  func stop(after updates: Task<Void, Never>?, stopCapture: () async throws -> Void) async throws {
+    updates?.cancel()
+    await updates?.value
+    // The delegate can report the stream's end while an in-flight resize
+    // finishes, after the Workspace has already requested a stop.
+    guard !streamEnded.withLock({ $0 }) else { return }
+    try await stopCapture()
+  }
+
+  func didStop(with error: Error) {
+    streamEnded.withLock { $0 = true }
     let ns = error as NSError
     let stopped =
       ns.domain == SCStreamErrorDomain && ns.code == SCStreamError.Code.userStopped.rawValue
