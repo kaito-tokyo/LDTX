@@ -278,6 +278,10 @@ final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Senda
     _ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
     of type: SCStreamOutputType
   ) {
+    receiveSample(sample, of: type)
+  }
+
+  func receiveSample(_ sample: CMSampleBuffer, of type: SCStreamOutputType) {
     guard type == .screen,
       let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
         as? [[SCStreamFrameInfo: Any]],
@@ -285,13 +289,14 @@ final class ScreenVideoOutput: NSObject, SCStreamOutput, SCStreamDelegate, Senda
       let status = SCFrameStatus(rawValue: raw)
     else { return }
     switch status {
-    case .complete:
+    case .started, .complete:
+      // A static window may send only idle samples after its first image.
       if sample.isValid, let buffer = sample.imageBuffer {
         receiveFrame(buffer, at: sample.presentationTimeStamp, info: frame)
       }
     case .blank, .suspended: receive(.blank)
     case .stopped: receive(.blank)  // The delegate reports the terminal reason.
-    case .idle, .started: break
+    case .idle: break
     @unknown default: receive(.blank)
     }
   }

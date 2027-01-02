@@ -544,3 +544,10 @@ Feature: Capture video from content selected for a Workspace
     When the user stops sharing in macOS before cleanup finishes
     Then the pending reply cannot start a new capture
     And the screen returns to the unselected state
+
+  @LUB-1087.67 @Integration
+  Scenario: Show an image from the first sample of a static window
+    Given the active stream starts with a valid image at the requested size
+    When the next samples are idle
+    Then the first image remains available without waiting for another update
+    And a sample from an inactive stream or a transitional surface cannot replace it

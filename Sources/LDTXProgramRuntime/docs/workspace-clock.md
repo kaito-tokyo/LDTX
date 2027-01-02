@@ -50,7 +50,10 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Screen capture timing
 
-ScreenCaptureKit pushes complete NV12 updates without a minimum frame interval.
+ScreenCaptureKit pushes NV12 updates without a minimum frame interval.
+Accept a valid image on the first `.started` sample with the same size
+and activity checks as a `.complete` sample. Keep that image on `.idle`
+so a static window is visible before its first change.
 The Workspace clock still sets Program presentation times. A screen timestamp
 only helps choose an input picture. Both Canvases share one copy scheduler
 per selected stream. Each scheduler admits at most one copy per active

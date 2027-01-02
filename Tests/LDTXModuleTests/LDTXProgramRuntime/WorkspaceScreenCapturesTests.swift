@@ -338,7 +338,9 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
         CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
         as? [[SCStreamFrameInfo: Any]]
       let status = (info?.first?[.status] as? Int).flatMap(SCFrameStatus.init(rawValue:))
-      guard status == .complete, let buffer = sample.imageBuffer else {
+      guard status == .complete || status == .started, sample.isValid,
+        let buffer = sample.imageBuffer
+      else {
         if status == .blank || status == .stopped || status == .suspended {
           pending.withLock { $0 = nil }
           staged.withLock { $0.removeAll() }
@@ -1276,6 +1278,43 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     finishResize = nil
     try await stopping.value
     expectEqual(stops, systemEnded ? 0 : 1)
+  }
+
+  @Test("LUB-1087: Publish the first valid image even if a window stays idle after startup")
+  func firstStillFrame() throws {
+    func sample(_ status: SCFrameStatus, _ index: Int64, width: Int = 4) throws -> CMSampleBuffer {
+      let image = try input(width: width)
+      let description = try CMVideoFormatDescription(imageBuffer: image)
+      let timing = CMSampleTimingInfo(
+        duration: CMTime(value: 1, timescale: 60),
+        presentationTimeStamp: CMTime(value: index, timescale: 60), decodeTimeStamp: .invalid)
+      let result = try CMSampleBuffer(
+        imageBuffer: image, formatDescription: description, sampleTiming: timing)
+      let info = try require(
+        CMSampleBufferGetSampleAttachmentsArray(result, createIfNecessary: true)
+          as? [NSMutableDictionary])
+      info[0][SCStreamFrameInfo.status.rawValue] = status.rawValue
+      return result
+    }
+    let events = Mutex([CMTime]())
+    let size = try require(ScreenVideoSize(width: 4, height: 4))
+    let output = ScreenVideoOutput(
+      receive: { event in
+        if case .frame(_, let time) = event { events.withLock { $0.append(time) } }
+      }, resizes: ScreenVideoResizes(initial: size))
+    let first = try sample(.started, 1)
+    output.receiveSample(first, of: .screen)
+    output.receiveSample(try sample(.idle, 2), of: .screen)
+    expectEqual(events.withLock { $0 }, [first.presentationTimeStamp])
+    output.receiveSample(try sample(.started, 3, width: 8), of: .screen)
+    output.receiveSample(try sample(.started, 4), of: .audio)
+    output.setActive(false)
+    output.receiveSample(try sample(.started, 5), of: .screen)
+    output.setActive(true)
+    let changed = try sample(.complete, 6)
+    output.receiveSample(changed, of: .screen)
+    expectEqual(
+      events.withLock { $0 }, [first.presentationTimeStamp, changed.presentationTimeStamp])
   }
 
   @Test("LUB-1087: Closing every shared window clears the image until a new active frame")
