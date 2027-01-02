@@ -1064,6 +1064,34 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     }
   }
 
+  @Test("LUB-1052: A shared overlay moves on the first frame of a new Program")
+  func overlayPlacementAtProgramSwitch() async throws {
+    let producer = ProgramOverlayProducer()
+    defer { producer.stop() }
+    let first = prepared(
+      clockRuntimeConfiguration(component: .init(destinationWidth: 0.5)), using: producer)
+    try await waitForClock(timeout: 10) { producer.textures.snapshot()["clock"] != nil }
+    let renderer = ActiveProgramRenderer(
+      captureSessionCoordinator: WorkspaceCaptureSessionCoordinator())
+    renderer.beginSession(1)
+    defer { renderer.endSession(1) }
+    let before = try renderer.render(configuration: first, sessionID: 1, frameID: 1)
+    expectTrue(maximumLuma(in: before.pixelBuffer, columns: 0..<32) > 0)
+    expectEqual(maximumLuma(in: before.pixelBuffer, columns: 32..<64), 0)
+
+    // The new Program is visible to the clock before the producer has
+    // processed its placement. Reuse the completed raster on the new side.
+    var next = clockRuntimeConfiguration(
+      component: .init(destinationX: 1, destinationWidth: -0.5))
+    next.videoLayerProgramName = "Second"
+    next.overlayTextures = producer.textures
+    let after = try renderer.render(configuration: next, sessionID: 1, frameID: 2)
+    expectEqual(maximumLuma(in: after.pixelBuffer, columns: 0..<32), 0)
+    expectTrue(maximumLuma(in: after.pixelBuffer, columns: 32..<64) > 0)
+    expectEqual(
+      producer.textures.snapshot()["clock"]?.destinationRect, SIMD4<UInt32>(0, 0, 32, 64))
+  }
+
   @Test("LUB-1054: Preview and output consumers activate the same clock path")
   func previewAndOutputConsumersActivateTheSameClockPath() throws {
     let runtime = ProgramRuntime(
@@ -1697,7 +1725,7 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     return try unwrap(lock.withLock { matchedFrame })
   }
 
-  private func maximumLuma(in pixelBuffer: CVPixelBuffer) -> UInt8 {
+  private func maximumLuma(in pixelBuffer: CVPixelBuffer, columns: Range<Int>? = nil) -> UInt8 {
     CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return 0 }
@@ -1705,7 +1733,7 @@ struct TextOverlayRuntimeIntegrationTestSuite {
     let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
     var maximum: UInt8 = 0
     for y in 0..<CVPixelBufferGetHeight(pixelBuffer) {
-      for x in 0..<CVPixelBufferGetWidth(pixelBuffer) {
+      for x in columns ?? 0..<CVPixelBufferGetWidth(pixelBuffer) {
         maximum = max(maximum, bytes[y * stride + x])
       }
     }

@@ -3,7 +3,7 @@
 
 import Foundation
 import LDTXCorelibs
-import LDTXProgramRuntime
+@testable import LDTXProgramRuntime
 import LDTXWorkspaceAppletModel
 @testable import LDTXWorkspaceAppletService
 import LDTXWorkspaceAppletStore
@@ -12,6 +12,40 @@ import Testing
 @MainActor
 @Suite(.tags(.hard), .serialized)
 struct WorkspaceProgramSwitchingIntegrationTestSuite {
+  @Test("LUB-1052: Checking another Program leaves the current Canvas overlays intact")
+  func checkingProgramKeepsOverlays() async throws {
+    var bundle = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    let persistence = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { bundle }, replaceWorkspace: { bundle = $0 })
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let workspace = WorkspaceWindowRuntime(
+      persistence: persistence, captureSessionCoordinator: capture)
+    defer { workspace.shutdown() }
+    let first = try workspace.addProgram(displayName: "First")
+    let second = try workspace.addProgram(displayName: "Second")
+    let clock = try workspace.addClock(displayName: "Clock")
+    let name = "v4-\(clock)"
+    let targets: [WorkspaceCanvasTarget] = [.landscape, .portrait]
+    for target in targets {
+      try workspace.setVideoLayerOrder([clock], forProgramInternalID: first, target: target)
+    }
+    for target in targets {
+      let producer = workspace.overlayProducer(for: target)
+      producer.waitForPendingUpdates()
+      let placement = try require(producer.textures.placement(forStepNamed: name))
+      // A selection is projected for validation before either Canvas switches.
+      _ = try workspace.runtimeProjection(programInternalID: second, target: target)
+      producer.waitForPendingUpdates()
+      expectEqual(producer.textures.placement(forStepNamed: name), placement)
+    }
+    try workspace.removeProgram(internalID: first)
+    for target in targets {
+      let producer = workspace.overlayProducer(for: target)
+      producer.waitForPendingUpdates()
+      expectTrue(producer.textures.placement(forStepNamed: name) == nil)
+    }
+  }
+
   @Test(
     "LUB-1052: Recording continues in one package after program change", arguments: [false, true])
   func recordingContinuesInOnePackageAfterProgramChange(preserveFailure: Bool) async throws {

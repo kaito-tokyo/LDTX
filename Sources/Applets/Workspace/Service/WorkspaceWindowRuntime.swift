@@ -167,10 +167,24 @@ public final class WorkspaceWindowRuntime {
     }
   }
 
+  private var canvases: [(WorkspaceCanvasTarget, ProgramRuntime?)] {
+    [(.landscape, landscapeRuntime), (.portrait, portraitRuntime)]
+  }
+
   private func refreshOverlayContent() {
     guard !isShutDown, let programID = selectedProgramInternalID else { return }
-    for target in [WorkspaceCanvasTarget.landscape, .portrait] {
-      _ = projection(programInternalID: programID, target: target)
+    for (target, runtime) in canvases {
+      // A variable update must not apply a pending selection to a Canvas
+      // that still has the previous Program.
+      if let runtime,
+        runtime.programState.read({ $0?.videoLayerProgramName })
+          != WorkspaceRuntimeKey.key(for: programID)
+      {
+        continue
+      }
+      guard let current = projection(programInternalID: programID, target: target) else { continue }
+      overlayProducer(for: target).update(
+        configuration: current.configuration, preferences: current.preferences)
     }
   }
 
@@ -262,8 +276,13 @@ public final class WorkspaceWindowRuntime {
     if portraitRuntime?.clock !== landscapeRuntime?.clock {
       portraitRuntime?.clock.update(clockConfiguration)
     }
-    updateRuntime(landscapeRuntime, target: .landscape)
-    updateRuntime(portraitRuntime, target: .portrait)
+    updateCanvases { runtime, projection in
+      guard let projection else {
+        runtime?.clearProgram()
+        return
+      }
+      runtime?.updateProgram(projection.configuration, preferences: projection.preferences)
+    }
   }
 
   public func removeProgram(
@@ -291,18 +310,29 @@ public final class WorkspaceWindowRuntime {
     updateRuntimes()
   }
 
-  private func updateRuntime(_ runtime: ProgramRuntime?, target: WorkspaceCanvasTarget) {
-    guard let selectedProgramInternalID else {
-      overlayProducer(for: target).stop()
-      images.retain([], owner: Self.imageOwner(target))
-      runtime?.clearProgram()
-      return
+  /// A tick takes its asset snapshots under the same lock that publishes the
+  /// Program. Update each producer after that handoff, then transfer shared
+  /// images once both Canvases have chosen their Programs.
+  func updateCanvases(
+    publish: (ProgramRuntime?, WorkspaceV4RuntimeProjection?) -> Void
+  ) {
+    let programID = selectedProgramInternalID
+    var owners: [String: Set<URL>] = [:]
+    for (target, runtime) in canvases {
+      let owner = Self.imageOwner(target)
+      guard let programID else {
+        publish(runtime, nil)
+        overlayProducer(for: target).stop()
+        owners[owner] = []
+        continue
+      }
+      guard let next = projection(programInternalID: programID, target: target) else { continue }
+      publish(runtime, next)
+      owners[owner] = next.configuration.composite.imageURLs
+      overlayProducer(for: target).update(
+        configuration: next.configuration, preferences: next.preferences)
     }
-    guard
-      let projection = projection(programInternalID: selectedProgramInternalID, target: target)
-    else { return }
-    images.retain(projection.configuration.composite.imageURLs, owner: Self.imageOwner(target))
-    runtime?.updateProgram(projection.configuration, preferences: projection.preferences)
+    images.retain(owners)
   }
 
   func overlayProducer(for target: WorkspaceCanvasTarget) -> ProgramOverlayProducer {

@@ -40,3 +40,18 @@ Feature: update programs without restarting inputs
     Given a Dynamic Text that refers to a Vision
     When the Vision is removed
     Then the removal fails as resource in use and the Workspace is unchanged
+
+  @LUB-1052.7 @Integration
+  Scenario: Validate another Program without changing the current overlays
+    Given a Clock is present on both Canvases of the current Program
+    When the Workspace checks a Program without the Clock before switching
+    Then the Clock stays in place on both Canvases
+    When the current Program is removed and the other Program becomes active
+    Then both Canvases release the Clock
+
+  @LUB-1052.8 @Integration
+  Scenario: Move a shared overlay on the first frame after a switch
+    Given two Programs place the same Clock on opposite sides of a Canvas
+    When the first frame of the second Program renders before the overlay producer updates
+    Then the completed Clock texture appears only on the second Program's side
+    And the previous Program's placement remains unchanged

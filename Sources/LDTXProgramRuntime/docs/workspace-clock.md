@@ -55,9 +55,15 @@ that tick, including an absent stream. Installing or replacing a stream
 after that read cannot supply an image until the next tick. Each Canvas
 queues the selected sample with that tick's Program, visibility and layer
 placement, even when the other Canvas has already finished rendering.
-Switching Programs affects subsequent ticks. A queued tick also keeps
-references to the images and overlay textures available at selection so
-that switching cannot strip those layers from the previous Program.
+Switching Programs affects subsequent ticks. The Workspace publishes or
+clears each Canvas's Program before releasing its images or updating its
+overlay producer. Publication and tick selection use the same runtime lock.
+A tick admitted just before the switch therefore keeps the previous
+Program's available images and overlay textures even if it renders later.
+After both Canvases have chosen their Programs, the image store applies
+the changes together. An image moving between Canvases remains decoded.
+If a projection fails, that Canvas keeps its previous images. New images
+still decode asynchronously.
 Dropping or rendering the queued tick releases its input references.
 A blank or retired screen stream invalidates queued screen images as well.
 The render queues never wait for a screen copy. A late copy remains

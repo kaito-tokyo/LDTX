@@ -413,3 +413,17 @@ Feature: Capture video from content selected for a Workspace
     When the Workspace closes
     Then the screen controls allow the document to be released
     And late reads return the default values and late edits have no effect
+
+  @LUB-1087.52 @Integration
+  Scenario: Keep a covering image through the last tick of a Program
+    Given an image covers a screen in the current Program on a Canvas
+    When the clock ticks just before the Canvas switches to a Program showing the screen alone
+    And rendering resumes after the Canvas releases the image
+    Then the last frame of the previous Program still shows the image
+    And the first frame of the new Program shows the screen
+
+  @LUB-1087.53 @Integration
+  Scenario: Transfer a covering image between Canvases without decoding it again
+    Given a Program uses a decoded image to cover a screen on Landscape
+    When the user switches to a Program that uses the image only on Portrait and switches back
+    Then the same decoded image stays available through both switches

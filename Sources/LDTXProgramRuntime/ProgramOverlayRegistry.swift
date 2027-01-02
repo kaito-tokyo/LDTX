@@ -22,11 +22,50 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
     var generation: UUID
   }
 
-  private struct Placement {
+  struct Placement {
     var destinationRect: SIMD4<UInt32>
     var sourceRect: SIMD4<Float>
     var pixelWidth: Int
     var pixelHeight: Int
+  }
+
+  /// A completed texture can be shared by Programs with different placements.
+  /// Keep only the values needed to compare layouts and clip the retained raster.
+  struct Layout: Equatable, Sendable {
+    let rect: SIMD4<Float>
+    let outputWidth: Int
+    let outputHeight: Int
+    let usesNativeSize: Bool
+
+    init?(_ step: CompositeProgramStep, outputWidth: Int, outputHeight: Int) {
+      switch step.component {
+      case .webWidget(let widget):
+        rect = SIMD4(
+          widget.destinationX, widget.destinationY, widget.destinationWidth,
+          widget.destinationHeight)
+        usesNativeSize = false
+      case .textOverlay(let text):
+        rect = SIMD4(
+          text.destinationX, text.destinationY, text.destinationWidth, text.destinationHeight)
+        usesNativeSize = text.fontSize != nil && text.resolvedRTFD == nil
+      default: return nil
+      }
+      self.outputWidth = outputWidth
+      self.outputHeight = outputHeight
+    }
+
+    func placement(nativeSize: SIMD2<Float>? = nil) -> Placement? {
+      guard outputWidth > 0, outputHeight > 0 else { return nil }
+      var width = rect.z
+      var height = rect.w
+      if let nativeSize {
+        width *= nativeSize.x / Float(outputWidth)
+        height *= nativeSize.y / Float(outputHeight)
+      }
+      return ProgramOverlayRegistry.placement(
+        destinationX: rect.x, destinationY: rect.y, destinationWidth: width,
+        destinationHeight: height, outputWidth: outputWidth, outputHeight: outputHeight)
+    }
   }
 
   private let currentTimeProvider: any ClockCurrentTimeProviding
@@ -60,22 +99,16 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
     }
     var activeStepNames: Set<String> = []
     for step in composite.steps {
+      guard let layout = Layout(step, outputWidth: outputWidth, outputHeight: outputHeight) else {
+        continue
+      }
       if case .webWidget(let component) = step.component {
-        guard
-          let placement = Self.placement(
-            destinationX: component.destinationX,
-            destinationY: component.destinationY,
-            destinationWidth: component.destinationWidth,
-            destinationHeight: component.destinationHeight,
-            outputWidth: outputWidth,
-            outputHeight: outputHeight
-          )
-        else { continue }
+        guard let placement = layout.placement() else { continue }
         activeStepNames.insert(step.name)
         let generation = webWidgetGenerationsByStepName[step.name] ?? UUID()
         webWidgetGenerationsByStepName[step.name] = generation
         textureStore.place(
-          step.name, generation: generation,
+          step.name, generation: generation, layout: layout,
           destination: placement.destinationRect, source: placement.sourceRect)
         webWidgets?.attach(
           step.name, store: textureStore, generation: generation,
@@ -83,10 +116,10 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
             component, outputWidth: outputWidth, outputHeight: outputHeight))
         continue
       }
-      guard case .textOverlay(var component) = step.component else { continue }
+      guard case .textOverlay(let component) = step.component else { continue }
       var nativeSize: SIMD2<Float>?
       var preservesRaster = false
-      if component.fontSize != nil, component.resolvedRTFD == nil {
+      if layout.usesNativeSize {
         guard outputWidth > 0, outputHeight > 0 else { continue }
         let size: SIMD2<Float>
         if let renderedSize = renderer.naturalClockSize(for: component) {
@@ -101,23 +134,12 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
           preservesRaster = true
         }
         nativeSize = size
-        component.destinationWidth *= size.x / Float(outputWidth)
-        component.destinationHeight *= size.y / Float(outputHeight)
       }
-      guard
-        var placement = Self.placement(
-          destinationX: component.destinationX,
-          destinationY: component.destinationY,
-          destinationWidth: component.destinationWidth,
-          destinationHeight: component.destinationHeight,
-          outputWidth: outputWidth,
-          outputHeight: outputHeight
-        )
-      else {
+      guard var placement = layout.placement(nativeSize: nativeSize) else {
         if preservesRaster, let entry = entriesByStepName[step.name] {
           activeStepNames.insert(step.name)
           textureStore.place(
-            step.name, generation: entry.generation,
+            step.name, generation: entry.generation, layout: layout,
             destination: .zero, source: SIMD4(0, 0, 1, 1))
         }
         continue
@@ -132,7 +154,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
 
       if let entry = entriesByStepName[step.name] {
         textureStore.place(
-          step.name, generation: entry.generation,
+          step.name, generation: entry.generation, layout: layout,
           destination: placement.destinationRect, source: placement.sourceRect)
         if !preservesRaster {
           entry.runtime.update(
@@ -146,7 +168,7 @@ final class ProgramOverlayRegistry: @unchecked Sendable {
 
       let generation = UUID()
       textureStore.place(
-        step.name, generation: generation,
+        step.name, generation: generation, layout: layout,
         destination: placement.destinationRect, source: placement.sourceRect)
       let runtime = TextOverlayRuntime(
         component: component,

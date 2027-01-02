@@ -47,8 +47,18 @@ public final class ProgramImageStore: @unchecked Sendable {
   /// Keeps the images `owner` draws, decoding the ones not yet decoded, and releases images that
   /// no owner draws any longer.
   public func retain(_ urls: Set<URL>, owner: String) {
+    retain([owner: urls])
+  }
+
+  /// Apply a Program switch to all affected Canvases together. An image
+  /// moving between them must not be evicted and decoded a second time.
+  /// A Canvas whose projection failed keeps its previous ownership.
+  public func retain(_ updates: [String: Set<URL>]) {
+    guard !updates.isEmpty else { return }
     let added: [URL] = lock.withLock {
-      owners[owner] = urls.isEmpty ? nil : urls
+      for (owner, urls) in updates {
+        owners[owner] = urls.isEmpty ? nil : urls
+      }
       let wanted = owners.values.reduce(into: Set<URL>()) { $0.formUnion($1) }
       entries = entries.filter { wanted.contains($0.key) }
       let added = wanted.filter { entries[$0] == nil }

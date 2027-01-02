@@ -824,7 +824,10 @@ final class ActiveProgramRenderer: @unchecked Sendable {
           configuration.cameraInputColorOverrides[key] ?? .unspecified
         },
         destinationForStep: { inputs?.destinations.destination(forStepNamed: $0.name) },
-        retainedTextureForStep: { step in overlayTextures?[step.name] },
+        retainedTextureForStep: { step in
+          overlayTextures?.component(
+            for: step, outputWidth: outputWidth, outputHeight: outputHeight)
+        },
         sourceForImage: { url in images?.source(for: url) },
         timeSeconds: configuration.timeSeconds
       )

@@ -10,7 +10,7 @@ import LDTXCorelibs
 import LDTXProgramRendering
 @_spi(CaptureConversion) @testable import LDTXProgramRuntime
 import LDTXWorkspaceAppletModel
-import LDTXWorkspaceAppletService
+@testable import LDTXWorkspaceAppletService
 import Metal
 import QuartzCore
 import ScreenCaptureKit
@@ -1607,6 +1607,137 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       expectTrue(first[index].pixelBuffer === images[index])
       expectTrue(second[index].pixelBuffer === images[index])
     }
+  }
+
+  private func programsWithCover(on target: WorkspaceCanvasTarget, at url: URL) throws
+    -> WorkspaceV4Bundle
+  {
+    let cover = try require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 16,
+        bitsPerPixel: 32))
+    memset(try require(cover.bitmapData), 255, 64)
+    try require(cover.representation(using: .png, properties: [:])).write(to: url)
+    var model = definition()
+    model.programs = [.with { $0.internalID = 100 }, .with { $0.internalID = 101 }]
+    model.videoComponents.append(
+      .with {
+        $0.videoComponent = .image(
+          .with {
+            $0.internalID = 3
+            $0.imageInternalID = 9
+          })
+      })
+    var bundle = WorkspaceV4Bundle(definition: model, preferences: .init())
+    bundle.images[9] = url
+    bundle.preferences[keyPath: target.preferences][100] = .with {
+      $0.videoLayerInternalIds = [1, 3]
+    }
+    bundle.preferences[keyPath: target.preferences][101] = .with { $0.videoLayerInternalIds = [1] }
+    return bundle
+  }
+
+  @Test("LUB-1087: A covering image moving between Canvases stays decoded")
+  func coveringImageMovesBetweenCanvases() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      .appendingPathExtension("png")
+    defer { try? FileManager.default.removeItem(at: url) }
+    var bundle = try programsWithCover(on: .landscape, at: url)
+    bundle.preferences.portraitProgramPreferences[101] = .with {
+      $0.videoLayerInternalIds = [1, 3]
+    }
+    var local = WorkspaceLocalState(selectedProgramInternalID: 100)
+    let workspace = WorkspaceWindowRuntime(
+      persistence: WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { bundle }, replaceWorkspace: { bundle = $0 }),
+      captureSessionCoordinator: WorkspaceCaptureSessionCoordinator(), localState: { local })
+    defer { workspace.shutdown() }
+    workspace.updateRuntimes()
+    workspace.images.waitUntilDecoded()
+    guard
+      case .nv12Textures(let original, _, _, _, _, _) = try require(
+        workspace.images.source(for: url))
+    else {
+      Issue.record("Missing decoded covering image")
+      return
+    }
+    for id: Int64 in [101, 100] {
+      local.selectedProgramInternalID = id
+      workspace.updateRuntimes()
+      guard
+        case .nv12Textures(let moved, _, _, _, _, _) = try require(
+          workspace.images.source(for: url))
+      else {
+        Issue.record("Lost covering image")
+        return
+      }
+      expectTrue(moved === original)
+    }
+  }
+
+  @Test(
+    "LUB-1087: A tick just before a Program switch keeps the image covering a screen",
+    arguments: [false, true])
+  func programAssetsAtSwitch(_ portrait: Bool) async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      .appendingPathExtension("png")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let target: WorkspaceCanvasTarget = portrait ? .portrait : .landscape
+    var bundle = try programsWithCover(on: target, at: url)
+    var local = WorkspaceLocalState(selectedProgramInternalID: 100)
+    let capture = WorkspaceCaptureSessionCoordinator()
+    let workspace = WorkspaceWindowRuntime(
+      persistence: WorkspaceV4PersistenceCoordinator(
+        workspaceSnapshot: { bundle }, replaceWorkspace: { bundle = $0 }),
+      captureSessionCoordinator: capture, localState: { local })
+    defer { workspace.shutdown() }
+    let clock = WorkspaceProgramClock(
+      captureSessionCoordinator: capture,
+      configuration: .init(frameRate: 60, videoPTSMasterCameraID: nil), runsTimer: false)
+    let runtime = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    let other = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+    workspace.installRuntimes(
+      landscape: portrait ? other : runtime, portrait: portrait ? runtime : other)
+    workspace.images.waitUntilDecoded()
+    try require(workspace.images.source(for: url) != nil)
+    let slot = ScreenVideoSlot()
+    workspace.screenCaptures.frames.install(slot, for: 1)
+    slot.publish(
+      .init(
+        pixelBuffer: try input(), sourcePresentationTime: .zero,
+        captureSessionID: UUID(), sequenceNumber: 1))
+
+    let frames = Mutex([ProgramFrame]())
+    let subscription = runtime.subscribeFrames(
+      policy: .everyFrame { Issue.record("Delivery failed: \($0)") }
+    ) { @Sendable frame in frames.withLock { $0.append(frame) } }
+    defer { subscription.cancel() }
+    let resume = DispatchSemaphore(value: 0)
+    runtime.drainRendering { resume.wait() }
+    do {
+      defer { resume.signal() }
+      clock.tickNow()
+      local.selectedProgramInternalID = 101
+      workspace.updateCanvases { canvas, projection in
+        guard let projection else {
+          Issue.record("Missing replacement Program")
+          return
+        }
+        // The clock can run after projection but just before the runtime accepts it.
+        if canvas === runtime { clock.tickNow() }
+        canvas?.updateProgram(projection.configuration, preferences: projection.preferences)
+      }
+      expectTrue(workspace.images.source(for: url) == nil)
+      clock.tickNow()
+    }
+    try await until { frames.withLock { $0.count } == 3 }
+    let rendered = frames.withLock { $0 }
+    expectEqual(rendered.compactMap { $0.clockTick?.index }, [0, 1, 2])
+    let covered = try luma(rendered[0], 1, 1)
+    expectTrue(covered > 200)
+    try expectEqual(luma(rendered[1], 1, 1), covered)
+    try expectEqual(luma(rendered[2], 1, 1), 63)
   }
 
   @Test("LUB-1087: Queued frames keep their Program, screen placement and visibility")
