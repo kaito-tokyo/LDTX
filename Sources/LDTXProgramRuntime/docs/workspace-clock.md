@@ -39,6 +39,12 @@ SPDX-License-Identifier: Apache-2.0
   the first frame of a recording or stream. Existing outputs keep their queued
   ticks. When the first output subscribes, a pending preview key frame stays
   outside the output's lag allowance and expires when the timeline changes.
+- Dual output registers both video subscriptions together on the shared
+  clock between complete tick deliveries. If activation overlaps delivery of
+  a preview key frame, both renditions skip it and start at the next key frame
+  tick. Starting without a preview attaches both runtimes before the timer
+  can deliver its first tick. Mixer setup, destination checks and startup
+  notifications run outside the clock queue.
 - An output rendition that must share IDR positions across Canvases (for
   example a multitrack stream) is clock-aligned: it starts at a key frame tick,
   forces an IDR frame on every key frame tick, encodes every n-th tick when its

@@ -115,15 +115,15 @@ public final class ActiveDualProgramOutputSession {
       decision = result
       let callbacks = waiting
       waiting.removeAll()
-      for callback in callbacks { callback(result) }
+      ActiveProgramOutputSession.activate(callbacks, with: result)
     }
     func whenReady(_ activate: @escaping ActiveProgramOutputSession.Activation) {
       if let decision {
-        activate(decision)
+        ActiveProgramOutputSession.activate([activate], with: decision)
         return
       }
       waiting.append(activate)
-      // Validate once and release both Canvases in this same MainActor turn.
+      // Validate once before installing the subscriptions on their shared clock.
       if waiting.count == required {
         resolve(Result { try validateBeforeActivation() })
       }

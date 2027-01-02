@@ -427,6 +427,88 @@ extension OutputTestSuite {
       expectTrue(!session.isRunning)
     }
 
+    @Test("LUB-1059: Both renditions start on the same fresh key frame", arguments: [false, true])
+    func startDuringKeyFrameDelivery(preview: Bool) async throws {
+      let capture = WorkspaceCaptureSessionCoordinator()
+      let clock = WorkspaceProgramClock(
+        captureSessionCoordinator: capture,
+        configuration: .init(
+          frameRate: 30, videoPTSMasterCameraID: nil, keyFrameIntervalSeconds: 1),
+        runsTimer: false)
+      let landscape = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      let portrait = ProgramRuntime(captureSessionCoordinator: capture, clock: clock)
+      // Use one receiver to choose the order and pause between the two admissions.
+      let split = SplitPreviewTick(landscape: landscape, portrait: portrait)
+      for runtime in [landscape, portrait] {
+        runtime.updateProgram(Self.outputConfiguration())
+        guard preview else { continue }
+        runtime.startPreview()
+        clock.detach(runtime)
+      }
+      if preview { clock.attach(split) }
+      defer {
+        if preview {
+          split.resume.signal()
+          clock.detach(split)
+          landscape.stopPreview()
+          portrait.stopPreview()
+        }
+      }
+      let wide = ProgramOutputMediaHub()
+      let tall = ProgramOutputMediaHub()
+      let a = SampleBufferSpy()
+      let b = SampleBufferSpy()
+      let wideID = wide.subscribe(mainVideo: a.receive, mainAudioMix: { _ in })
+      let tallID = tall.subscribe(mainVideo: b.receive, mainAudioMix: { _ in })
+      defer {
+        wide.unsubscribe(wideID)
+        tall.unsubscribe(tallID)
+      }
+      let rendition = ProgramOutputVideoRendition(
+        width: 16, height: 16, frameRate: 30, videoBitRate: 500_000, profile: .main,
+        keyFrameIntervalSeconds: 1)
+      let session = ActiveDualProgramOutputSession(
+        landscapeRuntime: landscape, portraitRuntime: portrait, captureSessionCoordinator: capture,
+        landscapeAdditionalVideoEncodings: [.init(mediaHub: wide, rendition: rendition)],
+        portraitAdditionalVideoEncodings: [.init(mediaHub: tall, rendition: rendition)],
+        encodesLandscapeMainVideo: false, encodesPortraitMainVideo: false)
+      let started = expectation(description: "Both renditions started")
+      var keyTime: CMTime?
+      session.start(
+        programPreferences: .init(), audioDeviceIDsByInputKey: [:],
+        validateBeforeActivation: {
+          guard preview else { return }
+          DispatchQueue.global(qos: .userInitiated).async { clock.tickNow() }
+          expectEqual(split.halfway.wait(timeout: .now() + 5), .success)
+        },
+        eventHandler: { _ in
+          expectTrue(session.isRunning)
+          if !preview { keyTime = clock.tickNow()?.presentationTime }
+        }, failureHandler: { fail("\($0)") },
+        completionHandler: { result in
+          split.resume.signal()
+          if case .failure(let error) = result { fail("\(error)") }
+          started.fulfill()
+        })
+      await fulfillment(of: [started], timeout: 5)
+      for index in 1...(preview ? 30 : 5) {
+        let tick = clock.tickNow()
+        if preview && tick?.isKeyFrameTick == true { keyTime = tick?.presentationTime }
+        if index.isMultiple(of: 5) {
+          await expectTrue(
+            waitUntil {
+              landscape.latestFrame()?.clockTick == tick
+                && portrait.latestFrame()?.clockTick == tick
+            })
+        }
+      }
+      await expectTrue(waitUntil { a.firstSample != nil && b.firstSample != nil })
+      await withCheckedContinuation { continuation in session.stop { continuation.resume() } }
+      let expected = try unwrap(keyTime)
+      assertEqual(try unwrap(a.firstSample).presentationTimeStamp, expected)
+      assertEqual(try unwrap(b.firstSample).presentationTimeStamp, expected)
+    }
+
     @Test("LUB-1026: Dual start accepts an empty portrait mix")
     func dualStartAcceptsAnEmptyPortraitMix() async {
       let landscapeRuntime = makeProgramRuntime()
@@ -1547,6 +1629,29 @@ private func makeTimedSampleBuffer(seconds: Int64) throws -> CMSampleBuffer {
     sampleBufferOut: &sampleBuffer)
   assertEqual(status, noErr)
   return try unwrap(sampleBuffer)
+}
+
+private final class SplitPreviewTick: WorkspaceProgramClockReceiver {
+  let halfway = DispatchSemaphore(value: 0)
+  let resume = DispatchSemaphore(value: 0)
+  private let landscape: ProgramRuntime
+  private let portrait: ProgramRuntime
+
+  init(landscape: ProgramRuntime, portrait: ProgramRuntime) {
+    self.landscape = landscape
+    self.portrait = portrait
+  }
+
+  func programClockDidTick(_ tick: WorkspaceProgramClockTick) {
+    landscape.programClockDidTick(tick)
+    if tick.index == 0 {
+      halfway.signal()
+      // Give a racing subscription a chance to finish. A synchronized
+      // start waits for this delivery, so it must also be able to time out.
+      _ = resume.wait(timeout: .now() + .milliseconds(100))
+    }
+    portrait.programClockDidTick(tick)
+  }
 }
 
 private final class SampleBufferSpy: @unchecked Sendable {

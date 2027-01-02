@@ -151,10 +151,17 @@ public final class WorkspaceProgramClock: @unchecked Sendable {
     _ newConfiguration: WorkspaceProgramClockConfiguration,
     publishingPrograms publish: @Sendable () -> Void
   ) {
-    queue.sync {
+    betweenTicks {
       self.update(newConfiguration)
       publish()
     }
+  }
+
+  /// Serialize a short state change with delivery to every receiver. Keep
+  /// media setup and client callbacks on the caller's side of the handoff.
+  @MainActor
+  func betweenTicks<T: Sendable>(_ change: @Sendable () -> T) -> T {
+    queue.sync(execute: change)
   }
 
   /// Starts a new timeline at the next tick, anchored at the PTS master's next frame time.
