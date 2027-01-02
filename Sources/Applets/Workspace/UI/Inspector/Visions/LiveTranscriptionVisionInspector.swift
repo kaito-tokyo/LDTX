@@ -44,11 +44,10 @@ struct LiveTranscriptionVisionInspector: View {
           ]
         )
         .disabled(document.isOutputActive)
-        WorkspaceChoicePicker(
-          "Language", id: "workspace.liveTranscription.language",
-          selection: $vision.locale.defaulting(to: ""),
-          options: localeChoices.map { ($0, Self.localizedName($0)) }
+        TranscriptionLanguagePicker(
+          selection: $vision.locale.defaulting(to: ""), locales: localeChoices
         )
+        .id(visionID)
         .disabled(document.isOutputActive)
         LabeledContent("Maximum Characters") {
           TextField(
@@ -86,7 +85,7 @@ struct LiveTranscriptionVisionInspector: View {
       set: { vision.maximumTextLength = UInt32(clamping: max(1, min($0, 1_000))) })
   }
 
-  /// The supported languages, always including the saved one so the Picker can show it.
+  /// Keep the saved language available while supported languages load.
   private var localeChoices: [String] {
     let saved = vision.locale ?? ""
     guard !saved.isEmpty, !supportedLocales.contains(saved) else { return supportedLocales }
