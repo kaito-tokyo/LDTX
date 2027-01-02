@@ -145,6 +145,128 @@ struct WorkspaceVisionScheduleUnitTestSuite {
   }
 
   @MainActor
+  @Test("LUB-1029: A replacement screen ID cannot block edits in an intact group")
+  func reorderAfterScreenIDReuse() throws {
+    var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    live.preferences.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds =
+      [1, 2, 3, 4, 5]
+    live.preferences.portraitProgramPreferences = live.preferences.landscapeProgramPreferences
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { live }, replaceWorkspace: { live = $0 })
+    try coordinator.adoptRuntimeWorkspace(live)
+    coordinator.setOutputActive(true)
+    coordinator.retainPresentationBeforeReload()
+    coordinator.deferredScreenRemovals = { [3] }
+
+    // A reload moves the replacement to opposite ends of the two stacks
+    // and removes one layer from the group on the other side.
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds = [3, 1, 2, 4]
+    live.preferences.portraitProgramPreferences[1]?.videoLayerInternalIds = [2, 4, 5, 3]
+    let reloaded = coordinator.runtimeWorkspace.preferences
+    expectEqual(reloaded.landscapeProgramPreferences[1]?.videoLayerInternalIds, [1, 2, 3, 4, 5])
+    expectEqual(reloaded.portraitProgramPreferences[1]?.videoLayerInternalIds, [1, 2, 3, 4, 5])
+
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds = [3, 2, 1, 4]
+    live.preferences.portraitProgramPreferences[1]?.videoLayerInternalIds = [2, 5, 4, 3]
+    let edited = coordinator.runtimeWorkspace.preferences
+    expectEqual(edited.landscapeProgramPreferences[1]?.videoLayerInternalIds, [2, 1, 3, 4, 5])
+    expectEqual(edited.portraitProgramPreferences[1]?.videoLayerInternalIds, [1, 2, 3, 5, 4])
+  }
+
+  @MainActor
+  @Test(
+    "LUB-1029: A move across a retained screen preserves the latest accepted order",
+    arguments: [false, true])
+  func retainAcceptedOrderAfterCrossing(reuseID: Bool) throws {
+    var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())
+    live.preferences.landscapeProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [2, 3, 5, 7]
+    }
+    live.preferences.portraitProgramPreferences[1] = .with {
+      $0.videoLayerInternalIds = [5, 7, 3, 2]
+    }
+    let coordinator = WorkspaceV4PersistenceCoordinator(
+      workspaceSnapshot: { live }, replaceWorkspace: { live = $0 })
+    try coordinator.adoptRuntimeWorkspace(live)
+    coordinator.setOutputActive(true)
+    coordinator.retainPresentationBeforeReload()
+    coordinator.deferredScreenRemovals = { [3] }
+    let replacement: [Int64] = reuseID ? [3] : []
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds =
+      [2] + replacement + [7, 5]
+    live.preferences.portraitProgramPreferences[1]?.videoLayerInternalIds =
+      [7, 5] + replacement + [2]
+    let accepted = coordinator.runtimeWorkspace.preferences
+    expectEqual(accepted.landscapeProgramPreferences[1]?.videoLayerInternalIds, [2, 3, 7, 5])
+    expectEqual(accepted.portraitProgramPreferences[1]?.videoLayerInternalIds, [7, 5, 3, 2])
+
+    // Move layer 2 across the retained screen without another reload.
+    live.preferences.landscapeProgramPreferences[1]?.videoLayerInternalIds =
+      replacement + [7, 5, 2]
+    live.preferences.portraitProgramPreferences[1]?.videoLayerInternalIds =
+      [2, 7, 5] + replacement
+    expectEqual(coordinator.runtimeWorkspace.preferences, accepted)
+    coordinator.retainPresentationBeforeReload()
+    live.preferences = .init()
+    expectEqual(coordinator.runtimeWorkspace.preferences, accepted)
+    coordinator.setOutputActive(false)
+    expectEqual(coordinator.runtimeWorkspace.preferences, live.preferences)
+  }
+
+  @Test("LUB-1029: A membership change elsewhere keeps intact groups editable")
+  func reorderIntactGroups() {
+    func check(_ previous: [Int64], _ proposed: [Int64], _ expected: [Int64]) {
+      var baseline = Ldtx_Workspace_V4_WorkspacePreferencesV4()
+      baseline.landscapeProgramPreferences[1, default: .init()].videoLayerInternalIds = previous
+      var live = baseline
+      live.landscapeProgramPreferences[1]?.videoLayerInternalIds = proposed
+      let output = WorkspaceV4PersistenceCoordinator.preferencesDuringOutput(
+        live, membership: baseline, removedScreens: [3, 6])
+      expectEqual(output.landscapeProgramPreferences[1]?.videoLayerInternalIds, expected)
+    }
+    check([1, 2, 3, 4], [2, 1], [2, 1, 3, 4])
+    check([4, 3, 1, 2], [2, 1], [4, 3, 2, 1])
+    check([1, 2, 3, 4, 5], [7, 2, 1, 3, 5, 4], [2, 1, 3, 5, 4])
+    check([4, 4, 3, 1, 2, 6, 5, 7], [4, 2, 1, 7, 5], [4, 4, 3, 2, 1, 6, 7, 5])
+    // Losing one occurrence of a shared ID only changes its own group.
+    check([5, 7, 3, 5, 8, 9], [7, 5, 3, 8, 9], [7, 5, 3, 5, 8, 9])
+    check([5, 7, 3, 5, 8, 9], [7, 3, 9, 8, 5], [5, 7, 3, 9, 8, 5])
+    check([5, 7, 3, 5, 8, 9], [7, 5, 8, 9], [7, 5, 3, 5, 8, 9])
+    check([5, 7, 3, 5, 8, 9], [7, 3, 5, 9, 8], [5, 7, 3, 5, 9, 8])
+    check([5, 7, 3, 5, 8, 9], [7, 5, 3, 9, 8, 5, 5], [7, 5, 3, 5, 8, 9])
+    // A new occurrence on either side need not invalidate the other
+    // group, even after the separator itself disappeared from the editor.
+    check([5, 7, 8, 3, 5, 9], [5, 8, 7, 9, 5, 5], [5, 8, 7, 3, 5, 9])
+    check([5, 9, 3, 5, 7, 8], [5, 5, 9, 8, 5, 7], [5, 9, 3, 8, 5, 7])
+    check([5, 7, 3, 5, 8, 9], [7, 5, 5, 3, 9, 8, 5], [5, 7, 3, 9, 8, 5])
+    // A cross-screen swap must still be rejected when another group disappears.
+    check([4, 3, 1, 2, 6, 5, 7], [7, 1, 2, 5], [4, 3, 1, 2, 6, 5, 7])
+    // With no screen rows left, insert an extra copy anywhere in a
+    // group. All the other groups must still adopt their live moves.
+    check([1, 2, 3, 4, 5], [2, 1, 2, 5, 4], [1, 2, 3, 5, 4])
+    // The middle group disambiguates which of the outer groups
+    // gained or lost a copy, even when its neighbors share an ID.
+    check([1, 5, 3, 2, 4, 6, 5, 7], [5, 1, 5, 4, 2, 7, 5], [1, 5, 3, 4, 2, 6, 7, 5])
+    check([1, 5, 3, 2, 4, 6, 5, 7], [5, 1, 4, 2, 7, 5, 5], [5, 1, 3, 4, 2, 6, 5, 7])
+    check([1, 5, 3, 2, 4, 6, 5, 7], [1, 4, 2, 7, 5], [1, 5, 3, 4, 2, 6, 7, 5])
+    check([1, 5, 3, 2, 4, 6, 5, 7], [5, 1, 4, 2, 7], [5, 1, 3, 4, 2, 6, 5, 7])
+    let groups: [[Int64]] = [[1, 2], [4, 5], [7, 8]]
+    for index in groups.indices {
+      var expected = groups.map { Array($0.reversed()) }
+      expected[index] = groups[index]
+      for id in groups[index] {
+        for position in 0...groups[index].count {
+          var live = groups.map { Array($0.reversed()) }
+          live[index].insert(id, at: position)
+          check(
+            [1, 2, 3, 4, 5, 6, 7, 8], live.flatMap { $0 },
+            expected[0] + [3] + expected[1] + [6] + expected[2])
+        }
+      }
+    }
+  }
+
+  @MainActor
   @Test("LUB-1029: Structural reload is deferred until output is idle")
   func structuralReloadIsDeferredUntilOutputIsIdle() throws {
     var live = WorkspaceV4Bundle(definition: .init(), preferences: .init())

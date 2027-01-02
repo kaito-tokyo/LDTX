@@ -65,6 +65,21 @@ component takes its ID. On each Canvas, the operator can reorder the
 other layers within each group bounded by retained screens. Each group
 must still contain the same layers with the same number of occurrences.
 Moving a replacement cannot move the live screen across a covering layer.
+If a later move would cross the screen, the affected groups keep the last
+order accepted during this output session. Other groups can still change.
+Adding or removing a layer during a reload does not shift the boundaries
+used to identify intact groups. A group with a missing layer or a changed
+occurrence count keeps its previous order until its membership matches again.
+Workspace V4 permits each layer ID once per Program on each Canvas. A
+replacement's position is therefore irrelevant to group membership, even
+if the reload also removes other layers. In memory, a layer may occur on
+both sides of a screen. Only if the number of copies of such a layer
+changes can surviving screen IDs in their original sequence help locate it.
+Without a separator, use the order of the surrounding rows to locate
+additional or missing copies. For example, a copy before an intervening
+group cannot belong to a group after it. If the position is ambiguous,
+compare occurrences in stack order. Only groups whose entire membership
+matches can adopt a new order.
 
 Removing a screen invalidates its pending picker request synchronously.
 During output the existing stream continues until output ends. Its

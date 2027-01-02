@@ -71,3 +71,52 @@ Feature: LDTXWorkspaceAppletService adopt persisted workspace state
     And each screen keeps its position and the same layers in front of and behind it
     And another reload preserves the last accepted order for missing layers
 
+  @LUB-1029.10 @Unit
+  Scenario: Keep an accepted reorder when a later move crosses a retained screen
+    Given output retains a screen removed from the editor or replaced by another component
+    And the operator has reordered two layers on the same side of the screen
+    When the operator moves a third layer across that screen
+    Then both Canvases keep their last accepted order
+    And a subsequent reload keeps that order until the layers return or output ends
+
+  @LUB-1029.11 @Unit
+  Scenario: Reorder an intact group after a structural reload
+    Given a retained screen separates two groups of layers
+    When a reload removes a layer from one group or adds a new layer
+    Then the operator can still reorder an intact group
+    And output keeps the original layer membership on each side of the screen
+
+  @LUB-1029.12 @Unit
+  Scenario: Remove one occurrence of a layer shared across a retained screen
+    Given the same layer occurs on both sides of a retained screen
+    When a reload removes one occurrence and reorders the other side
+    Then the intact group adopts its new order
+    And the changed group keeps its previous order and occurrences
+
+  @LUB-1029.13 @Unit
+  Scenario: Duplicate a shared layer after removing its separator
+    Given a screen separates two groups that share a layer
+    When a reload removes the screen row and duplicates the layer in one group
+    Then the intact group can still reorder
+    And the group with the extra copy retains its original order and membership
+
+  @LUB-1029.14 @Unit
+  Scenario: Duplicate a layer belonging to just one group
+    Given two retained screen rows are missing from the editor
+    When a layer is duplicated at the start, middle or end of its own group
+    Then that group keeps its previous order and membership
+    And both other groups accept their own reordering
+
+  @LUB-1029.15 @Unit
+  Scenario: Locate a repeated layer across two removed screens
+    Given the first and last groups share a layer absent from the middle group
+    When a reload changes the number of copies on one side of the middle group
+    Then only that group keeps its previous order
+    And both intact groups accept their new order
+
+  @LUB-1029.16 @Unit
+  Scenario: Move a replacement and remove an unrelated layer during output
+    Given a retained screen separates two groups of distinct layers on both Canvases
+    When a reload moves a replacement with that screen ID and removes a layer from one group
+    Then the operator can still reorder the intact group on each Canvas
+    And the retained screen and the incomplete group keep their previous positions
