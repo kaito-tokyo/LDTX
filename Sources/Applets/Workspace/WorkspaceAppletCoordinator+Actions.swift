@@ -293,7 +293,7 @@ extension WorkspaceAppletCoordinator {
       }
     }
     return .init(
-      state: state, resolution: pool.resolution(for: id),
+      state: state, resolution: pool.resolution(for: id), captureError: pool.captureErrors[id],
       selectionError: pool.selectionErrors[id], timing: pool.timing(for: id))
   }
 

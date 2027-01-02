@@ -65,7 +65,7 @@ struct WorkspaceIssuesUnitTestSuite {
     func issues(_ state: WorkspaceScreenCaptureStatus.State?) -> [WorkspaceIssue] {
       WorkspaceIssues.make(
         definition: model, physicalDeviceID: devices, unavailableCameraIDs: ["gone"],
-        screenCaptureState: { $0 == 5 ? state : nil },
+        screenCaptureStatus: { $0 == 5 ? state.map { .init(state: $0) } : nil },
         visionFailureMessages: [:], outputFailureMessage: nil)
     }
     let failed = issues(.failed("Stream ended."))

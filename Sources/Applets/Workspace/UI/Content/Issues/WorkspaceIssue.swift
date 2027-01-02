@@ -45,20 +45,20 @@ public enum WorkspaceIssues {
   ///   - unavailableCameraIDs: Assigned cameras that the last capture
   ///     synchronization found disconnected or could not start.
   ///   - outputScreenInputs: Screens retained by output, including any removed from the editor.
-  ///   - screenCaptureState: Current state of each saved screen input.
+  ///   - screenCaptureStatus: Current activity and unresolved failure of each saved screen input.
   public static func make(
     definition: Ldtx_Workspace_V4_WorkspaceDefinitionV4,
     physicalDeviceID: (Int64) -> WorkspacePhysicalDeviceID?,
     unavailableCameraIDs: Set<String>,
     outputScreenInputs: [(id: Int64, name: String?)] = [],
-    screenCaptureState: (Int64) -> WorkspaceScreenCaptureStatus.State? = { _ in nil },
+    screenCaptureStatus: (Int64) -> WorkspaceScreenCaptureStatus? = { _ in nil },
     visionFailureMessages: [Int64: String],
     outputFailureMessage: String?
   ) -> [WorkspaceIssue] {
     var issues: [WorkspaceIssue] = []
     var editableScreens: Set<Int64> = []
     func appendScreenFailure(_ id: Int64, name: String?, selector: WorkspaceInspectorSelector?) {
-      guard case .failed(let message) = screenCaptureState(id) else { return }
+      guard let message = screenCaptureStatus(id)?.captureError else { return }
       issues.append(
         WorkspaceIssue(
           id: "screen-\(id)", severity: .error,

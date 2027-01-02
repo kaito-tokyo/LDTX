@@ -27,10 +27,24 @@ public final class WorkspaceScreenCaptures {
     init(scheduler: ScreenVideoFrameScheduler) { self.scheduler = scheduler }
   }
 
+  /// A settings change reuses the selection. Keep its last end signal
+  /// until the old stream drains so a system stop still reaches it.
+  private struct Selection {
+    let target: any ScreenVideoTarget
+    var termination: ScreenVideoFrameScheduler.Termination?
+  }
+
+  private struct PickerRequest {
+    let id = UUID()
+    var termination: ScreenVideoFrameScheduler.Termination?
+  }
+
   public nonisolated let frames = ScreenVideoFrameStore()
   /// A removed or superseded input no longer has a status in which to show its failure.
   @ObservationIgnored public var onStopFailure: (@MainActor (NSError) -> Void)?
-  private var states: [Int64: State] = [:]
+  private var streamStates: [Int64: State] = [:]
+  /// A retry can be selecting or starting while a capture failure remains unresolved.
+  public private(set) var captureErrors: [Int64: String] = [:]
   public private(set) var selectionErrors: [Int64: String] = [:]
   private var settings: [Int64: ScreenVideoSettings] = [:]
   private var timings: [Int64: ScreenCaptureTiming] = [:]
@@ -38,10 +52,10 @@ public final class WorkspaceScreenCaptures {
   @ObservationIgnored private var captures: [Int64: Capture] = [:]
   @ObservationIgnored private var screenChanges: AnyCancellable?
   private let displays: @MainActor () -> [ScreenVideoDisplay]
-  @ObservationIgnored private var targets: [Int64: any ScreenVideoTarget] = [:]
+  @ObservationIgnored private var selections: [Int64: Selection] = [:]
   @ObservationIgnored private var generations: [Int64: UUID] = [:]
   @ObservationIgnored private var operations: [Int64: Task<Void, Never>] = [:]
-  private var requests: [Int64: UUID] = [:]
+  private var requests: [Int64: PickerRequest] = [:]
   @ObservationIgnored private var closed = false
   @ObservationIgnored private var shutdownFailures: [NSError] = []
   private let present: (@escaping ScreenVideoPicker.Completion) -> Bool
@@ -64,8 +78,8 @@ public final class WorkspaceScreenCaptures {
   }
 
   public func state(for id: Int64) -> State {
-    if isSelecting(id), targets[id] == nil { return .selecting }
-    return states[id] ?? .unselected
+    if isSelecting(id), selections[id] == nil { return .selecting }
+    return streamStates[id] ?? captureErrors[id].map(State.failed) ?? .unselected
   }
   public func timing(for id: Int64) -> ScreenCaptureTiming? { timings[id] }
   public func savedSettings(for id: Int64) -> ScreenVideoSettings? { settings[id] }
@@ -76,7 +90,7 @@ public final class WorkspaceScreenCaptures {
     guard !captures.isEmpty else { return }
     let screens = displays()
     for (id, capture) in captures {
-      guard let target = targets[id], let config = settings[id] else { continue }
+      guard let target = selections[id]?.target, let config = settings[id] else { continue }
       let scheduler = capture.scheduler
       let display = ScreenVideoDisplay.resolve(ids: target.displayIDs, in: screens)
       scheduler.apply(ScreenVideoPlan(display: display, fps: config.frameRate))
@@ -117,7 +131,9 @@ public final class WorkspaceScreenCaptures {
       {
         continue
       }
-      if let target = targets[id] { start(target, for: id) }
+      guard let target = selections[id]?.target, !applySystemStop(id) else { continue }
+      streamStates[id] = .starting
+      replaceStream(for: id, with: (target, value))
     }
     refreshTimings()
   }
@@ -150,11 +166,12 @@ public final class WorkspaceScreenCaptures {
     _ id: Int64, onFailure: @escaping @MainActor (Error) -> Void
   ) -> ScreenVideoPicker.Completion? {
     guard !closed, settings[id] != nil, requests[id] == nil else { return nil }
-    let request = UUID()
+    let request = PickerRequest(termination: selections[id]?.termination)
+    let requestID = request.id
     selectionErrors[id] = nil
     requests[id] = request
     return { [weak self] result in
-      guard let self, self.requests[id] == request else { return }
+      guard let self, self.requests[id]?.id == requestID, !self.applySystemStop(id) else { return }
       self.requests[id] = nil
       switch result {
       case .success(let target?):
@@ -165,7 +182,6 @@ public final class WorkspaceScreenCaptures {
         break
       case .failure(let error):
         self.selectionErrors[id] = error.localizedDescription
-        if self.targets[id] == nil { self.states[id] = .failed(error.localizedDescription) }
         onFailure(error)
       }
     }
@@ -174,15 +190,31 @@ public final class WorkspaceScreenCaptures {
   public func stop(_ id: Int64, removingComponent: Bool = false) {
     selectionErrors[id] = nil
     cancelSelection(id)
-    targets[id] = nil
-    states[id] = nil
+    retireStream(id, failure: nil, removingComponent: removingComponent)
+  }
+
+  /// The delegate can record a user stop before its MainActor callback runs.
+  /// Ordinary stream failures still allow a pending picker reply.
+  private func applySystemStop(_ id: Int64) -> Bool {
+    guard
+      selections[id]?.termination?.stoppedByUser == true
+        || requests[id]?.termination?.stoppedByUser == true
+    else { return false }
+    stop(id)
+    return true
+  }
+
+  private func retireStream(_ id: Int64, failure: String?, removingComponent: Bool = false) {
+    captureErrors[id] = failure
+    selections[id] = nil
+    streamStates[id] = nil
     replaceStream(for: id, with: nil, removingComponent: removingComponent)
   }
 
   func start(_ target: any ScreenVideoTarget, for id: Int64) {
     guard let config = settings[id], !closed else { return }
-    targets[id] = target
-    states[id] = .starting
+    selections[id] = Selection(target: target)
+    streamStates[id] = .starting
     replaceStream(for: id, with: (target, config))
   }
 
@@ -192,7 +224,7 @@ public final class WorkspaceScreenCaptures {
     guard timings[id] != nil, let scheduler = captures[id]?.scheduler else { return }
     let presentation = scheduler.presentation
     resolutions[id] = presentation.size
-    states[id] = presentation.blank ? .unavailable : .capturing
+    streamStates[id] = presentation.blank ? .unavailable : .capturing
   }
 
   /// Serialize stop/start per component, including when a save or close races a pending start.
@@ -224,8 +256,9 @@ public final class WorkspaceScreenCaptures {
             self.shutdownFailures.append(error as NSError)
           } else if !removingComponent, self.generations[id] == token, self.settings[id] != nil {
             // An ordinary stop or replacement still owns the current component.
-            self.states[id] = .failed(error.localizedDescription)
-            self.targets[id] = nil
+            self.streamStates[id] = nil
+            self.captureErrors[id] = error.localizedDescription
+            self.selections[id] = nil
             self.generations[id] = nil
             self.operations[id] = nil
             return
@@ -245,6 +278,7 @@ public final class WorkspaceScreenCaptures {
         self.generations[id] = nil
         return
       }
+      guard !self.applySystemStop(id) else { return }
       let display = ScreenVideoDisplay.resolve(ids: target.displayIDs, in: self.displays())
       let scheduler = ScreenVideoFrameScheduler(
         plan: ScreenVideoPlan(
@@ -258,12 +292,17 @@ public final class WorkspaceScreenCaptures {
         }
       ) { [weak self] reason in
         Task { @MainActor in
-          guard let self, self.generations[id] == token else { return }
-          self.stop(id)
-          if let reason { self.states[id] = .failed(reason) }
+          // Only the selection or request associated with the stopped
+          // stream can consume its signal, including while cleanup drains.
+          guard let self, !self.applySystemStop(id), self.generations[id] == token,
+            let reason
+          else { return }
+          self.retireStream(id, failure: reason)
         }
       }
       let capture = Capture(scheduler: scheduler)
+      self.selections[id]?.termination = scheduler.termination
+      self.requests[id]?.termination = scheduler.termination
       self.captures[id] = capture
       do {
         let stream = try target.makeStream(settings: config, receive: scheduler.receive)
@@ -274,17 +313,19 @@ public final class WorkspaceScreenCaptures {
         guard self.generations[id] == token, !scheduler.slot.retired else { return }
         self.frames.install(scheduler, for: id)
         self.timings[id] = scheduler.timing
+        self.captureErrors[id] = nil
         self.refreshPresentation(for: id)
       } catch {
         // A failed start may still deliver queued callbacks during a retry.
         scheduler.retire()
-        guard self.generations[id] == token else { return }
+        guard self.generations[id] == token, !self.applySystemStop(id) else { return }
         self.captures[id] = nil
         self.resolutions[id] = nil
         self.generations[id] = nil
         self.operations[id] = nil
-        self.targets[id] = nil
-        self.states[id] = .failed(error.localizedDescription)
+        self.selections[id] = nil
+        self.streamStates[id] = nil
+        self.captureErrors[id] = error.localizedDescription
       }
     }
   }

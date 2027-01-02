@@ -89,6 +89,16 @@ The activity assertion requests that macOS keep the system and display
 awake during output. LDTX does not query the login session or observe lock
 notifications.
 
+Report a picker failure once in the Workspace and show the selection
+error in the Inspector until the next request. A failed selection leaves
+the stream state unchanged. Only a capture failure belongs in Content.
+Keep its issue visible while choosing a replacement and starting the new
+stream. Cancelling or failing to select must not announce the issue again.
+If both operations failed, the Inspector shows both messages. Clear the
+capture issue on recovery, explicit stop or removal of the input.
+A stream failure retires that stream while preserving any pending picker
+request or selection error. An explicit stop also cancels the request.
+
 Accepting Close immediately invalidates pending screen selections before
 waiting for earlier work. A late selection or picker error has no effect.
 Existing streams continue until runtime cleanup. Rejecting Close during

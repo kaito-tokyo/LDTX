@@ -160,3 +160,11 @@ already retired the frame slot. The Workspace checks after draining copies.
 The capture checks again after waiting for any Auto resize to finish.
 Neither issues a second stop for an ended stream. A local copy or
 configuration failure still requires one stop for a running stream.
+An explicit stop from macOS invalidates a pending picker reply even if
+the reply reaches the Workspace before its stop handler runs. A stream
+error leaves the pending selection available for recovery. If a local
+error retires the stream first, the pending picker keeps its end signal
+so a subsequent user stop still cancels the reply during cleanup.
+Size and cursor edits reuse the current selection. A stop received before
+or during those changes prevents an automatic restart, even across several
+reloads. The next explicit selection uses the updated settings.

@@ -85,17 +85,25 @@ public struct WorkspaceScreenCaptureStatus: Equatable, Sendable {
   public let state: State
   /// Pixel extent of the currently published frame, independent of Workspace settings.
   public let resolution: CGSize?
+  /// A previous capture can still be unresolved during selection or startup.
+  public let captureError: String?
   public let selectionError: String?
 
   public let timing: ScreenCaptureTiming?
 
   public init(
-    state: State, resolution: CGSize? = nil, selectionError: String? = nil,
+    state: State, resolution: CGSize? = nil, captureError: String? = nil,
+    selectionError: String? = nil,
     timing: ScreenCaptureTiming? = nil
   ) {
     self.timing = timing
     self.state = state
     self.resolution = resolution
+    if case .failed(let message) = state {
+      self.captureError = message
+    } else {
+      self.captureError = captureError
+    }
     self.selectionError = selectionError
   }
 }

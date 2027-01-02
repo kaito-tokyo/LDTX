@@ -23,8 +23,9 @@ Feature: Capture video from content selected for a Workspace
   @LUB-1087.3 @Integration
   Scenario: Discard an obsolete selection
     Given a pending content selection
-    When the component stops, is removed or its Workspace closes
+    When the operator stops sharing, removes the component or closes its Workspace
     Then completing the selection cannot start another capture
+    And a picker reply arriving before the Workspace handles a macOS stop is ignored
     And Undo or Redo that removes the component also stops any live capture before saving
     And restoring the component leaves it unselected without affecting other captures
     And a failed stop after removal reaches the Workspace alert once, even after saving
@@ -75,7 +76,8 @@ Feature: Capture video from content selected for a Workspace
   Scenario: Retry after permission denial
     Given a saved screen component with no selected source
     When macOS denies the capture request
-    Then the component reports the failure without publishing frames
+    Then the Workspace reports the selection failure once without publishing frames
+    And the component remains unselected without a persistent capture failure
     And a new authorized selection can start capture
 
   @LUB-1087.11 @Integration
@@ -496,3 +498,49 @@ Feature: Capture video from content selected for a Workspace
     Then the Workspace clears the image and its resolution and reports unavailable content
     And complete frames delivered while inactive cannot restore the image
     And after activation the next complete frame restores the image on the same stream
+
+  @LUB-1087.61 @UIComponent
+  Scenario: Cancel a retry after the first content selection fails
+    Given the picker failed and the Workspace reported the selection error once
+    When the operator retries and cancels the picker
+    Then the component remains unselected and the previous selection error clears
+    And the failure never appears as a Content issue or a second alert
+
+  @LUB-1087.62 @UIComponent
+  Scenario: Keep an unresolved capture issue while retrying
+    Given a screen stream has failed and its issue is visible in Content
+    When the operator selects content again and the picker fails or is cancelled
+    Then Content keeps the same issue throughout the attempt without announcing it again
+    And a new selection keeps the issue visible until the replacement stream starts
+
+  @LUB-1087.63 @UIComponent
+  Scenario: Inspect both capture and selection errors
+    Given the screen stream failed and the next selection also failed
+    When the operator opens the screen Inspector
+    Then the Inspector exposes both failure messages to VoiceOver
+
+  @LUB-1087.64 @Integration
+  Scenario Outline: Preserve a replacement request across a stream failure
+    Given an active screen and a request to change its content
+    When the original stream fails <order>
+    Then the Workspace <result>
+    And only a local failure requires an explicit stop of the old stream
+
+    Examples:
+      | order                             | result                                      |
+      | before the user chooses a target  | accepts the selection and starts the target |
+      | after the picker reports an error | keeps the capture and selection errors      |
+
+  @LUB-1087.65 @Integration
+  Scenario: Apply a system stop during capture settings changes
+    Given a screen is shared with or without a pending change of target
+    When the user stops sharing in macOS while size and cursor changes are applied
+    Then the previous selection cannot restart and the pending reply is ignored
+    And a fresh selection uses the new size and cursor settings
+
+  @LUB-1087.66 @Integration
+  Scenario: Stop sharing after a local error with a picker open
+    Given a local error has retired the current screen while the picker is open
+    When the user stops sharing in macOS before cleanup finishes
+    Then the pending reply cannot start a new capture
+    And the screen returns to the unselected state

@@ -811,7 +811,8 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     let error = NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userDeclined.rawValue)
     finish(.failure(error))
     expectEqual(errors, [error])
-    expectEqual(pool.state(for: 1), .failed(error.localizedDescription))
+    expectEqual(pool.selectionErrors[1], error.localizedDescription)
+    expectEqual(pool.state(for: 1), .unselected)
     expectTrue(pool.frames.latestFrame(for: 1) == nil)
     expectTrue(pool.select(1))
     picker.finish(Target())
@@ -2762,8 +2763,68 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
   }
 
   @Test(
-    "LUB-1087: System stop retires frames before actor delivery and does not issue a second stop")
-  func systemStop() async throws {
+    "LUB-1087: A failed stream keeps the pending replacement or its picker error",
+    arguments: [false, true], [false, true])
+  func streamFailureDuringChange(local: Bool, pickerFailedFirst: Bool) async throws {
+    let picker = Picker()
+    let pool = WorkspaceScreenCaptures(present: picker.present)
+    defer { pool.shutdown() }
+    let target = Target()
+    pool.synchronize(definition())
+    pool.start(target, for: 1)
+    try await until { pool.state(for: 1) == .capturing }
+    let stream = try require(target.streams.first)
+    let error = NSError(domain: "ReplacementPicker", code: 1)
+    var errors: [NSError] = []
+    expectTrue(pool.select(1) { errors.append($0 as NSError) })
+    if pickerFailedFirst {
+      let reply = try require(picker.pending)
+      picker.pending = nil
+      reply(.failure(error))
+    }
+    stream.receive(local ? .failed("Capture failed") : .ended("Capture failed"))
+    try await until { pool.timing(for: 1) == nil }
+    if pickerFailedFirst {
+      expectEqual(pool.state(for: 1), .failed("Capture failed"))
+      expectEqual(pool.selectionErrors[1], error.localizedDescription)
+      expectEqual(errors, [error])
+    } else {
+      try require(pool.isSelecting(1))
+      expectEqual(pool.state(for: 1), .selecting)
+      picker.finish(target)
+      try await until { pool.state(for: 1) == .capturing }
+      expectEqual(target.streams.count, 2)
+      expectTrue(errors.isEmpty)
+    }
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(stream.stops, local ? 1 : 0)
+  }
+
+  @Test(
+    "LUB-1087: A system failure does not discard a picker reply before actor delivery")
+  func replacementAfterStreamError() async throws {
+    let picker = Picker()
+    let pool = WorkspaceScreenCaptures(present: picker.present)
+    defer { pool.shutdown() }
+    let target = Target()
+    pool.synchronize(definition())
+    pool.start(target, for: 1)
+    try await until { pool.state(for: 1) == .capturing }
+    let stream = try require(target.streams.first)
+    expectTrue(pool.select(1))
+    stream.receive(.ended("Capture failed"))
+    picker.finish(target)
+    try await until { pool.state(for: 1) != .starting }
+    expectEqual(pool.state(for: 1), .capturing)
+    expectEqual(target.streams.count, 2)
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(stream.stops, 0)
+  }
+
+  @Test(
+    "LUB-1087: System stop discards a pending picker reply even before actor delivery",
+    arguments: [false, true], [false, true])
+  func systemStop(replyFirst: Bool, pickerFails: Bool) async throws {
     let picker = Picker()
     let pool = WorkspaceScreenCaptures(present: picker.present)
     let target = Target()
@@ -2776,12 +2837,111 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     stream.receive(.frame(buffer, .zero))
     try await until { pool.frames.latestFrame(for: 1) != nil }
     expectTrue(pool.frames.latestFrame(for: 1) != nil)
+    var errors: [NSError] = []
+    expectTrue(pool.select(1) { errors.append($0 as NSError) })
     stream.receive(.ended(nil))
     stream.receive(.frame(buffer, .zero))
     expectTrue(pool.frames.latestFrame(for: 1) == nil)
-    try await until { pool.state(for: 1) == .unselected }
+    if !replyFirst { try await until { pool.state(for: 1) == .unselected } }
+    if pickerFails {
+      let reply = try require(picker.pending)
+      picker.pending = nil
+      reply(.failure(NSError(domain: "StalePicker", code: 1)))
+    } else {
+      picker.finish(target)
+    }
+    try await until { pool.state(for: 1) != .starting && !pool.isSelecting(1) }
+    expectTrue(errors.isEmpty)
+    expectEqual(pool.state(for: 1), .unselected)
+    expectEqual(target.streams.count, 1)
     expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(stream.stops, 0)
+  }
+
+  @Test(
+    "LUB-1087: A macOS stop still cancels a picker when a local failure retires the stream",
+    arguments: [false, true], [false, true])
+  func systemStopAfterLocalFailure(duringDrain: Bool, replyFirst: Bool) async throws {
+    let picker = Picker()
+    let pool = WorkspaceScreenCaptures(present: picker.present)
+    defer { pool.shutdown() }
+    let target = Target()
+    pool.synchronize(definition())
+    pool.start(target, for: 1)
+    try await until { pool.state(for: 1) == .capturing }
+    let stream = try require(target.streams.first)
+    expectTrue(pool.select(1))
+    stream.delayStop = duringDrain
+    stream.receive(.failed("Resize failed"))
+    if duringDrain {
+      try await until { stream.stopContinuation != nil }
+      expectTrue(pool.isSelecting(1))
+    }
+    stream.receive(.ended(nil))
+    if replyFirst { picker.finish(target) }
+    stream.stopContinuation?.resume()
+    stream.stopContinuation = nil
+    if !replyFirst {
+      try await until { pool.timing(for: 1) == nil }
+      picker.finish(target)
+    }
+    try await until { pool.state(for: 1) != .starting }
+    expectEqual(pool.state(for: 1), .unselected)
+    expectTrue(!pool.isSelecting(1))
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(target.streams.count, 1)
+    expectEqual(stream.stops, duringDrain ? 1 : 0)
+  }
+
+  enum SettingsStop: CaseIterable { case beforeReload, betweenReloads, afterReload }
+
+  @Test(
+    "LUB-1087: Settings cannot restart sharing after a macOS stop",
+    arguments: [false, true], SettingsStop.allCases)
+  func systemStopDuringSettings(pickerOpen: Bool, stop: SettingsStop) async throws {
+    let picker = Picker()
+    let pool = WorkspaceScreenCaptures(present: picker.present)
+    defer { pool.shutdown() }
+    let target = Target()
+    var saved = definition()
+    pool.synchronize(saved)
+    pool.start(target, for: 1)
+    try await until { pool.state(for: 1) == .capturing }
+    let stream = try require(target.streams.first)
+    if pickerOpen { expectTrue(pool.select(1)) }
+    if stop == .beforeReload { stream.receive(.ended(nil)) }
+    saved.videoComponents[0].videoComponent = .screenCaptureVideo(
+      .with {
+        $0.internalID = 1
+        $0.hidesCursor = true
+        $0.width = 4
+        $0.height = 4
+      })
+    pool.synchronize(saved)
+    if stop == .betweenReloads { stream.receive(.ended(nil)) }
+    // A second reload can supersede the first while it drains the old stream.
+    saved.videoComponents[0].videoComponent = .screenCaptureVideo(
+      .with {
+        $0.internalID = 1
+        $0.hidesCursor = true
+      })
+    pool.synchronize(saved)
+    if stop == .afterReload { stream.receive(.ended(nil)) }
+    if pickerOpen { picker.finish(target) }
+    try await until { pool.state(for: 1) != .starting }
+    expectEqual(pool.state(for: 1), .unselected)
+    expectTrue(!pool.isSelecting(1))
+    expectEqual(target.streams.count, 1)
+    expectEqual(stream.stops, 0)
+    // A fresh, explicit selection can still start with the updated settings.
+    expectTrue(pool.select(1))
+    picker.finish(target)
+    try await until { pool.state(for: 1) == .capturing }
+    expectEqual(target.streams.count, 2)
+    let newStream = try require(target.streams.last)
+    expectTrue(newStream.settings.fixedSize == nil && !newStream.settings.showsCursor)
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(newStream.stops, 1)
   }
 
   @Test(

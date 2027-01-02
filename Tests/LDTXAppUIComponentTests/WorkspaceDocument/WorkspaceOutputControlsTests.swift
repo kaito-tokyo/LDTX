@@ -369,6 +369,75 @@ extension AppUIComponentTestSuite.Shard2 {
     }
 
     @Test(
+      "LUB-1087: Picker errors never add or remove a screen issue during a retry",
+      .timeLimit(.minutes(1)), arguments: [false, true])
+    func screenSelectionError(previousFailure: Bool) async throws {
+      let document = WorkspaceDocument(definition: WorkspaceDocument.newWorkspaceDefinition())
+      let id = try require(
+        document.addScreenCapture(
+          Ldtx_Workspace_V4_ScreenCaptureVideoComponent.self, name: "Game", undoManager: nil))
+      document.confirmPersistedWorkspace(document.workspace)
+      let coordinator = WorkspaceAppletCoordinator(document: document)
+      let pane = WorkspaceContentPane(
+        document: document, appletData: coordinator.appletData, peakMeter: coordinator.peakMeter,
+        reportError: { Issue.record($0) }, pairedPreview: coordinator.pairedPreview,
+        runtimeActions: { coordinator })
+      let pool = coordinator.windowRuntime.screenCaptures
+      let message = "Screen stream ended."
+      let issue = WorkspaceIssue(
+        id: "screen-\(id)", severity: .error, subject: "Game", message: message,
+        selector: .screenCaptureVideoComponent(id))
+      let expected = previousFailure ? [issue] : []
+      if previousFailure {
+        let screen = Screen(id)
+        pool.start(screen, for: id)
+        while pool.state(for: id) == .starting {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+        try require(screen.receive)(.ended(message))
+        while pool.state(for: id) != .failed(message) {
+          try Task.checkCancellation()
+          await Task.yield()
+        }
+      }
+      expectEqual(pane.issues, expected)
+      let error = NSError(domain: "ScreenPicker", code: 1)
+      var errors: [NSError] = []
+      let first = try require(pool.beginSelection(id) { errors.append($0 as NSError) })
+      expectEqual(pane.issues, expected)
+      first(.failure(error))
+      first(.failure(error))
+      expectEqual(errors, [error])
+      expectEqual(
+        coordinator.screenCaptureStatus(id)?.state, previousFailure ? .failed(message) : .unselected
+      )
+      expectEqual(coordinator.screenCaptureStatus(id)?.selectionError, error.localizedDescription)
+      expectEqual(pane.issues, expected)
+      let retry = try require(pool.beginSelection(id) { errors.append($0 as NSError) })
+      expectEqual(coordinator.screenCaptureStatus(id)?.state, .selecting)
+      expectEqual(pane.issues, expected)
+      retry(.success(nil))
+      expectEqual(errors, [error])
+      expectEqual(
+        coordinator.screenCaptureStatus(id)?.state, previousFailure ? .failed(message) : .unselected
+      )
+      expectTrue(coordinator.screenCaptureStatus(id)?.selectionError == nil)
+      expectEqual(pane.issues, expected)
+      let recover = try require(pool.beginSelection(id) { errors.append($0 as NSError) })
+      recover(.success(Screen(id)))
+      expectEqual(coordinator.screenCaptureStatus(id)?.state, .starting)
+      expectEqual(pane.issues, expected)
+      while pool.state(for: id) == .starting {
+        try Task.checkCancellation()
+        await Task.yield()
+      }
+      expectEqual(coordinator.screenCaptureStatus(id)?.state, .capturing)
+      expectTrue(pane.issues.isEmpty)
+      await coordinator.shutdown()
+    }
+
+    @Test(
       "LUB-1087: Close admission discards picker replies before waiting for inference",
       .timeLimit(.minutes(1)), arguments: [false, true], [false, true])
     func screenSelectionAtClose(changing: Bool, failure: Bool) async throws {

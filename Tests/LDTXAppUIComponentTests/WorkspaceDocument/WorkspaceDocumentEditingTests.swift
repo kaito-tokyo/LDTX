@@ -101,6 +101,23 @@ extension AppUIComponentTestSuite.Shard2 {
       }
     }
 
+    @Test("LUB-1087: The Inspector shows capture and selection failures independently")
+    func screenInspectorFailures() async throws {
+      let failure = "The stream ended unexpectedly."
+      let selection = "The picker could not open."
+      let status = WorkspaceScreenCaptureStatus(state: .failed(failure), selectionError: selection)
+      let (window, _, _) = try openScreenInspector(automatic: true, status: status)
+      defer { window.close() }
+      await settleWorkspaceToolbar(window)
+      let text = workspaceAXElements(in: window, role: .staticText).flatMap { element in
+        ["accessibilityValue", "accessibilityLabel"].compactMap {
+          workspaceAXObject(element, $0) as? String
+        }
+      }
+      expectTrue(text.contains(failure))
+      expectTrue(text.contains(selection))
+    }
+
     @Test("LUB-1087: A screen failure appears in Content and clears on recovery")
     func screenFailureInContent() async throws {
       let document = WorkspaceDocument()

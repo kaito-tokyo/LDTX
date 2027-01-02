@@ -74,7 +74,7 @@ public struct WorkspaceContentPane: View {
       physicalDeviceID: appletData.physicalDeviceID(for:),
       unavailableCameraIDs: document.unavailableCameraIDs,
       outputScreenInputs: runtimeActions()?.outputScreenInputs ?? [],
-      screenCaptureState: { runtimeActions()?.screenCaptureStatus($0)?.state },
+      screenCaptureStatus: { runtimeActions()?.screenCaptureStatus($0) },
       visionFailureMessages: document.visionFailureMessages,
       outputFailureMessage: document.outputFailureMessage)
   }

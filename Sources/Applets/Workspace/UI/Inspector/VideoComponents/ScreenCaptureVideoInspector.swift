@@ -126,9 +126,10 @@ struct ScreenCaptureVideoInspector: View {
         .accessibilityIdentifier("screenCaptureStatus")
         resolution(active ? status.resolution : nil)
         ScreenCaptureTimingView(timing: status.timing)
-        if case .failed(let message) = status.state {
+        if let message = status.captureError {
           Text(message).foregroundStyle(.red)
-        } else if let error = status.selectionError {
+        }
+        if let error = status.selectionError, error != status.captureError {
           Text(error).foregroundStyle(.red)
         }
         Button(active ? "Change Content…" : "Select Content…") {

@@ -19,13 +19,28 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
     let arrival: TimeInterval
   }
 
+  /// A pending picker can outlive a locally failed stream. Keep only
+  /// the delegate's end signal alive, without retaining the copy resources.
+  final class Termination: Sendable {
+    private enum Cause { case userStopped, failed }
+    private let cause = Mutex<Cause?>(nil)
+
+    var ended: Bool { cause.withLock { $0 != nil } }
+    var stoppedByUser: Bool { cause.withLock { $0 == .userStopped } }
+
+    fileprivate func record(_ reason: String?) {
+      cause.withLock {
+        if $0 == nil { $0 = reason == nil ? .userStopped : .failed }
+      }
+    }
+  }
+
   private struct State {
     var schedule: ScreenVideoSchedule
     var pending: [Input] = []
     var generation: UInt64 = 0
     var copying: Input?
     var blank = false
-    var streamEnded = false
     var publishedSize: CGSize?
     var alarm: TimeInterval?
 
@@ -39,6 +54,7 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   }
 
   let slot = ScreenVideoSlot()
+  let termination = Termination()
   private let queue = DispatchQueue(label: "tokyo.kaito.ldtx.screen-copy", qos: .userInitiated)
   private let timer: DispatchSourceTimer
   private let state: Mutex<State>
@@ -65,7 +81,7 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   var timing: ScreenCaptureTiming { state.withLock { $0.schedule.plan.timing } }
   /// Retiring a slot stops copies. Only ScreenCaptureKit can confirm that
   /// the underlying stream has already stopped.
-  var streamEnded: Bool { state.withLock { $0.streamEnded } }
+  var streamEnded: Bool { termination.ended }
   var presentation: (blank: Bool, size: CGSize?) {
     state.withLock { ($0.blank, $0.publishedSize) }
   }
@@ -83,11 +99,8 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   }
 
   @discardableResult
-  func retire(streamEnded: Bool = false) -> Bool {
+  func retire() -> Bool {
     state.withLock { state in
-      // A close or replacement may have retired the slot first. Remember
-      // the delegate event even if the actor no longer owns this generation.
-      if streamEnded { state.streamEnded = true }
       let wasActive = slot.retire()
       state.copying = nil
       state.pending.removeAll()
@@ -105,7 +118,10 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   func receive(_ event: ScreenVideoEvent) {
     switch event {
     case .ended(let reason):
-      if retire(streamEnded: true) { ended(reason) }
+      termination.record(reason)
+      // A local failure may have retired the slot before the user stopped
+      // sharing. The pending picker still needs that stop notification.
+      if retire() || reason == nil { ended(reason) }
     case .failed(let reason):
       if retire() { ended(reason) }
     case .blank:
