@@ -142,3 +142,9 @@ copy queue at the Canvas rate. This preserves the final still without a
 periodic wakeup while idle. A blank or stopped stream invalidates outstanding
 copies and clears the sampled image. A change of timing also invalidates old
 work but preserves the newest pending update and the last displayed image.
+
+When ScreenCaptureKit reports that a stream has ended, the scheduler records
+that fact immediately, even if a close or replacement already retired its
+frame slot. After draining pending work, the Workspace skips the stop call
+for that stream. A local copy or configuration failure retires the slot but
+still requires the Workspace to stop the stream.

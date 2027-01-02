@@ -25,6 +25,7 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
     var generation: UInt64 = 0
     var copying: Input?
     var blank = false
+    var streamEnded = false
     var publishedSize: CGSize?
     var alarm: TimeInterval?
 
@@ -43,12 +44,12 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   private let state: Mutex<State>
   private let writer: any ScreenVideoFrameWriting
   private let availabilityChanged: @Sendable (ScreenVideoSlot) -> Void
-  private let ended: @Sendable (String?, Bool) -> Void
+  private let ended: @Sendable (String?) -> Void
 
   init(
     plan: ScreenVideoPlan, writer: sending any ScreenVideoFrameWriting,
     availabilityChanged: @escaping @Sendable (ScreenVideoSlot) -> Void,
-    ended: @escaping @Sendable (String?, Bool) -> Void
+    ended: @escaping @Sendable (String?) -> Void
   ) {
     state = Mutex(State(schedule: ScreenVideoSchedule(plan: plan)))
     self.writer = writer
@@ -62,6 +63,9 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   deinit { timer.cancel() }
 
   var timing: ScreenCaptureTiming { state.withLock { $0.schedule.plan.timing } }
+  /// Retiring a slot stops copies. Only ScreenCaptureKit can confirm that
+  /// the underlying stream has already stopped.
+  var streamEnded: Bool { state.withLock { $0.streamEnded } }
   var presentation: (blank: Bool, size: CGSize?) {
     state.withLock { ($0.blank, $0.publishedSize) }
   }
@@ -79,8 +83,11 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   }
 
   @discardableResult
-  func retire() -> Bool {
+  func retire(streamEnded: Bool = false) -> Bool {
     state.withLock { state in
+      // A close or replacement may have retired the slot first. Remember
+      // the delegate event even if the actor no longer owns this generation.
+      if streamEnded { state.streamEnded = true }
       let wasActive = slot.retire()
       state.copying = nil
       state.pending.removeAll()
@@ -98,9 +105,9 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
   func receive(_ event: ScreenVideoEvent) {
     switch event {
     case .ended(let reason):
-      if retire() { ended(reason, true) }
+      if retire(streamEnded: true) { ended(reason) }
     case .failed(let reason):
-      if retire() { ended(reason, false) }
+      if retire() { ended(reason) }
     case .blank:
       let changed = state.withLock { state in
         guard !slot.retired else { return false }
@@ -189,7 +196,7 @@ final class ScreenVideoFrameScheduler: @unchecked Sendable {
         state.pending.removeAll()
         timer.cancel()
         guard slot.retire() else { return nil }
-        return { [ended] in ended(error.localizedDescription, false) }
+        return { [ended] in ended(error.localizedDescription) }
       }
     }
     notify?()

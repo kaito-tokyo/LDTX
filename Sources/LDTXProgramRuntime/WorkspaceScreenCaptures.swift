@@ -202,7 +202,7 @@ public final class WorkspaceScreenCaptures {
     operations[id] = Task { @MainActor [weak self] in
       await previous?.value
       await oldScheduler?.drain()
-      if let old {
+      if let old, oldScheduler?.streamEnded != true {
         do { try await old.stop() } catch {
           guard let self else { return }
           if self.closed {
@@ -242,10 +242,9 @@ public final class WorkspaceScreenCaptures {
             self.refreshPresentation(for: id)
           }
         }
-      ) { [weak self] reason, alreadyStopped in
+      ) { [weak self] reason in
         Task { @MainActor in
           guard let self, self.generations[id] == token else { return }
-          if alreadyStopped { self.streams[id] = nil }
           self.stop(id)
           if let reason { self.states[id] = .failed(reason) }
         }

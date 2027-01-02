@@ -325,7 +325,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
         scheduler = ScreenVideoFrameScheduler(
           plan: plan, writer: TracedWriter(settings: settings, trace: trace),
           availabilityChanged: { _ in },
-          ended: { _, _ in Issue.record("Unexpected stream termination") })
+          ended: { _ in Issue.record("Unexpected stream termination") })
       } else {
         scheduler = nil
       }
@@ -1339,8 +1339,10 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     expectTrue(await pool.shutdownAndWait().isEmpty)
   }
 
-  @Test("LUB-1087: Closing while starting waits for stop and ignores a stale picker selection")
-  func closeDuringStart() async throws {
+  @Test(
+    "LUB-1087: Closing during start stops only a live stream and ignores stale selection",
+    arguments: [false, true])
+  func closeDuringStart(systemEnded: Bool) async throws {
     let picker = Picker()
     let pool = WorkspaceScreenCaptures(present: picker.present)
     let target = Target()
@@ -1353,11 +1355,26 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     pool.select(2)
     pool.shutdown()
     picker.finish(target)
+    if systemEnded { stream.receive(.ended(nil)) }
     stream.continuation?.resume()
     expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(target.streams.count, 1)
-    expectEqual(stream.stops, 1)
+    expectEqual(stream.stops, systemEnded ? 0 : 1)
     expectEqual(pool.state(for: 1), .unselected)
+  }
+
+  @Test("LUB-1087: A local stream failure still requires one explicit stop")
+  func localFailureNeedsStop() async throws {
+    let pool = WorkspaceScreenCaptures()
+    let target = Target()
+    pool.synchronize(definition())
+    pool.start(target, for: 1)
+    try await until { pool.state(for: 1) == .capturing }
+    let stream = try require(target.streams.first)
+    stream.receive(.failed("Configuration failed"))
+    try await until { pool.state(for: 1) == .failed("Configuration failed") }
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(stream.stops, 1)
   }
 
   @Test("LUB-1087: A stop failure belongs to the active input or to the Workspace after removal")
@@ -1973,7 +1990,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
       ScreenVideoSettings(width: 4, height: 4, frameRate: 60, showsCursor: false))
     let scheduler = ScreenVideoFrameScheduler(
       plan: .init(display: display, fps: 60), writer: ScreenVideoFrameWriter(settings: settings),
-      availabilityChanged: { _ in }, ended: { _, _ in Issue.record("Unexpected stream end") })
+      availabilityChanged: { _ in }, ended: { _ in Issue.record("Unexpected stream end") })
     store.install(scheduler, for: 1)
     defer { scheduler.retire() }
     let tick = makeProgramTicks()
@@ -2045,7 +2062,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     let scheduler = ScreenVideoFrameScheduler(
       plan: .init(display: display, fps: 60),
       writer: PausedWriter(gate: gate, writer: ScreenVideoFrameWriter(settings: settings)),
-      availabilityChanged: { _ in }, ended: { _, _ in Issue.record("Unexpected stream end") })
+      availabilityChanged: { _ in }, ended: { _ in Issue.record("Unexpected stream end") })
     defer {
       gate.resume.signal()
       scheduler.retire()
@@ -2119,7 +2136,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     let scheduler = ScreenVideoFrameScheduler(
       plan: .init(display: display, fps: 60),
       writer: PausedWriter(gate: gate, writer: ScreenVideoFrameWriter(settings: settings)),
-      availabilityChanged: { _ in }, ended: { _, _ in Issue.record("Unexpected copy failure") })
+      availabilityChanged: { _ in }, ended: { _ in Issue.record("Unexpected copy failure") })
     defer {
       gate.resume.signal()
       scheduler.retire()
@@ -2148,7 +2165,7 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     let scheduler = ScreenVideoFrameScheduler(
       plan: .init(display: nil, fps: 60),
       writer: PausedWriter(gate: gate, writer: ScreenVideoFrameWriter(settings: settings)),
-      availabilityChanged: { _ in }, ended: { _, _ in Issue.record("Unexpected copy failure") })
+      availabilityChanged: { _ in }, ended: { _ in Issue.record("Unexpected copy failure") })
     defer {
       gate.resume.signal()
       scheduler.retire()
@@ -2644,6 +2661,36 @@ struct WorkspaceScreenCapturesIntegrationTestSuite {
     try await until { pool.state(for: 1) == .unselected }
     expectTrue(await pool.shutdownAndWait().isEmpty)
     expectEqual(stream.stops, 0)
+  }
+
+  @Test(
+    "LUB-1087: Close and replacement skip a system-ended stream before cleanup runs",
+    arguments: [false, true], [false, true])
+  func systemStopDuringChange(replace: Bool, eventFirst: Bool) async throws {
+    let pool = WorkspaceScreenCaptures()
+    let target = Target()
+    pool.synchronize(definition())
+    pool.start(target, for: 1)
+    try await until { pool.state(for: 1) == .capturing }
+    let stream = try require(target.streams.first)
+    stream.stopError = NSError(domain: "UnexpectedSecondStop", code: 1)
+    pool.onStopFailure = { _ in Issue.record("Unexpected stop failure") }
+    // Do not yield to the MainActor between the delegate callback and the change.
+    if eventFirst { stream.receive(.ended(nil)) }
+    if replace {
+      pool.start(target, for: 1)
+    } else {
+      pool.shutdown()
+    }
+    if !eventFirst { stream.receive(.ended("Stream ended")) }
+    if replace {
+      try await until { pool.state(for: 1) != .starting }
+      expectEqual(pool.state(for: 1), .capturing)
+      expectEqual(target.streams.count, 2)
+    }
+    expectTrue(await pool.shutdownAndWait().isEmpty)
+    expectEqual(stream.stops, 0)
+    if replace { expectEqual(target.streams.last?.stops, 1) }
   }
 
   @Test("LUB-1087: A pending selection cannot migrate to another Workspace or a restored component")

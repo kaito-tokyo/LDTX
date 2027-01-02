@@ -427,3 +427,16 @@ Feature: Capture video from content selected for a Workspace
     Given a Program uses a decoded image to cover a screen on Landscape
     When the user switches to a Program that uses the image only on Portrait and switches back
     Then the same decoded image stays available through both switches
+
+  @LUB-1087.54 @Integration
+  Scenario: Close or replace a screen as macOS ends sharing
+    Given a screen stream is starting or capturing
+    When macOS ends the stream before the Workspace finishes closing or replacing it
+    Then the Workspace drains pending work without stopping the ended stream again
+    And a replacement can start and stop normally
+
+  @LUB-1087.55 @Integration
+  Scenario: Stop a stream after a local configuration failure
+    Given a screen stream is capturing
+    When a configuration change fails while the stream is still running
+    Then the Workspace reports the failure and stops that stream exactly once
